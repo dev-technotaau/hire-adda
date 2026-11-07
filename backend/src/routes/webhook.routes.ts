@@ -10,6 +10,7 @@ import {
   updateWebhookSchema,
   webhookIdSchema,
 } from '../schemas/webhook.schema';
+import { audit } from '../middleware/audit';
 
 const router = Router();
 
@@ -21,12 +22,32 @@ router.use(restrictTo(Role.EMPLOYER, Role.ADMIN, Role.SUPER_ADMIN));
 // A team member's own endpoints receive the company's events: integrations.manage
 router.use(requireTeamPermission('integrations.manage'));
 
-router.post('/', validate(createWebhookSchema), webhookController.createWebhook);
+router.post(
+  '/',
+  validate(createWebhookSchema),
+  audit('WEBHOOK_CREATE', 'Webhook'),
+  webhookController.createWebhook
+);
 router.get('/', webhookController.listWebhooks);
 router.get('/:id', validate(webhookIdSchema), webhookController.getWebhook);
-router.patch('/:id', validate(updateWebhookSchema), webhookController.updateWebhook);
-router.delete('/:id', validate(webhookIdSchema), webhookController.deleteWebhook);
+router.patch(
+  '/:id',
+  validate(updateWebhookSchema),
+  audit('WEBHOOK_UPDATE', 'Webhook'),
+  webhookController.updateWebhook
+);
+router.delete(
+  '/:id',
+  validate(webhookIdSchema),
+  audit('WEBHOOK_DELETE', 'Webhook'),
+  webhookController.deleteWebhook
+);
 router.get('/:id/deliveries', validate(webhookIdSchema), webhookController.getDeliveries);
-router.post('/:id/test', validate(webhookIdSchema), webhookController.testWebhook);
+router.post(
+  '/:id/test',
+  validate(webhookIdSchema),
+  audit('WEBHOOK_TEST', 'Webhook'),
+  webhookController.testWebhook
+);
 
 export default router;

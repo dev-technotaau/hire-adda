@@ -184,9 +184,19 @@ router.post(
 
 // ── Snippets (reusable content blocks) ──
 router.get('/snippets', ctrl.listSnippets);
-router.post('/snippets', validate(emailSnippetSchema), ctrl.createSnippet);
-router.put('/snippets/:id', validate(emailSnippetUpdateSchema), ctrl.updateSnippet);
-router.delete('/snippets/:id', ctrl.deleteSnippet);
+router.post(
+  '/snippets',
+  validate(emailSnippetSchema),
+  audit('EMAIL_SNIPPET_CREATE', 'EmailSnippet'),
+  ctrl.createSnippet
+);
+router.put(
+  '/snippets/:id',
+  validate(emailSnippetUpdateSchema),
+  audit('EMAIL_SNIPPET_UPDATE', 'EmailSnippet'),
+  ctrl.updateSnippet
+);
+router.delete('/snippets/:id', audit('EMAIL_SNIPPET_DELETE', 'EmailSnippet'), ctrl.deleteSnippet);
 
 // ── Asset upload (template images → R2) ──
 router.post(
@@ -196,7 +206,12 @@ router.post(
   ctrl.uploadAsset
 );
 // Outbound attachment staging (campaign + reply sends) — larger limit than images.
-router.post('/attachments', mailUpload.single('file'), ctrl.uploadOutboundAttachment);
+router.post(
+  '/attachments',
+  mailUpload.single('file'),
+  audit('EMAIL_ATTACHMENT_UPLOAD', 'EmailAttachment'),
+  ctrl.uploadOutboundAttachment
+);
 
 // ── Campaigns ──
 router.get('/campaigns', ctrl.listCampaigns);
@@ -280,8 +295,18 @@ router.delete(
   ctrl.deleteCampaign
 );
 router.get('/campaigns/:id/audience', ctrl.previewAudience);
-router.put('/campaigns/:id/variants', validate(emailCampaignVariantsSchema), ctrl.setVariants);
-router.put('/campaigns/:id/steps', validate(emailCampaignStepsSchema), ctrl.setSteps);
+router.put(
+  '/campaigns/:id/variants',
+  validate(emailCampaignVariantsSchema),
+  audit('EMAIL_CAMPAIGN_VARIANTS_UPDATE', 'EmailCampaign'),
+  ctrl.setVariants
+);
+router.put(
+  '/campaigns/:id/steps',
+  validate(emailCampaignStepsSchema),
+  audit('EMAIL_CAMPAIGN_STEPS_UPDATE', 'EmailCampaign'),
+  ctrl.setSteps
+);
 router.get('/campaigns/:id/recipients', ctrl.getRecipients);
 router.get('/campaigns/:id/recipients/export', ctrl.exportRecipients);
 router.post(
@@ -294,14 +319,24 @@ router.post(
 router.post(
   '/campaigns/:id/save-as-template',
   validate(emailSaveAsBlueprintSchema),
+  audit('EMAIL_CAMPAIGN_SAVE_AS_TEMPLATE', 'EmailCampaign'),
   ctrl.saveAsBlueprint
 );
 router.get('/campaigns/:id/analytics', ctrl.campaignAnalytics);
 
 // ── Blueprints (campaign-templates) ──
 router.get('/campaign-templates', ctrl.listBlueprints);
-router.post('/campaign-templates/:id/use', validate(emailUseBlueprintSchema), ctrl.useBlueprint);
-router.delete('/campaign-templates/:id', ctrl.deleteBlueprint);
+router.post(
+  '/campaign-templates/:id/use',
+  validate(emailUseBlueprintSchema),
+  audit('EMAIL_CAMPAIGN_TEMPLATE_USE', 'EmailCampaignTemplate'),
+  ctrl.useBlueprint
+);
+router.delete(
+  '/campaign-templates/:id',
+  audit('EMAIL_CAMPAIGN_TEMPLATE_DELETE', 'EmailCampaignTemplate'),
+  ctrl.deleteBlueprint
+);
 
 // ── Contacts ──
 router.get('/contacts', ctrl.listContacts);
@@ -373,9 +408,19 @@ router.post(
 router.get('/segments', ctrl.listSegments);
 router.get('/segments/:id', ctrl.getSegment);
 router.get('/segments/:id/size', ctrl.segmentSize);
-router.post('/segments', validate(emailSegmentSchema), ctrl.createSegment);
-router.put('/segments/:id', validate(emailSegmentSchema), ctrl.updateSegment);
-router.delete('/segments/:id', ctrl.deleteSegment);
+router.post(
+  '/segments',
+  validate(emailSegmentSchema),
+  audit('EMAIL_SEGMENT_CREATE', 'EmailSegment'),
+  ctrl.createSegment
+);
+router.put(
+  '/segments/:id',
+  validate(emailSegmentSchema),
+  audit('EMAIL_SEGMENT_UPDATE', 'EmailSegment'),
+  ctrl.updateSegment
+);
+router.delete('/segments/:id', audit('EMAIL_SEGMENT_DELETE', 'EmailSegment'), ctrl.deleteSegment);
 
 // ── Static sets (named contact lists) ──
 router.get('/sets', ctrl.listSets);
@@ -529,7 +574,12 @@ router.post(
   audit('EMAIL_THREAD_ARCHIVE', 'EmailThread'),
   ctrl.archiveThread
 );
-router.post('/threads/:id/notes', validate(emailNoteSchema), ctrl.addThreadNote);
+router.post(
+  '/threads/:id/notes',
+  validate(emailNoteSchema),
+  audit('EMAIL_THREAD_NOTE_ADD', 'EmailThread'),
+  ctrl.addThreadNote
+);
 router.post(
   '/threads/:id/reply',
   emailSendLimiter,
@@ -537,19 +587,52 @@ router.post(
   audit('EMAIL_THREAD_REPLY', 'EmailThread'),
   ctrl.replyThread
 );
-router.post('/threads/:id/schedule', validate(emailScheduleReplySchema), ctrl.scheduleThreadReply);
+router.post(
+  '/threads/:id/schedule',
+  validate(emailScheduleReplySchema),
+  audit('EMAIL_THREAD_SEND_SCHEDULE', 'EmailThread'),
+  ctrl.scheduleThreadReply
+);
 router.get('/scheduled', ctrl.listScheduled);
-router.delete('/scheduled/:id', ctrl.cancelScheduledReply);
+router.delete(
+  '/scheduled/:id',
+  audit('EMAIL_SCHEDULED_SEND_CANCEL', 'EmailScheduledReply'),
+  ctrl.cancelScheduledReply
+);
 
 // ── Canned replies + rules ──
 router.get('/canned-replies', ctrl.listCanned);
-router.post('/canned-replies', validate(emailCannedReplySchema), ctrl.createCanned);
-router.put('/canned-replies/:id', validate(emailCannedReplySchema), ctrl.updateCanned);
-router.delete('/canned-replies/:id', ctrl.deleteCanned);
+router.post(
+  '/canned-replies',
+  validate(emailCannedReplySchema),
+  audit('EMAIL_CANNED_REPLY_CREATE', 'EmailCannedReply'),
+  ctrl.createCanned
+);
+router.put(
+  '/canned-replies/:id',
+  validate(emailCannedReplySchema),
+  audit('EMAIL_CANNED_REPLY_UPDATE', 'EmailCannedReply'),
+  ctrl.updateCanned
+);
+router.delete(
+  '/canned-replies/:id',
+  audit('EMAIL_CANNED_REPLY_DELETE', 'EmailCannedReply'),
+  ctrl.deleteCanned
+);
 router.get('/rules', ctrl.listRules);
-router.post('/rules', validate(emailRuleSchema), ctrl.createRule);
-router.put('/rules/:id', validate(emailRuleSchema), ctrl.updateRule);
-router.delete('/rules/:id', ctrl.deleteRule);
+router.post(
+  '/rules',
+  validate(emailRuleSchema),
+  audit('EMAIL_RULE_CREATE', 'EmailRule'),
+  ctrl.createRule
+);
+router.put(
+  '/rules/:id',
+  validate(emailRuleSchema),
+  audit('EMAIL_RULE_UPDATE', 'EmailRule'),
+  ctrl.updateRule
+);
+router.delete('/rules/:id', audit('EMAIL_RULE_DELETE', 'EmailRule'), ctrl.deleteRule);
 
 // ── One-on-one mailbox (webmail: personal IMAP/SMTP accounts) ──
 // Accounts
@@ -609,14 +692,26 @@ router.get('/mailbox/accounts/:id/raw', mbox.getRawMessage);
 router.post(
   '/mailbox/accounts/:id/forward-attachments',
   validate(emailMailboxForwardSchema),
+  audit('EMAIL_MAILBOX_FORWARD', 'EmailMailboxAccount'),
   mbox.forwardAttachments
 );
 router.post('/mailbox/accounts/:id/flags', validate(emailMailboxFlagsSchema), mbox.setFlags);
-router.post('/mailbox/accounts/:id/move', validate(emailMailboxMoveSchema), mbox.moveMessages);
-router.post('/mailbox/accounts/:id/copy', validate(emailMailboxMoveSchema), mbox.copyMessages);
+router.post(
+  '/mailbox/accounts/:id/move',
+  validate(emailMailboxMoveSchema),
+  audit('EMAIL_MAILBOX_MOVE', 'EmailMailboxAccount'),
+  mbox.moveMessages
+);
+router.post(
+  '/mailbox/accounts/:id/copy',
+  validate(emailMailboxMoveSchema),
+  audit('EMAIL_MAILBOX_COPY', 'EmailMailboxAccount'),
+  mbox.copyMessages
+);
 router.post(
   '/mailbox/accounts/:id/delete',
   validate(emailMailboxDeleteSchema),
+  audit('EMAIL_MAILBOX_DELETE', 'EmailMailboxAccount'),
   mbox.deleteMessages
 );
 
@@ -629,6 +724,11 @@ router.post(
   mbox.sendMessage
 );
 router.post('/mailbox/accounts/:id/draft', validate(emailMailboxDraftSchema), mbox.saveDraft);
-router.post('/mailbox/accounts/:id/attachments', mailUpload.single('file'), mbox.uploadAttachment);
+router.post(
+  '/mailbox/accounts/:id/attachments',
+  mailUpload.single('file'),
+  audit('EMAIL_MAILBOX_ATTACHMENT_UPLOAD', 'EmailMailboxAccount'),
+  mbox.uploadAttachment
+);
 
 export default router;

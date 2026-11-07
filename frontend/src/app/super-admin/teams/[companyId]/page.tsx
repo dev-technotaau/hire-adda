@@ -54,6 +54,7 @@ import { TEAM_PERMISSION_GROUPS } from '@/constants/team-permissions';
 import { cn, formatRelativeDate } from '@/lib/utils';
 import type { ApiError } from '@/types/api';
 import { useListHref } from '@/hooks/use-url-state';
+import AuditHistoryLink from '@/components/audit/AuditHistoryLink';
 
 type Tab = 'members' | 'invitations' | 'requests' | 'blocked' | 'activity' | 'audit';
 const TABS: readonly Tab[] = ['members', 'invitations', 'requests', 'blocked', 'activity', 'audit'];
@@ -343,6 +344,7 @@ export default function SuperAdminTeamDetailPage() {
                     </Badge>
                   )}
                 </h1>
+                <AuditHistoryLink kind="record" id={companyId} entity="CompanyProfile" />
                 <p className="mt-1 flex flex-wrap items-center gap-2 text-sm text-[var(--text-muted)]">
                   <RoleBadge role="OWNER" size="xs" /> {ownerName} · {company.user.email}
                 </p>

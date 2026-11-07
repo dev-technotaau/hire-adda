@@ -63,6 +63,7 @@ router.get(
 router.post(
   '/on-platform/bulk-download',
   requirePermission('resume_watermark.on_platform.bulk_download'),
+  audit('RESUME_WATERMARK_BULK_DOWNLOAD', 'CandidateProfile'),
   Ctrl.bulkDownloadOnPlatform
 );
 router.get(
@@ -88,6 +89,7 @@ router.post(
 router.post(
   '/off-platform/bulk-download',
   requirePermission('resume_watermark.off_platform.bulk_download'),
+  audit('RESUME_WATERMARK_BULK_DOWNLOAD', 'OffPlatformResume'),
   Ctrl.bulkDownloadOffPlatform
 );
 router.post(

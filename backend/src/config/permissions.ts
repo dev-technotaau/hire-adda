@@ -1691,9 +1691,33 @@ export const PERMISSION_TREE: PermissionNode[] = [
       {
         segment: 'audit_logs',
         label: 'Audit logs',
-        // No `export` node — `/admin/audit-logs` is read-only; bulk audit
-        // extracts go through `reports.*`.
-        children: [view('the platform audit trail')],
+        // The trail itself never changes through the app: these keys open
+        // reading it, taking it out, its data-access entries, and its upkeep
+        // (backend/src/audit, 6 Nov 2026).
+        children: [
+          view('the platform audit trail'),
+          {
+            segment: 'export',
+            label: 'Export',
+            description:
+              'Download the audit trail, or any part of it, as CSV or JSON. Every export is itself audited.',
+            sensitive: true,
+          },
+          {
+            segment: 'view_sensitive',
+            label: 'See data-access entries',
+            description:
+              "See who viewed, downloaded or exported people's data (the Data access category).",
+            sensitive: true,
+          },
+          {
+            segment: 'manage',
+            label: 'Manage',
+            description:
+              'Change how long entries are kept, place and release legal holds, restore archives, set alerts and streaming, and run integrity checks.',
+            sensitive: true,
+          },
+        ],
       },
       {
         segment: 'feature_flags',

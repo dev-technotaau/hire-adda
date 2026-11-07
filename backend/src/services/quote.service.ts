@@ -27,6 +27,7 @@ import { env } from '../config/env';
 import { AppError, NotFoundError, ConflictError, BadRequestError } from '../exceptions';
 import logger from '../config/logger';
 import { workItem } from './staff-work-items';
+import { istDate } from '../utils/ist-time';
 
 // =====================================================================
 // Submit a quote (employer-facing)
@@ -342,7 +343,7 @@ async function notifyEmployerOfOffer(
   await notificationService.send({
     userId,
     title: 'Your enterprise plan offer is ready',
-    message: `Custom plan for ₹${offer.basePricePaise / 100} · ${offer.cvUnlocks} CV unlocks · ${offer.validityDays} days validity. Accept and pay anytime before ${offer.expiresAt?.toLocaleDateString() ?? '7 days'}.`,
+    message: `Custom plan for ₹${offer.basePricePaise / 100} · ${offer.cvUnlocks} CV unlocks · ${offer.validityDays} days validity. Accept and pay anytime before ${offer.expiresAt ? istDate(offer.expiresAt) : '7 days'}.`,
     type: 'INFO',
     category: 'billing',
     link: `/billing/quote/${offer.quoteRequestId}`,

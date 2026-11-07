@@ -93,13 +93,68 @@ interface RunOutcome {
 
 async function finishRun(run: JobIngestRun, data: Prisma.JobIngestRunUpdateInput): Promise<void> {
   const finishedAt = new Date();
-  await prisma.jobIngestRun.update({
+  const done = await prisma.jobIngestRun.update({
     where: { id: run.id },
     data: { ...data, finishedAt, durationMs: finishedAt.getTime() - run.startedAt.getTime() },
   });
   // One Kafka summary per run (free-routes §3.6), never one event per job.
   void publishRunSummary(run.id);
+  void auditRun(done);
 }
+
+/** Who asked for a run, rather than the schedule */
+const PERSON_TRIGGERS = new Set<string>(['MANUAL', 'ONE_TIME', 'RERUN', 'DRY_RUN', 'BACKFILL']);
+const TROUBLE = new Set<string>(['FAILED', 'ABORTED', 'SUSPECT', 'PARTIAL']);
+
+/**
+ * One audit entry for a run that changed jobs, went wrong, or that a person
+ * asked for (about 165 a day of some 2,700 runs on 6 Nov 2026). The rest are
+ * in the hourly job summary (audit/system-activity.ts). Never throws.
+ */
+async function auditRun(run: JobIngestRun): Promise<void> {
+  const changed = run.created + run.updated + run.closed + run.reopened + run.published;
+  const byPerson = PERSON_TRIGGERS.has(run.trigger);
+  if (changed === 0 && !TROUBLE.has(run.status) && !byPerson) return;
+  try {
+    const { AuditService } = await import('../../services/audit.service');
+    await AuditService.log({
+      action: 'EXTERNAL_JOBS_RUN',
+      entity: 'JobIngestRun',
+      entityId: run.id,
+      // The schedule's runs are the system's; a person's run is theirs
+      performedBy: byPerson && run.triggeredBy && isUuid(run.triggeredBy) ? run.triggeredBy : null,
+      ...(byPerson && run.triggeredBy ? { actorType: 'USER' as const } : {}),
+      outcome: TROUBLE.has(run.status) ? 'FAILED' : 'SUCCESS',
+      reason: run.errorMessage?.slice(0, 300) ?? run.suspectReason?.slice(0, 300) ?? undefined,
+      details: {
+        sourceId: run.sourceId,
+        boardId: run.boardId,
+        operation: run.operation,
+        trigger: run.trigger,
+        status: run.status,
+        dryRun: run.dryRun,
+        durationMs: run.durationMs,
+        counts: {
+          fetched: run.fetched,
+          created: run.created,
+          updated: run.updated,
+          published: run.published,
+          closed: run.closed,
+          reopened: run.reopened,
+          held: run.held,
+          rejected: run.rejected,
+          duplicates: run.duplicates,
+          errors: run.errors,
+        },
+      },
+    });
+  } catch {
+    // The run stands; the hourly summary still counts it
+  }
+}
+
+const isUuid = (value: string) =>
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
 
 /**
  * Execute a queued run. Safe to call twice: only a QUEUED run starts. A run that

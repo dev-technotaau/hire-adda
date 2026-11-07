@@ -1,8 +1,9 @@
 'use client';
 
-import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { Shield, Search, CalendarDays, ChevronDown, ChevronUp } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Bookmark, Download, Radio, Search, ShieldCheck, Trash2, X } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import Card from '@/components/ui/Card';
 import Input from '@/components/ui/Input';
@@ -13,331 +14,293 @@ import Skeleton from '@/components/ui/Skeleton';
 import EmptyState from '@/components/ui/EmptyState';
 import Modal from '@/components/ui/Modal';
 import Button from '@/components/ui/Button';
-import Tooltip from '@/components/ui/Tooltip';
-import { adminService } from '@/services/admin.service';
-import { DataTable, sortParams, type DataTableColumn } from '@/components/ui/data-table';
-import { QUERY_KEYS, PAGINATION } from '@/constants/config';
+import Badge from '@/components/ui/Badge';
+import Checkbox from '@/components/ui/Checkbox';
+import Tabs from '@/components/ui/Tabs';
+import { showToast } from '@/components/ui/Toast';
+import { PAGINATION } from '@/constants/config';
 import {
   useUrlDate,
+  useUrlFlag,
+  useUrlList,
   useUrlNumber,
   useUrlPageSize,
   useUrlParam,
   useUrlSearch,
   useUrlServerSort,
 } from '@/hooks/use-url-state';
-import { formatDate } from '@/lib/utils';
-import type { AuditLog, AuditLogFilters } from '@/types/admin';
+import { auditService, type AuditListParams } from '@/services/audit.service';
+import AuditEntriesTable from '@/components/audit/AuditEntriesTable';
+import AuditEntryModal from '@/components/audit/AuditEntryModal';
+import AuditDashboard from '@/components/audit/AuditDashboard';
+import AuditIntegrityPanel from '@/components/audit/AuditIntegrityPanel';
+import AuditExportsPanel from '@/components/audit/AuditExportsPanel';
+import AuditRetentionPanel from '@/components/audit/AuditRetentionPanel';
+import AuditSettingsPanel from '@/components/audit/AuditSettingsPanel';
+import {
+  ACTOR_TYPE_LABEL,
+  CATEGORY_LABEL,
+  INTEGRITY,
+  OUTCOME,
+  SEVERITY,
+  entityLabel,
+} from '@/components/audit/audit-labels';
+import type { AuditQuery } from '@/types/audit';
 
-const actionOptions = [
-  { value: '', label: 'All Actions' },
-  { value: 'CREATE_USER', label: 'Create User' },
-  { value: 'DELETE_USER', label: 'Delete User' },
-  { value: 'SUSPEND_USER', label: 'Suspend User' },
-  { value: 'ACTIVATE_USER', label: 'Activate User' },
-  { value: 'DEACTIVATE_USER', label: 'Deactivate User' },
-  { value: 'UPDATE_USER_ROLE', label: 'Update User Role' },
-  { value: 'UPDATE_USER_PROFILE', label: 'Update User Profile' },
-  { value: 'ADMIN_RESET_PASSWORD', label: 'Admin Reset Password' },
-  { value: 'ADMIN_ROLE_CREATE', label: 'Admin Role Created' },
-  { value: 'ADMIN_ROLE_UPDATE', label: 'Admin Role Changed' },
-  { value: 'SEND_PASSWORD_RESET_LINK', label: 'Password Reset Link Sent' },
-  { value: 'PASSWORD_CHANGE', label: 'Password Change' },
-  { value: 'UPLOAD_USER_AVATAR', label: 'Upload Avatar' },
-  { value: 'REMOVE_USER_AVATAR', label: 'Remove Avatar' },
-  { value: 'REVOKE_USER_SESSIONS', label: 'Revoke Sessions' },
-  { value: 'PROFILE_UPDATE', label: 'Profile Update' },
-  { value: 'RESUME_UPLOAD', label: 'Resume Upload' },
-  { value: 'JOB_CREATE', label: 'Job Create' },
-  { value: 'JOB_UPDATE', label: 'Job Update' },
-  { value: 'JOB_CLOSE', label: 'Job Close' },
-  { value: 'DELETE_JOB', label: 'Delete Job' },
-  { value: 'MODERATE_JOB', label: 'Moderate Job' },
-  { value: 'FLAG_JOB', label: 'Flag Job' },
-  { value: 'APPLICATION_SHORTLIST', label: 'Application Shortlist' },
-  { value: 'APPLICATION_SELECT', label: 'Application Select' },
-  { value: 'VERIFICATION_APPROVE', label: 'Verification Approve' },
-  { value: 'VERIFICATION_REJECT', label: 'Verification Reject' },
-  { value: 'VERIFICATION_REQUEST_CHANGES', label: 'Verification Request Changes' },
-  { value: 'VERIFICATION_ESCALATE', label: 'Verification Escalate' },
-  { value: 'VERIFICATION_LEVEL_APPROVE', label: 'Verification Level Approve' },
-  { value: 'VERIFICATION_REVOKE', label: 'Verification Revoke' },
-  { value: 'VERIFICATION_SLA_SET', label: 'Verification Deadline Set' },
-  { value: 'VERIFICATION_CHAIN_SET', label: 'Verification Approval Chain Set' },
-  { value: 'VERIFICATION_CHAIN_CLEAR', label: 'Verification Approval Chain Removed' },
-  { value: 'VERIFICATION_DOCUMENT_VIEW', label: 'Verification Document Opened' },
-  { value: 'TICKET_ASSIGN', label: 'Ticket Assign' },
-  { value: 'TICKET_STATUS_CHANGE', label: 'Ticket Status Change' },
-  { value: 'TICKET_TRIAGE', label: 'Ticket Triage (priority, topic, tags, subject)' },
-  { value: 'TICKET_MERGE', label: 'Ticket Merge' },
-  { value: 'TICKET_SPAM', label: 'Ticket Marked Spam / Restored' },
-  { value: 'TICKET_CONVERT_ENQUIRY', label: 'Ticket Turned Into Hiring Enquiry' },
-  { value: 'TICKET_BULK_UPDATE', label: 'Ticket Bulk Update' },
-  { value: 'TICKET_CREATE_FOR_REQUESTER', label: 'Ticket Opened For Someone' },
-  { value: 'SUPPORT_MACRO_CREATE', label: 'Canned Reply Create' },
-  { value: 'SUPPORT_MACRO_UPDATE', label: 'Canned Reply Update' },
-  { value: 'SUPPORT_MACRO_DELETE', label: 'Canned Reply Delete' },
-  { value: 'SUPPORT_RULE_CREATE', label: 'Auto-reply Rule Create' },
-  { value: 'SUPPORT_RULE_UPDATE', label: 'Auto-reply Rule Update' },
-  { value: 'SUPPORT_RULE_DELETE', label: 'Auto-reply Rule Delete' },
-  { value: 'SUPPORT_SETTINGS_UPDATE', label: 'Help Desk Settings Update' },
-  { value: 'CONTACT_MESSAGE_DELETE', label: 'Contact Message Delete' },
-  { value: 'HIRING_ENQUIRY_STATUS', label: 'Hiring Enquiry Status Change' },
-  { value: 'HIRING_ENQUIRY_ASSIGN', label: 'Hiring Enquiry Assign' },
-  { value: 'HIRING_ENQUIRY_FOLLOW_UP', label: 'Hiring Enquiry Follow-up Set' },
-  { value: 'HIRING_ENQUIRY_NOTE', label: 'Hiring Enquiry Note / Call Logged' },
-  { value: 'HIRING_ENQUIRY_EMAIL', label: 'Hiring Enquiry Email Sent' },
-  { value: 'HIRING_ENQUIRY_UPDATE', label: 'Hiring Enquiry Details Update' },
-  { value: 'HIRING_ENQUIRY_LINK', label: 'Hiring Enquiry Linked To Account' },
-  { value: 'UPDATE_COMPANY_PROFILE', label: 'Update Company Profile' },
-  { value: 'JOB_HR_CONTACT_REVEALED', label: 'HR Number Revealed' },
-  { value: 'COMPANY_CLAIM_DECISION', label: 'Company Claim Decision' },
-  { value: 'COMPANY_CLAIM_NOTE', label: 'Company Claim Note' },
-  { value: 'COMPANY_CLAIM_LINK_RESENT', label: 'Company Claim Link Resent' },
-  { value: 'COMPANY_CLAIM_COMPLETED', label: 'Company Claim Completed' },
-  { value: 'COMPANY_CLAIM_ACCOUNT_TAKEN_OVER', label: 'Company Claim: Account Taken Over' },
-  { value: 'COMPANY_REGISTRATION_MATCH_DECISION', label: 'Unclaimed Page Merge / Dismiss' },
-  { value: 'COMPANY_INTEGRITY_CASE_CREATE', label: 'Integrity Case Opened' },
-  { value: 'COMPANY_INTEGRITY_CASE_DECISION', label: 'Integrity Case Decision' },
-  { value: 'COMPANY_INTEGRITY_NOTE', label: 'Integrity Case Note' },
-  { value: 'COMPANY_INTEGRITY_SEVERITY', label: 'Integrity Case Severity' },
-  { value: 'COMPANY_INTEGRITY_HOLD', label: 'Company Held For Review' },
-  { value: 'COMPANY_INTEGRITY_HOLD_CLEARED', label: 'Company Review Hold Cleared' },
-  { value: 'COMPANY_INTEGRITY_RESTRICT', label: 'Company Restricted' },
-  { value: 'COMPANY_INTEGRITY_LIFT', label: 'Company Restriction Lifted' },
-  { value: 'COMPANY_INTEGRITY_SUSPEND_OWNER', label: 'Company Owner Suspended' },
-  { value: 'COMPANY_INTEGRITY_MERGE', label: 'Integrity Merge' },
-  { value: 'COMPANY_INTEGRITY_SETTINGS_UPDATE', label: 'Integrity Settings Update' },
-  { value: 'COMPANY_INTEGRITY_SWEEP_RUN', label: 'Integrity Sweep Run' },
-  { value: 'COMPANY_IDENTITY_BLOCK_ADD', label: 'Identity Blocklist Add' },
-  { value: 'COMPANY_IDENTITY_BLOCK_REMOVE', label: 'Identity Blocklist Remove' },
-  { value: 'COMPANY_IDENTITY_ALERT_RESPONSE', label: 'Verified Owner Answered an Alert' },
-  { value: 'COMPANY_REPORT_SUBMITTED', label: 'Company Reported' },
-  { value: 'COMPANY_JOIN_REQUEST_APPROVED', label: 'Join Request Approved' },
-  { value: 'COMPANY_JOIN_REQUEST_DECLINED', label: 'Join Request Declined' },
-  { value: 'TEAM_INVITE_SENT', label: 'Team Invitation Sent' },
-  { value: 'TEAM_INVITE_RESENT', label: 'Team Invitation Resent' },
-  { value: 'TEAM_INVITE_UPDATED', label: 'Team Invitation Changed' },
-  { value: 'TEAM_INVITE_REVOKED', label: 'Team Invitation Withdrawn' },
-  { value: 'TEAM_INVITE_ACCEPTED', label: 'Team Invitation Accepted' },
-  { value: 'TEAM_INVITE_DECLINED', label: 'Team Invitation Declined' },
-  { value: 'TEAM_REQUESTER_BLOCKED', label: 'Join Requester Blocked' },
-  { value: 'TEAM_REQUESTER_UNBLOCKED', label: 'Join Requester Unblocked' },
-  { value: 'TEAM_ROLE_CHANGED', label: 'Team Member Access Changed' },
-  { value: 'TEAM_MEMBER_SUSPENDED', label: 'Team Member Suspended' },
-  { value: 'TEAM_MEMBER_REACTIVATED', label: 'Team Member Reactivated' },
-  { value: 'TEAM_MEMBER_REMOVED', label: 'Team Member Removed' },
-  { value: 'TEAM_MEMBER_LEFT', label: 'Team Member Left' },
-  { value: 'TEAM_OWNERSHIP_TRANSFERRED', label: 'Company Handed Over' },
-  { value: 'SUPER_ADMIN_TEAM_ROLE_CHANGED', label: 'Support: Member Access Changed' },
-  { value: 'SUPER_ADMIN_TEAM_INVITE_UPDATED', label: 'Support: Invitation Changed' },
-  { value: 'SUPER_ADMIN_TEAM_INVITE_REVOKED', label: 'Support: Invitation Withdrawn' },
-  { value: 'SUPER_ADMIN_TEAM_MEMBER_SUSPENDED', label: 'Support: Member Suspended' },
-  { value: 'SUPER_ADMIN_TEAM_MEMBER_REACTIVATED', label: 'Support: Member Reactivated' },
-  { value: 'SUPER_ADMIN_TEAM_FORCE_REVOKE', label: 'Support: Member Removed' },
-  { value: 'SUPER_ADMIN_TEAM_OWNERSHIP_TRANSFERRED', label: 'Support: Company Owner Changed' },
-  { value: 'SUPER_ADMIN_TEAM_REQUESTER_UNBLOCKED', label: 'Support: Join Requester Unblocked' },
-  { value: 'SUPER_ADMIN_TEAM_PLATFORM_BLOCK_LIFTED', label: 'Support: Team Block Lifted' },
-  { value: 'TEAM_MEMBER_FORCE_REVOKE', label: 'Team Member Force-Removed (older entries)' },
-  { value: 'ASSISTED_HIRING_CREATED', label: 'Assisted Hiring: Opened by Hand' },
-  { value: 'ASSISTED_HIRING_CLAIMED', label: 'Assisted Hiring: Taken' },
-  { value: 'ASSISTED_HIRING_ASSIGNED', label: 'Assisted Hiring: Assigned' },
-  { value: 'ASSISTED_HIRING_UNASSIGNED', label: 'Assisted Hiring: Unassigned' },
-  { value: 'ASSISTED_HIRING_BRIEF_UPDATED', label: 'Assisted Hiring: Brief Edited' },
-  { value: 'ASSISTED_HIRING_CALL_SCHEDULED', label: 'Assisted Hiring: Call Booked' },
-  { value: 'ASSISTED_HIRING_CALL_RESCHEDULED', label: 'Assisted Hiring: Call Moved' },
-  { value: 'ASSISTED_HIRING_CALL_HELD', label: 'Assisted Hiring: Call Held' },
-  { value: 'ASSISTED_HIRING_CALL_NO_SHOW', label: 'Assisted Hiring: Call Missed' },
-  { value: 'ASSISTED_HIRING_SOURCING_STARTED', label: 'Assisted Hiring: Sourcing Started' },
-  { value: 'ASSISTED_HIRING_PROFILE_ADDED', label: 'Assisted Hiring: Profile Shortlisted' },
-  { value: 'ASSISTED_HIRING_PROFILE_UPDATED', label: 'Assisted Hiring: Profile Edited' },
-  { value: 'ASSISTED_HIRING_PROFILES_REORDERED', label: 'Assisted Hiring: Shortlist Reordered' },
-  { value: 'ASSISTED_HIRING_CV_UPLOADED', label: 'Assisted Hiring: CV Uploaded' },
-  { value: 'ASSISTED_HIRING_PROFILE_REMOVED', label: 'Assisted Hiring: Profile Removed' },
-  { value: 'ASSISTED_HIRING_DELIVERED', label: 'Assisted Hiring: Profiles Delivered' },
-  { value: 'ASSISTED_HIRING_COMPLETED', label: 'Assisted Hiring: Completed' },
-  { value: 'ASSISTED_HIRING_CANCELLED', label: 'Assisted Hiring: Cancelled' },
-  { value: 'ASSISTED_HIRING_EXTENDED', label: 'Assisted Hiring: Validity Extended' },
-  { value: 'ASSISTED_HIRING_NOTE', label: 'Assisted Hiring: Internal Note' },
-  { value: 'ASSISTED_HIRING_MESSAGE', label: 'Assisted Hiring: Message to Company' },
-  { value: 'ASSISTED_HIRING_JOB_LINKED', label: 'Assisted Hiring: Job Linked' },
-  { value: 'ASSISTED_HIRING_JOB_UNLINKED', label: 'Assisted Hiring: Job Unlinked' },
-  { value: 'ASSISTED_HIRING_SETTINGS_UPDATED', label: 'Assisted Hiring: Settings Changed' },
-  // Vendor Connect: an employer said whether it hired through a vendor (4 Nov 2026)
-  { value: 'VENDOR_HIRE_OUTCOME', label: 'Vendor: Hire Recorded / Answered' },
-  { value: 'VENDOR_HIRE_VOID', label: 'Vendor: Recorded Hire Removed' },
-  { value: 'VENDOR_HIRE_RESTORE', label: 'Vendor: Recorded Hire Restored' },
-  // Connect your ATS: a reviewer decided a connection request, or Hire Adda
-  // disconnected an employer's connection (4 Nov 2026)
-  { value: 'ATS_CONNECT_REQUEST_APPROVE', label: 'ATS Connection: Request Approved' },
-  { value: 'ATS_CONNECT_REQUEST_DECLINE', label: 'ATS Connection: Request Declined' },
-  { value: 'ATS_CONNECTION_DISCONNECT', label: 'ATS Connection: Disconnected by Hire Adda' },
+const TAB_KEYS = ['entries', 'dashboard', 'integrity', 'exports', 'retention', 'settings'] as const;
+type Tab = (typeof TAB_KEYS)[number];
+
+/** Day ranges for the presets, as the address keeps dates (yyyy-mm-dd, IST). */
+function istDay(offsetDays = 0): string {
+  return new Date(Date.now() + 330 * 60_000 - offsetDays * 86_400_000).toISOString().slice(0, 10);
+}
+const PRESETS = [
+  { label: 'Today', from: () => istDay(0) },
+  { label: '7 days', from: () => istDay(6) },
+  { label: '30 days', from: () => istDay(29) },
+  { label: '90 days', from: () => istDay(89) },
+  { label: 'This year', from: () => `${istDay(0).slice(0, 4)}-01-01` },
 ];
 
-const entityOptions = [
-  { value: '', label: 'All Entity Types' },
-  { value: 'User', label: 'User' },
-  { value: 'AdminRole', label: 'Admin Role' },
-  { value: 'CandidateProfile', label: 'Candidate Profile' },
-  { value: 'CompanyProfile', label: 'Company Profile' },
-  { value: 'JobPost', label: 'Job Post' },
-  { value: 'JobApplication', label: 'Job Application' },
-  { value: 'Verification', label: 'Verification' },
-  { value: 'SupportTicket', label: 'Support Ticket' },
-  { value: 'TicketMacro', label: 'Canned Reply' },
-  { value: 'TicketAutomationRule', label: 'Auto-reply Rule' },
-  { value: 'HiringEnquiry', label: 'Hiring Enquiry' },
-  { value: 'ContactMessage', label: 'Contact Message' },
-  { value: 'SystemConfig', label: 'Settings' },
-  { value: 'CompanyClaim', label: 'Company Claim' },
-  { value: 'CompanyRegistrationMatch', label: 'Unclaimed Page Match' },
-  { value: 'CompanyIdentityCase', label: 'Integrity Case' },
-  { value: 'CompanyIdentityBlock', label: 'Identity Blocklist Entry' },
-  { value: 'CompanyJoinRequest', label: 'Join Request' },
-  { value: 'EmployerTeamMember', label: 'Team Seat' },
-  { value: 'AssistedHiringRequest', label: 'Assisted Hiring Request' },
-  { value: 'VendorLead', label: 'Vendor Request' },
-  { value: 'AtsConnectRequest', label: 'ATS Connection Request' },
-  { value: 'JobSourceBoard', label: 'External Jobs Board' },
-  { value: 'JobSource', label: 'External Jobs Source' },
-];
-const ACTION_VALUES = actionOptions.map((o) => o.value);
-const ENTITY_VALUES = entityOptions.map((o) => o.value);
+/** The address's keys for each filter (older links' `action`, `entity`, `by`, `from`, `to` keep working). */
+const URL_KEYS: Record<keyof AuditQuery, string> = {
+  q: 'q',
+  actions: 'action',
+  entity: 'entity',
+  entityId: 'entityId',
+  person: 'person',
+  actorId: 'by',
+  ip: 'ip',
+  outcomes: 'outcome',
+  integrity: 'integrity',
+  categories: 'category',
+  actorTypes: 'actorType',
+  roles: 'role',
+  severities: 'severity',
+  requestId: 'requestId',
+  sessionId: 'sessionId',
+  source: 'source',
+  from: 'from',
+  to: 'to',
+};
 
 export default function AuditLogsPage() {
-  // The log's filters, sort and page are kept in the address, so a reload or
-  // coming back finds it as it was left
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const reset = { resetKeys: ['page'] };
+
+  const [tab, setTab] = useUrlParam<Tab>('tab', 'entries', TAB_KEYS);
   const [page, setPage] = useUrlNumber('page', 1);
   const [pageSize, setPageSize] = useUrlPageSize('size', PAGINATION.AUDIT_LOGS_PER_PAGE);
-  const [action, setAction] = useUrlParam('action', '', ACTION_VALUES);
-  const [entity, setEntity] = useUrlParam('entity', '', ENTITY_VALUES);
-  const [performedBy, setPerformedBy] = useUrlSearch('by');
-  const [startDate, setStartDate] = useUrlDate('from');
-  const [endDate, setEndDate] = useUrlDate('to');
-  const [expandedRow, setExpandedRow] = useState<string | null>(null);
-  const [detailsModal, setDetailsModal] = useState<AuditLog | null>(null);
   const [sort, setSort] = useUrlServerSort();
+  const [qInput, setQ, q] = useUrlSearch('q', reset);
+  const [personInput, setPerson, person] = useUrlSearch('person', reset);
+  const [actorInput, setActor, actorId] = useUrlSearch('by', reset);
+  const [entityIdInput, setEntityId, entityId] = useUrlSearch('entityId', reset);
+  const [ipInput, setIp, ip] = useUrlSearch('ip', reset);
+  const [requestIdInput, setRequestId, requestId] = useUrlSearch('requestId', reset);
+  const [sessionIdInput, setSessionId, sessionId] = useUrlSearch('sessionId', reset);
+  const [entity, setEntity] = useUrlParam('entity', '');
+  const [source, setSource] = useUrlParam('source', '');
+  const [actions, setActions] = useUrlList<string>('action');
+  const [outcomes, setOutcomes] = useUrlList<string>('outcome');
+  const [integrity, setIntegrity] = useUrlList<string>('integrity');
+  const [categories, setCategories] = useUrlList<string>('category');
+  const [actorTypes, setActorTypes] = useUrlList<string>('actorType');
+  const [roles, setRoles] = useUrlList<string>('role');
+  const [severities, setSeverities] = useUrlList<string>('severity');
+  const [from, setFrom] = useUrlDate('from');
+  const [to, setTo] = useUrlDate('to');
+  const [openEntry, setOpenEntry] = useUrlParam('entry', '');
+  const [live, setLive] = useUrlFlag('live');
+  const [moreFilters, setMoreFilters] = useState(false);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [saveOpen, setSaveOpen] = useState(false);
+  const [viewName, setViewName] = useState('');
+  const [viewShared, setViewShared] = useState(false);
 
-  const filters: AuditLogFilters = {
+  const meta = useQuery({
+    queryKey: ['admin', 'audit', 'meta'],
+    queryFn: () => auditService.meta(),
+    staleTime: 60_000,
+  });
+  const views = useQuery({
+    queryKey: ['admin', 'audit', 'views'],
+    queryFn: () => auditService.views(),
+  });
+  const you = meta.data?.you;
+
+  /** The filters, as the address holds them (what a saved view keeps). */
+  const query: AuditQuery = useMemo(
+    () => ({
+      ...(q && { q }),
+      ...(actions.length && { actions }),
+      ...(entity && { entity }),
+      ...(entityId && { entityId }),
+      ...(person && { person }),
+      ...(actorId && { actorId }),
+      ...(ip && { ip }),
+      ...(outcomes.length && { outcomes }),
+      ...(integrity.length && { integrity }),
+      ...(categories.length && { categories }),
+      ...(actorTypes.length && { actorTypes }),
+      ...(roles.length && { roles }),
+      ...(severities.length && { severities }),
+      ...(requestId && { requestId }),
+      ...(sessionId && { sessionId }),
+      ...(source && { source }),
+      ...(from && { from }),
+      ...(to && { to }),
+    }),
+    [
+      q,
+      actions,
+      entity,
+      entityId,
+      person,
+      actorId,
+      ip,
+      outcomes,
+      integrity,
+      categories,
+      actorTypes,
+      roles,
+      severities,
+      requestId,
+      sessionId,
+      source,
+      from,
+      to,
+    ],
+  );
+  /** As the API takes them: the days as IST boundaries. */
+  const apiQuery: AuditQuery = {
+    ...query,
+    ...(from && { from: `${from}T00:00:00+05:30` }),
+    ...(to && { to: `${to}T23:59:59.999+05:30` }),
+  };
+  const params: AuditListParams = {
+    ...apiQuery,
     page,
     limit: pageSize,
-    ...(action && { action }),
-    ...(entity && { entity }),
-    ...(performedBy && { performedBy }),
-    ...(startDate && { startDate }),
-    ...(endDate && { endDate }),
-    ...sortParams(sort),
+    ...(sort ? { sortBy: sort.sortBy, sortOrder: sort.sortOrder } : {}),
   };
 
-  const { data, isLoading } = useQuery({
-    queryKey: QUERY_KEYS.ADMIN.AUDIT_LOGS(filters as unknown as Record<string, unknown>),
-    queryFn: () => adminService.getAuditLogs(filters),
+  const entries = useQuery({
+    queryKey: ['admin', 'audit', 'entries', params],
+    queryFn: () => auditService.entries(params),
+    enabled: tab === 'entries',
+    // Live: the first page again every 5 seconds
+    refetchInterval: live && page === 1 ? 5_000 : false,
+  });
+  const items = entries.data?.items ?? [];
+  const filterCount = Object.keys(query).length;
+
+  const applyFilters = (next: AuditQuery) => {
+    const sp = new URLSearchParams();
+    if (tab !== 'entries') sp.set('tab', tab);
+    for (const [key, value] of Object.entries(next) as Array<[keyof AuditQuery, unknown]>) {
+      const urlKey = URL_KEYS[key];
+      if (!urlKey || value === undefined || value === '' || value === null) continue;
+      if (Array.isArray(value)) value.forEach((v) => sp.append(urlKey, String(v)));
+      else sp.set(urlKey, String(value));
+    }
+    router.replace(`/admin/audit-logs${sp.toString() ? `?${sp}` : ''}`);
+    setSelected(new Set());
+  };
+
+  const verify = useMutation({
+    mutationFn: (body: { ids?: string[]; filters?: AuditQuery }) => auditService.verify(body),
+    onSuccess: (r) => {
+      const changed = r.counts.CHANGED ?? 0;
+      if (changed)
+        showToast.error(`${changed} of ${r.checked} entries no longer match their seal.`);
+      else showToast.success(`${r.checked.toLocaleString('en-IN')} entries checked: none changed.`);
+      setSelected(new Set());
+      queryClient.invalidateQueries({ queryKey: ['admin', 'audit'] });
+    },
+    onError: () => showToast.error('The check could not run.'),
+  });
+  const exporting = useMutation({
+    mutationFn: (format: 'csv' | 'json') =>
+      auditService.createExport({ format, filters: apiQuery }),
+    onSuccess: async (job) => {
+      if (job.status === 'READY') {
+        await auditService
+          .downloadExport(job.id)
+          .catch(() => showToast.error('The export could not be downloaded.'));
+      } else {
+        showToast.success(
+          `Export of ${job.rowCount?.toLocaleString('en-IN') ?? 'the'} entries started: it will be on the Exports tab.`,
+        );
+        setTab('exports');
+      }
+      queryClient.invalidateQueries({ queryKey: ['admin', 'audit', 'exports'] });
+    },
+    onError: () => showToast.error('The export could not be started.'),
+  });
+  const saveView = useMutation({
+    mutationFn: () =>
+      auditService.createView({ name: viewName, filters: query, shared: viewShared }),
+    onSuccess: () => {
+      showToast.success('View saved.');
+      setViewName('');
+      setViewShared(false);
+      queryClient.invalidateQueries({ queryKey: ['admin', 'audit', 'views'] });
+    },
+    onError: () => showToast.error('The view could not be saved.'),
+  });
+  const deleteView = useMutation({
+    mutationFn: (id: string) => auditService.deleteView(id),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['admin', 'audit', 'views'] }),
   });
 
-  const logs = data?.data?.items || [];
-  const pagination = data?.data;
-
-  const toggleRow = (id: string) => {
-    setExpandedRow(expandedRow === id ? null : id);
+  const opts = {
+    actions: (meta.data?.actions ?? []).map((a) => ({
+      value: a.action,
+      label: `${a.label}${a.count ? ` (${a.count.toLocaleString('en-IN')})` : ''}`,
+    })),
+    entities: [
+      { value: '', label: 'All record types' },
+      ...(meta.data?.entities ?? []).map((e) => ({
+        value: e.entity,
+        label: `${entityLabel(e.entity)} (${e.count})`,
+      })),
+    ],
+    categories: Object.entries(CATEGORY_LABEL).map(([value, label]) => ({ value, label })),
+    outcomes: Object.entries(OUTCOME).map(([value, o]) => ({ value, label: o.label })),
+    integrity: [
+      ...Object.entries(INTEGRITY).map(([value, i]) => ({ value, label: i.label })),
+      { value: 'NOT_CHECKED', label: 'Not checked yet' },
+    ],
+    actorTypes: Object.entries(ACTOR_TYPE_LABEL).map(([value, label]) => ({ value, label })),
+    roles: (meta.data?.roles ?? ['CANDIDATE', 'EMPLOYER', 'ADMIN', 'SUPER_ADMIN']).map((r) => ({
+      value: r,
+      label: r,
+    })),
+    severities: Object.entries(SEVERITY).map(([value, s]) => ({ value, label: s.label })),
+    sources: [
+      { value: '', label: 'Anywhere' },
+      ...(meta.data?.sources ?? [])
+        .filter((s) => s.source)
+        .map((s) => ({ value: s.source!, label: `${s.source} (${s.count})` })),
+    ],
+    views: [
+      { value: '', label: 'Saved views…' },
+      ...(views.data ?? []).map((v) => ({
+        value: v.id,
+        label: `${v.name}${v.shared ? ' (shared)' : ''}`,
+      })),
+    ],
   };
 
-  const th = 'px-4 py-3 text-left font-medium text-[var(--text-secondary)]';
-  const columns: DataTableColumn<AuditLog>[] = [
-    {
-      id: 'timestamp',
-      header: 'Timestamp',
-      type: 'date',
-      sortKey: 'createdAt',
-      value: (log) => log.createdAt,
-      headerClassName: th,
-      cellClassName: 'px-4 py-3 whitespace-nowrap text-[var(--text-muted)]',
-      cell: (log) => formatDate(log.createdAt, 'MMM dd, yyyy HH:mm'),
-    },
-    {
-      id: 'action',
-      header: 'Action',
-      type: 'enum',
-      sortKey: 'action',
-      value: (log) => log.action,
-      headerClassName: th,
-      cellClassName: 'px-4 py-3 font-medium text-[var(--text)]',
-      cell: (log) => log.action,
-    },
-    {
-      id: 'entity',
-      header: 'Entity Type',
-      type: 'enum',
-      sortKey: 'entity',
-      value: (log) => log.entity,
-      headerClassName: th,
-      cellClassName: 'px-4 py-3 text-[var(--text-secondary)]',
-      cell: (log) => log.entity,
-    },
-    {
-      id: 'entityId',
-      header: 'Entity ID',
-      sortKey: 'entityId',
-      value: (log) => log.entityId,
-      headerClassName: th,
-      cellClassName: 'px-4 py-3 font-mono text-xs text-[var(--text-muted)]',
-      cell: (log) =>
-        log.entityId ? (
-          <Tooltip content={log.entityId}>
-            <span>
-              {log.entityId.length > 12 ? `${log.entityId.substring(0, 12)}...` : log.entityId}
-            </span>
-          </Tooltip>
-        ) : (
-          <span className="text-[var(--text-muted)]">-</span>
-        ),
-    },
-    {
-      id: 'user',
-      header: 'User',
-      sortKey: 'user',
-      value: (log) => log.user?.email || (log.performedBy ? null : 'System'),
-      headerClassName: th,
-      cellClassName: 'px-4 py-3 text-[var(--text-secondary)]',
-      cell: (log) => log.user?.email || (log.performedBy ? '-' : 'System'),
-    },
-    {
-      id: 'ipAddress',
-      header: 'IP Address',
-      sortKey: 'ipAddress',
-      value: (log) => log.ipAddress,
-      headerClassName: th,
-      cellClassName: 'px-4 py-3 text-[var(--text-muted)]',
-      cell: (log) => log.ipAddress || '-',
-    },
-    {
-      id: 'details',
-      header: 'Details',
-      pin: 'end',
-      exportValue: (log) => (log.details ? JSON.stringify(log.details) : null),
-      headerClassName: 'px-4 py-3 text-center font-medium text-[var(--text-secondary)]',
-      cellClassName: 'px-4 py-3 text-center',
-      cell: (log) =>
-        log.details ? (
-          <Tooltip content={expandedRow === log.id ? 'Hide log details' : 'View log details'}>
-            <button
-              type="button"
-              onClick={() => toggleRow(log.id)}
-              className="text-primary inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition-colors hover:bg-[var(--bg-secondary)]"
-            >
-              {expandedRow === log.id ? (
-                <>
-                  Hide <ChevronUp className="h-3 w-3" />
-                </>
-              ) : (
-                <>
-                  View <ChevronDown className="h-3 w-3" />
-                </>
-              )}
-            </button>
-          </Tooltip>
-        ) : (
-          <span className="text-[var(--text-muted)]">-</span>
-        ),
-    },
+  const tabs = [
+    { key: 'entries', label: 'Entries' },
+    { key: 'dashboard', label: 'Dashboard' },
+    { key: 'integrity', label: 'Integrity' },
+    ...(you?.canExport ? [{ key: 'exports', label: 'Exports' }] : []),
+    { key: 'retention', label: 'Retention and holds' },
+    ...(you?.canManage ? [{ key: 'settings', label: 'Alerts and streaming' }] : []),
   ];
 
   return (
@@ -346,181 +309,418 @@ export default function AuditLogsPage() {
       requiredPermission="platform.audit_logs.view"
     >
       <div className="space-y-6">
-        {/* Header */}
-        <div>
-          <h1 className="text-2xl font-bold text-[var(--text)]">Audit Logs</h1>
-          <p className="mt-1 text-sm text-[var(--text-muted)]">
-            Track all admin actions and platform events.
-          </p>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h1 className="text-2xl font-bold text-[var(--text)]">Audit Logs</h1>
+            <p className="mt-1 text-sm text-[var(--text-muted)]">
+              Everything people and the platform did, sealed so a change shows, and kept by kind:
+              security, admin and finance 8 years, user actions 3, data access 1.
+            </p>
+          </div>
+          {meta.data && !meta.data.sealKey && (
+            <Badge variant="warning">Entries are sealed without the key</Badge>
+          )}
         </div>
 
-        {/* Filters */}
-        <Card>
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
-            <Select
-              options={actionOptions}
-              value={action}
-              onChange={(val) => {
-                setAction(val);
-                setPage(1);
-              }}
-              placeholder="All Actions"
-              searchable
-            />
-            <Select
-              options={entityOptions}
-              value={entity}
-              onChange={(val) => {
-                setEntity(val);
-                setPage(1);
-              }}
-              placeholder="All Entity Types"
-            />
-            <Input
-              placeholder="Filter by user ID..."
-              value={performedBy}
-              onChange={(e) => {
-                setPerformedBy(e.target.value);
-                setPage(1);
-              }}
-              leftIcon={<Search className="h-4 w-4" />}
-            />
-            <DatePicker
-              label="Start Date"
-              value={startDate}
-              onChange={(val) => {
-                setStartDate(val);
-                setPage(1);
-              }}
-              leftIcon={<CalendarDays className="h-4 w-4" />}
-            />
-            <DatePicker
-              label="End Date"
-              value={endDate}
-              onChange={(val) => {
-                setEndDate(val);
-                setPage(1);
-              }}
-              leftIcon={<CalendarDays className="h-4 w-4" />}
-            />
-          </div>
-        </Card>
+        <Tabs tabs={tabs} activeTab={tab} onChange={(k) => setTab(k as Tab)} />
 
-        {/* Logs Table */}
-        <Card padding="sm">
-          {isLoading ? (
-            <div className="space-y-3 p-4">
-              {Array.from({ length: 8 }).map((_, i) => (
-                <Skeleton key={i} variant="rect" height={40} />
-              ))}
+        {tab === 'entries' && (
+          <>
+            <Card>
+              <div className="space-y-4">
+                <div className="grid gap-3 lg:grid-cols-[1fr_auto]">
+                  <Input
+                    placeholder="Search: an action, a person, an id, an IP, a reason or anything in the details…"
+                    value={qInput}
+                    onChange={(e) => setQ(e.target.value)}
+                    leftIcon={<Search className="h-4 w-4" />}
+                  />
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="w-56">
+                      <Select
+                        options={opts.views}
+                        value=""
+                        onChange={(id) => {
+                          const view = views.data?.find((v) => v.id === id);
+                          if (view) applyFilters(view.filters);
+                        }}
+                        placeholder="Saved views…"
+                        clearable={false}
+                      />
+                    </div>
+                    <Button
+                      variant="outline"
+                      size="md"
+                      onClick={() => setSaveOpen(true)}
+                      tooltip="Save or manage views"
+                    >
+                      <Bookmark className="h-4 w-4" />
+                    </Button>
+                  </div>
+                </div>
+
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                  <Select
+                    multiple
+                    searchable
+                    options={opts.actions}
+                    value={actions}
+                    onChange={(v) => {
+                      setActions(v);
+                      setPage(1);
+                    }}
+                    placeholder="Any action"
+                  />
+                  <Input
+                    placeholder="Person: a name or email"
+                    value={personInput}
+                    onChange={(e) => setPerson(e.target.value)}
+                  />
+                  <Select
+                    options={opts.entities}
+                    value={entity}
+                    onChange={(v) => {
+                      setEntity(v);
+                      setPage(1);
+                    }}
+                    placeholder="All record types"
+                    searchable
+                  />
+                  <Input
+                    placeholder="Record id"
+                    value={entityIdInput}
+                    onChange={(e) => setEntityId(e.target.value)}
+                  />
+                  <Select
+                    multiple
+                    options={opts.categories}
+                    value={categories}
+                    onChange={(v) => {
+                      setCategories(v);
+                      setPage(1);
+                    }}
+                    placeholder="Any kind"
+                  />
+                  <Select
+                    multiple
+                    options={opts.outcomes}
+                    value={outcomes}
+                    onChange={(v) => {
+                      setOutcomes(v);
+                      setPage(1);
+                    }}
+                    placeholder="Any outcome"
+                  />
+                  <Select
+                    multiple
+                    options={opts.integrity}
+                    value={integrity}
+                    onChange={(v) => {
+                      setIntegrity(v);
+                      setPage(1);
+                    }}
+                    placeholder="Any integrity"
+                  />
+                  <Input
+                    placeholder="IP address (or its start)"
+                    value={ipInput}
+                    onChange={(e) => setIp(e.target.value)}
+                  />
+                </div>
+
+                {moreFilters && (
+                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                    <Select
+                      multiple
+                      options={opts.actorTypes}
+                      value={actorTypes}
+                      onChange={(v) => {
+                        setActorTypes(v);
+                        setPage(1);
+                      }}
+                      placeholder="Any kind of actor"
+                    />
+                    <Select
+                      multiple
+                      options={opts.roles}
+                      value={roles}
+                      onChange={(v) => {
+                        setRoles(v);
+                        setPage(1);
+                      }}
+                      placeholder="Any role"
+                    />
+                    <Select
+                      multiple
+                      options={opts.severities}
+                      value={severities}
+                      onChange={(v) => {
+                        setSeverities(v);
+                        setPage(1);
+                      }}
+                      placeholder="Any severity"
+                    />
+                    <Select
+                      options={opts.sources}
+                      value={source}
+                      onChange={(v) => {
+                        setSource(v);
+                        setPage(1);
+                      }}
+                      placeholder="Anywhere"
+                    />
+                    <Input
+                      placeholder="Person's id"
+                      value={actorInput}
+                      onChange={(e) => setActor(e.target.value)}
+                    />
+                    <Input
+                      placeholder="Request id"
+                      value={requestIdInput}
+                      onChange={(e) => setRequestId(e.target.value)}
+                    />
+                    <Input
+                      placeholder="Session id"
+                      value={sessionIdInput}
+                      onChange={(e) => setSessionId(e.target.value)}
+                    />
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-end gap-2">
+                  {PRESETS.map((p) => {
+                    const on = from === p.from() && !to;
+                    return (
+                      <Button
+                        key={p.label}
+                        size="sm"
+                        variant={on ? 'primary' : 'outline'}
+                        onClick={() => {
+                          setFrom(p.from());
+                          setTo('');
+                          setPage(1);
+                        }}
+                      >
+                        {p.label}
+                      </Button>
+                    );
+                  })}
+                  <div className="w-40">
+                    <DatePicker
+                      label="From"
+                      value={from}
+                      onChange={(v) => {
+                        setFrom(v);
+                        setPage(1);
+                      }}
+                    />
+                  </div>
+                  <div className="w-40">
+                    <DatePicker
+                      label="To"
+                      value={to}
+                      onChange={(v) => {
+                        setTo(v);
+                        setPage(1);
+                      }}
+                    />
+                  </div>
+                  <Button size="sm" variant="ghost" onClick={() => setMoreFilters((m) => !m)}>
+                    {moreFilters ? 'Fewer filters' : 'More filters'}
+                  </Button>
+                  {filterCount > 0 && (
+                    <Button size="sm" variant="ghost" onClick={() => applyFilters({})}>
+                      <X className="h-4 w-4" /> Clear {filterCount}{' '}
+                      {filterCount === 1 ? 'filter' : 'filters'}
+                    </Button>
+                  )}
+                </div>
+              </div>
+            </Card>
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-sm text-[var(--text-secondary)]">
+                {entries.data ? `${entries.data.total.toLocaleString('en-IN')} entries` : ''}
+                {selected.size > 0 ? ` · ${selected.size} selected` : ''}
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  size="sm"
+                  variant={live ? 'primary' : 'outline'}
+                  onClick={() => {
+                    setLive(!live);
+                    setPage(1);
+                  }}
+                  tooltip="The newest entries, every 5 seconds"
+                >
+                  <Radio className="h-4 w-4" /> {live ? 'Live' : 'Go live'}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  isLoading={verify.isPending}
+                  onClick={() =>
+                    verify.mutate(selected.size ? { ids: [...selected] } : { filters: apiQuery })
+                  }
+                  tooltip={
+                    selected.size
+                      ? 'Check the selected entries against their seals'
+                      : 'Check every entry these filters match (up to 5,000)'
+                  }
+                >
+                  <ShieldCheck className="h-4 w-4" /> Verify{' '}
+                  {selected.size ? `${selected.size} selected` : 'all matching'}
+                </Button>
+                {you?.canExport && (
+                  <>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      isLoading={exporting.isPending && exporting.variables === 'csv'}
+                      onClick={() => exporting.mutate('csv')}
+                    >
+                      <Download className="h-4 w-4" /> Export CSV
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      isLoading={exporting.isPending && exporting.variables === 'json'}
+                      onClick={() => exporting.mutate('json')}
+                    >
+                      <Download className="h-4 w-4" /> Export JSON
+                    </Button>
+                  </>
+                )}
+              </div>
             </div>
-          ) : logs.length > 0 ? (
-            <DataTable
-              id="admin-audit-logs"
-              mode="server"
-              data={logs}
-              columns={columns}
-              rowKey={(log) => log.id}
-              serverSort={{
-                value: sort,
-                onChange: (next) => {
-                  setSort(next);
-                  setPage(1);
-                },
-              }}
-              exportCsv="audit-logs"
-              headRowClassName="border-b border-[var(--border)]"
-              bodyClassName="divide-y divide-[var(--border)]"
-              rowClassName="transition-colors hover:bg-[var(--bg-secondary)]"
-              renderAfterRow={(log, _index, colSpan) =>
-                expandedRow === log.id && log.details ? (
-                  <tr>
-                    <td colSpan={colSpan} className="bg-[var(--bg-secondary)] px-4 py-3">
-                      <div className="flex items-start justify-between gap-4">
-                        <pre className="flex-1 overflow-x-auto rounded-lg border border-[var(--border)] bg-white p-3 font-mono text-xs text-[var(--text-secondary)]">
-                          {JSON.stringify(log.details, null, 2)}
-                        </pre>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          tooltip="View full log details in modal"
-                          onClick={() => setDetailsModal(log)}
-                        >
-                          Full View
-                        </Button>
-                      </div>
-                    </td>
-                  </tr>
-                ) : null
-              }
-            />
-          ) : (
-            <EmptyState
-              icon={Shield}
-              title="No audit logs found"
-              description="Try adjusting your filters or check back later."
-            />
-          )}
-        </Card>
 
-        {/* Pagination */}
-        {pagination && (
-          <Pagination
-            currentPage={page}
-            totalPages={pagination.totalPages}
-            onPageChange={setPage}
-            totalItems={pagination.total}
-            pageSize={pageSize}
-            onPageSizeChange={(s) => {
-              setPageSize(s);
-              setPage(1);
-            }}
-          />
+            <Card padding="sm">
+              {entries.isLoading ? (
+                <div className="space-y-3 p-4">
+                  {Array.from({ length: 8 }).map((_, i) => (
+                    <Skeleton key={i} variant="rect" height={40} />
+                  ))}
+                </div>
+              ) : items.length > 0 ? (
+                <AuditEntriesTable
+                  id="admin-audit-logs"
+                  entries={items}
+                  sort={sort}
+                  onSort={(next) => {
+                    setSort(next);
+                    setPage(1);
+                  }}
+                  onOpen={(id) => setOpenEntry(id)}
+                  selected={selected}
+                  onSelect={(ids, on) =>
+                    setSelected((prev) => {
+                      const next = new Set(prev);
+                      ids.forEach((id) => (on ? next.add(id) : next.delete(id)));
+                      return next;
+                    })
+                  }
+                />
+              ) : (
+                <EmptyState
+                  icon={ShieldCheck}
+                  title="No audit entries found"
+                  description="Try other filters, or a longer period."
+                />
+              )}
+            </Card>
+
+            {entries.data && (
+              <Pagination
+                currentPage={page}
+                totalPages={entries.data.totalPages}
+                onPageChange={setPage}
+                totalItems={entries.data.total}
+                pageSize={pageSize}
+                onPageSizeChange={(s) => {
+                  setPageSize(s);
+                  setPage(1);
+                }}
+              />
+            )}
+          </>
         )}
 
-        {/* Details Modal */}
-        <Modal
-          isOpen={!!detailsModal}
-          onClose={() => setDetailsModal(null)}
-          title="Audit Log Details"
-          size="lg"
-        >
-          {detailsModal && (
-            <div className="space-y-4">
-              <div className="grid gap-3 sm:grid-cols-2">
-                <DetailField label="Action" value={detailsModal.action} />
-                <DetailField label="Entity Type" value={detailsModal.entity} />
-                <DetailField label="Entity ID" value={detailsModal.entityId || '-'} />
-                <DetailField label="User Email" value={detailsModal.user?.email || '-'} />
-                <DetailField label="Performed By" value={detailsModal.performedBy || 'System'} />
-                <DetailField label="IP Address" value={detailsModal.ipAddress || '-'} />
-                <DetailField
-                  label="Timestamp"
-                  value={formatDate(detailsModal.createdAt, 'MMM dd, yyyy HH:mm:ss')}
-                />
-                <DetailField label="User Agent" value={detailsModal.userAgent || '-'} />
-              </div>
-              {detailsModal.details && (
-                <div>
-                  <p className="mb-2 text-sm font-medium text-[var(--text)]">Details</p>
-                  <pre className="overflow-x-auto rounded-lg border border-[var(--border)] bg-[var(--bg-secondary)] p-4 font-mono text-xs text-[var(--text-secondary)]">
-                    {JSON.stringify(detailsModal.details, null, 2)}
-                  </pre>
-                </div>
+        {tab === 'dashboard' && <AuditDashboard />}
+        {tab === 'integrity' && <AuditIntegrityPanel canManage={Boolean(you?.canManage)} />}
+        {tab === 'exports' && you?.canExport && <AuditExportsPanel />}
+        {tab === 'retention' && <AuditRetentionPanel canManage={Boolean(you?.canManage)} />}
+        {tab === 'settings' && you?.canManage && <AuditSettingsPanel />}
+
+        <AuditEntryModal
+          entryId={openEntry || null}
+          onClose={() => setOpenEntry('')}
+          onOpen={(id) => setOpenEntry(id)}
+        />
+
+        <Modal isOpen={saveOpen} onClose={() => setSaveOpen(false)} title="Saved views" size="md">
+          <div className="space-y-4">
+            <div className="space-y-3">
+              <Input
+                label="Save these filters as"
+                value={viewName}
+                onChange={(e) => setViewName(e.target.value)}
+                placeholder="e.g. Failed staff sign-ins"
+              />
+              <Checkbox
+                label="Shared with everyone who can open the audit log"
+                checked={viewShared}
+                onChange={(e) => setViewShared(e.target.checked)}
+              />
+              <Button
+                size="sm"
+                disabled={!viewName.trim() || filterCount === 0}
+                isLoading={saveView.isPending}
+                onClick={() => saveView.mutate()}
+              >
+                Save view
+              </Button>
+              {filterCount === 0 && (
+                <p className="text-xs text-[var(--text-muted)]">Choose some filters first.</p>
               )}
             </div>
-          )}
+            <ul className="divide-y divide-[var(--border)] rounded-lg border border-[var(--border)]">
+              {(views.data ?? []).map((v) => (
+                <li
+                  key={v.id}
+                  className="flex items-center justify-between gap-3 px-3 py-2 text-sm"
+                >
+                  <button
+                    type="button"
+                    className="text-primary text-left hover:underline"
+                    onClick={() => {
+                      applyFilters(v.filters);
+                      setSaveOpen(false);
+                    }}
+                  >
+                    {v.name}
+                    {v.shared && (
+                      <span className="ml-2 text-xs text-[var(--text-muted)]">shared</span>
+                    )}
+                  </button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => deleteView.mutate(v.id)}
+                    tooltip="Delete this view"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </Button>
+                </li>
+              ))}
+              {(views.data ?? []).length === 0 && (
+                <li className="px-3 py-4 text-center text-sm text-[var(--text-muted)]">
+                  No saved views yet.
+                </li>
+              )}
+            </ul>
+          </div>
         </Modal>
       </div>
     </DashboardLayout>
-  );
-}
-
-function DetailField({ label, value }: { label: string; value: string }) {
-  return (
-    <div>
-      <p className="text-xs text-[var(--text-muted)]">{label}</p>
-      <p className="text-sm font-medium break-all text-[var(--text)]">{value}</p>
-    </div>
   );
 }

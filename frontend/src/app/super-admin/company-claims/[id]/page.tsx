@@ -59,6 +59,7 @@ import {
   type ClaimEvent,
 } from '@/types/company-claim';
 import { REGISTRY_FLAG_CODES, registryRedFlagOf } from '@/types/company-integrity';
+import AuditHistoryLink from '@/components/audit/AuditHistoryLink';
 
 /**
  * One company claim: what the claimant declared next to what the company
@@ -146,6 +147,7 @@ export default function CompanyClaimPage() {
         <span className="flex flex-wrap items-center gap-2">
           Claim <span className="font-mono">{claim.reference}</span>
           <ClaimStatusBadge status={claim.status} />
+          <AuditHistoryLink kind="record" id={claim.id} entity="CompanyClaim" />
         </span>
       }
       description={`${company.companyName} · ${CLAIM_SUBJECT_LABEL[claim.subject]} · submitted ${fmtDateTime(claim.createdAt)}`}

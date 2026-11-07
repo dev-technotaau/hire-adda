@@ -1,4 +1,5 @@
-import { Worker, type Job } from 'bullmq';
+import { type Job } from 'bullmq';
+import { Worker } from '../jobs/audited-worker';
 import { redis } from '../config/redis';
 import logger from '../config/logger';
 import { FEW_RUNS, INGEST_QUEUES, type RunLane } from './queues';

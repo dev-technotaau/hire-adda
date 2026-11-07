@@ -107,6 +107,8 @@ export const firebaseLogin = async (
       // On an account with MFA nothing is signed in, or changed, until the code checks out.
       if (user.mfaEnabled) {
         const mfaToken = await startMfaChallenge(user.id);
+        res.locals.auditOutcome = 'INCOMPLETE';
+        res.locals.auditReason = 'MFA_REQUIRED: waiting for the second factor';
         res.status(200).json({
           status: 'success',
           message: 'MFA required',

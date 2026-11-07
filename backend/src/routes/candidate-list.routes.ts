@@ -11,6 +11,7 @@ import {
   updateMemberNotesSchema,
 } from '../schemas/candidate-list.schema';
 import { Role } from '@prisma/client';
+import { audit } from '../middleware/audit';
 
 const router = Router();
 
@@ -20,22 +21,42 @@ router.use(protect, restrictTo(Role.EMPLOYER));
 router.use(requireTeamPermission('candidates.search'));
 
 // List CRUD
-router.post('/', validate({ body: createListSchema }), candidateListController.createList);
+router.post(
+  '/',
+  validate({ body: createListSchema }),
+  audit('CANDIDATE_LIST_CREATE', 'CandidateList'),
+  candidateListController.createList
+);
 router.get('/', candidateListController.getLists);
 router.get('/:listId', candidateListController.getList);
-router.put('/:listId', validate({ body: updateListSchema }), candidateListController.updateList);
-router.delete('/:listId', candidateListController.deleteList);
+router.put(
+  '/:listId',
+  validate({ body: updateListSchema }),
+  audit('CANDIDATE_LIST_UPDATE', 'CandidateList'),
+  candidateListController.updateList
+);
+router.delete(
+  '/:listId',
+  audit('CANDIDATE_LIST_DELETE', 'CandidateList'),
+  candidateListController.deleteList
+);
 
 // List member management
 router.post(
   '/:listId/candidates',
   validate({ body: addCandidatesToListSchema }),
+  audit('CANDIDATE_LIST_ADD', 'CandidateList', { idParam: 'listId' }),
   candidateListController.addCandidatesToList
 );
-router.delete('/:listId/candidates/:candidateId', candidateListController.removeCandidateFromList);
+router.delete(
+  '/:listId/candidates/:candidateId',
+  audit('CANDIDATE_LIST_REMOVE', 'CandidateList', { idParam: 'listId' }),
+  candidateListController.removeCandidateFromList
+);
 router.patch(
   '/:listId/candidates/:candidateId/notes',
   validate({ body: updateMemberNotesSchema }),
+  audit('CANDIDATE_LIST_NOTES_UPDATE', 'CandidateList', { idParam: 'listId' }),
   candidateListController.updateMemberNotes
 );
 

@@ -23,6 +23,19 @@ interface GeoIP {
   city?: string;
 }
 
+/** A sign-in too far from the previous one for the time between them. */
+export interface ImpossibleTravel {
+  /** For the log: "Suspicious login: 2140km from previous location (Bengaluru → Dubai) in 35 minutes" */
+  message: string;
+  distanceKm: number;
+  /** Where the previous sign-in was: its city, else its country */
+  from: string;
+  /** Where this one was */
+  to: string;
+  /** Minutes since the previous sign-in */
+  minutes: number;
+}
+
 /**
  * Calculate distance between two coordinates using Haversine formula.
  */
@@ -68,13 +81,13 @@ async function geolocateIp(ip: string): Promise<GeoIP | null> {
 
 /**
  * Check for impossible travel between current and previous login.
- * Returns a warning message if suspicious, null if OK.
+ * Returns what was seen if suspicious (the alert email states it), null if OK.
  */
 export async function checkImpossibleTravel(
   currentIp: string,
   previousIp: string | null,
   previousLoginAt: Date | null
-): Promise<string | null> {
+): Promise<ImpossibleTravel | null> {
   if (!previousIp || !previousLoginAt) return null;
   if (currentIp === previousIp) return null;
 
@@ -102,9 +115,12 @@ export async function checkImpossibleTravel(
     const requiredSpeed = distanceKm / timeDiffHours;
 
     if (requiredSpeed > MAX_TRAVEL_SPEED_KMH) {
-      const msg = `Suspicious login: ${Math.round(distanceKm)}km from previous location (${previousGeo.city || previousGeo.country} → ${currentGeo.city || currentGeo.country}) in ${Math.round(timeDiffHours * 60)} minutes`;
-      logger.warn(`Impossible travel detected: ${msg}`);
-      return msg;
+      const from = previousGeo.city || previousGeo.country || 'an unknown place';
+      const to = currentGeo.city || currentGeo.country || 'an unknown place';
+      const minutes = Math.round(timeDiffHours * 60);
+      const message = `Suspicious login: ${Math.round(distanceKm)}km from previous location (${from} → ${to}) in ${minutes} minutes`;
+      logger.warn(`Impossible travel detected: ${message}`);
+      return { message, distanceKm: Math.round(distanceKm), from, to, minutes };
     }
 
     return null;

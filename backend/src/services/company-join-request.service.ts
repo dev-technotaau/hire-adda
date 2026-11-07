@@ -751,10 +751,43 @@ export async function unblockRequester(userId: string, blockId: string) {
 
 /** Requests past their date lapse (the integrity sweep). */
 export async function expireJoinRequests(): Promise<number> {
-  const res = await prisma.companyJoinRequest.updateMany({
+  // Read first, so each request closed has its own entry (audit/system-changes.ts)
+  const due = await prisma.companyJoinRequest.findMany({
     where: { status: S.PENDING, expiresAt: { lt: new Date() } },
+    select: { id: true, requesterUserId: true, companyId: true },
+    take: 5000,
+  });
+  if (due.length === 0) return 0;
+  const ids = due.map((r) => r.id);
+  const res = await prisma.companyJoinRequest.updateMany({
+    where: { id: { in: ids }, status: S.PENDING },
     data: { status: S.EXPIRED },
   });
+  if (res.count > 0) {
+    // Not one answered while this ran
+    const ended = new Set(
+      (
+        await prisma.companyJoinRequest.findMany({
+          where: { id: { in: ids }, status: S.EXPIRED },
+          select: { id: true },
+        })
+      ).map((r) => r.id)
+    );
+    const { recordSystemChanges, changed } = await import('../audit/system-changes');
+    await recordSystemChanges(
+      'COMPANY_JOIN_REQUEST_EXPIRED',
+      'CompanyJoinRequest',
+      due
+        .filter((r) => ended.has(r.id))
+        .map((r) => ({
+          entityId: r.id,
+          subjectId: r.requesterUserId,
+          changes: changed('status', S.PENDING, S.EXPIRED),
+          details: { companyId: r.companyId },
+        })),
+      'No one answered it in time'
+    );
+  }
   return res.count;
 }
 

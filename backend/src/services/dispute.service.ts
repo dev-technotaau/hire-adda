@@ -10,6 +10,7 @@ import logger from '../config/logger';
 import type { RazorpayWebhookPayload } from './razorpay-webhook.service';
 import { workItem } from './staff-work-items';
 import { getRazorpayClient, withRazorpaySpan } from '../config/razorpay';
+import { istDate } from '../utils/ist-time';
 
 interface RazorpayDisputeEntity {
   id: string;
@@ -113,7 +114,7 @@ async function notifySuperAdminsOfDispute(
       .send({
         userId: a.id,
         title: 'New chargeback / dispute',
-        message: `Dispute ${entity.id} — ₹${entity.amount / 100}. Reason: ${entity.reason_description ?? entity.reason_code ?? 'unknown'}. Respond by ${entity.respond_by ? new Date(entity.respond_by * 1000).toLocaleDateString() : 'soon'}.`,
+        message: `Dispute ${entity.id} — ₹${entity.amount / 100}. Reason: ${entity.reason_description ?? entity.reason_code ?? 'unknown'}. Respond by ${entity.respond_by ? istDate(entity.respond_by * 1000) : 'soon'}.`,
         type: 'WARNING',
         category: 'billing',
         link: `/super-admin/billing/disputes/${entity.id}`,
@@ -186,6 +187,9 @@ export async function syncDisputes(): Promise<{ synced: number }> {
 
   const items = result?.items ?? [];
   let synced = 0;
+  // A dispute new here, or whose status moved on, gets an entry (audit/system-changes.ts)
+  const { recordSystemChanges, changed } = await import('../audit/system-changes');
+  const recorded: Array<Parameters<typeof recordSystemChanges>[2][number]> = [];
   for (const entity of items) {
     try {
       const payment = await prisma.payment.findUnique({
@@ -193,7 +197,11 @@ export async function syncDisputes(): Promise<{ synced: number }> {
       });
       if (!payment) continue;
       const status = STATUS_MAP[(entity.status ?? '').toLowerCase()] ?? DisputeStatus.OPEN;
-      await prisma.dispute.upsert({
+      const before = await prisma.dispute.findUnique({
+        where: { razorpayDisputeId: entity.id },
+        select: { status: true },
+      });
+      const saved = await prisma.dispute.upsert({
         where: { razorpayDisputeId: entity.id },
         create: {
           paymentId: payment.id,
@@ -215,10 +223,29 @@ export async function syncDisputes(): Promise<{ synced: number }> {
         },
       });
       synced += 1;
+      if (!before || before.status !== saved.status) {
+        recorded.push({
+          entityId: saved.id,
+          subjectId: payment.userId,
+          changes: changed('status', before?.status ?? null, saved.status),
+          details: {
+            razorpayDisputeId: entity.id,
+            paymentId: payment.id,
+            amountPaise: entity.amount,
+            reasonCode: entity.reason_code ?? null,
+          },
+        });
+      }
     } catch (err) {
       logger.error('Dispute sync upsert failed', { id: entity.id, err });
     }
   }
+  await recordSystemChanges(
+    'BILLING_DISPUTE_SYNCED',
+    'Dispute',
+    recorded,
+    "Read from Razorpay's disputes"
+  );
   logger.info(`Synced ${synced}/${items.length} disputes from Razorpay`);
   return { synced };
 }

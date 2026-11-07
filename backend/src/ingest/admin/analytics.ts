@@ -192,7 +192,11 @@ async function engineHistory(range: Range) {
     select: { createdAt: true, details: true, performedBy: true },
   });
   const stateOf = (d: unknown) => {
-    const action = (d as { body?: { action?: string } } | null)?.body?.action;
+    const details = d as { body?: { action?: string }; outcome?: string } | null;
+    // A request that failed or never finished changed nothing (such attempts
+    // are logged, marked, since 6 Nov 2026: middleware/audit.ts)
+    if (details?.outcome) return undefined;
+    const action = details?.body?.action;
     return action ? ACTION_STATE[action] : undefined;
   };
   let state: 'RUNNING' | 'PAUSED' | 'STOPPED' = 'STOPPED';

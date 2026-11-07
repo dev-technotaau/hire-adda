@@ -61,6 +61,12 @@ async function proxyRequest(
   if (ua) headers.set('user-agent', ua);
   const fingerprint = request.headers.get('x-device-fingerprint');
   if (fingerprint) headers.set('x-device-fingerprint', fingerprint);
+  // Where the visitor is (Cloudflare's visitor-location headers), for the
+  // audit trail's country and city (backend audit/context.ts).
+  for (const name of ['cf-ipcountry', 'cf-ipcity']) {
+    const value = request.headers.get(name);
+    if (value) headers.set(name, value);
+  }
 
   // App-specific custom headers the backend's middleware reads.
   // Without explicit forwarding the proxy silently drops them and the

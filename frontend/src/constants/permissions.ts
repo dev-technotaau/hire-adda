@@ -252,6 +252,9 @@ export const PERM = {
 
   // ── Platform ──
   PLATFORM_AUDIT_LOGS_VIEW: 'platform.audit_logs.view',
+  PLATFORM_AUDIT_LOGS_EXPORT: 'platform.audit_logs.export',
+  PLATFORM_AUDIT_LOGS_VIEW_SENSITIVE: 'platform.audit_logs.view_sensitive',
+  PLATFORM_AUDIT_LOGS_MANAGE: 'platform.audit_logs.manage',
   PLATFORM_FEATURE_FLAGS_VIEW: 'platform.feature_flags.view',
   PLATFORM_SYSTEM_CONFIG_VIEW: 'platform.system_config.view',
   PLATFORM_EMAIL_TEMPLATES_VIEW: 'platform.email_templates.view',

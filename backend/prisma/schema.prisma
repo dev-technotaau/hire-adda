@@ -286,7 +286,7 @@ model Session {
 }
 
 model AuditLog {
-  id          String   @id @default(uuid())
+  id          String    @id @default(uuid())
   action      String // e.g., "CREATE_JOB", "DELETE_USER"
   entity      String // e.g., "Job", "User"
   entityId    String? // ID of the affected entity
@@ -295,8 +295,57 @@ model AuditLog {
   ipAddress   String?
   userAgent   String?
   checksum    String? // SHA-256 integrity checksum
-  isArchived  Boolean  @default(false)
-  createdAt   DateTime @default(now())
+  /// The person's id as written (services/audit-seal.ts). Linked to nothing,
+  /// so deleting the account clears `performedBy` but keeps this.
+  actorId     String?
+  /// HMAC seal over the entry's facts: `h1.<key id>:<hex>`, or `s1:<hex>` when
+  /// sealed without the key. Entries from before 6 Nov 2026 are sealed later.
+  seal        String?
+  /// When the seal was made: the entry's own time, or later for older entries
+  sealedAt    DateTime?
+  isArchived  Boolean   @default(false)
+  createdAt   DateTime  @default(now())
+
+  // ── The standard entry shape (backend/src/audit, 6 Nov 2026) ──────────
+  /// The action's category (audit/registry.ts): SECURITY, ADMIN, FINANCE, USER, READ
+  category           String?
+  /// INFO, NOTICE, WARNING or CRITICAL (the registry's)
+  severity           String?
+  /// SUCCESS, FAILED or INCOMPLETE (the client left before the response)
+  outcome            String?
+  /// USER, SYSTEM, WEBHOOK, API or ANONYMOUS
+  actorType          String?
+  /// The actor's role when it acted
+  actorRole          String?
+  /// Why: a reason given, or a refusal's error code
+  reason             String?
+  /// What changed: { field: { before, after } }, secrets redacted
+  changes            Json?
+  /// The request (its X-Request-ID) and the session it ran in
+  requestId          String?
+  sessionId          String?
+  /// web, admin, api, webhook:<name>, job:<name>, consumer:<name> or system
+  source             String?
+  /// Where the IP is, from Cloudflare's visitor-location headers
+  country            String?
+  city               String?
+  /// Retention class from the category: LONG (8 years), STANDARD (3), SHORT (1)
+  retention          String?
+  /// The last integrity check's result (audit-seal checkSeal) and when
+  integrity          String?
+  integrityCheckedAt DateTime?
+  /// The hash chain (audit/chain.ts): this entry's place and link
+  chainSeq           BigInt?   @unique
+  chainHash          String?
+  /// When the person's data in it was pseudonymised (their account deleted)
+  pseudonymisedAt    DateTime?
+  /// The seal it had before pseudonymisation: the chain links this one
+  originalSeal       String?
+  /// Restored from this archive for search (audit/archive.ts), removed again later
+  restoredFrom       String?
+  /// Whose data the entry holds when it is neither the actor nor the record:
+  /// the owner of a record whose before/after it keeps (audit/capture.ts)
+  subjectId          String?
 
   // Relations
   user User? @relation(fields: [performedBy], references: [id], onDelete: SetNull)
@@ -305,6 +354,144 @@ model AuditLog {
   @@index([action])
   @@index([entity])
   @@index([createdAt])
+  @@index([entity, entityId, createdAt])
+  @@index([actorId, createdAt])
+  @@index([outcome, createdAt])
+  @@index([category, createdAt])
+  @@index([actorType, createdAt])
+  @@index([requestId])
+  @@index([integrity])
+  @@index([sealedAt])
+  // The audit page's filters (audit/query.ts): an IP or a session matched exactly
+  @@index([ipAddress, createdAt])
+  @@index([sessionId])
+  @@index([actorRole, createdAt])
+  @@index([severity, createdAt])
+  @@index([source, createdAt])
+  // Pseudonymising a deleted account (audit/retention.ts) and the person page
+  @@index([subjectId])
+}
+
+/// Saved filters on the audit page (Phase 3)
+model AuditSavedView {
+  id        String   @id @default(uuid())
+  ownerId   String
+  name      String
+  filters   Json
+  /// Visible to every admin who can open the audit page
+  shared    Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([ownerId])
+}
+
+/// An export of audit entries, built in the background (audit/export.ts)
+model AuditExport {
+  id          String    @id @default(uuid())
+  requestedBy String?
+  filters     Json
+  /// csv or json
+  format      String
+  /// QUEUED, RUNNING, READY, FAILED or EXPIRED
+  status      String    @default("QUEUED")
+  rowCount    Int?
+  /// Key in the private audit archive bucket
+  fileKey     String?
+  /// The file itself, when no archive bucket is configured
+  fileData    Bytes?
+  sha256      String?
+  error       String?
+  createdAt   DateTime  @default(now())
+  completedAt DateTime?
+  expiresAt   DateTime?
+
+  @@index([requestedBy, createdAt])
+  @@index([status])
+}
+
+/// A month of one retention class, moved to the private archive bucket (audit/archive.ts)
+model AuditArchive {
+  id         String    @id @default(uuid())
+  /// YYYY-MM
+  month      String
+  /// LONG, STANDARD or SHORT
+  retention  String
+  fileKey    String
+  rowCount   Int
+  firstAt    DateTime
+  lastAt     DateTime
+  sha256     String
+  /// HMAC of the manifest, with the seal key
+  signature  String
+  /// When its retention ends and the file is deleted
+  expiresAt  DateTime
+  deletedAt  DateTime?
+  restoredAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@unique([month, retention])
+}
+
+/// Keeps matching audit entries past their retention (audit/retention.ts)
+model AuditLegalHold {
+  id         String    @id @default(uuid())
+  name       String
+  reason     String
+  /// What it holds: any of a record, a person and a time range
+  entity     String?
+  entityId   String?
+  actorId    String?
+  from       DateTime?
+  to         DateTime?
+  createdBy  String?
+  createdAt  DateTime  @default(now())
+  releasedAt DateTime?
+  releasedBy String?
+
+  @@index([releasedAt])
+}
+
+/// A day's chain head, kept here and off-site (audit/chain.ts)
+model AuditChainAnchor {
+  id        String   @id @default(uuid())
+  /// YYYY-MM-DD in IST
+  day       String   @unique
+  seq       BigInt
+  hash      String
+  entries   Int
+  /// Where the off-site copies went
+  storedAt  String?
+  createdAt DateTime @default(now())
+}
+
+/// One run of the daily integrity check (audit-seal-check)
+model AuditIntegrityRun {
+  id           String   @id @default(uuid())
+  checked      Int
+  /// Entries by seal status
+  counts       Json
+  /// Chain links checked and breaks found
+  chainChecked Int      @default(0)
+  chainBreaks  Int      @default(0)
+  /// Hours with no entry while the platform ran (gap check)
+  gaps         Json?
+  startedAt    DateTime
+  finishedAt   DateTime @default(now())
+
+  @@index([finishedAt])
+}
+
+/// An entry deleted at the end of its retention, as the chain still needs it
+/// (audit/chain.ts): its place and link, and the archive that holds it
+model AuditChainTombstone {
+  seq       BigInt   @id
+  entryId   String
+  chainHash String
+  archiveId String
+  deletedAt DateTime @default(now())
+
+  @@index([archiveId])
 }
 
 // --- Enums ---
@@ -5965,9 +6152,13 @@ model AdminRoleAssignment {
 /// centre's live activity view and the conflict-detection heuristics. It
 /// stores no request bodies at all, only the shape of the call.
 model AdminActivityLog {
-  id      String @id @default(uuid())
-  adminId String
-  admin   User   @relation("AdminActivityLogs", fields: [adminId], references: [id], onDelete: Cascade)
+  id      String  @id @default(uuid())
+  /// Cleared when the admin's account is deleted (it was CASCADE until 6 Nov
+  /// 2026, which deleted their activity with them); actorId keeps who it was.
+  adminId String?
+  admin   User?   @relation("AdminActivityLogs", fields: [adminId], references: [id], onDelete: SetNull)
+  /// The admin's id as written, linked to nothing
+  actorId String?
 
   /// Registry key the route required, when it was permission-gated.
   permissionKey String?

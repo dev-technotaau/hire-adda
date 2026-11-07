@@ -1091,6 +1091,21 @@ export async function expireOverdueEntitlements(): Promise<{
   if (result.count > 0) {
     logger.info(`Expired ${result.count} overdue entitlements`);
   }
+  // One entry for each, as the system (audit/system-changes.ts)
+  if (expiring.length > 0) {
+    const { recordSystemChanges, changed } = await import('../audit/system-changes');
+    await recordSystemChanges(
+      'ENTITLEMENT_EXPIRED',
+      'Entitlement',
+      expiring.map((e) => ({
+        entityId: e.id,
+        subjectId: e.userId,
+        changes: changed('status', EntitlementStatus.ACTIVE, EntitlementStatus.EXPIRED),
+        details: { planId: e.planId },
+      })),
+      'Its paid period ended'
+    );
+  }
 
   // Apply any scheduled downgrades (§5.4)
   // Matured scheduled downgrades: send the "complete your switch" checkout

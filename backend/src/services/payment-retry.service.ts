@@ -119,6 +119,20 @@ export async function processDueRetries(): Promise<{
           },
         });
         cancelled += 1;
+        const { recordSystemChanges, changed } = await import('../audit/system-changes');
+        await recordSystemChanges(
+          'BILLING_SUBSCRIPTION_EXPIRED_UNPAID',
+          'Subscription',
+          [
+            {
+              entityId: sub.id,
+              subjectId: sub.userId,
+              changes: changed('status', sub.status, SubscriptionStatus.EXPIRED),
+              details: { plan: sub.plan.code, attempt: retry.attemptNumber },
+            },
+          ],
+          `Its renewal failed ${max} times`
+        );
         try {
           const { sendBillingNotification } = await import('./billing-notification.service');
           await sendBillingNotification({
@@ -235,15 +249,46 @@ export async function autoRenewOneTimePlans(): Promise<{ renewed: number; failed
 
 export async function expireOverduePendingOrders(): Promise<{ expired: number }> {
   const now = new Date();
-  const result = await prisma.order.updateMany({
+  // Read first, so each order closed has its own entry (audit/system-changes.ts);
+  // a backlog bigger than this is finished by the next runs
+  const due = await prisma.order.findMany({
     where: {
       status: { in: ['CREATED', 'ATTEMPTED'] },
       expiresAt: { lt: now },
     },
+    select: { id: true, userId: true, status: true },
+    take: 5000,
+  });
+  if (due.length === 0) return { expired: 0 };
+  const ids = due.map((o) => o.id);
+  const result = await prisma.order.updateMany({
+    where: { id: { in: ids }, status: { in: ['CREATED', 'ATTEMPTED'] } },
     data: { status: 'EXPIRED' },
   });
   if (result.count > 0) {
     logger.info(`Expired ${result.count} pending orders past TTL`);
+    // Not one paid while this ran
+    const closed = new Set(
+      (
+        await prisma.order.findMany({
+          where: { id: { in: ids }, status: 'EXPIRED' },
+          select: { id: true },
+        })
+      ).map((o) => o.id)
+    );
+    const { recordSystemChanges, changed } = await import('../audit/system-changes');
+    await recordSystemChanges(
+      'BILLING_ORDER_EXPIRED',
+      'Order',
+      due
+        .filter((o) => closed.has(o.id))
+        .map((o) => ({
+          entityId: o.id,
+          subjectId: o.userId,
+          changes: changed('status', o.status, 'EXPIRED'),
+        })),
+      'Not paid before it expired'
+    );
   }
   return { expired: result.count };
 }

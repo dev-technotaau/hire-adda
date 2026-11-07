@@ -1,6 +1,7 @@
 import { prisma } from '../config/prisma';
 import { env } from '../config/env';
 import logger from '../config/logger';
+import { changed, recordSystemChanges } from '../audit/system-changes';
 import { syncFromMeta } from '../services/whatsapp-template.service';
 import { launchCampaign, cloneAndLaunchRecurring } from '../services/whatsapp-campaign.service';
 import { advanceDueSequenceRecipients } from '../services/whatsapp-sequence.service';
@@ -60,12 +61,20 @@ export async function handleWaSyncTemplates(): Promise<void> {
 export async function handleWaScheduledCampaigns(): Promise<void> {
   const due = await prisma.waCampaign.findMany({
     where: { status: 'SCHEDULED', scheduledAt: { lte: new Date() } },
-    select: { id: true },
+    select: { id: true, createdBy: true },
   });
   for (const c of due) {
     try {
-      await launchCampaign(c.id);
+      const launched = await launchCampaign(c.id);
       logger.info(`Launched scheduled WhatsApp campaign ${c.id}`);
+      // As the system, on the schedule staff set (audit/system-changes.ts)
+      await recordSystemChanges('WA_CAMPAIGN_LAUNCHED_ON_SCHEDULE', 'WaCampaign', [
+        {
+          entityId: c.id,
+          changes: changed('status', 'SCHEDULED', launched?.status),
+          details: { recipients: launched?.totalRecipients ?? null, scheduledBy: c.createdBy },
+        },
+      ]);
     } catch (e) {
       logger.error(`Scheduled WhatsApp campaign ${c.id} launch failed: ${(e as Error).message}`);
     }
@@ -303,8 +312,14 @@ export async function handleWaRecurringTick(): Promise<void> {
   });
   for (const c of due) {
     try {
-      await cloneAndLaunchRecurring(c.id);
+      const run = await cloneAndLaunchRecurring(c.id);
       logger.info(`Re-launched recurring WhatsApp campaign ${c.id}`);
+      await recordSystemChanges('WA_CAMPAIGN_RECURRING_RUN', 'WaCampaign', [
+        {
+          entityId: run.id,
+          details: { recurringFrom: c.id, status: run.status, recipients: run.totalRecipients },
+        },
+      ]);
     } catch (e) {
       logger.error(`Recurring WhatsApp campaign ${c.id} re-launch failed: ${(e as Error).message}`);
     }

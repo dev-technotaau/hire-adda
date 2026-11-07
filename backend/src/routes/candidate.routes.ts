@@ -81,6 +81,7 @@ router.get(
 router.post(
   '/me/resume/use-generated',
   restrictTo(Role.CANDIDATE),
+  audit('RESUME_USE_GENERATED', 'CandidateProfile'),
   candidateController.useGeneratedResume
 );
 router.get('/me/profile-views', restrictTo(Role.CANDIDATE), candidateController.getProfileViews);
@@ -95,15 +96,22 @@ router.post(
   '/me/job-alerts',
   restrictTo(Role.CANDIDATE),
   validate(createJobAlertSchema),
+  audit('JOB_ALERT_CREATE', 'JobAlert'),
   jobAlertController.createAlert
 );
 router.put(
   '/me/job-alerts/:id',
   restrictTo(Role.CANDIDATE),
   validate(updateJobAlertSchema),
+  audit('JOB_ALERT_UPDATE', 'JobAlert'),
   jobAlertController.updateAlert
 );
-router.delete('/me/job-alerts/:id', restrictTo(Role.CANDIDATE), jobAlertController.deleteAlert);
+router.delete(
+  '/me/job-alerts/:id',
+  restrictTo(Role.CANDIDATE),
+  audit('JOB_ALERT_DELETE', 'JobAlert'),
+  jobAlertController.deleteAlert
+);
 router.get(
   '/me/job-alerts/:id/matches',
   restrictTo(Role.CANDIDATE),
@@ -132,7 +140,12 @@ router.delete(
   audit('RESUME_DELETE', 'CandidateProfile'),
   candidateController.deleteResume
 );
-router.post('/me/resume/parse', restrictTo(Role.CANDIDATE), candidateController.triggerResumeParse);
+router.post(
+  '/me/resume/parse',
+  restrictTo(Role.CANDIDATE),
+  audit('RESUME_PARSE', 'CandidateProfile'),
+  candidateController.triggerResumeParse
+);
 // This month's AI resume-parse allowance (free 1, Candidate Premium 5).
 router.get(
   '/me/resume/parse-quota',
@@ -148,9 +161,15 @@ router.post(
   '/me/avatar',
   restrictTo(Role.CANDIDATE),
   imageUpload.single('avatar'),
+  audit('PROFILE_AVATAR_UPLOAD', 'User'),
   candidateController.uploadAvatar
 );
-router.delete('/me/avatar', restrictTo(Role.CANDIDATE), candidateController.removeAvatar);
+router.delete(
+  '/me/avatar',
+  restrictTo(Role.CANDIDATE),
+  audit('PROFILE_AVATAR_REMOVE', 'User'),
+  candidateController.removeAvatar
+);
 
 // Profile boost (Candidate Premium — 7-day BOOST_DAYS pool spent 1 day at a time)
 router.get('/me/boost', restrictTo(Role.CANDIDATE), candidateController.getMyBoostStatus);

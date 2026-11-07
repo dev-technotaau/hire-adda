@@ -66,18 +66,26 @@ router.post(
   '/me/logo',
   requireTeamPermission('company.edit'),
   upload.single('logo'),
+  audit('COMPANY_LOGO_UPLOAD', 'CompanyProfile'),
   employerController.uploadLogo
 );
-router.delete('/me/logo', requireTeamPermission('company.edit'), employerController.removeLogo);
+router.delete(
+  '/me/logo',
+  requireTeamPermission('company.edit'),
+  audit('COMPANY_LOGO_REMOVE', 'CompanyProfile'),
+  employerController.removeLogo
+);
 router.post(
   '/me/cover-image',
   requireTeamPermission('company.edit'),
   upload.single('coverImage'),
+  audit('COMPANY_COVER_UPLOAD', 'CompanyProfile'),
   employerController.uploadCoverImage
 );
 router.delete(
   '/me/cover-image',
   requireTeamPermission('company.edit'),
+  audit('COMPANY_COVER_REMOVE', 'CompanyProfile'),
   employerController.removeCoverImage
 );
 
@@ -169,17 +177,20 @@ router.post(
   '/job-templates',
   requireTeamPermission('jobs.manage'),
   validate(createJobTemplateSchema),
+  audit('JOB_TEMPLATE_CREATE', 'JobTemplate'),
   jobTemplateController.createTemplate
 );
 router.put(
   '/job-templates/:id',
   requireTeamPermission('jobs.manage'),
   validate(updateJobTemplateSchema),
+  audit('JOB_TEMPLATE_UPDATE', 'JobTemplate'),
   jobTemplateController.updateTemplate
 );
 router.delete(
   '/job-templates/:id',
   requireTeamPermission('jobs.manage'),
+  audit('JOB_TEMPLATE_DELETE', 'JobTemplate'),
   jobTemplateController.deleteTemplate
 );
 

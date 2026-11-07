@@ -3,7 +3,7 @@
  * companyId on the job payload. Idempotent. Concurrency 5.
  */
 import type { Job } from 'bullmq';
-import { Worker } from 'bullmq';
+import { Worker } from './audited-worker';
 import { redis } from '../config/redis';
 import { env } from '../config/env';
 import logger from '../config/logger';

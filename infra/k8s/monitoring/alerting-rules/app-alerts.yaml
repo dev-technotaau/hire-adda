@@ -557,3 +557,19 @@ spec:
             summary: 'A refund failed at Razorpay'
             description: '{{ $value | humanize }} refund(s) failed in the last 15 minutes. Retry from Super Admin > Billing > Transactions (the payment), or contact the customer.'
             runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#billingrefundfailed'
+
+    - name: hire-adda.audit
+      rules:
+        # An audit entry that could not be written is an action missing from
+        # the trail (backend/src/audit/metrics.ts). The app's own alerts job
+        # raises it as well (audit/alerts.ts), so it is seen either way.
+        - alert: AuditWriteFailures
+          expr: |
+            sum(increase(audit_write_failures_total{namespace="hire-adda"}[15m])) > 0
+          labels:
+            severity: critical
+            team: backend
+          annotations:
+            summary: 'Audit entries could not be written'
+            description: '{{ $value | humanize }} audit entries failed to write in the last 15 minutes: those actions are missing from the audit trail.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/AUDIT-RUNBOOK.md#failed-audit-writes'

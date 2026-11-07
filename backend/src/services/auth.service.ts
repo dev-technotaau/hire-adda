@@ -587,11 +587,16 @@ export const login = async (
   // Impossible travel detection (non-blocking)
   if (ipAddress && user.lastLoginIp) {
     checkImpossibleTravel(ipAddress, user.lastLoginIp, user.lastLoginAt)
-      .then(async (warning) => {
-        if (!warning) return undefined;
-        // Email (as before), WhatsApp and the app: a security alert always goes
+      .then(async (travel) => {
+        if (!travel) return undefined;
+        // Email (as before), WhatsApp and the app: a security alert always goes.
+        // The email states what was seen: how far, between where, how soon.
         const { notificationService } = await import('./notification.service');
-        return notificationService.notifySuspiciousSignIn(user.id, { ipAddress, userAgent });
+        return notificationService.notifySuspiciousSignIn(user.id, {
+          ipAddress,
+          userAgent,
+          travel,
+        });
       })
       .catch(() => {});
   }
@@ -647,14 +652,15 @@ export const login = async (
 // ===============================
 // Logout
 // ===============================
-export const logout = async (refreshToken: string): Promise<void> => {
+/** Ends the token's session; returns whose it was (for the audit entry), or null. */
+export const logout = async (refreshToken: string): Promise<string | null> => {
   // The token records its session, so the session ends with it. Ending only
   // the token (this route has no `protect`, and the BFF sends no access
   // token) left the session listed as active and any copy of its access
   // token working until it expired.
   const record = await prisma.refreshToken.findUnique({
     where: { token: hashToken(refreshToken) },
-    select: { sessionId: true },
+    select: { sessionId: true, userId: true },
   });
   await revokeToken(refreshToken);
   if (record?.sessionId) {
@@ -667,6 +673,7 @@ export const logout = async (refreshToken: string): Promise<void> => {
   // devices stay correctly online. Forcing the whole user offline here
   // would wrongly hide their other sessions.
   logger.debug('User logged out');
+  return record?.userId ?? null;
 };
 
 // ===============================

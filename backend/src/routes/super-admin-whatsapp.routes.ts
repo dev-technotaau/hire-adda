@@ -175,7 +175,12 @@ router.post(
   tplCtrl.createTemplate
 );
 router.post('/templates/sync', audit('WA_TEMPLATE_SYNC', 'WaTemplate'), tplCtrl.syncTemplates);
-router.post('/templates/media-handle', upload.single('file'), tplCtrl.uploadHeaderSample);
+router.post(
+  '/templates/media-handle',
+  upload.single('file'),
+  audit('WA_TEMPLATE_MEDIA_UPLOAD', 'WaTemplate'),
+  tplCtrl.uploadHeaderSample
+);
 router.get('/templates/:id', tplCtrl.getTemplate);
 router.get('/templates/:id/analytics', tplCtrl.getAnalytics);
 
@@ -507,8 +512,8 @@ router.post(
   audit('WA_SEGMENT_CREATE', 'WaSegment'),
   segmentCtrl.create
 );
-router.patch('/segments/:id', segmentCtrl.update);
-router.delete('/segments/:id', segmentCtrl.remove);
+router.patch('/segments/:id', audit('WA_SEGMENT_UPDATE', 'WaSegment'), segmentCtrl.update);
+router.delete('/segments/:id', audit('WA_SEGMENT_DELETE', 'WaSegment'), segmentCtrl.remove);
 
 // ── Per-contact platform context (linked-user enrichment) ──
 router.get('/contacts/:id/platform-context', platformCtxCtrl.getContext);

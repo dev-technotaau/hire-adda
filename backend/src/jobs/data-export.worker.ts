@@ -12,6 +12,7 @@ import {
 } from '../templates/email/data-export';
 import { notificationService } from '../services/notification.service';
 import { NotificationType } from '@prisma/client';
+import { istDate } from '../utils/ist-time';
 
 const APP_URL = (process.env.FRONTEND_URL || 'https://hireadda.in').replace(/\/+$/, '');
 
@@ -174,9 +175,7 @@ export async function handleDataExport(job: Job<DataExportJob>) {
                 ? `${c.salaryCurrency} ${Number(c.expectedSalaryMax).toLocaleString()}`
                 : '-',
               notice: c.noticePeriod || '-',
-              lastActive: c.user?.lastActiveAt
-                ? new Date(c.user.lastActiveAt).toLocaleDateString()
-                : '-',
+              lastActive: c.user?.lastActiveAt ? istDate(c.user.lastActiveAt) : '-',
             });
           }
 

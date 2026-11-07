@@ -144,13 +144,13 @@ router.patch(
   '/users/:id/suspend',
   requireSubjectPermission('account.suspend'),
   validate(suspendUserSchema),
-  audit('SUSPEND_USER', 'User'),
+  audit('SUSPEND_USER', 'User', { failuresOnly: true }),
   adminController.suspendUser
 );
 router.patch(
   '/users/:id/activate',
   requireSubjectPermission('account.activate'),
-  audit('ACTIVATE_USER', 'User'),
+  audit('ACTIVATE_USER', 'User', { failuresOnly: true }),
   adminController.activateUser
 );
 // Changing a role can mint an admin, so this stays super-admin-only
@@ -159,7 +159,7 @@ router.patch(
   '/users/:id/role',
   superAdminOnly,
   validate(updateUserRoleSchema),
-  audit('UPDATE_USER_ROLE', 'User'),
+  audit('UPDATE_USER_ROLE', 'User', { failuresOnly: true }),
   adminController.updateUserRole
 );
 
@@ -167,7 +167,7 @@ router.get('/jobs', requirePermission('jobs.listing.view'), adminController.getA
 router.delete(
   '/jobs/:id',
   requirePermission('jobs.moderation.delete'),
-  audit('DELETE_JOB', 'Job'),
+  audit('DELETE_JOB', 'Job', { failuresOnly: true }),
   adminController.deleteJob
 );
 router.patch(
@@ -180,7 +180,7 @@ router.patch(
   '/jobs/:id/flag',
   requirePermission('jobs.moderation.flag'),
   validate(flagJobSchema),
-  audit('FLAG_JOB', 'Job'),
+  audit('FLAG_JOB', 'Job', { failuresOnly: true }),
   adminController.flagJob
 );
 
@@ -229,6 +229,7 @@ router.post(
 router.post(
   '/email-templates/test',
   requirePermission('platform.email_templates.test_send'),
+  audit('EMAIL_TEMPLATE_TEST_SEND', 'EmailTemplate'),
   emailPreviewController.sendTestEmail
 );
 
@@ -258,36 +259,46 @@ router.get('/kafka-dlq', superAdminOnly, async (req, res, next) => {
   }
 });
 
-router.post('/kafka-dlq/:id/replay', superAdminOnly, async (req, res, next) => {
-  try {
-    const { kafkaReplayService } = await import('../services/kafka-replay.service');
-    await kafkaReplayService.replayDlqMessage(req.params.id as string);
-    res.status(200).json({ status: 'success', message: 'DLQ message replayed' });
-  } catch (error) {
-    next(error);
-  }
-});
-
-router.post('/kafka-replay', superAdminOnly, async (req, res, next) => {
-  try {
-    const { kafkaReplayService } = await import('../services/kafka-replay.service');
-    const { startTime, endTime, eventTypes } = req.body;
-    if (!startTime || !endTime) {
-      res
-        .status(400)
-        .json({ status: 'error', error: { message: 'startTime and endTime required' } });
-      return;
+router.post(
+  '/kafka-dlq/:id/replay',
+  superAdminOnly,
+  audit('KAFKA_DLQ_REPLAY', 'KafkaDlqMessage'),
+  async (req, res, next) => {
+    try {
+      const { kafkaReplayService } = await import('../services/kafka-replay.service');
+      await kafkaReplayService.replayDlqMessage(req.params.id as string);
+      res.status(200).json({ status: 'success', message: 'DLQ message replayed' });
+    } catch (error) {
+      next(error);
     }
-    const result = await kafkaReplayService.replayEvents(
-      new Date(startTime),
-      new Date(endTime),
-      eventTypes
-    );
-    res.status(200).json({ status: 'success', data: result });
-  } catch (error) {
-    next(error);
   }
-});
+);
+
+router.post(
+  '/kafka-replay',
+  superAdminOnly,
+  audit('KAFKA_REPLAY', 'KafkaEvent'),
+  async (req, res, next) => {
+    try {
+      const { kafkaReplayService } = await import('../services/kafka-replay.service');
+      const { startTime, endTime, eventTypes } = req.body;
+      if (!startTime || !endTime) {
+        res
+          .status(400)
+          .json({ status: 'error', error: { message: 'startTime and endTime required' } });
+        return;
+      }
+      const result = await kafkaReplayService.replayEvents(
+        new Date(startTime),
+        new Date(endTime),
+        eventTypes
+      );
+      res.status(200).json({ status: 'success', data: result });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
 
 // Live counters, counted from the database (see live-counters.service)
 router.get('/live-counters', requirePermission('analytics.live'), async (_req, res, next) => {

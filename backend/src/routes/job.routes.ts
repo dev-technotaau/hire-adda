@@ -63,6 +63,7 @@ router.patch(
   '/applications/:applicationId/withdraw',
   protect,
   restrictTo(Role.CANDIDATE),
+  audit('APPLICATION_WITHDRAW', 'JobApplication'),
   jobController.withdrawApplication
 );
 router.patch(
@@ -71,6 +72,7 @@ router.patch(
   restrictTo(Role.EMPLOYER),
   requireTeamPermission('applications.manage'),
   validate(updateApplicationStatusSchema),
+  audit('APPLICATION_STATUS_UPDATE', 'JobApplication'),
   jobController.updateApplicationStatus
 );
 
@@ -82,6 +84,7 @@ router.patch(
   restrictTo(Role.EMPLOYER),
   requireTeamPermission('jobs.manage'),
   validate(updateOfflineHiresSchema),
+  audit('JOB_OFFLINE_HIRES_UPDATE', 'JobPost'),
   jobController.updateOfflineHires
 );
 
@@ -104,9 +107,16 @@ router.post(
   protect,
   restrictTo(Role.CANDIDATE),
   validate(applyToJobSchema),
+  audit('APPLICATION_SUBMIT', 'JobPost'),
   jobController.applyToJob
 );
-router.post('/:id/save', protect, restrictTo(Role.CANDIDATE), jobController.toggleSaveJob);
+router.post(
+  '/:id/save',
+  protect,
+  restrictTo(Role.CANDIDATE),
+  audit('JOB_SAVE_TOGGLE', 'JobPost'),
+  jobController.toggleSaveJob
+);
 
 // "Call HR" / "WhatsApp HR": reveal the recruiter's number. Candidates on a paid
 // plan only; burst-limited here, capped per day and logged in the service.
@@ -117,6 +127,7 @@ router.post(
   hrContactRevealLimiter,
   planGate({ require: ['feature.direct_hr_contact'] }),
   validate(revealHrContactSchema),
+  audit('JOB_HR_CONTACT_REVEAL', 'JobPost', { failuresOnly: true }),
   jobController.revealHrContact
 );
 

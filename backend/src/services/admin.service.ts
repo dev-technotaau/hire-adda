@@ -1,7 +1,10 @@
 import { prisma } from '../config/prisma';
+import { checkSeal, sealAuditEntry } from './audit-seal';
 import type { Prisma } from '@prisma/client';
 import { Role, JobOrigin, JobStatus, VerificationStatus } from '@prisma/client';
 import { AppError } from '../middleware/error';
+import { ACTION_NAME, ENTITY_NAME } from '../audit/registry';
+import { SENSITIVE_ACTIONS } from '../audit/query';
 import {} from '../kafka/producer';
 import { publishEvent } from '../kafka/producer';
 import { KafkaTopics } from '../kafka/topics';
@@ -20,161 +23,6 @@ function removeFromTalent(jobId: string): void {
     .then(({ talentMatchingService }) => talentMatchingService.deleteJobFromTalent(jobId))
     .catch(() => {});
 }
-
-const VALID_AUDIT_ACTIONS = new Set([
-  'PASSWORD_CHANGE',
-  'REQUEST_ACCOUNT_DELETION',
-  'DELETE_USER',
-  'SUSPEND_USER',
-  'ACTIVATE_USER',
-  'UPDATE_USER_ROLE',
-  'CREATE_USER',
-  'UPDATE_USER_PROFILE',
-  'SEND_PASSWORD_RESET_OTP',
-  'SEND_PASSWORD_RESET_LINK',
-  'ADMIN_RESET_PASSWORD',
-  // Admin roles: created or changed in Admin Control Centre, or by a deploy
-  'ADMIN_ROLE_CREATE',
-  'ADMIN_ROLE_UPDATE',
-  'DEACTIVATE_USER',
-  'UPLOAD_USER_AVATAR',
-  'REMOVE_USER_AVATAR',
-  'REVOKE_USER_SESSIONS',
-  'PROFILE_UPDATE',
-  'RESUME_UPLOAD',
-  'JOB_CREATE',
-  'JOB_UPDATE',
-  'JOB_CLOSE',
-  'DELETE_JOB',
-  'MODERATE_JOB',
-  'FLAG_JOB',
-  'APPLICATION_SHORTLIST',
-  'APPLICATION_SELECT',
-  'VERIFICATION_APPROVE',
-  'VERIFICATION_REJECT',
-  'VERIFICATION_REQUEST_CHANGES',
-  'VERIFICATION_ESCALATE',
-  'VERIFICATION_LEVEL_APPROVE',
-  'VERIFICATION_REVOKE',
-  'VERIFICATION_SLA_SET',
-  'VERIFICATION_CHAIN_SET',
-  'VERIFICATION_CHAIN_CLEAR',
-  'VERIFICATION_DOCUMENT_VIEW',
-  'EMPLOYMENT_VERIFICATION_CONTACT',
-  'TICKET_ASSIGN',
-  'TICKET_STATUS_CHANGE',
-  // Help desk (25 Oct 2026)
-  'TICKET_TRIAGE',
-  'TICKET_MERGE',
-  'TICKET_SPAM',
-  'TICKET_CONVERT_ENQUIRY',
-  'TICKET_BULK_UPDATE',
-  'TICKET_CREATE_FOR_REQUESTER',
-  'SUPPORT_MACRO_CREATE',
-  'SUPPORT_MACRO_UPDATE',
-  'SUPPORT_MACRO_DELETE',
-  'SUPPORT_RULE_CREATE',
-  'SUPPORT_RULE_UPDATE',
-  'SUPPORT_RULE_DELETE',
-  'SUPPORT_SETTINGS_UPDATE',
-  'CONTACT_MESSAGE_DELETE',
-  'HIRING_ENQUIRY_STATUS',
-  'HIRING_ENQUIRY_ASSIGN',
-  'HIRING_ENQUIRY_FOLLOW_UP',
-  'HIRING_ENQUIRY_NOTE',
-  'HIRING_ENQUIRY_EMAIL',
-  'HIRING_ENQUIRY_UPDATE',
-  'HIRING_ENQUIRY_LINK',
-  'UPDATE_COMPANY_PROFILE',
-  // A candidate revealed a job's HR number (Call HR / WhatsApp HR).
-  'JOB_HR_CONTACT_REVEALED',
-  // Company claims
-  'COMPANY_CLAIM_DECISION',
-  'COMPANY_CLAIM_NOTE',
-  'COMPANY_CLAIM_LINK_RESENT',
-  'COMPANY_CLAIM_COMPLETED',
-  'COMPANY_CLAIM_ACCOUNT_TAKEN_OVER',
-  'COMPANY_REGISTRATION_MATCH_DECISION',
-  // Company integrity (26 Oct 2026)
-  'COMPANY_INTEGRITY_CASE_CREATE',
-  'COMPANY_INTEGRITY_CASE_DECISION',
-  'COMPANY_INTEGRITY_NOTE',
-  'COMPANY_INTEGRITY_SEVERITY',
-  'COMPANY_INTEGRITY_HOLD',
-  'COMPANY_INTEGRITY_HOLD_CLEARED',
-  'COMPANY_INTEGRITY_RESTRICT',
-  'COMPANY_INTEGRITY_LIFT',
-  'COMPANY_INTEGRITY_SUSPEND_OWNER',
-  'COMPANY_INTEGRITY_MERGE',
-  'COMPANY_INTEGRITY_SETTINGS_UPDATE',
-  'COMPANY_INTEGRITY_SWEEP_RUN',
-  'COMPANY_IDENTITY_BLOCK_ADD',
-  'COMPANY_IDENTITY_BLOCK_REMOVE',
-  'COMPANY_IDENTITY_ALERT_RESPONSE',
-  'COMPANY_REPORT_SUBMITTED',
-  'COMPANY_JOIN_REQUEST_APPROVED',
-  'COMPANY_JOIN_REQUEST_DECLINED',
-  // Employer teams (27 Oct 2026): the company's people, then Hire Adda's support team
-  'TEAM_INVITE_SENT',
-  'TEAM_INVITE_RESENT',
-  'TEAM_INVITE_UPDATED',
-  'TEAM_INVITE_REVOKED',
-  'TEAM_INVITE_ACCEPTED',
-  'TEAM_INVITE_DECLINED',
-  'TEAM_REQUESTER_BLOCKED',
-  'TEAM_REQUESTER_UNBLOCKED',
-  'TEAM_ROLE_CHANGED',
-  'TEAM_MEMBER_SUSPENDED',
-  'TEAM_MEMBER_REACTIVATED',
-  'TEAM_MEMBER_REMOVED',
-  'TEAM_MEMBER_LEFT',
-  'TEAM_OWNERSHIP_TRANSFERRED',
-  'SUPER_ADMIN_TEAM_ROLE_CHANGED',
-  'SUPER_ADMIN_TEAM_INVITE_UPDATED',
-  'SUPER_ADMIN_TEAM_INVITE_REVOKED',
-  'SUPER_ADMIN_TEAM_MEMBER_SUSPENDED',
-  'SUPER_ADMIN_TEAM_MEMBER_REACTIVATED',
-  'SUPER_ADMIN_TEAM_FORCE_REVOKE',
-  'SUPER_ADMIN_TEAM_OWNERSHIP_TRANSFERRED',
-  'SUPER_ADMIN_TEAM_REQUESTER_UNBLOCKED',
-  'SUPER_ADMIN_TEAM_PLATFORM_BLOCK_LIFTED',
-  'TEAM_MEMBER_FORCE_REVOKE',
-  // Assisted hiring (27 Oct 2026): Hire Adda's team working a request
-  'ASSISTED_HIRING_CREATED',
-  'ASSISTED_HIRING_CLAIMED',
-  'ASSISTED_HIRING_ASSIGNED',
-  'ASSISTED_HIRING_UNASSIGNED',
-  'ASSISTED_HIRING_BRIEF_UPDATED',
-  'ASSISTED_HIRING_CALL_SCHEDULED',
-  'ASSISTED_HIRING_CALL_RESCHEDULED',
-  'ASSISTED_HIRING_CALL_HELD',
-  'ASSISTED_HIRING_CALL_NO_SHOW',
-  'ASSISTED_HIRING_SOURCING_STARTED',
-  'ASSISTED_HIRING_PROFILE_ADDED',
-  'ASSISTED_HIRING_PROFILE_UPDATED',
-  'ASSISTED_HIRING_PROFILES_REORDERED',
-  'ASSISTED_HIRING_CV_UPLOADED',
-  'ASSISTED_HIRING_PROFILE_REMOVED',
-  'ASSISTED_HIRING_DELIVERED',
-  'ASSISTED_HIRING_COMPLETED',
-  'ASSISTED_HIRING_CANCELLED',
-  'ASSISTED_HIRING_EXTENDED',
-  'ASSISTED_HIRING_NOTE',
-  'ASSISTED_HIRING_MESSAGE',
-  'ASSISTED_HIRING_JOB_LINKED',
-  'ASSISTED_HIRING_JOB_UNLINKED',
-  'ASSISTED_HIRING_SETTINGS_UPDATED',
-  // Vendor Connect: an employer said whether it hired through a vendor, and
-  // staff removing or restoring a recorded hire (4 Nov 2026)
-  'VENDOR_HIRE_OUTCOME',
-  'VENDOR_HIRE_VOID',
-  'VENDOR_HIRE_RESTORE',
-  // Connect your ATS: a reviewer decided a connection request, or Hire Adda
-  // disconnected an employer's connection (4 Nov 2026)
-  'ATS_CONNECT_REQUEST_APPROVE',
-  'ATS_CONNECT_REQUEST_DECLINE',
-  'ATS_CONNECTION_DISCONNECT',
-]);
 
 /**
  * Short names the super-admin company-edit API accepts for CompanyProfile
@@ -199,33 +47,6 @@ const SOCIAL_LINK_ALIASES: Record<string, string> = {
   youtubeUrl: 'youtube',
   glassdoorUrl: 'glassdoor',
 };
-
-const VALID_AUDIT_ENTITIES = new Set([
-  'User',
-  'AdminRole',
-  'CandidateProfile',
-  'CompanyProfile',
-  'JobPost',
-  'JobApplication',
-  'Verification',
-  'SupportTicket',
-  'TicketMacro',
-  'TicketAutomationRule',
-  'HiringEnquiry',
-  'ContactMessage',
-  'SystemConfig',
-  'CompanyClaim',
-  'CompanyRegistrationMatch',
-  'CompanyIdentityCase',
-  'CompanyIdentityBlock',
-  'CompanyJoinRequest',
-  'EmployerTeamMember',
-  'AssistedHiringRequest',
-  'VendorLead',
-  'AtsConnectRequest',
-  'JobSourceBoard',
-  'JobSource',
-]);
 
 export class AdminService {
   /**
@@ -516,6 +337,21 @@ export class AdminService {
     // Signed out everywhere first, so open tabs are told before the account goes.
     await sessionService.endAllForAccount(userId, 'account_deleted');
     await prisma.user.delete({ where: { id: userId } });
+    // DPDP: the account's audit entries stay, its personal data in them is
+    // pseudonymised (audit/retention.ts); the daily sweep catches a miss
+    void import('../audit/retention')
+      .then(({ pseudonymiseAccount }) =>
+        pseudonymiseAccount(userId, {
+          email: user.email,
+          phone: user.mobileNumber ?? user.whatsappNumber,
+        })
+      )
+      .catch((err: unknown) =>
+        logger.warn('Audit pseudonymisation after account deletion failed', {
+          userId,
+          err: err instanceof Error ? err.message : err,
+        })
+      );
     if (afterDelete) {
       await afterDelete().catch((err: unknown) =>
         logger.warn('Assisted hiring CV cleanup after account deletion failed', {
@@ -598,13 +434,13 @@ export class AdminService {
         data: { isSuspended: true, suspendedAt: new Date(), suspendedBy: adminId },
       }),
       prisma.auditLog.create({
-        data: {
+        data: sealAuditEntry({
           action: 'SUSPEND_USER',
           entity: 'User',
           entityId: userId,
           performedBy: adminId,
           details: reason ? { reason } : undefined,
-        },
+        }),
       }),
     ]);
 
@@ -643,7 +479,12 @@ export class AdminService {
         data: { isSuspended: false, isActive: true, suspendedAt: null, suspendedBy: null },
       }),
       prisma.auditLog.create({
-        data: { action: 'ACTIVATE_USER', entity: 'User', entityId: userId, performedBy: adminId },
+        data: sealAuditEntry({
+          action: 'ACTIVATE_USER',
+          entity: 'User',
+          entityId: userId,
+          performedBy: adminId,
+        }),
       }),
     ]);
 
@@ -671,13 +512,13 @@ export class AdminService {
     await prisma.$transaction([
       prisma.user.update({ where: { id: userId }, data: { role: newRole } }),
       prisma.auditLog.create({
-        data: {
+        data: sealAuditEntry({
           action: 'UPDATE_USER_ROLE',
           entity: 'User',
           entityId: userId,
           performedBy: adminId,
           details: { oldRole: user.role, newRole },
-        },
+        }),
       }),
     ]);
 
@@ -881,6 +722,8 @@ export class AdminService {
     startDate?: string;
     endDate?: string;
     requesterRole?: Role;
+    /** May see the data-access entries (platform.audit_logs.view_sensitive) */
+    sensitive?: boolean;
     sort?: ListSort;
   }) {
     const page = filters.page || 1;
@@ -895,15 +738,20 @@ export class AdminService {
     if (filters.requesterRole !== Role.SUPER_ADMIN) {
       where.NOT = [{ action: { startsWith: 'WA_' } }, { entity: { startsWith: 'Wa' } }];
     }
+    // Who looked at whose data (and at this trail) needs its own key (audit/query.ts)
+    if (!filters.sensitive) {
+      where.AND = [...(where.AND ?? []), { action: { notIn: SENSITIVE_ACTIONS } }];
+    }
 
     if (filters.action) {
-      if (!VALID_AUDIT_ACTIONS.has(filters.action)) {
+      // Any action name (6 Nov 2026): the old allow-list knew 141 of 486
+      if (!ACTION_NAME.test(filters.action)) {
         throw new AppError('Invalid audit action filter', 400, 'INVALID_AUDIT_ACTION');
       }
       where.action = filters.action;
     }
     if (filters.entity) {
-      if (!VALID_AUDIT_ENTITIES.has(filters.entity)) {
+      if (!ENTITY_NAME.test(filters.entity)) {
         throw new AppError('Invalid audit entity filter', 400, 'INVALID_AUDIT_ENTITY');
       }
       where.entity = filters.entity;
@@ -939,7 +787,9 @@ export class AdminService {
     ]);
 
     const totalPages = Math.ceil(total / cappedLimit) || 1;
-    return { items: logs, total, page, limit: cappedLimit, totalPages, hasMore: page < totalPages };
+    // How each entry stands against its seal, for the audit page (services/audit-seal.ts)
+    const items = logs.map((log) => ({ ...log, integrity: checkSeal(log) }));
+    return { items, total, page, limit: cappedLimit, totalPages, hasMore: page < totalPages };
   }
 
   /**
@@ -1197,13 +1047,13 @@ export class AdminService {
       const { deleteExternalJob } = await import('../ingest/admin/moderation');
       await deleteExternalJob(jobId, adminId);
       await prisma.auditLog.create({
-        data: {
+        data: sealAuditEntry({
           action: 'DELETE_JOB',
           entity: 'JobPost',
           entityId: jobId,
           performedBy: adminId,
           details: { title: job.title, origin: 'EXTERNAL' },
-        },
+        }),
       });
       return;
     }
@@ -1211,13 +1061,13 @@ export class AdminService {
     await prisma.$transaction([
       prisma.jobPost.delete({ where: { id: jobId } }),
       prisma.auditLog.create({
-        data: {
+        data: sealAuditEntry({
           action: 'DELETE_JOB',
           entity: 'JobPost',
           entityId: jobId,
           performedBy: adminId,
           details: { title: job.title },
-        },
+        }),
       }),
     ]);
     // Search follows the database by itself; Cloud Talent has to be told (master 0.5).
@@ -1238,13 +1088,13 @@ export class AdminService {
       const { flagExternalJob } = await import('../ingest/admin/moderation');
       await flagExternalJob(jobId, reason, adminId);
       await prisma.auditLog.create({
-        data: {
+        data: sealAuditEntry({
           action: 'FLAG_JOB',
           entity: 'JobPost',
           entityId: jobId,
           performedBy: adminId,
           details: { reason, origin: 'EXTERNAL' },
-        },
+        }),
       });
       return;
     }
@@ -1252,13 +1102,13 @@ export class AdminService {
     await prisma.$transaction([
       prisma.jobPost.update({ where: { id: jobId }, data: { status: JobStatus.DRAFT } }),
       prisma.auditLog.create({
-        data: {
+        data: sealAuditEntry({
           action: 'FLAG_JOB',
           entity: 'JobPost',
           entityId: jobId,
           performedBy: adminId,
           details: { reason },
-        },
+        }),
       }),
     ]);
     // Hidden while flagged: out of Cloud Talent too (search follows the database).
@@ -1607,13 +1457,13 @@ export class AdminService {
         data,
       }),
       prisma.auditLog.create({
-        data: {
+        data: sealAuditEntry({
           action: 'UPDATE_CANDIDATE_PROFILE',
           entity: 'CandidateProfile',
           entityId: userId,
           performedBy: adminId,
           details: { fields: Object.keys(data), updates: data },
-        },
+        }),
       }),
     ]);
 
@@ -1667,13 +1517,13 @@ export class AdminService {
         data: update as Prisma.CompanyProfileUpdateInput,
       }),
       prisma.auditLog.create({
-        data: {
+        data: sealAuditEntry({
           action: 'UPDATE_COMPANY_PROFILE',
           entity: 'CompanyProfile',
           entityId: userId,
           performedBy: adminId,
           details: { fields: Object.keys(update), updates: update } as Prisma.InputJsonValue,
-        },
+        }),
       }),
     ]);
 
@@ -1717,12 +1567,12 @@ export class AdminService {
 
     // Queue data export job
     await prisma.auditLog.create({
-      data: {
+      data: sealAuditEntry({
         action: 'BULK_EXPORT_USERS',
         entity: 'User',
         performedBy: adminId,
         details: { userIds, count: users.length, format },
-      },
+      }),
     });
 
     // TODO: Implement actual export queue job that sends email with CSV/XLSX attachment
@@ -1749,12 +1599,12 @@ export class AdminService {
 
     // Create audit log
     await prisma.auditLog.create({
-      data: {
+      data: sealAuditEntry({
         action: 'BULK_NOTIFY_USERS',
         entity: 'User',
         performedBy: adminId,
         details: { userIds, count: users.length, notification },
-      },
+      }),
     });
 
     // Fire-and-forget: send notifications to all users
@@ -1804,12 +1654,12 @@ export class AdminService {
         data: { isSuspended: true, suspendedAt: new Date(), suspendedBy: adminId },
       }),
       prisma.auditLog.create({
-        data: {
+        data: sealAuditEntry({
           action: 'BULK_SUSPEND_USERS',
           entity: 'User',
           performedBy: adminId,
           details: { userIds: users.map((u) => u.id), count: users.length, reason },
-        },
+        }),
       }),
     ]);
 
@@ -1848,12 +1698,12 @@ export class AdminService {
         data: { isSuspended: false, suspendedAt: null, suspendedBy: null },
       }),
       prisma.auditLog.create({
-        data: {
+        data: sealAuditEntry({
           action: 'BULK_ACTIVATE_USERS',
           entity: 'User',
           performedBy: adminId,
           details: { userIds: users.map((u) => u.id), count: users.length },
-        },
+        }),
       }),
     ]);
 

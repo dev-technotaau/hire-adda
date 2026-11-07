@@ -17,6 +17,7 @@ import { jobReportSchema, submitJobReport } from '../ingest/reports';
 import { submitBotOptOut, confirmBotOptOut } from '../ingest/notices/optout-requests';
 import { noticeChoice, noticeSummary } from '../ingest/notices/public';
 import { hashIp } from '../ingest/privacy';
+import { audit } from '../middleware/audit';
 
 /**
  * /api/v1/external-jobs — the public side of the external jobs engine
@@ -107,6 +108,7 @@ router.post(
   optionalAuth,
   turnstileForGuests,
   validate({ ...jobParams, body: jobReportSchema }),
+  audit('EXTERNAL_JOB_REPORT', 'JobPost', { anonymous: true }),
   async (req: Request, res: Response) => {
     const result = await submitJobReport({
       jobPostId: String(req.params.id),
@@ -132,6 +134,7 @@ router.post(
   formLimiter,
   verifyTurnstile,
   validate({ body: botOptOutSchema.passthrough() }),
+  audit('EMPLOYER_OPT_OUT_REQUEST', 'JobSourceBoard', { anonymous: true }),
   async (req: Request, res: Response) => {
     const body = botOptOutSchema.parse(req.body);
     await submitBotOptOut({ ...body, ipHash: hashIp(req.ip) });
@@ -146,6 +149,7 @@ router.post(
   '/bot/opt-out/confirm',
   formLimiter,
   validate({ body: z.object({ token: z.string().min(10).max(1000) }) }),
+  audit('EMPLOYER_OPT_OUT_CONFIRM', 'JobSourceBoard', { anonymous: true }),
   async (req: Request, res: Response) => {
     res.json({ success: true, data: await confirmBotOptOut(req.body.token) });
   }
@@ -172,6 +176,7 @@ router.post(
       reason: z.string().trim().max(1000).optional(),
     }),
   }),
+  audit('EMPLOYER_NOTICE_RESPONSE', 'EmployerNotice', { anonymous: true }),
   async (req: Request, res: Response) => {
     res.json({ success: true, data: await noticeChoice(String(req.params.token), req.body) });
   }
@@ -204,6 +209,7 @@ router.post(
     params: z.object({ jobId: z.string().uuid() }),
     body: z.object({ status: z.enum(['APPLIED', 'NOT_APPLIED']) }),
   }),
+  audit('EXTERNAL_JOB_APPLICATION_TRACK', 'JobPost'),
   async (req: Request, res: Response) => {
     res.json({
       success: true,

@@ -44,6 +44,8 @@ import { Role } from '@prisma/client';
 import { protect } from './middleware/auth';
 import { restrictTo } from './middleware/rbac';
 import { handleCspReport } from './controllers/csp-report.controller';
+import { auditContext } from './audit/context';
+import { auditStaffReads } from './audit/reads';
 
 // Prometheus request metrics. First, so responses from everything below (the
 // WAF, rate limits, webhooks) are counted too.
@@ -51,6 +53,8 @@ app.use(httpMetrics());
 
 // Security middleware
 app.use(requestId()); // Add request ID for tracing
+// Who and where for every audit entry the request writes (audit/context.ts)
+app.use(auditContext());
 app.use(ddosProtection()); // DDoS protection (Redis-backed per-IP rate tracking)
 app.use(waf()); // WAF rules (SQL injection, path traversal, exploit probes)
 
@@ -464,13 +468,20 @@ import paymentMethodRoutes from './routes/payment-method.routes';
 import billingAddressRoutes from './routes/billing-address.routes';
 import mandateRoutes from './routes/mandate.routes';
 import cvUnlockRoutes from './routes/cv-unlock.routes';
+import auditRoutes from './routes/audit.routes';
 // alertmanagerRoutes is mounted earlier (before CSRF middleware) — see above.
+
+// Every staff view of personal data is logged (audit/reads.ts): before the
+// routers, which authenticate inside; it reads who asked when the response ends
+apiV1Router.use(auditStaffReads());
 
 apiV1Router.use('/auth', authRoutes);
 apiV1Router.use('/candidates', candidateRoutes);
 apiV1Router.use('/employers', employerRoutes);
 apiV1Router.use('/jobs', jobRoutes);
 apiV1Router.use('/verifications', verificationRoutes);
+// The audit page's API (routes/audit.routes.ts), ahead of the rest of /admin
+apiV1Router.use('/admin/audit', auditRoutes);
 apiV1Router.use('/admin', adminRoutes);
 apiV1Router.use('/notifications', notificationRoutes);
 apiV1Router.use('/devices', deviceRoutes);

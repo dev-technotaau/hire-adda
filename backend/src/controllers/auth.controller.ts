@@ -49,6 +49,9 @@ export const login = async (req: Request, res: Response, next: NextFunction): Pr
     const result = await authService.login(req.body, userAgent, ipAddress);
 
     if (result.requireMfa) {
+      // The password checked out; the sign-in waits for the second factor
+      res.locals.auditOutcome = 'INCOMPLETE';
+      res.locals.auditReason = 'MFA_REQUIRED: waiting for the second factor';
       res.status(200).json({
         status: 'success',
         message: 'MFA required',
@@ -95,7 +98,9 @@ export const logout = async (req: Request, res: Response, next: NextFunction): P
     const tokenToRevoke = req.body.refreshToken || req.cookies?.[COOKIE_NAMES.REFRESH_TOKEN];
 
     if (tokenToRevoke) {
-      await authService.logout(tokenToRevoke);
+      // Whose session it was: the route has no `protect`, so the audit entry learns it here
+      const userId = await authService.logout(tokenToRevoke);
+      if (userId) res.locals.auditActorId = userId;
     }
 
     clearTokenCookies(res);
@@ -665,6 +670,9 @@ export const providerCallback =
         logger.warn(`${provider} sign-in failed: ${err instanceof Error ? err.message : err}`);
       }
       const reason = (info as { reason?: string } | undefined)?.reason ?? 'signin_failed';
+      // A redirect, but a refused sign-in (the audit entry says so)
+      res.locals.auditOutcome = 'FAILED';
+      res.locals.auditReason = `${provider.toUpperCase()}_SIGN_IN_FAILED: ${reason}`;
       res.redirect(`${env.FRONTEND_URL}/auth/callback#error=${encodeURIComponent(reason)}`);
     };
     passport.authenticate(provider, { session: false }, finished)(req, res, next);
@@ -680,6 +688,8 @@ export const socialCallback = async (
 
     if (!user) {
       // Should be handled by passport, but safe fallback
+      res.locals.auditOutcome = 'FAILED';
+      res.locals.auditReason = 'AUTH_FAILED: no account from the provider';
       res.redirect(`${env.FRONTEND_URL}/login?error=auth_failed`);
       return;
     }
@@ -688,6 +698,8 @@ export const socialCallback = async (
     // app's callback page asks for it, and sends it to completeMfaChallenge.
     if (user.mfaEnabled) {
       const mfaToken = await startMfaChallenge(user.id);
+      res.locals.auditOutcome = 'INCOMPLETE';
+      res.locals.auditReason = 'MFA_REQUIRED: waiting for the second factor';
       res.redirect(`${env.FRONTEND_URL}/auth/callback#mfa_token=${encodeURIComponent(mfaToken)}`);
       return;
     }

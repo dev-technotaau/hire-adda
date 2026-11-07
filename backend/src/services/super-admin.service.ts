@@ -1,4 +1,5 @@
 import { prisma } from '../config/prisma';
+import { sealAuditEntry } from './audit-seal';
 import redis from '../config/redis';
 import { Role } from '@prisma/client';
 import { AppError } from '../middleware/error';
@@ -166,13 +167,13 @@ class SuperAdminService {
     await sessionService.endAllForAccount(adminId, 'role_changed');
 
     await prisma.auditLog.create({
-      data: {
+      data: sealAuditEntry({
         action: 'REMOVE_ADMIN',
         entity: 'User',
         entityId: adminId,
         performedBy: superAdminId,
         details: { revokedGrants: grantCount, revokedRoles: roleCount },
-      },
+      }),
     });
 
     logger.info(`Admin ${adminId} removed by super admin ${superAdminId}`);
@@ -191,13 +192,13 @@ class SuperAdminService {
     });
 
     await prisma.auditLog.create({
-      data: {
+      data: sealAuditEntry({
         action: 'UPDATE_SYSTEM_CONFIG',
         entity: 'SystemConfig',
         entityId: key,
         performedBy: adminId,
         details: { value },
-      },
+      }),
     });
   }
 
@@ -305,13 +306,13 @@ class SuperAdminService {
     }
 
     await prisma.auditLog.create({
-      data: {
+      data: sealAuditEntry({
         action: 'CREATE_USER',
         entity: 'User',
         entityId: user.id,
         performedBy: superAdminId,
         details: { role: data.role },
-      },
+      }),
     });
 
     logger.info(
@@ -493,13 +494,13 @@ class SuperAdminService {
     });
 
     await prisma.auditLog.create({
-      data: {
+      data: sealAuditEntry({
         action: 'UPDATE_USER_PROFILE',
         entity: 'User',
         entityId: userId,
         performedBy: superAdminId,
         details: JSON.parse(JSON.stringify(data)),
-      },
+      }),
     });
 
     return updated;
@@ -585,12 +586,12 @@ class SuperAdminService {
     void sessionService.announceEnded({ userId }, 'revoked');
 
     await prisma.auditLog.create({
-      data: {
+      data: sealAuditEntry({
         action: 'ADMIN_RESET_PASSWORD',
         entity: 'User',
         entityId: userId,
         performedBy: superAdminId,
-      },
+      }),
     });
 
     logger.info(`Password reset by super admin for user ${userId}`);
@@ -622,12 +623,12 @@ class SuperAdminService {
     }
 
     await prisma.auditLog.create({
-      data: {
+      data: sealAuditEntry({
         action: 'UPLOAD_USER_AVATAR',
         entity: 'User',
         entityId: userId,
         performedBy: superAdminId,
-      },
+      }),
     });
 
     return { avatar: avatarUrl };
@@ -656,12 +657,12 @@ class SuperAdminService {
     }
 
     await prisma.auditLog.create({
-      data: {
+      data: sealAuditEntry({
         action: 'REMOVE_USER_AVATAR',
         entity: 'User',
         entityId: userId,
         performedBy: superAdminId,
-      },
+      }),
     });
   }
 
@@ -683,12 +684,12 @@ class SuperAdminService {
     void sessionService.announceEnded({ userId }, 'revoked');
 
     await prisma.auditLog.create({
-      data: {
+      data: sealAuditEntry({
         action: 'REVOKE_USER_SESSIONS',
         entity: 'User',
         entityId: userId,
         performedBy: superAdminId,
-      },
+      }),
     });
 
     logger.info(`All sessions revoked for user ${userId} by super admin ${superAdminId}`);
@@ -705,13 +706,13 @@ class SuperAdminService {
     void sessionService.announceEnded({ sessionIds: [sessionId] }, 'revoked');
 
     await prisma.auditLog.create({
-      data: {
+      data: sealAuditEntry({
         action: 'REVOKE_USER_SESSION',
         entity: 'User',
         entityId: userId,
         performedBy: superAdminId,
         details: { sessionId },
-      },
+      }),
     });
 
     logger.info(`Session ${sessionId} revoked for user ${userId} by super admin ${superAdminId}`);
@@ -728,12 +729,12 @@ class SuperAdminService {
     await sessionService.endAllForAccount(userId, 'account_deactivated');
 
     await prisma.auditLog.create({
-      data: {
+      data: sealAuditEntry({
         action: 'DEACTIVATE_USER',
         entity: 'User',
         entityId: userId,
         performedBy: superAdminId,
-      },
+      }),
     });
 
     // Tell them (email + WhatsApp; they can't sign in to see anything else)
@@ -879,13 +880,13 @@ class SuperAdminService {
     }
 
     await prisma.auditLog.create({
-      data: {
+      data: sealAuditEntry({
         action: 'ADMIN_EMAIL_CHANGE_INITIATED',
         entity: 'User',
         entityId: targetUserId,
         performedBy: superAdminId,
         details: { newEmail },
-      },
+      }),
     });
 
     logger.info(
@@ -940,13 +941,13 @@ class SuperAdminService {
     }
 
     await prisma.auditLog.create({
-      data: {
+      data: sealAuditEntry({
         action: 'ADMIN_EMAIL_CHANGED',
         entity: 'User',
         entityId: targetUserId,
         performedBy: superAdminId,
         details: { oldEmail, newEmail: user.pendingEmail },
-      },
+      }),
     });
 
     logger.info(
@@ -1044,13 +1045,13 @@ class SuperAdminService {
     }
 
     await prisma.auditLog.create({
-      data: {
+      data: sealAuditEntry({
         action: user.mobileNumber ? 'ADMIN_MOBILE_CHANGE_INITIATED' : 'ADMIN_MOBILE_ADD_INITIATED',
         entity: 'User',
         entityId: targetUserId,
         performedBy: superAdminId,
         details: { mobileNumber: data.mobileNumber },
-      },
+      }),
     });
 
     logger.info(`Admin mobile change initiated for ${targetUserId} by ${superAdminId}`);
@@ -1101,13 +1102,13 @@ class SuperAdminService {
     });
 
     await prisma.auditLog.create({
-      data: {
+      data: sealAuditEntry({
         action: 'ADMIN_MOBILE_CHANGED',
         entity: 'User',
         entityId: targetUserId,
         performedBy: superAdminId,
         details: { mobileNumber: user.pendingMobileNumber, whatsappReset: !hasSeparateWhatsapp },
-      },
+      }),
     });
 
     logger.info(
@@ -1182,12 +1183,12 @@ class SuperAdminService {
     });
 
     await prisma.auditLog.create({
-      data: {
+      data: sealAuditEntry({
         action: 'ADMIN_MOBILE_REMOVED',
         entity: 'User',
         entityId: targetUserId,
         performedBy: superAdminId,
-      },
+      }),
     });
 
     logger.info(`Admin mobile removed for ${targetUserId} by ${superAdminId}`);
@@ -1265,13 +1266,13 @@ class SuperAdminService {
     }
 
     await prisma.auditLog.create({
-      data: {
+      data: sealAuditEntry({
         action: 'ADMIN_WHATSAPP_VERIFY_INITIATED',
         entity: 'User',
         entityId: targetUserId,
         performedBy: superAdminId,
         details: { targetNumber },
-      },
+      }),
     });
 
     logger.info(
@@ -1344,13 +1345,13 @@ class SuperAdminService {
     }
 
     await prisma.auditLog.create({
-      data: {
+      data: sealAuditEntry({
         action: 'ADMIN_WHATSAPP_CHANGE_INITIATED',
         entity: 'User',
         entityId: targetUserId,
         performedBy: superAdminId,
         details: { targetNumber },
-      },
+      }),
     });
 
     logger.info(
@@ -1391,13 +1392,13 @@ class SuperAdminService {
     });
 
     await prisma.auditLog.create({
-      data: {
+      data: sealAuditEntry({
         action: 'ADMIN_WHATSAPP_VERIFIED',
         entity: 'User',
         entityId: targetUserId,
         performedBy: superAdminId,
         details: { whatsappNumber: whatsappNumber || user.mobileNumber },
-      },
+      }),
     });
 
     logger.info(`Admin WhatsApp verified for ${targetUserId} by ${superAdminId}`);
@@ -1419,12 +1420,12 @@ class SuperAdminService {
     });
 
     await prisma.auditLog.create({
-      data: {
+      data: sealAuditEntry({
         action: 'ADMIN_WHATSAPP_REMOVED',
         entity: 'User',
         entityId: targetUserId,
         performedBy: superAdminId,
-      },
+      }),
     });
 
     logger.info(`Admin WhatsApp removed for ${targetUserId} by ${superAdminId}`);
@@ -1474,12 +1475,12 @@ class SuperAdminService {
     }
 
     await prisma.auditLog.create({
-      data: {
+      data: sealAuditEntry({
         action: 'ADMIN_PASSWORD_CHANGE_INITIATED',
         entity: 'User',
         entityId: targetUserId,
         performedBy: superAdminId,
-      },
+      }),
     });
 
     logger.info(
@@ -1525,12 +1526,12 @@ class SuperAdminService {
     void sessionService.announceEnded({ userId: targetUserId }, 'revoked');
 
     await prisma.auditLog.create({
-      data: {
+      data: sealAuditEntry({
         action: 'ADMIN_PASSWORD_CHANGED',
         entity: 'User',
         entityId: targetUserId,
         performedBy: superAdminId,
-      },
+      }),
     });
 
     logger.info(`Admin password changed for ${targetUserId} by super admin ${superAdminId}`);

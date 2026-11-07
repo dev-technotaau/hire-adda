@@ -13,6 +13,7 @@ import {
 import { cn } from '@/lib/utils';
 import Pagination from '@/components/ui/Pagination';
 import { downloadBlob } from '@/hooks/use-bulk-select';
+import { reportTableExport } from '@/services/audit.service';
 import { useUrlNumber, useUrlSearch, useUrlState, type UrlPatch } from '@/hooks/use-url-state';
 import ToolbarPopover, { toolbarButtonClass } from './ToolbarPopover';
 import ColumnsMenu from './ColumnsMenu';
@@ -378,6 +379,8 @@ export default function DataTable<T>({
       new Blob([toCsv(header, body)], { type: 'text/csv;charset=utf-8' }),
       `${base}-${todayStamp()}${server ? '-page' : ''}.csv`,
     );
+    // Staff exports of people's data are audited (only on the staff consoles)
+    reportTableExport({ table: base, rows: body.length, columns: header.map(String) });
   };
 
   // ── Body ──

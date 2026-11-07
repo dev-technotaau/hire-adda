@@ -28,6 +28,7 @@ router.post(
   supportGuestTicketLimiter,
   verifyTurnstile,
   validate(submitContactSchema),
+  audit('CONTACT_MESSAGE_SUBMIT', 'ContactMessage', { anonymous: true }),
   contactController.submitContactMessage
 );
 

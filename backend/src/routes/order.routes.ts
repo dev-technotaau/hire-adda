@@ -56,7 +56,7 @@ router.post(
 router.post(
   '/:id/retry',
   validate({ params: orderIdParamsSchema }),
-  audit('BILLING_ORDER_RETRIED', 'Order'),
+  audit('BILLING_ORDER_RETRIED', 'Order', { failuresOnly: true }),
   OrderController.retryOrder
 );
 

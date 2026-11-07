@@ -86,14 +86,34 @@ export async function syncSettlements(): Promise<{ synced: number }> {
 
   const items = result?.items ?? [];
   let synced = 0;
+  // A settlement new here, or whose status moved on, gets an entry (audit/system-changes.ts)
+  const { recordSystemChanges, changed } = await import('../audit/system-changes');
+  const recorded: Array<Parameters<typeof recordSystemChanges>[2][number]> = [];
   for (const entity of items) {
     try {
-      await upsertSettlement(entity);
+      const before = await prisma.settlement.findUnique({
+        where: { razorpaySettlementId: entity.id },
+        select: { status: true },
+      });
+      const saved = await upsertSettlement(entity);
       synced += 1;
+      if (!before || before.status !== saved.status) {
+        recorded.push({
+          entityId: saved.id,
+          changes: changed('status', before?.status ?? null, saved.status),
+          details: { razorpaySettlementId: entity.id, amountPaise: saved.amountPaise },
+        });
+      }
     } catch (err) {
       logger.error('Failed to upsert settlement', { id: entity.id, err });
     }
   }
+  await recordSystemChanges(
+    'BILLING_SETTLEMENT_SYNCED',
+    'Settlement',
+    recorded,
+    "Read from Razorpay's settlements"
+  );
   logger.info(`Synced ${synced}/${items.length} settlements from Razorpay`);
   return { synced };
 }

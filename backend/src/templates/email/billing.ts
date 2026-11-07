@@ -36,7 +36,13 @@ const formatINR = (paise: number): string => {
 
 const fmtDate = (d: Date | string): string => {
   const dt = typeof d === 'string' ? new Date(d) : d;
-  return dt.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+  // India's calendar day: the server's own zone (UTC) is a day early before 5:30 am IST.
+  return dt.toLocaleDateString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'Asia/Kolkata',
+  });
 };
 
 // =====================================================================

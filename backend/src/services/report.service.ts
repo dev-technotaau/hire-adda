@@ -5,6 +5,7 @@ import { EXPORTABLE_USER_ROLES } from './report-dataset-kit';
 import type { ReportColumnDef, ReportDatasetDef } from './report-dataset-kit';
 import { BadRequestError, NotFoundError } from '../exceptions';
 import logger from '../config/logger';
+import { istDate, istTime } from '../utils/ist-time';
 
 /* ==================================================================== */
 /* Custom report builder                                                */
@@ -487,13 +488,16 @@ class ReportService {
       // Title
       doc.fontSize(20).text('Hire Adda - Analytics Report', { align: 'center' });
       doc.moveDown();
-      doc.fontSize(10).text(`Generated: ${summary.generatedAt}`, { align: 'center' });
+      // India time and days (the server runs in UTC); generatedAt itself stays ISO for the data.
+      doc
+        .fontSize(10)
+        .text(`Generated: ${istTime(new Date(summary.generatedAt))}`, { align: 'center' });
       if (summary.periodStart || summary.periodEnd) {
         doc
           .fontSize(10)
           .text(
-            `Period: ${summary.periodStart ? new Date(summary.periodStart).toDateString() : 'start'} to ${
-              summary.periodEnd ? new Date(summary.periodEnd).toDateString() : 'now'
+            `Period: ${summary.periodStart ? istDate(summary.periodStart) : 'start'} to ${
+              summary.periodEnd ? istDate(summary.periodEnd) : 'now'
             }`,
             { align: 'center' }
           );

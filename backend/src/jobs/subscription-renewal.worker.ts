@@ -4,6 +4,7 @@ import { SubscriptionStatus, MandateStatus, BillingNotificationKind } from '@pri
 import logger from '../config/logger';
 import { fetchSubscription } from '../config/razorpay';
 import { sendBillingNotification } from '../services/billing-notification.service';
+import { changed, recordSystemChanges, type SystemChange } from '../audit/system-changes';
 
 /**
  * Pre-renewal validator — see `subscription-renewal.queue.ts` for context.
@@ -39,6 +40,9 @@ export async function handleSubscriptionRenewal(
   let reminded = 0;
   let halted = 0;
   let reconciled = 0;
+  // What changed, for the trail (audit/system-changes.ts)
+  const haltedNow: SystemChange[] = [];
+  const reconciledNow: SystemChange[] = [];
 
   for (const sub of upcoming) {
     // 1. Reconcile with Razorpay (catches missed webhooks)
@@ -58,13 +62,29 @@ export async function handleSubscriptionRenewal(
               data: { status: SubscriptionStatus.HALTED },
             });
             halted += 1;
+            haltedNow.push({
+              entityId: sub.id,
+              subjectId: sub.userId,
+              changes: changed('status', sub.status, SubscriptionStatus.HALTED),
+              reason: 'Razorpay halted it',
+            });
           }
           if (live.next_charge_at && live.next_charge_at * 1000 !== sub.nextChargeAt?.getTime()) {
+            const nextChargeAt = new Date(live.next_charge_at * 1000);
             await prisma.subscription.update({
               where: { id: sub.id },
-              data: { nextChargeAt: new Date(live.next_charge_at * 1000) },
+              data: { nextChargeAt },
             });
             reconciled += 1;
+            reconciledNow.push({
+              entityId: sub.id,
+              subjectId: sub.userId,
+              changes: changed(
+                'nextChargeAt',
+                sub.nextChargeAt?.toISOString(),
+                nextChargeAt.toISOString()
+              ),
+            });
           }
         }
       } catch (err) {
@@ -86,6 +106,12 @@ export async function handleSubscriptionRenewal(
         data: { status: SubscriptionStatus.HALTED },
       });
       halted += 1;
+      haltedNow.push({
+        entityId: sub.id,
+        subjectId: sub.userId,
+        changes: changed('status', sub.status, SubscriptionStatus.HALTED),
+        reason: `Its mandate is ${sub.mandate.status}`,
+      });
       logger.warn('Subscription halted — underlying mandate not active', {
         subscriptionId: sub.id,
         mandateStatus: sub.mandate.status,
@@ -122,6 +148,13 @@ export async function handleSubscriptionRenewal(
     }
   }
 
+  await recordSystemChanges('BILLING_SUBSCRIPTION_HALTED', 'Subscription', haltedNow);
+  await recordSystemChanges(
+    'BILLING_SUBSCRIPTION_RECONCILED',
+    'Subscription',
+    reconciledNow,
+    "The next charge date, corrected from Razorpay's"
+  );
   logger.info('Subscription renewal pre-check complete', {
     checked: upcoming.length,
     reminded,

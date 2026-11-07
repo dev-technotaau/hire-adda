@@ -17,6 +17,18 @@ import {
   BRAND,
 } from './_layout';
 
+const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+/** "35 minutes", "3 hours 5 minutes" */
+const minutesText = (minutes: number): string => {
+  const unit = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+  if (minutes < 1) return 'less than a minute';
+  if (minutes < 60) return unit(minutes, 'minute');
+  const rest = minutes % 60;
+  const hours = unit(Math.floor(minutes / 60), 'hour');
+  return rest ? `${hours} ${unit(rest, 'minute')}` : hours;
+};
+
 export const welcomeEmail = (name: string): EmailTemplate => ({
   subject: "Welcome to Hire Adda — Let's Get Started",
   html: emailLayout(
@@ -87,26 +99,49 @@ export const passwordReset = (resetLink: string): EmailTemplate => ({
   text: `Reset your Hire Adda password using this link: ${resetLink}. This link is valid for 1 hour. If you didn't request this, please ignore this email.`,
 });
 
-export const loginAlert = (time: string, ip: string, userAgent?: string): EmailTemplate => ({
-  subject: 'New Sign-In Detected — Hire Adda',
+/**
+ * A sign-in from somewhere the account couldn't have travelled to since its
+ * last one (utils/impossible-travel; notification.service
+ * notifySuspiciousSignIn). Until 6 Nov 2026 this was the "New Sign-In
+ * Detected" email sent under another subject, so the viewer showed a subject
+ * no one received. Everything that came with the sign-in is escaped: whoever
+ * signed in chose their browser's description of itself.
+ */
+export const suspiciousSignIn = (args: {
+  name: string | null;
+  /** When it happened, as shown to the reader */
+  time: string;
+  ipAddress: string;
+  /** "Chrome 130 on Windows" (utils/user-agent describeUserAgent) */
+  device: string | null;
+  /** What the check saw (utils/impossible-travel): places from IP geolocation */
+  travel: { distanceKm: number; from: string; to: string; minutes: number } | null;
+}): EmailTemplate => ({
+  subject: 'Suspicious Sign-In Detected — Hire Adda',
   html: emailLayout(
     `
-        ${iconCircle('&#128272;', '#eef2ff')}
-        ${heading('New Sign-In Detected')}
-        ${subtitle('We noticed a new sign-in to your Hire Adda account.')}
+        ${iconCircle('&#9888;', BRAND.errorLight)}
+        ${heading('Suspicious Sign-In Detected')}
+        ${subtitle('Someone signed in to your Hire Adda account from an unusual location.')}
+        ${args.name ? greeting(esc(args.name)) : ''}
+        ${warningBox(
+          args.travel
+            ? `This sign-in was <strong>${args.travel.distanceKm.toLocaleString('en-IN')} km</strong> from your previous one (${esc(args.travel.from)} to ${esc(args.travel.to)}), only ${minutesText(args.travel.minutes)} later: too far to have travelled in the time.`
+            : 'The sign-in came from a place too far from where you last signed in to have travelled there in the time since.'
+        )}
         ${infoBox([
-          { label: 'Date & Time', value: time },
-          { label: 'IP Address', value: ip },
-          ...(userAgent ? [{ label: 'Device', value: userAgent }] : []),
+          { label: 'Date & Time', value: esc(args.time) },
+          { label: 'IP Address', value: esc(args.ipAddress) },
+          ...(args.device ? [{ label: 'Device', value: esc(args.device) }] : []),
         ])}
-        ${paragraph('If this was you, no action is needed.')}
-        ${dangerBox("If you don't recognize this activity, <strong>change your password immediately</strong> and enable two-factor authentication to secure your account.")}
+        ${paragraph('If this was you, for example on a VPN or a work network, no action is needed.')}
+        ${dangerBox("<strong>Not you?</strong> Change your password immediately, then sign out of your other devices and turn on two-factor authentication. You'll find all three in your security settings.")}
         ${button('Review Account Security', `${BRAND.url}/settings/security`)}
         ${signature()}
     `,
-    `New sign-in to your Hire Adda account from ${ip} on ${time}`
+    `Unusual sign-in to your Hire Adda account from ${esc(args.ipAddress)}.`
   ),
-  text: `New sign-in detected on your Hire Adda account. Time: ${time}, IP: ${ip}${userAgent ? `, Device: ${userAgent}` : ''}. If this wasn't you, change your password immediately at ${BRAND.url}/settings/security`,
+  text: `${args.name ? `Hi ${args.name},\n\n` : ''}Someone signed in to your Hire Adda account from an unusual location.${args.travel ? ` It was ${args.travel.distanceKm.toLocaleString('en-IN')} km from your previous sign-in (${args.travel.from} to ${args.travel.to}), only ${minutesText(args.travel.minutes)} later.` : ''}\n\nWhen: ${args.time}\nIP address: ${args.ipAddress}${args.device ? `\nDevice: ${args.device}` : ''}\n\nIf this was you, no action is needed. If it wasn't, change your password immediately and sign out of your other devices: ${BRAND.url}/settings/security`,
 });
 
 export const accountDeletionRequested = (name: string): EmailTemplate => ({

@@ -9,6 +9,7 @@ import {
 } from '@prisma/client';
 import { prisma } from '../config/prisma';
 import logger from '../config/logger';
+import type { SystemChange } from '../audit/system-changes';
 import { AppError } from '../middleware/error';
 import { notificationService } from './notification.service';
 import { emailService } from './email.service';
@@ -2233,12 +2234,14 @@ class TicketService {
     const day = 24 * 60 * 60_000;
     const now = Date.now();
 
+    // Each ticket closed gets an entry (audit/system-changes.ts)
+    const autoClosed: SystemChange[] = [];
     const resolved = await prisma.supportTicket.findMany({
       where: {
         status: TicketStatus.RESOLVED,
         resolvedAt: { lt: new Date(now - settings.autoClose.resolvedAfterDays * day) },
       },
-      select: { id: true },
+      select: { id: true, userId: true },
       take: 200,
     });
     for (const t of resolved) {
@@ -2248,6 +2251,12 @@ class TicketService {
       });
       if (closed.count) {
         result.closedResolved++;
+        autoClosed.push({
+          entityId: t.id,
+          subjectId: t.userId,
+          changes: { status: { before: TicketStatus.RESOLVED, after: TicketStatus.CLOSED } },
+          reason: `Closed ${settings.autoClose.resolvedAfterDays} days after it was resolved`,
+        });
         await this.systemNote(
           t.id,
           `Closed automatically ${settings.autoClose.resolvedAfterDays} days after it was resolved`,
@@ -2322,6 +2331,12 @@ class TicketService {
       });
       if (!closed.count) continue;
       result.closedAwaiting++;
+      autoClosed.push({
+        entityId: t.id,
+        subjectId: t.userId,
+        changes: { status: { before: TicketStatus.AWAITING_REPLY, after: TicketStatus.CLOSED } },
+        reason: 'No reply after the reminder',
+      });
       await this.systemNote(
         t.id,
         "Closed automatically: we didn't hear back after the reminder",
@@ -2334,6 +2349,10 @@ class TicketService {
           "We closed it because we didn't hear back. Reply any time to reopen it."
         ).catch(() => {});
       }
+    }
+    if (autoClosed.length) {
+      const { recordSystemChanges } = await import('../audit/system-changes');
+      await recordSystemChanges('TICKET_CLOSED_AUTOMATICALLY', 'SupportTicket', autoClosed);
     }
     return result;
   }

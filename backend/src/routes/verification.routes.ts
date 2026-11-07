@@ -112,6 +112,7 @@ router.post(
   '/employment-response/:token',
   employmentResponseLimiter,
   validate(employmentResponseSchema),
+  audit('VERIFICATION_EMPLOYMENT_RESPONSE', 'Verification', { anonymous: true }),
   verificationController.processEmploymentResponse
 );
 
@@ -126,6 +127,7 @@ router.post(
   verificationSubmitLimiter,
   documentUpload,
   validate(requestVerificationSchema),
+  audit('VERIFICATION_REQUEST', 'Verification'),
   verificationController.requestVerification
 );
 
@@ -136,6 +138,7 @@ router.post(
   verificationSubmitLimiter,
   documentUpload,
   validate(resubmitVerificationSchema),
+  audit('VERIFICATION_RESUBMIT', 'Verification'),
   verificationController.resubmitVerification
 );
 
@@ -148,6 +151,7 @@ router.post(
   ADMINS,
   CAN_APPROVE,
   validate(reviewVerificationSchema),
+  audit('VERIFICATION_REVIEW', 'Verification', { failuresOnly: true }),
   verificationController.reviewVerification
 );
 
@@ -157,6 +161,7 @@ router.post(
   ADMINS,
   requireAnyPermission('verifications.candidate.revoke', 'verifications.employer.revoke'),
   validate(revokeVerificationSchema),
+  audit('VERIFICATION_REVOKE', 'Verification', { failuresOnly: true }),
   verificationController.revokeVerification
 );
 
@@ -166,6 +171,7 @@ router.post(
   ADMINS,
   requireAnyPermission('verifications.employer.revoke'),
   validate(revokeCompanyVerificationSchema),
+  audit('VERIFICATION_REVOKE', 'Verification', { failuresOnly: true }),
   verificationController.revokeCompanyVerification
 );
 
@@ -214,6 +220,7 @@ router.patch(
   ADMINS,
   CAN_APPROVE,
   validate(setSlaDeadlineSchema),
+  audit('VERIFICATION_SLA_SET', 'Verification', { failuresOnly: true }),
   verificationController.setSlaDeadline
 );
 router.post(
@@ -221,6 +228,7 @@ router.post(
   ADMINS,
   CAN_APPROVE,
   validate(setApprovalChainSchema),
+  audit('VERIFICATION_CHAIN_SET', 'Verification', { failuresOnly: true }),
   verificationController.setApprovalChain
 );
 router.delete(
@@ -228,6 +236,7 @@ router.delete(
   ADMINS,
   CAN_APPROVE,
   validate(verificationIdSchema),
+  audit('VERIFICATION_CHAIN_CLEAR', 'Verification', { failuresOnly: true }),
   verificationController.clearApprovalChain
 );
 router.get(
@@ -253,6 +262,7 @@ router.post(
   ADMINS,
   requireAnyPermission('verifications.employer.approve', 'verifications.employer.view'),
   validate(verificationIdSchema),
+  audit('VERIFICATION_REGISTRY_LOOKUP', 'Verification'),
   verificationController.registryLookup
 );
 

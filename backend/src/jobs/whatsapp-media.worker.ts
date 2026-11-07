@@ -1,5 +1,5 @@
 import type { Job } from 'bullmq';
-import { Worker } from 'bullmq';
+import { Worker } from './audited-worker';
 import { redis } from '../config/redis';
 import { prisma } from '../config/prisma';
 import logger from '../config/logger';

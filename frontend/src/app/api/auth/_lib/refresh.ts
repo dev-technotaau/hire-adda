@@ -80,6 +80,10 @@ async function doRefresh(refreshToken: string): Promise<Tokens | null> {
     if (forwarded) requestHeaders['x-forwarded-for'] = forwarded;
     const userAgent = incoming.get('user-agent');
     if (userAgent) requestHeaders['user-agent'] = userAgent;
+    for (const name of ['cf-ipcountry', 'cf-ipcity']) {
+      const value = incoming.get(name);
+      if (value) requestHeaders[name] = value;
+    }
 
     const res = await fetch(`${BACKEND_URL}/auth/refresh-token`, {
       method: 'POST',

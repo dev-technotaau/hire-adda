@@ -149,6 +149,10 @@ data:
   VERTEX_AI_LOCATION: 'us-central1'
   VERTEX_AI_MODEL: 'gemini-2.5-pro'
   CLOUD_TALENT_TENANT_ID: 'e54dbdcb-3ac1-4f67-a57b-d73d15c231cb'
+  # Streams every audit entry to this BigQuery table (backend/src/audit/stream.ts)
+  # once streaming is on in Admin > Audit Logs > Alerts and streaming. The
+  # table must exist first (infra/AUDIT-RUNBOOK.md, "Streaming").
+  AUDIT_STREAM_BIGQUERY_TABLE: 'hire_adda_analytics.audit_log'
 
   # ── Geocoding ──
   GEOCODING_PROVIDER: 'nominatim'
@@ -158,6 +162,10 @@ data:
   # ── Cloudflare R2 (public URL) ──
   # R2 credentials are in SealedSecret
   R2_PUBLIC_URL: 'https://assets.hireadda.in'
+  # The audit trail's private bucket (backend/src/audit/storage.ts): monthly
+  # archives, exports and the daily chain anchors. Never public; the R2
+  # token in SealedSecret needs read and write on it.
+  R2_AUDIT_ARCHIVE_BUCKET: 'hire-adda-audit-archive'
 
   # ── Webhooks ──
   # WEBHOOK_SECRET is in SealedSecret

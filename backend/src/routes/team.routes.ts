@@ -22,6 +22,7 @@ import {
 } from '../schemas/team.schema';
 import { decideJoinRequestBodySchema } from '../schemas/company-integrity.schema';
 import * as teamController from '../controllers/team.controller';
+import { audit } from '../middleware/audit';
 
 /**
  * /api/v1/employer/team: the company's team (services/team.service.ts)
@@ -67,6 +68,7 @@ router.post(
   optionalAuth,
   teamInvitationLimiter,
   validate({ params: tokenParamsSchema, body: reasonBodySchema }),
+  audit('TEAM_INVITE_DECLINED', 'EmployerTeamMember', { failuresOnly: true, anonymous: true }),
   teamController.declineInvitation
 );
 
@@ -77,6 +79,7 @@ router.post(
   '/invitations/:token/accept',
   teamInvitationLimiter,
   validate({ params: tokenParamsSchema }),
+  audit('TEAM_INVITE_ACCEPTED', 'EmployerTeamMember', { failuresOnly: true }),
   teamController.acceptInvitation
 );
 // Pages opened from invitations sent before the invitation page
@@ -84,6 +87,7 @@ router.post(
   '/accept/:token',
   teamInvitationLimiter,
   validate({ params: tokenParamsSchema }),
+  audit('TEAM_INVITE_ACCEPTED', 'EmployerTeamMember', { failuresOnly: true }),
   teamController.acceptInvitation
 );
 
@@ -93,6 +97,7 @@ router.put(
   '/me/preferences',
   teamActionLimiter,
   validate({ body: preferencesBodySchema }),
+  audit('TEAM_PREFERENCES_UPDATE', 'EmployerTeamMember'),
   teamController.saveMyPreferences
 );
 router.get('/catalog', teamController.catalog);
@@ -101,18 +106,21 @@ router.post(
   '/my-invitations/:id/accept',
   teamInvitationLimiter,
   validate({ params: idParamsSchema }),
+  audit('TEAM_INVITE_ACCEPTED', 'EmployerTeamMember', { failuresOnly: true }),
   teamController.acceptMine
 );
 router.post(
   '/my-invitations/:id/decline',
   teamInvitationLimiter,
   validate({ params: idParamsSchema, body: reasonBodySchema }),
+  audit('TEAM_INVITE_DECLINED', 'EmployerTeamMember', { failuresOnly: true }),
   teamController.declineMine
 );
 router.post(
   '/leave',
   teamActionLimiter,
   validate({ body: reasonBodySchema }),
+  audit('TEAM_MEMBER_LEFT', 'EmployerTeamMember', { failuresOnly: true }),
   teamController.leave
 );
 
@@ -126,6 +134,7 @@ router.post(
   teamActionLimiter,
   seatsPlan,
   validate({ body: inviteBodySchema }),
+  audit('TEAM_INVITE_SENT', 'EmployerTeamMember', { failuresOnly: true }),
   teamController.invite
 );
 router.post(
@@ -133,24 +142,28 @@ router.post(
   teamActionLimiter,
   seatsPlan,
   validate({ body: legacyInviteBodySchema }),
+  audit('TEAM_INVITE_SENT', 'EmployerTeamMember', { failuresOnly: true }),
   teamController.inviteOne
 );
 router.post(
   '/invites/:id/resend',
   teamActionLimiter,
   validate({ params: idParamsSchema }),
+  audit('TEAM_INVITE_RESENT', 'EmployerTeamMember', { failuresOnly: true }),
   teamController.resend
 );
 router.post(
   '/invites/:id/revoke',
   teamActionLimiter,
   validate({ params: idParamsSchema, body: reasonBodySchema }),
+  audit('TEAM_INVITE_REVOKED', 'EmployerTeamMember', { failuresOnly: true }),
   teamController.revoke
 );
 router.patch(
   '/invites/:id',
   teamActionLimiter,
   validate({ params: idParamsSchema, body: updateSeatBodySchema }),
+  audit('TEAM_INVITE_UPDATED', 'EmployerTeamMember', { failuresOnly: true }),
   teamController.updateMember
 );
 
@@ -159,6 +172,7 @@ router.post(
   '/join-requests/:id/decision',
   teamActionLimiter,
   validate({ params: idParamsSchema, body: decideJoinRequestBodySchema }),
+  audit('COMPANY_JOIN_REQUEST_DECIDE', 'CompanyJoinRequest', { failuresOnly: true }),
   teamController.decideJoin
 );
 router.get('/blocks', teamController.blocks);
@@ -166,12 +180,14 @@ router.post(
   '/blocks',
   teamActionLimiter,
   validate({ body: blockBodySchema }),
+  audit('TEAM_REQUESTER_BLOCKED', 'CompanyProfile', { failuresOnly: true }),
   teamController.block
 );
 router.delete(
   '/blocks/:id',
   teamActionLimiter,
   validate({ params: idParamsSchema }),
+  audit('TEAM_REQUESTER_UNBLOCKED', 'CompanyProfile', { failuresOnly: true }),
   teamController.unblock
 );
 
@@ -179,24 +195,28 @@ router.patch(
   '/members/:id',
   teamActionLimiter,
   validate({ params: idParamsSchema, body: updateSeatBodySchema }),
+  audit('TEAM_ROLE_CHANGED', 'EmployerTeamMember', { failuresOnly: true }),
   teamController.updateMember
 );
 router.post(
   '/members/:id/suspend',
   teamActionLimiter,
   validate({ params: idParamsSchema, body: reasonBodySchema }),
+  audit('TEAM_MEMBER_SUSPENDED', 'EmployerTeamMember', { failuresOnly: true }),
   teamController.suspend
 );
 router.post(
   '/members/:id/reactivate',
   teamActionLimiter,
   validate({ params: idParamsSchema }),
+  audit('TEAM_MEMBER_REACTIVATED', 'EmployerTeamMember', { failuresOnly: true }),
   teamController.reactivate
 );
 router.delete(
   '/members/:id',
   teamActionLimiter,
   validate({ params: idParamsSchema, body: reasonBodySchema }),
+  audit('TEAM_MEMBER_REMOVED', 'EmployerTeamMember', { failuresOnly: true }),
   teamController.remove
 );
 
@@ -204,6 +224,7 @@ router.post(
   '/transfer-ownership',
   teamActionLimiter,
   validate({ body: transferBodySchema }),
+  audit('TEAM_OWNERSHIP_TRANSFERRED', 'CompanyProfile', { failuresOnly: true }),
   teamController.transferOwnership
 );
 
@@ -212,12 +233,14 @@ router.delete(
   '/:id',
   teamActionLimiter,
   validate({ params: idParamsSchema }),
+  audit('TEAM_MEMBER_REMOVED', 'EmployerTeamMember', { failuresOnly: true }),
   teamController.remove
 );
 router.patch(
   '/:id/role',
   teamActionLimiter,
   validate({ params: idParamsSchema }),
+  audit('TEAM_ROLE_CHANGED', 'EmployerTeamMember', { failuresOnly: true }),
   teamController.changeRole
 );
 

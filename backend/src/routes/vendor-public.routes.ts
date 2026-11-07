@@ -4,6 +4,7 @@ import { protect, optionalAuth } from '../middleware/auth';
 import { restrictTo } from '../middleware/rbac';
 import { requireTeamPermission } from '../middleware/team-permission';
 import * as vendorController from '../controllers/vendor.controller';
+import { audit } from '../middleware/audit';
 
 const router = Router();
 
@@ -24,6 +25,7 @@ router.post(
   protect,
   restrictTo(Role.EMPLOYER, Role.ADMIN, Role.SUPER_ADMIN),
   requireTeamPermission('vendors.manage'),
+  audit('VENDOR_HIRE_OUTCOME', 'VendorLead', { failuresOnly: true }),
   vendorController.recordHireOutcome
 );
 
@@ -38,6 +40,7 @@ router.post(
   protect,
   restrictTo(Role.EMPLOYER, Role.ADMIN, Role.SUPER_ADMIN),
   requireTeamPermission('vendors.manage'),
+  audit('VENDOR_LEAD_SEND', 'VendorProfile'),
   vendorController.sendLead
 );
 
@@ -58,6 +61,7 @@ router.post(
   protect,
   restrictTo(Role.EMPLOYER, Role.ADMIN, Role.SUPER_ADMIN),
   requireTeamPermission('vendors.manage'),
+  audit('VENDOR_LEADS_MATCH_SEND', 'VendorLead'),
   vendorController.matchAndSend
 );
 
@@ -67,6 +71,7 @@ router.post(
   protect,
   restrictTo(Role.EMPLOYER, Role.ADMIN, Role.SUPER_ADMIN),
   requireTeamPermission('vendors.manage'),
+  audit('VENDOR_REVIEW_UPSERT', 'VendorProfile'),
   vendorController.upsertReview
 );
 

@@ -3,6 +3,7 @@ import logger from '../config/logger';
 import { prisma } from '../config/prisma';
 import { CompanyIntegrityStatus, JobStatus } from '@prisma/client';
 import { withLock } from '../utils/distributed-lock';
+import { changed, recordSystemChanges } from '../audit/system-changes';
 
 export async function handleScheduledPublish(job: Job) {
   const TIMEOUT_MS = 60_000;
@@ -21,7 +22,14 @@ export async function handleScheduledPublish(job: Job) {
           // nothing; its scheduled jobs wait (company-integrity.service).
           company: { integrityStatus: CompanyIntegrityStatus.CLEAR },
         },
-        select: { id: true, title: true, companyId: true, location: true, publishedAt: true },
+        select: {
+          id: true,
+          title: true,
+          companyId: true,
+          location: true,
+          publishedAt: true,
+          company: { select: { userId: true } },
+        },
       });
 
       if (scheduledJobs.length === 0) {
@@ -43,6 +51,14 @@ export async function handleScheduledPublish(job: Job) {
               ...(sj.publishedAt ? {} : { publishedAt: new Date() }),
             },
           });
+          // As the system, on the employer's schedule (audit/system-changes.ts)
+          await recordSystemChanges('JOB_PUBLISHED_ON_SCHEDULE', 'JobPost', [
+            {
+              entityId: sj.id,
+              subjectId: sj.company?.userId ?? null,
+              changes: changed('status', JobStatus.DRAFT, JobStatus.OPEN),
+            },
+          ]);
 
           if (sj.location) {
             import('./geocoding.queue')

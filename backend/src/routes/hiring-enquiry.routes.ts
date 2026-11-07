@@ -47,6 +47,7 @@ router.post(
   hiringEnquiryLimiter,
   guestCaptcha,
   validate(createHiringEnquirySchema),
+  audit('HIRING_ENQUIRY_SUBMIT', 'HiringEnquiry', { anonymous: true }),
   controller.createEnquiry
 );
 

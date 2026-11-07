@@ -31,6 +31,13 @@ import { env } from '../config/env';
 import { AppError, NotFoundError, ConflictError, BadRequestError } from '../exceptions';
 import logger from '../config/logger';
 
+/**
+ * Invoice dates are India's calendar day. The server runs in UTC, so a date
+ * formatted without a zone was a day early for anything between midnight and
+ * 5:30 am IST (6 Nov 2026).
+ */
+const IST = { timeZone: 'Asia/Kolkata' } as const;
+
 // =====================================================================
 // Issue invoice (DB rows only; PDF is async)
 // =====================================================================
@@ -198,7 +205,7 @@ export async function issueInvoiceForSubscriptionCycle(args: {
   }
 
   const placeOfSupply = env.HA_PLACE_OF_SUPPLY_DEFAULT_STATE;
-  const description = `${sub.plan.name} — ${args.periodStart?.toLocaleDateString('en-IN') ?? ''} → ${args.periodEnd?.toLocaleDateString('en-IN') ?? ''}`;
+  const description = `${sub.plan.name} — ${args.periodStart?.toLocaleDateString('en-IN', IST) ?? ''} → ${args.periodEnd?.toLocaleDateString('en-IN', IST) ?? ''}`;
 
   const invoice = await prisma.$transaction(async (tx) => {
     const created = await tx.invoice.create({
@@ -367,7 +374,7 @@ export async function generateAndUploadInvoicePdf(invoiceId: string): Promise<{
 
   const period =
     invoice.periodStart && invoice.periodEnd
-      ? `${invoice.periodStart.toLocaleDateString('en-IN')} – ${invoice.periodEnd.toLocaleDateString('en-IN')}`
+      ? `${invoice.periodStart.toLocaleDateString('en-IN', IST)} – ${invoice.periodEnd.toLocaleDateString('en-IN', IST)}`
       : null;
 
   const payment = invoice.order?.payments?.[0];
@@ -515,7 +522,7 @@ export async function generateAndUploadInvoicePdf(invoiceId: string): Promise<{
         ? {
             irn: invoice.eInvoiceIrn,
             ackNo: invoice.eInvoiceAckNo,
-            ackDate: invoice.eInvoiceAckDate?.toLocaleDateString('en-IN') ?? '',
+            ackDate: invoice.eInvoiceAckDate?.toLocaleDateString('en-IN', IST) ?? '',
             qrUrl: invoice.eInvoiceQrUrl ?? null,
           }
         : null,
@@ -545,7 +552,7 @@ export async function generateAndUploadInvoicePdf(invoiceId: string): Promise<{
         ? new Date(
             (invoice.issuedAt ?? invoice.createdAt).getTime() +
               env.BILLING_CUSTOM_OFFER_EXPIRY_DAYS * 86_400_000
-          ).toLocaleDateString('en-IN', { year: 'numeric', month: 'short', day: 'numeric' })
+          ).toLocaleDateString('en-IN', { ...IST, year: 'numeric', month: 'short', day: 'numeric' })
         : null,
     quoteRequestId:
       invoice.type === 'PROFORMA'

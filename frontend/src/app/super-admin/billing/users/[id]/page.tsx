@@ -27,6 +27,7 @@ import { superAdminBillingService } from '@/services/super-admin-billing.service
 import type { AdminPlan } from '@/types/billing';
 import { formatPaise } from '@/types/billing';
 import { DataTable, type DataTableColumn } from '@/components/ui/data-table';
+import AuditHistoryLink from '@/components/audit/AuditHistoryLink';
 
 type LedgerEntry = Summary['ledger'][number];
 
@@ -243,6 +244,7 @@ export default function SuperAdminUserBillingPage() {
                 {userName || data.user.email}
               </h1>
               <StatusBadge status={data.user.role} pretty />
+              <AuditHistoryLink kind="person" id={id} />
               {data.user.isSuspended ? <StatusBadge status="SUSPENDED" tone="danger" /> : null}
               {!data.user.isActive ? <StatusBadge status="INACTIVE" tone="neutral" /> : null}
             </div>

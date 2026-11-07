@@ -71,6 +71,7 @@ router.post(
   '/:id/registry',
   requirePermission('company_claims.view'),
   validate({ params: claimIdParamsSchema }),
+  audit('COMPANY_CLAIM_REGISTRY_LOOKUP', 'CompanyClaim'),
   controller.registry
 );
 router.post(

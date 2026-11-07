@@ -13,6 +13,7 @@ import { restrictTo } from '../middleware/rbac';
 import { requireTeamPermission } from '../middleware/team-permission';
 import { Role } from '@prisma/client';
 import * as ctrl from '../controllers/company-follow.controller';
+import { audit } from '../middleware/audit';
 
 const router = Router();
 
@@ -24,11 +25,18 @@ router.get('/companies/:idOrSlug/follow-status', optionalAuth, ctrl.getFollowSta
 // ── Follow / unfollow ─────────────────────────────────────────────
 // Candidate-only routes — protected + role-restricted. Employer
 // self-follow is blocked at the service layer.
-router.post('/companies/:idOrSlug/follow', protect, restrictTo(Role.CANDIDATE), ctrl.followCompany);
+router.post(
+  '/companies/:idOrSlug/follow',
+  protect,
+  restrictTo(Role.CANDIDATE),
+  audit('FOLLOW_COMPANY', 'CompanyProfile'),
+  ctrl.followCompany
+);
 router.delete(
   '/companies/:idOrSlug/follow',
   protect,
   restrictTo(Role.CANDIDATE),
+  audit('UNFOLLOW_COMPANY', 'CompanyProfile'),
   ctrl.unfollowCompany
 );
 

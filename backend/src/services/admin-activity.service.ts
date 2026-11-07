@@ -110,7 +110,7 @@ export async function getActivityStats(hours = 24) {
 
   // groupBy returns ids only — resolve them in one query rather than N.
   const admins = await prisma.user.findMany({
-    where: { id: { in: byAdmin.map((r) => r.adminId) } },
+    where: { id: { in: byAdmin.map((r) => r.adminId).filter((id): id is string => Boolean(id)) } },
     select: adminSelect,
   });
   const adminMap = new Map(admins.map((a) => [a.id, a]));
@@ -121,7 +121,8 @@ export async function getActivityStats(hours = 24) {
     errors,
     errorRate: total > 0 ? Number(((errors / total) * 100).toFixed(1)) : 0,
     topAdmins: byAdmin.map((r) => ({
-      admin: adminMap.get(r.adminId) ?? null,
+      // A deleted admin has no account: null (their actorId is on each row)
+      admin: r.adminId ? (adminMap.get(r.adminId) ?? null) : null,
       count: r._count._all,
     })),
     topDomains: byDomain.map((r) => ({ domain: r.domain, count: r._count._all })),
@@ -153,8 +154,9 @@ export async function getRecentEditors(entityId: string, excludeAdminId?: string
   const seen = new Set<string>();
   return rows
     .filter((r) => {
-      if (seen.has(r.adminId)) return false;
-      seen.add(r.adminId);
+      const who = r.adminId ?? r.actorId ?? r.id;
+      if (seen.has(who)) return false;
+      seen.add(who);
       return true;
     })
     .map((r) => ({

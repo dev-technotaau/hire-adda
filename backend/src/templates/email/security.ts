@@ -57,6 +57,30 @@ export const twoFactorDisabled = (method: string): EmailTemplate => ({
   text: `Two-factor authentication (${method}) has been disabled on your Hire Adda account. If you didn't do this, change your password immediately and contact support.`,
 });
 
+/**
+ * New two-factor backup codes replaced the old ones (mfa.service
+ * regenerateBackupCodes). The codes themselves are never emailed. Until 6 Nov
+ * 2026 this sent the "2FA enabled" email, which told the reader 2FA had been
+ * enabled "using Backup Codes Regenerated".
+ */
+export const backupCodesRegenerated = (time: string): EmailTemplate => ({
+  subject: 'Backup Codes Regenerated — Hire Adda',
+  html: emailLayout(
+    `
+        ${iconCircle('&#128273;', BRAND.warningLight)}
+        ${heading('New Backup Codes Created')}
+        ${subtitle('Your two-factor authentication backup codes were replaced.')}
+        ${infoBox([{ label: 'Created On', value: time }])}
+        ${paragraph("Your old backup codes no longer work. Keep the new ones somewhere safe: each one signs you in once when you can't use your authenticator app.")}
+        ${dangerBox('If you did not create new backup codes, someone may have access to your account. <strong>Change your password immediately</strong> and contact support.')}
+        ${button('Review Security Settings', `${BRAND.url}/settings/security`)}
+        ${signature()}
+    `,
+    'New two-factor backup codes were created for your Hire Adda account.'
+  ),
+  text: `New two-factor authentication backup codes were created for your Hire Adda account on ${time}. Your old codes no longer work. If you didn't do this, change your password immediately and contact support: ${BRAND.url}/settings/security`,
+});
+
 export const passwordChanged = (time: string): EmailTemplate => ({
   subject: 'Password Changed Successfully — Hire Adda',
   html: emailLayout(

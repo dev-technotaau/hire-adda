@@ -1,5 +1,5 @@
 import type { Job } from 'bullmq';
-import { Worker } from 'bullmq';
+import { Worker } from './audited-worker';
 import { redis } from '../config/redis';
 import { env } from '../config/env';
 import logger from '../config/logger';
@@ -33,6 +33,19 @@ import { handleKafkaEventRetention } from './kafka-event-retention.worker';
 import { handleJobMatchRetention } from './job-match-retention.worker';
 import { handleCompanyClaimMaintenance } from './company-claim-maintenance.worker';
 import { handleCompanyIntegritySweep } from './company-integrity.worker';
+import { handleAuditSealCheck, handleAuditSealPending } from './audit-seal.worker';
+import {
+  handleAuditAlerts,
+  handleAuditAnchor,
+  handleAuditChain,
+  handleAuditExportRun,
+  handleAuditIntegrityRun,
+  handleAuditMirror,
+  handleAuditRetention,
+  handleAuditStream,
+  handleAuditSystemSummary,
+  handleAuditWeeklySummary,
+} from './audit-maintenance.worker';
 import { handleAssistedHiringSweep } from './assisted-hiring.worker';
 import { handleSettleStaffNotifications } from './staff-work-items.worker';
 import {
@@ -157,6 +170,30 @@ export function createSchedulerWorker(): Worker {
               return handleCompanyClaimMaintenance(job);
             case 'company-integrity-sweep':
               return handleCompanyIntegritySweep(job);
+            case 'audit-seal-pending':
+              return handleAuditSealPending(job);
+            case 'audit-seal-check':
+              return handleAuditSealCheck(job);
+            case 'audit-alerts':
+              return handleAuditAlerts();
+            case 'audit-stream':
+              return handleAuditStream();
+            case 'audit-chain':
+              return handleAuditChain();
+            case 'audit-mirror':
+              return handleAuditMirror();
+            case 'audit-system-summary':
+              return handleAuditSystemSummary();
+            case 'audit-anchor':
+              return handleAuditAnchor();
+            case 'audit-retention':
+              return handleAuditRetention(job);
+            case 'audit-weekly-summary':
+              return handleAuditWeeklySummary();
+            case 'audit-export-run':
+              return handleAuditExportRun(job);
+            case 'audit-integrity-run':
+              return handleAuditIntegrityRun();
             case 'assisted-hiring-sla':
               return handleAssistedHiringSweep(job);
             case 'settle-staff-notifications':

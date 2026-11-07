@@ -626,6 +626,7 @@ export async function expireAbandonedCheckouts(now = new Date()): Promise<{ expi
 
   const client = getRazorpayClient();
   let expired = 0;
+  const closedNow: Array<{ id: string; userId: string | null; razorpayStatus: string | null }> = [];
   for (const sub of stale) {
     let razorpayStatus: string | null = null;
     if (client && sub.razorpaySubscriptionId) {
@@ -660,6 +661,7 @@ export async function expireAbandonedCheckouts(now = new Date()): Promise<{ expi
     });
     if (closed.count === 0) continue;
     expired += 1;
+    closedNow.push({ id: sub.id, userId: sub.userId, razorpayStatus });
 
     if (client && razorpayStatus === 'created') {
       try {
@@ -678,6 +680,20 @@ export async function expireAbandonedCheckouts(now = new Date()): Promise<{ expi
   }
 
   if (expired > 0) logger.info(`Closed ${expired} unpaid subscription checkout(s)`);
+  if (closedNow.length > 0) {
+    const { recordSystemChanges, changed } = await import('../audit/system-changes');
+    await recordSystemChanges(
+      'BILLING_SUBSCRIPTION_CHECKOUT_EXPIRED',
+      'Subscription',
+      closedNow.map((c) => ({
+        entityId: c.id,
+        subjectId: c.userId,
+        changes: changed('status', SubscriptionStatus.CREATED, SubscriptionStatus.EXPIRED),
+        details: { razorpayStatus: c.razorpayStatus },
+      })),
+      'Its checkout was never paid'
+    );
+  }
   return { expired };
 }
 

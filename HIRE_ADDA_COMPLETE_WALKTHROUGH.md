@@ -17185,7 +17185,7 @@ Every sign-in records an approximate location: country, city and coordinates, re
 
 The sharper of the two checks runs during the sign-in itself. It compares the location of the current sign-in with the location of the previous one, divides the distance by the time elapsed, and flags anything implying travel faster than **1,200 km/h** — commercial flight speed with headroom. Sign-ins more than 24 hours apart are ignored, and movements under 500 kilometres are treated as the same area.
 
-A flagged sign-in produces an email headed "Suspicious Login Detected" describing what was seen, in the form "2,140 km from previous location (Bengaluru to Dubai) in 35 minutes". The sign-in itself completes. The user is informed, and the decision about what to do is theirs — usually to open their session list and revoke everything they do not recognise.
+A flagged sign-in produces an email headed "Suspicious Sign-In Detected" describing what was seen, in the form "This sign-in was 2,140 km from your previous one (Bengaluru to Dubai), only 35 minutes later". The sign-in itself completes. The user is informed, and the decision about what to do is theirs — usually to open their session list and revoke everything they do not recognise.
 
 ---
 
@@ -17903,40 +17903,40 @@ Hire Adda keeps **two** separate records of staff behaviour, for two different p
 
 #### The compliance record
 
-This is the long-lived, tamper-evident log. It is applied deliberately, action by action, to the things that matter: 287 recorded action points across 31 areas of the platform, using 281 distinct named actions.
+This is the long-lived, tamper-evident log. Since November 2026 it covers everything that changes data: every one of the platform's 692 data-changing routes writes an entry, except 40 that change nothing anyone audits (previews, read markers, drafts saved while typing, a person's own recent searches), each listed with its reason. A test fails the build when a new route is neither. Behind the routes it records 730 named actions, each registered with its kind and severity; that registry is published as the action catalogue (`docs/audit-action-catalogue.md`).
 
-Each entry records what action was taken, on what kind of record, which specific record, by whom, from which IP address, with which browser, and when.
+Each entry records the action and its outcome (done, failed with the reason, or not finished), the record it was on, who acted (a person, the platform itself, a payment or messaging provider, a partner's API key, or no one signed in) and their role at the time, what changed (before and after), the request and session it belonged to, the IP address, the browser and the location, and where it came from (the site, the staff consoles, a background job, a webhook).
 
-**Content is redacted, on purpose.** Before anything is written, the request is walked recursively and 26 named fields are replaced with a redaction marker. They fall into two groups:
+What it covers, beyond staff actions:
 
-| Group                   | Fields redacted                                                                                                                                                                 |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Credentials and secrets | password, new password, current password, confirm password, token, secret, two-factor code, one-time password, credit card, social security number, refresh token, access token |
-| Free-text content       | text, body, body text, caption, message, satisfaction-survey comment, comment, note, answer, question, reply text, welcome message, away message                                |
+- **Accounts**: every sign-in (password, Google, LinkedIn, phone, passkey, second factor), every failed one with the email tried and why it failed, sign-outs, registrations, password resets, email, mobile and WhatsApp changes, consents, passkeys and sessions.
+- **Staff reads**: every time a staff member views, downloads or exports people's data, including tables downloaded in the browser, and every search of the audit log itself.
+- **The platform**: background jobs, provider webhooks and event consumers are summed up hourly; a job that fails is an entry of its own; external job runs that changed jobs are one entry each.
+- **Module histories**: the timelines that verification, teams, assisted hiring, enquiries, subscriptions, plans, email templates, company claims and fraud signals keep are copied into the one trail.
 
-The second group exists for a specific privacy reason. The audit viewer is reachable by administrators, while the underlying WhatsApp conversations, internal notes and survey comments require a higher level of access. Without redaction, the audit log would be a side door around that restriction, and it would leave copies of message content behind after an erasure request. Read-only page views never record a request body at all.
+**Content is redacted, on purpose.** Passwords, tokens, one-time codes, keys and card details are removed from every entry, whoever writes it. Free-text content (messages, notes, comments, answers) is removed from request bodies, so the audit log never becomes a side door into conversations its readers could not otherwise open.
 
-**Tamper evidence.** Every entry carries a cryptographic checksum computed over the action, the record it touched, who did it, the recorded detail and the timestamp. The platform can re-derive that checksum from an entry at any time and report whether it still matches. An entry altered directly in the database is therefore detectable, which is what makes this a compliance record rather than merely a log.
+**Tamper evidence.** Every entry is sealed with a keyed signature over its facts, and linked in a chain to the one before it. An entry edited in the database shows as changed; an entry removed breaks the chain; and each night the chain's latest link is kept outside the database (in a private storage bucket, and posted to Slack and Discord), so even a rewritten chain is caught. The database itself refuses to change or delete entries, except the nightly archiving, which stops mistakes. A nightly check reports anything wrong and alerts the super admins.
 
-**Retention by archival, not deletion.** Old entries are marked archived rather than removed, so a retention policy can be applied without destroying history.
+**Kept by kind.** Security, admin and finance entries are kept eight years (for GST record-keeping), user actions three years, data access one year. Each month is archived to a private bucket, signed; entries stay searchable for thirteen months and can be restored from an archive after that. A legal hold keeps any set of entries for as long as needed. When an account is deleted, the personal data in its entries is pseudonymised, not deleted, as the DPDP Act expects.
 
-**Machine actions are logged like human ones.** When the payment fraud engine flags a transaction automatically, it writes to the same trail under its own identity. There is one place to look, not two.
+**Alerts.** New staff accounts, permission changes, staff two-factor turned off, bursts of failed sign-ins, bulk deletions and exports, settings changes and any integrity problem raise alerts in the app, by email, and in Slack and Discord; the super admins get a weekly summary. The trail can also stream to a security information system or BigQuery.
 
-**Audit writing can never break the action it records.** If the log write itself fails, the failure is captured and reported, and the user's request still completes.
+**The audit page** searches everything, filters by person, record, IP address, outcome, integrity, kind, actor and role, saves views, opens any entry with what changed and the rest of its request, shows the history of any record and the activity of any person, exports in full to CSV or JSON (itself audited), and has a dashboard, a live view and an integrity check. Reading it, exporting it, seeing the data-access entries and managing it are four separate permissions. The operating guide is `infra/AUDIT-RUNBOOK.md`.
 
-Where the record concentrates tells you what it is for. The densest areas are the email operations console, the WhatsApp console, super-admin user management, the permission system, billing, and the resume-watermark tool. Every step of every credential change on a staff account is recorded: two-factor setup, enabling, disabling and backup-code regeneration; email change initiation, completion and one-time-password resend; mobile change, completion, resend and removal; WhatsApp verification, change, confirmation and removal; and password change initiation, completion and resend. So is every change to who can do what: role creation, update, deletion, assignment and unassignment, bulk role and permission setting, individual grants and revocations, full revocation, permission cloning, and forced release of an edit lock.
+**Audit writing can never break the action it records.** If the log write itself fails, the failure is counted, alerted within a minute, and the user's request still completes.
 
 #### The live operations feed
 
 The second record answers a different question, "who is doing what, right now", and is designed with the opposite trade-offs:
 
-| Property                   | Compliance record                      | Live operations feed                                                      |
-| -------------------------- | -------------------------------------- | ------------------------------------------------------------------------- |
-| Coverage                   | Applied deliberately, action by action | Automatic across every staff-facing area                                  |
-| Request content            | Recorded, with 26 fields redacted      | **Never recorded at all**                                                 |
-| Read-only views            | Not recorded                           | Not recorded; changes only                                                |
-| Identifiers in the address | The specific record is named           | Addresses are reduced to a generic pattern, with identifiers stripped out |
-| Lifetime                   | Archived, kept                         | Pruned after 90 days                                                      |
+| Property                   | Compliance record                       | Live operations feed                                                      |
+| -------------------------- | --------------------------------------- | ------------------------------------------------------------------------- |
+| Coverage                   | Applied deliberately, action by action  | Automatic across every staff-facing area                                  |
+| Request content            | Recorded, credentials and text redacted | **Never recorded at all**                                                 |
+| Read-only views            | Every staff view of personal data       | Not recorded; changes only                                                |
+| Identifiers in the address | The specific record is named            | Addresses are reduced to a generic pattern, with identifiers stripped out |
+| Lifetime                   | Kept by kind (8, 3 or 1 years)          | Pruned after 90 days                                                      |
 
 The two were kept separate for a stated reason: merging them would either drown the compliance trail in routine traffic, or force content retention onto every single call.
 
@@ -18355,7 +18355,7 @@ Beyond badges, Hire Adda tells users when something about their own account look
 | Signal                      | Trigger                                                                                                                                        | What the user receives                                                                                                  |
 | --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
 | New device alert            | A sign-in from a device fingerprint the account has never used                                                                                 | An email naming the browser, operating system and approximate location — for example, "Chrome on Windows" with the city |
-| Suspicious login alert      | A sign-in whose implied travel speed from the previous sign-in exceeds 1,200 km/h, over a distance of at least 500 km, within a 24-hour window | An email titled "Suspicious Login Detected", stating the distance, the two cities and the elapsed time                  |
+| Suspicious login alert      | A sign-in whose implied travel speed from the previous sign-in exceeds 1,200 km/h, over a distance of at least 500 km, within a 24-hour window | An email titled "Suspicious Sign-In Detected", stating the distance, the two cities and the elapsed time                |
 | Geolocation anomaly logging | More than 500 km of movement between consecutive sign-ins                                                                                      | Recorded internally with the distance and city names for later investigation                                            |
 | Two-factor changes          | Two-factor authentication enabled, disabled, or backup codes regenerated                                                                       | Email, plus a WhatsApp notice when WhatsApp is verified                                                                 |
 | Email changed               | A confirmed email change                                                                                                                       | A notice sent to the **old** address, so a hijack is visible to the rightful owner                                      |

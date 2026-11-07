@@ -18,6 +18,7 @@ import {
   requirementBodySchema,
 } from '../schemas/assisted-hiring.schema';
 import * as ctrl from '../controllers/assisted-hiring.controller';
+import { audit } from '../middleware/audit';
 
 /**
  * /api/v1/assisted-hiring: the company's Assisted Hiring requests
@@ -60,6 +61,7 @@ router.patch(
   assistedHiringActionLimiter,
   multipartJson,
   validate({ params: requestIdParamsSchema, body: requirementBodySchema }),
+  audit('ASSISTED_HIRING_EMPLOYER_BRIEF_UPDATE', 'AssistedHiringRequest'),
   ctrl.updateRequirement
 );
 router.put(
@@ -67,6 +69,7 @@ router.put(
   assistedHiringActionLimiter,
   multipartJson,
   validate({ params: requestIdParamsSchema, body: callPreferencesBodySchema }),
+  audit('ASSISTED_HIRING_CALL_PREFERENCES_SET', 'AssistedHiringRequest'),
   ctrl.setCallPreferences
 );
 router.post(
@@ -74,6 +77,7 @@ router.post(
   assistedHiringActionLimiter,
   multipartJson,
   validate({ params: requestIdParamsSchema, body: messageBodySchema }),
+  audit('ASSISTED_HIRING_EMPLOYER_MESSAGE', 'AssistedHiringRequest'),
   ctrl.postMessage
 );
 router.patch(
@@ -81,6 +85,7 @@ router.patch(
   assistedHiringActionLimiter,
   multipartJson,
   validate({ params: profileParamsSchema, body: feedbackBodySchema }),
+  audit('ASSISTED_HIRING_PROFILE_FEEDBACK', 'AssistedHiringRequest', { idParam: 'id' }),
   ctrl.setFeedback
 );
 router.post(
@@ -88,6 +93,7 @@ router.post(
   assistedHiringActionLimiter,
   multipartJson,
   validate({ params: requestIdParamsSchema, body: moreBodySchema }),
+  audit('ASSISTED_HIRING_MORE_PROFILES_REQUEST', 'AssistedHiringRequest'),
   ctrl.requestMore
 );
 router.post(
@@ -95,6 +101,7 @@ router.post(
   assistedHiringActionLimiter,
   multipartJson,
   validate({ params: requestIdParamsSchema, body: closeBodySchema }),
+  audit('ASSISTED_HIRING_CLOSE', 'AssistedHiringRequest'),
   ctrl.close
 );
 router.post(
@@ -102,6 +109,7 @@ router.post(
   assistedHiringActionLimiter,
   multipartJson,
   validate({ params: requestIdParamsSchema, body: rateBodySchema }),
+  audit('ASSISTED_HIRING_RATE', 'AssistedHiringRequest'),
   ctrl.rate
 );
 router.get(

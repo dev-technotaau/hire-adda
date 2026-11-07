@@ -332,7 +332,10 @@ export const getAuditLogs = async (req: Request, res: Response, next: NextFuncti
       }
     }
 
-    const result = await adminService.getAuditLogs(filters);
+    const result = await adminService.getAuditLogs({
+      ...filters,
+      sensitive: await hasPermission(req, 'platform.audit_logs.view_sensitive'),
+    });
     res.status(200).json({ status: 'success', data: result });
   } catch (error) {
     next(error);

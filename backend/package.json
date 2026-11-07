@@ -27,6 +27,7 @@
     "db:migrate:prod": "dotenv -- prisma migrate deploy",
     "db:studio": "dotenv -- prisma studio",
     "db:seed": "dotenv -- ts-node src/scripts/seed-super-admin.ts",
+    "audit:catalogue": "ts-node --transpile-only src/scripts/audit-catalogue.ts",
     "db:seed:dev": "dotenv -- ts-node src/scripts/seed-dev.ts",
     "backfill:cloud-talent": "dotenv -- ts-node src/scripts/backfill-cloud-talent.ts",
     "ingest:import-census": "dotenv -- ts-node src/scripts/import-census-seeds.ts",

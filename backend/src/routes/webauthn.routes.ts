@@ -8,6 +8,7 @@ import {
   loginVerifySchema,
   deleteCredentialSchema,
 } from '../schemas/webauthn.schema';
+import { audit } from '../middleware/audit';
 
 const router = Router();
 
@@ -19,6 +20,7 @@ router.post(
   '/register/verify',
   protect,
   validate(registerVerifySchema),
+  audit('PASSKEY_REGISTER', 'WebAuthnCredential'),
   webauthnController.verifyRegistration
 );
 
@@ -30,7 +32,12 @@ router.post(
   validate(loginOptionsSchema),
   webauthnController.getAuthenticationOptions
 );
-router.post('/login/verify', validate(loginVerifySchema), webauthnController.verifyAuthentication);
+router.post(
+  '/login/verify',
+  validate(loginVerifySchema),
+  audit('AUTH_SIGN_IN_PASSKEY', 'User', { anonymous: true, actorFromResponse: true }),
+  webauthnController.verifyAuthentication
+);
 
 // ===============================
 // Credential Management (Protected)
@@ -40,6 +47,7 @@ router.delete(
   '/credentials/:id',
   protect,
   validate(deleteCredentialSchema),
+  audit('PASSKEY_REMOVE', 'WebAuthnCredential'),
   webauthnController.deleteCredential
 );
 

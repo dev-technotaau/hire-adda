@@ -30,6 +30,7 @@ import {
   staffProfileParamsSchema,
 } from '../schemas/assisted-hiring.schema';
 import * as ctrl from '../controllers/super-admin-assisted-hiring.controller';
+import { audit } from '../middleware/audit';
 
 /**
  * /api/v1/super-admin/assisted-hiring: the queue and the workspace
@@ -91,6 +92,7 @@ router.put(
   '/settings',
   P('assisted_hiring.settings'),
   validate({ body: settingsBodySchema }),
+  audit('ASSISTED_HIRING_SETTINGS_UPDATED', 'SystemConfig', { failuresOnly: true }),
   ctrl.saveSettings
 );
 router.post(
@@ -99,6 +101,7 @@ router.post(
   limit,
   multipartJson,
   validate({ body: createRequestBodySchema }),
+  audit('ASSISTED_HIRING_CREATED', 'AssistedHiringRequest', { failuresOnly: true }),
   ctrl.create
 );
 router.get(
@@ -120,6 +123,7 @@ router.patch(
   limit,
   multipartJson,
   validate({ params: staffProfileParamsSchema, body: profileBodySchema }),
+  audit('ASSISTED_HIRING_PROFILE_UPDATED', 'AssistedHiringProfile', { failuresOnly: true }),
   ctrl.updateProfile
 );
 router.post(
@@ -128,6 +132,7 @@ router.post(
   limit,
   assistedHiringCvUpload,
   profile,
+  audit('ASSISTED_HIRING_CV_UPLOADED', 'AssistedHiringProfile', { failuresOnly: true }),
   ctrl.uploadCv
 );
 router.get(
@@ -142,17 +147,26 @@ router.delete(
   P('assisted_hiring.profiles.remove'),
   limit,
   profile,
+  audit('ASSISTED_HIRING_PROFILE_REMOVED', 'AssistedHiringProfile', { failuresOnly: true }),
   ctrl.removeProfile
 );
 
 router.get('/:id', P('assisted_hiring.view'), id, ctrl.detail);
-router.patch('/:id/claim', P('assisted_hiring.claim'), limit, id, ctrl.claim);
+router.patch(
+  '/:id/claim',
+  P('assisted_hiring.claim'),
+  limit,
+  id,
+  audit('ASSISTED_HIRING_CLAIMED', 'AssistedHiringRequest', { failuresOnly: true }),
+  ctrl.claim
+);
 router.patch(
   '/:id/assign',
   P('assisted_hiring.assign'),
   limit,
   multipartJson,
   validate({ params: requestIdParamsSchema, body: assignBodySchema }),
+  audit('ASSISTED_HIRING_ASSIGNED', 'AssistedHiringRequest', { failuresOnly: true }),
   ctrl.assign
 );
 router.patch(
@@ -161,6 +175,7 @@ router.patch(
   limit,
   multipartJson,
   validate({ params: requestIdParamsSchema, body: requirementBodySchema }),
+  audit('ASSISTED_HIRING_BRIEF_UPDATED', 'AssistedHiringRequest', { failuresOnly: true }),
   ctrl.updateBrief
 );
 router.patch(
@@ -169,6 +184,7 @@ router.patch(
   limit,
   multipartJson,
   validate({ params: requestIdParamsSchema, body: scheduleCallBodySchema }),
+  audit('ASSISTED_HIRING_CALL_SCHEDULED', 'AssistedHiringRequest', { failuresOnly: true }),
   ctrl.scheduleCall
 );
 router.post(
@@ -177,9 +193,17 @@ router.post(
   limit,
   multipartJson,
   validate({ params: requestIdParamsSchema, body: callOutcomeBodySchema }),
+  audit('ASSISTED_HIRING_CALL_HELD', 'AssistedHiringRequest', { failuresOnly: true }),
   ctrl.callOutcome
 );
-router.patch('/:id/start', P('assisted_hiring.workflow.start'), limit, id, ctrl.startSourcing);
+router.patch(
+  '/:id/start',
+  P('assisted_hiring.workflow.start'),
+  limit,
+  id,
+  audit('ASSISTED_HIRING_SOURCING_STARTED', 'AssistedHiringRequest', { failuresOnly: true }),
+  ctrl.startSourcing
+);
 router.get(
   '/:id/candidates',
   P('assisted_hiring.profiles.add'),
@@ -192,6 +216,7 @@ router.post(
   limit,
   multipartJson,
   validate({ params: requestIdParamsSchema, body: profileBodySchema }),
+  audit('ASSISTED_HIRING_PROFILE_ADDED', 'AssistedHiringRequest', { failuresOnly: true }),
   ctrl.addProfile
 );
 router.patch(
@@ -199,6 +224,7 @@ router.patch(
   P('assisted_hiring.profiles.edit'),
   limit,
   validate({ params: requestIdParamsSchema, body: reorderBodySchema }),
+  audit('ASSISTED_HIRING_PROFILES_REORDERED', 'AssistedHiringRequest', { failuresOnly: true }),
   ctrl.reorderProfiles
 );
 router.post(
@@ -214,6 +240,7 @@ router.post(
   limit,
   multipartJson,
   validate({ params: requestIdParamsSchema, body: deliverBodySchema }),
+  audit('ASSISTED_HIRING_DELIVERED', 'AssistedHiringRequest', { failuresOnly: true }),
   ctrl.deliver
 );
 router.patch(
@@ -222,6 +249,7 @@ router.patch(
   limit,
   multipartJson,
   validate({ params: requestIdParamsSchema, body: completeBodySchema.optional() }),
+  audit('ASSISTED_HIRING_COMPLETED', 'AssistedHiringRequest', { failuresOnly: true }),
   ctrl.complete
 );
 router.patch(
@@ -230,6 +258,7 @@ router.patch(
   limit,
   multipartJson,
   validate({ params: requestIdParamsSchema, body: cancelBodySchema }),
+  audit('ASSISTED_HIRING_CANCELLED', 'AssistedHiringRequest', { failuresOnly: true }),
   ctrl.cancel
 );
 router.patch(
@@ -238,6 +267,7 @@ router.patch(
   limit,
   multipartJson,
   validate({ params: requestIdParamsSchema, body: extendBodySchema }),
+  audit('ASSISTED_HIRING_EXTENDED', 'AssistedHiringRequest', { failuresOnly: true }),
   ctrl.extend
 );
 router.post(
@@ -246,6 +276,7 @@ router.post(
   limit,
   multipartJson,
   validate({ params: requestIdParamsSchema, body: noteBodySchema }),
+  audit('ASSISTED_HIRING_NOTE', 'AssistedHiringRequest', { failuresOnly: true }),
   ctrl.addNote
 );
 router.post(
@@ -254,6 +285,7 @@ router.post(
   limit,
   multipartJson,
   validate({ params: requestIdParamsSchema, body: messageBodySchema }),
+  audit('ASSISTED_HIRING_MESSAGE', 'AssistedHiringRequest', { failuresOnly: true }),
   ctrl.postMessage
 );
 router.get('/:id/jobs', P('assisted_hiring.job_post'), id, ctrl.companyJobs);
@@ -262,6 +294,7 @@ router.patch(
   P('assisted_hiring.job_post'),
   limit,
   validate({ params: requestIdParamsSchema, body: jobPostBodySchema }),
+  audit('ASSISTED_HIRING_JOB_LINKED', 'AssistedHiringRequest', { failuresOnly: true }),
   ctrl.linkJobPost
 );
 

@@ -17,6 +17,7 @@ import {
   updateMemberBodySchema,
 } from '../schemas/super-admin-teams.schema';
 import * as teamsController from '../controllers/super-admin-teams.controller';
+import { audit } from '../middleware/audit';
 
 /**
  * /api/v1/super-admin/teams: every employer team (services/super-admin-teams.service.ts)
@@ -59,18 +60,21 @@ router.patch(
   '/members/:memberId',
   requirePermission('teams.manage'),
   validate({ params: memberParamsSchema, body: updateMemberBodySchema }),
+  audit('SUPER_ADMIN_TEAM_ROLE_CHANGED', 'EmployerTeamMember', { failuresOnly: true }),
   teamsController.updateMember
 );
 router.post(
   '/members/:memberId/suspend',
   requirePermission('teams.manage'),
   validate({ params: memberParamsSchema, body: reasonBodySchema }),
+  audit('SUPER_ADMIN_TEAM_MEMBER_SUSPENDED', 'EmployerTeamMember', { failuresOnly: true }),
   teamsController.suspend
 );
 router.post(
   '/members/:memberId/reactivate',
   requirePermission('teams.manage'),
   validate({ params: memberParamsSchema, body: reasonBodySchema }),
+  audit('SUPER_ADMIN_TEAM_MEMBER_REACTIVATED', 'EmployerTeamMember', { failuresOnly: true }),
   teamsController.reactivate
 );
 // Force-remove a member: compliance and abuse
@@ -78,12 +82,14 @@ router.delete(
   '/members/:memberId',
   requirePermission('teams.revoke'),
   validate({ params: memberParamsSchema, body: removeBodySchema }),
+  audit('SUPER_ADMIN_TEAM_FORCE_REVOKE', 'EmployerTeamMember', { failuresOnly: true }),
   teamsController.forceRevoke
 );
 router.post(
   '/invitations/:memberId/revoke',
   requirePermission('teams.manage'),
   validate({ params: memberParamsSchema, body: reasonBodySchema }),
+  audit('SUPER_ADMIN_TEAM_INVITE_REVOKED', 'EmployerTeamMember', { failuresOnly: true }),
   teamsController.revokeInvitation
 );
 
@@ -103,18 +109,27 @@ router.post(
   '/:companyId/transfer-ownership',
   requirePermission('teams.transfer'),
   validate({ params: companyParamsSchema, body: transferBodySchema }),
+  audit('SUPER_ADMIN_TEAM_OWNERSHIP_TRANSFERRED', 'CompanyProfile', { failuresOnly: true }),
   teamsController.transferOwnership
 );
 router.delete(
   '/:companyId/blocks/:blockId',
   requirePermission('teams.manage'),
   validate({ params: blockParamsSchema, body: reasonBodySchema }),
+  audit('SUPER_ADMIN_TEAM_REQUESTER_UNBLOCKED', 'CompanyProfile', {
+    failuresOnly: true,
+    idParam: 'companyId',
+  }),
   teamsController.unblock
 );
 router.delete(
   '/:companyId/platform-blocks/:blockId',
   requirePermission('teams.revoke'),
   validate({ params: blockParamsSchema, body: reasonBodySchema }),
+  audit('SUPER_ADMIN_TEAM_PLATFORM_BLOCK_LIFTED', 'CompanyProfile', {
+    failuresOnly: true,
+    idParam: 'companyId',
+  }),
   teamsController.liftPlatformBlock
 );
 

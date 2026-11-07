@@ -34,15 +34,19 @@ export const TEMPLATE_REGISTRY: Record<
     sampleArgs: () => ['https://hireadda.in/auth/reset-password?token=abc123def456'],
     description: 'Password reset link email',
   },
-  'auth.loginAlert': {
+  'auth.suspiciousSignIn': {
     module: '../templates/email/auth',
-    export: 'loginAlert',
+    export: 'suspiciousSignIn',
     sampleArgs: () => [
-      'February 16, 2026 at 10:30 AM IST',
-      '203.0.113.42',
-      'Chrome 120 on Windows 11',
+      {
+        name: 'Priya',
+        time: '16 Feb 2026, 10:30 am IST',
+        ipAddress: '203.0.113.42',
+        device: 'Chrome 120 on Windows',
+        travel: { distanceKm: 2140, from: 'Bengaluru', to: 'Dubai', minutes: 35 },
+      },
     ],
-    description: 'New login security alert',
+    description: 'Suspicious sign-in alert (a sign-in too far from the last one)',
   },
   'auth.accountDeactivated': {
     module: '../templates/email/auth',
@@ -185,10 +189,16 @@ export const TEMPLATE_REGISTRY: Record<
     sampleArgs: () => ['Authenticator App (TOTP)'],
     description: '2FA disabled warning',
   },
+  'security.backupCodesRegenerated': {
+    module: '../templates/email/security',
+    export: 'backupCodesRegenerated',
+    sampleArgs: () => ['16 Feb 2026, 3:45 pm IST'],
+    description: '2FA backup codes regenerated notice',
+  },
   'security.passwordChanged': {
     module: '../templates/email/security',
     export: 'passwordChanged',
-    sampleArgs: () => ['February 16, 2026 at 3:45 PM IST'],
+    sampleArgs: () => ['16 Feb 2026, 3:45 pm IST'],
     description: 'Password change confirmation',
   },
   'security.emailChanged': {
@@ -202,6 +212,54 @@ export const TEMPLATE_REGISTRY: Record<
     export: 'accountLockedOut',
     sampleArgs: () => ['John Doe', 'February 16, 2026 at 4:15 PM IST'],
     description: 'Account locked after failed sign-in attempts',
+  },
+  'audit.alert': {
+    module: '../templates/email/audit',
+    export: 'auditAlertEmail',
+    sampleArgs: () => [
+      {
+        title: 'Staff two-factor turned off',
+        summary: 'Two-factor sign-in was turned off for an admin account.',
+        severity: 'CRITICAL',
+        facts: [
+          { label: 'Account', value: 'priya.sharma@hireadda.in' },
+          { label: 'By', value: 'Rahul Verma (SUPER_ADMIN)' },
+          { label: 'IP address', value: '203.0.113.9 (Mumbai, IN)' },
+        ],
+        link: 'https://hireadda.in/admin/audit-logs?q=ADMIN_MFA_DISABLE',
+        time: '16 Feb 2026, 3:45 pm IST',
+      },
+    ],
+    description:
+      'Audit alert raised by a rule (staff accounts, permissions, sign-in bursts, bulk deletions or exports, settings, integrity)',
+  },
+  'audit.weeklySummary': {
+    module: '../templates/email/audit',
+    export: 'auditWeeklySummaryEmail',
+    sampleArgs: () => [
+      {
+        week: '9–15 Feb 2026',
+        total: 1284,
+        failed: 37,
+        byCategory: [
+          { label: 'Security', count: 412 },
+          { label: 'Admin', count: 388 },
+          { label: 'Finance', count: 64 },
+          { label: 'User actions', count: 301 },
+          { label: 'Data access', count: 119 },
+        ],
+        topActors: [
+          { name: 'Rahul Verma', count: 212 },
+          { name: 'Priya Sharma', count: 154 },
+        ],
+        alerts: 3,
+        exports: 2,
+        settingsChanges: 5,
+        integrity: { checked: 1284, changed: 0, chainBreaks: 0, gaps: 0 },
+        link: 'https://hireadda.in/admin/audit-logs',
+      },
+    ],
+    description: 'Weekly audit summary for the super admins',
   },
   'security.sessionsRevoked': {
     module: '../templates/email/security',

@@ -21,6 +21,22 @@ const envSchema = z
     // BFF (Backend-For-Frontend) — shared secret for Next.js API route proxying
     BFF_SECRET: z.string().min(32).optional(),
 
+    // Audit log seals (services/audit-seal.ts): the HMAC key that makes an
+    // edited entry detectable. Optional: without it (or under 32 characters,
+    // ignored with a warning) entries are still written, sealed plain, and
+    // sealed with the key once it is set. Every process that writes audit
+    // entries needs the same value (backend and ingest worker).
+    AUDIT_SEAL_KEY: z.string().optional(),
+    // The audit trail's private archive bucket (audit/storage.ts): monthly
+    // archives, exports and the daily chain anchors. Not the resume bucket,
+    // which is public; the R2 token needs access to this one too.
+    R2_AUDIT_ARCHIVE_BUCKET: z.string().default('hire-adda-audit-archive'),
+    // Streaming every audit entry out as it is written (audit/stream.ts), all
+    // optional: a SIEM or webhook (signed with the secret), and a BigQuery table.
+    AUDIT_STREAM_WEBHOOK_URL: z.string().optional(),
+    AUDIT_STREAM_WEBHOOK_SECRET: z.string().optional(),
+    AUDIT_STREAM_BIGQUERY_TABLE: z.string().optional(),
+
     // Public-facing canonical URL — drives sitemap absolutes, IndexNow
     // host token, deep-link generators. Same value the frontend uses
     // for NEXT_PUBLIC_APP_URL.

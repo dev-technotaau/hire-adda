@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { protect } from '../middleware/auth';
 import * as optinCtrl from '../controllers/whatsapp-optin.controller';
+import { audit } from '../middleware/audit';
 
 const router = Router();
 
@@ -8,6 +9,6 @@ const router = Router();
 // No SUPER_ADMIN gate — this acts only on the caller's own contact record.
 router.use(protect);
 
-router.post('/', optinCtrl.setOptIn);
+router.post('/', audit('WHATSAPP_OPT_IN_SET', 'User'), optinCtrl.setOptIn);
 
 export default router;

@@ -711,6 +711,7 @@ export async function createManualRequest(
       actor: STAFF,
       actorUserId: actor.adminUserId,
       visible: true,
+      audit: { request: actor.request, details: { onCreate: true } },
     });
   }
   await announceNewRequest(created.id);
@@ -850,6 +851,8 @@ export async function assignRequest(
       actor: STAFF,
       actorUserId: actor.adminUserId,
       body: actor.note,
+      // The trail notes it; the text stays in the request's history
+      audit: { request: actor.request, details: { with: 'ASSIGNED' } },
     });
   }
   if (actor.assigneeId) {
@@ -967,6 +970,7 @@ export async function scheduleCall(
       actor: STAFF,
       actorUserId: actor.adminUserId,
       body: actor.note,
+      audit: { request: actor.request, details: { with: 'CALL_SCHEDULED' } },
     });
   }
   const fresh = await loadRequest(req.id);
@@ -1045,6 +1049,7 @@ export async function recordCallOutcome(
       actor: STAFF,
       actorUserId: actor.adminUserId,
       body: `Call summary: ${actor.summary}`,
+      audit: { request: actor.request, details: { with: 'CALL_OUTCOME' } },
     });
   }
   if (!held) {
@@ -1820,6 +1825,7 @@ export async function markCompleted(actor: Actor & { requestId: string; note?: s
       actor: STAFF,
       actorUserId: actor.adminUserId,
       body: actor.note,
+      audit: { request: actor.request, details: { with: 'COMPLETED' } },
     });
   }
   const { assistedHiringCompletedEmail } = await import('../templates/email/assisted-hiring');

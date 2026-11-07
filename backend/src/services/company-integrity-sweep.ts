@@ -127,7 +127,7 @@ async function enforceHolds(): Promise<{ pausedJobs: number; hiddenCompanies: nu
       status: JobStatus.OPEN,
       company: { integrityStatus: notClear },
     },
-    select: { id: true },
+    select: { id: true, company: { select: { userId: true } } },
     take: 5000,
   });
   if (stray.length) {
@@ -138,7 +138,7 @@ async function enforceHolds(): Promise<{ pausedJobs: number; hiddenCompanies: nu
   }
   const visible = await prisma.companyProfile.findMany({
     where: { integrityStatus: notClear, publicSearchable: true },
-    select: { id: true, integrityPrevPublic: true },
+    select: { id: true, integrityPrevPublic: true, userId: true },
     take: 5000,
   });
   for (const c of visible) {
@@ -148,6 +148,28 @@ async function enforceHolds(): Promise<{ pausedJobs: number; hiddenCompanies: nu
     });
   }
   if (stray.length || visible.length) {
+    // Each one in the trail too, as the system (audit/system-changes.ts)
+    const { recordSystemChanges, changed } = await import('../audit/system-changes');
+    await recordSystemChanges(
+      'JOB_PAUSED_BY_HOLD',
+      'JobPost',
+      stray.map((j) => ({
+        entityId: j.id,
+        subjectId: j.company?.userId ?? null,
+        changes: changed('status', JobStatus.OPEN, JobStatus.PAUSED),
+      })),
+      'Its company is held for an identity check, or restricted'
+    );
+    await recordSystemChanges(
+      'COMPANY_HIDDEN_BY_HOLD',
+      'CompanyProfile',
+      visible.map((c) => ({
+        entityId: c.id,
+        subjectId: c.userId,
+        changes: changed('publicSearchable', true, false),
+      })),
+      'It is held for an identity check, or restricted'
+    );
     logger.warn(
       `Company integrity sweep: ${stray.length} job(s) of held or restricted companies were live and ${visible.length} such company page(s) visible; paused and hidden`
     );

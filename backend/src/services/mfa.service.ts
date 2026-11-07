@@ -21,7 +21,8 @@ import { createRefreshToken } from './token.service';
 import { sessionService } from './session.service';
 import { emailQueue } from '../jobs/email.queue';
 import { mfaRecoveryOtp as mfaRecoveryOtpTemplate } from '../templates/email/security';
-import { twoFactorDisabled } from '../templates/email/security';
+import { backupCodesRegenerated, twoFactorDisabled } from '../templates/email/security';
+import { istTime } from '../utils/ist-time';
 
 const TRUSTED_DEVICE_DAYS = 30;
 
@@ -492,17 +493,14 @@ export const regenerateBackupCodes = async (
     select: { email: true, isEmailVerified: true },
   });
   if (notifUser?.isEmailVerified) {
-    void import('../templates/email/security')
-      .then(({ twoFactorEnabled }) => {
-        const tmpl = twoFactorEnabled('Backup Codes Regenerated');
-        return import('../jobs/email.queue').then(({ emailQueue }) => {
-          return emailQueue.add('send-email', {
-            to: notifUser.email,
-            subject: 'Backup Codes Regenerated',
-            html: tmpl.html,
-            text: tmpl.text,
-          });
-        });
+    // Its own email: it sent the "2FA enabled" one until 6 Nov 2026.
+    const tmpl = backupCodesRegenerated(istTime());
+    void emailQueue
+      .add('send-email', {
+        to: notifUser.email,
+        subject: tmpl.subject,
+        html: tmpl.html,
+        text: tmpl.text,
       })
       .catch(() => {});
   }

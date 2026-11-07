@@ -22,6 +22,8 @@ import { handleDisputeEvent } from './dispute.service';
 import { handleSettlementEvent } from './settlement.service';
 import logger from '../config/logger';
 import { billingBreadcrumb, billingException } from '../utils/sentry-billing';
+import { AuditService } from './audit.service';
+import { currentRequest } from '../audit/context';
 
 // =====================================================================
 // Razorpay event envelope (the parts we use)
@@ -160,6 +162,7 @@ export async function processWebhookEvent(eventRowId: string): Promise<void> {
         errorMessage: null,
       },
     });
+    await auditWebhookProcessed(row, 'SUCCESS');
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Unknown error';
     logger.error('Razorpay webhook dispatch failed', {
@@ -177,8 +180,64 @@ export async function processWebhookEvent(eventRowId: string): Promise<void> {
       where: { id: row.id },
       data: { status: RazorpayWebhookStatus.FAILED, errorMessage: message },
     });
+    await auditWebhookProcessed(row, 'FAILED', message);
     throw err; // bubble to BullMQ for retry
   }
+}
+
+/** What an entry keeps of each entity in an event: ids, status and amount, never the payer's contact details or card. */
+const EVENT_FACT_KEYS = [
+  'id',
+  'status',
+  'amount',
+  'currency',
+  'method',
+  'order_id',
+  'payment_id',
+  'subscription_id',
+  'invoice_id',
+  'plan_id',
+] as const;
+
+/**
+ * One audit entry per Razorpay event processed, or failed (audit trail, 7 Nov
+ * 2026): the event, its entities' ids and amounts, and which attempt it was.
+ * The webhook's, unless a staff member replayed it from the billing console:
+ * then it is theirs, with their request. Never throws.
+ */
+async function auditWebhookProcessed(
+  row: RazorpayWebhookEvent,
+  outcome: 'SUCCESS' | 'FAILED',
+  error?: string
+): Promise<void> {
+  const inRequest = Boolean(currentRequest());
+  const replay = row.status === RazorpayWebhookStatus.REPLAYED;
+  const details: Record<string, unknown> = {
+    event: row.event,
+    razorpayEventId: row.razorpayEventId,
+    // retryCount was read before this attempt counted itself
+    attempt: row.retryCount + 1,
+    ...(replay ? { replay: true } : {}),
+  };
+  const payload = (row.payload ?? {}) as unknown as Partial<RazorpayWebhookPayload>;
+  for (const [name, wrapper] of Object.entries(payload.payload ?? {})) {
+    const entity = (wrapper as { entity?: Record<string, unknown> } | null | undefined)?.entity;
+    if (!entity || typeof entity !== 'object') continue;
+    const kept = Object.fromEntries(
+      EVENT_FACT_KEYS.filter((key) => entity[key] != null).map((key) => [key, entity[key]])
+    );
+    if (Object.keys(kept).length) details[name] = kept;
+  }
+  await AuditService.log({
+    action: 'BILLING_WEBHOOK_PROCESSED',
+    entity: 'RazorpayWebhookEvent',
+    entityId: row.id,
+    performedBy: inRequest && replay ? (row.lastReplayedById ?? null) : null,
+    outcome,
+    reason: error ? error.slice(0, 500) : null,
+    details,
+    ...(inRequest ? {} : { actorType: 'WEBHOOK' as const, source: 'webhook:razorpay' }),
+  });
 }
 
 async function dispatch(row: RazorpayWebhookEvent): Promise<void> {

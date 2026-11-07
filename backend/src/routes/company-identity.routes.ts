@@ -65,11 +65,13 @@ router.post(
   '/join-requests',
   joinRequestLimiter,
   validate({ body: createJoinRequestBodySchema }),
+  audit('COMPANY_JOIN_REQUEST_CREATE', 'CompanyJoinRequest'),
   controller.createJoin
 );
 router.post(
   '/join-requests/:id/cancel',
   validate({ params: idParamsSchema }),
+  audit('COMPANY_JOIN_REQUEST_CANCEL', 'CompanyJoinRequest'),
   controller.cancelJoin
 );
 router.get(
@@ -82,12 +84,14 @@ router.post(
   requireTeamPermission('team.invite'),
   joinRequestLimiter,
   validate({ params: idParamsSchema, body: decideJoinRequestBodySchema }),
+  audit('COMPANY_JOIN_REQUEST_DECIDE', 'CompanyJoinRequest', { failuresOnly: true }),
   controller.decideJoin
 );
 router.post(
   '/unclaimed-matches/:id/confirm',
   requireTeamPermission('company.edit'),
   validate({ params: idParamsSchema }),
+  audit('COMPANY_UNCLAIMED_MATCH_CONFIRM', 'CompanyProfile'),
   controller.confirmMatch
 );
 router.get('/alerts', requireTeamPermission('company.edit'), controller.alerts);

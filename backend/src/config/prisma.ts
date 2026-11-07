@@ -10,6 +10,15 @@ import { Pool } from 'pg';
   return Number(this);
 };
 
+// BigInt columns (the audit chain's `chainSeq`, a run's `bytes`) serialize as
+// exact strings: JSON has no 64-bit integers, and without this a response
+// that carried one threw instead of sending.
+if (!('toJSON' in BigInt.prototype)) {
+  (BigInt.prototype as any).toJSON = function () {
+    return this.toString();
+  };
+}
+
 // Singleton pattern for PrismaClient
 const globalForPrisma = globalThis as unknown as {
   prisma: PrismaClient | undefined;

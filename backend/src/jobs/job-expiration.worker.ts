@@ -4,6 +4,7 @@ import { prisma } from '../config/prisma';
 import { JobOrigin, JobStatus } from '@prisma/client';
 import { withLock } from '../utils/distributed-lock';
 import { JobCloseReason } from '../utils/job-publish';
+import { changed, recordSystemChanges } from '../audit/system-changes';
 
 /** Jobs expired per batch: one update, one round of events. */
 const BATCH_SIZE = 500;
@@ -88,6 +89,19 @@ async function expireDueJobs(): Promise<{ expired: number; batches: number; more
     const endedIds = new Set(ended.map((j) => j.id));
     expired += updated.count;
     batches++;
+    // One entry for each job closed now, as the system (audit/system-changes.ts)
+    await recordSystemChanges(
+      'JOB_EXPIRED',
+      'JobPost',
+      due
+        .filter((j) => endedIds.has(j.id))
+        .map((j) => ({
+          entityId: j.id,
+          subjectId: j.company?.userId ?? null,
+          changes: changed('status', JobStatus.OPEN, JobStatus.EXPIRED),
+        })),
+      'Its closing date passed'
+    );
 
     for (const expiredJob of due) {
       if (!endedIds.has(expiredJob.id)) continue;

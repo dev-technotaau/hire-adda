@@ -76,6 +76,7 @@ import { formatSalaryAsLPA, jobLanguageName } from '@/utils/format';
 import type { ApiError, PaginatedData } from '@/types/api';
 import type { Job } from '@/types/job';
 import type { AdminApplication, AuditLog } from '@/types/admin';
+import AuditHistoryLink from '@/components/audit/AuditHistoryLink';
 
 type BadgeVariant = 'success' | 'warning' | 'error' | 'info' | 'neutral';
 type TabKey = 'overview' | 'requirements' | 'applications' | 'activity';
@@ -308,6 +309,7 @@ export default function AdminJobDetailPage() {
                 {JOB_STATUS_LABELS[job.status] || job.status}
               </Badge>
               {job.isConfidential && <Badge variant="warning">Confidential</Badge>}
+              <AuditHistoryLink kind="record" id={id} entity="JobPost" />
               {job.isFeatured && <Badge variant="info">Featured</Badge>}
               {job.isPremium && <Badge variant="success">Premium</Badge>}
             </div>

@@ -94,7 +94,13 @@ router.use(authLimiter);
  *       201: { description: Registration successful }
  *       400: { description: Validation error or email already exists }
  */
-router.post('/register', verifyTurnstile, validate(registerSchema), authController.register);
+router.post(
+  '/register',
+  verifyTurnstile,
+  validate(registerSchema),
+  audit('AUTH_REGISTER', 'User', { anonymous: true, actorFromResponse: true }),
+  authController.register
+);
 
 /**
  * @openapi
@@ -123,6 +129,7 @@ router.post(
   // Skip Turnstile on MFA retry — token was already consumed on the initial attempt
   (req, res, next) => (req.body.mfaCode ? next() : verifyTurnstile(req, res, next)),
   validate(loginSchema),
+  audit('AUTH_SIGN_IN', 'User', { anonymous: true, actorFromResponse: true }),
   authController.login
 );
 
@@ -133,7 +140,16 @@ router.post(
  *     tags: [Auth]
  *     summary: Verify email address with token
  */
-router.post('/verify-email', validate(verifyEmailSchema), authController.verifyEmail);
+router.post(
+  '/verify-email',
+  validate(verifyEmailSchema),
+  audit('AUTH_EMAIL_VERIFY', 'User', {
+    anonymous: true,
+    actorFromResponse: true,
+    redact: ['code'],
+  }),
+  authController.verifyEmail
+);
 
 /**
  * @openapi
@@ -146,6 +162,7 @@ router.post(
   '/forgot-password',
   verifyTurnstile,
   validate(forgotPasswordSchema),
+  audit('AUTH_PASSWORD_RESET_REQUEST', 'User', { anonymous: true }),
   authController.forgotPassword
 );
 
@@ -156,7 +173,16 @@ router.post(
  *     tags: [Auth]
  *     summary: Reset password with token
  */
-router.post('/reset-password', validate(resetPasswordSchema), authController.resetPassword);
+router.post(
+  '/reset-password',
+  validate(resetPasswordSchema),
+  audit('AUTH_PASSWORD_RESET', 'User', {
+    anonymous: true,
+    actorFromResponse: true,
+    redact: ['code'],
+  }),
+  authController.resetPassword
+);
 
 /**
  * @openapi
@@ -174,7 +200,7 @@ router.post('/refresh-token', validate(refreshTokenSchema), authController.refre
  *     tags: [Auth]
  *     summary: Logout (revoke refresh token)
  */
-router.post('/logout', authController.logout);
+router.post('/logout', audit('AUTH_SIGN_OUT', 'User', { anonymous: true }), authController.logout);
 
 // ===============================
 // Protected Routes
@@ -192,6 +218,7 @@ router.post(
   '/change-password/initiate',
   protect,
   validate(initiateChangePasswordSchema),
+  audit('AUTH_PASSWORD_CHANGE_START', 'User'),
   authController.initiateChangePassword
 );
 router.post(
@@ -210,19 +237,32 @@ router.post(
  *     summary: Logout from all devices
  *     security: [{ bearerAuth: [] }]
  */
-router.post('/logout-everywhere', protect, authController.logoutEverywhere);
+router.post(
+  '/logout-everywhere',
+  protect,
+  audit('AUTH_SIGN_OUT_EVERYWHERE', 'User'),
+  authController.logoutEverywhere
+);
 
 // ===============================
 // MFA Routes (rate-limited, admins blocked from self-service)
 // ===============================
 
-router.post('/mfa/setup', protect, mfaLimiter, blockAdminSelfMfa, authController.mfaSetup);
+router.post(
+  '/mfa/setup',
+  protect,
+  mfaLimiter,
+  blockAdminSelfMfa,
+  audit('MFA_SETUP_INITIATED', 'User', { failuresOnly: true }),
+  authController.mfaSetup
+);
 router.post(
   '/mfa/enable',
   protect,
   mfaLimiter,
   blockAdminSelfMfa,
   validate(mfaVerifySchema),
+  audit('MFA_ENABLED', 'User', { failuresOnly: true, redact: ['code'] }),
   authController.mfaEnable
 );
 router.post(
@@ -231,6 +271,7 @@ router.post(
   mfaLimiter,
   blockAdminSelfMfa,
   validate(mfaDisableSchema),
+  audit('MFA_DISABLED', 'User', { failuresOnly: true, redact: ['code'] }),
   authController.mfaDisable
 );
 router.post(
@@ -239,6 +280,7 @@ router.post(
   mfaLimiter,
   blockAdminSelfMfa,
   validate(mfaRegenerateBackupSchema),
+  audit('MFA_BACKUP_CODES_REGENERATED', 'User', { failuresOnly: true, redact: ['code'] }),
   authController.mfaRegenerateBackup
 );
 router.get('/mfa/backup-codes/count', protect, authController.mfaBackupCodeCount);
@@ -249,12 +291,18 @@ router.post(
   authLimiter,
   verifyTurnstile,
   validate(mfaRecoveryRequestSchema),
+  audit('MFA_RECOVERY_REQUESTED', 'User', { failuresOnly: true, anonymous: true }),
   authController.mfaRecoveryRequest
 );
 router.post(
   '/mfa/recovery/verify',
   authLimiter,
   validate(mfaRecoveryVerifySchema),
+  audit('MFA_RECOVERY_COMPLETED', 'User', {
+    failuresOnly: true,
+    anonymous: true,
+    redact: ['code'],
+  }),
   authController.mfaRecoveryVerify
 );
 
@@ -263,17 +311,37 @@ router.post(
   '/mfa/challenge',
   mfaLimiter,
   validate(mfaChallengeSchema),
+  audit('AUTH_MFA_CHALLENGE', 'User', {
+    anonymous: true,
+    actorFromResponse: true,
+    redact: ['code'],
+  }),
   authController.completeMfaChallenge
 );
 
-router.post('/verify-mobile', validate(verifyMobileSchema), authController.verifyMobile);
+router.post(
+  '/verify-mobile',
+  validate(verifyMobileSchema),
+  audit('AUTH_MOBILE_VERIFY', 'User', {
+    anonymous: true,
+    actorFromResponse: true,
+    redact: ['code'],
+  }),
+  authController.verifyMobile
+);
 
-router.post('/resend-mobile-otp', validate(resendMobileOtpSchema), authController.resendMobileOtp);
+router.post(
+  '/resend-mobile-otp',
+  validate(resendMobileOtpSchema),
+  audit('AUTH_MOBILE_OTP_RESEND', 'User', { anonymous: true }),
+  authController.resendMobileOtp
+);
 
 router.post(
   '/verify-whatsapp',
   protect,
   validate(verifyWhatsappSchema),
+  audit('AUTH_WHATSAPP_VERIFY_START', 'User'),
   authController.verifyWhatsapp
 );
 
@@ -281,6 +349,7 @@ router.post(
   '/verify-whatsapp-otp',
   protect,
   validate(verifyWhatsappOtpSchema),
+  audit('AUTH_WHATSAPP_VERIFY', 'User', { redact: ['code'] }),
   authController.confirmWhatsappOtp
 );
 
@@ -288,6 +357,7 @@ router.post(
 router.post(
   '/resend-email-verification',
   validate(resendEmailVerificationSchema),
+  audit('AUTH_EMAIL_VERIFY_RESEND', 'User', { anonymous: true }),
   authController.resendEmailVerification
 );
 
@@ -298,15 +368,22 @@ router.post(
   '/change-email/initiate',
   protect,
   validate(initiateChangeEmailSchema),
+  audit('AUTH_EMAIL_CHANGE_START', 'User'),
   authController.initiateChangeEmail
 );
 router.post(
   '/change-email/confirm',
   protect,
   validate(confirmChangeEmailSchema),
+  audit('AUTH_EMAIL_CHANGE', 'User', { redact: ['code'] }),
   authController.confirmChangeEmail
 );
-router.post('/change-email/resend-otp', protect, authController.resendChangeEmailOtp);
+router.post(
+  '/change-email/resend-otp',
+  protect,
+  audit('AUTH_EMAIL_CHANGE_OTP_RESEND', 'User'),
+  authController.resendChangeEmailOtp
+);
 
 // ===============================
 // Change Mobile (2-step)
@@ -315,15 +392,22 @@ router.post(
   '/change-mobile/initiate',
   protect,
   validate(initiateChangeMobileSchema),
+  audit('AUTH_MOBILE_CHANGE_START', 'User'),
   authController.initiateChangeMobile
 );
 router.post(
   '/change-mobile/confirm',
   protect,
   validate(confirmChangeMobileSchema),
+  audit('AUTH_MOBILE_CHANGE', 'User', { redact: ['code'] }),
   authController.confirmChangeMobile
 );
-router.post('/change-mobile/resend-otp', protect, authController.resendChangeMobileOtp);
+router.post(
+  '/change-mobile/resend-otp',
+  protect,
+  audit('AUTH_MOBILE_CHANGE_OTP_RESEND', 'User'),
+  authController.resendChangeMobileOtp
+);
 
 // ===============================
 // Change/Remove WhatsApp Number
@@ -332,14 +416,25 @@ router.post(
   '/change-whatsapp-number',
   protect,
   validate(changeWhatsappNumberSchema),
+  audit('AUTH_WHATSAPP_NUMBER_CHANGE', 'User'),
   authController.changeWhatsappNumber
 );
-router.delete('/whatsapp-number', protect, authController.removeWhatsappNumber);
+router.delete(
+  '/whatsapp-number',
+  protect,
+  audit('AUTH_WHATSAPP_NUMBER_REMOVE', 'User'),
+  authController.removeWhatsappNumber
+);
 
 // ===============================
 // Firebase Auth Login
 // ===============================
-router.post('/firebase-login', validate(firebaseLoginSchema), firebaseAuthController.firebaseLogin);
+router.post(
+  '/firebase-login',
+  validate(firebaseLoginSchema),
+  audit('AUTH_SIGN_IN_SOCIAL', 'User', { anonymous: true, actorFromResponse: true }),
+  firebaseAuthController.firebaseLogin
+);
 
 // ===============================
 // Social Auth Routes
@@ -376,6 +471,8 @@ router.get('/google', (req, res, next) => {
 });
 router.get(
   '/google/callback',
+  // First: a sign-in the provider refuses is logged too (the user is read when it ends)
+  audit('AUTH_SIGN_IN_SOCIAL', 'User', { anonymous: true }),
   authController.providerCallback('google'),
   authController.socialCallback
 );
@@ -387,6 +484,8 @@ router.get('/linkedin', (req, res, next) => {
 });
 router.get(
   '/linkedin/callback',
+  // First: a sign-in the provider refuses is logged too (the user is read when it ends)
+  audit('AUTH_SIGN_IN_SOCIAL', 'User', { anonymous: true }),
   authController.providerCallback('linkedin'),
   authController.socialCallback
 );
@@ -405,12 +504,28 @@ router.delete(
 // Consent Management (GDPR)
 // ===============================
 router.get('/me/consents', protect, authController.getConsents);
-router.post('/me/consents', protect, validate(giveConsentSchema), authController.giveConsent);
-router.delete('/me/consents/:type', protect, authController.revokeConsent);
+router.post(
+  '/me/consents',
+  protect,
+  validate(giveConsentSchema),
+  audit('CONSENT_GIVE', 'User'),
+  authController.giveConsent
+);
+router.delete(
+  '/me/consents/:type',
+  protect,
+  audit('CONSENT_REVOKE', 'User', { idParam: 'type' }),
+  authController.revokeConsent
+);
 
 // ===============================
 // Data Export (GDPR)
 // ===============================
-router.get('/me/data-export', protect, authController.exportMyData);
+router.get(
+  '/me/data-export',
+  protect,
+  audit('ACCOUNT_DATA_EXPORT', 'User'),
+  authController.exportMyData
+);
 
 export default router;

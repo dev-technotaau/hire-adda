@@ -3,6 +3,7 @@ import { protect } from '../middleware/auth';
 import { validate } from '../validators/validate';
 import * as deviceController from '../controllers/device.controller';
 import { registerFcmTokenSchema, registerPushSubscriptionSchema } from '../schemas/device.schema';
+import { audit } from '../middleware/audit';
 
 const router = Router();
 
@@ -17,7 +18,12 @@ router.use(protect);
  *     summary: Register an FCM device token
  *     security: [{ bearerAuth: [] }]
  */
-router.post('/fcm', validate(registerFcmTokenSchema), deviceController.registerFcmToken);
+router.post(
+  '/fcm',
+  validate(registerFcmTokenSchema),
+  audit('DEVICE_PUSH_TOKEN_REGISTER', 'Device'),
+  deviceController.registerFcmToken
+);
 
 /**
  * @openapi
@@ -27,7 +33,11 @@ router.post('/fcm', validate(registerFcmTokenSchema), deviceController.registerF
  *     summary: Remove an FCM device token
  *     security: [{ bearerAuth: [] }]
  */
-router.delete('/fcm/:tokenId', deviceController.removeFcmToken);
+router.delete(
+  '/fcm/:tokenId',
+  audit('DEVICE_PUSH_TOKEN_REMOVE', 'Device'),
+  deviceController.removeFcmToken
+);
 
 /**
  * @openapi
@@ -40,6 +50,7 @@ router.delete('/fcm/:tokenId', deviceController.removeFcmToken);
 router.post(
   '/push-subscriptions',
   validate(registerPushSubscriptionSchema),
+  audit('DEVICE_WEB_PUSH_SUBSCRIBE', 'Device'),
   deviceController.registerPushSubscription
 );
 
@@ -51,6 +62,10 @@ router.post(
  *     summary: Remove a web push subscription
  *     security: [{ bearerAuth: [] }]
  */
-router.delete('/push-subscriptions/:id', deviceController.removePushSubscription);
+router.delete(
+  '/push-subscriptions/:id',
+  audit('DEVICE_WEB_PUSH_UNSUBSCRIBE', 'Device'),
+  deviceController.removePushSubscription
+);
 
 export default router;

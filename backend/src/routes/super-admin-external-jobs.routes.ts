@@ -278,6 +278,7 @@ router.post(
     ...idParams,
     body: z.object({ boardKey: z.string().trim().max(200).optional() }).default({}),
   }),
+  audit('EXTERNAL_JOB_SOURCE_TEST', 'JobSource'),
   ctrl.testSource
 );
 router.post(
@@ -454,7 +455,13 @@ router.post(
   audit('INGEST_SEED_ADD', 'IngestDiscoverySeed'),
   ctrl.addSeeds
 );
-router.post('/discovery/seeds/:id/reset', P('boards.edit'), validate(idParams), ctrl.resetSeed);
+router.post(
+  '/discovery/seeds/:id/reset',
+  P('boards.edit'),
+  validate(idParams),
+  audit('DISCOVERY_SEED_RESET', 'DiscoverySeed'),
+  ctrl.resetSeed
+);
 router.delete(
   '/discovery/seeds/:id',
   P('boards.edit'),
@@ -936,6 +943,7 @@ router.post(
   '/government/watches/:id/check',
   P('government.edit'),
   validate(idParams),
+  audit('GOV_WATCH_CHECK', 'GovernmentWatch'),
   ctrl.checkGovWatch
 );
 router.get(
@@ -1013,6 +1021,11 @@ router.post(
   audit('EXTERNAL_JOBS_COUNSEL_GATE', 'SystemConfig'),
   ctrl.setCounsel
 );
-router.put('/settings/notifications', P('settings.view'), ctrl.setNotifyPrefs);
+router.put(
+  '/settings/notifications',
+  P('settings.view'),
+  audit('EXTERNAL_JOBS_NOTIFY_PREFS_UPDATE', 'SystemConfig'),
+  ctrl.setNotifyPrefs
+);
 
 export default router;

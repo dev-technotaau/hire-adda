@@ -1,5 +1,5 @@
 import type { Job } from 'bullmq';
-import { Worker } from 'bullmq';
+import { Worker } from './audited-worker';
 import { redis } from '../config/redis';
 import logger from '../config/logger';
 import { ONBOARDING_DRIP_QUEUE_NAME } from './onboarding-drip.queue';

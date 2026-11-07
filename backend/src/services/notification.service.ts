@@ -28,6 +28,8 @@ import { webPushQueue } from '../jobs/web-push.queue';
 import { trace, SpanStatusCode } from '@opentelemetry/api';
 import { DIGEST_CATEGORIES } from './digest-policy.service';
 import { workItem } from './staff-work-items';
+import { describeUserAgent } from '../utils/user-agent';
+import { istTime } from '../utils/ist-time';
 import {
   applicationStatusUpdate as appStatusEmailTemplate,
   newApplicationForEmployer as newAppEmailTemplate,
@@ -46,7 +48,7 @@ import {
   accountReactivated as reactivatedEmailTemplate,
   accountDeactivated as deactivatedEmailTemplate,
   accountDeletionRequested as deletionRequestedEmailTemplate,
-  loginAlert as loginAlertEmailTemplate,
+  suspiciousSignIn as suspiciousSignInEmailTemplate,
 } from '../templates/email/auth';
 import {
   passwordChanged as passwordChangedEmailTemplate,
@@ -752,7 +754,8 @@ class NotificationService {
     });
     if (!user) return;
 
-    const time = new Date().toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' });
+    // India time, saying so: the server's own zone (UTC) read 5½ hours early.
+    const time = istTime();
     const channels: NotificationChannel[] = ['in_app', 'fcm', 'web_push'];
     let emailOptions;
     let whatsappOptions;
@@ -1014,12 +1017,18 @@ class NotificationService {
    */
   async notifySuspiciousSignIn(
     userId: string,
-    details: { ipAddress: string; userAgent?: string | null }
+    details: {
+      ipAddress: string;
+      userAgent?: string | null;
+      /** What the check saw (utils/impossible-travel), stated in the email */
+      travel?: { distanceKm: number; from: string; to: string; minutes: number } | null;
+    }
   ): Promise<void> {
     const user = await prisma.user.findUnique({
       where: { id: userId },
       select: {
         email: true,
+        firstName: true,
         role: true,
         mobileNumber: true,
         whatsappNumber: true,
@@ -1029,20 +1038,23 @@ class NotificationService {
     });
     if (!user) return;
 
-    const time = new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
+    const time = istTime();
     const channels: NotificationChannel[] = ['in_app', 'fcm', 'web_push'];
     let emailOptions;
     let whatsappOptions;
 
     if (user.isEmailVerified) {
       channels.push('email');
-      const tmpl = loginAlertEmailTemplate(time, details.ipAddress, details.userAgent ?? undefined);
-      emailOptions = {
-        to: user.email,
-        subject: '⚠️ Suspicious Login Detected — Hire Adda',
-        html: tmpl.html,
-        text: tmpl.text,
-      };
+      // Its own email and subject (6 Nov 2026). The device is described
+      // ("Chrome 130 on Windows"), not the raw User-Agent the signer chose.
+      const tmpl = suspiciousSignInEmailTemplate({
+        name: user.firstName ?? null,
+        time,
+        ipAddress: details.ipAddress,
+        device: describeUserAgent(details.userAgent)?.label ?? null,
+        travel: details.travel ?? null,
+      });
+      emailOptions = { to: user.email, subject: tmpl.subject, html: tmpl.html, text: tmpl.text };
     }
 
     const whatsappTarget = this.getWhatsappTarget(user, userId, 'notifySuspiciousSignIn');

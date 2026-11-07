@@ -185,6 +185,7 @@ router.post(
   '/registry/gstin',
   decide,
   validate({ body: registryCheckBodySchema }),
+  audit('GST_REGISTRY_LOOKUP', 'CompanyProfile'),
   controller.registry
 );
 router.post(

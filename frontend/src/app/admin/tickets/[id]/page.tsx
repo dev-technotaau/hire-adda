@@ -47,6 +47,7 @@ import {
 } from '@/types/ticket';
 import { useAuthStore } from '@/store/auth.store';
 import { useListHref } from '@/hooks/use-url-state';
+import AuditHistoryLink from '@/components/audit/AuditHistoryLink';
 
 const statusOptions = Object.entries(TICKET_STATUS_LABELS).map(([value, label]) => ({
   value,
@@ -204,6 +205,7 @@ export default function AdminTicketDetailPage() {
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-3">
             <h1 className="text-2xl font-bold text-[var(--text)]">{ticket.ticketNumber}</h1>
+            <AuditHistoryLink kind="record" id={id} entity="SupportTicket" />
             <span
               className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${TICKET_STATUS_COLORS[ticket.status]}`}
             >

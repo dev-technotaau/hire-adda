@@ -76,6 +76,7 @@ import type { ApiError } from '@/types/api';
 import type { CandidateProfile } from '@/types/candidate';
 import type { CompanyProfile } from '@/types/employer';
 import type { AuditLog, JobApplication, JobPost } from '@/types/admin';
+import AuditHistoryLink from '@/components/audit/AuditHistoryLink';
 
 type BadgeVariant = 'success' | 'warning' | 'error' | 'info' | 'neutral';
 
@@ -511,6 +512,11 @@ export default function AdminUserDetailPage() {
                         : user.firstName || 'N/A'}
                     </h1>
                     <p className="mt-0.5 text-sm text-[var(--text-muted)]">{user.email}</p>
+                    <AuditHistoryLink
+                      kind="person"
+                      id={userId}
+                      className="text-primary mt-1 inline-flex items-center gap-1.5 text-xs font-medium hover:underline"
+                    />
                     <div className="mt-2 flex flex-wrap items-center gap-2">
                       <Badge variant={getRoleBadgeVariant(user.role)}>
                         {ROLE_LABELS[user.role] || user.role}

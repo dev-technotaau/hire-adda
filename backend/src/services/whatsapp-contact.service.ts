@@ -4,6 +4,7 @@ import { Prisma } from '@prisma/client';
 import type { WaOptInStatus, Role } from '@prisma/client';
 import { deleteFileFromR2 } from './storage.service';
 import { encryptJson, decryptJson } from '../utils/encryption';
+import { AuditService } from './audit.service';
 
 // consentEvidence (opt-in provenance incl. IP/referral) is encrypted at rest and
 // transparently decrypted on every read path below, so callers see the original
@@ -140,7 +141,14 @@ async function disableUserWhatsappConsent(userId: string): Promise<void> {
     .catch(() => {});
 }
 
-export async function optOutContact(contactId: string) {
+export async function optOutContact(
+  contactId: string,
+  reason = 'Opt-out keyword sent on WhatsApp'
+) {
+  const before = await prisma.waContact.findUnique({
+    where: { id: contactId },
+    select: { optInStatus: true },
+  });
   const updated = await prisma.waContact.update({
     where: { id: contactId },
     data: { optInStatus: 'OPTED_OUT', optOutAt: new Date() },
@@ -148,6 +156,21 @@ export async function optOutContact(contactId: string) {
   // Propagate the opt-out to the linked platform User's WhatsApp consent flag.
   if (updated.userId) {
     await disableUserWhatsappConsent(updated.userId).catch(() => {});
+  }
+  // The person's consent changed (audit trail, 7 Nov 2026): recorded once, not
+  // on every repeated STOP. Never throws.
+  if (before?.optInStatus !== 'OPTED_OUT') {
+    await AuditService.log({
+      action: 'WA_CONTACT_OPTED_OUT',
+      entity: 'WaContact',
+      entityId: updated.id,
+      performedBy: updated.userId ?? null,
+      actorType: updated.userId ? 'USER' : 'WEBHOOK',
+      source: 'webhook:whatsapp',
+      reason,
+      changes: { optInStatus: { before: before?.optInStatus ?? null, after: 'OPTED_OUT' } },
+      details: { onPlatform: Boolean(updated.userId) },
+    });
   }
   return updated;
 }

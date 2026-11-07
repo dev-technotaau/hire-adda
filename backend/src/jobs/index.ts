@@ -25,6 +25,8 @@ import './kafka-event-retention.queue';
 import './job-match-retention.queue';
 import './company-claim-maintenance.queue';
 import './company-integrity.queue';
+import './audit-seal.queue';
+import './audit-maintenance.queue';
 import './assisted-hiring.queue';
 import './staff-work-items.queue';
 import './support-cron.queue';

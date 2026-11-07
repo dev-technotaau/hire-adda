@@ -51,6 +51,7 @@ import {
   type CaseDetail,
   type Severity,
 } from '@/types/company-integrity';
+import AuditHistoryLink from '@/components/audit/AuditHistoryLink';
 
 /**
  * One company integrity case: the company under suspicion next to the one
@@ -492,6 +493,7 @@ function CompanyPanel({
           <span className="text-xs font-medium text-emerald-700">Verified</span>
         )}
         <IntegrityStatusBadge status={company.integrityStatus} />
+        <AuditHistoryLink kind="record" id={company.id} entity="CompanyProfile" />
         {!company.publicSearchable && (
           <span className="text-xs text-[var(--text-muted)]">hidden</span>
         )}

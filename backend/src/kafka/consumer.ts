@@ -8,6 +8,8 @@ import { isFeatureEnabled } from '../config/feature-flags';
 import { isProcessed, markProcessed } from '../utils/idempotency';
 import { validateEvent } from './schemas';
 import { withExtractedContext, SpanKind } from '../utils/trace-propagation';
+import { runAs } from '../audit/context';
+import { countSystemRun } from '../audit/system-activity';
 
 const DLQ_TOPIC = 'hire-adda.dlq';
 /** Before trying again, after a failed start or a crash kafkajs won't restart from by itself */
@@ -396,14 +398,20 @@ async function handleMessage(
       }
     }
 
-    await withExtractedContext(traceCarrier, `kafka.process ${eventType}`, SpanKind.CONSUMER, () =>
-      routeByEventType(eventType, data)
+    // As the system, from this consumer (audit/context.ts): what a handler
+    // writes to the audit trail says so; the run is counted for the hourly summary
+    await runAs('SYSTEM', `consumer:${eventType}`, () =>
+      withExtractedContext(traceCarrier, `kafka.process ${eventType}`, SpanKind.CONSUMER, () =>
+        routeByEventType(eventType, data)
+      )
     );
+    countSystemRun('consumer', eventType, true);
 
     // Mark as processed for idempotency
     await markProcessed(idempotencyKey);
   } catch (error) {
     logger.error(`Error processing Kafka message on topic ${topic}:`, error);
+    countSystemRun('consumer', topic, false);
 
     // Publish failed message to DLQ
     await publishToDlq(

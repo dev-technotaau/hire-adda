@@ -40,6 +40,7 @@ import {
   reviewReportLimiter,
 } from '../middleware/rate-limit';
 import * as ctrl from '../controllers/company-review.controller';
+import { audit } from '../middleware/audit';
 
 const router = Router();
 
@@ -61,7 +62,13 @@ router.get(
   ctrl.companiesWithReviewsSitemap
 );
 
-router.post('/public/companies/:idOrSlug/reviews', reviewSubmitLimiter, optionalAuth, ctrl.submit);
+router.post(
+  '/public/companies/:idOrSlug/reviews',
+  reviewSubmitLimiter,
+  optionalAuth,
+  audit('COMPANY_REVIEW_SUBMIT', 'CompanyReview', { anonymous: true }),
+  ctrl.submit
+);
 router.get('/public/companies/:idOrSlug/reviews', publicLimiter, optionalAuth, ctrl.list);
 router.get('/public/companies/:idOrSlug/reviews/stats', publicLimiter, optionalAuth, ctrl.stats);
 router.get('/public/companies/:idOrSlug/reviews/facets', publicLimiter, optionalAuth, ctrl.facets);
@@ -72,12 +79,30 @@ router.get(
   ctrl.topJobProfiles
 );
 
-router.post('/public/reviews/:id/vote', reviewVoteLimiter, optionalAuth, ctrl.vote);
-router.post('/public/reviews/:id/report', reviewReportLimiter, optionalAuth, ctrl.report);
+router.post(
+  '/public/reviews/:id/vote',
+  reviewVoteLimiter,
+  optionalAuth,
+  audit('COMPANY_REVIEW_VOTE', 'CompanyReview', { anonymous: true }),
+  ctrl.vote
+);
+router.post(
+  '/public/reviews/:id/report',
+  reviewReportLimiter,
+  optionalAuth,
+  audit('COMPANY_REVIEW_REPORT', 'CompanyReview', { anonymous: true }),
+  ctrl.report
+);
 
 // ── Candidate ────────────────────────────────────────────────────────
 router.get('/candidate/reviews', protect, restrictTo(Role.CANDIDATE), ctrl.listOwnReviews);
-router.delete('/candidate/reviews/:id', protect, restrictTo(Role.CANDIDATE), ctrl.deleteOwnReview);
+router.delete(
+  '/candidate/reviews/:id',
+  protect,
+  restrictTo(Role.CANDIDATE),
+  audit('COMPANY_REVIEW_DELETE', 'CompanyReview'),
+  ctrl.deleteOwnReview
+);
 
 // ── Employer ─────────────────────────────────────────────────────────
 router.get(
@@ -100,6 +125,7 @@ router.post(
   restrictTo(Role.EMPLOYER),
   requireTeamPermission('company.edit'),
   reviewReportLimiter,
+  audit('COMPANY_REVIEW_EMPLOYER_REPORT', 'CompanyReview'),
   ctrl.employerReportReview
 );
 
@@ -119,6 +145,7 @@ router.post(
   protect,
   restrictTo(Role.ADMIN, Role.SUPER_ADMIN),
   requirePermission('reviews.approve'),
+  audit('COMPANY_REVIEW_MODERATE', 'CompanyReview', { failuresOnly: true }),
   ctrl.moderateReview
 );
 router.get(

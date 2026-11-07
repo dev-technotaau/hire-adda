@@ -3441,8 +3441,10 @@ Accepted body: `email`, `password`, optional `mfaCode` (6–9 chars, allowing 8-
 8. `loginAttempts` reset to 0, `lockUntil` nulled, `lastLoginAt` and `lastLoginIp` stamped.
 9. **Impossible travel** (non-blocking): if both a current IP and a previous `lastLoginIp` exist,
    `checkImpossibleTravel()` runs detached — see §3.17.3. A positive result calls
-   `notifySuspiciousSignIn`: the "⚠️ Suspicious Login Detected — Hire Adda" email built from the
-   `loginAlert` template, `security_alert` on WhatsApp and an in-app alert (essential).
+   `notifySuspiciousSignIn`: the "Suspicious Sign-In Detected — Hire Adda" email (the
+   `suspiciousSignIn` template, stating how far, between where and how soon, with the device
+   described as "Chrome 130 on Windows"), `security_alert` on WhatsApp and an in-app alert
+   (essential).
 10. `sessionService.createSession(userId, userAgent, ipAddress)` creates the `Session` row; the
     access token is signed with that `sessionId` in its payload and `createRefreshToken()` mints the
     paired refresh token.
@@ -3930,7 +3932,9 @@ It audits `MFA_DISABLED` and sends the `twoFactorDisabled` email plus the WhatsA
 `two_factor_changed` notice.
 
 `regenerateBackupCodes(userId, password, token)` applies the same password + TOTP proof, replaces all
-ten hashes, audits `MFA_BACKUP_CODES_REGENERATED`, and emails a "Backup Codes Regenerated" notice.
+ten hashes, audits `MFA_BACKUP_CODES_REGENERATED`, and emails a "Backup Codes Regenerated" notice
+(the `backupCodesRegenerated` template; the codes themselves are never emailed). Until 6 Nov 2026
+it sent the "2FA enabled" email, which said 2FA had been enabled "using Backup Codes Regenerated".
 
 #### 3.12.4 Trusted devices
 
@@ -4257,11 +4261,12 @@ private ranges (`127.0.0.1`, `::1`, `192.168.*`, `10.*`, `172.*`) to `{ country:
 | `MIN_FLAG_DISTANCE_KM` | 500   | Below this, treated as the same area  |
 
 It geolocates the current and previous IPs (axios, 3-second timeout, private ranges skipped),
-computes the Haversine distance, divides by the elapsed hours, and returns a message such as
-_"Suspicious login: 2,140 km from previous location (Bengaluru → Dubai) in 35 minutes"_ when the
-implied speed exceeds the threshold. The login handler turns a non-null result into
-`notifySuspiciousSignIn` (the "⚠️ Suspicious Login Detected — Hire Adda" email, WhatsApp and
-in-app). Every failure path returns `null`: the check can
+computes the Haversine distance, divides by the elapsed hours, and returns what it saw when the
+implied speed exceeds the threshold: the distance, the two places (city, else country) and the
+minutes, with a log message such as _"Suspicious login: 2140km from previous location (Bengaluru →
+Dubai) in 35 minutes"_. The login handler turns a non-null result into `notifySuspiciousSignIn`
+(the "Suspicious Sign-In Detected — Hire Adda" email, which states them, WhatsApp and in-app).
+Every failure path returns `null`: the check can
 never block a sign-in.
 
 ---
@@ -4529,16 +4534,18 @@ Connected sockets auto-join `user:<id>`; `ADMIN` and `SUPER_ADMIN` additionally 
 
 ### 3.22 Abuse controls around auth
 
-| Control             | Where                                                                                                  | Configuration                                                                                                                                                                                                                                |
-| ------------------- | ------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Auth rate limiter   | `authLimiter`, applied by `router.use(authLimiter)` in `auth.routes.ts` after the high-frequency block | `AUTH_RATE_LIMIT_WINDOW_MS` (default `300000` = 5 min), `AUTH_RATE_LIMIT_MAX_ATTEMPTS` (default `30`), Redis-backed store `'auth'`, `skipSuccessfulRequests: false` so successes count too and the limiter cannot be used as an oracle       |
-| API limiter         | `apiLimiter` on `/api`                                                                                 | `RATE_LIMIT_WINDOW_MS` (900000), `RATE_LIMIT_MAX_REQUESTS` (100), counted per signed-in account, else per IP                                                                                                                                 |
-| MFA limiter         | `mfaLimiter` on the MFA routes                                                                         | 10 requests per 15 minutes, Redis store `'mfa'`                                                                                                                                                                                              |
-| OTP attempt limiter | `checkOtpAttempts`                                                                                     | 5 attempts per 15 minutes per user, Redis key `otp:attempts:<userId>`                                                                                                                                                                        |
-| Account lockout     | `login()` and `verifyMfaRecovery()`                                                                    | `MAX_LOGIN_ATTEMPTS` (5) → `ACCOUNT_LOCK_DURATION_MINUTES` (15)                                                                                                                                                                              |
-| CAPTCHA             | `verifyTurnstile` on `/register`, `/forgot-password` and non-MFA `/login`                              | Cloudflare Turnstile, `CF_TURNSTILE_SECRET_KEY` (required in production by a Zod `superRefine`). **Fails closed**: a production request with no key configured is rejected with _"CAPTCHA verification is unavailable"_, never waved through |
-| CSRF                | `doubleCsrfProtection` on all `POST/PUT/PATCH/DELETE` under `/api`                                     | Stateless HMAC token `nonce.timestamp.signature` signed with `CSRF_SECRET`, 24-hour max age, timing-safe comparison, issued by `GET /api/csrf-token`. Server-to-server BFF calls bypass it by presenting `x-bff-secret === BFF_SECRET`       |
-| Audit redaction     | `backend/src/middleware/audit.ts`                                                                      | `password`, `newpassword`, `currentpassword`, `confirmpassword`, `token`, `secret`, `mfacode`, `otp`, `refreshtoken`, `accesstoken` (among others) are recursively replaced with `[REDACTED]` before anything is written to `AuditLog`       |
+| Control             | Where                                                                                                  | Configuration                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ------------------- | ------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Auth rate limiter   | `authLimiter`, applied by `router.use(authLimiter)` in `auth.routes.ts` after the high-frequency block | `AUTH_RATE_LIMIT_WINDOW_MS` (default `300000` = 5 min), `AUTH_RATE_LIMIT_MAX_ATTEMPTS` (default `30`), Redis-backed store `'auth'`, `skipSuccessfulRequests: false` so successes count too and the limiter cannot be used as an oracle                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| API limiter         | `apiLimiter` on `/api`                                                                                 | `RATE_LIMIT_WINDOW_MS` (900000), `RATE_LIMIT_MAX_REQUESTS` (100), counted per signed-in account, else per IP                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| MFA limiter         | `mfaLimiter` on the MFA routes                                                                         | 10 requests per 15 minutes, Redis store `'mfa'`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| OTP attempt limiter | `checkOtpAttempts`                                                                                     | 5 attempts per 15 minutes per user, Redis key `otp:attempts:<userId>`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| Account lockout     | `login()` and `verifyMfaRecovery()`                                                                    | `MAX_LOGIN_ATTEMPTS` (5) → `ACCOUNT_LOCK_DURATION_MINUTES` (15)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| CAPTCHA             | `verifyTurnstile` on `/register`, `/forgot-password` and non-MFA `/login`                              | Cloudflare Turnstile, `CF_TURNSTILE_SECRET_KEY` (required in production by a Zod `superRefine`). **Fails closed**: a production request with no key configured is rejected with _"CAPTCHA verification is unavailable"_, never waved through                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| CSRF                | `doubleCsrfProtection` on all `POST/PUT/PATCH/DELETE` under `/api`                                     | Stateless HMAC token `nonce.timestamp.signature` signed with `CSRF_SECRET`, 24-hour max age, timing-safe comparison, issued by `GET /api/csrf-token`. Server-to-server BFF calls bypass it by presenting `x-bff-secret === BFF_SECRET`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| Audit redaction     | `backend/src/middleware/audit.ts`                                                                      | `password`, `newpassword`, `currentpassword`, `confirmpassword`, `token`, `secret`, `mfacode`, `otp`, `refreshtoken`, `accesstoken` (among others) are recursively replaced with `[REDACTED]` before anything is written to `AuditLog`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| Audit entries       | `backend/src/middleware/audit.ts`                                                                      | Written once the response is sent (6 Nov 2026; before, ahead of the handler): a failed attempt is kept with `details.outcome` `FAILED` and its status (`INCOMPLETE` when the client left first), shown as a badge on the audit page. The entity id is `res.locals.auditEntityId`, else the route parameter (`idParam`, `id`, the one the entity is named after, else the first; never `token`/`secret`/`otp`/`password`/`signature`, which are also redacted in the stored URL), else the body `id`, a bulk request's one id (with `details.count`), a successful response's `data.id`, and on `/me` routes the account. Routes whose code writes the success entry use `{ failuresOnly: true }` (33 actions were logged twice)                                                                                                                                                                      |
+| Audit seals         | `backend/src/services/audit-seal.ts`                                                                   | Every entry is sealed when written (`sealAuditEntry`, also around every direct `prisma.auditLog.create`; a test fails on one that isn't): an HMAC-SHA256 with `AUDIT_SEAL_KEY` (in `backend-secrets`, for the backend and ingest worker) over the id, action, entity, entity id, `actorId`, details (keys sorted at every level, so Postgres's reordering doesn't matter), IP, user agent, `createdAt` and `sealedAt`. `actorId` keeps the person when an account's deletion clears `performedBy`. Without the key, entries are sealed plain (`s1:`). `audit-seal-pending` (every 10 min) then seals with the key the older entries and plain ones that still match, and `audit-seal-check` (daily, 03:45 IST) checks the last two days plus 5,000 older entries and alerts super admins about any changed. The audit page shows each entry's integrity. The old `checksum` column is kept as it was |
 
 The routes called on every page load — `GET /auth/me`, `GET /auth/me/ui-preferences`,
 `PUT /auth/me/ui-preferences`, `PATCH /auth/me/profile`, `GET /auth/firebase-token` — are declared
@@ -14894,12 +14901,12 @@ Every purpose-built notification the service exposes, with its channels, categor
 | `notifyApplicationSubmitted`     | Candidate                                                                         | in_app, fcm, web_push, +email, +whatsapp       | `application_update`                 | `jobApplicationReceived`, `applicationSubmittedWhatsapp`                                                                                                                                                |
 | `notifyApplicationWithdrawn`     | Employer                                                                          | in_app, fcm, web_push, +email, +whatsapp       | `application_update`                 | `applicationWithdrawn`, `applicationWithdrawnWhatsapp`                                                                                                                                                  |
 | `notifyPasswordChanged`          | All roles                                                                         | in_app, fcm, web_push, +email, +whatsapp       | `security` (**essential**)           | `passwordChanged`, `securityAlertWhatsapp`                                                                                                                                                              |
-| `sendNewDeviceAlert`             | All roles                                                                         | in_app, fcm, web_push, email, +whatsapp        | `security` (**essential**)           | `loginAlert`, `securityAlertWhatsapp`                                                                                                                                                                   |
+| `sendNewDeviceAlert`             | All roles                                                                         | in_app, fcm, web_push, email, +whatsapp        | `security` (**essential**)           | `newDeviceLoginEmail`, `securityAlertWhatsapp`                                                                                                                                                          |
 | `notifyUserSuspended`            | All roles                                                                         | in_app, +email, +whatsapp                      | `account` (**essential**)            | `accountSuspended`, `accountStatusChangedWhatsapp`                                                                                                                                                      |
 | `notifyUserActivated`            | All roles                                                                         | in_app, +email, +whatsapp                      | `account` (**essential**)            | `accountReactivated`, `accountStatusChangedWhatsapp`                                                                                                                                                    |
 | `notifyUserDeactivated`          | All roles                                                                         | +email, +whatsapp (they can no longer sign in) | `account` (**essential**)            | `accountDeactivated`, `accountStatusChangedWhatsapp`                                                                                                                                                    |
 | `notifyAccountLocked`            | All roles                                                                         | in_app, fcm, web_push, +email, +whatsapp       | `security` (**essential**)           | `accountLockedOut`, `securityAlertWhatsapp`                                                                                                                                                             |
-| `notifySuspiciousSignIn`         | All roles                                                                         | in_app, fcm, web_push, +email, +whatsapp       | `security` (**essential**)           | `loginAlert`, `securityAlertWhatsapp`                                                                                                                                                                   |
+| `notifySuspiciousSignIn`         | All roles                                                                         | in_app, fcm, web_push, +email, +whatsapp       | `security` (**essential**)           | `suspiciousSignIn`, `securityAlertWhatsapp`                                                                                                                                                             |
 | `notifyAccountDeletionRequested` | All roles                                                                         | in_app, +email, +whatsapp                      | `account` (**essential**)            | `accountDeletionRequested`, `accountStatusChangedWhatsapp`                                                                                                                                              |
 | `notifyVerificationSubmitted`    | Candidate / Employer                                                              | in_app, fcm, web_push, +email, +whatsapp       | `verification`                       | `verificationSubmittedEmail` (templates/email/verification), `verificationResultWhatsapp`                                                                                                               |
 | `notifyVerificationReviewed`     | Candidate / Employer                                                              | in_app, fcm, web_push, +email, +whatsapp       | `verification`                       | `verificationDecisionEmail`, `verificationResultWhatsapp` / `documentRequestWhatsapp` (changes requested)                                                                                               |
@@ -17107,56 +17114,56 @@ Frontend: `frontend/src/hooks/use-resource-lock.ts` and `components/admin/LockBa
 
 ### 12.8 The audit trail
 
-Distinct from the activity feed, `AuditLog` is the curated compliance record.
+Distinct from the activity feed, `AuditLog` is the compliance record (rebuilt 6 Nov 2026). The code is `backend/src/audit/`; operations are in `infra/AUDIT-RUNBOOK.md`; every action is in `docs/audit-action-catalogue.md`.
 
-```prisma
-model AuditLog {
-  id          String   @id @default(uuid())
-  action      String
-  entity      String
-  entityId    String?
-  performedBy String?
-  details     Json?
-  ipAddress   String?
-  userAgent   String?
-  checksum    String?   // SHA-256 integrity checksum
-  isArchived  Boolean  @default(false)
-  createdAt   DateTime @default(now())
+#### 12.8.1 The entry
 
-  @@index([performedBy]) @@index([action]) @@index([entity]) @@index([createdAt])
-}
-```
+One shape for every writer (`AuditService.log`, the `audit()` middleware, and services that write `prisma.auditLog` directly, all through `sealAuditEntry` in `services/audit-seal.ts`):
 
-#### 12.8.1 `audit(action, entity)` middleware
+| Column(s)                                                          | Filled from                                                                                                                                                                                                                      |
+| ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `action`, `entity`, `entityId`, `details`                          | the caller                                                                                                                                                                                                                       |
+| `category`, `severity`, `retention`                                | the registry (`audit/registry-actions.ts`): SECURITY / ADMIN / FINANCE → LONG (8 years), USER → STANDARD (3), READ → SHORT (1)                                                                                                   |
+| `outcome`, `reason`                                                | the caller or the middleware: SUCCESS, FAILED (with the refusal's `CODE: message`), INCOMPLETE                                                                                                                                   |
+| `changes`                                                          | `{ field: { before, after } }` from `before`/`after` (`audit/diff.ts`), credentials as `[REDACTED]`                                                                                                                              |
+| `actorId`, `actorType`, `actorRole`, `sessionId`                   | the audit context: the request's user, or SYSTEM / WEBHOOK / API / ANONYMOUS                                                                                                                                                     |
+| `requestId`, `ipAddress`, `userAgent`, `country`, `city`, `source` | the audit context: `X-Request-ID`, the client IP chain, Cloudflare's `cf-ipcountry` / `cf-ipcity` (forwarded by the BFF), and `web` / `admin` / `api` / `webhook:<name>` / `job:<name>` / `consumer:<event>` / `mirror:<module>` |
+| `seal`, `sealedAt`                                                 | HMAC-SHA256 with `AUDIT_SEAL_KEY` over the canonical JSON of every fact above (`h1.<keyId>:<hex>`; `s1:` without the key)                                                                                                        |
+| `chainSeq`, `chainHash`                                            | the chain job (`audit/chain.ts`)                                                                                                                                                                                                 |
+| `integrity`, `integrityCheckedAt`                                  | the last check                                                                                                                                                                                                                   |
+| `pseudonymisedAt`, `originalSeal`, `restoredFrom`                  | pseudonymisation and archive restores                                                                                                                                                                                            |
 
-`backend/src/middleware/audit.ts` is applied per-route, after authentication. It captures method, URL and a **redacted** body, and fires the write without awaiting it. `req.body` is guarded with optional chaining because action routes sent with no JSON body would otherwise throw before the handler runs.
+The context (`audit/context.ts`) is an `AsyncLocalStorage` scope: `auditContext()` right after `requestId()` for requests; `runAsJob()` for every BullMQ job (`jobs/audited-worker.ts` wraps every worker's processor, and counts runs); `runAs('SYSTEM', 'consumer:<event>')` for Kafka handlers. The user is read when the entry is written, since `protect` runs inside the routers.
 
-Redaction is recursive over the whole object graph. The `SENSITIVE_KEYS` list covers both credentials and free-text content:
+#### 12.8.2 `audit(action, entity, opts)` middleware
 
-`password`, `newpassword`, `currentpassword`, `confirmpassword`, `token`, `secret`, `mfacode`, `otp`, `creditcard`, `ssn`, `refreshtoken`, `accesstoken`, `text`, `body`, `bodytext`, `caption`, `message`, `csatcomment`, `comment`, `note`, `answer`, `question`, `replytext`, `welcomemessage`, `awaymessage`.
+`middleware/audit.ts` is placed before a route's handler and writes on `finish`/`close`, so it can name a create's new record and mark failures. Options: `failuresOnly` (the service writes the success with its details), `anonymous` (written with no one signed in: sign-in, registration, public forms), `actorFromResponse` (the account a registration or sign-in returns), `redact` (more body keys), `idParam`. A handler can set `res.locals.auditEntityId`, `auditOutcome` (FAILED, or INCOMPLETE for a sign-in waiting for its second factor), `auditReason`, `auditActorId`, `auditChanges` and `auditDetails`. The body is redacted (`audit/redact.ts`: credentials anywhere, free text in bodies) and capped at 8,000 characters; secrets in the URL (`token`, `otp`, `code`, `state`…) are replaced.
 
-The content keys are there because the audit log records that an action happened and on which entity — never the verbatim content. That keeps WhatsApp chat bodies, internal notes, CSAT comments and auto-reply/FAQ/keyword copy out of `AuditLog.details` (the audit viewer is reachable by `ADMIN`, which is below the `SUPER_ADMIN` required to read the data itself) and out of DPDP-erasure residue.
+Coverage is enforced: `audit/__tests__/routes.test.ts` fails on a POST/PUT/PATCH/DELETE route without `audit()` that isn't in `audit/route-exemptions.ts` (40 entries, each with its reason), and `audit/__tests__/registry.test.ts` fails on an action the code writes that isn't registered, including actions built from maps, prefixes and helper arguments (`audit/code-scan.ts`).
 
-#### 12.8.2 `AuditService`
+Staff reads: `audit/reads.ts` (`auditStaffReads()`, mounted before the routers) writes `ADMIN_DATA_VIEWED`, `ADMIN_FILE_DOWNLOADED` or `DATA_EXPORTED` for a staff GET of a page that shows people's data (deduplicated per minute); the DataTable reports browser downloads to `POST /admin/audit/client-export`.
 
-`backend/src/services/audit.service.ts`:
+#### 12.8.3 Integrity
 
-- `log(data)` computes a SHA-256 checksum over `action|entity|entityId|performedBy|JSON(details)|createdAt` and writes the row. Failures are logged, never thrown.
-- `verifyIntegrity(auditLogId)` recomputes the checksum and compares.
-- `archiveLogs(olderThan)` sets `isArchived: true` in bulk for retention.
+- `sealPendingEntries` (every 10 minutes) seals with the key what isn't, filling the registry's facts for older entries.
+- `extendChain` (every 5 minutes): `chainHash(n) = HMAC(key, "audit-chain|1|" + chainHash(n-1) + "|" + n + "|" + id + "|" + seal)`, in sealing order; deleted entries leave `AuditChainTombstone` rows.
+- `anchorChain` (00:10 IST): the head into `AuditChainAnchor`, `anchors/<day>.json` in the audit bucket, and Slack/Discord.
+- `runIntegrityCheck` (03:45 IST, or on demand): seals, every link, gaps, anchors, hours without a job summary; `AuditIntegrityRun` and `AUDIT_INTEGRITY_CHECKED`; alerts on problems.
+- The lock (migration `20261106210000_audit_log_lock`): triggers refuse changes to facts, deletes and truncates except upkeep columns, `performedBy` cleared, and the archiver (`audit/db-lock.ts` `asArchiver`, a session flag). It stops mistakes; the app keeps its one database login (`postgres`, owner decision 7 Nov 2026), so a deliberate change is caught by the seals and the chain instead.
 
-#### 12.8.3 The audit viewer
+#### 12.8.4 Retention, archives, pseudonymisation
 
-`GET /api/v1/admin/audit-logs` is gated with `requireAnyPermission('platform.audit_logs.view', 'users.candidates.activity.audit', 'users.employers.activity.audit')` and narrowed in the controller as described in §12.4.8. `adminService.getAuditLogs` adds two more protections:
+`audit/archive.ts` (03:00 IST): closed months → `archives/<YYYY-MM>/<class>.jsonl.gz` + a signed manifest in `R2_AUDIT_ARCHIVE_BUCKET`; entries older than `hotMonths` (13) and archived are deleted with tombstones; expired archives are deleted unless a legal hold (`AuditLegalHold`) reaches them; restores bring a month back for 30 days. `audit/retention.ts` pseudonymises deleted accounts (after `deleteUser`, and nightly). Settings live in SystemConfig `audit.settings` (`audit/settings.ts`).
 
-- **WhatsApp rows are hidden from ADMIN.** WA audit rows describe customer-communication actions and are only for `SUPER_ADMIN` (the sole role that can access the WhatsApp data itself), so for any lower-privileged requester the query adds `NOT: [{ action: { startsWith: 'WA_' } }, { entity: { startsWith: 'Wa' } }]`. Without it, the audit viewer would be a side-channel into WhatsApp activity.
-- **Filter allow-lists.** `action` and `entity` filters are validated against fixed sets — an unrecognised value is a 400 (`INVALID_AUDIT_ACTION` / `INVALID_AUDIT_ENTITY`), not a 500.
+#### 12.8.5 The API and the page
 
-`VALID_AUDIT_ACTIONS`: `PASSWORD_CHANGE`, `REQUEST_ACCOUNT_DELETION`, `DELETE_USER`, `SUSPEND_USER`, `ACTIVATE_USER`, `UPDATE_USER_ROLE`, `CREATE_USER`, `UPDATE_USER_PROFILE`, `SEND_PASSWORD_RESET_OTP`, `SEND_PASSWORD_RESET_LINK`, `ADMIN_RESET_PASSWORD`, `DEACTIVATE_USER`, `UPLOAD_USER_AVATAR`, `REMOVE_USER_AVATAR`, `REVOKE_USER_SESSIONS`, `PROFILE_UPDATE`, `RESUME_UPLOAD`, `JOB_CREATE`, `JOB_UPDATE`, `JOB_CLOSE`, `DELETE_JOB`, `MODERATE_JOB`, `FLAG_JOB`, `APPLICATION_SHORTLIST`, `APPLICATION_SELECT`, `VERIFICATION_APPROVE`, `VERIFICATION_REJECT`, `VERIFICATION_REQUEST_CHANGES`, `VERIFICATION_ESCALATE`, `VERIFICATION_LEVEL_APPROVE`, `VERIFICATION_REVOKE`, `VERIFICATION_SLA_SET`, `VERIFICATION_CHAIN_SET`, `VERIFICATION_CHAIN_CLEAR`, `VERIFICATION_DOCUMENT_VIEW`, `EMPLOYMENT_VERIFICATION_CONTACT`, `TICKET_ASSIGN`, `TICKET_STATUS_CHANGE`, `TICKET_TRIAGE`, `TICKET_MERGE`, `TICKET_SPAM`, `TICKET_CONVERT_ENQUIRY`, `TICKET_BULK_UPDATE`, `TICKET_CREATE_FOR_REQUESTER`, `SUPPORT_MACRO_CREATE`, `SUPPORT_MACRO_UPDATE`, `SUPPORT_MACRO_DELETE`, `SUPPORT_RULE_CREATE`, `SUPPORT_RULE_UPDATE`, `SUPPORT_RULE_DELETE`, `SUPPORT_SETTINGS_UPDATE`, `CONTACT_MESSAGE_DELETE`, `HIRING_ENQUIRY_STATUS`, `HIRING_ENQUIRY_ASSIGN`, `HIRING_ENQUIRY_FOLLOW_UP`, `HIRING_ENQUIRY_NOTE`, `HIRING_ENQUIRY_EMAIL`, `HIRING_ENQUIRY_UPDATE`, `HIRING_ENQUIRY_LINK`, `UPDATE_COMPANY_PROFILE`, `JOB_HR_CONTACT_REVEALED`.
+`/api/v1/admin/audit` (`routes/audit.routes.ts`): `meta`, `entries` (search and filters), `entries/:id` (with the request's other entries and the chain neighbours), `history/:entityId`, `people/:userId`, `dashboard`, `live`, `verify`, saved `views`, `exports` (CSV/JSON, inline up to 2,000, else the `audit-export-run` job), `retention`, `holds`, `archives`, `integrity`, `settings`. Keys: `platform.audit_logs.view`, `.view_sensitive` (the data-access entries), `.export`, `.manage`. WhatsApp entries stay super-admin only. Reads of the trail are themselves audited (`AUDIT_LOG_*`). The older `GET /api/v1/admin/audit-logs` stays for the users' Activity tabs; its filters accept any action and entity name.
 
-`VALID_AUDIT_ENTITIES`: `User`, `CandidateProfile`, `CompanyProfile`, `JobPost`, `JobApplication`, `Verification`, `SupportTicket`, `TicketMacro`, `TicketAutomationRule`, `HiringEnquiry`, `ContactMessage`, `SystemConfig`.
+The page (`/admin/audit-logs`) has tabs for entries, dashboard, integrity, exports, retention and holds, and alerts and streaming; `/admin/audit-logs/record/[entityId]` and `/admin/audit-logs/person/[userId]` are linked from the user, job, ticket, company, claim and integrity pages.
 
-Pagination: page defaults 1, limit defaults 20 and is capped at 100.
+#### 12.8.6 Alerts and streaming
+
+`audit/alerts.ts` (every minute, a cursor on `sealedAt`): new staff accounts, permission grants, staff MFA off, failed sign-in bursts (by IP and by email), bulk deletions and exports, settings changes, integrity and failed writes → in-app, email (`templates/email/audit.ts`), Slack, Discord; `AUDIT_ALERT_RAISED`; the Monday summary. `audit/stream.ts` (every minute, when on): signed webhook batches and BigQuery rows, at least once.
 
 ### 12.9 The admin console (`/api/v1/admin`)
 
@@ -21343,39 +21350,9 @@ Both `maintenanceMessage` (default _"Service is currently under maintenance. Ple
 
 Hire Adda keeps **two** separate records of admin behaviour, and the distinction is deliberate.
 
-#### `audit.ts` + `services/audit.service.ts` — the compliance record
+#### `audit.ts`, `backend/src/audit` — the compliance record
 
-`audit(action, entity)` is applied per-route, after authentication:
-
-```ts
-router.delete(
-  '/me',
-  protect,
-  audit('REQUEST_ACCOUNT_DELETION', 'User'),
-  authController.requestAccountDeletion,
-);
-```
-
-It fires only when `req.user` is present, resolves `entityId` from `req.params.id || req.body?.id` (the optional chain matters — `req.body` is undefined on bodiless POSTs such as `/templates/sync`, and without the guard the middleware threw a 500 before the handler ran), records the source IP from `x-forwarded-for` (falling back to `req.socket.remoteAddress`) and the `User-Agent`, and writes fire-and-forget through `AuditService.log()`.
-
-**Redaction.** `redactSensitive()` walks the body recursively and replaces any key whose lowercased name appears in `SENSITIVE_KEYS` with the literal `'[REDACTED]'`. There are 26 keys in two groups:
-
-_Credentials and secrets_ — `password`, `newpassword`, `currentpassword`, `confirmpassword`, `token`, `secret`, `mfacode`, `otp`, `creditcard`, `ssn`, `refreshtoken`, `accesstoken`.
-
-_Free-text content_ — `text`, `body`, `bodytext`, `caption`, `message`, `csatcomment`, `comment`, `note`, `answer`, `question`, `replytext`, `welcomemessage`, `awaymessage`.
-
-The second group exists because the audit log records _that_ an action happened and _on which entity_, never the verbatim content. The comment gives the reasoning: it keeps WhatsApp chat bodies, internal notes, CSAT comments and auto-reply/FAQ/keyword copy out of `AuditLog.details` — the audit viewer is reachable by `Role.ADMIN`, which is _below_ the SUPER_ADMIN required to read the underlying data — and out of DPDP-erasure residue. `GET` requests never record a body at all (`body: req.method !== 'GET' ? redactSensitive(req.body) : undefined`).
-
-**Integrity.** Each row carries a SHA-256 `checksum` over a pipe-joined payload:
-
-```ts
-const payload = `${action}|${entity}|${entityId || ''}|${performedBy}|${JSON.stringify(details)}|${createdAt}`;
-crypto.createHash('sha256').update(payload).digest('hex');
-```
-
-`AuditService.verifyIntegrity(auditLogId)` reloads the row, recomputes the checksum from the stored fields and returns whether they match — so a row edited directly in the database is detectable. `AuditService.archiveLogs(olderThan)` flips `isArchived: true` on everything older than a cutoff and returns the count, giving retention policy without destroying history. `AuditService.log()` catches and logs its own failures: audit writing must never break the request it is recording.
-
-Beyond the middleware, services call `AuditService.log()` directly. The fraud engine writes `action: 'BILLING_FRAUD_FLAG'`, `entity: 'Payment'`, `performedBy: 'fraud-engine'` for every automated action, so machine decisions land in the same trail as human ones.
+Described in full in §12.8 (rebuilt 6 Nov 2026): one entry shape for every writer, sealed with an HMAC and chained, redaction of credentials everywhere and of free text in request bodies (`audit/redact.ts`), the `audit()` middleware written once the response is sent (outcome, reason, the record a create made), every data-changing route covered or exempt with a reason, staff reads of personal data logged, and a database lock against edits and deletes. Operations: `infra/AUDIT-RUNBOOK.md`.
 
 #### `admin-activity.ts` — the live operations feed
 
@@ -26004,8 +25981,7 @@ used exactly once: `upgrade.routes.ts` (`previewBodySchema`, `executeBodySchema`
 
 ### 17.56 Audit coverage
 
-`audit(action, entity)` writes an `AuditLog` row carrying the acting user, the request IP, the
-user-agent and `req.id`. The actions applied at the route layer, grouped by domain:
+Since 6 Nov 2026 every POST, PUT, PATCH and DELETE route writes an entry, or is in `audit/route-exemptions.ts` with its reason (40 of 692: previews, read markers, drafts, a person's own recent searches, lock heartbeats), and `audit/__tests__/routes.test.ts` holds it so. The full list of 730 actions, with each one's kind, severity and retention, is `docs/audit-action-catalogue.md` (generated from the registry). The table below is the route-layer set as it stood before; sign-ins, sessions, consents, passkeys, teams, tickets, vendors, verification, assisted hiring, email and the rest were added then.
 
 | Domain                    | Actions                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -26357,23 +26333,18 @@ Index: `[userId]`.
 
 ### 18.6 `model AuditLog` — the immutable action trail
 
-Every consequential mutation writes an audit row. It is deliberately loosely coupled: `entity`/`entityId` are plain strings, so any table can be audited without adding a foreign key per model.
+Every consequential action writes one row, in one shape, sealed and chained (§12.8). `entity`/`entityId` are plain strings, so any table can be audited without a foreign key per model; `performedBy` is the one foreign key (→ `User.id`, `onDelete: SetNull`), and `actorId` keeps the person after their account is deleted.
 
-| Field         | Type       | Constraints / default                        | Meaning                                                                                                                           |
-| ------------- | ---------- | -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `id`          | `String`   | `@id @default(uuid())`                       | Primary key.                                                                                                                      |
-| `action`      | `String`   | indexed                                      | Verb, e.g. `CREATE_JOB`, `DELETE_USER`.                                                                                           |
-| `entity`      | `String`   | indexed                                      | Table/aggregate name, e.g. `Job`, `User`.                                                                                         |
-| `entityId`    | `String?`  | —                                            | Affected row id, when there is one.                                                                                               |
-| `performedBy` | `String?`  | FK → `User.id`, `onDelete: SetNull`, indexed | Actor. Nullable so a system-initiated action is representable, and set-null so deleting a staff account never destroys the trail. |
-| `details`     | `Json?`    | —                                            | Structured context, typically a diff of changed fields.                                                                           |
-| `ipAddress`   | `String?`  | —                                            | Actor IP.                                                                                                                         |
-| `userAgent`   | `String?`  | —                                            | Actor client.                                                                                                                     |
-| `checksum`    | `String?`  | —                                            | SHA-256 integrity checksum over the row, so tampering with an archived log is detectable.                                         |
-| `isArchived`  | `Boolean`  | `@default(false)`                            | Marks rows moved to cold storage.                                                                                                 |
-| `createdAt`   | `DateTime` | `now()`, indexed                             | Event time.                                                                                                                       |
+| Group     | Fields                                                                                                                                  |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| What      | `action`, `entity`, `entityId`, `details` (Json), `changes` (Json: field → before/after), `outcome`, `reason`                           |
+| Kind      | `category`, `severity`, `retention` (from the registry)                                                                                 |
+| Who       | `performedBy`, `actorId`, `actorType`, `actorRole`, `sessionId`                                                                         |
+| Where     | `requestId`, `ipAddress`, `userAgent`, `country`, `city`, `source`                                                                      |
+| Integrity | `seal`, `sealedAt`, `checksum` (the old one, kept), `chainSeq` (unique), `chainHash`, `integrity`, `integrityCheckedAt`, `originalSeal` |
+| Upkeep    | `isArchived`, `pseudonymisedAt`, `restoredFrom`, `createdAt`                                                                            |
 
-Indexes: `[performedBy]`, `[action]`, `[entity]`, `[createdAt]`.
+Indexes: `[performedBy]`, `[action]`, `[entity]`, `[createdAt]`, `[entity, entityId, createdAt]`, `[actorId, createdAt]`, `[outcome, createdAt]`, `[category, createdAt]`, `[actorType, createdAt]`, `[requestId]`, `[integrity]`, `[sealedAt]`. Around it: `AuditSavedView`, `AuditExport`, `AuditArchive`, `AuditLegalHold`, `AuditChainAnchor`, `AuditChainTombstone`, `AuditIntegrityRun`. A trigger refuses changes and deletes (migration `20261106210000_audit_log_lock`).
 
 ### 18.7 The candidate-domain enums
 
@@ -42945,36 +42916,17 @@ keywords configured. Add keywords above to enable content screening."
 
 ### 28.27 Audit logs — `/admin/audit-logs`
 
-**Who it serves:** super-admin and admins with `platform.audit_logs.view`. **What it is:** the
-curated, human-readable record of who did what — distinct from the Control Centre's raw
-mutation feed, which records call shapes rather than business actions.
+**Who it serves:** staff with `platform.audit_logs.view` (super admins always). **What it is:** the compliance record (§12.8), with tabs:
 
-**Five filters**, all resetting to page 1: a searchable **Action** select, an **Entity Type**
-select, a free-text **user ID** box mapping to `performedBy`, and **Start Date** / **End
-Date** pickers. The action list covers thirty operations —
+- **Entries**: a search box (action and label, record, reason, ids, IP, person, the details' text) and filters for action (any number), person (name or email), record type and id, kind, outcome, integrity, IP address, and under "More filters" actor type, role, severity, source, person id, request id and session id; date presets (today, 7, 30, 90 days, this year) or a range, in IST. Every filter is in the address (older links' `action`, `entity`, `by`, `from` and `to` still work). **Saved views** keep a set of filters, the user's own or shared. The table (`components/audit/AuditEntriesTable.tsx`) shows when, the action's label with an outcome badge and its code, the kind, who (with their role), the record (linking to its history), where from (IP, location or source) and the live integrity status; ticking rows enables **Verify selected** (else **Verify all matching**, up to 5,000). **Go live** refreshes the first page every 5 seconds. **Export CSV / JSON** (with `.export`) takes everything the filters match.
+- **An entry** (`AuditEntryModal`): its facts in IST and UTC, who and as what, the record, IP, location, device, request and session, retention, integrity with its chain place and last check, **What changed** (field, before, after), the details, the other entries of the same request, and links to the record's history, the person's activity and the whole request.
+- **Dashboard**: entries, failures, integrity and size; entries by day and kind (stacked, Okabe–Ito colours) and failures by day, both also as a table; the most frequent actions and most active people; a live feed of the last 15 minutes.
+- **Integrity**: seals, the chain head, off-site anchors, the database lock's state, the nightly checks (with **Check now** for `.manage`), and the anchors.
+- **Exports** (with `.export`): progress, download, SHA-256, expiry.
+- **Retention and holds**: retention by kind and the months kept searchable (editable with `.manage`), legal holds (place, release), monthly archives (restore).
+- **Alerts and streaming** (with `.manage`): the alert rules and thresholds, channels, extra addresses, the weekly summary, streaming targets, and test buttons.
 
-`CREATE_USER`, `DELETE_USER`, `SUSPEND_USER`, `ACTIVATE_USER`, `DEACTIVATE_USER`,
-`UPDATE_USER_ROLE`, `UPDATE_USER_PROFILE`, `ADMIN_RESET_PASSWORD`, `PASSWORD_CHANGE`,
-`UPLOAD_USER_AVATAR`, `REMOVE_USER_AVATAR`, `REVOKE_USER_SESSIONS`, `PROFILE_UPDATE`,
-`RESUME_UPLOAD`, `JOB_CREATE`, `JOB_UPDATE`, `JOB_CLOSE`, `DELETE_JOB`, `MODERATE_JOB`,
-`FLAG_JOB`, `APPLICATION_SHORTLIST`, `APPLICATION_SELECT`, `VERIFICATION_APPROVE`,
-`VERIFICATION_REJECT`, `VERIFICATION_REQUEST_CHANGES`, `VERIFICATION_ESCALATE`,
-`VERIFICATION_LEVEL_APPROVE`, `TICKET_ASSIGN`, `TICKET_STATUS_CHANGE`
-
-— and the entity list covers `User`, `CandidateProfile`, `CompanyProfile`, `JobPost`,
-`JobApplication`, `Verification` and `SupportTicket`.
-
-**The table** shows Timestamp (`MMM dd, yyyy HH:mm`), Action, Entity Type, Entity ID
-(monospace, truncated to 12 characters with the full value on hover), User (the actor's
-email), IP Address and a Details toggle. Expanding a row inlines the log's `details` payload
-as pretty-printed JSON with a **Full View** button that opens the same record in a modal
-carrying Action, Entity Type, Entity ID, User Email, Performed By and IP Address as labelled
-fields. Page size is operator-selectable, defaulting to `PAGINATION.AUDIT_LOGS_PER_PAGE`.
-
-Every moderation and account action documented in this chapter lands here — the review
-moderator's confirmation modal says so explicitly, the team force-revoke and vendor
-force-hide both capture a reason for it, and the user detail page's Activity tab is this same
-endpoint filtered to one actor.
+Also: `/admin/audit-logs/record/[entityId]` (History of this record) and `/admin/audit-logs/person/[userId]` (Activity of this person, also open to the per-subject activity keys), linked as "Audit history" / "Audit activity" from the user, job, ticket, company, claim and integrity pages. The data-access entries need `.view_sensitive`; WhatsApp entries stay super-admin only.
 
 ### 28.28 Reports and exports — `/admin/reports`
 
@@ -44956,30 +44908,19 @@ Both mutations invalidate `['admin','moderation-keywords']`.
 
 ### 30.10 Audit logs — `/admin/audit-logs`
 
-**File:** `audit-logs/page.tsx` (350 lines). **Guard:**
-`requiredPermission="platform.audit_logs.view"`.
+**Who it serves:** staff with `platform.audit_logs.view` (super admins always). **What it is:** the compliance record (§12.8), with tabs:
 
-Five filters in one row: a **searchable** Action select with 31 explicit options, an Entity Type
-select, a free-text "Filter by user ID" input mapping to `performedBy`, and Start/End
-`DatePicker`s. Every filter change resets the page to 1.
+- **Entries**: a search box (action and label, record, reason, ids, IP, person, the details' text) and filters for action (any number), person (name or email), record type and id, kind, outcome, integrity, IP address, and under "More filters" actor type, role, severity, source, person id, request id and session id; date presets (today, 7, 30, 90 days, this year) or a range, in IST. Every filter is in the address (older links' `action`, `entity`, `by`, `from` and `to` still work). **Saved views** keep a set of filters, the user's own or shared. The table (`components/audit/AuditEntriesTable.tsx`) shows when, the action's label with an outcome badge and its code, the kind, who (with their role), the record (linking to its history), where from (IP, location or source) and the live integrity status; ticking rows enables **Verify selected** (else **Verify all matching**, up to 5,000). **Go live** refreshes the first page every 5 seconds. **Export CSV / JSON** (with `.export`) takes everything the filters match.
+- **An entry** (`AuditEntryModal`): its facts in IST and UTC, who and as what, the record, IP, location, device, request and session, retention, integrity with its chain place and last check, **What changed** (field, before, after), the details, the other entries of the same request, and links to the record's history, the person's activity and the whole request.
+- **Dashboard**: entries, failures, integrity and size; entries by day and kind (stacked, Okabe–Ito colours) and failures by day, both also as a table; the most frequent actions and most active people; a live feed of the last 15 minutes.
+- **Integrity**: seals, the chain head, off-site anchors, the database lock's state, the nightly checks (with **Check now** for `.manage`), and the anchors.
+- **Exports** (with `.export`): progress, download, SHA-256, expiry.
+- **Retention and holds**: retention by kind and the months kept searchable (editable with `.manage`), legal holds (place, release), monthly archives (restore).
+- **Alerts and streaming** (with `.manage`): the alert rules and thresholds, channels, extra addresses, the weekly summary, streaming targets, and test buttons.
 
-The action list, verbatim: `CREATE_USER`, `DELETE_USER`, `SUSPEND_USER`, `ACTIVATE_USER`,
-`DEACTIVATE_USER`, `UPDATE_USER_ROLE`, `UPDATE_USER_PROFILE`, `ADMIN_RESET_PASSWORD`,
-`PASSWORD_CHANGE`, `UPLOAD_USER_AVATAR`, `REMOVE_USER_AVATAR`, `REVOKE_USER_SESSIONS`,
-`PROFILE_UPDATE`, `RESUME_UPLOAD`, `JOB_CREATE`, `JOB_UPDATE`, `JOB_CLOSE`, `DELETE_JOB`,
-`MODERATE_JOB`, `FLAG_JOB`, `APPLICATION_SHORTLIST`, `APPLICATION_SELECT`, `VERIFICATION_APPROVE`,
-`VERIFICATION_REJECT`, `VERIFICATION_REQUEST_CHANGES`, `VERIFICATION_ESCALATE`,
-`VERIFICATION_LEVEL_APPROVE`, `TICKET_ASSIGN`, `TICKET_STATUS_CHANGE`.
+Also: `/admin/audit-logs/record/[entityId]` (History of this record) and `/admin/audit-logs/person/[userId]` (Activity of this person, also open to the per-subject activity keys), linked as "Audit history" / "Audit activity" from the user, job, ticket, company, claim and integrity pages. The data-access entries need `.view_sensitive`; WhatsApp entries stay super-admin only.
 
-Entity types: `User`, `CandidateProfile`, `CompanyProfile`, `JobPost`, `JobApplication`,
-`Verification`, `SupportTicket`.
-
-The table columns are Timestamp (`MMM dd, yyyy HH:mm`), Action, Entity Type, Entity ID (truncated to
-12 chars with the full value in a tooltip), User email, IP Address and a Details toggle. Expanding a
-row inlines a pretty-printed JSON block plus a "Full View" button that opens a large modal with eight
-`DetailField`s — Action, Entity Type, Entity ID, User Email, Performed By, IP Address, Timestamp
-(`MMM dd, yyyy HH:mm:ss`) and User Agent — above the same JSON payload. Page size defaults to
-`PAGINATION.AUDIT_LOGS_PER_PAGE`.
+**Files:** `app/admin/audit-logs/page.tsx`, `record/[entityId]/page.tsx`, `person/[userId]/page.tsx`, `components/audit/*`, `services/audit.service.ts`, `types/audit.ts`.
 
 ### 30.11 Verification review — `/admin/verifications`
 

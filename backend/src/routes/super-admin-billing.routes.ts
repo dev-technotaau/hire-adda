@@ -365,7 +365,7 @@ router.post(
       notes: z.string().min(2).max(500),
     }),
   }),
-  audit('BILLING_USER_PLAN_GRANTED', 'Entitlement'),
+  audit('BILLING_USER_PLAN_GRANTED', 'Entitlement', { failuresOnly: true }),
   SuperAdminBilling.grantPlanToUserAdmin
 );
 

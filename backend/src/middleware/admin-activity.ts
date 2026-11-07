@@ -112,6 +112,8 @@ export const trackAdminActivity = (req: Request, res: Response, next: NextFuncti
       .create({
         data: {
           adminId: req.user!.id,
+          // Kept when the admin account is deleted (adminId is then cleared)
+          actorId: req.user!.id,
           permissionKey: req.permissionKey ?? null,
           domain: domainOf(req.permissionKey),
           method: req.method,

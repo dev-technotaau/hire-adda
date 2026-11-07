@@ -94,7 +94,7 @@ router.get('/admins', superAdminOnly, superAdminController.listAdmins);
 router.delete(
   '/admins/:id',
   superAdminOnly,
-  audit('REMOVE_ADMIN', 'User'),
+  audit('REMOVE_ADMIN', 'User', { failuresOnly: true }),
   superAdminController.removeAdmin
 );
 
@@ -108,7 +108,7 @@ router.patch(
   '/config',
   requirePermission('platform.system_config.edit'),
   validate(updateConfigSchema),
-  audit('UPDATE_SYSTEM_CONFIG', 'SystemConfig'),
+  audit('UPDATE_SYSTEM_CONFIG', 'SystemConfig', { failuresOnly: true }),
   superAdminController.updateSystemConfig
 );
 
@@ -132,7 +132,7 @@ router.post(
   // escalation path — `users.create` is an ordinary grantable permission,
   // so without this an admin could mint a peer.
   denyAdminRoleBody,
-  audit('CREATE_USER', 'User'),
+  audit('CREATE_USER', 'User', { failuresOnly: true }),
   superAdminController.createUser
 );
 router.patch(
@@ -142,7 +142,7 @@ router.patch(
     employers: 'users.employers.company.edit',
   }),
   validate(updateUserProfileSchema),
-  audit('UPDATE_USER_PROFILE', 'User'),
+  audit('UPDATE_USER_PROFILE', 'User', { failuresOnly: true }),
   superAdminController.updateUserProfile
 );
 router.post(
@@ -162,13 +162,13 @@ router.patch(
   '/users/:id/password',
   requireSubjectPermission('credentials.password'),
   validate(adminResetPasswordSchema),
-  audit('ADMIN_RESET_PASSWORD', 'User'),
+  audit('ADMIN_RESET_PASSWORD', 'User', { failuresOnly: true }),
   superAdminController.adminResetPassword
 );
 router.patch(
   '/users/:id/deactivate',
   requireSubjectPermission('account.deactivate'),
-  audit('DEACTIVATE_USER', 'User'),
+  audit('DEACTIVATE_USER', 'User', { failuresOnly: true }),
   superAdminController.deactivateUser
 );
 router.post(
@@ -178,7 +178,7 @@ router.post(
     employers: 'users.employers.company.logo',
   }),
   upload.single('avatar'),
-  audit('UPLOAD_USER_AVATAR', 'User'),
+  audit('UPLOAD_USER_AVATAR', 'User', { failuresOnly: true }),
   superAdminController.uploadUserAvatar
 );
 router.delete(
@@ -187,7 +187,7 @@ router.delete(
     candidates: 'users.candidates.profile.avatar',
     employers: 'users.employers.company.logo',
   }),
-  audit('REMOVE_USER_AVATAR', 'User'),
+  audit('REMOVE_USER_AVATAR', 'User', { failuresOnly: true }),
   superAdminController.removeUserAvatar
 );
 router.get(
@@ -198,13 +198,13 @@ router.get(
 router.delete(
   '/users/:id/sessions',
   requireSubjectPermission('sessions.revoke'),
-  audit('REVOKE_USER_SESSIONS', 'User'),
+  audit('REVOKE_USER_SESSIONS', 'User', { failuresOnly: true }),
   superAdminController.revokeUserSessions
 );
 router.delete(
   '/users/:id/sessions/:sessionId',
   requireSubjectPermission('sessions.revoke'),
-  audit('REVOKE_USER_SESSION', 'User'),
+  audit('REVOKE_USER_SESSION', 'User', { failuresOnly: true }),
   superAdminController.revokeUserSession
 );
 
@@ -262,7 +262,7 @@ router.patch(
   requirePermission('users.candidates.profile.edit'),
   denyAdminTargets,
   validate(updateCandidateProfileSchema),
-  audit('UPDATE_CANDIDATE_PROFILE', 'CandidateProfile'),
+  audit('UPDATE_CANDIDATE_PROFILE', 'CandidateProfile', { failuresOnly: true }),
   adminController.updateCandidateProfile
 );
 router.patch(
@@ -270,7 +270,7 @@ router.patch(
   requirePermission('users.employers.company.edit'),
   denyAdminTargets,
   validate(updateCompanyProfileSchema),
-  audit('UPDATE_COMPANY_PROFILE', 'CompanyProfile'),
+  audit('UPDATE_COMPANY_PROFILE', 'CompanyProfile', { failuresOnly: true }),
   adminController.updateCompanyProfile
 );
 
@@ -279,28 +279,28 @@ router.post(
   '/users/bulk/export',
   requirePermission('users.bulk.export'),
   validate(bulkExportUsersSchema),
-  audit('BULK_EXPORT_USERS', 'User'),
+  audit('BULK_EXPORT_USERS', 'User', { failuresOnly: true }),
   adminController.bulkExportUsers
 );
 router.post(
   '/users/bulk/notify',
   requirePermission('users.bulk.notify'),
   validate(bulkNotifyUsersSchema),
-  audit('BULK_NOTIFY_USERS', 'User'),
+  audit('BULK_NOTIFY_USERS', 'User', { failuresOnly: true }),
   adminController.bulkNotifyUsers
 );
 router.post(
   '/users/bulk/suspend',
   requirePermission('users.bulk.suspend'),
   validate(bulkSuspendUsersSchema),
-  audit('BULK_SUSPEND_USERS', 'User'),
+  audit('BULK_SUSPEND_USERS', 'User', { failuresOnly: true }),
   adminController.bulkSuspendUsers
 );
 router.post(
   '/users/bulk/activate',
   requirePermission('users.bulk.activate'),
   validate(bulkActivateUsersSchema),
-  audit('BULK_ACTIVATE_USERS', 'User'),
+  audit('BULK_ACTIVATE_USERS', 'User', { failuresOnly: true }),
   adminController.bulkActivateUsers
 );
 
@@ -342,14 +342,14 @@ router.post(
   '/users/:id/email/initiate',
   requireSubjectPermission('credentials.email'),
   validate(adminEmailInitiateSchema),
-  audit('ADMIN_EMAIL_CHANGE_INITIATED', 'User'),
+  audit('ADMIN_EMAIL_CHANGE_INITIATED', 'User', { failuresOnly: true }),
   superAdminController.initiateAdminEmailChange
 );
 router.post(
   '/users/:id/email/confirm',
   requireSubjectPermission('credentials.email'),
   validate(adminEmailConfirmSchema),
-  audit('ADMIN_EMAIL_CHANGED', 'User'),
+  audit('ADMIN_EMAIL_CHANGED', 'User', { failuresOnly: true }),
   superAdminController.confirmAdminEmailChange
 );
 router.post(
@@ -370,7 +370,7 @@ router.post(
   '/users/:id/mobile/confirm',
   requireSubjectPermission('credentials.mobile'),
   validate(adminMobileConfirmSchema),
-  audit('ADMIN_MOBILE_CHANGED', 'User'),
+  audit('ADMIN_MOBILE_CHANGED', 'User', { failuresOnly: true }),
   superAdminController.confirmAdminMobileChange
 );
 router.post(
@@ -382,7 +382,7 @@ router.post(
 router.delete(
   '/users/:id/mobile',
   requireSubjectPermission('credentials.mobile'),
-  audit('ADMIN_MOBILE_REMOVED', 'User'),
+  audit('ADMIN_MOBILE_REMOVED', 'User', { failuresOnly: true }),
   superAdminController.removeAdminMobile
 );
 
@@ -390,27 +390,27 @@ router.post(
   '/users/:id/whatsapp/verify',
   requireSubjectPermission('credentials.whatsapp'),
   validate(adminWhatsappVerifySchema),
-  audit('ADMIN_WHATSAPP_VERIFY_INITIATED', 'User'),
+  audit('ADMIN_WHATSAPP_VERIFY_INITIATED', 'User', { failuresOnly: true }),
   superAdminController.initiateAdminWhatsappVerify
 );
 router.post(
   '/users/:id/whatsapp/change',
   requireSubjectPermission('credentials.whatsapp'),
   validate(adminWhatsappChangeSchema),
-  audit('ADMIN_WHATSAPP_CHANGE_INITIATED', 'User'),
+  audit('ADMIN_WHATSAPP_CHANGE_INITIATED', 'User', { failuresOnly: true }),
   superAdminController.initiateAdminWhatsappChange
 );
 router.post(
   '/users/:id/whatsapp/confirm',
   requireSubjectPermission('credentials.whatsapp'),
   validate(adminWhatsappConfirmSchema),
-  audit('ADMIN_WHATSAPP_VERIFIED', 'User'),
+  audit('ADMIN_WHATSAPP_VERIFIED', 'User', { failuresOnly: true }),
   superAdminController.confirmAdminWhatsappOtp
 );
 router.delete(
   '/users/:id/whatsapp',
   requireSubjectPermission('credentials.whatsapp'),
-  audit('ADMIN_WHATSAPP_REMOVED', 'User'),
+  audit('ADMIN_WHATSAPP_REMOVED', 'User', { failuresOnly: true }),
   superAdminController.removeAdminWhatsappNumber
 );
 
@@ -421,14 +421,14 @@ router.post(
   '/users/:id/password/initiate',
   superAdminOnly,
   validate(adminPasswordInitiateSchema),
-  audit('ADMIN_PASSWORD_CHANGE_INITIATED', 'User'),
+  audit('ADMIN_PASSWORD_CHANGE_INITIATED', 'User', { failuresOnly: true }),
   superAdminController.initiateAdminPasswordChange
 );
 router.post(
   '/users/:id/password/confirm',
   superAdminOnly,
   validate(adminPasswordConfirmSchema),
-  audit('ADMIN_PASSWORD_CHANGED', 'User'),
+  audit('ADMIN_PASSWORD_CHANGED', 'User', { failuresOnly: true }),
   superAdminController.confirmAdminPasswordChange
 );
 router.post(

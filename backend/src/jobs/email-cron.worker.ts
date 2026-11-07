@@ -1,5 +1,6 @@
 import { prisma } from '../config/prisma';
 import logger from '../config/logger';
+import { changed, recordSystemChanges } from '../audit/system-changes';
 import {
   launchCampaign,
   cloneAndLaunchRecurring,
@@ -18,12 +19,20 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export async function handleEmailScheduledCampaigns(): Promise<void> {
   const due = await prisma.emailCampaign.findMany({
     where: { status: 'SCHEDULED', scheduledAt: { lte: new Date() } },
-    select: { id: true },
+    select: { id: true, createdBy: true },
   });
   for (const c of due) {
     try {
-      await launchCampaign(c.id);
+      const launched = await launchCampaign(c.id);
       logger.info(`Launched scheduled email campaign ${c.id}`);
+      // As the system, on the schedule staff set (audit/system-changes.ts)
+      await recordSystemChanges('EMAIL_CAMPAIGN_LAUNCHED_ON_SCHEDULE', 'EmailCampaign', [
+        {
+          entityId: c.id,
+          changes: changed('status', 'SCHEDULED', launched?.status),
+          details: { recipients: launched?.totalRecipients ?? null, scheduledBy: c.createdBy },
+        },
+      ]);
     } catch (e) {
       logger.error(`Scheduled email campaign ${c.id} launch failed: ${(e as Error).message}`);
     }
@@ -40,8 +49,14 @@ export async function handleEmailRecurringTick(): Promise<void> {
   });
   for (const c of due) {
     try {
-      await cloneAndLaunchRecurring(c.id);
+      const run = await cloneAndLaunchRecurring(c.id);
       logger.info(`Re-launched recurring email campaign ${c.id}`);
+      await recordSystemChanges('EMAIL_CAMPAIGN_RECURRING_RUN', 'EmailCampaign', [
+        {
+          entityId: run.id,
+          details: { recurringFrom: c.id, status: run.status, recipients: run.totalRecipients },
+        },
+      ]);
     } catch (e) {
       logger.error(`Recurring email campaign ${c.id} re-launch failed: ${(e as Error).message}`);
     }

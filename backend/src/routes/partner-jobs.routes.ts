@@ -13,6 +13,7 @@ import {
   pushJobStates,
   pushRunStatus,
 } from '../ingest/push';
+import { audit } from '../middleware/audit';
 
 /**
  * /api/v1/partner — the push API for partners (external-jobs-free-routes-scope.md §6.2).
@@ -51,33 +52,39 @@ router.get('/ping', (req: PartnerRequest, res: Response) => {
   });
 });
 
-router.post('/jobs', async (req: PartnerRequest, res: Response, next: NextFunction) => {
-  try {
-    const parsed = pushBatchSchema.safeParse(req.body);
-    if (!parsed.success) {
-      res.status(400).json({
-        success: false,
-        error: {
-          code: 'VALIDATION_ERROR',
-          message: 'Validation failed',
-          details: parsed.error.issues
-            .slice(0, 100)
-            .map((i) => ({ field: i.path.join('.'), message: i.message })),
-        },
-      });
-      return;
+router.post(
+  '/jobs',
+  audit('PARTNER_JOBS_PUSH', 'JobSource', { anonymous: true }),
+  async (req: PartnerRequest, res: Response, next: NextFunction) => {
+    try {
+      // The partner's source is the record (audit entry)
+      res.locals.auditEntityId = req.partnerSource?.id;
+      const parsed = pushBatchSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          success: false,
+          error: {
+            code: 'VALIDATION_ERROR',
+            message: 'Validation failed',
+            details: parsed.error.issues
+              .slice(0, 100)
+              .map((i) => ({ field: i.path.join('.'), message: i.message })),
+          },
+        });
+        return;
+      }
+      const idem = req.get('Idempotency-Key');
+      if (idem && idem.length > 200) {
+        throw new AppError('Idempotency-Key is too long', 400, 'VALIDATION_ERROR');
+      }
+      const result = await handlePush(req.partnerSource!, parsed.data, idem ?? null);
+      if (result.replayed) res.setHeader('Idempotent-Replayed', 'true');
+      res.status(result.code).json(result.body);
+    } catch (err) {
+      next(err);
     }
-    const idem = req.get('Idempotency-Key');
-    if (idem && idem.length > 200) {
-      throw new AppError('Idempotency-Key is too long', 400, 'VALIDATION_ERROR');
-    }
-    const result = await handlePush(req.partnerSource!, parsed.data, idem ?? null);
-    if (result.replayed) res.setHeader('Idempotent-Replayed', 'true');
-    res.status(result.code).json(result.body);
-  } catch (err) {
-    next(err);
   }
-});
+);
 
 router.get('/jobs/runs/:runId', async (req: PartnerRequest, res: Response, next: NextFunction) => {
   try {

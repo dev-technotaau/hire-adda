@@ -7,6 +7,7 @@ import { planGate } from '../middleware/plan-gate';
 import { requireTeamPermission } from '../middleware/team-permission';
 import { vendorRevealLimiter } from '../middleware/rate-limit';
 import * as vendorController from '../controllers/vendor.controller';
+import { audit } from '../middleware/audit';
 
 const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/svg+xml'];
 const imageUpload = multer({
@@ -33,9 +34,22 @@ router.use(restrictTo(Role.EMPLOYER, Role.SUPER_ADMIN));
 router.use(requireTeamPermission('vendors.manage'));
 
 router.get('/me', vendorController.getMyProfile);
-router.put('/me', vendorController.upsertMyProfile);
-router.post('/me/logo', imageUpload.single('logo'), vendorController.uploadLogo);
-router.patch('/me/visibility', vendorController.setPublicFlag);
+router.put(
+  '/me',
+  audit('VENDOR_PROFILE_UPSERT', 'VendorProfile'),
+  vendorController.upsertMyProfile
+);
+router.post(
+  '/me/logo',
+  imageUpload.single('logo'),
+  audit('VENDOR_LOGO_UPLOAD', 'VendorProfile'),
+  vendorController.uploadLogo
+);
+router.patch(
+  '/me/visibility',
+  audit('VENDOR_VISIBILITY_SET', 'VendorProfile'),
+  vendorController.setPublicFlag
+);
 
 // Lead inbox — gated by feature.vendor_leads (active VENDOR_CONNECT plan).
 router.get(
@@ -46,6 +60,7 @@ router.get(
 router.patch(
   '/me/leads/:id',
   planGate({ require: ['feature.vendor_leads'], skipForRoles: ['SUPER_ADMIN'] }),
+  audit('VENDOR_LEAD_RESPOND', 'VendorLead'),
   vendorController.respondToLead
 );
 
@@ -66,6 +81,7 @@ router.post(
   '/jobs/:jobId/reveal',
   vendorRevealLimiter,
   planGate({ require: ['feature.vendor_leads'], skipForRoles: ['SUPER_ADMIN'] }),
+  audit('VENDOR_JOB_CONTACT_REVEAL', 'JobPost', { failuresOnly: true }),
   vendorController.revealJobContact
 );
 
@@ -73,11 +89,13 @@ router.post(
 router.post(
   '/jobs/:jobId/save',
   planGate({ require: ['feature.vendor_leads'], skipForRoles: ['SUPER_ADMIN'] }),
+  audit('VENDOR_JOB_SAVE', 'JobPost'),
   vendorController.saveJob
 );
 router.delete(
   '/jobs/:jobId/save',
   planGate({ require: ['feature.vendor_leads'], skipForRoles: ['SUPER_ADMIN'] }),
+  audit('VENDOR_JOB_UNSAVE', 'JobPost'),
   vendorController.unsaveJob
 );
 

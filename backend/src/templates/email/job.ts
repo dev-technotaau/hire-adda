@@ -63,10 +63,12 @@ export const newApplicationForEmployer = (
           { label: 'Position', value: jobTitle },
           {
             label: 'Applied',
-            value: new Date().toLocaleDateString('en-US', {
+            // India's calendar day, written as the other emails write it
+            value: new Date().toLocaleDateString('en-IN', {
               year: 'numeric',
               month: 'long',
               day: 'numeric',
+              timeZone: 'Asia/Kolkata',
             }),
           },
         ])}

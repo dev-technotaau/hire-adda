@@ -112,16 +112,30 @@ export interface UserDetail extends UserListItem {
   }>;
 }
 
+/** How an audit entry stands against its seal (backend services/audit-seal.ts) */
+export type AuditIntegrityStatus =
+  | 'VERIFIED'
+  | 'UNCHANGED_SINCE_SEALED'
+  | 'MATCHES_WITHOUT_KEY'
+  | 'CHANGED'
+  | 'OTHER_KEY'
+  | 'NO_KEY'
+  | 'NOT_SEALED';
+
 export interface AuditLog {
   id: string;
   action: string;
   entity: string;
   entityId: string | null;
   performedBy: string | null;
+  /** The person's id as written: kept when their account is deleted, which clears performedBy */
+  actorId?: string | null;
   details: Record<string, unknown> | null;
   ipAddress: string | null;
   userAgent: string | null;
   createdAt: string;
+  sealedAt?: string | null;
+  integrity?: { status: AuditIntegrityStatus; sealedAt: string | null };
   user?: { email: string; firstName: string | null; lastName: string | null } | null;
 }
 

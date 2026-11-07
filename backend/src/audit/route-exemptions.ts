@@ -1,0 +1,104 @@
+/**
+ * Routes that change data and are not audited, each with why (6 Nov 2026).
+ * ═══════════════════════════════════════════════════════════════════════
+ *
+ * Every POST, PUT, PATCH and DELETE route writes an audit entry (`audit()`
+ * in its chain, middleware/audit.ts) unless it is listed here: UI state, a
+ * person's own conveniences, previews and checks that change nothing, and
+ * upkeep so frequent that the action it serves is audited instead. The guard
+ * test (audit/__tests__/routes.test.ts) fails on a data-changing route that
+ * is neither, and on an entry here that no longer names one.
+ *
+ * Keyed by the file under routes/, then 'METHOD path' as the router declares it.
+ */
+export const ROUTE_EXEMPTIONS: Record<string, Record<string, string>> = {
+  'admin.routes.ts': {
+    'POST /locks': 'Edit lock taken while an admin has a record open; the edit itself is audited',
+    'POST /locks/heartbeat': 'Edit lock heartbeat, every few seconds while a record is open',
+    'POST /locks/release': 'Edit lock let go on leaving a record; the edit itself is audited',
+    'POST /locks/batch':
+      'Reads the lock state of a list of records (POST for the list); changes nothing',
+    'POST /email-templates/preview': 'Renders a template preview; changes and sends nothing',
+  },
+  'alertmanager.routes.ts': {
+    'POST /':
+      "Alertmanager's in-cluster webhook: counted in the hourly webhook summary (WEBHOOKS_SUMMARY); the alerts are kept by the monitoring stack",
+  },
+  'auth.routes.ts': {
+    'PUT /me/ui-preferences':
+      "Display preferences (theme, layout) kept for the person's own screens",
+    'POST /refresh-token':
+      'Token refresh, every few minutes per open tab: the session it renews is in the session list, and signing in and out is audited',
+  },
+  'company-identity.routes.ts': {
+    'POST /check':
+      'Looks a company up by name or GSTIN before joining or creating it; changes nothing',
+  },
+  'contact.routes.ts': {
+    'PATCH /:id/read': 'Marks a contact message read in the staff inbox',
+  },
+  'coupon.routes.ts': {
+    'POST /validate':
+      'Checks a coupon code at checkout (POST for the basket); changes nothing, using it is audited with the order',
+  },
+  'draft.routes.ts': {
+    'POST /': 'Form drafts saved while typing; what is finally submitted is audited',
+    'DELETE /:id': 'Form draft cleared after submitting or discarding it',
+  },
+  'notification.routes.ts': {
+    'PATCH /read-all': "Marks the person's own notifications read",
+    'PATCH /:id/read': "Marks one of the person's own notifications read",
+  },
+  'public.routes.ts': {
+    'POST /jobs/landing-counts':
+      'Counts jobs for a list of landing pages (POST for the list); changes nothing',
+    'POST /search-history': "The person's own recent searches, kept for suggestions",
+    'DELETE /search-history/:id': "Removes one of the person's own recent searches",
+    'POST /search-history/migrate':
+      "Moves a visitor's recent searches to their account on signing in",
+  },
+  'recommendation.routes.ts': {
+    'POST /jobs/:jobId/dismiss': "Hides a suggested job from the person's own suggestions",
+  },
+  'report.routes.ts': {
+    'POST /preview': "Previews a report's first rows; generating the report is audited",
+  },
+  'search.routes.ts': {
+    'POST /history': "The person's own recent searches, kept for suggestions",
+    'DELETE /history': "Clears the person's own recent searches",
+    'POST /field-history/:field': 'Recent values typed in a search field, kept for suggestions',
+    'DELETE /field-history/:field': 'Clears recent values typed in a search field',
+  },
+  'super-admin-assisted-hiring.routes.ts': {
+    'POST /:id/deliver/preview': 'Previews the delivery email; sending it is audited',
+  },
+  'super-admin-email.routes.ts': {
+    'POST /templates/preview': 'Renders a template preview; changes and sends nothing',
+    'POST /templates/lint': 'Checks a template for problems; changes nothing',
+    'POST /templates/plain-text':
+      "Works out a template's plain-text version for the editor; changes nothing",
+    'POST /threads/:id/read': 'Marks a mail thread read for the staff member',
+    'POST /threads/:id/snooze': 'Snoozes a mail thread in the staff inbox',
+    'POST /mailbox/accounts/test':
+      "Tests a mailbox's connection settings before saving; changes nothing (saving is audited)",
+    'POST /mailbox/accounts/:id/test': "Tests a saved mailbox's connection; changes nothing",
+    'POST /mailbox/accounts/:id/flags': 'Read and starred marks on mailbox messages',
+    'POST /mailbox/accounts/:id/draft': 'Mailbox draft saved while typing; sending is audited',
+  },
+  'super-admin-external-jobs.routes.ts': {
+    'POST /rules/mapping/test': 'Tries a mapping rule on sample text; changes nothing',
+  },
+  'upgrade.routes.ts': {
+    'POST /preview':
+      'Works out the price of an upgrade before paying; changes nothing (the upgrade is audited)',
+  },
+  'vendor-public.routes.ts': {
+    'POST /match-preview': 'Shows which vendors a job would be sent to; changes nothing',
+  },
+  'webauthn.routes.ts': {
+    'POST /register/options':
+      'Starts adding a passkey (a one-time challenge); adding it is audited',
+    'POST /login/options':
+      'Starts a passkey sign-in (a one-time challenge); the sign-in is audited',
+  },
+};

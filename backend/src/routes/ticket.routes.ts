@@ -70,6 +70,7 @@ router.post(
   guestSupportUpload,
   verifyTurnstile,
   validate(createGuestTicketSchema),
+  audit('TICKET_CREATE', 'SupportTicket', { anonymous: true }),
   ticketController.createGuestTicket
 );
 
@@ -85,18 +86,21 @@ router.post(
   supportPublicLinkLimiter,
   guestSupportUpload,
   validate(publicMessageSchema),
+  audit('TICKET_MESSAGE_ADD', 'SupportTicket', { anonymous: true }),
   ticketController.addPublicMessage
 );
 router.post(
   '/public/:ticketNumber/reopen',
   supportPublicLinkLimiter,
   validate(publicTicketSchema),
+  audit('TICKET_REOPEN', 'SupportTicket', { anonymous: true }),
   ticketController.reopenPublicTicket
 );
 router.post(
   '/public/:ticketNumber/satisfaction',
   supportPublicLinkLimiter,
   validate(publicSatisfactionSchema),
+  audit('TICKET_SATISFACTION', 'SupportTicket', { anonymous: true }),
   ticketController.ratePublicTicket
 );
 router.get(
@@ -264,6 +268,7 @@ router.post(
   supportWriteLimiter,
   supportUpload,
   validate(createTicketSchema),
+  audit('TICKET_CREATE', 'SupportTicket'),
   ticketController.createTicket
 );
 
@@ -313,6 +318,7 @@ router.post(
   supportWriteLimiter,
   supportUpload,
   validate(addMessageSchema),
+  audit('TICKET_MESSAGE_ADD', 'SupportTicket'),
   ticketController.addMessage
 );
 
@@ -412,15 +418,28 @@ router.post(
   ticketController.convertToEnquiry
 );
 
-router.post('/:id/close', protect, requireMfaForAdmins, ticketController.closeTicket);
+router.post(
+  '/:id/close',
+  protect,
+  requireMfaForAdmins,
+  audit('TICKET_CLOSE', 'SupportTicket'),
+  ticketController.closeTicket
+);
 
-router.post('/:id/reopen', protect, requireMfaForAdmins, ticketController.reopenTicket);
+router.post(
+  '/:id/reopen',
+  protect,
+  requireMfaForAdmins,
+  audit('TICKET_REOPEN', 'SupportTicket'),
+  ticketController.reopenTicket
+);
 
 router.post(
   '/:id/satisfaction',
   protect,
   requireMfaForAdmins,
   validate(submitSatisfactionSchema),
+  audit('TICKET_SATISFACTION', 'SupportTicket'),
   ticketController.submitSatisfaction
 );
 

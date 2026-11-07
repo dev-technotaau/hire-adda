@@ -22,6 +22,7 @@ import {
 } from '../schemas/company-claim.schema';
 import { CLAIM_FILE_FIELDS, CLAIM_LIMITS, fieldError } from '../services/company-claim.service';
 import * as controller from '../controllers/company-claim.controller';
+import { audit } from '../middleware/audit';
 
 /**
  * /api/v1/company-claims — the claimant's side of the company claim system
@@ -136,6 +137,7 @@ router.post(
   withUploads(upload.fields(CLAIM_FILE_FIELDS.map(({ name, maxCount }) => ({ name, maxCount })))),
   verifyTurnstile,
   validate({ body: submitClaimBodySchema }),
+  audit('COMPANY_CLAIM_SUBMIT', 'CompanyClaim', { anonymous: true }),
   controller.submit
 );
 
@@ -147,6 +149,7 @@ router.post(
   withUploads(upload.any()),
   verifyTurnstile,
   validate({ body: infoResponseBodySchema }),
+  audit('COMPANY_CLAIM_INFO_SUBMIT', 'CompanyClaim', { anonymous: true }),
   controller.postInfo
 );
 
@@ -158,6 +161,7 @@ router.post(
   signedOutOnly,
   verifyTurnstile,
   validate({ ...tokenParams, body: startOnboardingBodySchema }),
+  audit('COMPANY_CLAIM_ONBOARDING_START', 'CompanyClaim', { anonymous: true }),
   controller.start
 );
 router.post(
@@ -166,6 +170,7 @@ router.post(
   optionalAuth,
   signedOutOnly,
   validate(tokenParams),
+  audit('COMPANY_CLAIM_OTP_RESEND', 'CompanyClaim', { anonymous: true }),
   controller.resendOtp
 );
 router.post(
@@ -174,6 +179,11 @@ router.post(
   optionalAuth,
   signedOutOnly,
   validate({ ...tokenParams, body: verifyOnboardingBodySchema }),
+  audit('COMPANY_CLAIM_ONBOARDING_VERIFY', 'CompanyClaim', {
+    failuresOnly: true,
+    anonymous: true,
+    redact: ['code'],
+  }),
   controller.verify
 );
 
