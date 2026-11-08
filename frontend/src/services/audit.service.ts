@@ -22,6 +22,7 @@ import type {
  * Each read of the trail is itself audited on the server.
  */
 
+// The backend's audit routes (backend/src/routes/audit.routes.ts)
 const BASE = '/admin/audit';
 
 type Params = Record<string, string | number | boolean | string[] | undefined | null>;

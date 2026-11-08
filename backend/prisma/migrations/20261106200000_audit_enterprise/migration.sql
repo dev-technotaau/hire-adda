@@ -4,7 +4,6 @@
 -- deleted: its foreign key goes from CASCADE to SET NULL. No existing row is
 -- removed; the seal columns come from 20261106190000_audit_log_seal.
 
-[dotenv@17.3.1] injecting env (199) from .env -- tip: ⚙️  load multiple .env files with { path: ['.env.local', '.env'] }
 -- DropForeignKey
 ALTER TABLE "AdminActivityLog" DROP CONSTRAINT "AdminActivityLog_adminId_fkey";
 

@@ -57,6 +57,7 @@ export function renderCatalogue(): string {
  * repository's settings, as the commit hook formats every Markdown file.
  */
 export async function formatCatalogue(file: string): Promise<string> {
+  // For the script only: Prettier 3 loads with a dynamic import, which Jest can't run
   const prettier = await import('prettier');
   const options = (await prettier.resolveConfig(file)) ?? {};
   return prettier.format(renderCatalogue(), { ...options, parser: 'markdown' });
