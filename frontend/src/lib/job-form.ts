@@ -22,6 +22,7 @@ import type {
   UpdateJobPayload,
   UpdateJobRequest,
 } from '@/types/job';
+import type { EntitlementSnapshot } from '@/types/entitlement';
 
 /** The post wizard's input steps, so a problem can open the step that shows it. */
 export type JobFormSection = 'basics' | 'description' | 'compensation' | 'skills' | 'screening';
@@ -271,6 +272,8 @@ export function buildJobPayload(
 ): UpdateJobPayload {
   const payload: UpdateJobPayload = { ...form };
   for (const key of DATE_FIELDS) payload[key] = toIsoTimestamp(form[key]);
+  // A schedule turned off on edit is cleared (null); left out, it would stay
+  if (mode === 'update' && form.scheduledPublishAt === '') payload.scheduledPublishAt = null;
   for (const key of CLEARABLE_DROPDOWNS) {
     if ((form[key] as string | undefined) === '')
       payload[key] = mode === 'update' ? null : undefined;
@@ -291,4 +294,158 @@ export function buildJobPayload(
     payload.screeningQuestions = questions.length > 0 || mode === 'update' ? questions : undefined;
   }
   return payload;
+}
+
+// ── Publish schedule and expiry ─────────────────────────────────────────────
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+const dayTime = (d: Date) => d.toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
+
+/**
+ * The longest job validity of the active plans (feature.job_validity: Free 7
+ * days, Standard 15, Premium 30), as the backend reads it. The day count is
+ * on each entitlement's features (countableLimit), not on snapshot.features.
+ * Null: no plan sets a limit.
+ */
+export function planValidityDaysOf(
+  snapshot: EntitlementSnapshot | undefined | null,
+): number | null {
+  const limits = (snapshot?.entitlements ?? [])
+    .flatMap((e) => e.features ?? [])
+    .filter((f) => f.key === 'feature.job_validity' && f.countableLimit != null)
+    .map((f) => f.countableLimit as number);
+  return limits.length > 0 ? Math.max(...limits) : null;
+}
+
+/**
+ * When a job goes live (now, or its scheduled publish time if that's ahead)
+ * and the latest expiry the plan allows from then (null: no limit). The
+ * plan's validity counts from going live (backend services/job-credit.ts), so
+ * a later schedule moves the latest expiry with it.
+ */
+export function listingWindow(
+  scheduledPublishAt: string | null | undefined,
+  validityDays: number | null,
+  now: number = Date.now(),
+): { scheduledFor: Date | null; liveFrom: Date; latestExpiry: Date | null } {
+  const parsed = scheduledPublishAt ? new Date(scheduledPublishAt) : null;
+  const scheduledFor = parsed && !Number.isNaN(parsed.getTime()) ? parsed : null;
+  const liveFrom = scheduledFor && scheduledFor.getTime() > now ? scheduledFor : new Date(now);
+  return {
+    scheduledFor,
+    liveFrom,
+    latestExpiry:
+      validityDays != null ? new Date(liveFrom.getTime() + validityDays * DAY_MS) : null,
+  };
+}
+
+/**
+ * What's wrong with the publish schedule and the expiry together, for the
+ * fields that show it (nothing: no problem):
+ * - scheduling on with no time picked, or a time already past;
+ * - an application deadline at or before the publish time;
+ * - an expiry at or before the publish time, or past the latest allowed
+ *   (`limit`: the plan's validity from going live, or the job's paid time).
+ */
+export function scheduleProblems(
+  form: {
+    scheduledPublishAt?: string | null;
+    expiresAt?: string | null;
+    applicationDeadline?: string | null;
+  },
+  opts: {
+    scheduleOn: boolean;
+    scheduledFor: Date | null;
+    latestExpiry: Date | null;
+    limit: { kind: 'plan'; days: number } | { kind: 'paid' } | null;
+    now?: number;
+  },
+): { schedule?: string; expiry?: string } {
+  const now = opts.now ?? Date.now();
+  const problems: { schedule?: string; expiry?: string } = {};
+  const { scheduledFor, latestExpiry } = opts;
+
+  if (opts.scheduleOn && !scheduledFor) {
+    problems.schedule = 'Pick when to publish it, or turn scheduling off.';
+  } else if (scheduledFor && scheduledFor.getTime() < now - 60_000) {
+    problems.schedule =
+      'Pick a time in the future, or turn scheduling off to publish it as soon as it is saved.';
+  } else if (scheduledFor && form.applicationDeadline) {
+    const deadline = new Date(form.applicationDeadline);
+    if (!Number.isNaN(deadline.getTime()) && deadline <= scheduledFor) {
+      problems.schedule = `The application deadline (${dayTime(deadline)}) comes before this. Publish earlier, or move the deadline later.`;
+    }
+  }
+
+  const expiry = form.expiresAt ? new Date(form.expiresAt) : null;
+  if (expiry && !Number.isNaN(expiry.getTime())) {
+    if (scheduledFor && expiry <= scheduledFor) {
+      problems.expiry = `Must be after the scheduled publish time (${dayTime(scheduledFor)}).`;
+    } else if (latestExpiry) {
+      // The picker works in whole days, so the last allowed day counts in full
+      const lastDay = new Date(latestExpiry);
+      lastDay.setHours(23, 59, 59, 999);
+      if (expiry > lastDay) {
+        problems.expiry =
+          opts.limit?.kind === 'plan'
+            ? `Your plan keeps a listing live for up to ${opts.limit.days} days from when it goes live, so the latest is ${dayTime(latestExpiry)}.`
+            : `This job's paid time ends ${dayTime(latestExpiry)}, so it can't be later.`;
+      }
+    }
+  }
+  return problems;
+}
+
+// ── Days instead of dates (a company that isn't verified) ───────────────────
+
+/*
+ * A company that isn't verified sends its jobs to our team first, so nobody
+ * knows when one goes live: instead of dates, the employer picks days counted
+ * from the approval (backend services/job-review.service.ts). It can't
+ * schedule either.
+ */
+
+/** The live-time choices: common lengths shorter than the plan's validity, and the validity itself. */
+export function liveDayOptions(validityDays: number | null): number[] {
+  const common = [3, 7, 15, 30, 45, 60, 90];
+  if (validityDays == null) return common.filter((d) => d >= 7);
+  return [...common.filter((d) => d < validityDays), validityDays];
+}
+
+/** Picked by default: as long as the plan allows (30 days when it sets no limit). */
+export function defaultLiveDays(validityDays: number | null): number {
+  return validityDays ?? 30;
+}
+
+/** When applications can close, in days after going live: before the job expires. */
+export function deadlineDayOptions(liveDays: number): number[] {
+  return [1, 2, 3, 5, 7, 10, 15, 20, 30, 45, 60].filter((d) => d < liveDays);
+}
+
+/** "1 day", "15 days" */
+export const daysLabel = (days: number) => `${days} day${days === 1 ? '' : 's'}`;
+
+/**
+ * A job that goes to our team: the days (the plan's longest by default), not
+ * the dates or a schedule, which a draft or template may still hold.
+ */
+export function forReview<T extends UpdateJobRequest>(form: T, validityDays: number | null): T {
+  const out: UpdateJobRequest = { ...form };
+  delete out.expiresAt;
+  delete out.applicationDeadline;
+  delete out.scheduledPublishAt;
+  const liveDays = form.liveDays ?? defaultLiveDays(validityDays);
+  out.liveDays = liveDays;
+  out.deadlineDays =
+    form.deadlineDays && form.deadlineDays < liveDays ? form.deadlineDays : undefined;
+  return out as T;
+}
+
+/** A job that goes live itself: its dates, not days a draft may still hold. */
+export function withoutDays<T extends UpdateJobRequest>(form: T): T {
+  const out: UpdateJobRequest = { ...form };
+  delete out.liveDays;
+  delete out.deadlineDays;
+  return out as T;
 }

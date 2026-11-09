@@ -154,6 +154,8 @@ export interface CandidateProfile {
   disabilityType: DisabilityType | null;
   disabilityPercentage: number | null;
   profileCompleteness: number;
+  /** A bought profile boost: shown higher to employers until then. */
+  profileBoostActiveUntil?: string | null;
   githubProfile: string | null;
   githubUrl?: string | null;
   linkedinProfile: string | null;

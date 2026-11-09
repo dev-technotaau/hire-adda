@@ -422,6 +422,7 @@ import jobRoutes from './routes/job.routes';
 import verificationRoutes from './routes/verification.routes';
 import adminRoutes from './routes/admin.routes';
 import notificationRoutes from './routes/notification.routes';
+import navRoutes from './routes/nav.routes';
 import deviceRoutes from './routes/device.routes';
 import draftRoutes from './routes/draft.routes';
 import sessionRoutes from './routes/session.routes';
@@ -460,6 +461,8 @@ import assistedHiringRoutes from './routes/assisted-hiring.routes';
 import superAdminAssistedHiringRoutes from './routes/super-admin-assisted-hiring.routes';
 import superAdminCuratedRoutes from './routes/super-admin-curated.routes';
 import superAdminResumeWatermarkRoutes from './routes/super-admin-resume-watermark.routes';
+import superAdminCandidateDataRoutes from './routes/super-admin-candidate-data.routes';
+import superAdminResumeInsightsRoutes from './routes/super-admin-resume-insights.routes';
 import widgetRoutes from './routes/widget.routes';
 import companyFollowRoutes from './routes/company-follow.routes';
 import superAdminFollowsRoutes from './routes/super-admin-follows.routes';
@@ -484,6 +487,8 @@ apiV1Router.use('/verifications', verificationRoutes);
 apiV1Router.use('/admin/audit', auditRoutes);
 apiV1Router.use('/admin', adminRoutes);
 apiV1Router.use('/notifications', notificationRoutes);
+// The dashboard sidebar's counters (services/nav-counters.service.ts)
+apiV1Router.use('/nav', navRoutes);
 apiV1Router.use('/devices', deviceRoutes);
 apiV1Router.use('/drafts', draftRoutes);
 apiV1Router.use('/sessions', sessionRoutes);
@@ -557,6 +562,8 @@ apiV1Router.use('/assisted-hiring', assistedHiringRoutes);
 apiV1Router.use('/super-admin/assisted-hiring', superAdminAssistedHiringRoutes);
 apiV1Router.use('/super-admin/curated-listings', superAdminCuratedRoutes);
 apiV1Router.use('/super-admin/resume-watermark', superAdminResumeWatermarkRoutes);
+apiV1Router.use('/super-admin/candidate-data', superAdminCandidateDataRoutes);
+apiV1Router.use('/super-admin/resume-insights', superAdminResumeInsightsRoutes);
 apiV1Router.use('/widgets', widgetRoutes);
 // Company follow routes (mix of /companies/:slug/follow,
 // /candidate/following/*, /employer/followers — kept in one file

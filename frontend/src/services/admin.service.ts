@@ -31,6 +31,7 @@ import type {
   HealthReadyResponse,
 } from '@/types/admin';
 import type { Job } from '@/types/job';
+import type { JobReviewQueuePage } from '@/types/job-review';
 import type { FeatureFlags } from '@/types/feature-flag';
 
 interface RawStatsData {
@@ -336,6 +337,34 @@ export const adminService = {
 
   async deleteAdminJob(id: string): Promise<ApiResponse<null>> {
     const res = await api.delete(API.ADMIN.DELETE_JOB(id));
+    return res.data;
+  },
+
+  // ── Jobs waiting for review (companies that aren't verified) ──
+
+  /** The queue, longest-waiting first. */
+  async getJobReviewQueue(params: {
+    page?: number;
+    limit?: number;
+    q?: string;
+  }): Promise<ApiResponse<JobReviewQueuePage>> {
+    const qs = buildQueryString(params as Record<string, string | number | undefined>);
+    const res = await api.get(`${API.ADMIN.JOB_REVIEW_QUEUE}${qs}`);
+    return res.data;
+  },
+
+  /** Approve it: it goes live now, for the days the employer asked. */
+  async approveJobReview(
+    id: string,
+    data: { note?: string } = {},
+  ): Promise<ApiResponse<{ job: Job }>> {
+    const res = await api.post(API.ADMIN.JOB_REVIEW_APPROVE(id), data);
+    return res.data;
+  },
+
+  /** Send it back to the employer as a draft, with the reason (they see it). */
+  async rejectJobReview(id: string, data: { reason: string }): Promise<ApiResponse<{ job: Job }>> {
+    const res = await api.post(API.ADMIN.JOB_REVIEW_REJECT(id), data);
     return res.data;
   },
 

@@ -1,10 +1,13 @@
 'use client';
 
+import { useState } from 'react';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
-import { Check, Crown, Lock } from 'lucide-react';
+import { Check, Crown, Eye, Lock } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import Spinner from '@/components/ui/Spinner';
+import ResumeSheet from '@/components/candidate/ResumeSheet';
+import ResumeTemplatePreviewModal from '@/components/candidate/ResumeTemplatePreviewModal';
 import { candidateService, type ResumeTemplate } from '@/services/candidate.service';
 import { useEntitlements } from '@/hooks/use-entitlements';
 import { useUpgradeModal } from '@/components/billing/UpgradeModal';
@@ -24,6 +27,11 @@ interface Props {
  * cards with a crown badge that route to `/pricing`. Premium users (the
  * `feature.candidate_ai_resume_premium` flag is true on their entitlement
  * snapshot) can pick any of the five.
+ *
+ * Each card shows the real template (9 Nov 2026), drawn with a made-up
+ * candidate, and every one, locked or not, opens a full preview to look at
+ * before choosing (ResumeTemplatePreviewModal). The candidate's own data only
+ * ever goes into the PDF they generate.
  */
 export default function ResumeTemplatePicker({ value, onChange }: Props) {
   const { hasFeature } = useEntitlements();
@@ -36,6 +44,13 @@ export default function ResumeTemplatePicker({ value, onChange }: Props) {
     staleTime: 60 * 60 * 1000, // 1h — config rarely changes
   });
   const templates = data?.data ?? [];
+  // The thumbnails: every template with the made-up candidate
+  const { data: previews } = useQuery({
+    queryKey: ['candidate', 'resume-template-previews'],
+    queryFn: () => candidateService.getResumeTemplatePreviews(),
+    staleTime: 60 * 60 * 1000,
+  });
+  const [previewing, setPreviewing] = useState<ResumeTemplate | null>(null);
 
   if (isLoading) {
     return (
@@ -54,8 +69,8 @@ export default function ResumeTemplatePicker({ value, onChange }: Props) {
           <h4 className="text-sm font-semibold text-[var(--text)]">Pick a template</h4>
           <p className="text-xs text-[var(--text-muted)]">
             {isPremium
-              ? 'All 5 templates unlocked — choose any.'
-              : 'The Classic template is free. Unlock 4 premium designs with Candidate Premium.'}
+              ? 'All 5 templates unlocked — choose any. Preview one to see it in full.'
+              : 'The Classic template is free. Preview any design, and unlock 4 premium ones with Candidate Premium.'}
           </p>
         </div>
         {!isPremium && (
@@ -73,13 +88,31 @@ export default function ResumeTemplatePicker({ value, onChange }: Props) {
           <TemplateCard
             key={template.id}
             template={template}
+            thumbnailHtml={previews?.data?.[template.id]}
             selected={template.id === value}
             isPremiumUser={isPremium}
             onSelect={() => onChange(template.id)}
             onLockedClick={() => upgrade.open({ feature: 'feature.candidate_ai_resume_premium' })}
+            onPreview={() => setPreviewing(template)}
           />
         ))}
       </div>
+      {previewing && (
+        <ResumeTemplatePreviewModal
+          template={previewing}
+          selected={previewing.id === value}
+          locked={previewing.requiresPremium && !isPremium}
+          onClose={() => setPreviewing(null)}
+          onUse={() => {
+            onChange(previewing.id);
+            setPreviewing(null);
+          }}
+          onUnlock={() => {
+            setPreviewing(null);
+            upgrade.open({ feature: 'feature.candidate_ai_resume_premium' });
+          }}
+        />
+      )}
       {upgrade.modal}
     </div>
   );
@@ -87,68 +120,86 @@ export default function ResumeTemplatePicker({ value, onChange }: Props) {
 
 function TemplateCard({
   template,
+  thumbnailHtml,
   selected,
   isPremiumUser,
   onSelect,
   onLockedClick,
+  onPreview,
 }: {
   template: ResumeTemplate;
+  /** The template with the made-up candidate (the schematic shows until it loads) */
+  thumbnailHtml?: string;
   selected: boolean;
   isPremiumUser: boolean;
   onSelect: () => void;
   onLockedClick: () => void;
+  onPreview: () => void;
 }) {
   const locked = template.requiresPremium && !isPremiumUser;
 
   return (
-    <button
-      type="button"
-      onClick={() => {
-        if (locked) {
-          onLockedClick();
-          return;
-        }
-        onSelect();
-      }}
+    <div
       className={cn(
         'group relative flex flex-col overflow-hidden rounded-lg border-2 bg-white text-left transition-all duration-200',
         selected
           ? 'border-primary ring-primary/20 shadow-md ring-2'
           : 'border-[var(--border)] hover:border-[var(--text-muted)]',
         locked
-          ? 'cursor-pointer hover:-translate-y-0.5 hover:border-amber-400 hover:shadow-md'
+          ? 'hover:-translate-y-0.5 hover:border-amber-400 hover:shadow-md'
           : 'hover:-translate-y-0.5 hover:shadow-md',
       )}
-      aria-pressed={selected}
-      aria-label={`${template.name}${locked ? ' — Premium template, click to upgrade' : ''}`}
     >
-      {/* Thumbnail — schematic preview using the template's accent colour. */}
-      <ResumeThumbnail accentColor={template.accentColor} layout={template.id} />
+      <button
+        type="button"
+        onClick={() => {
+          if (locked) {
+            onLockedClick();
+            return;
+          }
+          onSelect();
+        }}
+        className="relative block w-full cursor-pointer text-left"
+        aria-pressed={selected}
+        aria-label={`${template.name}${locked ? ' — Premium template, click to upgrade' : ''}`}
+      >
+        {/* The real template, with sample data (its top part) */}
+        {thumbnailHtml ? (
+          <ResumeSheet
+            html={thumbnailHtml}
+            title={`${template.name} template`}
+            cropHeight={760}
+            className="border-b border-[var(--border)]"
+          />
+        ) : (
+          <ResumeThumbnail accentColor={template.accentColor} layout={template.id} />
+        )}
 
-      {/* Lock overlay for premium-only templates */}
-      {locked && (
-        <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/55 backdrop-blur-[1px] transition-colors group-hover:bg-black/65">
-          <div className="flex h-9 w-9 items-center justify-center rounded-full bg-amber-500 text-white shadow-lg">
-            <Lock className="h-4 w-4" />
+        {/* Lock overlay for premium-only templates */}
+        {locked && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/45 backdrop-blur-[1px] transition-colors group-hover:bg-black/60">
+            <div className="flex h-9 w-9 items-center justify-center rounded-full bg-amber-500 text-white shadow-lg">
+              <Lock className="h-4 w-4" />
+            </div>
+            <span className="mt-1.5 text-[10px] font-semibold tracking-wider text-white uppercase">
+              Premium
+            </span>
+            <span className="mt-0.5 text-[9px] text-white/85 opacity-0 transition-opacity group-hover:opacity-100">
+              Click to unlock
+            </span>
           </div>
-          <span className="mt-1.5 text-[10px] font-semibold tracking-wider text-white uppercase">
-            Premium
-          </span>
-          <span className="mt-0.5 text-[9px] text-white/85 opacity-0 transition-opacity group-hover:opacity-100">
-            Click to unlock
-          </span>
-        </div>
-      )}
+        )}
 
-      {/* Selected badge */}
-      {selected && (
-        <div className="bg-primary absolute top-2 right-2 flex h-6 w-6 items-center justify-center rounded-full text-white shadow-md">
-          <Check className="h-3.5 w-3.5" />
-        </div>
-      )}
+        {/* Selected badge */}
+        {selected && (
+          <div className="bg-primary absolute top-2 right-2 flex h-6 w-6 items-center justify-center rounded-full text-white shadow-md">
+            <Check className="h-3.5 w-3.5" />
+          </div>
+        )}
+      </button>
 
       {/* Footer label */}
-      <div className="border-t border-[var(--border)] bg-white p-2.5">
+      <div className="flex flex-1 flex-col bg-white p-2.5">
         <div className="flex items-center gap-1.5">
           <p className="truncate text-sm font-semibold text-[var(--text)]">{template.name}</p>
           {template.requiresPremium && <Crown className="h-3 w-3 flex-none text-amber-500" />}
@@ -156,8 +207,16 @@ function TemplateCard({
         <p className="mt-0.5 line-clamp-2 text-[10.5px] leading-snug text-[var(--text-muted)]">
           {template.description}
         </p>
+        <button
+          type="button"
+          onClick={onPreview}
+          className="text-primary mt-2 inline-flex items-center gap-1 self-start text-xs font-semibold hover:underline"
+          aria-label={`Preview the ${template.name} template`}
+        >
+          <Eye className="h-3.5 w-3.5" aria-hidden="true" /> Preview
+        </button>
       </div>
-    </button>
+    </div>
   );
 }
 

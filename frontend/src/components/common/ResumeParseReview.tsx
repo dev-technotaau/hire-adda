@@ -120,6 +120,22 @@ function formatDate(iso: string | null | undefined): string {
   return `${monthName} ${m[1]}`;
 }
 
+/**
+ * A date whose day matters (date of birth, passport expiry, available from):
+ * "4 Feb 1997". formatDate shows month and year only, which suits work and
+ * education dates but dropped the day from these (9 Nov 2026). Read from the
+ * string itself, so no timezone moves it a day.
+ */
+function formatFullDate(iso: string | null | undefined): string {
+  if (!iso) return '';
+  const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return iso;
+  const monthName = new Date(Number(m[1]), Number(m[2]) - 1, 1).toLocaleString('en-US', {
+    month: 'short',
+  });
+  return `${Number(m[3])} ${monthName} ${m[1]}`;
+}
+
 function isTruthyString(v: string | null | undefined): v is string {
   return typeof v === 'string' && v.trim().length > 0;
 }
@@ -454,7 +470,7 @@ const SECTIONS: SectionDef[] = [
             buildApplyableFields does the rename. */}
         <FieldRow label="Summary" value={d.summary} applyKey="bio" />
         <FieldRow label="Pronouns" value={d.pronouns} applyKey="pronouns" />
-        <FieldRow label="Date of birth" value={formatDate(d.dob)} applyKey="dob" />
+        <FieldRow label="Date of birth" value={formatFullDate(d.dob)} applyKey="dob" />
         <FieldRow label="Gender" value={formatEnum(d.gender)} applyKey="gender" />
         <FieldRow
           label="Marital status"
@@ -729,7 +745,7 @@ const SECTIONS: SectionDef[] = [
         />
         <FieldRow
           label="Available from"
-          value={formatDate(d.dateOfAvailability)}
+          value={formatFullDate(d.dateOfAvailability)}
           applyKey="dateOfAvailability"
         />
       </div>
@@ -791,7 +807,7 @@ const SECTIONS: SectionDef[] = [
         <FieldRow label="Passport number" value={d.passportNumber} applyKey="passportNumber" />
         <FieldRow
           label="Passport expiry"
-          value={formatDate(d.passportExpiryDate)}
+          value={formatFullDate(d.passportExpiryDate)}
           applyKey="passportExpiryDate"
         />
         <FieldRow

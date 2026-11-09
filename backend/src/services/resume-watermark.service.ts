@@ -228,7 +228,7 @@ async function stampPdf(pdfBytes: Buffer | Uint8Array, cfg: WatermarkConfig): Pr
 }
 
 // ── DOC/DOCX → PDF (mammoth -> HTML -> Puppeteer) ─────────────────────────────
-async function convertDocxToPdf(buffer: Buffer): Promise<Buffer> {
+export async function convertDocxToPdf(buffer: Buffer): Promise<Buffer> {
   const mammoth = await import('mammoth');
   const { value: html } = await mammoth.convertToHtml({ buffer });
   const fullHtml = `<!doctype html><html><head><meta charset="utf-8"><style>

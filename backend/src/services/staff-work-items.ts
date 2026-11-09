@@ -7,6 +7,7 @@ import {
   DisputeStatus,
   HiringEnquiryStatus,
   JobReportStatus,
+  JobReviewDecision,
   OptOutRequestStatus,
   OrderStatus,
   QuoteRequestStatus,
@@ -58,6 +59,9 @@ const KINDS = [
   'optout-request',
   'suspect-run',
   'ats-connect',
+  // A job from an unverified company waiting for review (job-review.service.ts),
+  // keyed by its JobReview
+  'job-review',
 ] as const;
 
 export type WorkKind = (typeof KINDS)[number];
@@ -513,6 +517,27 @@ const JUDGES: Record<WorkKind, Judge> = {
     },
     (r) => (r.decidedBy && r.decidedBy !== 'system' ? r.decidedBy : null)
   ),
+  // A job sent for review: settled once it is decided (by a reviewer, or by
+  // the company getting verified) or the employer takes it back
+  'job-review': (notices) =>
+    byItem(
+      notices,
+      (ids) =>
+        prisma.jobReview.findMany({
+          where: { id: { in: ids } },
+          select: { id: true, decision: true, decidedById: true, autoApproved: true },
+        }),
+      (_n, r) =>
+        r.decision === JobReviewDecision.APPROVED
+          ? r.autoApproved
+            ? { outcome: 'Went live: the company was verified' }
+            : { outcome: 'Approved', byId: r.decidedById }
+          : r.decision === JobReviewDecision.REJECTED
+            ? { outcome: 'Not approved', byId: r.decidedById }
+            : r.decision === JobReviewDecision.WITHDRAWN
+              ? { outcome: 'Taken back by the employer' }
+              : null
+    ),
 };
 
 // ── Finding the notices ─────────────────────────────────────────────────

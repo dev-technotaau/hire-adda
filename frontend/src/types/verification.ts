@@ -111,6 +111,8 @@ export interface VerificationRequest {
       gstNumber?: string | null;
       isVerified?: boolean;
       accountType?: 'COMPANY' | 'INDIVIDUAL' | null;
+      /** Hires for itself (DIRECT) or for clients (CONSULTANCY) */
+      hiringType?: 'DIRECT' | 'CONSULTANCY' | null;
     } | null;
     candidateProfile?: { id: string; profileImage?: string | null } | null;
   };
@@ -190,6 +192,7 @@ export interface VerificationDetail {
       cinNumber: string | null;
       llpinNumber: string | null;
       accountType: 'COMPANY' | 'INDIVIDUAL' | null;
+      hiringType: 'DIRECT' | 'CONSULTANCY' | null;
       website: string | null;
       city: string | null;
       state: string | null;

@@ -78,6 +78,10 @@ export interface UserListItem {
     companyName?: string;
     logo?: string | null;
     isVerified?: boolean;
+    /** A company or an individual (onboarding, or later Settings) */
+    accountType?: 'COMPANY' | 'INDIVIDUAL' | null;
+    /** Hires for itself (DIRECT) or for clients (CONSULTANCY) */
+    hiringType?: 'DIRECT' | 'CONSULTANCY' | null;
   } | null;
 }
 
@@ -238,8 +242,12 @@ export interface AdminApplication {
   candidateName: string;
   candidateEmail: string;
   candidateHeadline: string | null;
+  /** The candidate's account (their user page). */
+  candidateUserId?: string;
   /** Worked out when they applied, as a percentage. */
   matchScore: number | null;
+  /** Whether a resume came with the application (staff open it by the application's id). */
+  hasResume?: boolean;
 }
 
 export interface ApplicationStats {
@@ -273,6 +281,8 @@ export interface JobApplication {
   appliedAt: string;
   matchScore: number | null;
   coverLetter: string | null;
+  /** The resume sent with the application, as it was then (its stored file). */
+  resumeSnapshot?: string | null;
   job: {
     id: string;
     title: string;

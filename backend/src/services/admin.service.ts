@@ -2,6 +2,7 @@ import { prisma } from '../config/prisma';
 import { checkSeal, sealAuditEntry } from './audit-seal';
 import type { Prisma } from '@prisma/client';
 import { Role, JobOrigin, JobStatus, VerificationStatus } from '@prisma/client';
+import { candidateProfileUpdate } from './candidate-profile-update';
 import { AppError } from '../middleware/error';
 import { ACTION_NAME, ENTITY_NAME } from '../audit/registry';
 import { SENSITIVE_ACTIONS } from '../audit/query';
@@ -365,7 +366,35 @@ export class AdminService {
   /**
    * Moderate Job (Admin)
    */
-  async updateJobStatus(jobId: string, status: JobStatus, adminId: string | null = null) {
+  async updateJobStatus(
+    jobId: string,
+    status: JobStatus,
+    adminId: string | null = null,
+    reason?: string | null
+  ) {
+    // A job waiting for review (an unverified company's, job-review.service.ts)
+    // is decided as a review, so it goes live for the days the employer asked
+    // and the employer is told the outcome: Approve puts it live, anything
+    // else sends it back with the reason.
+    const current = await prisma.jobPost.findUnique({
+      where: { id: jobId },
+      select: { status: true },
+    });
+    if (current?.status === JobStatus.PENDING_REVIEW && status !== JobStatus.PENDING_REVIEW) {
+      const { approveJobReview, rejectJobReview } = await import('./job-review.service');
+      if (status === JobStatus.OPEN) return approveJobReview(jobId, { userId: adminId });
+      if (!adminId) throw new AppError('Not authorized', 401);
+      const why = reason?.trim();
+      if (!why || why.length < 5) {
+        throw new AppError(
+          'Say why the job is not approved (at least 5 characters): the employer sees it.',
+          400,
+          'REVIEW_REASON_REQUIRED'
+        );
+      }
+      return rejectJobReview(jobId, adminId, why);
+    }
+
     // An external job is moderated through the ingest engine (no job.closed
     // event, and a later sync never undoes the decision).
     const origin = await prisma.jobPost.findUnique({
@@ -373,6 +402,9 @@ export class AdminService {
       select: {
         origin: true,
         status: true,
+        jobCreditAt: true,
+        paidUntil: true,
+        expiresAt: true,
         company: { select: { companyName: true, integrityStatus: true } },
       },
     });
@@ -399,9 +431,15 @@ export class AdminService {
     // Approving a never-published job makes it live now; closing records when
     // and why, reopening clears it (utils/job-publish.ts).
     const patch = await statusChangePatch(jobId, status, JobCloseReason.BY_ADMIN);
+    // Staff putting a job live grant its paid period if none is running
+    // (job-credit.ts): no credit, and the employer's edits stay inside it
+    const grant =
+      origin && status === JobStatus.OPEN && origin.status !== JobStatus.OPEN
+        ? (await import('./job-credit')).staffGrantPatch(origin)
+        : {};
     const result = await prisma.jobPost.update({
       where: { id: jobId },
-      data: { status, ...patch },
+      data: { status, ...patch, ...grant },
     });
     if (patch.closedReason) {
       const { announceJobClosed } = await import('./job.service');
@@ -1084,6 +1122,14 @@ export class AdminService {
   async flagJob(jobId: string, reason: string, adminId: string) {
     const job = await prisma.jobPost.findUnique({ where: { id: jobId } });
     if (!job) throw new AppError('Job not found', 404);
+    // Not live yet: approve it, or send it back with the reason
+    if (job.status === JobStatus.PENDING_REVIEW) {
+      throw new AppError(
+        "This job is waiting for review, so it isn't live: approve it, or send it back with a reason.",
+        409,
+        'JOB_IN_REVIEW'
+      );
+    }
     if (job.origin === JobOrigin.EXTERNAL) {
       const { flagExternalJob } = await import('../ingest/admin/moderation');
       await flagExternalJob(jobId, reason, adminId);
@@ -1195,7 +1241,11 @@ export class AdminService {
         candidateEmail: a.candidate.user.email,
         // The job page's Applications tab shows these beside the name
         candidateHeadline: a.candidate.headline,
+        candidateUserId: a.candidate.user.id,
         matchScore: a.matchScore,
+        // The resume sent with this application (it can differ from today's
+        // profile resume): staff open it through /admin/applications/:id/resume
+        hasResume: Boolean(a.resumeSnapshot),
       })),
       total,
       page,
@@ -1450,6 +1500,11 @@ export class AdminService {
     if (user.role !== Role.CANDIDATE || !user.candidateProfile) {
       throw new AppError('Candidate profile not found', 404);
     }
+
+    // The API's names and values onto the real columns (9 Nov 2026). Passed
+    // through as they were, Prisma refused names that aren't columns
+    // (expectedSalary, noticePeriod in days...) and the edit failed.
+    data = candidateProfileUpdate((data ?? {}) as Record<string, unknown>);
 
     await prisma.$transaction([
       prisma.candidateProfile.update({

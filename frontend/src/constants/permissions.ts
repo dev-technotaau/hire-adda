@@ -26,6 +26,19 @@ export const PERM = {
   USERS_EMPLOYERS_ACTIVITY_JOBS: 'users.employers.activity.jobs',
   USERS_BULK: 'users.bulk',
 
+  // A candidate's resume files (view and download)
+  USERS_CANDIDATES_RESUME: 'users.candidates.profile.resume',
+
+  // ── Candidate data desk ──
+  CANDIDATE_DATA_VIEW: 'candidate_data.view',
+  CANDIDATE_DATA_EXPORT: 'candidate_data.export',
+  CANDIDATE_DATA_PRIVATE: 'candidate_data.private',
+  CANDIDATE_DATA_CVS: 'candidate_data.cvs',
+
+  // ── Resume insights (the resume builder and parser) ──
+  RESUME_INSIGHTS_VIEW: 'resume_insights.view',
+  RESUME_INSIGHTS_EXPORT: 'resume_insights.export',
+
   // ── Jobs ──
   JOBS_VIEW: 'jobs.listing.view',
   JOBS_MODERATION: 'jobs.moderation',
@@ -213,6 +226,8 @@ export const PERM = {
   EXTERNAL_JOBS_GOVERNMENT_EDIT: 'external_jobs.government.edit',
   EXTERNAL_JOBS_REPORTS_VIEW: 'external_jobs.reports.view',
   EXTERNAL_JOBS_REPORTS_RESOLVE: 'external_jobs.reports.resolve',
+  EXTERNAL_JOBS_APPLICANTS_VIEW: 'external_jobs.applicants.view',
+  EXTERNAL_JOBS_APPLICANTS_EXPORT: 'external_jobs.applicants.export',
   EXTERNAL_JOBS_ANALYTICS_VIEW: 'external_jobs.analytics.view',
   EXTERNAL_JOBS_ANALYTICS_EXPORT: 'external_jobs.analytics.export',
   EXTERNAL_JOBS_SETTINGS_VIEW: 'external_jobs.settings.view',
@@ -234,6 +249,8 @@ export const PERM = {
 
   // ── Per-action keys used to gate controls inside a page ──
   JOBS_MODERATION_APPROVE: 'jobs.moderation.approve',
+  /** Reject a job (one waiting for review goes back to the employer, with the reason) */
+  JOBS_MODERATION_REJECT: 'jobs.moderation.reject',
   JOBS_MODERATION_FLAG: 'jobs.moderation.flag',
   JOBS_MODERATION_DELETE: 'jobs.moderation.delete',
   MODERATION_KEYWORDS_ADD: 'moderation.keywords.add',

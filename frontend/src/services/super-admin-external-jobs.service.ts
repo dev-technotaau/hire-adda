@@ -1,6 +1,8 @@
 import api from '@/lib/api';
 import { API } from '@/constants/api';
 import type {
+  ApplicantKind,
+  ApplicantRow,
   ActivateReadyResult,
   Analytics,
   AnalyticsFilter,
@@ -626,6 +628,22 @@ export const xjService = {
   ) => get<Paged<JobReportRow> & { reasonCounts: Counts }>('/reports', f),
   resolveReport: (id: string, body: ReportResolveInput) =>
     post<{ resolved: number; status: ReportStatus }>(`/reports/${id}/resolve`, body),
+
+  // ── Applicants: who went to apply on an employer's site through us ──
+  applicants: (
+    f: PageQuery & {
+      kind?: ApplicantKind;
+      q?: string;
+      jobPostId?: string;
+      sourceId?: string;
+      from?: string;
+      to?: string;
+    } = {},
+  ) => get<Paged<ApplicantRow> & { counts: Counts }>('/applicants', f),
+  exportApplicants: (
+    f: { kind?: ApplicantKind; q?: string; jobPostId?: string; sourceId?: string },
+    format: 'csv' | 'xlsx',
+  ) => blob('/applicants/export', { ...f, format }),
 
   // ── Analytics ──
   analytics: (f: AnalyticsFilter = {}) => get<Analytics>('/analytics', f as Params),

@@ -81,6 +81,9 @@ import type { ApiError, PaginatedData } from '@/types/api';
 import type { Job } from '@/types/job';
 import type { AdminApplication, AuditLog } from '@/types/admin';
 import AuditHistoryLink from '@/components/audit/AuditHistoryLink';
+import JobReviewNote from '@/components/admin/JobReviewNote';
+import ApplicationResumeButtons from '@/components/super-admin/ApplicationResumeButtons';
+import JobDetailsCard from '@/components/super-admin/details/JobDetailsCard';
 
 type BadgeVariant = 'success' | 'warning' | 'error' | 'info' | 'neutral';
 type TabKey = 'overview' | 'requirements' | 'applications' | 'activity';
@@ -91,6 +94,7 @@ const statusBadgeMap: Record<string, BadgeVariant> = {
   CLOSED: 'neutral',
   DRAFT: 'warning',
   EXPIRED: 'error',
+  PENDING_REVIEW: 'info',
 };
 
 const statusColorMap: Record<string, BadgeVariant> = {
@@ -496,6 +500,9 @@ export default function SuperAdminJobDetailPage() {
           </div>
         </Card>
 
+        {/* Waiting for review (an unverified company's job), or sent back */}
+        <JobReviewNote job={job} />
+
         {/* Tabs */}
         <Tabs
           tabs={tabs}
@@ -842,6 +849,10 @@ function OverviewTab({ job }: { job: Job }) {
             <p className="text-sm text-[var(--text-secondary)]">{job.bondDetails}</p>
           </Card>
         )}
+
+        {/* The rest of the record: going live and closing, who posted it,
+            search visibility, client and contact, walk-in, external source */}
+        <JobDetailsCard job={job} />
       </div>
 
       {/* Sidebar */}
@@ -879,54 +890,80 @@ function OverviewTab({ job }: { job: Job }) {
               label="Experience"
               value={`${job.experienceMin}-${job.experienceMax || job.experienceMin}+ years`}
             />
-            {job.experienceLevel && (
-              <InfoRow label="Level" value={EXPERIENCE_LEVEL_LABELS[job.experienceLevel]} />
-            )}
-            {job.numberOfOpenings && (
-              <InfoRow label="Openings" value={job.numberOfOpenings.toString()} />
-            )}
-            {job.industry && <InfoRow label="Industry" value={job.industry} />}
-            {job.department && <InfoRow label="Department" value={job.department} />}
-            {job.functionalArea && (
-              <InfoRow label="Functional Area" value={FUNCTIONAL_AREA_LABELS[job.functionalArea]} />
-            )}
-            {job.roleCategory && <InfoRow label="Role Category" value={job.roleCategory} />}
-            {job.educationRequired && (
-              <InfoRow label="Education" value={EDUCATION_LEVEL_LABELS[job.educationRequired]} />
-            )}
-            {job.preferredEducationField && (
-              <InfoRow label="Education Field" value={job.preferredEducationField} />
-            )}
-            {job.ugRequired && (
-              <InfoRow label="UG Required" value={EDUCATION_LEVEL_LABELS[job.ugRequired]} />
-            )}
-            {job.pgRequired && (
-              <InfoRow label="PG Required" value={EDUCATION_LEVEL_LABELS[job.pgRequired]} />
-            )}
-            {job.shiftType && <InfoRow label="Shift" value={SHIFT_TYPE_LABELS[job.shiftType]} />}
-            {job.isRemote && <InfoRow label="Remote" value="Yes" valueColor="success" />}
-            {job.travelRequired && <InfoRow label="Travel" value="Required" />}
-            {job.genderPreference && job.genderPreference !== 'ANY' && (
-              <InfoRow
-                label="Gender Pref."
-                value={GENDER_PREFERENCE_LABELS[job.genderPreference]}
-              />
-            )}
-            {job.drivingLicenseRequired && job.drivingLicenseRequired !== 'NONE' && (
-              <InfoRow
-                label="Driving License"
-                value={DRIVING_LICENSE_TYPE_LABELS[job.drivingLicenseRequired]}
-              />
-            )}
-            {(job.ageMin || job.ageMax) && (
-              <InfoRow label="Age" value={`${job.ageMin || '—'} – ${job.ageMax || '—'} years`} />
-            )}
-            {job.urgencyLevel && job.urgencyLevel !== 'NORMAL' && (
-              <InfoRow label="Urgency" value={URGENCY_LEVEL_LABELS[job.urgencyLevel]} />
-            )}
-            {job.applicationDeadline && (
-              <InfoRow label="Deadline" value={formatDate(job.applicationDeadline)} />
-            )}
+            {/* Every requirement shows, an empty one as Not provided (9 Nov 2026) */}
+            <InfoRow
+              label="Level"
+              value={job.experienceLevel ? EXPERIENCE_LEVEL_LABELS[job.experienceLevel] : null}
+            />
+            <InfoRow
+              label="Openings"
+              value={job.numberOfOpenings != null ? String(job.numberOfOpenings) : null}
+            />
+            <InfoRow label="Industry" value={job.industry} />
+            <InfoRow label="Department" value={job.department} />
+            <InfoRow
+              label="Functional Area"
+              value={job.functionalArea ? FUNCTIONAL_AREA_LABELS[job.functionalArea] : null}
+            />
+            <InfoRow label="Role Category" value={job.roleCategory} />
+            <InfoRow
+              label="Education"
+              value={job.educationRequired ? EDUCATION_LEVEL_LABELS[job.educationRequired] : null}
+            />
+            <InfoRow label="Education Field" value={job.preferredEducationField} />
+            <InfoRow
+              label="UG Required"
+              value={job.ugRequired ? EDUCATION_LEVEL_LABELS[job.ugRequired] : null}
+            />
+            <InfoRow
+              label="PG Required"
+              value={job.pgRequired ? EDUCATION_LEVEL_LABELS[job.pgRequired] : null}
+            />
+            <InfoRow
+              label="Shift"
+              value={job.shiftType ? SHIFT_TYPE_LABELS[job.shiftType] : null}
+            />
+            <InfoRow
+              label="Remote"
+              value={job.isRemote ? 'Yes' : 'No'}
+              valueColor={job.isRemote ? 'success' : undefined}
+            />
+            <InfoRow label="Travel" value={job.travelRequired ? 'Required' : 'Not required'} />
+            <InfoRow
+              label="Gender Pref."
+              value={
+                job.genderPreference
+                  ? GENDER_PREFERENCE_LABELS[job.genderPreference] || job.genderPreference
+                  : null
+              }
+            />
+            <InfoRow
+              label="Driving License"
+              value={
+                job.drivingLicenseRequired
+                  ? DRIVING_LICENSE_TYPE_LABELS[job.drivingLicenseRequired] ||
+                    job.drivingLicenseRequired
+                  : null
+              }
+            />
+            <InfoRow
+              label="Age"
+              value={
+                job.ageMin != null || job.ageMax != null
+                  ? `${job.ageMin ?? '—'} – ${job.ageMax ?? '—'} years`
+                  : null
+              }
+            />
+            <InfoRow
+              label="Urgency"
+              value={
+                job.urgencyLevel ? URGENCY_LEVEL_LABELS[job.urgencyLevel] || job.urgencyLevel : null
+              }
+            />
+            <InfoRow
+              label="Deadline"
+              value={job.applicationDeadline ? formatDate(job.applicationDeadline) : null}
+            />
             {job.expiresAt && <InfoRow label="Expires" value={formatDate(job.expiresAt)} />}
             {job.contactPerson && (
               <InfoRow
@@ -1222,6 +1259,23 @@ const JOB_APPLICATION_COLUMNS: DataTableColumn<AdminApplication>[] = [
   },
 ];
 
+/** The resume sent with each application: View and Download (staff who may read resumes). */
+const RESUME_COLUMN: DataTableColumn<AdminApplication> = {
+  id: 'resume',
+  header: 'Resume',
+  sortable: false,
+  value: (app) => (app.hasResume === false ? 'None sent' : 'Sent'),
+  headerClassName: APP_TH,
+  cellClassName: 'px-4 py-3',
+  cell: (app) => (
+    <ApplicationResumeButtons
+      applicationId={app.id}
+      hasResume={app.hasResume}
+      fileName={`${app.candidateName} - ${app.jobTitle}`}
+    />
+  ),
+};
+
 function ApplicationsTab({
   applications,
   isLoading,
@@ -1243,6 +1297,11 @@ function ApplicationsTab({
   sort: ServerSort | null;
   onSortChange: (sort: ServerSort | null) => void;
 }) {
+  const { can } = usePermissions();
+  const columns = can(PERM.USERS_CANDIDATES_RESUME)
+    ? [...JOB_APPLICATION_COLUMNS, RESUME_COLUMN]
+    : JOB_APPLICATION_COLUMNS;
+
   if (isLoading) {
     return (
       <Card>
@@ -1275,7 +1334,7 @@ function ApplicationsTab({
           id="job-applications"
           mode="server"
           data={applications}
-          columns={JOB_APPLICATION_COLUMNS}
+          columns={columns}
           rowKey={(app) => app.id}
           serverSort={{ value: sort, onChange: onSortChange }}
           exportCsv="job-applications"
@@ -1401,23 +1460,28 @@ function InfoRow({
   valueColor,
 }: {
   label: string;
-  value: string;
+  /** Empty reads "Not provided" */
+  value: string | null | undefined;
   valueColor?: 'success' | 'error';
 }) {
   return (
-    <div className="flex justify-between">
-      <span className="text-[var(--text-muted)]">{label}</span>
-      <span
-        className={
-          valueColor === 'success'
-            ? 'text-[var(--success)]'
-            : valueColor === 'error'
-              ? 'text-error'
-              : 'text-[var(--text)]'
-        }
-      >
-        {value}
-      </span>
+    <div className="flex justify-between gap-3">
+      <span className="shrink-0 text-[var(--text-muted)]">{label}</span>
+      {value ? (
+        <span
+          className={`text-right ${
+            valueColor === 'success'
+              ? 'text-[var(--success)]'
+              : valueColor === 'error'
+                ? 'text-error'
+                : 'text-[var(--text)]'
+          }`}
+        >
+          {value}
+        </span>
+      ) : (
+        <span className="text-right text-[var(--text-muted)] italic">Not provided</span>
+      )}
     </div>
   );
 }

@@ -469,3 +469,38 @@ export const teamInvitationLimiter = rateLimit({
     message: 'Too many attempts. Please wait a few minutes and try again.',
   },
 });
+
+/**
+ * The candidate data desk's data files (CSV, Excel, JSON, PDF): 60 per person
+ * an hour. Exporting is the desk's job, so the shared export limiter's 10 an
+ * hour is too few; each file still reads up to 20,000 profiles.
+ */
+export const candidateDataExportLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: accountOrIp,
+  store: createRedisStore('candidate-data-export'),
+  message: {
+    status: 'fail',
+    message: 'Too many exports in an hour. Please wait a little and try again.',
+  },
+});
+
+/**
+ * The candidate data desk's CV bundles: 20 per person an hour. Each one reads
+ * up to 200 CVs from storage (and may watermark them) into one ZIP.
+ */
+export const candidateDataCvLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: accountOrIp,
+  store: createRedisStore('candidate-data-cvs'),
+  message: {
+    status: 'fail',
+    message: 'Too many CV bundles in an hour. Please wait a little and try again.',
+  },
+});

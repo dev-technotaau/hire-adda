@@ -34,6 +34,16 @@ class SavedCandidateService {
       throw new AppError('Candidate not found', 404);
     }
 
+    // Only a candidate the employer may open and keep (candidate-visibility.ts,
+    // 9 Nov 2026): not one kept away from it, and with an employer plan, or
+    // their own applicant. Removing a saved candidate is always allowed.
+    const { assertCandidateOpenTo, collectableCandidateIds, COLLECT_PLAN_MESSAGE } =
+      await import('./candidate-visibility');
+    await assertCandidateOpenTo(employerId, candidateUserId);
+    if (!(await collectableCandidateIds(employerId, [candidateUserId])).has(candidateUserId)) {
+      throw new AppError(COLLECT_PLAN_MESSAGE, 402, 'PLAN_REQUIRED');
+    }
+
     await prisma.savedCandidate.create({
       data: {
         employerId,
@@ -83,6 +93,12 @@ class SavedCandidateService {
       prisma.savedCandidate.count({ where: { employerId } }),
     ]);
 
+    // Only candidates the employer may still open (candidate-visibility.ts):
+    // one who closed their account, was suspended or now hides from the
+    // company drops off the list, unless they applied to one of its jobs
+    const { openRowsOnly, toCandidateCard } = await import('./candidate-visibility');
+    const kept = await openRowsOnly(employerId, savedCandidates, (s) => s.candidateId);
+
     // Contact paywall — same rule as search/detail. Saving a candidate is
     // free, so the saved list must not hand out contacts (or raw resume
     // URLs) the employer hasn't paid to unlock.
@@ -92,7 +108,7 @@ class SavedCandidateService {
       const { getContactVisibilitySet } = await import('./cv-unlock.service');
       const res = await getContactVisibilitySet(
         employerId,
-        savedCandidates.map((s) => s.candidateId)
+        kept.map((s) => s.candidateId)
       );
       visibleSet = res.visible;
       allVisible = res.all;
@@ -100,15 +116,14 @@ class SavedCandidateService {
       /* fail closed — strip everything */
     }
 
-    const sanitized = savedCandidates.map((s) => {
+    const sanitized = kept.map((s) => {
       const unlocked = allVisible || visibleSet.has(s.candidateId);
+      // What a card shows, not the whole profile (9 Nov 2026)
       const profile = s.candidate?.candidateProfile
-        ? {
+        ? toCandidateCard({
             ...s.candidate.candidateProfile,
-            resume: s.candidate.candidateProfile.resume ? true : null,
-            generatedResumeUrl: s.candidate.candidateProfile.generatedResumeUrl ? true : null,
             ...(unlocked ? {} : { phone: null, alternatePhone: null, alternateEmail: null }),
-          }
+          })
         : s.candidate?.candidateProfile;
       return {
         ...s,

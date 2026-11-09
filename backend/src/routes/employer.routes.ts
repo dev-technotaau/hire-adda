@@ -160,10 +160,18 @@ router.get(
   cache({ ttl: 300, perUser: true }),
   employerController.getCandidateMatchScore
 );
+// Part of the CV database: its plan and its search results, as the search
+// (9 Nov 2026; before, any employer got these, using none). Cached briefly:
+// the cards say whose contacts are unlocked
 router.get(
   '/candidates/:candidateId/similar',
   requireTeamPermission('candidates.search'),
-  cache({ ttl: 300, perUser: true }),
+  planGate({
+    require: ['feature.cv_db_access'],
+    minResource: { unit: 'SEARCH_RESULT', amount: 1 },
+    skipForRoles: ['SUPER_ADMIN', 'ADMIN'],
+  }),
+  cache({ ttl: 60, perUser: true }),
   employerController.getSimilarCandidates
 );
 

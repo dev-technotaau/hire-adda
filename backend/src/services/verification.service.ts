@@ -451,7 +451,9 @@ const REVIEWER_USER_SELECT = {
       logo: true,
       gstNumber: true,
       isVerified: true,
+      // A company or an individual, and hiring for itself or for clients
       accountType: true,
+      hiringType: true,
     },
   },
   candidateProfile: { select: { id: true, profileImage: true } },
@@ -1364,6 +1366,10 @@ export class VerificationService {
         err: err instanceof Error ? err.message : err,
       });
     }
+    // A verified company's jobs go live without review: the ones it has
+    // waiting go live now (job-review.service.ts). Never throws.
+    const { releaseJobsAwaitingReview } = await import('./job-review.service');
+    await releaseJobsAwaitingReview(companyId);
     for (const unclaimedId of opts.mergeUnclaimedIds ?? []) {
       try {
         const match = await prisma.companyRegistrationMatch.findFirst({
@@ -1764,6 +1770,7 @@ export class VerificationService {
                 cinNumber: true,
                 llpinNumber: true,
                 accountType: true,
+                hiringType: true,
                 website: true,
                 city: true,
                 state: true,

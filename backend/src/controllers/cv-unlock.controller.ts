@@ -11,6 +11,7 @@ export const unlock = async (
     const result = await unlockContact({
       employerUserId: req.user!.id,
       candidateId: req.params.id,
+      requesterRole: req.user!.role,
       ipAddress: req.ip,
       userAgent: req.get('user-agent') ?? undefined,
     });

@@ -164,6 +164,16 @@ router.patch(
   audit('JOB_CLOSE', 'JobPost'),
   jobController.deactivateJob
 );
+// Take a job back while it waits for our team's review (an unverified
+// company's): a draft again, its job credit back (job-review.service.ts)
+router.patch(
+  '/:id/review/withdraw',
+  protect,
+  restrictTo(Role.EMPLOYER),
+  requireTeamPermission('jobs.manage'),
+  audit('JOB_REVIEW_WITHDRAW', 'JobPost'),
+  jobController.withdrawJobReview
+);
 
 // Employer: Create job
 router.post(

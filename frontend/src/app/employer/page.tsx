@@ -54,6 +54,7 @@ import { companyIdentityService } from '@/services/company-integrity.service';
 import IntegrityBanner, {
   INTEGRITY_STATUS_KEY,
 } from '@/components/company-integrity/IntegrityBanner';
+import JobReviewBanner from '@/components/jobs/JobReviewBanner';
 import { QUERY_KEYS } from '@/constants/config';
 import { ROUTES } from '@/constants/routes';
 import { APPLICATION_STATUS_LABELS, APPLICATION_STATUS_COLORS } from '@/constants/enums';
@@ -417,6 +418,8 @@ export default function EmployerDashboard() {
         {/* Company integrity: held or restricted, "is this you?" alerts,
             unclaimed pages that look like this company, team membership */}
         <IntegrityBanner />
+        {/* Not verified: jobs wait for our team before going live */}
+        <JobReviewBanner />
         {/* WhatsApp support — auto-shown to plans that include WhatsApp
             support (Standard, Premium, CV Pro, Assisted Hiring). Hidden
             for free-tier employers. */}

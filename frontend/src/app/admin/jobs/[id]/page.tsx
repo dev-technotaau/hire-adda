@@ -77,6 +77,7 @@ import type { ApiError, PaginatedData } from '@/types/api';
 import type { Job } from '@/types/job';
 import type { AdminApplication, AuditLog } from '@/types/admin';
 import AuditHistoryLink from '@/components/audit/AuditHistoryLink';
+import JobReviewNote from '@/components/admin/JobReviewNote';
 
 type BadgeVariant = 'success' | 'warning' | 'error' | 'info' | 'neutral';
 type TabKey = 'overview' | 'requirements' | 'applications' | 'activity';
@@ -86,6 +87,7 @@ const statusBadgeMap: Record<string, BadgeVariant> = {
   CLOSED: 'neutral',
   DRAFT: 'warning',
   EXPIRED: 'error',
+  PENDING_REVIEW: 'info',
 };
 
 const statusColorMap: Record<string, BadgeVariant> = {
@@ -445,6 +447,9 @@ export default function AdminJobDetailPage() {
             </div>
           </div>
         </Card>
+
+        {/* Waiting for review (an unverified company's job), or sent back */}
+        <JobReviewNote job={job} />
 
         {/* Tabs */}
         <Tabs tabs={tabs} activeTab={shownTab} onChange={handleTabChange} variant="underline" />

@@ -73,6 +73,18 @@ router.get(
   restrictTo(Role.CANDIDATE),
   candidateController.listResumeTemplates
 );
+// Every template with a made-up candidate: the picker's thumbnails
+router.get(
+  '/me/resume/templates/previews',
+  restrictTo(Role.CANDIDATE),
+  candidateController.getResumeTemplatePreviews
+);
+// One template opened to look at before choosing (counted for resume insights)
+router.get(
+  '/me/resume/templates/:templateId/preview',
+  restrictTo(Role.CANDIDATE),
+  candidateController.getResumeTemplatePreview
+);
 router.get(
   '/me/resume/generate',
   restrictTo(Role.CANDIDATE),

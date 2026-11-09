@@ -969,6 +969,66 @@ export async function releaseResource(args: ConsumeArgs): Promise<void> {
 }
 
 /**
+ * Give back one consumption (its CONSUME ledger row), once: the job credit
+ * spent sending a job for review that wasn't approved, or that the employer
+ * took back (job-review.service.ts, 10 Nov 2026). Unlike `releaseResource`,
+ * which returns whatever was consumed last for a reference, this returns
+ * exactly that row, and only once: the ROLLBACK it writes carries
+ * `refType`/`refId`, and a second call finds it. Nothing is returned when the
+ * resource's usage was already reset (its order was refunded). Returns
+ * whether a credit went back.
+ */
+export async function returnConsumption(args: {
+  consumeLedgerId: string;
+  refType: string;
+  refId: string;
+  notes: string;
+}): Promise<boolean> {
+  const returnedTo = await prisma.$transaction(async (tx) => {
+    const consume = await tx.resourceLedger.findUnique({
+      where: { id: args.consumeLedgerId },
+      select: { entitlementResourceId: true, userId: true, delta: true, reason: true },
+    });
+    if (!consume || consume.reason !== ResourceLedgerReason.CONSUME || consume.delta >= 0) {
+      return null;
+    }
+    // One return at a time per resource: a second call waits here, then finds
+    // the first one's ROLLBACK
+    await tx.$queryRaw`SELECT "id" FROM "EntitlementResource" WHERE "id" = ${consume.entitlementResourceId} FOR UPDATE`;
+    const already = await tx.resourceLedger.findFirst({
+      where: {
+        reason: ResourceLedgerReason.ROLLBACK,
+        refType: args.refType,
+        refId: args.refId,
+      },
+      select: { id: true },
+    });
+    if (already) return null;
+    const amount = Math.abs(consume.delta);
+    const updated = await tx.entitlementResource.updateMany({
+      where: { id: consume.entitlementResourceId, consumed: { gte: amount } },
+      data: { consumed: { decrement: amount } },
+    });
+    if (updated.count === 0) return null;
+    await tx.resourceLedger.create({
+      data: {
+        entitlementResourceId: consume.entitlementResourceId,
+        userId: consume.userId,
+        delta: amount,
+        reason: ResourceLedgerReason.ROLLBACK,
+        refType: args.refType,
+        refId: args.refId,
+        notes: args.notes,
+      },
+    });
+    return consume.userId;
+  });
+  if (!returnedTo) return false;
+  void emitEntitlementChange(returnedTo, 'restored');
+  return true;
+}
+
+/**
  * Proportional resource clawback for PARTIAL refunds.
  *
  * When a fraction of an order's money comes back, the same fraction of the

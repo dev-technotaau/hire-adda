@@ -50,6 +50,9 @@ export const API = {
     RESUME_GENERATE: '/candidates/me/resume/generate',
     RESUME_READINESS: '/candidates/me/resume/readiness',
     RESUME_TEMPLATES: '/candidates/me/resume/templates',
+    RESUME_TEMPLATE_PREVIEWS: '/candidates/me/resume/templates/previews',
+    RESUME_TEMPLATE_PREVIEW: (id: string) =>
+      `/candidates/me/resume/templates/${encodeURIComponent(id)}/preview`,
     RESUME_USE_GENERATED: '/candidates/me/resume/use-generated',
     AVATAR: '/candidates/me/avatar',
     PROFILE_VIEWS: '/candidates/me/profile-views',
@@ -102,6 +105,8 @@ export const API = {
     APPLICATION_DETAIL: (applicationId: string) => `/jobs/applications/${applicationId}`,
     WITHDRAW_APPLICATION: (applicationId: string) => `/jobs/applications/${applicationId}/withdraw`,
     CLONE: (id: string) => `/jobs/${id}/clone`,
+    /** Take a job back while it waits for review (a company that isn't verified) */
+    WITHDRAW_REVIEW: (id: string) => `/jobs/${id}/review/withdraw`,
   },
   JOB_TEMPLATES: {
     LIST: '/employers/job-templates',
@@ -158,6 +163,10 @@ export const API = {
       `/admin/moderation/keywords/${encodeURIComponent(keyword)}`,
     JOBS: '/admin/jobs',
     DELETE_JOB: (id: string) => `/admin/jobs/${id}`,
+    /** Jobs from companies that aren't verified, waiting for review before going live */
+    JOB_REVIEW_QUEUE: '/admin/jobs/review-queue',
+    JOB_REVIEW_APPROVE: (id: string) => `/admin/jobs/${id}/review/approve`,
+    JOB_REVIEW_REJECT: (id: string) => `/admin/jobs/${id}/review/reject`,
     APPLICATIONS: '/admin/applications',
     APPLICATION_STATS: '/admin/applications/stats',
     EXPORT_JOBS: '/admin/export-jobs',

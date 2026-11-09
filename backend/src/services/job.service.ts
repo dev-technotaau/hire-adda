@@ -60,6 +60,37 @@ import { assertAppliesOnPlatform } from '../utils/apply-guard';
 import { moderationService } from './moderation.service';
 import { talentMatchingService } from './talent-matching.service';
 import { withLock } from '../utils/distributed-lock';
+import { unlockForPipeline, type PipelineUnlock } from './cv-unlock.service';
+import {
+  applyPlanToEdit,
+  applyPlanToRepost,
+  clampExpiry,
+  effectiveApplicationCap,
+  jobPlanRules,
+  locationsLimitError,
+  paidPeriodEnd,
+  spendJobCredit,
+  staffGrantPatch,
+  withinPaidPeriod,
+} from './job-credit';
+import {
+  REVIEW_SUMMARY_SELECT,
+  afterSentForReview,
+  approveJobReview,
+  daysUntil,
+  goesToReview,
+  latestReviewOf,
+  needsReview,
+  openReview,
+  reviewDaysFrom,
+  reviewSummary,
+  schedulingNeedsVerification,
+  spendReviewCredit,
+  updateOpenReviewDays,
+  type ReviewDays,
+} from './job-review.service';
+import { returnConsumption } from './entitlement.service';
+import { randomUUID } from 'crypto';
 import redis from '../config/redis';
 import { trackJobView } from '../utils/trending';
 import { EXTERNAL_JOB_INCLUDE, externalJobBlock } from '../ingest/job-page';
@@ -167,7 +198,17 @@ interface CreateJobDto {
   externalApplyUrl?: string;
   scheduledPublishAt?: string;
   screeningQuestions?: ScreeningQuestionInput[];
+  /**
+   * Days instead of dates (job-review.service.ts): how long the job stays
+   * live, and when applications close, counted from when it goes live. A
+   * company that isn't verified picks these, because its job goes live when
+   * our team approves it.
+   */
+  liveDays?: number | null;
+  deadlineDays?: number | null;
 }
+
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 interface JobSearchFilters {
   keyword?: string;
@@ -378,6 +419,10 @@ export class JobService {
     const { assertCanPublishJobs } = await import('./company-integrity.service');
     assertCanPublishJobs(company);
 
+    // The plan's rules for a job (job-credit.ts; edits and reposts follow
+    // the same ones).
+    const rules = await jobPlanRules(userId);
+
     // Plan-promise enforcement: respect feature.job_locations countable
     // (Free plan = 1 Location). Total locations = primary + additional.
     // Skipped when the user's plan doesn't declare a cap (= no limit).
@@ -387,47 +432,67 @@ export class JobService {
       ? (data as { additionalLocations?: string[] }).additionalLocations!.length
       : 0;
     const totalLocations = 1 + additional;
-    const { getActiveEntitlementsForUser } = await import('./entitlement.service');
-    const planSnapshot = await getActiveEntitlementsForUser(userId);
-    const allFeatures = planSnapshot.entitlements.flatMap((e) => e.features);
-    const maxLimitOf = (key: string): number | null =>
-      allFeatures
-        .filter((f) => f.key === key && f.included && f.countableLimit !== null)
-        .reduce<number | null>((max, f) => {
-          const limit = f.countableLimit ?? 0;
-          return max == null ? limit : Math.max(max, limit);
-        }, null);
 
     // Locations cap (Free=1)
-    if (totalLocations > 1) {
-      const cap = maxLimitOf('feature.job_locations');
-      if (cap !== null && totalLocations > cap) {
-        throw new AppError(
-          `Your current plan allows ${cap} location${cap === 1 ? '' : 's'} per job. Upgrade to post jobs in more locations.`,
-          402,
-          'LOCATIONS_LIMIT_EXCEEDED'
-        );
-      }
+    if (totalLocations > 1 && rules.locationsCap !== null && totalLocations > rules.locationsCap) {
+      throw locationsLimitError(rules.locationsCap);
     }
 
     // Urgent Hiring Badge — gated to Premium ₹999 plan (feature.urgent_hiring_badge).
     // If user requested URGENT/IMMEDIATE without entitlement, downgrade to NORMAL
     // so the post still goes through but doesn't get the priority badge unfairly.
     const requestedUrgency = (data as { urgencyLevel?: UrgencyLevel }).urgencyLevel;
-    const hasUrgentBadge = Boolean(planSnapshot.features['feature.urgent_hiring_badge']);
     if (
       (requestedUrgency === UrgencyLevel.URGENT || requestedUrgency === UrgencyLevel.IMMEDIATE) &&
-      !hasUrgentBadge
+      !rules.urgentBadge
     ) {
       (data as { urgencyLevel?: UrgencyLevel }).urgencyLevel = UrgencyLevel.NORMAL;
     }
 
-    // Plan-derived `expiresAt` — Free=7d, Standard=15d, Premium=30d. Read max
-    // countableLimit on `feature.job_validity` from snapshot. Skipped (no
-    // expiry) when no plan declares a validity cap.
-    const validityDays = maxLimitOf('feature.job_validity');
-    const planExpiry =
-      validityDays !== null ? new Date(Date.now() + validityDays * 24 * 60 * 60 * 1000) : undefined;
+    // A company without the Verified badge (GST, or identity for an individual
+    // or proprietor) sends the job to our team instead of putting it live
+    // (job-review.service.ts, 10 Nov 2026). It can't be scheduled, and instead
+    // of dates the employer picks days, counted from the approval: no expiry
+    // or deadline is set until then. The job credit is spent now and given
+    // back if the job isn't approved.
+    if (await goesToReview(company)) {
+      if (data.scheduledPublishAt) throw schedulingNeedsVerification();
+      return this._persistNewJob({
+        companyId: company.id,
+        data: {
+          ...data,
+          expiresAt: undefined,
+          applicationDeadline: undefined,
+          scheduledPublishAt: undefined,
+        },
+        expiresAt: undefined,
+        isFeatured: rules.featured,
+        isPremium: rules.premium,
+        actorUserId: userId,
+        notifyUserId: userId,
+        createdById: userId,
+        consumeQuota: true,
+        jobCreditAt: null,
+        paidUntil: null,
+        applicationCap: rules.applicationCap,
+        review: { days: reviewDaysFrom(data, rules.validityDays), rules },
+      });
+    }
+
+    // Plan-derived `expiresAt` — Free=7d, Standard=15d, Premium=30d (the
+    // highest feature.job_validity of the active plans). No expiry when no
+    // plan declares a validity cap. It is also the end of the job's paid
+    // period (paidUntil): editing can't push the expiry past it.
+    // The validity counts from going live: now, or the scheduled publish time
+    // (before 9 Nov 2026 a scheduled job's ran from when it was written, so
+    // one scheduled past its validity expired as it went out)
+    const postedAt = new Date();
+    const scheduledFor = data.scheduledPublishAt ? new Date(data.scheduledPublishAt) : null;
+    const liveFrom =
+      scheduledFor && !Number.isNaN(scheduledFor.getTime()) && scheduledFor > postedAt
+        ? scheduledFor
+        : postedAt;
+    const planExpiry = paidPeriodEnd(rules, liveFrom) ?? undefined;
 
     /* The employer's chosen expiry, CLAMPED to what their plan allows.
        Previously the form had an "Expires on" date picker whose value was
@@ -438,8 +503,19 @@ export class JobService {
          · pick nothing                        -> plan cap, as before
        A plan with no validity cap means no expiry, so a chosen date is
        honoured as-is there. Past dates are ignored rather than creating a
-       job that is born expired. */
-    const requestedExpiry = data.expiresAt ? new Date(data.expiresAt) : undefined;
+       job that is born expired.
+       Days instead of dates (a form opened before the company was verified)
+       count from going live. */
+    const requestedExpiry = data.expiresAt
+      ? new Date(data.expiresAt)
+      : data.liveDays
+        ? new Date(liveFrom.getTime() + data.liveDays * DAY_MS)
+        : undefined;
+    if (!data.applicationDeadline && data.deadlineDays) {
+      data.applicationDeadline = new Date(
+        liveFrom.getTime() + data.deadlineDays * DAY_MS
+      ).toISOString();
+    }
     const requestedIsUsable =
       requestedExpiry && !Number.isNaN(requestedExpiry.getTime()) && requestedExpiry > new Date();
     const expiresAtFromPlan = !requestedIsUsable
@@ -450,20 +526,23 @@ export class JobService {
 
     // Plan-derived listing/search visibility. Standard=Top Listing Boost
     // (isFeatured=true → +15 ES weight). Premium=Top Search Visibility
-    // (isPremium=true → +20 ES weight). Both keys are BOOLEAN features.
-    const planIsFeatured = Boolean(planSnapshot.features['feature.top_listing_boost']);
-    const planIsPremium = Boolean(planSnapshot.features['feature.top_search_visibility']);
-
+    // (isPremium=true → +20 ES weight). Both keys are BOOLEAN features, and
+    // only the plan sets them: the form's own flags used to turn them on for
+    // any employer (9 Nov 2026).
     return this._persistNewJob({
       companyId: company.id,
       data,
       expiresAt: expiresAtFromPlan,
-      isFeatured: planIsFeatured || Boolean(data.isFeatured),
-      isPremium: planIsPremium || Boolean(data.isPremium),
+      isFeatured: rules.featured,
+      isPremium: rules.premium,
       actorUserId: userId,
       notifyUserId: userId,
       createdById: userId,
       consumeQuota: true,
+      // The credit this spends, the period it pays for and its application limit
+      jobCreditAt: postedAt,
+      paidUntil: planExpiry ?? null,
+      applicationCap: rules.applicationCap,
     });
   }
 
@@ -502,6 +581,12 @@ export class JobService {
       notifyUserId: company.userId, // tell the company owner a job was posted for them
       createdById: company.userId,
       consumeQuota: false,
+      // Staff grant the paid period: until the expiry they set (or none)
+      jobCreditAt: new Date(),
+      paidUntil: (data as { expiresAt?: string }).expiresAt
+        ? new Date((data as { expiresAt?: string }).expiresAt as string)
+        : null,
+      applicationCap: null,
     });
   }
 
@@ -525,7 +610,16 @@ export class JobService {
     consumeQuota: boolean;
     /** Who posted it for the company: the owner or a team member */
     createdById: string | null;
-  }): Promise<{ job: any; suggestedFilters: any }> {
+    /** The job's paid period (job-credit.ts): when it was paid, until when
+     *  (null for a job sent for review: its period starts at the approval) */
+    jobCreditAt: Date | null;
+    paidUntil: Date | null;
+    /** The applications that period allows (null: no limit recorded) */
+    applicationCap: number | null;
+    /** Send it to our team instead of putting it live (job-review.service.ts):
+     *  the days it asks for, and the plan whose credit sending it spends */
+    review?: { days: ReviewDays; rules: Awaited<ReturnType<typeof jobPlanRules>> };
+  }): Promise<{ job: any; suggestedFilters: any; inReview: boolean }> {
     const {
       companyId,
       data,
@@ -536,6 +630,10 @@ export class JobService {
       notifyUserId,
       consumeQuota,
       createdById,
+      jobCreditAt,
+      paidUntil,
+      applicationCap,
+      review,
     } = params;
 
     // Content moderation screening
@@ -551,8 +649,14 @@ export class JobService {
       );
     }
 
-    // Extract screening questions (created separately)
-    const { screeningQuestions: sqInput, ...jobData } = data;
+    // Extract screening questions (created separately), and the day pickers
+    // (not columns: a job sent for review keeps them on its JobReview)
+    const {
+      screeningQuestions: sqInput,
+      liveDays: _liveDays,
+      deadlineDays: _deadlineDays,
+      ...jobData
+    } = data;
 
     // Convert date strings to Date objects
     const dateFields: Record<string, Date | undefined> = {};
@@ -562,8 +666,14 @@ export class JobService {
       dateFields.scheduledPublishAt = new Date(jobData.scheduledPublishAt);
     }
 
-    // If scheduled for future, keep as DRAFT
-    const statusOverride = jobData.scheduledPublishAt ? { status: JobStatus.DRAFT } : {};
+    // Waiting for review (a company that isn't verified); if scheduled for
+    // the future, kept as DRAFT
+    const statusOverride = review
+      ? { status: JobStatus.PENDING_REVIEW }
+      : jobData.scheduledPublishAt
+        ? { status: JobStatus.DRAFT }
+        : {};
+    const live = !statusOverride.status;
 
     // SEO slug — kebab-cased {title}-{company}-{city}-{shortid8}. The
     // shortid suffix makes collisions effectively impossible without
@@ -584,27 +694,72 @@ export class JobService {
       city: data.location,
     });
 
-    const job = await prisma.jobPost.create({
-      data: {
-        companyId,
-        createdById,
-        ...jobData,
-        ...dateFields,
-        ...statusOverride,
-        salaryMin: jobData.salaryMin ? Number(jobData.salaryMin) : undefined,
-        salaryMax: jobData.salaryMax ? Number(jobData.salaryMax) : undefined,
-        experienceMin: jobData.experienceMin ? Number(jobData.experienceMin) : 0,
-        experienceMax: jobData.experienceMax ? Number(jobData.experienceMax) : undefined,
-        isRemote: Boolean(jobData.isRemote),
-        expiresAt,
-        isFeatured,
-        isPremium,
-        slug: jobSlug,
-        // Live now, or — for a scheduled post — not yet: the scheduled-publish
-        // worker stamps it when the job actually goes out.
-        publishedAt: statusOverride.status === JobStatus.DRAFT ? null : new Date(),
-      },
-    });
+    // A job sent for review spends its credit before it is written, so a plan
+    // with none left refuses the post (402) and nothing is created. The id is
+    // made here to tie the credit to it; the credit goes back if the job
+    // isn't approved, or if writing it fails.
+    const reviewJobId = review ? randomUUID() : null;
+    const creditLedgerId =
+      review && reviewJobId && consumeQuota && notifyUserId
+        ? await spendReviewCredit(notifyUserId, review.rules, {
+            id: reviewJobId,
+            title: data.title,
+          })
+        : null;
+
+    let job;
+    try {
+      job = await prisma.jobPost.create({
+        data: {
+          ...(reviewJobId ? { id: reviewJobId } : {}),
+          companyId,
+          createdById,
+          ...jobData,
+          ...dateFields,
+          ...statusOverride,
+          salaryMin: jobData.salaryMin ? Number(jobData.salaryMin) : undefined,
+          salaryMax: jobData.salaryMax ? Number(jobData.salaryMax) : undefined,
+          experienceMin: jobData.experienceMin ? Number(jobData.experienceMin) : 0,
+          experienceMax: jobData.experienceMax ? Number(jobData.experienceMax) : undefined,
+          isRemote: Boolean(jobData.isRemote),
+          expiresAt,
+          jobCreditAt,
+          paidUntil,
+          applicationCap,
+          isFeatured,
+          isPremium,
+          slug: jobSlug,
+          // Live now, or — for a scheduled post or one waiting for review —
+          // not yet: it is stamped when the job actually goes out.
+          publishedAt: live ? new Date() : null,
+        },
+      });
+    } catch (err) {
+      if (creditLedgerId && reviewJobId) {
+        await returnConsumption({
+          consumeLedgerId: creditLedgerId,
+          refType: 'JOB_REVIEW',
+          refId: reviewJobId,
+          notes: `Job not saved: ${data.title}`,
+        }).catch(() => {});
+      }
+      throw err;
+    }
+
+    // The review it waits on: the days asked for, and the credit to give back
+    let reviewId: string | null = null;
+    if (review) {
+      const opened = await prisma.$transaction((tx) =>
+        openReview(tx, {
+          jobId: job.id,
+          submittedById: createdById ?? notifyUserId,
+          days: review.days,
+          creditLedgerId,
+          paidDays: review.rules.validityDays,
+        })
+      );
+      reviewId = opened.id;
+    }
 
     // Bulk-create screening questions
     if (sqInput && sqInput.length > 0) {
@@ -641,12 +796,16 @@ export class JobService {
         .catch(() => {});
     }
 
-    // Trigger candidate matching
-    try {
-      const { matchingQueue } = await import('../jobs/matching.queue');
-      await matchingQueue.add('match-candidates', { jobId: job.id });
-    } catch (err) {
-      logger.error('Failed to enqueue matching job', err);
+    // Trigger candidate matching. Not for a job waiting for review: the match
+    // digest drops matches to a job that isn't open, so they would never be
+    // sent; the approval starts matching instead (job-review.service.ts).
+    if (!review) {
+      try {
+        const { matchingQueue } = await import('../jobs/matching.queue');
+        await matchingQueue.add('match-candidates', { jobId: job.id });
+      } catch (err) {
+        logger.error('Failed to enqueue matching job', err);
+      }
     }
 
     // Fan-out follow notifications — every candidate following this
@@ -670,23 +829,28 @@ export class JobService {
       }
     }
 
-    // Publish Kafka event (enriched for BigQuery analytics)
-    publishEvent(KafkaTopics.JOB_POSTED, job.id, {
-      jobId: job.id,
-      companyId,
-      title: data.title,
-      skills: data.skillsRequired || [],
-      salary_min: data.salaryMin ? Number(data.salaryMin) : null,
-      salary_max: data.salaryMax ? Number(data.salaryMax) : null,
-      industry: data.industry || null,
-      location: data.location || null,
-    });
+    // Publish Kafka event (enriched for BigQuery analytics). A job waiting for
+    // review has it when it's approved: the event starts matching and tells
+    // webhook subscribers a job was posted.
+    if (!review) {
+      publishEvent(KafkaTopics.JOB_POSTED, job.id, {
+        jobId: job.id,
+        companyId,
+        title: data.title,
+        skills: data.skillsRequired || [],
+        salary_min: data.salaryMin ? Number(data.salaryMin) : null,
+        salary_max: data.salaryMax ? Number(data.salaryMax) : null,
+        industry: data.industry || null,
+        location: data.location || null,
+      });
+    }
 
     // Consume JOB_POST quota — Phase 13 plan-gating wiring. Skipped for the
     // super-admin override path (consumeQuota=false). Best-effort: if the
     // user has no entitlement, the consume call throws 402 PAYMENT_REQUIRED
     // but we swallow it here because the gate runs upstream in middleware/UI.
-    if (consumeQuota && notifyUserId) {
+    // A job sent for review spent its credit before it was written.
+    if (consumeQuota && notifyUserId && !review) {
       const quotaUserId = notifyUserId;
       void (async () => {
         try {
@@ -716,13 +880,17 @@ export class JobService {
       params: { job_id: job.id, job_type: data.type },
     }).catch(() => {});
 
-    // Notify the employer/company owner (email + in-app)
-    if (notifyUserId) {
+    // Notify the employer/company owner (email + in-app). A job waiting for
+    // review: staff are told it's there, and the employer that it's with them.
+    if (reviewId) {
+      afterSentForReview(reviewId, job.id).catch(() => {});
+    } else if (notifyUserId) {
       notificationService.notifyJobPosted(notifyUserId, data.title, job.id).catch(() => {});
     }
 
-    // Sync to Cloud Talent for AI recommendations
-    if (jobForIndex) {
+    // Sync to Cloud Talent for AI recommendations (a job waiting for review:
+    // when it's approved)
+    if (jobForIndex && !review) {
       talentMatchingService
         .syncJobToTalent({
           id: jobForIndex.id,
@@ -760,7 +928,8 @@ export class JobService {
       expectedSalaryMax: data.salaryMax ? Number(data.salaryMax) : undefined,
     };
 
-    return { job, suggestedFilters };
+    // inReview: it went to our team, not live (the post form says so)
+    return { job, suggestedFilters, inReview: Boolean(review) };
   }
 
   /**
@@ -897,16 +1066,20 @@ export class JobService {
       external,
     };
     if (canSeeFullRecord) {
+      // Its latest review before going live (a job from a company that isn't
+      // verified, job-review.service.ts): waiting, or sent back with a reason
+      const review = job.origin === JobOrigin.NATIVE ? await latestReviewOf(job.id) : null;
       // Admins edit an external job through its warehouse record (edits there
       // are locked against syncs), so they get its id.
       const admin = viewer?.role === Role.ADMIN || viewer?.role === Role.SUPER_ADMIN;
       return admin
         ? {
             ...result,
+            review,
             externalLinkId: job.externalLink?.id ?? null,
             externalSourceUrl: job.externalLink?.sourceUrl ?? null,
           }
-        : result;
+        : { ...result, review };
     }
 
     const publicJob = sanitiseJobForPublic(result, { authenticated: !!viewer });
@@ -1137,6 +1310,7 @@ export class JobService {
         numberOfOpenings: true,
         offlineHiresCount: true,
         companyId: true,
+        applicationCap: true,
         company: { select: { userId: true } },
       },
     });
@@ -1158,14 +1332,17 @@ export class JobService {
 
     // Plan-promise enforcement: per-job applications cap. Free=50, Standard=250.
     // Premium ₹999 grants `feature.unlimited_applications` which bypasses.
-    // No cap applied when poster has no plan (legacy/test data).
+    // The job keeps the cap it was paid with (applicationCap, job-credit.ts):
+    // the higher of that and the poster's current plan, so it holds after the
+    // plan lapses (before 9 Nov 2026 a lapsed plan meant no cap at all). A job
+    // with none recorded and a poster with no plan has no cap (legacy data).
     if (jobPost.company?.userId) {
       try {
         const { getActiveEntitlementsForUser } = await import('./entitlement.service');
         const posterSnap = await getActiveEntitlementsForUser(jobPost.company.userId);
         const unlimited = Boolean(posterSnap.features['feature.unlimited_applications']);
         if (!unlimited) {
-          const cap = posterSnap.entitlements
+          const planCap = posterSnap.entitlements
             .flatMap((e) => e.features)
             .filter(
               (f) => f.key === 'feature.applications' && f.included && f.countableLimit !== null
@@ -1174,6 +1351,10 @@ export class JobService {
               const v = f.countableLimit ?? 0;
               return max == null ? v : Math.max(max, v);
             }, null);
+          const cap = effectiveApplicationCap(jobPost.applicationCap, {
+            unlimited: false,
+            cap: planCap,
+          });
           if (cap !== null) {
             const currentApps = await prisma.jobApplication.count({ where: { jobId } });
             if (currentApps >= cap) {
@@ -1940,6 +2121,9 @@ export class JobService {
         include: {
           _count: { select: { applications: true } },
           applications: { where: { status: 'HIRED' }, select: { id: true } },
+          // Its latest review before going live: waiting, or sent back with
+          // a reason (the list's badges)
+          reviews: { orderBy: { submittedAt: 'desc' }, take: 1, select: REVIEW_SUMMARY_SELECT },
         },
         orderBy: { createdAt: 'desc' },
         skip,
@@ -1947,9 +2131,10 @@ export class JobService {
       }),
       prisma.jobPost.count({ where }),
     ]);
-    const jobs = rawJobs.map(({ applications, ...job }) => ({
+    const jobs = rawJobs.map(({ applications, reviews, ...job }) => ({
       ...job,
       _hiredCount: applications.length,
+      review: reviewSummary(reviews[0]),
     }));
     return {
       jobs,
@@ -1963,16 +2148,239 @@ export class JobService {
   async updateJob(userId: string, jobId: string, data: any) {
     const job = await prisma.jobPost.findFirst({
       where: { id: jobId, company: companyAccessWhere(userId) },
-      include: { company: { select: { integrityStatus: true, integrityReason: true } } },
+      include: {
+        company: { select: { integrityStatus: true, integrityReason: true, isVerified: true } },
+      },
     });
     if (!job) throw new AppError('Job not found or access denied', 404);
     assertNotSynced(job);
     // Publishing (or reopening) goes live: not for a held or restricted company
-    if (data?.status === JobStatus.OPEN && job.status !== JobStatus.OPEN) {
+    if (
+      data?.status === JobStatus.OPEN &&
+      job.status !== JobStatus.OPEN &&
+      job.status !== JobStatus.PENDING_REVIEW
+    ) {
       const { assertCanPublishJobs } = await import('./company-integrity.service');
       assertCanPublishJobs(job.company);
     }
-    return this._persistJobUpdate(jobId, data, userId, JobCloseReason.BY_EMPLOYER);
+
+    const update: Record<string, any> = { ...(data ?? {}) };
+    // Days instead of dates (job-review.service.ts): not columns
+    const dayPicks = { liveDays: update.liveDays, deadlineDays: update.deadlineDays };
+    delete update.liveDays;
+    delete update.deadlineDays;
+    const rules = await jobPlanRules(userId);
+
+    // A job waiting for our team: it keeps waiting, with the edit
+    if (job.status === JobStatus.PENDING_REVIEW) {
+      return this._updateJobInReview(userId, job, update, dayPicks, rules);
+    }
+    // A company that isn't verified (job-review.service.ts, 10 Nov 2026): it
+    // can't schedule, and putting a job live sends it to our team instead
+    if (await goesToReview(job.company)) {
+      if (update.scheduledPublishAt) throw schedulingNeedsVerification();
+      if (update.status === JobStatus.OPEN && job.status !== JobStatus.OPEN) {
+        return this._sendForReview(userId, job, update, dayPicks, rules);
+      }
+    }
+
+    // What the edit may do under the employer's plan (job-credit.ts, 9 Nov
+    // 2026). Going live is publishing a draft, reopening a closed or expired
+    // job, or scheduling a draft (the scheduler publishes it): free inside
+    // the job's paid period, a new job credit outside it. Before, only
+    // posting took a credit, so copies and old jobs went live for nothing.
+    const now = new Date();
+    const goingLive =
+      (update.status === JobStatus.OPEN && job.status !== JobStatus.OPEN) ||
+      (Boolean(update.scheduledPublishAt) && (update.status ?? job.status) === JobStatus.DRAFT);
+    // When it goes live: now, or the time it's scheduled for. A schedule past
+    // the paid period's end needs a new one, or the job would never go out.
+    const scheduledFor = update.scheduledPublishAt ? new Date(update.scheduledPublishAt) : null;
+    const liveFrom =
+      scheduledFor && !Number.isNaN(scheduledFor.getTime()) && scheduledFor > now
+        ? scheduledFor
+        : now;
+    // Days instead of dates (a form opened before the company was verified)
+    // count from going live
+    if (dayPicks.liveDays && update.expiresAt === undefined) {
+      update.expiresAt = new Date(liveFrom.getTime() + dayPicks.liveDays * DAY_MS).toISOString();
+    }
+    if (dayPicks.deadlineDays && update.applicationDeadline === undefined) {
+      update.applicationDeadline = new Date(
+        liveFrom.getTime() + dayPicks.deadlineDays * DAY_MS
+      ).toISOString();
+    }
+
+    if (goingLive && !withinPaidPeriod(job, liveFrom)) {
+      // A new paid period on the current plan: its boosts, badge, locations,
+      // validity and application limit. Checked before the credit is spent.
+      applyPlanToRepost(update, job, rules);
+      await spendJobCredit(userId, rules, job);
+      const paidUntil = paidPeriodEnd(rules, liveFrom);
+      update.jobCreditAt = now;
+      update.paidUntil = paidUntil;
+      update.applicationCap = rules.applicationCap;
+      update.expiresAt = clampExpiry(update.expiresAt ?? null, paidUntil);
+    } else {
+      // Boosts, badge and locations only as the plan allows
+      applyPlanToEdit(update, job, rules);
+      if (job.jobCreditAt !== null) {
+        // The expiry can't pass the paid period
+        if (update.expiresAt !== undefined) {
+          update.expiresAt = clampExpiry(update.expiresAt, job.paidUntil);
+        }
+        // Back live inside the period with an expiry already past: the rest
+        // of the period, or the expiry worker would close it again at once
+        if (goingLive) {
+          const expiry = update.expiresAt !== undefined ? update.expiresAt : job.expiresAt;
+          if (expiry && new Date(expiry) <= liveFrom) update.expiresAt = job.paidUntil;
+        }
+      }
+    }
+    return this._persistJobUpdate(jobId, update, userId, JobCloseReason.BY_EMPLOYER);
+  }
+
+  /**
+   * An employer's edit to a job waiting for review (job-review.service.ts):
+   * it keeps waiting, and the reviewer sees the latest version. The days it
+   * asks for can change (dates from an older form become days); scheduling
+   * stays off. Taking it back (status DRAFT) withdraws it and gives its credit
+   * back; it can't be closed while it waits. If the company was verified
+   * meanwhile, saving it puts it live, as the company's jobs now go.
+   */
+  private async _updateJobInReview(
+    userId: string,
+    job: Prisma.JobPostGetPayload<{
+      include: {
+        company: { select: { integrityStatus: true; integrityReason: true; isVerified: true } };
+      };
+    }>,
+    update: Record<string, any>,
+    dayPicks: { liveDays?: number | null; deadlineDays?: number | null },
+    rules: Awaited<ReturnType<typeof jobPlanRules>>
+  ) {
+    const nextStatus = update.status;
+    delete update.status;
+    if (nextStatus === JobStatus.CLOSED || nextStatus === JobStatus.EXPIRED) {
+      throw new AppError(
+        "This job is waiting for our team's review, so it can't be closed. Take it back from review instead.",
+        409,
+        'JOB_IN_REVIEW'
+      );
+    }
+    if (update.scheduledPublishAt && needsReview(job.company)) {
+      throw schedulingNeedsVerification();
+    }
+    delete update.scheduledPublishAt;
+    // Set from the days when it's approved
+    const dates = { expiresAt: update.expiresAt, applicationDeadline: update.applicationDeadline };
+    delete update.expiresAt;
+    delete update.applicationDeadline;
+    // Boosts, badge and locations only as the plan allows
+    applyPlanToEdit(update, job, rules);
+
+    const updated = await this._persistJobUpdate(
+      job.id,
+      update,
+      userId,
+      JobCloseReason.BY_EMPLOYER
+    );
+    await updateOpenReviewDays(job.id, { ...dayPicks, ...dates }, job, rules.validityDays);
+
+    if (nextStatus === JobStatus.DRAFT) {
+      const { withdrawJobReview } = await import('./job-review.service');
+      return (await withdrawJobReview(userId, job.id)).job;
+    }
+    if (!needsReview(job.company)) {
+      try {
+        return await approveJobReview(job.id, {
+          userId: null,
+          auto: true,
+          note: 'The company is verified, so the job went live without review.',
+        });
+      } catch (err) {
+        // A hold keeps it waiting; Company Integrity decides that
+        logger.warn('Job review: a verified company job stayed waiting', {
+          jobId: job.id,
+          err: err instanceof Error ? err.message : err,
+        });
+      }
+    }
+    return updated;
+  }
+
+  /**
+   * An employer whose company isn't verified puts a job live (publishes a
+   * draft, or reopens a closed or expired job): it goes to our team instead
+   * (job-review.service.ts). Inside the job's paid period nothing is spent
+   * and that period goes on; outside it a job credit is spent now, its period
+   * starting at the approval, and given back if the job isn't approved.
+   */
+  private async _sendForReview(
+    userId: string,
+    job: Prisma.JobPostGetPayload<{
+      include: {
+        company: { select: { integrityStatus: true; integrityReason: true; isVerified: true } };
+      };
+    }>,
+    update: Record<string, any>,
+    dayPicks: { liveDays?: number | null; deadlineDays?: number | null },
+    rules: Awaited<ReturnType<typeof jobPlanRules>>
+  ) {
+    const now = new Date();
+    let creditLedgerId: string | null = null;
+    let maxDays: number | null;
+    if (withinPaidPeriod(job, now)) {
+      // Boosts, badge and locations only as the plan allows
+      applyPlanToEdit(update, job, rules);
+      maxDays = job.paidUntil ? daysUntil(job.paidUntil, now) : null;
+    } else {
+      // A new paid period on the current plan, from the approval: its
+      // boosts, badge, locations, validity and application limit. Checked
+      // before the credit is spent.
+      applyPlanToRepost(update, job, rules);
+      creditLedgerId = await spendReviewCredit(userId, rules, job);
+      update.applicationCap = rules.applicationCap;
+      maxDays = rules.validityDays;
+    }
+    const days = reviewDaysFrom(
+      { ...dayPicks, expiresAt: update.expiresAt, applicationDeadline: update.applicationDeadline },
+      maxDays,
+      now
+    );
+    // Set from the days when it's approved; a schedule it still had (from
+    // before the company lost the badge) ends: our team puts it live
+    delete update.expiresAt;
+    delete update.applicationDeadline;
+    update.scheduledPublishAt = null;
+    update.status = JobStatus.PENDING_REVIEW;
+    const sentBefore = (await prisma.jobReview.count({ where: { jobId: job.id } })) > 0;
+
+    let updated;
+    try {
+      updated = await this._persistJobUpdate(job.id, update, userId, JobCloseReason.BY_EMPLOYER);
+    } catch (err) {
+      if (creditLedgerId) {
+        await returnConsumption({
+          consumeLedgerId: creditLedgerId,
+          refType: 'JOB_REVIEW',
+          refId: `${job.id}:${now.getTime()}`,
+          notes: `Job not saved: ${job.title}`,
+        }).catch(() => {});
+      }
+      throw err;
+    }
+    const opened = await prisma.$transaction((tx) =>
+      openReview(tx, {
+        jobId: job.id,
+        submittedById: userId,
+        days,
+        creditLedgerId,
+        paidDays: rules.validityDays,
+      })
+    );
+    afterSentForReview(opened.id, job.id, { resent: sentBefore }).catch(() => {});
+    return updated;
   }
 
   /**
@@ -1988,11 +2396,32 @@ export class JobService {
     });
     if (!job) throw new AppError('Job not found', 404);
     assertNotExternal(job);
+    // A job waiting for review is decided in the review queue, where the
+    // employer is told the outcome; the edit itself is fine. Putting it live
+    // here approves it.
+    if (job.status === JobStatus.PENDING_REVIEW && data?.status !== undefined) {
+      const { status: nextStatus, ...edit } = data;
+      if (nextStatus === JobStatus.OPEN) {
+        await this._persistJobUpdate(jobId, edit, actorUserId, JobCloseReason.BY_ADMIN);
+        return approveJobReview(jobId, { userId: actorUserId });
+      }
+      if (nextStatus !== JobStatus.PENDING_REVIEW) {
+        throw new AppError(
+          'This job is waiting for review: approve it, or send it back with a reason, from Jobs → Waiting for review.',
+          409,
+          'JOB_IN_REVIEW'
+        );
+      }
+      data = edit;
+    }
     // A held or restricted company's job goes live only with its hold
     // cleared or restriction lifted (Company Integrity), never one by one
     if (data?.status === JobStatus.OPEN && job.status !== JobStatus.OPEN) {
       const { assertAdminCanPublish } = await import('./company-integrity.service');
       assertAdminCanPublish(job.company);
+      // Staff putting it live grant its paid period, if none is running
+      // (job-credit.ts): no credit, and the employer's edits stay inside it
+      data = { ...data, ...staffGrantPatch(job, data?.expiresAt) };
     }
     return this._persistJobUpdate(jobId, data, actorUserId, JobCloseReason.BY_ADMIN);
   }
@@ -2007,8 +2436,14 @@ export class JobService {
     actorUserId: string,
     closeReason: JobCloseReason
   ) {
-    // Extract screening questions for separate handling
-    const { screeningQuestions: sqInput, ...updateData } = data;
+    // Extract screening questions for separate handling. The day pickers
+    // (job-review.service.ts) aren't columns.
+    const {
+      screeningQuestions: sqInput,
+      liveDays: _liveDays,
+      deadlineDays: _deadlineDays,
+      ...updateData
+    } = data;
 
     // Convert date strings to Date objects
     if (updateData.walkInStartDate) {
@@ -2133,10 +2568,24 @@ export class JobService {
   async deactivateJob(userId: string, jobId: string) {
     const job = await prisma.jobPost.findFirst({
       where: { id: jobId, company: companyAccessWhere(userId) },
-      select: { id: true, title: true, origin: true, company: { select: { companyName: true } } },
+      select: {
+        id: true,
+        title: true,
+        origin: true,
+        status: true,
+        company: { select: { companyName: true } },
+      },
     });
     if (!job) throw new AppError('Job not found or access denied', 404);
     assertNotSynced(job);
+    // Waiting for review: taken back from review (its credit returns), not closed
+    if (job.status === JobStatus.PENDING_REVIEW) {
+      throw new AppError(
+        "This job is waiting for our team's review, so it can't be closed. Take it back from review instead.",
+        409,
+        'JOB_IN_REVIEW'
+      );
+    }
 
     const patch = await statusChangePatch(jobId, JobStatus.CLOSED, JobCloseReason.BY_EMPLOYER);
     const updated = await prisma.jobPost.update({
@@ -2309,6 +2758,11 @@ export class JobService {
       select: { id: true, userId: true },
     });
     if (!candidate) throw new AppError('Candidate not found', 404);
+    // Not a candidate kept away from this employer (deactivated, suspended or
+    // hiding from its company), unless they applied to one of its jobs
+    // (candidate-visibility.ts): shortlisting must not undo their choice
+    const { assertCandidateOpenTo } = await import('./candidate-visibility');
+    await assertCandidateOpenTo(employerUserId, candidate.id);
 
     // Lock the application to prevent concurrent shortlist/select race conditions
     const lockKey = `lock:app:${jobId}:${candidateProfileId}`;
@@ -2318,6 +2772,7 @@ export class JobService {
       });
 
       let application;
+      let cvUnlock: PipelineUnlock = { used: false, contact: null };
       if (existing) {
         if (
           ['SHORTLISTED', 'SELECTED', 'INTERVIEW_SCHEDULED', 'OFFERED', 'HIRED'].includes(
@@ -2334,6 +2789,10 @@ export class JobService {
           data: { status: ApplicationStatus.SHORTLISTED },
         });
       } else {
+        // From the CV database, not an applicant to this job: the company
+        // gets their contact, so it costs a CV unlock unless it already has
+        // it (cv-unlock.service unlockForPipeline). Before anything is made.
+        cvUnlock = await unlockForPipeline({ employerUserId, candidateUserId: candidate.userId });
         application = await prisma.jobApplication.create({
           data: {
             jobId,
@@ -2361,7 +2820,7 @@ export class JobService {
         )
         .catch((err: any) => logger.error('Failed to send shortlist notification', err));
 
-      return application;
+      return { application, cvUnlock };
     });
 
     if (result === null) {
@@ -2390,6 +2849,11 @@ export class JobService {
       select: { id: true, userId: true },
     });
     if (!candidate) throw new AppError('Candidate not found', 404);
+    // Not a candidate kept away from this employer (deactivated, suspended or
+    // hiding from its company), unless they applied to one of its jobs
+    // (candidate-visibility.ts): shortlisting must not undo their choice
+    const { assertCandidateOpenTo } = await import('./candidate-visibility');
+    await assertCandidateOpenTo(employerUserId, candidate.id);
 
     // Lock the application to prevent concurrent select/shortlist race conditions
     const lockKey = `lock:app:${jobId}:${candidateProfileId}`;
@@ -2399,6 +2863,7 @@ export class JobService {
       });
 
       let application;
+      let cvUnlock: PipelineUnlock = { used: false, contact: null };
       if (existing) {
         if (['SELECTED', 'INTERVIEW_SCHEDULED', 'OFFERED', 'HIRED'].includes(existing.status)) {
           throw new AppError(
@@ -2411,6 +2876,9 @@ export class JobService {
           data: { status: ApplicationStatus.SELECTED, selectedAt: new Date() },
         });
       } else {
+        // From the CV database: as when shortlisting, a CV unlock unless the
+        // company already has their contact (unlockForPipeline)
+        cvUnlock = await unlockForPipeline({ employerUserId, candidateUserId: candidate.userId });
         application = await prisma.jobApplication.create({
           data: {
             jobId,
@@ -2439,7 +2907,7 @@ export class JobService {
         )
         .catch((err: any) => logger.error('Failed to send select notification', err));
 
-      return application;
+      return { application, cvUnlock };
     });
 
     if (result === null) {

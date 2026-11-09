@@ -383,6 +383,55 @@ export const PERMISSION_TREE: PermissionNode[] = [
     ],
   },
 
+  // ── Candidate data ───────────────────────────────────────────────────
+  // The candidate data desk (/super-admin/candidate-data, 9 Nov 2026):
+  // search Hire Adda's candidates, choose who and which fields, and take
+  // them offline. Every export is in the audit trail with what it held.
+  {
+    segment: 'candidate_data',
+    label: 'Candidate data',
+    description: 'Search, preview and export Hire Adda’s candidate data, with their CVs.',
+    sensitive: true,
+    children: [
+      view('candidates on the candidate data desk (search, filters and preview)'),
+      {
+        segment: 'export',
+        label: 'Export',
+        description:
+          'Download the candidates and fields chosen as CSV, Excel, JSON or PDF (up to 20,000 at a time).',
+        sensitive: true,
+      },
+      {
+        segment: 'private',
+        label: 'Private details',
+        description:
+          'See and export contact details (email, phone numbers, address), salary and personal details (date of birth, gender, category, disability).',
+        sensitive: true,
+      },
+      {
+        segment: 'cvs',
+        label: 'CV bundles',
+        description:
+          'Download the chosen candidates’ CVs together in one ZIP, as uploaded or watermarked.',
+        sensitive: true,
+      },
+    ],
+  },
+
+  // ── Resume insights ──────────────────────────────────────────────────
+  // What candidates do with the resume builder and the resume parser
+  // (/super-admin/resume-insights, 9 Nov 2026)
+  {
+    segment: 'resume_insights',
+    label: 'Resume insights',
+    description:
+      'Statistics of the resume builder (previews, resumes generated, templates) and the resume parser, with which candidate did what.',
+    children: [
+      view('resume builder and parsing statistics, and which candidate did what'),
+      exportData('resume builder and parsing activity'),
+    ],
+  },
+
   // ── Jobs ─────────────────────────────────────────────────────────────
   {
     segment: 'jobs',
@@ -2042,6 +2091,17 @@ export const PERMISSION_TREE: PermissionNode[] = [
         children: [
           view('watched official pages, new-notice flags and entered notices'),
           edit('watched official pages, and enter notices (a second person publishes them)'),
+        ],
+      },
+      {
+        segment: 'applicants',
+        label: 'Applicants',
+        description:
+          "People who went to apply on an employer's site through us: a guest's name, email and location from the apply form, a candidate's from their account.",
+        sensitive: true,
+        children: [
+          view('who went to apply, with their contact details'),
+          exportData('the applicants list'),
         ],
       },
       {

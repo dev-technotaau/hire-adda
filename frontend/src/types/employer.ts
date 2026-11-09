@@ -52,6 +52,14 @@ export interface CompanyProfile {
   claimStatus?: 'OWNED' | 'UNCLAIMED' | 'CLAIM_PENDING';
   /** Public SEO slug; null on companies that haven't been backfilled yet. */
   slug?: string | null;
+  /** The company's own web domain, as verified or matched (staff views). */
+  primaryDomain?: string | null;
+  /** Listed in the public company search and directory. */
+  publicSearchable?: boolean;
+  /** Search engines may index the company's page. */
+  seoIndexable?: boolean;
+  /** Set when this company was merged into another (that one's id). */
+  mergedIntoId?: string | null;
   accountType: AccountType | null;
   hiringType: HiringType | null;
   companyName: string;
@@ -85,6 +93,9 @@ export interface CompanyProfile {
   /** Company integrity: CLEAR, UNDER_REVIEW (held: jobs paused, page hidden) or RESTRICTED */
   integrityStatus?: 'CLEAR' | 'UNDER_REVIEW' | 'RESTRICTED';
   integrityReason?: string | null;
+  /** When the integrity status last changed, and the staff member who changed it */
+  integrityUpdatedAt?: string | null;
+  integrityUpdatedBy?: string | null;
   annualRevenueRange: string | null;
   fundingStage: FundingStage | null;
   totalFundingRaised: string | null;

@@ -33,6 +33,14 @@ export interface ResumeTemplate {
   accentColor: string;
 }
 
+/** What goes on a generated resume besides the profile's sections. */
+export interface ResumeGenerateOptions {
+  /** Notice period, availability and job preferences (on by default) */
+  preferences?: boolean;
+  /** Date of birth, gender, marital status, nationality (off by default) */
+  personal?: boolean;
+}
+
 export const candidateService = {
   async getProfile(): Promise<ApiResponse<CandidateProfile>> {
     const res = await api.get(API.CANDIDATES.ME);
@@ -129,10 +137,31 @@ export const candidateService = {
 
   async generateResume(
     templateId?: string,
+    options: ResumeGenerateOptions = {},
   ): Promise<ApiResponse<{ url: string; generatedAt: string }>> {
+    const params: Record<string, string> = {};
+    if (templateId) params.template = templateId;
+    if (options.preferences !== undefined) params.preferences = String(options.preferences);
+    if (options.personal !== undefined) params.personal = String(options.personal);
     const res = await api.get(API.CANDIDATES.RESUME_GENERATE, {
-      params: templateId ? { template: templateId } : undefined,
+      params,
+      // Rendering the PDF can take a while on a busy server
+      timeout: 60_000,
     });
+    return res.data;
+  },
+
+  /** Every template with a made-up candidate (the picker's thumbnails). */
+  async getResumeTemplatePreviews(): Promise<ApiResponse<Record<string, string>>> {
+    const res = await api.get(API.CANDIDATES.RESUME_TEMPLATE_PREVIEWS);
+    return res.data;
+  },
+
+  /** One template with a made-up candidate, opened to look at before choosing. */
+  async getResumeTemplatePreview(
+    templateId: string,
+  ): Promise<ApiResponse<{ template: ResumeTemplate; html: string }>> {
+    const res = await api.get(API.CANDIDATES.RESUME_TEMPLATE_PREVIEW(templateId));
     return res.data;
   },
 

@@ -16,6 +16,7 @@ import {
   type WriteResult,
 } from './search-index-lifecycle';
 import { checkSearchIntegrity, drainSearchSync } from './search-sync';
+import { blockedCompanyKeys, blocksCompanyQuery } from '../utils/blocked-companies';
 import { SEARCH_TAGS, companySlugTag, jobSlugTag, jobTag, tagVersions } from './cache-tags';
 import { encodeSearchCursor } from '../utils/search-cursor';
 import { trace, SpanStatusCode } from '@opentelemetry/api';
@@ -90,7 +91,9 @@ const IN_DIRECTORY = {
 /**
  * The user fields a candidate's document carries. The User search-sync
  * trigger watches all of them but lastActiveAt, which changes every few
- * minutes while someone is online.
+ * minutes while someone is online; it also watches isActive and isSuspended,
+ * which decide whether the candidate is in the index at all
+ * (INDEXED_CANDIDATE).
  */
 const CANDIDATE_USER_SELECT = {
   firstName: true,
@@ -103,6 +106,16 @@ const CANDIDATE_USER_SELECT = {
   whatsappNumber: true,
   lastActiveAt: true,
 } satisfies Prisma.UserSelect;
+
+/**
+ * The candidates the index holds: live accounts only (9 Nov 2026). A
+ * deactivated or suspended account is out of the CV database, as in
+ * services/candidate-visibility.ts (LIVE_CANDIDATE, kept in step; not
+ * imported, to keep this file's imports free of the services above it).
+ */
+const INDEXED_CANDIDATE = {
+  user: { isActive: true, isSuspended: false },
+} satisfies Prisma.CandidateProfileWhereInput;
 
 // ─── Static Suggestion Data (used when ES has few or no matches) ────────────
 
@@ -932,6 +945,8 @@ class SearchService {
           isVeteran: { type: 'boolean' },
           hasDrivingLicense: { type: 'boolean' },
           blockedCompanies: { type: 'keyword' },
+          // "Hide from these companies" as matched (utils/blocked-companies.ts)
+          blockedCompanyKeys: { type: 'keyword' },
           interests: { type: 'keyword' },
           hobbies: { type: 'keyword' },
           publications: {
@@ -1325,6 +1340,7 @@ class SearchService {
       isVeteran: profile.isVeteran || false,
       hasDrivingLicense: profile.hasDrivingLicense || false,
       blockedCompanies: profile.blockedCompanies || [],
+      blockedCompanyKeys: blockedCompanyKeys(profile.blockedCompanies),
       interests: profile.interests || [],
       hobbies: profile.hobbies || [],
       itSkills: profile.itSkills,
@@ -3351,6 +3367,15 @@ class SearchService {
       }
     }
 
+    // Candidates keeping away from the searching company ("Hide from these
+    // companies"; services/candidate-visibility.ts). The caller filters the
+    // page again from the database, so a document not yet re-indexed with
+    // its keys is still left out.
+    if (filters.hiddenFromCompany) {
+      const keptAway = blocksCompanyQuery(filters.hiddenFromCompany);
+      if (keptAway) filter.push({ bool: { must_not: [keptAway] } });
+    }
+
     const functions: any[] = [];
 
     // Plan-promise: Candidate Premium = "Top Visibility" + "7 Days Profile Boost".
@@ -4247,17 +4272,32 @@ class SearchService {
       {
         alias: ELASTIC_INDICES.CANDIDATES,
         body: this.candidateIndexBody(),
-        backfill: (index) => this.writeCandidates(index, {}),
+        // Live accounts only: a deactivated or suspended one is out
+        backfill: (index) => this.writeCandidates(index, INDEXED_CANDIDATE),
         catchUp: async (index, since) => {
-          // Name and verification flags live on the user row.
-          await this.writeCandidates(index, {
+          // Name, verification flags and whether the account is live are on
+          // the user row.
+          const changed: Prisma.CandidateProfileWhereInput = {
             OR: [{ updatedAt: { gte: since } }, { user: { updatedAt: { gte: since } } }],
-          });
+          };
+          await this.writeCandidates(index, { AND: [changed, INDEXED_CANDIDATE] });
+          // Deactivated or suspended since: out of the index.
+          await writeInBatches(
+            (afterId) =>
+              prisma.candidateProfile.findMany({
+                where: { AND: [changed, { NOT: INDEXED_CANDIDATE }, afterIdWhere(afterId)] },
+                select: { id: true },
+                orderBy: { id: 'asc' },
+                take: INDEX_BATCH_SIZE,
+              }),
+            (rows) => rows.map((r) => ({ delete: { _index: index, _id: r.id } })),
+            `${index} closed accounts`
+          );
         },
         keepIds: async (ids) =>
           idSet(
             await prisma.candidateProfile.findMany({
-              where: { id: { in: ids } },
+              where: { id: { in: ids }, ...INDEXED_CANDIDATE },
               select: { id: true },
             })
           ),
@@ -4267,7 +4307,7 @@ class SearchService {
           ids: async (afterId, take) =>
             (
               await prisma.candidateProfile.findMany({
-                where: afterIdWhere(afterId),
+                where: { AND: [INDEXED_CANDIDATE, afterIdWhere(afterId)] },
                 select: { id: true },
                 orderBy: { id: 'asc' },
                 take,
@@ -4449,7 +4489,7 @@ class SearchService {
 
   private async syncCandidates(index: string, ids: string[]): Promise<WriteResult> {
     const profiles = await prisma.candidateProfile.findMany({
-      where: { id: { in: ids } },
+      where: { id: { in: ids }, ...INDEXED_CANDIDATE },
       include: { user: { select: CANDIDATE_USER_SELECT } },
     });
     const result = await bulkWrite(

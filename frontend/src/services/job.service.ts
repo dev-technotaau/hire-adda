@@ -51,6 +51,15 @@ export const jobService = {
     return { ...body, data: body.data?.job ?? body.data };
   },
 
+  /**
+   * Take a job back while it waits for review (a company that isn't
+   * verified): a draft again, and the job credit sending it spent goes back.
+   */
+  async withdrawJobReview(id: string): Promise<ApiResponse<{ job: Job; creditReturned: boolean }>> {
+    const res = await api.patch(API.JOBS.WITHDRAW_REVIEW(id));
+    return res.data;
+  },
+
   async applyToJob(
     id: string,
     data?: { coverLetter?: string; screeningAnswers?: ScreeningAnswerInput[] },

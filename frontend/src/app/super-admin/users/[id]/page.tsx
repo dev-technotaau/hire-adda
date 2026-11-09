@@ -27,7 +27,6 @@ import {
   LogOut,
   MessageCircle,
   User,
-  FileText,
   Briefcase,
   Building2,
   Activity,
@@ -37,9 +36,7 @@ import {
   Award,
   BookOpen,
   Linkedin,
-  Github,
   ExternalLink,
-  Download,
   Image as ImageIcon,
   Users,
   Target,
@@ -94,7 +91,7 @@ import { useOtpConfig } from '@/hooks/use-otp-config';
 import { usePasswordRules } from '@/hooks/use-security-config';
 import { useListHref, useUrlNumber, useUrlServerSort } from '@/hooks/use-url-state';
 import { ROUTES } from '@/constants/routes';
-import { ROLE_LABELS } from '@/constants/enums';
+import { NOTICE_PERIOD_LABELS, ROLE_LABELS } from '@/constants/enums';
 import { formatDate, jobPostedAt, userPicture } from '@/lib/utils';
 import { policyTitle, workplacePolicyList } from '@/lib/company-profile';
 import type { LucideIcon } from 'lucide-react';
@@ -109,14 +106,31 @@ import {
   CompanyFollowersPanel,
 } from '@/components/super-admin/FollowDrillPanels';
 import AuditHistoryLink from '@/components/audit/AuditHistoryLink';
+import CandidateResumesCard from '@/components/super-admin/CandidateResumesCard';
+import CandidateDetailsCard from '@/components/super-admin/details/CandidateDetailsCard';
+import CompanyDetailsCard from '@/components/super-admin/details/CompanyDetailsCard';
+import EmployerTypeTags from '@/components/employer/EmployerTypeTags';
+import ApplicationResumeButtons from '@/components/super-admin/ApplicationResumeButtons';
 
 type BadgeVariant = 'success' | 'warning' | 'error' | 'info' | 'neutral';
 
 const roleChangeOptions = Object.entries(ROLE_LABELS).map(([value, label]) => ({ value, label }));
 
+/** The days each notice period choice stands for (edited in days, saved as a choice). */
+const NOTICE_PERIOD_DAYS: Record<string, number> = {
+  IMMEDIATE: 0,
+  FIFTEEN_DAYS: 15,
+  THIRTY_DAYS: 30,
+  SIXTY_DAYS: 60,
+  NINETY_DAYS: 90,
+  MORE_THAN_NINETY_DAYS: 120,
+};
+
 // Editable field component
 interface EditableFieldProps {
   value: string | number | boolean | null | undefined;
+  /** What it reads when not being edited, when that differs from the value edited */
+  display?: string | null;
   onSave: (newValue: string | number | boolean) => Promise<void>;
   type?: 'text' | 'number' | 'textarea' | 'boolean';
   maxLength?: number;
@@ -126,6 +140,7 @@ interface EditableFieldProps {
 
 function EditableField({
   value,
+  display,
   onSave,
   type = 'text',
   maxLength,
@@ -218,7 +233,7 @@ function EditableField({
   if (!isEditing) {
     return (
       <div className={`group flex items-center gap-2 ${className}`}>
-        <span>{value || placeholder || '—'}</span>
+        <span>{display || value || placeholder || '—'}</span>
         <Tooltip content="Edit this field">
           <button
             onClick={() => {
@@ -961,9 +976,17 @@ export default function SuperAdminUserDetailPage() {
                 />
               </div>
               <div>
-                <p className="text-xs text-[var(--text-muted)]">Expected Salary</p>
+                <p className="text-xs text-[var(--text-muted)]">Expected Salary (minimum)</p>
+                {/* The column is expectedSalaryMin; the API's expectedSalary saves to it */}
                 <EditableField
-                  value={profile.expectedSalary}
+                  value={profile.expectedSalaryMin ?? profile.expectedSalary}
+                  display={
+                    profile.expectedSalaryMin != null
+                      ? `${(profile.salaryCurrency || 'INR').toUpperCase()} ${Number(
+                          profile.expectedSalaryMin,
+                        ).toLocaleString('en-IN')}`
+                      : null
+                  }
                   onSave={async (val) => {
                     await updateCandidateProfileMutation.mutateAsync({ expectedSalary: val });
                   }}
@@ -973,8 +996,15 @@ export default function SuperAdminUserDetailPage() {
               </div>
               <div>
                 <p className="text-xs text-[var(--text-muted)]">Notice Period (days)</p>
+                {/* The profile holds a choice (30 days, 60 days...); it is edited in
+                    days and saved as the nearest choice at or above them */}
                 <EditableField
-                  value={profile.noticePeriod}
+                  value={profile.noticePeriod ? NOTICE_PERIOD_DAYS[profile.noticePeriod] : null}
+                  display={
+                    profile.noticePeriod
+                      ? NOTICE_PERIOD_LABELS[profile.noticePeriod] || profile.noticePeriod
+                      : null
+                  }
                   onSave={async (val) => {
                     await updateCandidateProfileMutation.mutateAsync({ noticePeriod: val });
                   }}
@@ -985,199 +1015,16 @@ export default function SuperAdminUserDetailPage() {
             </div>
           </Card>
 
-          {/* Contact */}
-          {(profile.phone ||
-            profile.alternatePhone ||
-            profile.alternateEmail ||
-            profile.currentLocation) && (
-            <Card>
-              <h3 className="mb-3 text-sm font-semibold text-[var(--text)]">Contact</h3>
-              <div className="space-y-2 text-sm">
-                {profile.phone && (
-                  <div className="flex items-center gap-2">
-                    <Phone className="h-3.5 w-3.5 text-[var(--text-muted)]" />
-                    <span className="text-[var(--text)]">{profile.phone}</span>
-                  </div>
-                )}
-                {profile.alternatePhone && (
-                  <div className="flex items-center gap-2">
-                    <Phone className="h-3.5 w-3.5 text-[var(--text-muted)]" />
-                    <span className="text-[var(--text)]">{profile.alternatePhone}</span>
-                  </div>
-                )}
-                {profile.alternateEmail && (
-                  <div className="flex items-center gap-2">
-                    <Mail className="h-3.5 w-3.5 text-[var(--text-muted)]" />
-                    <span className="text-[var(--text)]">{profile.alternateEmail}</span>
-                  </div>
-                )}
-                {profile.currentLocation && (
-                  <div className="flex items-center gap-2">
-                    <MapPin className="h-3.5 w-3.5 text-[var(--text-muted)]" />
-                    <span className="text-[var(--text)]">{profile.currentLocation}</span>
-                  </div>
-                )}
-              </div>
-            </Card>
-          )}
-
-          {/* Work Preferences */}
-          {((profile.preferredJobType?.length ?? 0) > 0 ||
-            (profile.preferredWorkMode?.length ?? 0) > 0) && (
-            <Card>
-              <h3 className="mb-3 text-sm font-semibold text-[var(--text)]">Work Preferences</h3>
-              <div className="space-y-2">
-                {(profile.preferredJobType?.length ?? 0) > 0 && (
-                  <div>
-                    <p className="mb-1 text-xs text-[var(--text-muted)]">Job Types</p>
-                    <div className="flex flex-wrap gap-1">
-                      {profile.preferredJobType.map((type, i) => (
-                        <Badge key={i} variant="neutral" size="sm">
-                          {type}
-                        </Badge>
-                      ))}
-                    </div>
-                  </div>
-                )}
-                {(profile.preferredWorkMode?.length ?? 0) > 0 && (
-                  <div>
-                    <p className="mb-1 text-xs text-[var(--text-muted)]">Work Modes</p>
-                    <div className="flex flex-wrap gap-1">
-                      {profile.preferredWorkMode.map((mode, i) => (
-                        <Badge key={i} variant="neutral" size="sm">
-                          {mode}
-                        </Badge>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-            </Card>
-          )}
-
-          {/* Additional Info */}
-          {(profile.visaStatus ||
-            profile.workPermitStatus ||
-            profile.passportNumber ||
-            profile.drivingLicenseType ||
-            profile.ownVehicle !== undefined ||
-            profile.isPwD ||
-            profile.disabilityType ||
-            profile.veteranStatus ||
-            profile.blockedCompanies?.length > 0) && (
-            <Card>
-              <h3 className="mb-3 text-sm font-semibold text-[var(--text)]">Additional Info</h3>
-              <div className="space-y-2 text-sm">
-                {profile.visaStatus && (
-                  <div>
-                    <p className="text-xs text-[var(--text-muted)]">Visa Status</p>
-                    <Badge variant="neutral" size="sm">
-                      {profile.visaStatus}
-                    </Badge>
-                  </div>
-                )}
-                {profile.workPermitStatus && (
-                  <div>
-                    <p className="text-xs text-[var(--text-muted)]">Work Permit</p>
-                    <Badge variant="neutral" size="sm">
-                      {profile.workPermitStatus}
-                    </Badge>
-                  </div>
-                )}
-                {profile.passportNumber && (
-                  <div>
-                    <p className="text-xs text-[var(--text-muted)]">Passport</p>
-                    <p className="text-[var(--text)]">
-                      XXX-XXXX-{profile.passportNumber.slice(-4)}
-                    </p>
-                  </div>
-                )}
-                {profile.drivingLicenseType && (
-                  <div>
-                    <p className="text-xs text-[var(--text-muted)]">Driving License</p>
-                    <p className="text-[var(--text)]">{profile.drivingLicenseType}</p>
-                  </div>
-                )}
-                {profile.ownVehicle !== undefined && (
-                  <div>
-                    <p className="text-xs text-[var(--text-muted)]">Own Vehicle</p>
-                    <Badge variant={profile.ownVehicle ? 'success' : 'neutral'} size="sm">
-                      {profile.ownVehicle ? 'Yes' : 'No'}
-                    </Badge>
-                  </div>
-                )}
-                {profile.isPwD && (
-                  <div>
-                    <p className="text-xs text-[var(--text-muted)]">PwD Status</p>
-                    <Badge variant="info" size="sm">
-                      Person with Disability
-                    </Badge>
-                    {profile.disabilityType && (
-                      <p className="mt-1 text-xs text-[var(--text)]">{profile.disabilityType}</p>
-                    )}
-                    {profile.disabilityPercentage && (
-                      <p className="text-xs text-[var(--text-muted)]">
-                        {profile.disabilityPercentage}%
-                      </p>
-                    )}
-                  </div>
-                )}
-                {profile.veteranStatus && (
-                  <div>
-                    <p className="text-xs text-[var(--text-muted)]">Veteran Status</p>
-                    <Badge variant="success" size="sm">
-                      {profile.veteranStatus}
-                    </Badge>
-                  </div>
-                )}
-                {profile.blockedCompanies?.length > 0 && (
-                  <div>
-                    <p className="mb-1 text-xs text-[var(--text-muted)]">Blocked Companies</p>
-                    <div className="flex flex-wrap gap-1">
-                      {profile.blockedCompanies.map((company: string, i: number) => (
-                        <Badge key={i} variant="error" size="sm">
-                          {company}
-                        </Badge>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-            </Card>
-          )}
+          {/* Contact, work preferences and additional info: in Profile details */}
         </div>
 
         {/* Main Content */}
         <div className="space-y-6 lg:col-span-2">
-          {/* Resume */}
-          {profile.resume && (
-            <Card>
-              <h3 className="mb-4 flex items-center gap-2 text-lg font-semibold text-[var(--text)]">
-                <FileText className="h-5 w-5" />
-                Resume
-              </h3>
-              <div className="flex items-center justify-between rounded-lg border border-[var(--border)] p-3">
-                <div className="flex items-center gap-3">
-                  <FileText className="text-primary h-8 w-8" />
-                  <div>
-                    <p className="font-medium text-[var(--text)]">
-                      {profile.resume.split('/').pop()}
-                    </p>
-                    <p className="text-xs text-[var(--text-muted)]">Uploaded resume</p>
-                  </div>
-                </div>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  leftIcon={<Download className="h-4 w-4" />}
-                  onClick={() => window.open(profile.resume!, '_blank')}
-                  tooltip="Download user resume"
-                >
-                  Download
-                </Button>
-              </div>
-            </Card>
-          )}
+          {/* Resumes: uploaded, kept and generated, each viewable and downloadable */}
+          <CandidateResumesCard userId={userId} />
+
+          {/* Every profile field, grouped; empty ones say Not provided */}
+          <CandidateDetailsCard profile={profile} />
 
           {/* Skills */}
           {profile.skills?.length > 0 && (
@@ -1462,23 +1309,6 @@ export default function SuperAdminUserDetailPage() {
                   },
                 ]}
               />
-            </Card>
-          )}
-
-          {/* Languages */}
-          {profile.languages?.length > 0 && (
-            <Card>
-              <h3 className="mb-4 flex items-center gap-2 text-lg font-semibold text-[var(--text)]">
-                <Languages className="h-5 w-5" />
-                Languages
-              </h3>
-              <div className="flex flex-wrap gap-2">
-                {profile.languages.map((lang: string, i: number) => (
-                  <Badge key={i} variant="neutral" size="sm">
-                    {lang}
-                  </Badge>
-                ))}
-              </div>
             </Card>
           )}
 
@@ -1892,71 +1722,7 @@ export default function SuperAdminUserDetailPage() {
             </Card>
           )}
 
-          {/* Career Break */}
-          {profile.hasCareerBreak && (
-            <Card>
-              <h3 className="mb-4 flex items-center gap-2 text-lg font-semibold text-[var(--text)]">
-                <Clock className="h-5 w-5" />
-                Career Break
-              </h3>
-              <div className="space-y-2">
-                <div className="flex items-center gap-2">
-                  <Badge variant="warning">Has Career Break</Badge>
-                  {profile.careerBreakType && (
-                    <Badge variant="neutral">{profile.careerBreakType}</Badge>
-                  )}
-                </div>
-                {profile.careerBreakReason && (
-                  <p className="text-sm text-[var(--text-muted)]">{profile.careerBreakReason}</p>
-                )}
-              </div>
-            </Card>
-          )}
-
-          {/* Social Profiles */}
-          {(profile.githubProfile || profile.linkedinProfile || profile.portfolioUrl) && (
-            <Card>
-              <h3 className="mb-4 flex items-center gap-2 text-lg font-semibold text-[var(--text)]">
-                <Globe className="h-5 w-5" />
-                Social Profiles
-              </h3>
-              <div className="flex flex-wrap gap-2">
-                {profile.githubProfile && (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    leftIcon={<Github className="h-4 w-4" />}
-                    onClick={() => window.open(profile.githubProfile!, '_blank')}
-                    tooltip="Open GitHub profile"
-                  >
-                    GitHub
-                  </Button>
-                )}
-                {profile.linkedinProfile && (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    leftIcon={<Linkedin className="h-4 w-4" />}
-                    onClick={() => window.open(profile.linkedinProfile!, '_blank')}
-                    tooltip="Open LinkedIn profile"
-                  >
-                    LinkedIn
-                  </Button>
-                )}
-                {profile.portfolioUrl && (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    leftIcon={<Globe className="h-4 w-4" />}
-                    onClick={() => window.open(profile.portfolioUrl!, '_blank')}
-                    tooltip="Open portfolio website"
-                  >
-                    Portfolio
-                  </Button>
-                )}
-              </div>
-            </Card>
-          )}
+          {/* Career break and social profiles: in Profile details */}
         </div>
       </div>
     );
@@ -2033,6 +1799,13 @@ export default function SuperAdminUserDetailPage() {
                 </div>
               </div>
               <div className="mt-4 flex flex-wrap gap-2">
+                {/* What the employer said in onboarding (or later in
+                    Settings): a company or an individual, hiring for itself
+                    or for clients */}
+                <EmployerTypeTags
+                  accountType={profile.accountType}
+                  hiringType={profile.hiringType}
+                />
                 {profile.companyType && (
                   <Badge variant="info" size="sm">
                     {profile.companyType}
@@ -2144,6 +1917,9 @@ export default function SuperAdminUserDetailPage() {
             />
           </Card>
         </div>
+
+        {/* Every company field, grouped; empty ones say Not provided */}
+        <CompanyDetailsCard profile={profile} />
 
         {/* Culture & Values */}
         {(profile.companyCulture || profile.coreValues?.length > 0) && (
@@ -2799,6 +2575,14 @@ export default function SuperAdminUserDetailPage() {
                             ? 'Verified company'
                             : 'Company not verified'}
                         </Badge>
+                      )}
+                      {/* A company or an individual, hiring for itself or for
+                          clients: read live, so a change in Settings shows */}
+                      {user.role === 'EMPLOYER' && user.companyProfile && (
+                        <EmployerTypeTags
+                          accountType={user.companyProfile.accountType}
+                          hiringType={user.companyProfile.hiringType}
+                        />
                       )}
                     </div>
                   </div>
@@ -3461,6 +3245,31 @@ export default function SuperAdminUserDetailPage() {
                             cellClassName: 'py-3 text-sm text-[var(--text)]',
                             cell: (app) => (app.matchScore ? `${app.matchScore}%` : '—'),
                           },
+                          // The resume sent with each application, for staff who may read resumes
+                          ...(can(PERM.USERS_CANDIDATES_RESUME)
+                            ? [
+                                {
+                                  id: 'resume',
+                                  header: 'Resume',
+                                  sortable: false,
+                                  value: (app: JobApplication) =>
+                                    app.resumeSnapshot ? 'Sent' : 'None sent',
+                                  headerClassName:
+                                    'pb-3 text-left text-sm font-medium text-[var(--text-muted)]',
+                                  cellClassName: 'py-3',
+                                  cell: (app: JobApplication) => (
+                                    <ApplicationResumeButtons
+                                      applicationId={app.id}
+                                      hasResume={Boolean(app.resumeSnapshot)}
+                                      fileName={`${
+                                        [user.firstName, user.lastName].filter(Boolean).join(' ') ||
+                                        'Candidate'
+                                      } - ${app.job.title}`}
+                                    />
+                                  ),
+                                },
+                              ]
+                            : []),
                         ]}
                       />
                       <Pagination
@@ -3714,6 +3523,12 @@ export default function SuperAdminUserDetailPage() {
                                 ? 'Its page and jobs show the Verified badge. Removing it revokes every approval that granted it; the employer is told why.'
                                 : 'An approved GST or identity verification (or a completed company claim) gives it the Verified badge.'}
                             </p>
+                            <div className="mt-2">
+                              <EmployerTypeTags
+                                accountType={user.companyProfile.accountType}
+                                hiringType={user.companyProfile.hiringType}
+                              />
+                            </div>
                           </div>
                         </div>
                         <div className="flex flex-wrap gap-2">

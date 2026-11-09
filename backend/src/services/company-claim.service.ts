@@ -1440,6 +1440,11 @@ export async function completeOnboarding(args: {
   }
 
   await resetOtpAttempts(`claim:${claim.id}`);
+  // Verified by the claim: jobs the company had waiting for review go live
+  // (job-review.service.ts). Never throws.
+  void import('./job-review.service')
+    .then(({ releaseJobsAwaitingReview }) => releaseJobsAwaitingReview(done.company.id))
+    .catch(() => {});
   if (!done.created) {
     // The previous holder's sessions ended in the transaction; this clears
     // the cached session and token state and tells their open tabs why, by

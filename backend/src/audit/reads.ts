@@ -57,6 +57,8 @@ const PERSONAL: Array<[RegExp, string, ReadRule?]> = [
   [/^\/super-admin\/(?:reviews|companies\/[^/]+\/reviews)(?:\/|$)/, 'CompanyReview'],
   // Who redeemed a coupon
   [/^\/super-admin\/coupons\/[^/]+/, 'Coupon'],
+  // Who went to apply on an employer's site, with their contact details
+  [/^\/super-admin\/external-jobs\/applicants(?:\/|$)/, 'ExternalApplyLead'],
   // Opt-out requests, with the requester's email
   [/^\/super-admin\/external-jobs\/notices\/requests(?:\/|$)/, 'EmployerOptOutRequest'],
   [/^\/super-admin\/billing\/users\/[^/]+\/summary/, 'Order', { always: true }],
@@ -87,6 +89,11 @@ const PERSONAL: Array<[RegExp, string, ReadRule?]> = [
   [/^\/super-admin\/vendors(?:\/|$)/, 'VendorProfile'],
   [/^\/super-admin\/(?:billing|invoices|entitlements|quotes)(?:\/|$)/, 'Order'],
   [/^\/super-admin\/resume-watermark\/(?:on|off)-platform/, 'CandidateProfile'],
+  // The candidate data desk's search (its exports are logged by their routes)
+  [/^\/super-admin\/candidate-data\/?$/, 'CandidateProfile'],
+  // Which candidate did what with the resume builder and the parser
+  [/^\/super-admin\/resume-insights\/(?:events|candidates)(?:\/|$)/, 'ResumeBuilderEvent'],
+  [/^\/super-admin\/resume-insights\/parses(?:\/|$)/, 'ResumeParseUsage'],
   [/^\/super-admin\/follows(?:\/|$)/, 'User'],
   [/^\/reports\/[^/]+\/(?:download|rows)/, 'Report'],
   // The quick exports of users and jobs

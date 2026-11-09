@@ -17,13 +17,15 @@ import { jobReportSchema, submitJobReport } from '../ingest/reports';
 import { submitBotOptOut, confirmBotOptOut } from '../ingest/notices/optout-requests';
 import { noticeChoice, noticeSummary } from '../ingest/notices/public';
 import { hashIp } from '../ingest/privacy';
+import { APPLY_LEAD_HEADER, parseApplyLeadHeader } from '../ingest/apply-leads';
 import { audit } from '../middleware/audit';
 
 /**
  * /api/v1/external-jobs — the public side of the external jobs engine
  * (external-jobs-free-routes-scope.md §3.7, §3.9, §3.11):
  *
- *   GET  /go/:id                         "Apply" on an external job (/go/job/{id})
+ *   GET  /go/:id                         "Apply" on an external job (/go/job/{id}); a guest's
+ *                                        apply-form details come in the x-apply-lead header
  *   GET  /jobs/:id/summary               the job in brief, for the pages /go sends people to
  *   POST /jobs/:id/report                "Report this job"
  *   POST /bot/opt-out                    the /bot opt-out form (emailed confirmation)
@@ -79,6 +81,8 @@ router.get(
       userAgent: req.get('user-agent') ?? null,
       purpose: req.get('sec-purpose') ?? req.get('purpose') ?? req.get('x-purpose') ?? null,
       confirm: req.query.confirm === '1',
+      // A guest's apply form, passed on by the frontend's /go/job route (ingest/apply-leads.ts)
+      guest: req.user ? null : parseApplyLeadHeader(req.get(APPLY_LEAD_HEADER)),
     });
     res.setHeader('Cache-Control', 'no-store');
     res.json({ success: true, data: decision });

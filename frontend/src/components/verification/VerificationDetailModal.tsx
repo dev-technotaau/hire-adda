@@ -16,6 +16,7 @@ import Badge from '@/components/ui/Badge';
 import Button from '@/components/ui/Button';
 import Avatar from '@/components/ui/Avatar';
 import Skeleton from '@/components/ui/Skeleton';
+import EmployerTypeTags from '@/components/employer/EmployerTypeTags';
 import VerificationDocumentButton from '@/components/verification/VerificationDocumentButton';
 import VerificationTimeline from '@/components/verification/VerificationTimeline';
 import ApprovalChainSection from '@/components/verification/ApprovalChainSection';
@@ -396,6 +397,14 @@ export default function VerificationDetailModal({
                   <Badge variant="neutral" size="sm">
                     {user.role === 'EMPLOYER' ? 'Employer' : 'Candidate'}
                   </Badge>
+                  {/* What the employer said in onboarding (or later in Settings):
+                      a company or an individual, hiring for itself or for clients */}
+                  {user.role === 'EMPLOYER' && company && (
+                    <EmployerTypeTags
+                      accountType={company.accountType}
+                      hiringType={company.hiringType}
+                    />
+                  )}
                   {user.isSuspended && (
                     <Badge variant="error" size="sm">
                       Suspended
@@ -541,13 +550,18 @@ export default function VerificationDetailModal({
                       />
                     )}
                   </p>
-                  <p className="text-[var(--text-muted)]">
-                    {company.accountType === 'INDIVIDUAL'
-                      ? 'Individual account'
-                      : 'Company account'}
-                    {company.city ? ` · ${company.city}` : ''}
-                    {company.state ? `, ${company.state}` : ''}
-                  </p>
+                  {/* Not set reads as not set (it used to read as a company) */}
+                  <div className="my-1">
+                    <EmployerTypeTags
+                      accountType={company.accountType}
+                      hiringType={company.hiringType}
+                    />
+                  </div>
+                  {(company.city || company.state) && (
+                    <p className="text-[var(--text-muted)]">
+                      {[company.city, company.state].filter(Boolean).join(', ')}
+                    </p>
+                  )}
                   <p className="text-[var(--text-muted)]">
                     GSTIN on profile: {company.gstNumber || '—'} · PAN:{' '}
                     {company.panLast4 ? `••••••${company.panLast4}` : '—'}

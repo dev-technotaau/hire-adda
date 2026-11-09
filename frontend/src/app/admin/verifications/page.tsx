@@ -37,6 +37,7 @@ import Avatar from '@/components/ui/Avatar';
 import { showToast } from '@/components/ui/Toast';
 import VerificationDocumentButton from '@/components/verification/VerificationDocumentButton';
 import VerificationDetailModal from '@/components/verification/VerificationDetailModal';
+import EmployerTypeTags, { employerTypeText } from '@/components/employer/EmployerTypeTags';
 import IntegrityApprovalOptions, {
   type IntegrityApproval,
 } from '@/components/verification/IntegrityApprovalOptions';
@@ -484,6 +485,27 @@ export default function AdminVerificationsPage() {
               )}
             </div>
           </div>
+        );
+      },
+    },
+    {
+      // What the employer said in onboarding (or later in Settings): a company
+      // or an individual, hiring for itself or for clients. Read live from the
+      // company profile, so a change in Settings shows here at once.
+      id: 'employerType',
+      header: 'Employer type',
+      value: (v) =>
+        v.user?.role === 'EMPLOYER' && v.user.companyProfile
+          ? employerTypeText(v.user.companyProfile.accountType, v.user.companyProfile.hiringType)
+          : null,
+      headerClassName: th,
+      cellClassName: 'px-4 py-3',
+      cell: (v) => {
+        const company = v.user?.role === 'EMPLOYER' ? v.user.companyProfile : null;
+        return company ? (
+          <EmployerTypeTags accountType={company.accountType} hiringType={company.hiringType} />
+        ) : (
+          <span className="text-[var(--text-muted)]">—</span>
         );
       },
     },
@@ -950,6 +972,15 @@ export default function AdminVerificationsPage() {
                 <span className="font-medium">Type:</span>{' '}
                 {reviewTarget?.type && typeLabels[reviewTarget.type]}
               </p>
+              {reviewTarget?.user?.role === 'EMPLOYER' && reviewTarget.user.companyProfile && (
+                <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-sm text-[var(--text-secondary)]">
+                  <span className="font-medium">Employer:</span>
+                  <EmployerTypeTags
+                    accountType={reviewTarget.user.companyProfile.accountType}
+                    hiringType={reviewTarget.user.companyProfile.hiringType}
+                  />
+                </div>
+              )}
               {typeof reviewTarget?.data?.gstNumber === 'string' && (
                 <p className="text-sm text-[var(--text-secondary)]">
                   <span className="font-medium">GSTIN:</span> {reviewTarget.data.gstNumber}

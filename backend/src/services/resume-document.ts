@@ -1,0 +1,847 @@
+/**
+ * What goes on a generated resume (9 Nov 2026)
+ * ═══════════════════════════════════════════════════════════════════════
+ *
+ * The candidate's profile as a resume: every section the profile holds, in
+ * the order a recruiter reads them. The templates (templates/resume/*.hbs)
+ * show what this returns, formatted by resume-view.ts.
+ *
+ * Two parts are the candidate's choice when they generate:
+ * - `preferences` (on unless turned off): notice period, availability,
+ *   preferred locations and roles, relocation, job types, work modes and work
+ *   authorisation;
+ * - `personal` (off unless turned on): date of birth, gender, marital status,
+ *   nationality, hometown, driving licence.
+ *
+ * Never on a resume: salaries (current or expected), reservation category,
+ * disability, passport details and references (other people's contact
+ * details).
+ *
+ * Entries the profile editor saved half-filled (no title, no company) are
+ * left out rather than printed empty. Experience and education are newest
+ * first; other lists keep the candidate's order.
+ */
+import type { Prisma } from '@prisma/client';
+
+export interface ResumeOptions {
+  /** Date of birth, gender, marital status, nationality, hometown, driving licence */
+  personal?: boolean;
+  /** Notice period, availability, preferred locations and roles, relocation, work authorisation */
+  preferences?: boolean;
+}
+
+export const DEFAULT_RESUME_OPTIONS: Required<ResumeOptions> = {
+  personal: false,
+  preferences: true,
+};
+
+export type ResumeLinkKind =
+  | 'linkedin'
+  | 'github'
+  | 'portfolio'
+  | 'stackoverflow'
+  | 'twitter'
+  | 'blog'
+  | 'dribbble'
+  | 'behance'
+  | 'medium'
+  | 'youtube';
+
+export interface ResumeLink {
+  kind: ResumeLinkKind;
+  url: string;
+}
+
+export interface ResumeFact {
+  label: string;
+  value: string;
+}
+
+export interface ResumeData {
+  fullName: string;
+  email: string;
+  phone: string;
+  location: string;
+  headline?: string;
+  /** Total experience, in years */
+  experienceYears?: number;
+  linkedin?: string;
+  portfolio?: string;
+  github?: string;
+  /** Every profile link, LinkedIn, GitHub and portfolio first */
+  links?: ResumeLink[];
+  summary?: string;
+  experience?: Array<{
+    title: string;
+    company: string;
+    location?: string;
+    employmentType?: string;
+    industry?: string;
+    teamSize?: number;
+    reportingTo?: string;
+    startDate: string;
+    endDate: string;
+    current?: boolean;
+    description: string;
+    highlights?: string[];
+  }>;
+  education?: Array<{
+    institution: string;
+    degree: string;
+    field?: string;
+    specialization?: string;
+    board?: string;
+    startDate?: string;
+    /** When it ended (or the year it did) */
+    year: string;
+    grade?: string;
+    gradeType?: string;
+    courseType?: string;
+    description?: string;
+    activities?: string;
+  }>;
+  skills?: string[];
+  /** Skills with a level the candidate gave */
+  skillLevels?: Array<{ skill: string; level: string; years?: number }>;
+  itSkills?: Array<{
+    technology: string;
+    version?: string;
+    years?: number;
+    lastUsed?: string;
+    level?: string;
+  }>;
+  certifications?: Array<{
+    name: string;
+    issuer: string;
+    date?: string;
+    expiryDate?: string;
+    doesNotExpire?: boolean;
+    credentialId?: string;
+    url?: string;
+  }>;
+  projects?: Array<{
+    name: string;
+    description?: string;
+    technologies?: string[];
+    url?: string;
+    role?: string;
+    client?: string;
+    teamSize?: number;
+    startDate?: string;
+    endDate?: string;
+    current?: boolean;
+  }>;
+  publications?: Array<{
+    title: string;
+    publisher?: string;
+    date?: string;
+    url?: string;
+    authors?: string;
+    description?: string;
+  }>;
+  patents?: Array<{
+    title: string;
+    office?: string;
+    number?: string;
+    status?: string;
+    filingDate?: string;
+    issueDate?: string;
+    url?: string;
+    inventors?: string;
+    description?: string;
+  }>;
+  awards?: Array<{
+    title: string;
+    issuer?: string;
+    date?: string;
+    description?: string;
+  }>;
+  volunteering?: Array<{
+    role: string;
+    organization: string;
+    cause?: string;
+    startDate?: string;
+    endDate?: string;
+    current?: boolean;
+    description?: string;
+  }>;
+  memberships?: Array<{
+    organization: string;
+    role?: string;
+    startDate?: string;
+    endDate?: string;
+    membershipId?: string;
+    description?: string;
+  }>;
+  courses?: Array<{ name: string; provider?: string; date?: string; url?: string }>;
+  testScores?: Array<{ name: string; score: string; date?: string; description?: string }>;
+  languages?: Array<{
+    language: string;
+    /** BASIC, INTERMEDIATE, FLUENT, NATIVE (or typed text); empty when not given */
+    proficiency: string;
+    /** "Read, write, speak" */
+    abilities?: string;
+  }>;
+  interests?: string[];
+  hobbies?: string[];
+  /** Availability and job preferences (the `preferences` choice) */
+  availability?: ResumeFact[];
+  /** Personal details (the `personal` choice) */
+  personal?: ResumeFact[];
+}
+
+/** The profile as candidate.service's getProfile returns it, with the account's mobile. */
+export interface ResumeProfile {
+  user: { firstName?: string | null; lastName?: string | null; email: string };
+  /** The account's mobile number, used when the profile has no phone */
+  mobileNumber?: string | null;
+  headline?: string | null;
+  bio?: string | null;
+  phone?: string | null;
+  currentLocation?: string | null;
+  city?: string | null;
+  state?: string | null;
+  experienceYears?: number | null;
+  currentRole?: string | null;
+  currentCompany?: string | null;
+  linkedinProfile?: string | null;
+  githubProfile?: string | null;
+  portfolioUrl?: string | null;
+  stackOverflowProfile?: string | null;
+  twitterProfile?: string | null;
+  personalBlogUrl?: string | null;
+  dribbbleProfile?: string | null;
+  behanceProfile?: string | null;
+  mediumProfile?: string | null;
+  youtubeChannel?: string | null;
+  skills?: string[] | null;
+  languages?: string[] | null;
+  interests?: string[] | null;
+  hobbies?: string[] | null;
+  experience?: Prisma.JsonValue | null;
+  education?: Prisma.JsonValue | null;
+  itSkills?: Prisma.JsonValue | null;
+  skillsWithProficiency?: Prisma.JsonValue | null;
+  certifications?: Prisma.JsonValue | null;
+  projects?: Prisma.JsonValue | null;
+  publications?: Prisma.JsonValue | null;
+  patents?: Prisma.JsonValue | null;
+  awards?: Prisma.JsonValue | null;
+  volunteerExperience?: Prisma.JsonValue | null;
+  professionalMemberships?: Prisma.JsonValue | null;
+  courses?: Prisma.JsonValue | null;
+  testScores?: Prisma.JsonValue | null;
+  languageProficiency?: Prisma.JsonValue | null;
+  // Availability and preferences
+  noticePeriod?: string | null;
+  servingNoticePeriod?: boolean | null;
+  dateOfAvailability?: Date | string | null;
+  openToWork?: string | null;
+  preferredLocations?: string[] | null;
+  willingToRelocate?: boolean | null;
+  preferredJobType?: string[] | null;
+  preferredWorkMode?: string[] | null;
+  preferredRoleCategories?: string[] | null;
+  preferredIndustries?: string[] | null;
+  visaStatus?: string | null;
+  workPermitStatus?: string | null;
+  // Personal
+  dob?: Date | string | null;
+  gender?: string | null;
+  maritalStatus?: string | null;
+  nationality?: string | null;
+  hometown?: string | null;
+  hasDrivingLicense?: boolean | null;
+  drivingLicenseType?: string | null;
+}
+
+// ── Reading the profile's free-form lists ──────────────────────────────
+
+type Entry = Record<string, unknown>;
+
+/** A JSON list of entries, without anything that isn't one. */
+function entries(v: unknown): Entry[] {
+  return Array.isArray(v)
+    ? (v.filter((e) => !!e && typeof e === 'object' && !Array.isArray(e)) as Entry[])
+    : [];
+}
+
+/** Trimmed text, or undefined for nothing (numbers read as text). */
+function text(v: unknown, max = 4000): string | undefined {
+  if (typeof v === 'number' && Number.isFinite(v)) return String(v);
+  if (typeof v !== 'string') return undefined;
+  const t = v.trim();
+  return t ? t.slice(0, max) : undefined;
+}
+
+/** The first of these that has text. */
+const first = (...values: unknown[]) => values.map((v) => text(v)).find(Boolean);
+
+function positive(v: unknown): number | undefined {
+  const n = typeof v === 'string' ? Number(v) : v;
+  return typeof n === 'number' && Number.isFinite(n) && n > 0 ? n : undefined;
+}
+
+/** A list of words, trimmed, without blanks or repeats (any case). */
+function words(v: unknown): string[] {
+  if (!Array.isArray(v)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of v) {
+    const t = text(item, 120);
+    if (!t || seen.has(t.toLowerCase())) continue;
+    seen.add(t.toLowerCase());
+    out.push(t);
+  }
+  return out;
+}
+
+/** "FULL_TIME" as "Full time"; typed text stays as typed. */
+export function codeLabel(v: string | null | undefined): string | undefined {
+  const t = text(v);
+  if (!t) return undefined;
+  return /^[A-Z][A-Z0-9_]*$/.test(t)
+    ? t.charAt(0) + t.slice(1).toLowerCase().replace(/_/g, ' ')
+    : t;
+}
+
+const EMPLOYMENT: Record<string, string> = {
+  FULL_TIME: 'Full-time',
+  PART_TIME: 'Part-time',
+  CONTRACT: 'Contract',
+  INTERNSHIP: 'Internship',
+  FREELANCE: 'Freelance',
+  TEMPORARY: 'Temporary',
+};
+
+const COURSE: Record<string, string> = {
+  FULL_TIME: 'Full-time',
+  PART_TIME: 'Part-time',
+  DISTANCE: 'Distance learning',
+  CORRESPONDENCE: 'Correspondence',
+};
+
+const NOTICE: Record<string, string> = {
+  IMMEDIATE: 'Immediate',
+  FIFTEEN_DAYS: '15 days',
+  THIRTY_DAYS: '30 days',
+  SIXTY_DAYS: '60 days',
+  NINETY_DAYS: '90 days',
+  MORE_THAN_NINETY_DAYS: 'More than 90 days',
+};
+
+const OPEN_TO_WORK: Record<string, string> = {
+  ACTIVELY_LOOKING: 'Actively looking',
+  OPEN_TO_OFFERS: 'Open to offers',
+  NOT_LOOKING: 'Not looking',
+};
+
+const LICENCE: Record<string, string> = {
+  TWO_WHEELER: 'Two-wheeler',
+  FOUR_WHEELER: 'Four-wheeler',
+  BOTH: 'Two- and four-wheeler',
+  HEAVY_VEHICLE: 'Heavy vehicle',
+};
+
+const EDUCATION_LEVEL: Record<string, string> = {
+  TENTH: 'Class 10',
+  TWELFTH: 'Class 12',
+  DIPLOMA: 'Diploma',
+  BACHELORS: 'Bachelor’s degree',
+  MASTERS: 'Master’s degree',
+  PHD: 'PhD',
+  POST_DOCTORAL: 'Post-doctoral',
+};
+
+const GRADE: Record<string, string> = { PERCENTAGE: '%', CGPA: 'CGPA', GPA: 'GPA' };
+
+const mapped = (map: Record<string, string>, v: unknown) => {
+  const t = text(v);
+  return t ? (map[t] ?? codeLabel(t)) : undefined;
+};
+
+/** A month or year as a number to sort by (2022-04 as 202204); 0 when unknown. */
+function dateKey(v: unknown): number {
+  const t = text(v);
+  if (!t) return 0;
+  const m = /^(\d{4})(?:-(\d{2}))?/.exec(t);
+  if (m) return Number(m[1]) * 100 + (m[2] ? Number(m[2]) : 0);
+  const d = new Date(t);
+  return Number.isNaN(d.getTime()) ? 0 : d.getUTCFullYear() * 100 + d.getUTCMonth() + 1;
+}
+
+/** Newest first: current ones, then by when they ended, then by when they began. */
+function newestFirst<T>(
+  list: T[],
+  current: (x: T) => boolean,
+  end: (x: T) => unknown,
+  start: (x: T) => unknown
+) {
+  return list
+    .map((item, i) => ({ item, i }))
+    .sort((a, b) => {
+      const ca = current(a.item) ? 1 : 0;
+      const cb = current(b.item) ? 1 : 0;
+      if (ca !== cb) return cb - ca;
+      const ea = dateKey(end(a.item)) || dateKey(start(a.item));
+      const eb = dateKey(end(b.item)) || dateKey(start(b.item));
+      if (ea !== eb) return eb - ea;
+      const sa = dateKey(start(a.item));
+      const sb = dateKey(start(b.item));
+      return sa !== sb ? sb - sa : a.i - b.i;
+    })
+    .map((x) => x.item);
+}
+
+/** A link as a resume prints it: http(s) only, with a scheme. */
+export function safeUrl(v: unknown): string | undefined {
+  const t = text(v, 500);
+  if (!t) return undefined;
+  const withScheme = /^[a-z][a-z0-9+.-]*:/i.test(t) ? t : `https://${t.replace(/^\/+/, '')}`;
+  return /^https?:\/\/[^\s]+$/i.test(withScheme) ? withScheme : undefined;
+}
+
+const LINK_FIELDS: Array<[ResumeLinkKind, keyof ResumeProfile]> = [
+  ['linkedin', 'linkedinProfile'],
+  ['github', 'githubProfile'],
+  ['portfolio', 'portfolioUrl'],
+  ['stackoverflow', 'stackOverflowProfile'],
+  ['twitter', 'twitterProfile'],
+  ['blog', 'personalBlogUrl'],
+  ['dribbble', 'dribbbleProfile'],
+  ['behance', 'behanceProfile'],
+  ['medium', 'mediumProfile'],
+  ['youtube', 'youtubeChannel'],
+];
+
+/** A grade as people write it: "86%", "8.6 CGPA" (never "8.6 CGPA CGPA"). */
+function gradeText(grade: string | undefined, type: string | undefined): string | undefined {
+  if (!grade) return undefined;
+  if (type === 'PERCENTAGE') return grade.includes('%') ? grade : `${grade}%`;
+  const suffix = type ? GRADE[type] : undefined;
+  return suffix && !grade.toUpperCase().includes(suffix) ? `${grade} ${suffix}` : grade;
+}
+
+/** A day as "12 Mar 1996" (stored as midnight in India, so read there). */
+function dayText(v: unknown): string | undefined {
+  if (!v) return undefined;
+  const d = new Date(v as string);
+  if (Number.isNaN(d.getTime())) return undefined;
+  const ist = new Date(d.getTime() + 330 * 60 * 1000);
+  const months = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
+  return `${ist.getUTCDate()} ${months[ist.getUTCMonth()]} ${ist.getUTCFullYear()}`;
+}
+
+const facts = (pairs: Array<[string, string | undefined]>): ResumeFact[] =>
+  pairs.filter((p): p is [string, string] => !!p[1]).map(([label, value]) => ({ label, value }));
+
+// ── The resume ─────────────────────────────────────────────────────────
+
+export function resumeDataFromProfile(
+  profile: ResumeProfile,
+  options: ResumeOptions = {}
+): ResumeData {
+  const opts = { ...DEFAULT_RESUME_OPTIONS, ...options };
+  const fullName =
+    [profile.user.firstName, profile.user.lastName]
+      .map((n) => text(n))
+      .filter(Boolean)
+      .join(' ') || 'Your Name';
+
+  const links: ResumeLink[] = [];
+  for (const [kind, field] of LINK_FIELDS) {
+    const url = safeUrl(profile[field]);
+    if (url) links.push({ kind, url });
+  }
+
+  const experience = newestFirst(
+    entries(profile.experience)
+      .map((e) => {
+        const title = first(e.role, e.title, e.designation);
+        const company = first(e.company, e.organization, e.employer);
+        if (!title && !company) return null;
+        const current = e.isCurrent === true;
+        return {
+          title: title ?? '',
+          company: company ?? '',
+          location: text(e.location, 120),
+          employmentType: mapped(EMPLOYMENT, e.employmentType),
+          industry: text(e.industry, 120),
+          teamSize: positive(e.teamSize),
+          reportingTo: text(e.reportingTo, 120),
+          startDate: text(e.startDate, 40) ?? '',
+          endDate: current ? 'Present' : (text(e.endDate, 40) ?? 'Present'),
+          current: current || !text(e.endDate),
+          description: text(e.description) ?? '',
+          highlights: words(e.keyAchievements).length ? words(e.keyAchievements) : undefined,
+        };
+      })
+      .filter((e): e is NonNullable<typeof e> => e !== null),
+    (e) => e.current === true,
+    (e) => (e.current ? undefined : e.endDate),
+    (e) => e.startDate
+  );
+
+  const education = newestFirst(
+    entries(profile.education)
+      .map((e) => {
+        const institution = first(e.institution, e.college, e.school, e.university);
+        const degree = first(e.degree) ?? mapped(EDUCATION_LEVEL, e.educationLevel);
+        if (!institution && !degree) return null;
+        const field = first(e.field, e.fieldOfStudy);
+        const specialization = text(e.specialization, 120);
+        const gradeType = text(e.gradeType);
+        return {
+          institution: institution ?? '',
+          degree: degree ?? '',
+          field,
+          specialization: specialization && specialization !== field ? specialization : undefined,
+          board: text(e.boardState, 120),
+          startDate: text(e.startDate, 40),
+          year: first(e.endDate, e.year, e.passingYear) ?? '',
+          grade: gradeText(text(e.grade, 40), gradeType),
+          gradeType: gradeType ? GRADE[gradeType] : undefined,
+          courseType: mapped(COURSE, e.courseType),
+          description: text(e.description),
+          activities: text(e.activities),
+        };
+      })
+      .filter((e): e is NonNullable<typeof e> => e !== null),
+    () => false,
+    (e) => e.year,
+    (e) => e.startDate
+  );
+
+  const skillLevels = entries(profile.skillsWithProficiency)
+    .map((s) => {
+      const skill = first(s.skill, s.name);
+      if (!skill) return null;
+      return {
+        skill,
+        level: text(s.proficiency, 40) ?? '',
+        years: positive(s.yearsOfExperience) ?? positive(s.years),
+      };
+    })
+    .filter((s): s is NonNullable<typeof s> => s !== null);
+
+  const itSkills = entries(profile.itSkills)
+    .map((s) => {
+      const technology = first(s.technology, s.name);
+      if (!technology) return null;
+      return {
+        technology,
+        version: text(s.version, 40),
+        years: positive(s.experienceYears) ?? positive(s.years),
+        lastUsed: text(s.lastUsed, 40),
+        level: text(s.proficiency, 40),
+      };
+    })
+    .filter((s): s is NonNullable<typeof s> => s !== null);
+
+  const certifications = entries(profile.certifications)
+    .map((c) => {
+      const name = first(c.name, c.title);
+      if (!name) return null;
+      return {
+        name,
+        issuer: text(c.issuer, 160) ?? '',
+        date: text(c.issueDate, 40) ?? text(c.date, 40),
+        expiryDate: c.doesNotExpire === true ? undefined : text(c.expiryDate, 40),
+        doesNotExpire: c.doesNotExpire === true || undefined,
+        credentialId: text(c.credentialId, 120),
+        url: safeUrl(c.url),
+      };
+    })
+    .filter((c): c is NonNullable<typeof c> => c !== null);
+
+  const projects = entries(profile.projects)
+    .map((p) => {
+      const name = first(p.name, p.title);
+      if (!name) return null;
+      return {
+        name,
+        description: text(p.description),
+        technologies: words(p.technologies),
+        url: safeUrl(p.url),
+        role: text(p.role, 120),
+        client: text(p.client, 120),
+        teamSize: positive(p.teamSize),
+        startDate: text(p.startDate, 40),
+        endDate: p.isCurrent === true ? 'Present' : text(p.endDate, 40),
+        current: p.isCurrent === true || undefined,
+      };
+    })
+    .filter((p): p is NonNullable<typeof p> => p !== null);
+
+  const publications = entries(profile.publications)
+    .map((p) => {
+      const title = text(p.title, 300);
+      if (!title) return null;
+      return {
+        title,
+        publisher: text(p.publisher, 160),
+        date: text(p.publicationDate, 40) ?? text(p.date, 40),
+        url: safeUrl(p.url),
+        authors: text(p.authors, 300),
+        description: text(p.description),
+      };
+    })
+    .filter((p): p is NonNullable<typeof p> => p !== null);
+
+  const patents = entries(profile.patents)
+    .map((p) => {
+      const title = text(p.title, 300);
+      if (!title) return null;
+      return {
+        title,
+        office: text(p.patentOffice, 120),
+        number: text(p.patentNumber, 80),
+        status: text(p.status, 40),
+        filingDate: text(p.filingDate, 40),
+        issueDate: text(p.issueDate, 40),
+        url: safeUrl(p.url),
+        inventors: text(p.inventors, 300),
+        description: text(p.description),
+      };
+    })
+    .filter((p): p is NonNullable<typeof p> => p !== null);
+
+  const awards = entries(profile.awards)
+    .map((a) => {
+      const title = text(a.title, 200) ?? text(a.name, 200);
+      if (!title) return null;
+      return {
+        title,
+        issuer: text(a.issuer, 160),
+        date: text(a.date, 40),
+        description: text(a.description),
+      };
+    })
+    .filter((a): a is NonNullable<typeof a> => a !== null);
+
+  const volunteering = entries(profile.volunteerExperience)
+    .map((v) => {
+      const organization = text(v.organization, 160);
+      const role = text(v.role, 120);
+      if (!organization && !role) return null;
+      return {
+        role: role ?? '',
+        organization: organization ?? '',
+        cause: text(v.cause, 120),
+        startDate: text(v.startDate, 40),
+        endDate: v.isCurrent === true ? 'Present' : text(v.endDate, 40),
+        current: v.isCurrent === true || undefined,
+        description: text(v.description),
+      };
+    })
+    .filter((v): v is NonNullable<typeof v> => v !== null);
+
+  const memberships = entries(profile.professionalMemberships)
+    .map((m) => {
+      const organization = text(m.organization, 160);
+      if (!organization) return null;
+      return {
+        organization,
+        role: text(m.role, 120),
+        startDate: text(m.startDate, 40),
+        endDate: text(m.endDate, 40),
+        membershipId: text(m.membershipId, 80),
+        description: text(m.description),
+      };
+    })
+    .filter((m): m is NonNullable<typeof m> => m !== null);
+
+  const courses = entries(profile.courses)
+    .map((c) => {
+      const name = text(c.name, 200);
+      if (!name) return null;
+      return {
+        name,
+        provider: text(c.provider, 160),
+        date: text(c.completionDate, 40),
+        url: safeUrl(c.url),
+      };
+    })
+    .filter((c): c is NonNullable<typeof c> => c !== null);
+
+  const testScores = entries(profile.testScores)
+    .map((t) => {
+      const name = text(t.testName, 120) ?? text(t.name, 120);
+      const score = text(t.score, 60);
+      if (!name || !score) return null;
+      return { name, score, date: text(t.dateOfExam, 40), description: text(t.description) };
+    })
+    .filter((t): t is NonNullable<typeof t> => t !== null);
+
+  const abilities = (l: Entry): string | undefined => {
+    const fromFlags = [
+      l.read === true ? 'read' : null,
+      l.write === true ? 'write' : null,
+      l.speak === true ? 'speak' : null,
+    ].filter((x): x is string => !!x);
+    const rw = text(l.readWrite);
+    const fromCode = rw ? rw.split('_').map((x) => x.toLowerCase()) : [];
+    const list = fromFlags.length ? fromFlags : fromCode;
+    if (!list.length) return undefined;
+    const joined = list.join(', ');
+    return joined.charAt(0).toUpperCase() + joined.slice(1);
+  };
+  const languagesWithLevels = entries(profile.languageProficiency)
+    .map((l) => {
+      const language = text(l.language, 60);
+      if (!language) return null;
+      return { language, proficiency: text(l.proficiency, 40) ?? '', abilities: abilities(l) };
+    })
+    .filter((l): l is NonNullable<typeof l> => l !== null);
+  // Languages known without a level, when none were given with one
+  const languages = languagesWithLevels.length
+    ? languagesWithLevels
+    : words(profile.languages).map((language) => ({ language, proficiency: '' }));
+
+  const location =
+    text(profile.currentLocation, 160) ??
+    [text(profile.city), text(profile.state)].filter(Boolean).join(', ');
+
+  const availability = opts.preferences
+    ? facts([
+        [
+          'Notice period',
+          mapped(NOTICE, profile.noticePeriod)
+            ? `${mapped(NOTICE, profile.noticePeriod)}${profile.servingNoticePeriod ? ' (serving notice)' : ''}`
+            : profile.servingNoticePeriod
+              ? 'Serving notice'
+              : undefined,
+        ],
+        ['Available from', dayText(profile.dateOfAvailability)],
+        ['Looking for work', mapped(OPEN_TO_WORK, profile.openToWork)],
+        ['Preferred locations', words(profile.preferredLocations).join(', ') || undefined],
+        ['Willing to relocate', profile.willingToRelocate === true ? 'Yes' : undefined],
+        [
+          'Job types',
+          (profile.preferredJobType ?? [])
+            .map((t) => mapped(EMPLOYMENT, t))
+            .filter(Boolean)
+            .join(', ') || undefined,
+        ],
+        [
+          'Work modes',
+          (profile.preferredWorkMode ?? [])
+            .map((m) => codeLabel(m))
+            .filter(Boolean)
+            .join(', ') || undefined,
+        ],
+        ['Roles of interest', words(profile.preferredRoleCategories).join(', ') || undefined],
+        ['Industries of interest', words(profile.preferredIndustries).join(', ') || undefined],
+        ['Visa status', text(profile.visaStatus, 120)],
+        ['Work permit', text(profile.workPermitStatus, 120)],
+      ])
+    : [];
+
+  const personal = opts.personal
+    ? facts([
+        ['Date of birth', dayText(profile.dob)],
+        [
+          'Gender',
+          profile.gender && profile.gender !== 'PREFER_NOT_TO_SAY'
+            ? codeLabel(profile.gender)
+            : undefined,
+        ],
+        [
+          'Marital status',
+          profile.maritalStatus && profile.maritalStatus !== 'PREFER_NOT_TO_SAY'
+            ? codeLabel(profile.maritalStatus)
+            : undefined,
+        ],
+        ['Nationality', text(profile.nationality, 60)],
+        ['Hometown', text(profile.hometown, 120)],
+        [
+          'Driving licence',
+          profile.drivingLicenseType && profile.drivingLicenseType !== 'NONE'
+            ? mapped(LICENCE, profile.drivingLicenseType)
+            : profile.hasDrivingLicense
+              ? 'Yes'
+              : undefined,
+        ],
+      ])
+    : [];
+
+  const currentHeadline =
+    text(profile.currentRole) && text(profile.currentCompany)
+      ? `${text(profile.currentRole)} at ${text(profile.currentCompany)}`
+      : text(profile.currentRole);
+
+  const some = <T>(list: T[]) => (list.length ? list : undefined);
+
+  return {
+    fullName,
+    email: profile.user.email,
+    phone: text(profile.phone, 40) ?? text(profile.mobileNumber, 40) ?? '',
+    location,
+    headline: text(profile.headline, 200) ?? currentHeadline,
+    experienceYears: positive(profile.experienceYears),
+    linkedin: links.find((l) => l.kind === 'linkedin')?.url,
+    github: links.find((l) => l.kind === 'github')?.url,
+    portfolio: links.find((l) => l.kind === 'portfolio')?.url,
+    links: some(links),
+    summary: text(profile.bio),
+    experience: some(experience),
+    education: some(education),
+    skills: some(words(profile.skills)),
+    skillLevels: some(skillLevels),
+    itSkills: some(itSkills),
+    certifications: some(certifications),
+    projects: some(projects),
+    publications: some(publications),
+    patents: some(patents),
+    awards: some(awards),
+    volunteering: some(volunteering),
+    memberships: some(memberships),
+    courses: some(courses),
+    testScores: some(testScores),
+    languages: some(languages),
+    interests: some(words(profile.interests)),
+    hobbies: some(words(profile.hobbies)),
+    availability: some(availability),
+    personal: some(personal),
+  };
+}
+
+/** The sections a resume has, for the statistics (and in the order they read). */
+export function resumeSections(d: ResumeData): string[] {
+  const has = (v: unknown) => (Array.isArray(v) ? v.length > 0 : !!v);
+  const all: Array<[string, unknown]> = [
+    ['summary', d.summary],
+    ['experience', d.experience],
+    ['projects', d.projects],
+    ['education', d.education],
+    ['skills', d.skills ?? d.skillLevels],
+    ['itSkills', d.itSkills],
+    ['certifications', d.certifications],
+    ['publications', d.publications],
+    ['patents', d.patents],
+    ['awards', d.awards],
+    ['volunteering', d.volunteering],
+    ['memberships', d.memberships],
+    ['courses', d.courses],
+    ['testScores', d.testScores],
+    ['languages', d.languages],
+    ['interests', d.interests ?? d.hobbies],
+    ['links', d.links],
+    ['availability', d.availability],
+    ['personal', d.personal],
+  ];
+  return all.filter(([, v]) => has(v)).map(([k]) => k);
+}

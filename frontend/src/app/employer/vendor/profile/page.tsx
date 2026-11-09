@@ -15,6 +15,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import OnboardingShell, { type OnboardingStep } from '@/components/onboarding/OnboardingShell';
+import DashboardLayout from '@/components/layout/DashboardLayout';
 import Card from '@/components/ui/Card';
 import Input from '@/components/ui/Input';
 import Textarea from '@/components/ui/Textarea';
@@ -46,7 +47,10 @@ const STEPS: OnboardingStep[] = [
 
 /**
  * Vendor onboarding wizard — replaces the old single-page form so new
- * vendors aren't dropped onto a blank page. Three steps:
+ * vendors aren't dropped onto a blank page. It sits inside the dashboard
+ * (9 Nov 2026): employers reach it from the sidebar (Vendor Connect → Vendor
+ * Profile) and come back to it to edit, so it no longer takes over the
+ * screen with the first-time onboarding's own header and Skip. Three steps:
  *
  *   1. Basics — business name, contact email/phone, website, logo upload.
  *   2. Coverage — services / industries / locations (CSV inputs), team size.
@@ -263,10 +267,11 @@ export default function VendorProfileWizardPage() {
         return;
       }
       // If still hidden, prompt to publish — otherwise just go to dashboard.
+      const alreadyListed = Boolean(profile?.isPublic);
       if (profile && !profile.isPublic) {
         await visibility.mutateAsync(true);
       }
-      showToast.success('Vendor profile published');
+      showToast.success(alreadyListed ? 'Vendor profile saved' : 'Vendor profile published');
       router.push('/employer/vendor');
     } catch {
       /* toast shown by mutation */
@@ -275,64 +280,80 @@ export default function VendorProfileWizardPage() {
 
   if (isLoading) {
     return (
-      <div className="flex min-h-screen items-center justify-center">
-        <Spinner size="lg" />
-      </div>
+      <DashboardLayout requiredRole={['EMPLOYER']}>
+        <div className="flex min-h-[50vh] items-center justify-center">
+          <Spinner size="lg" />
+        </div>
+      </DashboardLayout>
     );
   }
 
   return (
-    <OnboardingShell
-      steps={STEPS}
-      currentStep={step}
-      isFirstStep={step === 0}
-      isLastStep={step === STEPS.length - 1}
-      onPrev={() => setStep((s) => Math.max(0, s - 1))}
-      onNext={step === STEPS.length - 1 ? handleFinish : handleNext}
-      onSkip={() => router.push('/employer/vendor')}
-      onGoToStep={(i) => {
-        if (i <= highest) setStep(i);
-      }}
-      highestVisitedStep={highest}
-      isSubmitting={upsert.isPending || visibility.isPending}
-      nextLabel={step === STEPS.length - 1 ? 'Publish & finish' : undefined}
-      nextDisabled={!isStepValid(step)}
-      dashboardPath="/employer/vendor"
-      title="Set up your vendor profile"
-      subtitle="Three quick steps and you're listed in the Hire Adda directory."
-    >
-      {step === 0 && (
-        <BasicsStep
-          form={form}
-          set={set}
-          logoUrl={profile?.logo ?? form.logo ?? undefined}
-          logoUploading={logoUploading}
-          onLogoSelect={handleLogoFileSelected}
-        />
-      )}
-      {cropperSrc && (
-        <ImageCropper
-          isOpen
-          imageSrc={cropperSrc}
-          aspectRatio={1}
-          circularCrop={false}
-          outputWidth={400}
-          outputHeight={400}
-          onClose={() => setCropperSrc(null)}
-          onCropComplete={handleCropConfirm}
-        />
-      )}
-      {step === 1 && <CoverageStep form={form} setCsv={setCsv} set={set} />}
-      {step === 2 && (
-        <PublishStep
-          form={form}
-          isPublic={profile?.isPublic ?? false}
-          hiddenByAdmin={hiddenByAdmin}
-          hiddenReason={profile?.hiddenByAdminReason ?? null}
-          onTogglePublic={(v) => visibility.mutate(v)}
-        />
-      )}
-    </OnboardingShell>
+    <DashboardLayout requiredRole={['EMPLOYER']}>
+      <OnboardingShell
+        variant="dashboard"
+        steps={STEPS}
+        currentStep={step}
+        isFirstStep={step === 0}
+        // Step 1 is a form, not a Welcome screen: it needs Continue too
+        showNextOnFirstStep
+        isLastStep={step === STEPS.length - 1}
+        onPrev={() => setStep((s) => Math.max(0, s - 1))}
+        onNext={step === STEPS.length - 1 ? handleFinish : handleNext}
+        onGoToStep={(i) => {
+          if (i <= highest) setStep(i);
+        }}
+        highestVisitedStep={highest}
+        isSubmitting={upsert.isPending || visibility.isPending}
+        nextLabel={
+          step === STEPS.length - 1
+            ? // Finishing publishes a profile that isn't listed yet
+              profile?.isPublic || hiddenByAdmin
+              ? 'Save & finish'
+              : 'Publish & finish'
+            : undefined
+        }
+        nextDisabled={!isStepValid(step)}
+        title={profile ? 'Your vendor profile' : 'Set up your vendor profile'}
+        subtitle={
+          profile
+            ? 'Keep your listing in the Hire Adda directory up to date. Each step saves when you continue.'
+            : "Three quick steps and you're listed in the Hire Adda directory."
+        }
+      >
+        {step === 0 && (
+          <BasicsStep
+            form={form}
+            set={set}
+            logoUrl={profile?.logo ?? form.logo ?? undefined}
+            logoUploading={logoUploading}
+            onLogoSelect={handleLogoFileSelected}
+          />
+        )}
+        {cropperSrc && (
+          <ImageCropper
+            isOpen
+            imageSrc={cropperSrc}
+            aspectRatio={1}
+            circularCrop={false}
+            outputWidth={400}
+            outputHeight={400}
+            onClose={() => setCropperSrc(null)}
+            onCropComplete={handleCropConfirm}
+          />
+        )}
+        {step === 1 && <CoverageStep form={form} setCsv={setCsv} set={set} />}
+        {step === 2 && (
+          <PublishStep
+            form={form}
+            isPublic={profile?.isPublic ?? false}
+            hiddenByAdmin={hiddenByAdmin}
+            hiddenReason={profile?.hiddenByAdminReason ?? null}
+            onTogglePublic={(v) => visibility.mutate(v)}
+          />
+        )}
+      </OnboardingShell>
+    </DashboardLayout>
   );
 }
 

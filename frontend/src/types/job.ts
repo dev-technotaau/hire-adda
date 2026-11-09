@@ -1,6 +1,34 @@
 export type JobType = 'FULL_TIME' | 'PART_TIME' | 'CONTRACT' | 'INTERNSHIP' | 'FREELANCE';
 /** PAUSED: an external job soft-hidden while its source is paused or silent. */
-export type JobStatus = 'OPEN' | 'CLOSED' | 'DRAFT' | 'EXPIRED' | 'PAUSED';
+/**
+ * PENDING_REVIEW (10 Nov 2026): a job from a company that isn't verified,
+ * waiting for our team before it goes live (backend job-review.service.ts).
+ */
+export type JobStatus = 'OPEN' | 'CLOSED' | 'DRAFT' | 'EXPIRED' | 'PAUSED' | 'PENDING_REVIEW';
+
+/** What staff decided about a job sent for review. */
+export type JobReviewDecision = 'APPROVED' | 'REJECTED' | 'WITHDRAWN';
+
+/** A job's latest review before going live (employer and staff views). */
+export interface JobReviewSummary {
+  id: string;
+  submittedAt: string;
+  /** Days it stays live from the approval; null: as long as its paid time allows */
+  liveDays: number | null;
+  /** Days after the approval that applications close; null: when it expires */
+  deadlineDays: number | null;
+  /** The days its job credit pays for from going live (null: no limit) */
+  paidDays: number | null;
+  /** A job credit was spent sending it (given back if it isn't approved) */
+  creditSpent: boolean;
+  /** null: still waiting */
+  decision: JobReviewDecision | null;
+  decidedAt: string | null;
+  /** Why it wasn't approved (shown to the employer), or a note on approval */
+  note: string | null;
+  /** It went live because the company got verified while it waited */
+  autoApproved: boolean;
+}
 /** EXTERNAL: a job from another source (an employer's ATS, a feed, a partner). */
 export type JobOrigin = 'NATIVE' | 'EXTERNAL';
 export type JobSeoMode = 'INDEX_MARKUP' | 'INDEX_NO_MARKUP' | 'CANONICAL_SOURCE' | 'NOINDEX';
@@ -161,6 +189,12 @@ export type ScreeningQuestionType = 'TEXT' | 'YES_NO' | 'MULTIPLE_CHOICE' | 'NUM
 export interface Job {
   id: string;
   companyId: string;
+  /** The account that posted it (staff and employer views). */
+  createdById?: string | null;
+  /** The public page's address: /jobs/{slug}. */
+  slug?: string | null;
+  /** Listed in the public job search. */
+  publicSearchable?: boolean;
   clientCompanyName: string | null;
   title: string;
   description: string;
@@ -243,6 +277,23 @@ export interface Job {
   /** Search results: posted at the source for an external job, else when it went live. */
   postedAt?: string | null;
   closedReason?: string | null;
+  /** When it was closed (staff and employer views). */
+  closedAt?: string | null;
+  /** When the "expires soon" reminder last went to the employer. */
+  lastExpirationWarning?: string | null;
+  /** An external job's id at its source. */
+  sourceId?: string | null;
+  /**
+   * The job's paid period (employer and staff views): when a job credit paid
+   * for its live time, and until when (null: the plan sets no limit). Putting
+   * it live outside that uses a new credit; the expiry can't pass it.
+   */
+  jobCreditAt?: string | null;
+  paidUntil?: string | null;
+  /** Its latest review before going live (employer and staff views): null when it never had one */
+  review?: JobReviewSummary | null;
+  /** Applications that paid period allows (null: none recorded) */
+  applicationCap?: number | null;
   createdAt: string;
   updatedAt: string;
   company?: JobCompany;
@@ -497,6 +548,15 @@ export interface CreateJobRequest {
   scheduledPublishAt?: string;
   expiresAt?: string;
   screeningQuestions?: ScreeningQuestionInput[];
+  /**
+   * Days instead of dates, for a company that isn't verified (its job goes
+   * live when our team approves it): how long it stays live, and when
+   * applications close, counted from then.
+   */
+  liveDays?: number;
+  deadlineDays?: number;
+  /** On edit: put it live (a company that isn't verified: send it for review) */
+  status?: 'OPEN' | 'DRAFT';
 }
 
 export type UpdateJobRequest = Partial<CreateJobRequest>;

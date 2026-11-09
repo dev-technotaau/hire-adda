@@ -50,6 +50,12 @@ import Button from '@/components/ui/Button';
 import Badge from '@/components/ui/Badge';
 import Tag from '@/components/ui/Tag';
 import UnlockContactButton from '@/components/billing/UnlockContactButton';
+import {
+  PipelineUnlockNote,
+  isOutOfCvUnlocks,
+  pipelineOutcome,
+} from '@/components/billing/PipelineUnlockNote';
+import { useUpgradeModal } from '@/components/billing/UpgradeModal';
 import VerifiedBadge from '@/components/billing/VerifiedBadge';
 import CandidateDetailTabs, {
   deriveAvailableCandidateTabs,
@@ -135,7 +141,9 @@ export default function EmployerCandidateDetailPage() {
   const contactMenuRef = useRef<HTMLDivElement>(null);
   useClickOutside(contactMenuRef, () => setContactOpen(false), contactOpen);
   const [actionedStatus, setActionedStatus] = useState<'shortlisted' | 'selected' | null>(null);
-  const { hasFeature } = useEntitlements();
+  const { hasFeature, refetch: refetchEntitlements } = useEntitlements();
+  // Buying CV unlocks, when adding the candidate to a job finds none left
+  const upgrade = useUpgradeModal();
   const [unlockedContact, setUnlockedContact] = useState<UnlockResult | null>(null);
   // On a team: shortlisting or selecting for a job moves applicants ("Manage
   // applicants" and seeing jobs), saving is part of the CV database
@@ -162,32 +170,41 @@ export default function EmployerCandidateDetailPage() {
     },
   });
 
+  // Adding them to a job from the CV database uses a CV unlock unless the
+  // company has their contact already (PipelineUnlockNote); the contact it
+  // unlocks shows straight away
+  const afterPipeline = (
+    res: Awaited<ReturnType<typeof employerService.shortlistCandidateForJob>>,
+    action: 'shortlist' | 'select',
+  ) => {
+    setJobPickerOpen(false);
+    setActionedStatus(action === 'shortlist' ? 'shortlisted' : 'selected');
+    queryClient.invalidateQueries({ queryKey: QUERY_KEYS.CANDIDATES.DETAIL(id) });
+    const outcome = pipelineOutcome(res, action);
+    if (outcome.contact) setUnlockedContact(outcome.contact);
+    if (outcome.usedUnlock) void refetchEntitlements();
+    showToast.success(outcome.message);
+  };
+  const pipelineFailed = (err: unknown, fallback: string) => {
+    if (isOutOfCvUnlocks(err)) {
+      setJobPickerOpen(false);
+      upgrade.open({ feature: 'feature.cv_db_access' });
+      return;
+    }
+    const e = err as unknown as ApiError;
+    showToast.error(e.message || fallback);
+  };
+
   const shortlistMutation = useMutation({
     mutationFn: (jobId: string) => employerService.shortlistCandidateForJob(id, jobId),
-    onSuccess: () => {
-      setJobPickerOpen(false);
-      setActionedStatus('shortlisted');
-      queryClient.invalidateQueries({ queryKey: QUERY_KEYS.CANDIDATES.DETAIL(id) });
-      showToast.success('Candidate shortlisted successfully!');
-    },
-    onError: (err) => {
-      const e = err as unknown as ApiError;
-      showToast.error(e.message || 'Failed to shortlist candidate');
-    },
+    onSuccess: (res) => afterPipeline(res, 'shortlist'),
+    onError: (err) => pipelineFailed(err, 'Failed to shortlist candidate'),
   });
 
   const selectMutation = useMutation({
     mutationFn: (jobId: string) => employerService.selectCandidateForJob(id, jobId),
-    onSuccess: () => {
-      setJobPickerOpen(false);
-      setActionedStatus('selected');
-      queryClient.invalidateQueries({ queryKey: QUERY_KEYS.CANDIDATES.DETAIL(id) });
-      showToast.success('Candidate selected successfully!');
-    },
-    onError: (err) => {
-      const e = err as unknown as ApiError;
-      showToast.error(e.message || 'Failed to select candidate');
-    },
+    onSuccess: (res) => afterPipeline(res, 'select'),
+    onError: (err) => pipelineFailed(err, 'Failed to select candidate'),
   });
 
   const { data: candidateAppsData } = useQuery({
@@ -201,6 +218,8 @@ export default function EmployerCandidateDetailPage() {
   }
 
   const profile = data?.data as CandidateProfile | undefined;
+  // Adding them to a job would use a CV unlock (their contact is still locked)
+  const pickerLocked = profile?.contactUnlocked === false && !unlockedContact;
   const candidateApplications = (candidateAppsData?.data?.items || []) as JobApplication[];
 
   // Contacts already visible on the profile payload (prior unlock,
@@ -1782,6 +1801,8 @@ export default function EmployerCandidateDetailPage() {
         ) : null}
 
         {/* Job Picker Modal */}
+        {/* Buying CV unlocks (adding the candidate to a job found none left) */}
+        {upgrade.modal}
         {jobPickerOpen && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
             <div className="w-full max-w-lg rounded-xl bg-[var(--bg)] shadow-xl">
@@ -1800,6 +1821,13 @@ export default function EmployerCandidateDetailPage() {
                 </Tooltip>
               </div>
               <div className="p-4">
+                <PipelineUnlockNote
+                  locked={pickerLocked}
+                  onBuy={() => {
+                    setJobPickerOpen(false);
+                    upgrade.open({ feature: 'feature.cv_db_access' });
+                  }}
+                />
                 <div className="relative mb-3">
                   <Search className="absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />
                   <input

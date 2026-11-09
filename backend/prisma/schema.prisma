@@ -135,6 +135,9 @@ model User {
   teamActivities      TeamActivity[]       @relation("TeamActivityActor")
   /// Jobs this account posted for its company (itself or as a team member)
   jobPostsCreated     JobPost[]            @relation("JobPostCreatedBy")
+  /// Jobs this account sent for review, and the reviews it decided (staff)
+  jobReviewsSubmitted JobReview[]          @relation("JobReviewSubmitter")
+  jobReviewsDecided   JobReview[]          @relation("JobReviewDecider")
   /// Requests to join a registered company's team (company integrity)
   companyJoinRequests CompanyJoinRequest[] @relation("CompanyJoinRequester")
 
@@ -231,10 +234,13 @@ model User {
   resourceLocks         ResourceLock[]         @relation("ResourceLocks")
 
   // AI resume parses, counted against the monthly quota
-  resumeParseUsages ResumeParseUsage[]
+  resumeParseUsages   ResumeParseUsage[]
+  // Resume builder: template previews opened and resumes made (statistics)
+  resumeBuilderEvents ResumeBuilderEvent[]
 
   // External jobs: applications made on the employer's site, and job reports
   externalApplications ExternalApplication[]
+  externalApplyLeads   ExternalApplyLead[]
   jobReports           JobReport[]           @relation("JobReportsFiled")
 
   @@index([email])
@@ -514,6 +520,20 @@ enum JobStatus {
   // deletion signal goes to search engines. Used for external jobs whose
   // source is paused, hidden or silent (the staleness fuse).
   PAUSED
+  // Waiting for staff to check it before it goes live (10 Nov 2026): a job
+  // from a company without the Verified badge. Out of search and public pages
+  // like a draft; approval puts it live (services/job-review.service.ts).
+  PENDING_REVIEW
+}
+
+/// What staff decided about a job sent for review (JobReview).
+enum JobReviewDecision {
+  /// It went live (approved by staff, or by the company getting verified)
+  APPROVED
+  /// Sent back to the employer as a draft, with the reason
+  REJECTED
+  /// The employer took it back before anyone decided
+  WITHDRAWN
 }
 
 enum ApplicationStatus {
@@ -1347,6 +1367,19 @@ model JobPost {
   closedAt              DateTime?
   expiresAt             DateTime?
   lastExpirationWarning DateTime? // Last time an expiration warning was sent
+  /// The job credit behind the job's live time (9 Nov 2026): when it was spent,
+  /// or granted by staff. Null: never paid for (a copy not yet put live).
+  /// Going live again outside the paid period uses a new credit
+  /// (services/job-credit.ts).
+  jobCreditAt           DateTime?
+  /// Until when that credit keeps the job live (the plan's job validity from
+  /// when it was paid); null with jobCreditAt set: the plan sets no limit.
+  /// An edited expiry can't pass it.
+  paidUntil             DateTime?
+  /// Applications the paid period allows (feature.applications), kept so the
+  /// limit holds after the plan lapses. Null: none recorded (an unlimited
+  /// plan, or paid before 9 Nov 2026).
+  applicationCap        Int?
   // When the job first went live (its first move to OPEN). Null while it has
   // never been live: a draft, or a post scheduled for later. Job alerts and
   // search freshness use this, not createdAt, so a scheduled job counts as new
@@ -1382,8 +1415,11 @@ model JobPost {
   externalLink         ExternalJobLink?
   outboundClicks       JobOutboundClick[]
   externalApplications ExternalApplication[]
+  applyLeads           ExternalApplyLead[]
   reports              JobReport[]
   changeEvents         IngestChangeEvent[]
+  /// Each time it was sent for review before going live (newest last)
+  reviews              JobReview[]
 
   @@index([origin, status])
   @@index([sourceId, status])
@@ -1419,6 +1455,52 @@ model JobPost {
   @@index([status, type])
   @@index([slug])
   @@index([publicSearchable, status])
+}
+
+/// A job sent to staff before it goes live (10 Nov 2026,
+/// services/job-review.service.ts): a company without the Verified badge
+/// (GST verification, or identity for an individual / proprietor) can't put a
+/// job live itself. One row per time it was sent; the open one has no
+/// decision yet, and its job is PENDING_REVIEW. The employer picks how many
+/// days the job stays live (and, optionally, when applications close) instead
+/// of dates, because nobody knows when it will be approved: the days count
+/// from the approval.
+model JobReview {
+  id             String             @id @default(uuid())
+  jobId          String
+  /// Who sent it (the owner or a team member); null when the system did (a
+  /// scheduled job that came due), or once that account is deleted
+  submittedById  String?
+  submittedAt    DateTime           @default(now())
+  /// Days it stays live from the approval; null: as long as its paid time allows
+  liveDays       Int?
+  /// Days after the approval that applications close; null: when it expires
+  deadlineDays   Int?
+  /// The job credit spent on sending it (its ResourceLedger CONSUME row), given
+  /// back if it isn't approved; null: no credit was spent (its paid time was
+  /// still running, as for a job paused by moderation)
+  creditLedgerId String?
+  /// The days that credit pays for from going live (the plan's job validity
+  /// when it was sent); null: no limit. Only with creditLedgerId.
+  paidDays       Int?
+  decision       JobReviewDecision?
+  decidedAt      DateTime?
+  /// The staff member who decided; null for an automatic approval (the company
+  /// got verified) and a withdrawal (the employer took it back)
+  decidedById    String?
+  /// Why it wasn't approved (shown to the employer), or a note on approval
+  note           String?
+  /// Approved because the company got verified while it waited
+  autoApproved   Boolean            @default(false)
+
+  job         JobPost @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  submittedBy User?   @relation("JobReviewSubmitter", fields: [submittedById], references: [id], onDelete: SetNull)
+  decidedBy   User?   @relation("JobReviewDecider", fields: [decidedById], references: [id], onDelete: SetNull)
+
+  @@index([jobId, submittedAt])
+  @@index([decision, submittedAt])
+  @@index([submittedById])
+  @@index([decidedById])
 }
 
 model JobApplication {
@@ -6321,15 +6403,81 @@ model ResumeParseUsage {
   createdAt   DateTime          @default(now())
   completedAt DateTime?
 
+  // How the parse went (9 Nov 2026, for the resume insights page; null on
+  // parses from before): the file, what came out, and why one failed
+  mimeType        String?
+  fileSize        Int?
+  /// 0 to 1, the parser's own confidence in what it extracted
+  confidence      Float?
+  warningCount    Int?
+  skillCount      Int?
+  experienceCount Int?
+  educationCount  Int?
+  durationMs      Int?
+  attempts        Int?
+  error           String?
+  /// How the fields were read from the text: gemini, or regex-fallback
+  extractor       String?
+
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, createdAt])
+  @@index([createdAt])
+  @@index([status, createdAt])
 }
 
 enum ResumeParseStatus {
   QUEUED
   SUCCEEDED
   FAILED
+}
+
+/// What a candidate did with the resume builder (resume insights statistics)
+enum ResumeBuilderAction {
+  /// Opened a template's preview (demo data, not theirs)
+  PREVIEW
+  /// Made a PDF resume from their profile
+  GENERATE
+  /// Made the generated PDF their profile resume
+  USE_GENERATED
+}
+
+enum ResumeBuilderOutcome {
+  SUCCEEDED
+  FAILED
+  /// Refused before anything was made: a premium template without the plan,
+  /// or a profile missing what a resume needs
+  BLOCKED
+}
+
+/// One thing a candidate did with the resume builder (9 Nov 2026): the
+/// super admin's resume insights page counts these. Kept when the account
+/// goes (the person is unlinked, the count stays).
+model ResumeBuilderEvent {
+  id         String               @id @default(uuid())
+  userId     String?
+  action     ResumeBuilderAction
+  templateId String?
+  outcome    ResumeBuilderOutcome @default(SUCCEEDED)
+  /// The candidate had Candidate Premium at the time
+  premium    Boolean              @default(false)
+  durationMs Int?
+  /// Size of the PDF made
+  bytes      Int?
+  /// The sections the resume had (summary, experience, education...)
+  sections   String[]             @default([])
+  /// The choices made: { personal, preferences }
+  options    Json?
+  /// Why it was refused or failed (an error code)
+  errorCode  String?
+  createdAt  DateTime             @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([action, createdAt])
+  @@index([templateId, createdAt])
+  @@index([userId, createdAt])
 }
 
 // ─────────────────────────────────────────────────────────────────────
@@ -7439,6 +7587,40 @@ model ExternalApplication {
 
   @@unique([userId, jobPostId])
   @@index([userId, status])
+}
+
+/// Who went to apply on an employer's site through us (9 Nov 2026,
+/// ingest/apply-leads.ts): a guest's name, email and location from the apply
+/// form, or a signed-in candidate's from their account and profile. One row a
+/// person and job; going through again counts another click.
+model ExternalApplyLead {
+  id        String   @id @default(uuid())
+  jobPostId String
+  /// The signed-in candidate; null for a guest
+  userId    String?
+  /// GUEST | CANDIDATE
+  kind      String
+  name      String
+  /// Lower-cased
+  email     String
+  location  String?
+  /// Where the last click came from (card, detail, ...)
+  surface   String?
+  clicks    Int      @default(1)
+  /// HMAC with a rotating salt; never the raw IP
+  ipHash    String?
+  firstAt   DateTime @default(now())
+  lastAt    DateTime @default(now())
+
+  jobPost JobPost @relation(fields: [jobPostId], references: [id], onDelete: Cascade)
+  // A deleted account takes its rows with it
+  user    User?   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([jobPostId, email])
+  @@index([lastAt])
+  @@index([kind, lastAt])
+  @@index([userId])
+  @@index([email])
 }
 
 /// "Report this job" and rights-holder takedowns, with SLA timers.

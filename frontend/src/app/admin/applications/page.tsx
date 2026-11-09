@@ -35,6 +35,9 @@ import {
   useUrlServerSort,
 } from '@/hooks/use-url-state';
 import { formatDate } from '@/lib/utils';
+import { PERM } from '@/constants/permissions';
+import { usePermissions } from '@/hooks/use-permissions';
+import ApplicationResumeButtons from '@/components/super-admin/ApplicationResumeButtons';
 
 type BadgeVariant = 'success' | 'warning' | 'error' | 'info' | 'neutral';
 
@@ -98,6 +101,9 @@ export default function ApplicationMonitoringPage() {
   const [dateFrom, setDateFrom] = useUrlDate('from');
   const [dateTo, setDateTo] = useUrlDate('to');
   const [sort, setSort] = useUrlServerSort();
+  // The resume sent with each application, for staff who may read resumes
+  const { can } = usePermissions();
+  const canReadResumes = can(PERM.USERS_CANDIDATES_RESUME);
 
   const filters: Record<string, string | number | undefined> = {
     keyword: keyword || undefined,
@@ -188,6 +194,25 @@ export default function ApplicationMonitoringPage() {
         </span>
       ),
     },
+    ...(canReadResumes
+      ? [
+          {
+            id: 'resume',
+            header: 'Resume',
+            sortable: false,
+            value: (app: ApplicationRow) => (app.hasResume === false ? 'None sent' : 'Sent'),
+            headerClassName: 'px-4 py-3',
+            cellClassName: 'px-4 py-3',
+            cell: (app: ApplicationRow) => (
+              <ApplicationResumeButtons
+                applicationId={app.id}
+                hasResume={app.hasResume}
+                fileName={`${app.candidateName} - ${app.jobTitle}`}
+              />
+            ),
+          },
+        ]
+      : []),
   ];
 
   const pieData = stats?.byStatus

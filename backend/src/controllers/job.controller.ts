@@ -437,6 +437,29 @@ export const deactivateJob = async (
 };
 
 /**
+ * Take a job back while it waits for review (job-review.service.ts): a draft
+ * again, and the job credit sending it spent goes back.
+ */
+export const withdrawJobReview = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    if (!req.user) throw new AppError('Not authorized', 401);
+    const { withdrawJobReview: withdraw } = await import('../services/job-review.service');
+    const { job, creditReturned } = await withdraw(req.user.id, req.params.id as string);
+    res.status(200).json({
+      status: 'success',
+      message: 'Job taken back from review',
+      data: { job, creditReturned },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
  * Clone/Duplicate a Job Post (Employer)
  */
 export const cloneJob = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
@@ -461,14 +484,18 @@ export const shortlistCandidateForJob = async (
     if (!req.user) throw new AppError('Not authorized', 401);
     const { jobId } = req.body;
     if (!jobId) throw new AppError('jobId is required', 400);
-    const application = await jobService.shortlistCandidateForJob(
+    const { application, cvUnlock } = await jobService.shortlistCandidateForJob(
       req.user.id,
       req.params.candidateId as string,
       jobId
     );
-    res
-      .status(200)
-      .json({ status: 'success', message: 'Candidate shortlisted', data: { application } });
+    // Whether it spent a CV unlock, in its audit entry (APPLICATION_SHORTLIST)
+    res.locals.auditDetails = { cvUnlockUsed: cvUnlock.used };
+    res.status(200).json({
+      status: 'success',
+      message: 'Candidate shortlisted',
+      data: { application, cvUnlock },
+    });
   } catch (error) {
     next(error);
   }
@@ -486,14 +513,18 @@ export const selectCandidateForJob = async (
     if (!req.user) throw new AppError('Not authorized', 401);
     const { jobId } = req.body;
     if (!jobId) throw new AppError('jobId is required', 400);
-    const application = await jobService.selectCandidateForJob(
+    const { application, cvUnlock } = await jobService.selectCandidateForJob(
       req.user.id,
       req.params.candidateId as string,
       jobId
     );
-    res
-      .status(200)
-      .json({ status: 'success', message: 'Candidate selected', data: { application } });
+    // Whether it spent a CV unlock, in its audit entry (APPLICATION_SELECT)
+    res.locals.auditDetails = { cvUnlockUsed: cvUnlock.used };
+    res.status(200).json({
+      status: 'success',
+      message: 'Candidate selected',
+      data: { application, cvUnlock },
+    });
   } catch (error) {
     next(error);
   }

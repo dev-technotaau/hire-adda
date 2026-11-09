@@ -20,6 +20,7 @@ import DashboardLayout from '@/components/layout/DashboardLayout';
 import { useTeamContext } from '@/hooks/use-team-context';
 import { useUrlNumber, useUrlPageSize, useUrlParam } from '@/hooks/use-url-state';
 import IntegrityBanner from '@/components/company-integrity/IntegrityBanner';
+import JobReviewBanner from '@/components/jobs/JobReviewBanner';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Badge from '@/components/ui/Badge';
@@ -50,6 +51,7 @@ const statusBadgeMap: Record<string, BadgeVariant> = {
   DRAFT: 'warning',
   EXPIRED: 'error',
   PAUSED: 'warning',
+  PENDING_REVIEW: 'info',
 };
 
 const statusTabs = [
@@ -121,6 +123,8 @@ export default function MyJobsPage() {
       <div className="space-y-6">
         {/* Company integrity: why jobs are paused, or can't go live yet */}
         <IntegrityBanner show={['status']} />
+        {/* Not verified: jobs wait for our team before going live */}
+        <JobReviewBanner />
         {/* Job-post quota upsell — shown when employer is at the cap */}
         {showJobQuotaUpsell && (
           <button
@@ -397,6 +401,16 @@ function JobCard({
                 <Badge variant={badgeVariant} size="sm">
                   {JOB_STATUS_LABELS[job.status] || job.status}
                 </Badge>
+                {/* Sent back by our team's review: the reason, to fix and send again */}
+                {job.status === 'DRAFT' && job.review?.decision === 'REJECTED' && (
+                  <Tooltip content={job.review.note || 'Not approved by our team'}>
+                    <span>
+                      <Badge variant="error" size="sm">
+                        Not approved
+                      </Badge>
+                    </span>
+                  </Tooltip>
+                )}
                 {synced && (
                   <Tooltip content="Edit or close it in your applicant tracking system">
                     <span>

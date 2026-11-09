@@ -16,13 +16,19 @@ import {
   getActiveEntitlementsForUser,
   resolveBillingUserId,
 } from './entitlement.service';
-import { companyAccessWhere } from './employer-context.service';
-import { NotFoundError, BadRequestError } from '../exceptions';
+import {
+  companyAccessWhere,
+  getEmployerContext,
+  hasTeamPermission,
+} from './employer-context.service';
+import { AppError, NotFoundError, BadRequestError } from '../exceptions';
 import logger from '../config/logger';
 
 export interface UnlockContactArgs {
   employerUserId: string;
   candidateId: string; // CandidateProfile.userId (the candidate's User.id)
+  /** The caller's role: staff (ADMIN, SUPER_ADMIN) may unlock anyone */
+  requesterRole?: string;
   ipAddress?: string;
   userAgent?: string;
 }
@@ -81,6 +87,14 @@ export async function unlockContact(args: UnlockContactArgs): Promise<UnlockResu
   const candidateUserId = candidate.id;
   if (candidateUserId === args.employerUserId) {
     throw new BadRequestError('Cannot unlock your own contact');
+  }
+
+  // Never a candidate kept away from this employer (deactivated, suspended
+  // or hiding from its company), unless they applied to one of its jobs
+  // (candidate-visibility.ts; imported here, as it imports this file)
+  if (args.requesterRole !== 'ADMIN' && args.requesterRole !== 'SUPER_ADMIN') {
+    const { assertCandidateOpenTo } = await import('./candidate-visibility');
+    await assertCandidateOpenTo(args.employerUserId, candidateUserId);
   }
 
   // Idempotency: has this company already unlocked this candidate?
@@ -162,6 +176,67 @@ export async function unlockContact(args: UnlockContactArgs): Promise<UnlockResu
     alternatePhone: candidate.candidateProfile?.alternatePhone ?? null,
     cached: false,
   };
+}
+
+/** What adding a candidate to a job took: an unlock spent, and the contact it revealed. */
+export interface PipelineUnlock {
+  /** A CV unlock was spent */
+  used: boolean;
+  /** The contact, when this revealed it (null when the company already had it) */
+  contact: UnlockResult | null;
+}
+
+/**
+ * Adding a candidate from the CV database to a job (shortlist or select,
+ * job.service) gives the company their contact, as the Unlock button does,
+ * so it costs what an unlock costs (9 Nov 2026). Before, the application it
+ * creates counted as the candidate applying, and the contact came free.
+ *
+ * Free when the company can already see the contact (unlocked, they applied
+ * to one of its jobs, Assisted Hiring delivered them, or unlimited unlocks).
+ * Otherwise one CV unlock is spent through unlockContact: the seat needs
+ * "Unlock contacts" (403), and a plan without unlocks left gets 402
+ * CV_UNLOCK_REQUIRED, before anything is created.
+ */
+export async function unlockForPipeline(args: {
+  employerUserId: string;
+  candidateUserId: string;
+  ipAddress?: string;
+  userAgent?: string;
+}): Promise<PipelineUnlock> {
+  if (await canViewContact(args.employerUserId, args.candidateUserId)) {
+    return { used: false, contact: null };
+  }
+
+  // Spending the company's unlocks takes the permission the Unlock button needs
+  const ctx = await getEmployerContext(args.employerUserId);
+  if (ctx && !hasTeamPermission(ctx, 'candidates.unlock')) {
+    throw new AppError(
+      `Adding someone from the CV database to a job uses a CV unlock, and your role at ${ctx.companyName} doesn't include "Unlock contacts". Ask the company's owner or an admin.`,
+      403,
+      'TEAM_PERMISSION_DENIED'
+    );
+  }
+
+  try {
+    const contact = await unlockContact({
+      employerUserId: args.employerUserId,
+      candidateId: args.candidateUserId,
+      requesterRole: 'EMPLOYER',
+      ipAddress: args.ipAddress,
+      userAgent: args.userAgent,
+    });
+    return { used: !contact.cached, contact };
+  } catch (err) {
+    if ((err as { statusCode?: number }).statusCode === 402) {
+      throw new AppError(
+        'Adding someone from the CV database to a job uses 1 CV unlock, and none are available on your plan. Buy CV unlocks to continue.',
+        402,
+        'CV_UNLOCK_REQUIRED'
+      );
+    }
+    throw err;
+  }
 }
 
 /**

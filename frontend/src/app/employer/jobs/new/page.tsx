@@ -2,7 +2,7 @@
 
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Briefcase,
   FileText,
@@ -20,6 +20,7 @@ import {
   Download,
   Upload,
   Users,
+  Clock,
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import Card from '@/components/ui/Card';
@@ -74,11 +75,23 @@ import {
 } from '@/constants/enums';
 import { formatSalaryAsLPA } from '@/utils/format';
 import { firstInvalidField, saveErrorMessage } from '@/lib/form-fields';
-import IntegrityBanner from '@/components/company-integrity/IntegrityBanner';
+import IntegrityBanner, {
+  INTEGRITY_STATUS_KEY,
+} from '@/components/company-integrity/IntegrityBanner';
+import JobReviewBanner from '@/components/jobs/JobReviewBanner';
+import { DeadlineDaysSelect, LiveDaysSelect } from '@/components/jobs/ReviewDaysFields';
+import { useJobReviewMode } from '@/hooks/use-job-review-mode';
 import {
   buildJobPayload,
+  daysLabel,
+  defaultLiveDays,
   findJobFormProblem,
+  forReview,
   jobFieldSection,
+  listingWindow,
+  planValidityDaysOf,
+  scheduleProblems,
+  withoutDays,
   type JobFormSection,
 } from '@/lib/job-form';
 import type { CreateJobRequest, SpecificDegree, NoticePeriodPreference } from '@/types/job';
@@ -171,7 +184,12 @@ function getPostingStrength(form: CreateJobRequest): {
     { label: 'Nice-to-have skills', weight: 8, done: has(form.niceToHaveSkills) },
     { label: 'Education requirement', weight: 6, done: has(form.educationRequired) },
     { label: 'Number of openings', weight: 6, done: has(form.numberOfOpenings) },
-    { label: 'Application deadline', weight: 6, done: has(form.applicationDeadline) },
+    {
+      label: 'Application deadline',
+      weight: 6,
+      // Or, for a company that isn't verified, days after going live
+      done: has(form.applicationDeadline) || has(form.deadlineDays),
+    },
     { label: 'Languages required', weight: 4, done: has(form.languagesRequired) },
     { label: 'Certifications', weight: 4, done: has(form.certificationsRequired) },
     { label: 'Keywords', weight: 4, done: has(form.tags) },
@@ -196,12 +214,20 @@ function getPostingStrength(form: CreateJobRequest): {
 
 export default function PostJobPage() {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const { hasFeature, snapshot: entSnapshot } = useEntitlements();
+  // A company that isn't verified sends the job to our team, who put it live
+  // (backend job-review.service.ts): no scheduling, and days, not dates
+  const { needsReview: reviewMode } = useJobReviewMode();
   const upgrade = useUpgradeModal();
   const [step, setStep] = useState<Step>(0);
   /** Scroll anchor for step changes — see goToStep below. */
   const formTopRef = useRef<HTMLDivElement>(null);
   const [form, setForm] = useState<CreateJobRequest>(initialForm);
+  // "Schedule for later": on once turned on or while a publish time is set;
+  // turning it off clears the time, so the job goes live when posted
+  const [scheduleOn, setScheduleOn] = useState(false);
+  const scheduling = scheduleOn || Boolean(form.scheduledPublishAt);
   const [tagInput, setTagInput] = useState('');
 
   // Assisted Hiring promo — shown only on the very first step so it's not
@@ -225,20 +251,17 @@ export default function PostJobPage() {
      from `feature.job_validity` — Free 7d / Standard 15d / Premium 30d — so the
      picker must not offer a date the server will silently pull back. Null means
      the plan declares no cap, in which case there is nothing to clamp to. */
-  const planValidityDays = (() => {
-    // Mirrors the backend's `maxLimitOf('feature.job_validity')`: the numeric
-    // day count lives on each entitlement's ResolvedFeature.countableLimit,
-    // NOT on snapshot.features (which is Record<string, boolean>). Take the
-    // max across active entitlements, since plans stack.
-    const limits = (entSnapshot?.entitlements ?? [])
-      .flatMap((e) => e.features ?? [])
-      .filter((f) => f.key === 'feature.job_validity' && f.countableLimit != null)
-      .map((f) => f.countableLimit as number);
-    return limits.length > 0 ? Math.max(...limits) : null;
-  })();
-  const planMaxExpiry = planValidityDays
-    ? new Date(Date.now() + planValidityDays * 24 * 60 * 60 * 1000)
-    : null;
+  const planValidityDays = planValidityDaysOf(entSnapshot);
+  // The validity counts from going live: now, or the scheduled publish time,
+  // so a later schedule moves the latest expiry (and deadline) with it
+  const {
+    scheduledFor,
+    liveFrom,
+    latestExpiry: planMaxExpiry,
+  } = listingWindow(form.scheduledPublishAt, planValidityDays);
+  // Waiting for review: the days it stays live once approved (the plan's
+  // longest unless the employer picks fewer)
+  const reviewLiveDays = form.liveDays ?? defaultLiveDays(planValidityDays);
 
   /**
    * Pre-fill the recruiter contact block from the company profile, so an
@@ -427,12 +450,29 @@ export default function PostJobPage() {
   const createMutation = useMutation({
     mutationFn: (data: CreateJobRequest) => jobService.createJob(data),
     onSuccess: (response) => {
-      showToast.success('Job posted successfully!');
-
       // Extract suggested filters from response
       const responseData = response.data as
-        | { suggestedFilters?: Record<string, string | string[] | number | null> }
+        | {
+            suggestedFilters?: Record<string, string | string[] | number | null>;
+            /** It went to our team, not live (the company isn't verified) */
+            inReview?: boolean;
+            job?: { id: string };
+          }
         | undefined;
+
+      // Sent for review: its page says where it stands
+      if (responseData?.inReview) {
+        showToast.success("Sent to our team for review. It goes live as soon as it's approved.");
+        queryClient.invalidateQueries({ queryKey: INTEGRITY_STATUS_KEY });
+        router.push(
+          responseData.job?.id
+            ? ROUTES.EMPLOYER.JOB_DETAIL(responseData.job.id)
+            : ROUTES.EMPLOYER.MY_JOBS,
+        );
+        return;
+      }
+
+      showToast.success('Job posted successfully!');
       const suggestedFilters = responseData?.suggestedFilters;
 
       if (suggestedFilters) {
@@ -502,6 +542,12 @@ export default function PostJobPage() {
     !!deadlineDate &&
     !!planMaxExpiry &&
     deadlineDate > new Date(new Date(planMaxExpiry).setHours(23, 59, 59, 999));
+  const timeProblems = scheduleProblems(form, {
+    scheduleOn: scheduling,
+    scheduledFor,
+    latestExpiry: planMaxExpiry,
+    limit: planValidityDays != null ? { kind: 'plan', days: planValidityDays } : null,
+  });
   const formatDay = (d: Date) => d.toLocaleDateString('en-IN', { dateStyle: 'medium' });
   const formatDayTime = (d: Date) =>
     d.toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
@@ -542,10 +588,16 @@ export default function PostJobPage() {
       case 3:
         return form.skillsRequired.length > 0;
       case 4:
+        // A company that isn't verified picks days, counted from our team's
+        // approval, instead of the dates checked below (it always has a
+        // value: the plan's longest by default)
+        if (reviewMode) return true;
         // Expiry is now required — it drives the plan-quota-backed listing
         // life, and leaving it blank previously meant the employer never knew
         // when the job would vanish.
         if (!form.expiresAt) return false;
+        // A publish time in the past, an expiry before it, a deadline before it
+        if (timeProblems.schedule || timeProblems.expiry) return false;
         // Combined Requirements & Screening step. Eligibility
         // fields (Requirements half) are all optional; the only
         // blocker is the date sanity check from the Screening
@@ -658,8 +710,11 @@ export default function PostJobPage() {
     // buildJobPayload sends the picker dates as ISO timestamps (schedule-publish
     // and walk-in dates went out as zoneless local time, which the API refused),
     // leaves out cleared dropdowns and blank screening questions, and adds
-    // https:// to the external apply URL.
-    createMutation.mutate(buildJobPayload(form, 'create'), {
+    // https:// to the external apply URL. A company that isn't verified sends
+    // the days instead of the dates and no schedule (a draft or template may
+    // still hold them); one that is sends its dates.
+    const toSend = reviewMode ? forReview(form, planValidityDays) : withoutDays(form);
+    createMutation.mutate(buildJobPayload(toSend, 'create'), {
       // If the API still refuses a field, open the step that shows it.
       onError: (err) => {
         const field = firstInvalidField(err)?.field;
@@ -679,6 +734,8 @@ export default function PostJobPage() {
         <div className="space-y-6">
           {/* Company integrity: a held or restricted company can't put jobs live */}
           <IntegrityBanner show={['status']} />
+          {/* Not verified: the job goes to our team before it goes live */}
+          <JobReviewBanner />
           {/* Assisted Hiring promo — first step only, hidden once purchased */}
           {showAssistedHiringPromo && (
             <button
@@ -854,6 +911,7 @@ export default function PostJobPage() {
                 <div className="grid gap-4 sm:grid-cols-2">
                   <Select
                     label="Job Type"
+                    required
                     options={toSelectOptions(JOB_TYPE_LABELS)}
                     value={form.type || ''}
                     onChange={(v) => updateField('type', v as CreateJobRequest['type'])}
@@ -874,6 +932,7 @@ export default function PostJobPage() {
                 <div className="grid gap-4 sm:grid-cols-3">
                   <Input
                     label="Min Experience (years)"
+                    required
                     type="number"
                     placeholder="0"
                     value={form.experienceMin?.toString() || ''}
@@ -881,6 +940,7 @@ export default function PostJobPage() {
                   />
                   <Input
                     label="Max Experience (years)"
+                    required
                     type="number"
                     placeholder="10"
                     value={form.experienceMax?.toString() || ''}
@@ -890,6 +950,7 @@ export default function PostJobPage() {
                   />
                   <Input
                     label="Number of Openings"
+                    required
                     type="number"
                     placeholder="1"
                     value={form.numberOfOpenings?.toString() || ''}
@@ -910,6 +971,7 @@ export default function PostJobPage() {
                   <ServerAutoSuggest
                     category="department"
                     label="Department"
+                    required
                     placeholder="e.g. Engineering"
                     value={form.department || ''}
                     onChange={(v) => updateField('department', v as string)}
@@ -1165,6 +1227,7 @@ export default function PostJobPage() {
                   <div className="grid gap-4 sm:grid-cols-2">
                     <Select
                       label="Work Mode"
+                      required
                       options={toSelectOptions(WORK_MODE_LABELS)}
                       value={form.workMode || ''}
                       onChange={(v) => updateField('workMode', v as CreateJobRequest['workMode'])}
@@ -1407,41 +1470,69 @@ export default function PostJobPage() {
                     }
                     placeholder="Select urgency"
                   />
-                  <DatePicker
-                    label="Application Deadline (Date & Time)"
-                    value={form.applicationDeadline || ''}
-                    onChange={(val) => updateField('applicationDeadline', val)}
-                    mode="datetime"
-                    // Capped like the expiry: the listing must still be live
-                    // when applications close, so a later deadline would leave
-                    // no expiry the Requirements & Screening step accepts.
-                    maxDate={planMaxExpiry ?? undefined}
-                    helperText={
-                      planMaxExpiry
-                        ? `Your plan keeps a listing live until ${formatDay(planMaxExpiry)}, so the deadline can't be later.`
-                        : undefined
-                    }
-                  />
+                  {reviewMode ? (
+                    // Not verified: nobody knows when our team approves it, so
+                    // the deadline is days after it goes live
+                    <DeadlineDaysSelect
+                      value={form.deadlineDays}
+                      onChange={(days) => updateField('deadlineDays', days)}
+                      liveDays={reviewLiveDays}
+                    />
+                  ) : (
+                    <DatePicker
+                      label="Application Deadline (Date & Time)"
+                      value={form.applicationDeadline || ''}
+                      onChange={(val) => updateField('applicationDeadline', val)}
+                      mode="datetime"
+                      // Not before the job goes live (now, or its scheduled time)
+                      minDate={liveFrom}
+                      // Capped like the expiry: the listing must still be live
+                      // when applications close, so a later deadline would leave
+                      // no expiry the Requirements & Screening step accepts.
+                      maxDate={planMaxExpiry ?? undefined}
+                      helperText={
+                        planMaxExpiry
+                          ? `Your plan keeps a listing live until ${formatDay(planMaxExpiry)}, so the deadline can't be later.`
+                          : undefined
+                      }
+                    />
+                  )}
                 </div>
 
+                {/* The plan decides the boost (9 Nov 2026, backend job-credit.ts):
+                    with Top Listing Boost every job is featured */}
                 <PremiumLockBadge feature="feature.top_listing_boost" variant="corner">
                   <div className="rounded-lg border border-[var(--border)] p-3">
                     <Switch
                       label="Feature this job"
-                      description="Top Listing Boost — your job appears above standard listings"
-                      checked={form.isFeatured || false}
-                      onChange={() => updateField('isFeatured', !form.isFeatured)}
+                      description={
+                        hasFeature('feature.top_listing_boost')
+                          ? 'Top Listing Boost is in your plan: every job you post appears above standard listings'
+                          : 'Top Listing Boost — your job appears above standard listings'
+                      }
+                      checked={hasFeature('feature.top_listing_boost')}
+                      disabled={hasFeature('feature.top_listing_boost')}
+                      onChange={() => undefined}
                     />
                   </div>
                 </PremiumLockBadge>
 
+                {/* The Urgent badge is the job's urgency (Urgent), kept only with
+                    the plan's badge. This switch used to set Premium instead. */}
                 <PremiumLockBadge feature="feature.urgent_hiring_badge" variant="corner">
                   <div className="rounded-lg border border-[var(--border)] p-3">
                     <Switch
                       label="Urgent Hiring Badge"
                       description="Add a red Urgent badge — fills roles up to 5× faster"
-                      checked={form.isPremium || false}
-                      onChange={() => updateField('isPremium', !form.isPremium)}
+                      checked={form.urgencyLevel === 'URGENT' || form.urgencyLevel === 'IMMEDIATE'}
+                      onChange={() =>
+                        updateField(
+                          'urgencyLevel',
+                          form.urgencyLevel === 'URGENT' || form.urgencyLevel === 'IMMEDIATE'
+                            ? 'NORMAL'
+                            : 'URGENT',
+                        )
+                      }
                     />
                   </div>
                 </PremiumLockBadge>
@@ -1648,36 +1739,96 @@ export default function PostJobPage() {
                     />
                   )}
 
-                  <DatePicker
-                    label="Schedule Publish Date & Time (leave empty to publish immediately)"
-                    value={form.scheduledPublishAt || ''}
-                    onChange={(v) => updateField('scheduledPublishAt', v)}
-                    mode="datetime"
-                  />
+                  {reviewMode ? (
+                    // Not verified: our team checks the job first and puts it
+                    // live, so it can't be scheduled, and its live time is
+                    // days from the approval instead of a date
+                    <div className="space-y-4 rounded-lg border border-[var(--border)] p-3">
+                      <div className="flex gap-2 text-sm text-[var(--text-secondary)]">
+                        <Clock className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+                        <p>
+                          This job goes to our team before it goes live, so it can&apos;t be
+                          scheduled: it goes live as soon as it&apos;s approved. Verified companies
+                          post without review and can schedule jobs.
+                        </p>
+                      </div>
+                      <LiveDaysSelect
+                        value={reviewLiveDays}
+                        onChange={(days) => {
+                          updateField('liveDays', days);
+                          // Applications close before the job expires
+                          if (form.deadlineDays && form.deadlineDays >= days) {
+                            updateField('deadlineDays', undefined);
+                          }
+                        }}
+                        validityDays={planValidityDays}
+                      />
+                    </div>
+                  ) : (
+                    <>
+                      {/* Scheduling can be turned off again: that clears the
+                      time and the job goes live when it's posted */}
+                      <div className="space-y-3 rounded-lg border border-[var(--border)] p-3">
+                        <Switch
+                          label="Schedule for later"
+                          description={
+                            scheduling
+                              ? 'It goes live at the time you pick. Turn this off to publish it as soon as you post it.'
+                              : 'Off: it goes live as soon as you post it.'
+                          }
+                          checked={scheduling}
+                          onChange={() => {
+                            if (scheduling) {
+                              setScheduleOn(false);
+                              updateField('scheduledPublishAt', '');
+                            } else {
+                              setScheduleOn(true);
+                            }
+                          }}
+                        />
+                        {scheduling && (
+                          <DatePicker
+                            label="Publish Date & Time"
+                            required
+                            value={form.scheduledPublishAt || ''}
+                            onChange={(v) => updateField('scheduledPublishAt', v)}
+                            mode="datetime"
+                            minDate={new Date()}
+                            helperText="Your plan's listing time counts from this moment."
+                            error={timeProblems.schedule}
+                          />
+                        )}
+                      </div>
 
-                  <DatePicker
-                    label="Job Expiration Date & Time"
-                    required
-                    helperText={
-                      planValidityDays != null
-                        ? `Your plan keeps a listing live for up to ${planValidityDays} days, so the latest you can pick is ${planMaxExpiry?.toLocaleDateString()}. Choosing an earlier date is fine.`
-                        : 'Date and time when this job will automatically expire and close'
-                    }
-                    error={
-                      deadlineDate && planMaxExpiry && deadlineBeyondPlan
-                        ? `Your application deadline (${formatDayTime(deadlineDate)}) is after ${formatDay(planMaxExpiry)}, the last day your plan keeps a listing live. Move it earlier on the Skills & Tags step.`
-                        : deadlineDate && expiryBeforeDeadline
-                          ? `Must be on or after the application deadline (${formatDayTime(deadlineDate)}) set on the Skills & Tags step.`
-                          : undefined
-                    }
-                    value={form.expiresAt || ''}
-                    onChange={(v) => updateField('expiresAt', v)}
-                    mode="datetime"
-                    minDate={new Date()}
-                    // Hard-capped to the plan window. The server clamps too, so
-                    // this is a UI convenience rather than the enforcement.
-                    maxDate={planMaxExpiry ?? undefined}
-                  />
+                      <DatePicker
+                        label="Job Expiration Date & Time"
+                        required
+                        helperText={
+                          planValidityDays != null
+                            ? scheduledFor && scheduledFor > new Date()
+                              ? `Your plan keeps a listing live for up to ${planValidityDays} days from when it goes live (${formatDayTime(liveFrom)}), so the latest you can pick is ${planMaxExpiry ? formatDay(planMaxExpiry) : ''}. Choosing an earlier date is fine.`
+                              : `Your plan keeps a listing live for up to ${planValidityDays} days, so the latest you can pick is ${planMaxExpiry?.toLocaleDateString()}. Choosing an earlier date is fine.`
+                            : 'Date and time when this job will automatically expire and close'
+                        }
+                        error={
+                          timeProblems.expiry ??
+                          (deadlineDate && planMaxExpiry && deadlineBeyondPlan
+                            ? `Your application deadline (${formatDayTime(deadlineDate)}) is after ${formatDay(planMaxExpiry)}, the last day your plan keeps a listing live. Move it earlier on the Skills & Tags step.`
+                            : deadlineDate && expiryBeforeDeadline
+                              ? `Must be on or after the application deadline (${formatDayTime(deadlineDate)}) set on the Skills & Tags step.`
+                              : undefined)
+                        }
+                        value={form.expiresAt || ''}
+                        onChange={(v) => updateField('expiresAt', v)}
+                        mode="datetime"
+                        // After it goes live: now, or the scheduled publish time
+                        minDate={liveFrom}
+                        // Hard-capped to the plan window. The server clamps too, so
+                        // this is a UI convenience rather than the enforcement.
+                        maxDate={planMaxExpiry ?? undefined}
+                      />
+                    </>
+                  )}
                 </div>
                 {/* /Screening sub-section */}
               </div>
@@ -1759,8 +1910,12 @@ export default function PostJobPage() {
                 {/* Badges row */}
                 <div className="flex flex-wrap gap-1.5">
                   {form.isConfidential && <Badge variant="warning">Confidential</Badge>}
-                  {form.isFeatured && <Badge variant="success">Featured</Badge>}
-                  {form.isPremium && <Badge variant="info">Premium</Badge>}
+                  {hasFeature('feature.top_listing_boost') && (
+                    <Badge variant="success">Featured</Badge>
+                  )}
+                  {hasFeature('feature.top_search_visibility') && (
+                    <Badge variant="info">Premium</Badge>
+                  )}
                   {form.postingVisibility && form.postingVisibility !== 'PUBLIC' && (
                     <Badge variant="info">
                       {POSTING_VISIBILITY_LABELS[form.postingVisibility]}
@@ -1769,10 +1924,26 @@ export default function PostJobPage() {
                   {form.applyMethod && form.applyMethod !== 'IN_PLATFORM' && (
                     <Badge variant="neutral">{APPLY_METHOD_LABELS[form.applyMethod]}</Badge>
                   )}
-                  {form.scheduledPublishAt && (
-                    <Badge variant="info">Scheduled: {form.scheduledPublishAt}</Badge>
+                  {reviewMode ? (
+                    <>
+                      <Badge variant="info">Goes live after our team&apos;s review</Badge>
+                      <Badge variant="warning">
+                        Live for {daysLabel(reviewLiveDays)} once approved
+                      </Badge>
+                      {form.deadlineDays && form.deadlineDays < reviewLiveDays && (
+                        <Badge variant="neutral">
+                          Applications close after {daysLabel(form.deadlineDays)}
+                        </Badge>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      {form.scheduledPublishAt && (
+                        <Badge variant="info">Scheduled: {form.scheduledPublishAt}</Badge>
+                      )}
+                      {form.expiresAt && <Badge variant="warning">Expires: {form.expiresAt}</Badge>}
+                    </>
                   )}
-                  {form.expiresAt && <Badge variant="warning">Expires: {form.expiresAt}</Badge>}
                 </div>
 
                 {/* Basic Info */}
@@ -2262,7 +2433,7 @@ export default function PostJobPage() {
                         </Badge>
                       </div>
                     )}
-                    {form.applicationDeadline && (
+                    {form.applicationDeadline && !reviewMode && (
                       <div>
                         <span className="text-[var(--text-muted)]">Deadline: </span>
                         <span className="text-[var(--text)]">{form.applicationDeadline}</span>
@@ -2429,9 +2600,14 @@ export default function PostJobPage() {
               <Button
                 onClick={handleSubmit}
                 isLoading={createMutation.isPending}
-                tooltip="Publish your job listing"
+                tooltip={
+                  reviewMode
+                    ? "Our team checks it, then it goes live: your company isn't verified yet"
+                    : 'Publish your job listing'
+                }
               >
-                <Briefcase className="mr-1.5 h-4 w-4" /> Post Job
+                <Briefcase className="mr-1.5 h-4 w-4" />{' '}
+                {reviewMode ? 'Send for review' : 'Post Job'}
               </Button>
             )}
           </div>

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { MessageCircle, Radio, X } from 'lucide-react';
 import BrandIcon from '@/components/common/BrandIcon';
+import { showsWhatsAppChannel } from '@/components/common/whatsapp-channel';
 import { cn } from '@/lib/utils';
 
 /**
@@ -23,6 +24,12 @@ import { cn } from '@/lib/utils';
  *     menu offering BOTH destinations — join the channel, or chat.
  *   · The drawer's "look at me" moment survives as a pill that slides out of
  *     the button's LEFT side after 5s and retracts 5s later.
+ *
+ * WHERE (owner decision, 9 Nov 2026; whatsapp-channel.ts)
+ *   The menu and the teaser are the channel invite, so they show only where
+ *   it belongs: the candidate sign-in and registration pages and the public
+ *   candidate pricing page. Everywhere else this is a plain link to chat with
+ *   us, the same as the desktop button (WhatsAppFloatingButton).
  *
  * AT `md` AND ABOVE NOTHING HERE RENDERS. The desktop/tablet experience —
  * the bottom-left drawer plus a direct-link floating button — is byte-for-byte
@@ -48,7 +55,7 @@ const CHANNEL_URL = 'https://whatsapp.com/channel/0029Vb7CVhWLdQebO4oa5G2G';
 const TEASER_DELAY_MS = 5_000;
 const TEASER_VISIBLE_MS = 5_000;
 
-export default function WhatsAppMobileFab() {
+function ChannelFab() {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const [teasing, setTeasing] = useState(false);
@@ -215,4 +222,33 @@ export default function WhatsAppMobileFab() {
       </button>
     </div>
   );
+}
+
+/**
+ * Below md, off the channel invite's pages: the same green disc as the desktop
+ * button, in the same corner, linking straight to the chat.
+ */
+function ChatLink() {
+  return (
+    <a
+      href={WHATSAPP_URL}
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label="Chat with us on WhatsApp"
+      className="fixed right-6 bottom-20 z-50 flex h-11 w-11 items-center justify-center rounded-full bg-[#25D366] shadow-lg transition-transform duration-200 focus-visible:ring-2 focus-visible:ring-[#25D366]/50 focus-visible:ring-offset-2 focus-visible:outline-none active:scale-95 motion-reduce:transition-none motion-reduce:active:scale-100 md:hidden print:hidden"
+    >
+      <BrandIcon name="whatsapp" className="h-5.5 w-5.5 text-white" />
+    </a>
+  );
+}
+
+/**
+ * The phone control: the channel menu where the invite belongs, a chat link
+ * everywhere else. Only ever mounted in PublicLayout's public chrome and the
+ * sign-in shells (WhatsAppFloatingButton), so the public chrome is on screen
+ * wherever this renders.
+ */
+export default function WhatsAppMobileFab() {
+  const pathname = usePathname();
+  return showsWhatsAppChannel(pathname, true) ? <ChannelFab /> : <ChatLink />;
 }

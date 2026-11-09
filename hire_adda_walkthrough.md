@@ -2953,7 +2953,7 @@ Exported surface:
 
 #### Baseline roles seeded at boot
 
-`service-init.ts` calls `permissionService.ensureSystemRoles()` during the database phase. Thirteen system roles ship: Support Agent, Content Moderator, Growth / Marketing, Billing Operations, Read Only Auditor, Assisted Hiring Specialist, Assisted Hiring Manager, Company Trust & Safety, Hiring Enquiries, External Jobs Operator, Resume Watermark Operator, Employer Teams Support and Reports & Analytics. Each is looked up by **slug**; a missing one is created, and an existing one only ever gains the definition keys it was never given (recorded in SystemConfig `pbac.system_roles.applied`), so operator edits always win and nothing is removed. Keys that have since left the registry are filtered out with `isGrantablePermission` and logged. The roles, their keys and the update rules are in §12.3.6.
+`service-init.ts` calls `permissionService.ensureSystemRoles()` during the database phase. Fourteen system roles ship: Support Agent, Content Moderator, Growth / Marketing, Billing Operations, Read Only Auditor, Assisted Hiring Specialist, Assisted Hiring Manager, Company Trust & Safety, Hiring Enquiries, External Jobs Operator, Resume Watermark Operator, Employer Teams Support, Reports & Analytics and Candidate Data Specialist. Each is looked up by **slug**; a missing one is created, and an existing one only ever gains the definition keys it was never given (recorded in SystemConfig `pbac.system_roles.applied`), so operator edits always win and nothing is removed. Keys that have since left the registry are filtered out with `isGrantablePermission` and logged. The roles, their keys and the update rules are in §12.3.6.
 
 ### 2.17 Route→permission maps — `permission-maps.ts`
 
@@ -6464,17 +6464,27 @@ The service only reaches for Elasticsearch when real criteria exist — it ignor
 
 If Elasticsearch throws, a warning is logged and the query falls through to a Prisma implementation that maps `keywordScope` onto field sets — `all` (first name, last name, bio, headline, current role, current company), `title` (headline, current role), `skills` (handled by array `hasSome`), `designation` (current role, headline) and `company` (current company).
 
+#### Who an employer may see (9 Nov 2026)
+
+`services/candidate-visibility.ts` decides which candidates an employer is shown from the CV database. A candidate is kept away from an employer when their account is deactivated or suspended, or when their "Hide from these companies" list (`CandidateProfile.blockedCompanies`, matched loosely by `utils/blocked-companies.ts`: "Acme" also hides them from "Acme Corp Pvt Ltd") names the employer's company. Before this, the CV search, the profile page and the rest ignored both.
+
+- **Finding new people** (the search, similar candidates, recommendations) leaves them out (`withoutHiddenCandidates`). The search index goes further: it holds live accounts only, and its query drops candidates hiding from the searching company through `blockedCompanyKeys` (see the candidates index). The service filters each page again from the database, so a document the index hasn't caught up with is still left out.
+- **Reaching a candidate by id** (their profile, resume, an unlock, an export, shortlisting or selecting for a job, the saved list and candidate lists) refuses them with `404 Candidate not found`, or leaves them out (`candidatesOpenTo`, `assertCandidateOpenTo`, `openRowsOnly`), unless the candidate applied to one of the company's jobs. An application the employer made itself (`source` `EMPLOYER_SHORTLISTED` or `EMPLOYER_SELECTED`) doesn't count, or shortlisting would undo the candidate's choice.
+- Staff (`ADMIN`, `SUPER_ADMIN`) are not employers: none of this applies to them.
+
+The same file defines what a CV-database card carries (`toCandidateCard`: the fields the Find Candidates cards, compare view and saved list read, and no date of birth, address, passport, category, hidden-from list or parsed resume) and the contact paywall for cards (`withContactPaywall`, failing closed). Search results, the saved list, recommendations and similar candidates are sent as cards for employers.
+
 #### Candidate detail
 
-`GET /candidates/:id` (`restrictTo(EMPLOYER, ADMIN, SUPER_ADMIN)`, `cache({ ttl: 300, perUser: true })`) resolves through `candidateService.getCandidatePublicProfile(idOrUserId, requester)`, which accepts either a `CandidateProfile.id` or a `User.id`. Contacts are revealed only for a `SUPER_ADMIN`, an `ADMIN` who holds `users.candidates.profile.contact` (resolved in the controller and passed as `privileged`), or an employer for whom `canViewContact()` returns true — otherwise `phone`, `alternatePhone`, `alternateEmail` and the nested `user.email` / `user.mobileNumber` / `user.whatsappNumber` are nulled and `contactUnlocked: false` is returned. Raw R2 URLs never leave the service: `resume` and `generatedResumeUrl` are replaced by booleans, forcing clients through the signed-download endpoint. Viewing a detail page also writes a `ProfileView` with `viewType: 'CANDIDATE_PROFILE'` (24-hour debounce).
+`GET /candidates/:id` (`restrictTo(EMPLOYER, ADMIN, SUPER_ADMIN)`, `cache({ ttl: 300, perUser: true })`) resolves through `candidateService.getCandidatePublicProfile(idOrUserId, requester)`, which accepts either a `CandidateProfile.id` or a `User.id`. Contacts are revealed only for a `SUPER_ADMIN`, an `ADMIN` who holds `users.candidates.profile.contact` (resolved in the controller and passed as `privileged`), or an employer for whom `canViewContact()` returns true — otherwise `phone`, `alternatePhone`, `alternateEmail` and the nested `user.email` / `user.mobileNumber` / `user.whatsappNumber` are nulled and `contactUnlocked: false` is returned. Raw R2 URLs never leave the service: `resume` and `generatedResumeUrl` are replaced by booleans, forcing clients through the signed-download endpoint. An employer gets a 404 for a candidate kept away from it (see "Who an employer may see"), and never the passport number and expiry, the address lines and PIN code, the exact coordinates, the hidden-from list, the parsed resume or the notification settings, unlocked or not. Viewing a detail page also writes a `ProfileView` with `viewType: 'CANDIDATE_PROFILE'` (24-hour debounce).
 
 #### Resume downloads
 
-`GET /candidates/:id/resume` carries `apiLimiter` and `audit('RESUME_DOWNLOAD','CandidateProfile')`. It accepts either id form. Self-download is always allowed. Any other role than `EMPLOYER`/`ADMIN`/`SUPER_ADMIN` gets 403. An `ADMIN` must hold the registry-sensitive `users.candidates.profile.resume`. An `EMPLOYER` is subject to the contact paywall — a resume embeds phone, email and address — and a locked candidate returns `403 RESUME_LOCKED` with the message "Unlock this candidate (1 CV unlock) to download their resume." **Saving a candidate is free and deliberately does not grant resume access.** An `applicationId` query parameter switches the source to that application's `resumeSnapshot`.
+`GET /candidates/:id/resume` carries `apiLimiter` and `audit('RESUME_DOWNLOAD','CandidateProfile')`. It accepts either id form. Self-download is always allowed. Any other role than `EMPLOYER`/`ADMIN`/`SUPER_ADMIN` gets 403. An `ADMIN` must hold the registry-sensitive `users.candidates.profile.resume`. An `EMPLOYER` is subject to the contact paywall — a resume embeds phone, email and address — and a locked candidate returns `403 RESUME_LOCKED` with the message "Unlock this candidate (1 CV unlock) to download their resume." **Saving a candidate is free and deliberately does not grant resume access.** An `EMPLOYER` also gets a 404 for a candidate kept away from it, before the paywall check. An `applicationId` query parameter switches the source to that application's `resumeSnapshot`; the application must be this candidate's, and for an employer one to its own company's job (before 9 Nov 2026 any application id was taken).
 
 #### Similar candidates
 
-`GET /employers/candidates/:candidateId/similar` (`cache({ ttl: 300, perUser: true })`, `limit` clamped to 10, default 5) runs an Elasticsearch `more_like_this` query against `ELASTIC_INDICES.CANDIDATES` over the fields `skills`, `currentRole`, `headline`, `currentIndustry`, `currentLocation`, `currentCompany`, with `min_term_freq: 1`, `max_query_terms: 25`, `min_doc_freq: 1`, seeded by the candidate's own document id.
+`GET /employers/candidates/:candidateId/similar` (`planGate` `feature.cv_db_access`, `cache({ ttl: 60, perUser: true })`, `limit` clamped to 10, default 5) runs an Elasticsearch `more_like_this` query against `ELASTIC_INDICES.CANDIDATES` over the fields `skills`, `currentRole`, `headline`, `currentIndustry`, `currentLocation`, `currentCompany`, with `min_term_freq: 1`, `max_query_terms: 25`, `min_doc_freq: 1`, seeded by the candidate's own document id, and without candidates hiding from the company. The hits' rows are read from the database (live accounts only) and sent as cards through the contact paywall. Until 9 Nov 2026 it sent the raw index documents, contacts included, to any employer with no plan check; no page calls it.
 
 #### Acting on a candidate from search
 
@@ -6486,6 +6496,8 @@ Two endpoints let an employer pull a searched candidate straight into a pipeline
 | `POST /employers/candidates/:candidateId/select`    | `APPLICATION_SELECT`    | body `{ jobId }` |
 
 `jobService.shortlistCandidateForJob` verifies the job belongs to the caller's company (404 otherwise), verifies the candidate exists, then takes a distributed lock at `lock:app:<jobId>:<candidateProfileId>` for 30 seconds to prevent a concurrent shortlist/select race. Inside the lock it either updates the existing `JobApplication` — refusing if it is already `SHORTLISTED`, `SELECTED`, `INTERVIEW_SCHEDULED`, `OFFERED` or `HIRED` — or creates one with `status: SHORTLISTED` and `source: 'EMPLOYER_SHORTLISTED'`. It publishes `KafkaTopics.APPLICATION_STATUS_CHANGED` and calls `notificationService.notifyApplicationStatusChange` so the candidate learns they were shortlisted.
+
+**A CV unlock for a candidate from the CV database (9 Nov 2026).** Creating the application gives the company the candidate's contact, so `cv-unlock.service` `unlockForPipeline` runs first, inside the lock and before anything is created: free when the company can already see the contact (`canViewContact`: unlocked, applied to one of its jobs, Assisted Hiring delivered them, or `feature.cv_unlock_unlimited`); otherwise one CV unlock is spent through `unlockContact`. A seat without "Unlock contacts" gets 403 `TEAM_PERMISSION_DENIED`, and no unlocks left gets 402 `CV_UNLOCK_REQUIRED`. Moving an existing applicant costs nothing. The response is `{ application, cvUnlock: { used, contact } }` and the audit entry carries `cvUnlockUsed`. Before, the employer-made application counted as the candidate applying, so the contact came free. The job picker on Find Candidates, Saved Candidates and the candidate's profile says what it will take (`components/billing/PipelineUnlockNote.tsx`).
 
 `GET /employers/applications` lists every application across the employer's jobs, with `status`, `jobId`, `candidateId`, `search`, `sortBy` (`newest` | `oldest` | `matchScore`), `page` and `limit`. It carries a **soft** plan gate — `planGate({ require: ['feature.job_post'], optional: true })` — so the read-only listing is always served and the UI handles the upsell.
 
@@ -6775,16 +6787,16 @@ Twenty hits, `_source: ['id','userId']`, score-normalised the same way. The Pris
 
 #### Recommendation endpoints
 
-| Method & path                               | Role                         | Cache                                |
-| ------------------------------------------- | ---------------------------- | ------------------------------------ |
-| `GET /recommendations/jobs`                 | CANDIDATE                    | `cache({ ttl: 300, perUser: true })` |
-| `POST /recommendations/jobs/:jobId/dismiss` | CANDIDATE                    | —                                    |
-| `GET /recommendations/candidates`           | EMPLOYER, ADMIN, SUPER_ADMIN | `cache({ ttl: 300, perUser: true })` |
-| `GET /recommendations/candidates/:jobId`    | EMPLOYER, ADMIN, SUPER_ADMIN | `cache({ ttl: 300, perUser: true })` |
+| Method & path                               | Role                         | Cache                                                                                          |
+| ------------------------------------------- | ---------------------------- | ---------------------------------------------------------------------------------------------- |
+| `GET /recommendations/jobs`                 | CANDIDATE                    | `cache({ ttl: 300, perUser: true })`                                                           |
+| `POST /recommendations/jobs/:jobId/dismiss` | CANDIDATE                    | —                                                                                              |
+| `GET /recommendations/candidates`           | EMPLOYER, ADMIN, SUPER_ADMIN | `planGate` (`feature.cv_db_access`) + `cache({ ttl: 60, perUser: true })`                      |
+| `GET /recommendations/candidates/:jobId`    | EMPLOYER, ADMIN, SUPER_ADMIN | `planGate` (`feature.job_post`) + `cache({ ttl: 60, perUser: true })`; live (`OPEN`) jobs only |
 
 `getRecommendedCandidates` (per job) first verifies the job belongs to the caller's company (`404 JOB_NOT_FOUND` otherwise), passes `title`, `skillsRequired`, `location`, `experienceMin`, `experienceMax`, `industry`, `workMode`, `experienceLevel`, `educationRequired` and `type` into the matcher, then hydrates the returned ids into slim candidate cards (`headline`, `currentRole`, `currentCompany`, `experienceYears`, `skills`, `currentLocation`, `user.firstName`, `user.lastName`) carrying their `matchScore`, sorted descending.
 
-`getRecommendedCandidatesForEmployer` (no job id) derives an aggregate brief from the company's five most recent `OPEN` jobs: the union of all `skillsRequired`, the modal `location`, the modal `workMode`, and the company's own `industry`. It returns an empty array — not an error — when the employer has no company profile or no open jobs. `limit` is clamped to 20, default 10.
+`getRecommendedCandidatesForEmployer` (no job id) derives an aggregate brief from the company's five most recent `OPEN` jobs: the union of all `skillsRequired`, the modal `location`, the modal `workMode`, and the company's own `industry`. It returns an empty array — not an error — when the employer has no company profile or no open jobs. `limit` is clamped to 20, default 10. It is part of the CV database ("Recommended for you" on Find Candidates), so the route needs `feature.cv_db_access` like the search (admins skip it). Since 9 Nov 2026 it answers like a search result: the fields a candidate card shows, `contactUnlocked` on each, and the email and phones only when `getContactVisibilitySet` allows them (failing closed); live accounts only, and never a candidate who blocked the company. Before, it sent whole profiles, contacts included, to any employer with an open job, and the cards offered those contacts without an unlock. Each new candidate it shows uses a search result (`services/search-metering.ts`, shared with the search and similar candidates; the route needs at least one left), and the page asks for the five it shows. Saving a candidate or adding one to a list needs an employer plan (the CV database or job posting) unless the candidate applied to one of the company's jobs (`collectableCandidateIds`, 402 `PLAN_REQUIRED`).
 
 #### The 13-dimension match score
 
@@ -7295,6 +7307,61 @@ experience band, education, work mode, job type, industry, department, notice pe
 expected salary ceiling) so the employer can jump straight from "job posted" into a
 pre-filtered CV search.
 
+#### A job's paid period (9 Nov 2026)
+
+`backend/src/services/job-credit.ts`. A job credit (`JOB_POST`) pays for one period of a job being live: the plan's `feature.job_validity` (Free 7 days, Standard 15, Premium 30) from when it goes live, which is now, or the scheduled publish time. The job keeps when it was paid (`JobPost.jobCreditAt`), until when (`paidUntil`; null means the plan sets no limit) and the application limit it came with (`applicationCap`). Migration `20261109210000_job_paid_period` adds the three columns and counts every job that has been live, was charged when posted, or is scheduled, as paid until its current expiry.
+
+- **Posting** (`POST /jobs`) spends a credit as before and records the period. Featured and Premium come only from the plan (`top_listing_boost`, `top_search_visibility`); the form's own flags used to switch them on for anyone.
+- **Going live again** through `PUT /jobs/:id` is publishing a draft, reopening a closed or expired job, or scheduling a draft. It's free inside the paid period. Outside it, the request spends a new credit (`spendJobCredit`; 402 `JOB_CREDIT_REQUIRED` without a plan or a credit) and starts a new period on the current plan: its validity, boosts, urgent badge, locations and application limit. Before, only posting took a credit, so a copy (`POST /jobs/:id/clone`) or an old job went live for nothing.
+- **Edits** can't push the expiry past `paidUntil` (`clampExpiry`). Featured, Premium and the Urgent badge turn on only with the plan, though one the job already has stays. More locations than the plan allows get a 402, unless the job already lists them.
+- The scheduled-publish worker publishes only drafts that are paid for and inside their period.
+- Staff putting a job live (`createJobForCompany`, the super admin's edit, moderation) grant the period without a credit (`staffGrantPatch`).
+- **Applying** checks the higher of the job's `applicationCap` and the poster's current plan. A lapsed plan no longer means no limit.
+- The fields are internal: `stripJobContacts` drops them from public and candidate payloads.
+
+The edit page says when scheduling a copy will use a credit (`components/billing/JobCreditNote.tsx`). It caps the expiry picker at `paidUntil` and disables the boost switches the plan doesn't include. On the post-job form, the "Urgent Hiring Badge" switch now sets the job's urgency; it used to set Premium.
+
+#### Jobs from companies that aren't verified are reviewed first (10 Nov 2026)
+
+`backend/src/services/job-review.service.ts`. A company is verified when it has the Verified badge (`CompanyProfile.isVerified`). It gets the badge from an approved GST verification for a registered business, from identity verification for an individual or proprietor, or from a completed company claim. A verified company works as before: its jobs go live when posted, and it can schedule them and pick expiry dates.
+
+Without the badge, a job the employer puts live waits for staff instead. Its status is `PENDING_REVIEW`: like a draft, it stays out of search, public pages, the sitemap and applications. Each time a job is sent is a `JobReview` row (migration `20261110090000_job_review`), and the open row has no `decision` yet.
+
+- **What sends a job.** Posting (`POST /jobs`) sends it. So do publishing a draft and reopening a closed or expired job (`PUT /jobs/:id` with status `OPEN`). Scheduling is refused with 400 `SCHEDULING_NEEDS_VERIFICATION`, because nobody knows when the job will be approved. A scheduled job that comes due after its company lost the badge, or that was scheduled before this rule, goes to review instead of going live (`sendDueScheduledJobToReview` in the scheduled-publish worker, audited as `JOB_SENT_TO_REVIEW`).
+- **Days, not dates.** The employer picks how many days the job stays live (`liveDays`), and optionally after how many days applications close (`deadlineDays`). Both count from the approval, so waiting costs no live time. An older form that still sends dates has them converted to days.
+- **The job credit.** Sending a job outside its paid period spends a credit at once (`spendReviewCredit`, 402 `JOB_CREDIT_REQUIRED` with none left). The review row keeps the ledger entry (`creditLedgerId`) and the plan's validity (`paidDays`). The credit goes back, once, if the job isn't approved or the employer takes it back (`returnConsumption` in `entitlement.service`, a ROLLBACK with `refType` `JOB_REVIEW`). Inside a paid period nothing is spent, and that period goes on.
+- **Approving** (`POST /admin/jobs/:id/review/approve`, `jobs.moderation.approve`, audited `JOB_REVIEW_APPROVE`) puts the job live now (`liveTimesAt`):
+  - the credit's period starts at the approval;
+  - the expiry is `liveDays` after it, within that period;
+  - applications close `deadlineDays` after it;
+  - if the job's own period ran out while it waited, the approval grants one, as staff putting a job live always do.
+
+  It then sets off what posting a job live does: candidate matching, followers, IndexNow, `job.posted` and Cloud Talent. The employer gets the usual "job is live" notice. A held or restricted company's job can't be approved; Company Integrity clears the company first.
+
+- **Sending back** (`POST /admin/jobs/:id/review/reject`, `jobs.moderation.reject`, a reason of at least 5 characters, audited `JOB_REVIEW_REJECT`) makes the job a draft again. The employer gets the reason in-app and by email (`templates/email/job-review.ts`) and the credit back, then edits the job and sends it again.
+- **The employer can take it back** while it waits (`PATCH /jobs/:id/review/withdraw`, audited `JOB_REVIEW_WITHDRAW`): it becomes a draft and the credit returns. A waiting job can be edited, and the reviewer sees the latest version. It can't be closed, and edits keep it waiting.
+- **Getting verified releases the queue.** Approving a GST or identity verification, or completing a company claim, puts every job the company has waiting live (`releaseJobsAwaitingReview`, audited `JOB_REVIEW_AUTO_APPROVED`).
+- **The older moderation buttons route here.** For a waiting job, `PATCH /admin/jobs/:id/status` approves on `OPEN` and sends back on anything else, which needs the reason. Flagging a waiting job is refused. A super admin's edit that puts a waiting job live approves it.
+- **It switches on 30 minutes after its deploy.** CD applies the migration before the new pods roll out. An old pod that reads a job whose status its Prisma client doesn't know throws, during the canary or after a rollback. So `reviewIsLive` (`goesToReview`) sends no job to review until 30 minutes after `20261110090000_job_review` finished, read once from `_prisma_migrations`. Until then, a company that isn't verified posts as before. `/company-identity/me` returns `jobsNeedReview`, so the employer pages switch at the same moment. If the migration isn't recorded or can't be read, the rule is on.
+
+Staff work the queue under Jobs → **Waiting for review**, on both `/super-admin/jobs` and `/admin/jobs` (`components/admin/JobReviewQueue.tsx`, `GET /admin/jobs/review-queue`, longest-waiting first). Each card shows:
+
+- the company: verified or not, its account and hiring type, an integrity hold if any, its website;
+- who sent the job and how long it has waited;
+- the days asked for, and whether a credit is at stake;
+- earlier decisions on the job;
+- the job's main facts, including an outside apply link.
+
+Staff can approve with an optional note, send back with a reason (quick reasons are offered), or approve several at once. The other tab, **All jobs**, is the page as it was. The sidebar's Jobs item counts waiting jobs (`jobsToReview` in nav-counters, for staff who can view and approve jobs). Each reviewer gets a notification, a `job-review` staff work item that settles once someone decides.
+
+Employers see a banner on the post and edit forms, My Jobs, a job's page and the dashboard (`components/jobs/JobReviewBanner.tsx`). It reads: verify your company and your jobs go live instantly. It changes when a verification is already with the reviewers, and counts the jobs waiting (from `GET /company-identity/me`, which now returns `jobsInReview` and `verificationPending`). In review mode:
+
+- the post form swaps the expiry and deadline pickers for day pickers (`components/jobs/ReviewDaysFields.tsx`), drops the schedule switch, and its button reads "Send for review";
+- the edit form shows the review's state and the days, and offers "Send to our team for review when I save" on a draft (on by default after a job was sent back);
+- a job's page shows "waiting" with Take back, or "not approved" with the reason (`components/jobs/JobReviewStatus.tsx`).
+
+The status shows as "In review" everywhere jobs are listed.
+
 ---
 
 ### 6.4 Posting on behalf of a company (super-admin)
@@ -7371,6 +7438,12 @@ practical mechanism for re-running a role after it expires or closes.
 
 **Who it serves:** employers who want a posting to go live at a specific moment (a
 campaign launch, a Monday morning).
+
+On the forms (9 Nov 2026), scheduling is a "Schedule for later" switch. Only a verified company can schedule (10 Nov 2026). Without the badge, the forms don't offer it and the API refuses it, and a scheduled job that comes due goes to review instead of going live (see "Jobs from companies that aren't verified are reviewed first" in §6.3).
+
+- **The switch:** turning it off clears the time; on edit it's sent as `null`, which the schema accepts. The edit form shows it for drafts only.
+- **Checks** (`lib/job-form.ts` `scheduleProblems`, with `listingWindow` and `planValidityDaysOf`): the publish time can't be in the past, and the application deadline must come after it. The expiry must fall after the publish time and within the plan's validity counted from it, so a later schedule moves the latest expiry with it, as the server counts it.
+- **Required fields:** the post and edit forms mark them with an asterisk and require the same set: title, job type, department, openings, min and max experience, description, location, work mode, skills, and expiry when posting.
 
 Setting `scheduledPublishAt` on create forces `status: DRAFT`. A cron registered in
 `backend/src/jobs/scheduled-publish.queue.ts` on the shared `scheduler-queue` runs
@@ -7910,12 +7983,12 @@ profile search), matching `currentRole^3`/`headline^2` fuzzily and `skills` boos
 All of `/api/v1/recommendations` is behind `protect`; each route adds
 `cache({ ttl: 300, perUser: true })`.
 
-| Method | Path                                                                  | Role                               | Behaviour                                                                                                                                                                                                                         |
-| ------ | --------------------------------------------------------------------- | ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET`  | `/recommendations/jobs?page=&limit=&workMode=&type=&experienceLevel=` | `CANDIDATE`                        | Reads the candidate's 12 preference fields, gets recommendations, removes every `DismissedRecommendation`, hydrates the surviving `OPEN` jobs with their company, attaches `matchScore`, sorts descending and paginates in memory |
-| `POST` | `/recommendations/jobs/:jobId/dismiss`                                | `CANDIDATE`                        | Verifies the job exists (**404 `JOB_NOT_FOUND`**) then upserts `DismissedRecommendation` — idempotent                                                                                                                             |
-| `GET`  | `/recommendations/candidates/:jobId`                                  | `EMPLOYER`, `ADMIN`, `SUPER_ADMIN` | Ownership-scoped to the caller's company; returns candidates with `id`, `userId`, `headline`, `currentRole`, `currentCompany`, `experienceYears`, `skills`, `currentLocation`, `matchScore` and the user's first/last name        |
-| `GET`  | `/recommendations/candidates?limit=` (max 20)                         | `EMPLOYER`, `ADMIN`, `SUPER_ADMIN` | Aggregates the company's 5 most recent `OPEN` jobs into a synthetic profile — the union of all required skills plus the modal location and work mode — and recommends against that                                                |
+| Method | Path                                                                  | Role                               | Behaviour                                                                                                                                                                                                                                                                                                                                                       |
+| ------ | --------------------------------------------------------------------- | ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET`  | `/recommendations/jobs?page=&limit=&workMode=&type=&experienceLevel=` | `CANDIDATE`                        | Reads the candidate's 12 preference fields, gets recommendations, removes every `DismissedRecommendation`, hydrates the surviving `OPEN` jobs with their company, attaches `matchScore`, sorts descending and paginates in memory                                                                                                                               |
+| `POST` | `/recommendations/jobs/:jobId/dismiss`                                | `CANDIDATE`                        | Verifies the job exists (**404 `JOB_NOT_FOUND`**) then upserts `DismissedRecommendation` — idempotent                                                                                                                                                                                                                                                           |
+| `GET`  | `/recommendations/candidates/:jobId`                                  | `EMPLOYER`, `ADMIN`, `SUPER_ADMIN` | Ownership-scoped to the caller's company; returns candidates with `id`, `userId`, `headline`, `currentRole`, `currentCompany`, `experienceYears`, `skills`, `currentLocation`, `matchScore` and the user's first/last name                                                                                                                                      |
+| `GET`  | `/recommendations/candidates?limit=` (max 20)                         | `EMPLOYER`, `ADMIN`, `SUPER_ADMIN` | Needs `feature.cv_db_access`. Aggregates the company's 5 most recent `OPEN` jobs into a synthetic profile — the union of all required skills plus the modal location and work mode — and recommends against that; returns search-card fields with `contactUnlocked`, contacts only when visible, live accounts only, without candidates who blocked the company |
 
 An employer with no company profile, or with no open jobs, gets an empty array rather than
 an error.
@@ -8657,26 +8730,26 @@ The same builder serves the live sync and index rebuilds (§7.7). `JOB_COMPANY_S
 
 Defined by `candidateIndexBody()`. This is the largest mapping in the system — the employer CV database filters on nearly every profile attribute, so nearly every attribute is mapped.
 
-| Group                     | Fields                                                                                                                                                                |
-| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Identity                  | `id`, `userId` (both keyword)                                                                                                                                         |
-| Analysed text             | `fullName` (`job_analyzer` + `.autocomplete`), `headline` (`job_analyzer`), `bio` (`text`)                                                                            |
-| Skills                    | `skills` (keyword + `.text` synonym + `.autocomplete`)                                                                                                                |
-| Location                  | `currentLocation` (text + `.keyword` + `.autocomplete`), `preferredLocations` (keyword), `city` (keyword), `state` (keyword), `location_geo` (geo_point)              |
-| Current employment        | `currentRole` (text + `.keyword` + `.autocomplete`), `currentCompany` (text + `.keyword` + `.autocomplete`), `currentIndustry`, `currentDepartment`, `functionalArea` |
-| Experience                | `experienceYears` (float), `totalExperienceMonths` (integer), `experienceLevel` (keyword)                                                                             |
-| Compensation              | `currSalary`, `expectedSalaryMin`, `expectedSalaryMax` (double), `salaryCurrency` (keyword)                                                                           |
-| Availability              | `noticePeriod`, `workStatus`, `servingNoticePeriod` (bool), `dateOfAvailability` (date), `openToWork` (keyword)                                                       |
-| Preferences               | `preferredJobType`, `preferredWorkMode`, `preferredShift`, `preferredIndustries`, `preferredRoleCategories`, `willingToRelocate` (bool), `blockedCompanies` (keyword) |
-| Education                 | `highestEducationLevel`, `highestDegree` (keyword); `education` (nested)                                                                                              |
-| Demographics              | `gender`, `dob` (date), `pronouns`, `category`, `nationality`, `maritalStatus`, `isVeteran` (bool)                                                                    |
-| Accessibility / diversity | `disabilityType`, `isPhysicallyChallenged` (bool), `disabilityPercentage` (integer), `hasCareerBreak` (bool), `careerBreakType`                                       |
-| Mobility                  | `hasDrivingLicense` (bool), `drivingLicenseType` (keyword), `ownVehicle` (bool), `travelWillingnessPercent` (integer), `visaStatus`, `workPermitStatus`               |
-| Contact                   | `email`, `phone`, `alternatePhone`, `mobileNumber`, `whatsappNumber`, `alternateEmail` (all keyword)                                                                  |
-| Verification              | `isEmailVerified`, `isMobileVerified`, `isWhatsappVerified` (bool)                                                                                                    |
-| Assets                    | `hasResume` (bool, derived from `!!profile.resume`), `hasVideoResume` (bool, derived from `!!profile.videoResumeUrl`)                                                 |
-| Signals                   | `profileCompleteness` (integer), `lastActiveAt`, `createdAt`, `updatedAt` (date)                                                                                      |
-| Interests                 | `languages`, `interests`, `hobbies` (keyword)                                                                                                                         |
+| Group                     | Fields                                                                                                                                                                                                                                                      |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Identity                  | `id`, `userId` (both keyword)                                                                                                                                                                                                                               |
+| Analysed text             | `fullName` (`job_analyzer` + `.autocomplete`), `headline` (`job_analyzer`), `bio` (`text`)                                                                                                                                                                  |
+| Skills                    | `skills` (keyword + `.text` synonym + `.autocomplete`)                                                                                                                                                                                                      |
+| Location                  | `currentLocation` (text + `.keyword` + `.autocomplete`), `preferredLocations` (keyword), `city` (keyword), `state` (keyword), `location_geo` (geo_point)                                                                                                    |
+| Current employment        | `currentRole` (text + `.keyword` + `.autocomplete`), `currentCompany` (text + `.keyword` + `.autocomplete`), `currentIndustry`, `currentDepartment`, `functionalArea`                                                                                       |
+| Experience                | `experienceYears` (float), `totalExperienceMonths` (integer), `experienceLevel` (keyword)                                                                                                                                                                   |
+| Compensation              | `currSalary`, `expectedSalaryMin`, `expectedSalaryMax` (double), `salaryCurrency` (keyword)                                                                                                                                                                 |
+| Availability              | `noticePeriod`, `workStatus`, `servingNoticePeriod` (bool), `dateOfAvailability` (date), `openToWork` (keyword)                                                                                                                                             |
+| Preferences               | `preferredJobType`, `preferredWorkMode`, `preferredShift`, `preferredIndustries`, `preferredRoleCategories`, `willingToRelocate` (bool), `blockedCompanies` (keyword), `blockedCompanyKeys` (keyword: the list as matched, for "Hide from these companies") |
+| Education                 | `highestEducationLevel`, `highestDegree` (keyword); `education` (nested)                                                                                                                                                                                    |
+| Demographics              | `gender`, `dob` (date), `pronouns`, `category`, `nationality`, `maritalStatus`, `isVeteran` (bool)                                                                                                                                                          |
+| Accessibility / diversity | `disabilityType`, `isPhysicallyChallenged` (bool), `disabilityPercentage` (integer), `hasCareerBreak` (bool), `careerBreakType`                                                                                                                             |
+| Mobility                  | `hasDrivingLicense` (bool), `drivingLicenseType` (keyword), `ownVehicle` (bool), `travelWillingnessPercent` (integer), `visaStatus`, `workPermitStatus`                                                                                                     |
+| Contact                   | `email`, `phone`, `alternatePhone`, `mobileNumber`, `whatsappNumber`, `alternateEmail` (all keyword)                                                                                                                                                        |
+| Verification              | `isEmailVerified`, `isMobileVerified`, `isWhatsappVerified` (bool)                                                                                                                                                                                          |
+| Assets                    | `hasResume` (bool, derived from `!!profile.resume`), `hasVideoResume` (bool, derived from `!!profile.videoResumeUrl`)                                                                                                                                       |
+| Signals                   | `profileCompleteness` (integer), `lastActiveAt`, `createdAt`, `updatedAt` (date)                                                                                                                                                                            |
+| Interests                 | `languages`, `interests`, `hobbies` (keyword)                                                                                                                                                                                                               |
 
 **Nested objects** (each queryable via a `nested` clause):
 
@@ -8841,19 +8914,19 @@ npx tsx src/scripts/reindex-all.ts
 
 Search follows the database itself rather than the code paths that write to it. Migration `20261012180000_search_sync_queue` adds the table `SearchSyncQueue` (`kind`, `entityId`, `seq`, `changedAt`: one row per document waiting) and triggers that write a note in the same transaction as every change, whoever makes it: the app, a cascade, a bulk update, a script or a manual SQL session.
 
-| Table              | Notes written                                                                                                                                                                                    | Ignored                                         |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------- |
-| `JobPost`          | `job`, on insert, update and delete                                                                                                                                                              | Updates that change only `views` or `updatedAt` |
-| `CandidateProfile` | `candidate`, on insert, update and delete                                                                                                                                                        | Updates that change only `updatedAt`            |
-| `CompanyProfile`   | `employer`, on insert, update and delete; plus `job` for its open jobs when a field their documents show changes (`companyName`, `logo`, `industry`, `companyType`, `companySize`, `isVerified`) | Updates that change only `updatedAt`            |
-| `User`             | `candidate` for the user's profile when a field its document shows changes (name, email, mobile and WhatsApp numbers, verification flags)                                                        | Everything else, including `lastActiveAt`       |
+| Table              | Notes written                                                                                                                                                                                                                                                            | Ignored                                         |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------- |
+| `JobPost`          | `job`, on insert, update and delete                                                                                                                                                                                                                                      | Updates that change only `views` or `updatedAt` |
+| `CandidateProfile` | `candidate`, on insert, update and delete                                                                                                                                                                                                                                | Updates that change only `updatedAt`            |
+| `CompanyProfile`   | `employer`, on insert, update and delete; plus `job` for its open jobs when a field their documents show changes (`companyName`, `logo`, `industry`, `companyType`, `companySize`, `isVerified`)                                                                         | Updates that change only `updatedAt`            |
+| `User`             | `candidate` for the user's profile when a field its document shows changes (name, email, mobile and WhatsApp numbers, verification flags), or `isActive` / `isSuspended` (migration `20261109200000_search_sync_user_account_state`: the index holds live accounts only) | Everything else, including `lastActiveAt`       |
 
 Deleting a user cascades to their profile, or their company and its jobs, and each cascaded row notes itself. A row noted again before it is applied keeps one note, with a new `seq`.
 
 On the worker leader, `jobs/search-sync.poller.ts` calls `searchService.drainSync()` every 2 seconds, backing off to once a minute after failures. Each round (`services/search-sync.ts`):
 
 1. takes up to 500 notes in `seq` order, skipping kinds whose index is being rebuilt;
-2. re-reads the rows, writes the current documents of those that still qualify (open jobs; every profile and company) and removes the documents of the rest;
+2. re-reads the rows, writes the current documents of those that still qualify (open jobs; candidate profiles of live accounts, since 9 Nov 2026; every company) and removes the documents of the rest;
 3. refreshes the touched indices, then clears their response caches (`es:search:jobs:*`, `es:search:candidates:*`);
 4. deletes exactly the notes it applied. A note renewed meanwhile has a new `seq` and is applied again next round.
 
@@ -16135,7 +16208,7 @@ The version string is a rolling 32-bit hash of every key, rendered as `v1-<count
 
 #### 12.2.7 The complete registry
 
-Nineteen domains. Branch rows (containers) are listed alongside their leaves because a branch is itself a grantable key. `SA` = superAdminOnly, `S` = sensitive.
+Twenty-four domains; the tables below cover twenty-one of them (`company_claims`, `company_integrity` and `external_jobs` are not tabled here yet). Branch rows (containers) are listed alongside their leaves because a branch is itself a grantable key. `SA` = superAdminOnly, `S` = sensitive.
 
 **Domain `users` — Users (61 keys).** Candidate and employer account administration.
 
@@ -16202,6 +16275,24 @@ Nineteen domains. Branch rows (containers) are listed alongside their leaves bec
 | `users.admins.create`                     | Create              | SA    |
 | `users.admins.edit`                       | Edit                | SA    |
 | `users.admins.delete`                     | Delete              | SA+S  |
+
+**Domain `candidate_data` — Candidate data (5 keys, domain sensitive).** The candidate data desk (`/super-admin/candidate-data`, 9 Nov 2026).
+
+| Key                      | Label           | Flags |
+| ------------------------ | --------------- | ----- |
+| `candidate_data`         | Candidate data  | S     |
+| `candidate_data.view`    | View            |       |
+| `candidate_data.export`  | Export          | S     |
+| `candidate_data.private` | Private details | S     |
+| `candidate_data.cvs`     | CV bundles      | S     |
+
+**Domain `resume_insights` — Resume insights (3 keys).** What candidates do with the resume builder and the AI resume parser (`/super-admin/resume-insights`, 9 Nov 2026).
+
+| Key                      | Label           | Flags |
+| ------------------------ | --------------- | ----- |
+| `resume_insights`        | Resume insights |       |
+| `resume_insights.view`   | View            |       |
+| `resume_insights.export` | Export          | S     |
 
 **Domain `jobs` — Jobs (14 keys).**
 
@@ -16759,23 +16850,24 @@ The `explain` endpoint exists on a principle stated in the file: an access-contr
 
 #### 12.3.6 System roles
 
-Thirteen baseline roles ship with the product so a fresh install is usable on day one: a super-admin adding their first help-desk hire, specialist or moderator should not have to reason about the permission keys one by one. Each is a coherent job description, not a grab-bag. They are created by `ensureSystemRoles()` at boot (`config/service-init.ts`) from `SYSTEM_ROLES` in `services/permission.service.ts` (the authoritative key lists) and are `isSystem` (undeletable, cloneable).
+Fourteen baseline roles ship with the product so a fresh install is usable on day one: a super-admin adding their first help-desk hire, specialist or moderator should not have to reason about the permission keys one by one. Each is a coherent job description, not a grab-bag. They are created by `ensureSystemRoles()` at boot (`config/service-init.ts`) from `SYSTEM_ROLES` in `services/permission.service.ts` (the authoritative key lists) and are `isSystem` (undeletable, cloneable).
 
-| Role                           | Slug                         | Colour  | What it is for                                                                                                                                                                                                                                                                                                                                                                                                             |
-| ------------------------------ | ---------------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Support Agent**              | `support-agent`              | blue    | Front-line help desk (14 keys): read users, work tickets and contact messages (`support.tickets.{view,view_all,reply,notes,assign,status,close}`, `support.contact.view`), no destructive or credential powers.                                                                                                                                                                                                            |
-| **Content Moderator**          | `content-moderator`          | amber   | Job posts, reviews, flagged content and verifications, now with `verifications.documents.view` (approving means reading what was uploaded), plus the company trust queues: `company_claims.{view,documents,decide}` and `company_integrity.{view,decide}`. Not holds, restrictions or the blocklist; not accounts.                                                                                                         |
-| **Growth / Marketing**         | `growth-marketing`           | violet  | The WhatsApp and Email campaign systems end to end, including sending; no settings or deliverability configuration.                                                                                                                                                                                                                                                                                                        |
-| **Billing Operations**         | `billing-operations`         | emerald | The financial centre, refunds (approving one sends the money back), disputes and quotes; read-only plans, coupons and subscriptions. The one built-in role that moves money, and its description says so.                                                                                                                                                                                                                  |
-| **Read Only Auditor**          | `read-only-auditor`          | slate   | 104 read-only keys across every area (queues, records, settings, logs, billing, email, WhatsApp, external jobs, reports, Assisted Hiring, claims, integrity). Leaves out personal details an audit does not need: identity and claim documents, CVs, contact details and contact lists, private mailboxes, sign-in sessions and report previews.                                                                           |
-| **Assisted Hiring Specialist** | `assisted-hiring-specialist` | cyan    | Works requests: take, edit the brief, book and record the call, start, deliver, complete, extend, the shortlist, notes, messages, the job link; the CV library (`resume_watermark.off_platform.view`) and posting the job (`jobs.listing.view`, `jobs.authoring.{create,edit}`).                                                                                                                                           |
-| **Assisted Hiring Manager**    | `assisted-hiring-manager`    | cyan    | The specialist's work plus `assisted_hiring.assign`, the whole `workflow` (cancel included) and `create` (a request without an order). `assisted_hiring.settings` stays a separate grant.                                                                                                                                                                                                                                  |
-| **Company Trust & Safety**     | `company-trust-safety`       | rose    | `company_claims`, `company_integrity.{view,decide,restrict,blocklist}`, `verifications.employer` with documents, and looking up employers, companies, teams and jobs. Integrity settings and suspending accounts stay separate grants.                                                                                                                                                                                     |
-| **Hiring Enquiries**           | `hiring-enquiries`           | blue    | `support.enquiries` and looking up the employer and their company.                                                                                                                                                                                                                                                                                                                                                         |
-| **External Jobs Operator**     | `external-jobs-operator`     | violet  | The pipeline's 43 non-sensitive keys (views and day-to-day edits, runs, review, duplicates, live jobs, notices, companies, rules, government, reports). The sensitive ones stay separate grants: deleting, pausing routes, hiding sources, licences, confirming suspect runs, bulk actions, exports, merges and recording opt-outs. The engine, credentials, purge, the notice template and settings are super-admin-only. |
-| **Resume Watermark Operator**  | `resume-watermark-operator`  | slate   | On-platform resumes and the off-platform library (view, create, edit, upload) with single downloads, and can read the watermark defaults. Bulk downloads, deleting and changing the defaults stay separate grants.                                                                                                                                                                                                         |
-| **Employer Teams Support**     | `employer-teams-support`     | blue    | `teams.view`, `teams.manage` (roles, suspend, reactivate) and looking up employers and companies. Removing members (`teams.revoke`) and changing owners (`teams.transfer`) stay separate grants.                                                                                                                                                                                                                           |
-| **Reports & Analytics**        | `reports-analytics`          | emerald | Every analytics dashboard, `reports.{view,preview,generate}`, the analytics export and the export monitor (cancelling included). Generated reports can include personal details when asked; the full user and job exports stay separate grants.                                                                                                                                                                            |
+| Role                           | Slug                         | Colour  | What it is for                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| ------------------------------ | ---------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Support Agent**              | `support-agent`              | blue    | Front-line help desk (14 keys): read users, work tickets and contact messages (`support.tickets.{view,view_all,reply,notes,assign,status,close}`, `support.contact.view`), no destructive or credential powers.                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| **Content Moderator**          | `content-moderator`          | amber   | Job posts, reviews, flagged content and verifications, now with `verifications.documents.view` (approving means reading what was uploaded), plus the company trust queues: `company_claims.{view,documents,decide}` and `company_integrity.{view,decide}`. Not holds, restrictions or the blocklist; not accounts.                                                                                                                                                                                                                                                                                                                          |
+| **Growth / Marketing**         | `growth-marketing`           | violet  | The WhatsApp and Email campaign systems end to end, including sending; no settings or deliverability configuration.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| **Billing Operations**         | `billing-operations`         | emerald | The financial centre, refunds (approving one sends the money back), disputes and quotes; read-only plans, coupons and subscriptions. The one built-in role that moves money, and its description says so.                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| **Read Only Auditor**          | `read-only-auditor`          | slate   | 105 read-only keys across every area (queues, records, settings, logs, billing, email, WhatsApp, external jobs, reports, Assisted Hiring, claims, integrity, resume insights). Leaves out personal details an audit does not need: identity and claim documents, CVs, contact details and contact lists, private mailboxes, sign-in sessions and report previews.                                                                                                                                                                                                                                                                           |
+| **Assisted Hiring Specialist** | `assisted-hiring-specialist` | cyan    | Works requests: take, edit the brief, book and record the call, start, deliver, complete, extend, the shortlist, notes, messages, the job link; the CV library (`resume_watermark.off_platform.view`) and posting the job (`jobs.listing.view`, `jobs.authoring.{create,edit}`).                                                                                                                                                                                                                                                                                                                                                            |
+| **Assisted Hiring Manager**    | `assisted-hiring-manager`    | cyan    | The specialist's work plus `assisted_hiring.assign`, the whole `workflow` (cancel included) and `create` (a request without an order). `assisted_hiring.settings` stays a separate grant.                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| **Company Trust & Safety**     | `company-trust-safety`       | rose    | `company_claims`, `company_integrity.{view,decide,restrict,blocklist}`, `verifications.employer` with documents, and looking up employers, companies, teams and jobs. Integrity settings and suspending accounts stay separate grants.                                                                                                                                                                                                                                                                                                                                                                                                      |
+| **Hiring Enquiries**           | `hiring-enquiries`           | blue    | `support.enquiries` and looking up the employer and their company.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| **External Jobs Operator**     | `external-jobs-operator`     | violet  | The pipeline's 43 non-sensitive keys (views and day-to-day edits, runs, review, duplicates, live jobs, notices, companies, rules, government, reports). The sensitive ones stay separate grants: deleting, pausing routes, hiding sources, licences, confirming suspect runs, bulk actions, exports, merges and recording opt-outs. The engine, credentials, purge, the notice template and settings are super-admin-only.                                                                                                                                                                                                                  |
+| **Resume Watermark Operator**  | `resume-watermark-operator`  | slate   | On-platform resumes and the off-platform library (view, create, edit, upload) with single downloads, and can read the watermark defaults. Bulk downloads, deleting and changing the defaults stay separate grants.                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| **Employer Teams Support**     | `employer-teams-support`     | blue    | `teams.view`, `teams.manage` (roles, suspend, reactivate) and looking up employers and companies. Removing members (`teams.revoke`) and changing owners (`teams.transfer`) stay separate grants.                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| **Reports & Analytics**        | `reports-analytics`          | emerald | Every analytics dashboard (resume insights included, `resume_insights.view`), `reports.{view,preview,generate}`, the analytics export and the export monitor (cancelling included). Generated reports can include personal details when asked; the full user and job exports stay separate grants.                                                                                                                                                                                                                                                                                                                                          |
+| **Candidate Data Specialist**  | `candidate-data-specialist`  | violet  | The candidate data desk (`candidate_data.{view,export,private,cvs}`): search candidates, export the candidates and fields chosen (CSV, Excel, JSON, PDF) and their CVs in a ZIP; candidate profiles, contact details and CVs (`users.candidates.{account.view,profile.view,profile.resume,profile.contact,activity.applications}`), the watermark toolkit's views and downloads, adding candidates to Assisted Hiring shortlists (`assisted_hiring.{view,profiles.add,notes}`), and the resume insights with their exports (`resume_insights.{view,export}`). Changing or deleting accounts, credentials and settings stay separate grants. |
 
 What stays out of every role on purpose: settings and platform behaviour (`platform.system_config.edit` and each area's own settings, such as `assisted_hiring.settings`, `company_integrity.settings`, `support.settings.edit`), and the full exports of users and jobs (`reports.exports.users`, `reports.exports.jobs`). Those are grants a human should make consciously. Sensitive keys are in a role only where they are the job. The first five roles keep the ones they always had: deleting job posts and reviews and revoking verifications (Content Moderator), sending campaigns, deleting campaigns, templates and contacts, bulk contact changes and exports (Growth / Marketing), approving and processing refunds and regenerating invoices (Billing Operations). The new ones are documents, claim and case decisions, holds and restrictions, the blocklist and revoking employer verifications for the moderator and trust roles, `teams.manage` for teams support, single CV downloads for the watermark operator and `reports.generate` for reports. The Read Only Auditor, both Assisted Hiring roles, Hiring Enquiries, the External Jobs Operator and the Support Agent hold none.
 
@@ -18163,7 +18255,11 @@ models), `20260507000000_vendor_reviews` (VendorReview), `20260612000000_vendor_
 **Journey (employer):** Employer dashboard → _Vendor Connect_ (`/employer/vendor`) → _Set up your
 vendor profile_ → `/employer/vendor/profile`. That page is an `OnboardingShell` with three steps —
 `basics` (Business basics), `coverage` (Services & coverage) and `publish` (Publish) — rather than a
-flat form, so a first-time vendor is walked through it.
+flat form, so a first-time vendor is walked through it. Since 9 Nov 2026 it sits inside
+`DashboardLayout` (`variant="dashboard"`: no header, Skip or shortcut hint of its own), since it is
+reached from the sidebar and reopened to edit, and it shows Continue on its first step
+(`showNextOnFirstStep`; the other wizards open on a Welcome step with its own button, so the shell
+hides Continue there by default).
 
 `createOrUpdateProfile(userId, input)` in `vendor.service.ts` enforces:
 
@@ -23990,7 +24086,7 @@ router.get(
 | POST   | `/api/v1/employers/candidates/:candidateId/shortlist`    | —                                                                                                                                                    | —                                    | `APPLICATION_SHORTLIST` / `JobApplication` | `jobController.shortlistCandidateForJob`   |
 | POST   | `/api/v1/employers/candidates/:candidateId/select`       | —                                                                                                                                                    | —                                    | `APPLICATION_SELECT` / `JobApplication`    | `jobController.selectCandidateForJob`      |
 | GET    | `/api/v1/employers/candidates/:candidateId/match/:jobId` | —                                                                                                                                                    | `cache({ ttl: 300, perUser: true })` | —                                          | `getCandidateMatchScore`                   |
-| GET    | `/api/v1/employers/candidates/:candidateId/similar`      | —                                                                                                                                                    | `cache({ ttl: 300, perUser: true })` | —                                          | `getSimilarCandidates`                     |
+| GET    | `/api/v1/employers/candidates/:candidateId/similar`      | `planGate` (`feature.cv_db_access`)                                                                                                                  | `cache({ ttl: 60, perUser: true })`  | —                                          | `getSimilarCandidates`                     |
 
 #### Job templates
 
@@ -24118,14 +24214,14 @@ type-ahead widgets.
 
 ### 17.25 Recommendations — `routes/recommendation.routes.ts` → `recommendation.controller.ts`
 
-`router.use(protect)`; every route is additionally role-gated and per-user cached for five minutes.
+`router.use(protect)`; every route is additionally role-gated, and the GETs are per-user cached: five minutes for jobs, one minute for candidates (their cards say whose contacts are unlocked). The employer-wide candidate recommendations also need the CV Database plan.
 
-| Method | Path                                          | Role                         | Cache                                | Controller                            |
-| ------ | --------------------------------------------- | ---------------------------- | ------------------------------------ | ------------------------------------- |
-| GET    | `/api/v1/recommendations/jobs`                | CANDIDATE                    | `cache({ ttl: 300, perUser: true })` | `getRecommendedJobs`                  |
-| POST   | `/api/v1/recommendations/jobs/:jobId/dismiss` | CANDIDATE                    | —                                    | `dismissRecommendation`               |
-| GET    | `/api/v1/recommendations/candidates`          | EMPLOYER, ADMIN, SUPER_ADMIN | `cache({ ttl: 300, perUser: true })` | `getRecommendedCandidatesForEmployer` |
-| GET    | `/api/v1/recommendations/candidates/:jobId`   | EMPLOYER, ADMIN, SUPER_ADMIN | `cache({ ttl: 300, perUser: true })` | `getRecommendedCandidates`            |
+| Method | Path                                          | Role                         | Cache                                                                     | Controller                            |
+| ------ | --------------------------------------------- | ---------------------------- | ------------------------------------------------------------------------- | ------------------------------------- |
+| GET    | `/api/v1/recommendations/jobs`                | CANDIDATE                    | `cache({ ttl: 300, perUser: true })`                                      | `getRecommendedJobs`                  |
+| POST   | `/api/v1/recommendations/jobs/:jobId/dismiss` | CANDIDATE                    | —                                                                         | `dismissRecommendation`               |
+| GET    | `/api/v1/recommendations/candidates`          | EMPLOYER, ADMIN, SUPER_ADMIN | `planGate` (`feature.cv_db_access`) + `cache({ ttl: 60, perUser: true })` | `getRecommendedCandidatesForEmployer` |
+| GET    | `/api/v1/recommendations/candidates/:jobId`   | EMPLOYER, ADMIN, SUPER_ADMIN | `planGate` (`feature.job_post`) + `cache({ ttl: 60, perUser: true })`     | `getRecommendedCandidates`            |
 
 ---
 
@@ -25345,6 +25441,37 @@ const configBody = z
 | GET    | `/api/v1/super-admin/resume-watermark/off-platform/:id/resumes/:resumeId/download` | `resume_watermark.off_platform.download`      | `{ params: resumeParams }`                           | —                                                        | `downloadOffPlatformResume` |
 | DELETE | `/api/v1/super-admin/resume-watermark/off-platform/:id/resumes/:resumeId`          | `resume_watermark.off_platform.delete`        | `{ params: resumeParams }`                           | `DELETE_OFF_PLATFORM_RESUME` / `OffPlatformResume`       | `removeOffPlatformResume`   |
 
+#### 17.50.1 Super-admin: candidate data desk — `routes/super-admin-candidate-data.routes.ts` → `candidate-data.controller.ts`
+
+Mounted at `/api/v1/super-admin/candidate-data` (9 Nov 2026): `protect` + `restrictTo(ADMIN, SUPER_ADMIN)` + `requireMfaEnabled` + `trackAdminActivity`. The service is `backend/src/candidate-data/` (`filters.ts`, `fields.ts`, `desk.ts`, `schemas.ts`). Private fields (contact, salary, personal) also need `candidate_data.private`, checked in the service (a 403 names them; nothing is dropped quietly). Candidates who asked for their account to be deleted are never listed; passport numbers, references and links to CV files are never exported. A file holds at most 20,000 candidates (1,000 in a PDF); a CV bundle at most 200 CVs (30 watermarked), 60 MB and about 40 seconds of gathering, with what didn't fit listed in its README.
+
+| Method | Path                                         | Permission              | Validation / limits                                                | Audit                                               | Controller   |
+| ------ | -------------------------------------------- | ----------------------- | ------------------------------------------------------------------ | --------------------------------------------------- | ------------ |
+| GET    | `/api/v1/super-admin/candidate-data/options` | `candidate_data.view`   | —                                                                  | —                                                   | `options`    |
+| GET    | `/api/v1/super-admin/candidate-data`         | `candidate_data.view`   | `{ query: searchQuerySchema }`                                     | staff read `ADMIN_DATA_VIEWED` / `CandidateProfile` | `search`     |
+| POST   | `/api/v1/super-admin/candidate-data/export`  | `candidate_data.export` | `candidateDataExportLimiter` (60/h) + `{ body: exportBodySchema }` | `CANDIDATE_DATA_EXPORTED` / `CandidateProfile`      | `exportFile` |
+| POST   | `/api/v1/super-admin/candidate-data/cvs`     | `candidate_data.cvs`    | `candidateDataCvLimiter` (20/h) + `{ body: cvBundleBodySchema }`   | `CANDIDATE_DATA_CVS_EXPORTED` / `CandidateProfile`  | `cvs`        |
+
+#### 17.50.2 Resume builder previews, resume insights and a candidate's resume files (9 Nov 2026)
+
+The resume builder renders every profile section (`services/resume-document.ts` maps the profile, `services/resume-view.ts` formats it, the five `templates/resume/*.hbs` lay it out; personal details only when the candidate ticks them, salaries, category, disability, passport and references never). A candidate previews any template with a made-up candidate (`services/resume-demo.ts`), never their own data. Each preview opened (once per candidate and template every ten minutes), resume generated (made, refused or failed, with its template, time, size, sections and options) and generated resume made the profile resume is a `ResumeBuilderEvent`; each AI parse's `ResumeParseUsage` row now also keeps its file type and size, confidence, counts, time, attempts, extractor and failure reason.
+
+Staff with `users.candidates.profile.resume` also open the resume sent with an application, kept as it was when they applied (`JobApplication.resumeSnapshot`; it can differ from the profile resume today), from the Resume column of the job page's Applications tab, the admin Applications list and the user page's Applications tab: viewed (a Word file converted to a PDF; an old `.doc` is downloaded instead) or downloaded as "{candidate} - {job title}". `GET /admin/applications` items carry `hasResume` and `candidateUserId` for it. The super admin's user and job pages show every field of the record in grouped data sheets (`components/super-admin/details/`: `CandidateDetailsCard`, `CompanyDetailsCard`, `JobDetailsCard`), an empty field reading "Not provided"; the admin candidate edit (`PATCH /super-admin/users/:id/candidate-profile`) maps its names and values onto the profile's columns in `services/candidate-profile-update.ts` (expected salary to `expectedSalaryMin`, a notice period in days to its choice, choices checked with a 400 that names the field).
+
+| Method | Path                                                                  | Permission                        | Validation / limits                              | Audit                                                 | Controller                  |
+| ------ | --------------------------------------------------------------------- | --------------------------------- | ------------------------------------------------ | ----------------------------------------------------- | --------------------------- |
+| GET    | `/api/v1/candidates/me/resume/templates/previews`                     | candidate                         | —                                                | —                                                     | `getResumeTemplatePreviews` |
+| GET    | `/api/v1/candidates/me/resume/templates/:templateId/preview`          | candidate                         | —                                                | — (a `PREVIEW` builder event)                         | `getResumeTemplatePreview`  |
+| GET    | `/api/v1/candidates/me/resume/generate?template&preferences&personal` | candidate                         | —                                                | — (a `GENERATE` builder event)                        | `generateResumePdf`         |
+| GET    | `/api/v1/super-admin/resume-insights/summary`                         | `resume_insights.view`            | `{ query: insightsRangeSchema }`                 | — (statistics only)                                   | `summary`                   |
+| GET    | `/api/v1/super-admin/resume-insights/events`                          | `resume_insights.view`            | `{ query: eventFilterSchema }`                   | staff read `ADMIN_DATA_VIEWED` / `ResumeBuilderEvent` | `events`                    |
+| GET    | `/api/v1/super-admin/resume-insights/candidates`                      | `resume_insights.view`            | `{ query: candidateFilterSchema }`               | staff read `ADMIN_DATA_VIEWED` / `ResumeBuilderEvent` | `candidates`                |
+| GET    | `/api/v1/super-admin/resume-insights/parses`                          | `resume_insights.view`            | `{ query: parseFilterSchema }`                   | staff read `ADMIN_DATA_VIEWED` / `ResumeParseUsage`   | `parses`                    |
+| GET    | `/api/v1/super-admin/resume-insights/export`                          | `resume_insights.export`          | `exportLimiter` + `{ query: exportQuerySchema }` | `RESUME_INSIGHTS_EXPORTED` / `ResumeBuilderEvent`     | `exportActivity`            |
+| GET    | `/api/v1/admin/users/:id/resumes`                                     | `users.candidates.profile.resume` | `{ params: { id: uuid } }`                       | staff read `ADMIN_DATA_VIEWED` / `User`               | `candidateResumes`          |
+| GET    | `/api/v1/admin/users/:id/resumes/:fileId/download?inline&as=pdf`      | `users.candidates.profile.resume` | `{ params: { id: uuid, fileId: 16 hex } }`       | staff read `ADMIN_FILE_DOWNLOADED` / `User`           | `candidateResumeFile`       |
+| GET    | `/api/v1/admin/applications/:id/resume/download?inline&as=pdf`        | `users.candidates.profile.resume` | `{ params: { id: uuid } }`                       | staff read `ADMIN_FILE_DOWNLOADED` / `JobApplication` | `applicationResumeFile`     |
+
 ---
 
 ### 17.51 Super-admin: WhatsApp Business suite — `routes/super-admin-whatsapp.routes.ts`
@@ -26474,18 +26601,18 @@ These two denormalised columns exist so education filtering never has to open th
 
 #### Documents, work authorisation, mobility
 
-| Field                | Type                  | Default | Meaning                                                                                                                  |
-| -------------------- | --------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `visaStatus`         | `String?`             | —       | Free text.                                                                                                               |
-| `workPermitStatus`   | `String?`             | —       | Free text.                                                                                                               |
-| `passportNumber`     | `String?`             | —       | Needed by roles requiring travel; `JobPost.passportRequired` is the matching gate.                                       |
-| `passportExpiryDate` | `DateTime?`           | —       | Validity.                                                                                                                |
-| `hasDrivingLicense`  | `Boolean`             | `false` | Yes/no.                                                                                                                  |
-| `drivingLicenseType` | `DrivingLicenseType?` | `NONE`  | Indexed; matches `JobPost.drivingLicenseRequired`.                                                                       |
-| `ownVehicle`         | `Boolean`             | `false` | Owns transport.                                                                                                          |
-| `vehicleTypes`       | `VehicleType[]`       | `[]`    | Which vehicles.                                                                                                          |
-| `isVeteran`          | `Boolean`             | `false` | Ex-services flag.                                                                                                        |
-| `blockedCompanies`   | `String[]`            | `[]`    | Companies the candidate does not want to be surfaced to — a privacy control, honoured when building CV-database results. |
+| Field                | Type                  | Default | Meaning                                                                                                                                                                                                                                      |
+| -------------------- | --------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `visaStatus`         | `String?`             | —       | Free text.                                                                                                                                                                                                                                   |
+| `workPermitStatus`   | `String?`             | —       | Free text.                                                                                                                                                                                                                                   |
+| `passportNumber`     | `String?`             | —       | Needed by roles requiring travel; `JobPost.passportRequired` is the matching gate.                                                                                                                                                           |
+| `passportExpiryDate` | `DateTime?`           | —       | Validity.                                                                                                                                                                                                                                    |
+| `hasDrivingLicense`  | `Boolean`             | `false` | Yes/no.                                                                                                                                                                                                                                      |
+| `drivingLicenseType` | `DrivingLicenseType?` | `NONE`  | Indexed; matches `JobPost.drivingLicenseRequired`.                                                                                                                                                                                           |
+| `ownVehicle`         | `Boolean`             | `false` | Owns transport.                                                                                                                                                                                                                              |
+| `vehicleTypes`       | `VehicleType[]`       | `[]`    | Which vehicles.                                                                                                                                                                                                                              |
+| `isVeteran`          | `Boolean`             | `false` | Ex-services flag.                                                                                                                                                                                                                            |
+| `blockedCompanies`   | `String[]`            | `[]`    | Companies the candidate does not want to be surfaced to — a privacy control. Honoured across the CV database since 9 Nov 2026 (`services/candidate-visibility.ts`); before, only Assisted Hiring and a job's matched candidates honoured it. |
 
 #### Skills, history and achievements
 
@@ -37600,8 +37727,9 @@ alone; `wasOnboardingSkipped(key)` is the reader the dashboard consults.
 
 #### The shell
 
-`components/onboarding/OnboardingShell.tsx` (326 lines) supplies the chrome: a sticky header with
-the logo and the Skip button, a percentage progress bar
+`components/onboarding/OnboardingShell.tsx` supplies the chrome: a sticky header with
+the logo and the Skip button (the default `variant="page"`; `variant="dashboard"` leaves the header,
+Skip and the shortcut hint out, for a wizard inside `DashboardLayout` such as the vendor profile), a percentage progress bar
 (`Math.round((currentStep / (steps.length - 1)) * 100)`), and a horizontally scrollable step-tab
 strip with drag-to-scroll (a 5 px movement threshold suppresses the click so a drag never
 navigates) that auto-scrolls the active tab into view. Tabs are colour-coded — current in the
@@ -39590,6 +39718,25 @@ collected in onboarding, with the same rule that an INDIVIDUAL is always saved a
 'DIRECT'` (re-enforced server-side so a stale client cannot desync the pair). Saving invalidates both
 the company and completeness queries.
 
+**What staff see (9 Nov 2026).** The pair shows on the staff pages as two tags
+(`components/employer/EmployerTypeTags.tsx`). They are worded from the outside: "Company / business"
+or "Individual / proprietor", and "Hires for itself" or "Hires for clients (consultancy /
+staffing)". A missing value reads "not set". The tags appear in these places:
+
+- the super-admin Users list: an "Employer type" column, plus "Account type" and "Hiring for"
+  filters. These use the list's existing `accountType`/`hiringType` query parameters, which the
+  controller now accepts only with an enum value;
+- the user page: the header, the company header and the Verification tab;
+- the company details card ("Account type", "Hiring for");
+- the verification queue: a column, and the review dialog;
+- the verification detail modal: the header and the Company section;
+- a company-integrity case ("Account type", "Hiring for").
+
+Every one of these reads the live company profile, with no response cache in front, so a change
+made here shows on the next load. Before, the verification modal read a missing account type as
+"Company account", the integrity case showed the raw enum, and neither the queue nor the Users list
+showed the pair.
+
 **Change Email** is a password-confirmed, OTP-verified flow —
 `authService.initiateChangeEmail({ newEmail, password })`, `confirmChangeEmail({ otp })` and
 `resendChangeEmailOtp()`. **Phone Number** covers both first-time verification
@@ -39761,7 +39908,7 @@ not found" card with a Return to Help button rather than a blank page.
 | Hiring           | Post Job                                   | `/employer/jobs/new`                                       | `feature.job_post`          |
 | Hiring           | My Jobs                                    | `/employer/jobs`                                           | `feature.job_post`          |
 | Hiring           | Applications                               | `/employer/applications`                                   | `feature.job_post`          |
-| Hiring           | Find Candidates                            | `/employer/candidates`                                     | `feature.cv_db_access`      |
+| Hiring           | Find Candidates                            | `/employer/candidates`                                     | — (the page gates it)       |
 | Hiring           | Saved Candidates                           | `/employer/candidates/saved`                               | `feature.cv_db_access`      |
 | Hiring           | Assisted Hiring                            | `/employer/assisted-hiring`                                | `feature.assisted_hiring`   |
 | Brand & Insights | Followers                                  | `/employer/followers`                                      | badge: `company_follower`   |
@@ -50326,13 +50473,13 @@ for anything unrecognised.
 
 **`employerStructure()`** — top tabs Dashboard and Company Profile, then five groups:
 
-| Group (icon)                    | Items (feature gate)                                                                                                                                                 |
-| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Hiring (`Briefcase`)            | Post Job · My Jobs · Applications (all `feature.job_post`), Find Candidates · Saved Candidates (`feature.cv_db_access`), Assisted Hiring (`feature.assisted_hiring`) |
-| Brand & Insights (`TrendingUp`) | Followers (badge `company_follower`), Reviews (badge `company_new_review`), Analytics                                                                                |
-| Vendor Connect (`Handshake`)    | Vendor Connect, My Vendor Requests, Hiring Job Board · Lead Inbox · Vendor Profile (all `feature.vendor_leads`), Recruitment Partners                                |
-| Billing (`Coins`)               | `buildBillingNav('EMPLOYER')`                                                                                                                                        |
-| Account (`Settings`)            | Team, Verification, Settings, Help & Support                                                                                                                         |
+| Group (icon)                    | Items (feature gate)                                                                                                                                                                                                     |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Hiring (`Briefcase`)            | Post Job · My Jobs · Applications (all `feature.job_post`), Find Candidates (no plan gate: its page shows the CV Database offer), Saved Candidates (`feature.cv_db_access`), Assisted Hiring (`feature.assisted_hiring`) |
+| Brand & Insights (`TrendingUp`) | Followers (badge `company_follower`), Reviews (badge `company_new_review`), Analytics                                                                                                                                    |
+| Vendor Connect (`Handshake`)    | Vendor Connect, My Vendor Requests, Hiring Job Board · Lead Inbox · Vendor Profile (all `feature.vendor_leads`), Recruitment Partners                                                                                    |
+| Billing (`Coins`)               | `buildBillingNav('EMPLOYER')`                                                                                                                                                                                            |
+| Account (`Settings`)            | Team, Verification, Settings, Help & Support                                                                                                                                                                             |
 
 A comment marks the Vendor Connect group as "an employer capability, not a separate role" —
 the VENDOR role was removed and vendor powers now ride on a `VENDOR_CONNECT` plan.

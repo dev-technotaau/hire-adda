@@ -90,6 +90,10 @@ export function stripJobContacts(job: any): any {
     walkInContactPerson: _walkInContactPerson,
     walkInContactPhone: _walkInContactPhone,
     walkInContactEmail: _walkInContactEmail,
+    // The job's billing (services/job-credit.ts): internal, never public
+    jobCreditAt: _jobCreditAt,
+    paidUntil: _paidUntil,
+    applicationCap: _applicationCap,
     ...safe
   } = job;
   if (safe.walkInDetails && typeof safe.walkInDetails === 'object') {

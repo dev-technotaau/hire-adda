@@ -1,428 +1,342 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
-    <meta charset="utf-8">
-    <style>
-        * { margin: 0; padding: 0; box-sizing: border-box; }
+<meta charset="utf-8">
+<title>{{fullName}} — Resume</title>
+<style>
+  /* Classic (free): one clean column, blue accents. Liberation fonts are on
+     the server; Arial is their twin in a browser preview. */
+  @page { size: A4; margin: 14mm 15mm 14mm 15mm; }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body {
+    font-family: 'Liberation Sans', Arial, Helvetica, sans-serif;
+    font-size: 12px;
+    line-height: 1.5;
+    color: #1f2937;
+  }
+  a { color: #1d4ed8; text-decoration: none; overflow-wrap: anywhere; }
+  .icon { width: 12px; height: 12px; flex-shrink: 0; vertical-align: -2px; }
 
-        body {
-            font-family: 'Segoe UI', 'Helvetica Neue', Arial, sans-serif;
-            font-size: 11px;
-            line-height: 1.5;
-            color: #1a1a1a;
-            max-width: 760px;
-            margin: 0 auto;
-        }
+  /* A sheet of paper on screen (the preview); the PDF's margins come from @page */
+  @media screen {
+    html { background: #e5e7eb; }
+    .page { width: 210mm; min-height: 297mm; margin: 0 auto; padding: 14mm 15mm; background: #fff; box-shadow: 0 4px 24px rgba(15, 23, 42, .12); }
+  }
 
-        a { color: #2563eb; text-decoration: none; overflow-wrap: anywhere; }
+  /* ── Header ── */
+  .header { margin-bottom: 16px; }
+  .name { font-size: 30px; font-weight: 700; letter-spacing: -.4px; color: #0f172a; line-height: 1.1; }
+  .headline { font-size: 14px; color: #1d4ed8; font-weight: 700; margin-top: 4px; }
+  .experience-years { font-size: 11px; color: #64748b; margin-top: 2px; }
+  .contact { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 10px; font-size: 11px; color: #334155; }
+  .contact span { display: inline-flex; align-items: center; gap: 5px; }
+  .contact .icon { color: #2563eb; }
+  .bar { height: 4px; margin-top: 12px; border-radius: 2px; background: linear-gradient(90deg, #1d4ed8 0%, #3b82f6 55%, #bfdbfe 100%); }
 
-        /* ── Header ── */
-        .header {
-            padding-bottom: 16px;
-            margin-bottom: 18px;
-            border-bottom: 2px solid #2563eb;
-        }
+  /* ── Sections ── */
+  .section { margin-top: 15px; }
+  .section-title {
+    display: flex; align-items: center; gap: 10px;
+    font-size: 11.5px; font-weight: 700; letter-spacing: .9px; text-transform: uppercase;
+    color: #1d4ed8; margin-bottom: 8px;
+    break-after: avoid; page-break-after: avoid;
+  }
+  .section-title::after { content: ''; flex: 1; height: 1px; background: #dbe4f3; }
+  .summary { color: #334155; white-space: pre-line; }
 
-        .header-top {
-            display: flex;
-            justify-content: space-between;
-            align-items: flex-start;
-            gap: 20px;
-        }
+  .entry { margin-bottom: 11px; break-inside: avoid; page-break-inside: avoid; }
+  .entry:last-child { margin-bottom: 0; }
+  .entry-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+  .entry-title { font-size: 13px; font-weight: 700; color: #0f172a; }
+  .entry-org { font-weight: 700; color: #1d4ed8; }
+  .entry-sub { color: #334155; margin-top: 1px; }
+  .entry-dates { font-size: 11px; color: #475569; white-space: nowrap; font-weight: 700; }
+  .entry-meta { font-size: 10.5px; color: #64748b; margin-top: 1px; }
+  .entry-text { margin-top: 4px; color: #334155; white-space: pre-line; }
+  .bullets { margin-top: 4px; list-style: none; }
+  .bullets li { padding-left: 14px; margin-top: 2px; color: #334155; }
+  .bullets li::before { content: ''; display: inline-block; width: 5px; height: 5px; margin: 0 7px 0 -12px; vertical-align: 2px; background: #2563eb; border-radius: 1px; transform: rotate(45deg); }
+  .tech { margin-top: 4px; display: flex; flex-wrap: wrap; gap: 4px; }
+  .chip { display: inline-block; padding: 2px 8px; border-radius: 10px; background: #eff6ff; border: 1px solid #dbeafe; color: #1e40af; font-size: 10.5px; font-weight: 700; }
+  .link { font-size: 10.5px; }
 
-        .name {
-            font-size: 28px;
-            font-weight: 700;
-            color: #111827;
-            letter-spacing: -0.5px;
-            line-height: 1.2;
-        }
+  /* ── Skills ── */
+  .levels { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 28px; break-inside: avoid; page-break-inside: avoid; }
+  .level-row { display: grid; grid-template-columns: 1fr 96px; align-items: center; gap: 10px; }
+  .level-name { font-weight: 700; color: #0f172a; }
+  .level-name small { font-weight: 400; color: #64748b; font-size: 10.5px; }
+  .meter { height: 6px; background: #e2e8f0; border-radius: 3px; overflow: hidden; }
+  .meter i { display: block; height: 100%; background: linear-gradient(90deg, #2563eb, #60a5fa); border-radius: 3px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; break-inside: avoid; page-break-inside: avoid; }
+  .levels + .chips { margin-top: 10px; }
+  .it-row { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; border-bottom: 1px dashed #e2e8f0; break-inside: avoid; }
+  .it-row:last-child { border-bottom: 0; }
+  .it-name { font-weight: 700; color: #0f172a; }
+  .it-meta { color: #64748b; font-size: 10.5px; }
 
-        .headline {
-            font-size: 13px;
-            color: #4b5563;
-            margin-top: 2px;
-            font-weight: 400;
-        }
-
-        .contact-info {
-            text-align: right;
-            font-size: 10.5px;
-            color: #374151;
-            line-height: 1.7;
-            flex-shrink: 0;
-        }
-
-        .contact-info a { color: #2563eb; }
-
-        .contact-row {
-            display: flex;
-            align-items: center;
-            justify-content: flex-end;
-            gap: 5px;
-        }
-
-        /* Icons are inline SVG: the server's fonts have no symbols, only colour emoji */
-        .contact-icon {
-            width: 11px;
-            height: 11px;
-            flex-shrink: 0;
-            color: #6b7280;
-        }
-
-        /* ── Sections ── */
-        /* A section may run onto the next page; its entries and title don't split */
-        .section {
-            margin-bottom: 16px;
-        }
-
-        .section-title {
-            font-size: 12px;
-            font-weight: 700;
-            color: #2563eb;
-            text-transform: uppercase;
-            letter-spacing: 1px;
-            padding-bottom: 4px;
-            margin-bottom: 10px;
-            border-bottom: 1px solid #e5e7eb;
-            display: flex;
-            align-items: center;
-            gap: 6px;
-            break-after: avoid;
-            page-break-after: avoid;
-        }
-
-        .section-icon {
-            width: 12px;
-            height: 12px;
-            flex-shrink: 0;
-            color: #2563eb;
-        }
-
-        /* ── Summary ── */
-        .summary-text {
-            font-size: 11px;
-            color: #374151;
-            line-height: 1.6;
-            white-space: pre-line;
-        }
-
-        /* ── Experience / Education ── */
-        .entry {
-            margin-bottom: 12px;
-            break-inside: avoid;
-            page-break-inside: avoid;
-        }
-
-        .entry:last-child { margin-bottom: 0; }
-
-        .entry-header {
-            display: flex;
-            justify-content: space-between;
-            align-items: baseline;
-            margin-bottom: 2px;
-        }
-
-        .entry-title {
-            font-weight: 600;
-            font-size: 11.5px;
-            color: #111827;
-        }
-
-        .entry-subtitle {
-            color: #4b5563;
-            font-size: 11px;
-        }
-
-        .entry-date {
-            font-size: 10px;
-            color: #6b7280;
-            white-space: nowrap;
-            flex-shrink: 0;
-        }
-
-        .entry-description {
-            font-size: 10.5px;
-            color: #374151;
-            margin-top: 3px;
-            line-height: 1.5;
-            white-space: pre-line;
-        }
-
-        .entry-highlights {
-            margin: 4px 0 0 0;
-            padding-left: 16px;
-            list-style-type: disc;
-        }
-
-        .entry-highlights li {
-            font-size: 10.5px;
-            color: #374151;
-            margin-bottom: 1px;
-            line-height: 1.4;
-        }
-
-        .entry-meta {
-            font-size: 10px;
-            color: #6b7280;
-            margin-top: 2px;
-        }
-
-        /* ── Skills ── */
-        .skills-list {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 6px;
-            break-inside: avoid;
-            page-break-inside: avoid;
-        }
-
-        .skill-tag {
-            background: #eff6ff;
-            color: #1e40af;
-            padding: 3px 10px;
-            border-radius: 3px;
-            font-size: 10px;
-            font-weight: 500;
-            border: 1px solid #dbeafe;
-        }
-
-        /* ── Certifications / Awards ── */
-        .cert-entry, .award-entry {
-            margin-bottom: 6px;
-            page-break-inside: avoid;
-        }
-
-        .cert-entry:last-child, .award-entry:last-child { margin-bottom: 0; }
-
-        .cert-name, .award-title {
-            font-weight: 600;
-            font-size: 11px;
-            color: #111827;
-        }
-
-        .cert-issuer, .award-issuer {
-            color: #4b5563;
-            font-size: 10.5px;
-        }
-
-        .cert-meta {
-            font-size: 9.5px;
-            color: #6b7280;
-        }
-
-        /* ── Projects ── */
-        .project-entry {
-            margin-bottom: 10px;
-            page-break-inside: avoid;
-        }
-
-        .project-entry:last-child { margin-bottom: 0; }
-
-        .project-name {
-            font-weight: 600;
-            font-size: 11px;
-            color: #111827;
-        }
-
-        .project-role {
-            color: #4b5563;
-            font-size: 10.5px;
-        }
-
-        .project-tech {
-            font-size: 10px;
-            color: #2563eb;
-            margin-top: 2px;
-        }
-
-        .project-desc {
-            font-size: 10.5px;
-            color: #374151;
-            margin-top: 2px;
-            white-space: pre-line;
-        }
-
-        /* ── Languages ── */
-        .lang-list {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 12px;
-            break-inside: avoid;
-            page-break-inside: avoid;
-        }
-
-        .lang-item {
-            font-size: 11px;
-            color: #374151;
-        }
-
-        .lang-proficiency {
-            font-size: 10px;
-            color: #6b7280;
-        }
-
-        /* ── Two-column layout for compact sections ── */
-        .two-col {
-            display: flex;
-            gap: 30px;
-        }
-
-        .two-col > div { flex: 1; }
-    </style>
+  /* ── Short sections, two to a row ── */
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 28px; }
+  .item { margin-bottom: 7px; break-inside: avoid; page-break-inside: avoid; }
+  .item:last-child { margin-bottom: 0; }
+  .item-title { font-weight: 700; color: #0f172a; }
+  .item-meta { font-size: 10.5px; color: #64748b; }
+  .lang { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 5px; break-inside: avoid; page-break-inside: avoid; }
+  .grid-2 > .section { break-inside: avoid; page-break-inside: avoid; }
+  .dots { display: inline-flex; gap: 3px; }
+  .dots b { width: 7px; height: 7px; border-radius: 50%; background: #dbeafe; }
+  .dots b.on { background: #2563eb; }
+  .facts { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; }
+  .facts dt { color: #64748b; }
+  .facts dd { color: #0f172a; font-weight: 700; }
+</style>
 </head>
 <body>
-    <!-- Header -->
-    <div class="header">
-        <div class="header-top">
-            <div>
-                <div class="name">{{fullName}}</div>
-                {{#if headline}}<div class="headline">{{headline}}</div>{{/if}}
-            </div>
-            <div class="contact-info">
-                {{#if email}}<div class="contact-row"><svg class="contact-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg> {{email}}</div>{{/if}}
-                {{#if phone}}<div class="contact-row"><svg class="contact-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></svg> {{phone}}</div>{{/if}}
-                {{#if location}}<div class="contact-row"><svg class="contact-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-6-5.4-6-10.5a6 6 0 0 1 12 0C18 15.6 12 21 12 21z"/><circle cx="12" cy="10.5" r="2.2"/></svg> {{location}}</div>{{/if}}
-                {{#if linkedin}}<div class="contact-row"><a href="{{linkedin}}">LinkedIn</a></div>{{/if}}
-                {{#if github}}<div class="contact-row"><a href="{{github}}">GitHub</a></div>{{/if}}
-                {{#if portfolio}}<div class="contact-row"><a href="{{portfolio}}">Portfolio</a></div>{{/if}}
-            </div>
-        </div>
-    </div>
+<div class="page">
 
-    <!-- Professional Summary -->
-    {{#if summary}}
-    <div class="section">
-        <div class="section-title"><svg class="section-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/></svg> Professional Summary</div>
-        <p class="summary-text">{{summary}}</p>
+  <header class="header">
+    <div class="name">{{fullName}}</div>
+    {{#if headline}}<div class="headline">{{headline}}</div>{{/if}}
+    {{#if experienceText}}<div class="experience-years">{{experienceText}}</div>{{/if}}
+    <div class="contact">
+      {{#each contactAll}}
+      <span>{{{icon}}}{{#if url}}<a href="{{url}}">{{text}}</a>{{else}}{{text}}{{/if}}</span>
+      {{/each}}
     </div>
-    {{/if}}
+    <div class="bar"></div>
+  </header>
 
-    <!-- Experience -->
-    {{#if experience.length}}
-    <div class="section">
-        <div class="section-title"><svg class="section-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 13h18"/></svg> Experience</div>
-        {{#each experience}}
-        <div class="entry">
-            <div class="entry-header">
-                <div>
-                    <span class="entry-title">{{title}}</span>
-                    <span class="entry-subtitle"> &mdash; {{company}}{{#if location}}, {{location}}{{/if}}</span>
-                </div>
-                <div class="entry-date">{{startDate}} &ndash; {{endDate}}</div>
-            </div>
-            {{#if description}}<div class="entry-description">{{description}}</div>{{/if}}
-            {{#if highlights}}
-            <ul class="entry-highlights">
-                {{#each highlights}}
-                <li>{{this}}</li>
-                {{/each}}
-            </ul>
-            {{/if}}
-        </div>
-        {{/each}}
+  {{#if summary}}
+  <section class="section">
+    <h2 class="section-title">Profile</h2>
+    <p class="summary">{{summary}}</p>
+  </section>
+  {{/if}}
+
+  {{#if experience.length}}
+  <section class="section">
+    <h2 class="section-title">Experience</h2>
+    {{#each experience}}
+    <div class="entry">
+      <div class="entry-head">
+        <div class="entry-title">{{title}}</div>
+        {{#if dates}}<div class="entry-dates">{{dates}}</div>{{/if}}
+      </div>
+      <div class="entry-sub"><span class="entry-org">{{company}}</span>{{#if location}} · {{location}}{{/if}}</div>
+      {{#if meta}}<div class="entry-meta">{{meta}}</div>{{/if}}
+      {{#if description}}<div class="entry-text">{{description}}</div>{{/if}}
+      {{#if highlights}}<ul class="bullets">{{#each highlights}}<li>{{this}}</li>{{/each}}</ul>{{/if}}
     </div>
-    {{/if}}
+    {{/each}}
+  </section>
+  {{/if}}
 
-    <!-- Education -->
-    {{#if education.length}}
-    <div class="section">
-        <div class="section-title"><svg class="section-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 9.5L12 5l10 4.5L12 14z"/><path d="M6 11.5V16c0 1.4 2.7 3 6 3s6-1.6 6-3v-4.5M22 9.5v5"/></svg> Education</div>
-        {{#each education}}
-        <div class="entry">
-            <div class="entry-header">
-                <div>
-                    <span class="entry-title">{{degree}}</span>
-                    {{#if field}}<span class="entry-subtitle"> in {{field}}</span>{{/if}}
-                    <span class="entry-subtitle"> &mdash; {{institution}}</span>
-                </div>
-                {{#if year}}<div class="entry-date">{{year}}</div>{{/if}}
-            </div>
-            {{#if grade}}<div class="entry-meta">Grade: {{grade}}</div>{{/if}}
-        </div>
-        {{/each}}
+  {{#if projects.length}}
+  <section class="section">
+    <h2 class="section-title">Projects</h2>
+    {{#each projects}}
+    <div class="entry">
+      <div class="entry-head">
+        <div class="entry-title">{{name}}</div>
+        {{#if dates}}<div class="entry-dates">{{dates}}</div>{{/if}}
+      </div>
+      {{#if meta}}<div class="entry-meta">{{meta}}</div>{{/if}}
+      {{#if description}}<div class="entry-text">{{description}}</div>{{/if}}
+      {{#if technologies}}<div class="tech">{{#each technologies}}<span class="chip">{{this}}</span>{{/each}}</div>{{/if}}
+      {{#if url}}<div class="link"><a href="{{url}}">{{urlLabel}}</a></div>{{/if}}
     </div>
-    {{/if}}
+    {{/each}}
+  </section>
+  {{/if}}
 
-    <!-- Skills -->
-    {{#if skills.length}}
-    <div class="section">
-        <div class="section-title"><svg class="section-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/></svg> Skills</div>
-        <div class="skills-list">
-            {{#each skills}}
-            <span class="skill-tag">{{this}}</span>
-            {{/each}}
-        </div>
+  {{#if education.length}}
+  <section class="section">
+    <h2 class="section-title">Education</h2>
+    {{#each education}}
+    <div class="entry">
+      <div class="entry-head">
+        <div class="entry-title">{{degree}}{{#if field}}, {{field}}{{/if}}</div>
+        {{#if dates}}<div class="entry-dates">{{dates}}</div>{{/if}}
+      </div>
+      <div class="entry-sub"><span class="entry-org">{{institution}}</span>{{#if grade}} · {{grade}}{{/if}}</div>
+      {{#if meta}}<div class="entry-meta">{{meta}}</div>{{/if}}
+      {{#if description}}<div class="entry-text">{{description}}</div>{{/if}}
+      {{#if activities}}<div class="entry-text">{{activities}}</div>{{/if}}
     </div>
-    {{/if}}
+    {{/each}}
+  </section>
+  {{/if}}
 
-    <!-- Certifications -->
-    {{#if certifications.length}}
-    <div class="section">
-        <div class="section-title"><svg class="section-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M8.5 12.5l2.5 2.5 4.5-5"/></svg> Certifications</div>
-        {{#each certifications}}
-        <div class="cert-entry">
-            <div>
-                <span class="cert-name">{{name}}</span>
-                <span class="cert-issuer"> &mdash; {{issuer}}</span>
-            </div>
-            <div class="cert-meta">
-                {{#if date}}{{date}}{{/if}}
-                {{#if credentialId}} &middot; ID: {{credentialId}}{{/if}}
-                {{#if url}} &middot; <a href="{{url}}">Verify</a>{{/if}}
-            </div>
-        </div>
-        {{/each}}
+  {{#if hasSkills}}
+  <section class="section">
+    <h2 class="section-title">Skills</h2>
+    {{#if skillLevels.length}}
+    <div class="levels">
+      {{#each skillLevels}}
+      <div class="level-row">
+        <div class="level-name">{{name}} {{#if years}}<small>· {{years}}</small>{{/if}}</div>
+        {{#if pct}}<div class="meter"><i style="width: {{pct}}%"></i></div>{{else}}<div class="it-meta">{{levelLabel}}</div>{{/if}}
+      </div>
+      {{/each}}
     </div>
     {{/if}}
-
-    <!-- Projects -->
-    {{#if projects.length}}
-    <div class="section">
-        <div class="section-title"><svg class="section-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 5l-3 14"/></svg> Projects</div>
-        {{#each projects}}
-        <div class="project-entry">
-            <div>
-                <span class="project-name">{{name}}</span>
-                {{#if role}}<span class="project-role"> &mdash; {{role}}</span>{{/if}}
-                {{#if url}} &middot; <a href="{{url}}">Link</a>{{/if}}
-            </div>
-            {{#if technologies}}<div class="project-tech">{{#each technologies}}{{this}}{{#unless @last}}, {{/unless}}{{/each}}</div>{{/if}}
-            {{#if description}}<div class="project-desc">{{description}}</div>{{/if}}
-        </div>
-        {{/each}}
+    {{#if skillTags.length}}<div class="chips">{{#each skillTags}}<span class="chip">{{this}}</span>{{/each}}</div>{{/if}}
+    {{#if itSkills.length}}
+    <div style="margin-top: 10px;">
+      {{#each itSkills}}
+      <div class="it-row"><span class="it-name">{{name}}</span><span class="it-meta">{{meta}}{{#if levelLabel}}{{#if meta}} · {{/if}}{{levelLabel}}{{/if}}</span></div>
+      {{/each}}
     </div>
     {{/if}}
+  </section>
+  {{/if}}
 
-    <!-- Awards -->
-    {{#if awards.length}}
-    <div class="section">
-        <div class="section-title"><svg class="section-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="9" r="6"/><path d="M8.5 13.9L7 22l5-3 5 3-1.5-8.1"/></svg> Awards</div>
-        {{#each awards}}
-        <div class="award-entry">
-            <div>
-                <span class="award-title">{{title}}</span>
-                {{#if issuer}}<span class="award-issuer"> &mdash; {{issuer}}</span>{{/if}}
-                {{#if date}}<span class="cert-meta"> ({{date}})</span>{{/if}}
-            </div>
-            {{#if description}}<div class="entry-description">{{description}}</div>{{/if}}
-        </div>
-        {{/each}}
+  {{#if certifications.length}}
+  <section class="section">
+    <h2 class="section-title">Certifications</h2>
+    <div class="grid-2">
+      {{#each certifications}}
+      <div class="item">
+        <div class="item-title">{{name}}</div>
+        <div class="item-meta">{{issuer}}{{#if dates}}{{#if issuer}} · {{/if}}{{dates}}{{/if}}</div>
+        {{#if credentialId}}<div class="item-meta">Credential {{credentialId}}</div>{{/if}}
+        {{#if url}}<div class="link"><a href="{{url}}">{{urlLabel}}</a></div>{{/if}}
+      </div>
+      {{/each}}
     </div>
-    {{/if}}
+  </section>
+  {{/if}}
 
-    <!-- Languages -->
+  {{#if publications.length}}
+  <section class="section">
+    <h2 class="section-title">Publications</h2>
+    {{#each publications}}
+    <div class="item">
+      <div class="item-title">{{title}}</div>
+      {{#if meta}}<div class="item-meta">{{meta}}</div>{{/if}}
+      {{#if authors}}<div class="item-meta">{{authors}}</div>{{/if}}
+      {{#if description}}<div class="entry-text">{{description}}</div>{{/if}}
+      {{#if url}}<div class="link"><a href="{{url}}">{{urlLabel}}</a></div>{{/if}}
+    </div>
+    {{/each}}
+  </section>
+  {{/if}}
+
+  {{#if patents.length}}
+  <section class="section">
+    <h2 class="section-title">Patents</h2>
+    {{#each patents}}
+    <div class="item">
+      <div class="item-title">{{title}}</div>
+      {{#if meta}}<div class="item-meta">{{meta}}</div>{{/if}}
+      {{#if inventors}}<div class="item-meta">Inventors: {{inventors}}</div>{{/if}}
+      {{#if description}}<div class="entry-text">{{description}}</div>{{/if}}
+      {{#if url}}<div class="link"><a href="{{url}}">{{urlLabel}}</a></div>{{/if}}
+    </div>
+    {{/each}}
+  </section>
+  {{/if}}
+
+  {{#if awards.length}}
+  <section class="section">
+    <h2 class="section-title">Awards and achievements</h2>
+    <div class="grid-2">
+      {{#each awards}}
+      <div class="item">
+        <div class="item-title">{{title}}</div>
+        <div class="item-meta">{{issuer}}{{#if date}}{{#if issuer}} · {{/if}}{{date}}{{/if}}</div>
+        {{#if description}}<div class="entry-text">{{description}}</div>{{/if}}
+      </div>
+      {{/each}}
+    </div>
+  </section>
+  {{/if}}
+
+  {{#if hasMore}}
+  <div class="grid-2">
+    {{#if volunteering.length}}
+    <section class="section">
+      <h2 class="section-title">Volunteering</h2>
+      {{#each volunteering}}
+      <div class="item">
+        <div class="item-title">{{role}}{{#if organization}}, {{organization}}{{/if}}</div>
+        <div class="item-meta">{{dates}}{{#if cause}}{{#if dates}} · {{/if}}{{cause}}{{/if}}</div>
+        {{#if description}}<div class="entry-text">{{description}}</div>{{/if}}
+      </div>
+      {{/each}}
+    </section>
+    {{/if}}
+    {{#if memberships.length}}
+    <section class="section">
+      <h2 class="section-title">Memberships</h2>
+      {{#each memberships}}
+      <div class="item">
+        <div class="item-title">{{organization}}</div>
+        <div class="item-meta">{{role}}{{#if dates}}{{#if role}} · {{/if}}{{dates}}{{/if}}{{#if membershipId}} · ID {{membershipId}}{{/if}}</div>
+        {{#if description}}<div class="entry-text">{{description}}</div>{{/if}}
+      </div>
+      {{/each}}
+    </section>
+    {{/if}}
+    {{#if courses.length}}
+    <section class="section">
+      <h2 class="section-title">Courses</h2>
+      {{#each courses}}
+      <div class="item">
+        <div class="item-title">{{name}}</div>
+        {{#if meta}}<div class="item-meta">{{meta}}</div>{{/if}}
+        {{#if url}}<div class="link"><a href="{{url}}">{{urlLabel}}</a></div>{{/if}}
+      </div>
+      {{/each}}
+    </section>
+    {{/if}}
+    {{#if testScores.length}}
+    <section class="section">
+      <h2 class="section-title">Test scores</h2>
+      {{#each testScores}}
+      <div class="item">
+        <div class="item-title">{{name}}: {{score}}</div>
+        {{#if date}}<div class="item-meta">{{date}}</div>{{/if}}
+        {{#if description}}<div class="entry-text">{{description}}</div>{{/if}}
+      </div>
+      {{/each}}
+    </section>
+    {{/if}}
+  </div>
+  {{/if}}
+
+  <div class="grid-2">
     {{#if languages.length}}
-    <div class="section">
-        <div class="section-title"><svg class="section-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.8 3.2 2.8 14.8 0 18M12 3c-2.8 3.2-2.8 14.8 0 18"/></svg> Languages</div>
-        <div class="lang-list">
-            {{#each languages}}
-            <div class="lang-item">
-                {{language}} <span class="lang-proficiency">({{proficiency}})</span>
-            </div>
-            {{/each}}
-        </div>
-    </div>
+    <section class="section">
+      <h2 class="section-title">Languages</h2>
+      {{#each languages}}
+      <div class="lang">
+        <div><span class="item-title">{{language}}</span>{{#if levelLabel}} <span class="item-meta">· {{levelLabel}}</span>{{/if}}{{#if abilities}}<div class="item-meta">{{abilities}}</div>{{/if}}</div>
+        {{#if dots}}<span class="dots">{{#each dots}}<b class="{{#if this}}on{{/if}}"></b>{{/each}}</span>{{/if}}
+      </div>
+      {{/each}}
+    </section>
     {{/if}}
+    {{#if interestsAndHobbies.length}}
+    <section class="section">
+      <h2 class="section-title">Interests</h2>
+      <div class="chips" style="margin-top: 0;">{{#each interestsAndHobbies}}<span class="chip">{{this}}</span>{{/each}}</div>
+    </section>
+    {{/if}}
+    {{#if availability.length}}
+    <section class="section">
+      <h2 class="section-title">Availability</h2>
+      <dl class="facts">{{#each availability}}<dt>{{label}}</dt><dd>{{value}}</dd>{{/each}}</dl>
+    </section>
+    {{/if}}
+    {{#if personal.length}}
+    <section class="section">
+      <h2 class="section-title">Personal details</h2>
+      <dl class="facts">{{#each personal}}<dt>{{label}}</dt><dd>{{value}}</dd>{{/each}}</dl>
+    </section>
+    {{/if}}
+  </div>
+
+</div>
 </body>
 </html>

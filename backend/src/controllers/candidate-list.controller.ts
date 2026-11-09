@@ -198,6 +198,12 @@ export const getList = async (req: Request, res: Response, next: NextFunction): 
       throw new AppError('List not found', 404, 'LIST_NOT_FOUND');
     }
 
+    // Only candidates the company may still open (candidate-visibility.ts):
+    // one who closed their account, was suspended or now hides from the
+    // company drops off, unless they applied to one of its jobs
+    const { openRowsOnly } = await import('../services/candidate-visibility');
+    const shownMembers = await openRowsOnly(req.user.id, list.members, (m) => m.candidateId);
+
     // The CV database's paywall: emails only for candidates the company unlocked
     let visible = new Set<string>();
     let allVisible = false;
@@ -205,14 +211,14 @@ export const getList = async (req: Request, res: Response, next: NextFunction): 
       const { getContactVisibilitySet } = await import('../services/cv-unlock.service');
       const res = await getContactVisibilitySet(
         req.user.id,
-        list.members.map((m) => m.candidateId)
+        shownMembers.map((m) => m.candidateId)
       );
       visible = res.visible;
       allVisible = res.all;
     } catch {
       /* fail closed: no emails */
     }
-    const members = list.members.map((m) => {
+    const members = shownMembers.map((m) => {
       const unlocked = allVisible || visible.has(m.candidateId);
       return {
         ...m,
@@ -337,13 +343,30 @@ export const addCandidatesToList = async (
 
     await findList(req, listId);
 
-    // Only candidates' accounts go on a list
-    const candidates = await prisma.user.findMany({
-      where: { id: { in: candidateIds }, role: Role.CANDIDATE },
-      select: { id: true },
-    });
-    if (candidates.length === 0) {
+    // Only candidates' accounts go on a list, and only ones the company may
+    // open (candidate-visibility.ts: not kept away from it, unless they
+    // applied to one of its jobs) and keep (an employer plan, or its own
+    // applicants)
+    const { openRowsOnly, collectableCandidateIds, COLLECT_PLAN_MESSAGE } =
+      await import('../services/candidate-visibility');
+    const openable = await openRowsOnly(
+      req.user.id,
+      await prisma.user.findMany({
+        where: { id: { in: candidateIds }, role: Role.CANDIDATE },
+        select: { id: true },
+      }),
+      (c) => c.id
+    );
+    if (openable.length === 0) {
       throw new AppError('None of these are candidates.', 400, 'NOT_CANDIDATES');
+    }
+    const keepable = await collectableCandidateIds(
+      req.user.id,
+      openable.map((c) => c.id)
+    );
+    const candidates = openable.filter((c) => keepable.has(c.id));
+    if (candidates.length === 0) {
+      throw new AppError(COLLECT_PLAN_MESSAGE, 402, 'PLAN_REQUIRED');
     }
 
     // Add candidates (skipDuplicates handles already-added candidates)

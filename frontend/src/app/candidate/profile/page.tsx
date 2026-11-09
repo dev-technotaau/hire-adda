@@ -145,6 +145,8 @@ export default function CandidateProfilePage() {
   const [parseStartedAt, setParseStartedAt] = useState<string | null>(null);
   const [parsedResumeData, setParsedResumeData] = useState<ParsedResumeData | null>(null);
   const [resumeParseApplied, setResumeParseApplied] = useState(false);
+  // Applying parsed data saves the profile: how that save is going
+  const [parseSaveState, setParseSaveState] = useState<'saving' | 'saved' | 'failed' | null>(null);
   // Monthly AI-parse allowance (1 free, 5 on Candidate Premium).
   const { quota: parseQuota } = useResumeParseQuota();
   const parseLimitReached = parseQuota?.remaining === 0;
@@ -152,6 +154,9 @@ export default function CandidateProfilePage() {
   const [showResumePreview, setShowResumePreview] = useState(false);
   const [showActiveResumePreview, setShowActiveResumePreview] = useState(false);
   const [resumeTemplateId, setResumeTemplateId] = useState<string>('classic');
+  // What goes on the resume besides the profile: availability (on), personal details (off)
+  const [resumePreferences, setResumePreferences] = useState(true);
+  const [resumePersonal, setResumePersonal] = useState(false);
 
   const { data: profileData, isLoading } = useQuery({
     queryKey: QUERY_KEYS.CANDIDATES.PROFILE,
@@ -307,7 +312,6 @@ export default function CandidateProfilePage() {
       queryClient.invalidateQueries({ queryKey: QUERY_KEYS.CANDIDATES.PROFILE });
       queryClient.invalidateQueries({ queryKey: QUERY_KEYS.CANDIDATES.COMPLETENESS });
       queryClient.invalidateQueries({ queryKey: QUERY_KEYS.CANDIDATES.DASHBOARD });
-      showToast.success('Profile updated successfully!');
     },
     onError: (err) => {
       const error = err as unknown as ApiError;
@@ -329,7 +333,11 @@ export default function CandidateProfilePage() {
   });
 
   const generateResumeMutation = useMutation({
-    mutationFn: () => candidateService.generateResume(resumeTemplateId),
+    mutationFn: () =>
+      candidateService.generateResume(resumeTemplateId, {
+        preferences: resumePreferences,
+        personal: resumePersonal,
+      }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: QUERY_KEYS.CANDIDATES.PROFILE });
       setShowResumePreview(true);
@@ -433,16 +441,24 @@ export default function CandidateProfilePage() {
     });
   };
 
-  const handleSave = async () => {
+  /**
+   * Save the profile as given: the form, or the form with parsed resume data
+   * just applied (that save can't wait for the state to update). Resolves
+   * true once it saved; a failure has already been explained in a toast.
+   */
+  const saveProfile = async (
+    data: UpdateCandidateRequest,
+    successMessage = 'Profile updated successfully!',
+  ): Promise<boolean> => {
     // Update name on the User model if changed
     const { user } = useAuthStore.getState();
     const nameChanged =
-      form.firstName !== (user?.firstName || '') || form.lastName !== (user?.lastName || '');
-    if (nameChanged && form.firstName?.trim() && form.lastName?.trim()) {
+      data.firstName !== (user?.firstName || '') || data.lastName !== (user?.lastName || '');
+    if (nameChanged && data.firstName?.trim() && data.lastName?.trim()) {
       try {
         const res = await authService.updateProfile({
-          firstName: form.firstName.trim(),
-          lastName: form.lastName.trim(),
+          firstName: data.firstName.trim(),
+          lastName: data.lastName.trim(),
         });
         if (res.data?.user) {
           useAuthStore.getState().setUser(res.data.user);
@@ -450,20 +466,20 @@ export default function CandidateProfilePage() {
       } catch (err) {
         const error = err as unknown as ApiError;
         showToast.error(error.message || 'Failed to update name');
-        return;
+        return false;
       }
     }
 
     // Update candidate profile
-    const { firstName: _fn, lastName: _ln, ...profileFields } = form;
+    const { firstName: _fn, lastName: _ln, ...profileFields } = data;
     const payload = {
       ...profileFields,
-      dob: form.dob ? new Date(form.dob).toISOString() : undefined,
-      dateOfAvailability: form.dateOfAvailability
-        ? new Date(form.dateOfAvailability).toISOString()
+      dob: data.dob ? new Date(data.dob).toISOString() : undefined,
+      dateOfAvailability: data.dateOfAvailability
+        ? new Date(data.dateOfAvailability).toISOString()
         : undefined,
-      passportExpiryDate: form.passportExpiryDate
-        ? new Date(form.passportExpiryDate).toISOString()
+      passportExpiryDate: data.passportExpiryDate
+        ? new Date(data.passportExpiryDate).toISOString()
         : undefined,
       // Prisma Decimal fields serialize as strings — coerce back to numbers for Zod
       currSalary: profileFields.currSalary != null ? Number(profileFields.currSalary) : undefined,
@@ -476,7 +492,18 @@ export default function CandidateProfilePage() {
           ? Number(profileFields.expectedSalaryMax)
           : undefined,
     };
-    updateMutation.mutate(payload);
+    try {
+      await updateMutation.mutateAsync(payload);
+      showToast.success(successMessage);
+      return true;
+    } catch {
+      // The mutation's onError has said why
+      return false;
+    }
+  };
+
+  const handleSave = async () => {
+    await saveProfile(form);
   };
 
   const handleUploadOnly = useCallback(async () => {
@@ -511,36 +538,35 @@ export default function CandidateProfilePage() {
     parseResumeMutation.mutate();
   }, [parseResumeMutation]);
 
-  const handleApplyParsedFields = useCallback(
-    (fields: Partial<ApplyableResumeFields>) => {
-      // ApplyableResumeFields keys match UpdateCandidateRequest keys
-      // 1:1 — INCLUDING firstName/lastName. Although those two live
-      // on the User record (not the CandidateProfile), the profile
-      // form treats them as first-class fields: PersonalSection has
-      // input bindings for `form.firstName`/`form.lastName`, and
-      // handleSave detects when they differ from the cached User and
-      // pushes the diff to authService.updateProfile.
-      //
-      // Earlier this handler dispatched authService.updateProfile
-      // *immediately* and excluded firstName/lastName from the
-      // form-state spread. That caused a regression: the parsed name
-      // hit the User record via the immediate call, but the form
-      // inputs kept the old name. When the user clicked Save, the
-      // nameChanged check (form.firstName vs user.firstName) found a
-      // mismatch and overwrote the just-applied name back to the
-      // stale form value. Net effect: the parsed name disappeared.
-      //
-      // Spread everything into form state instead — same path as
-      // every other field — and let Save persist it.
-      for (const [k, v] of Object.entries(fields)) {
-        if (v === undefined || v === null) continue;
-        updateField(k as keyof UpdateCandidateRequest, v as never);
-      }
-      setResumeParseApplied(true);
-      showToast.success("Parsed data applied to profile! Don't forget to save your changes.");
-    },
-    [updateField],
-  );
+  /**
+   * Parsed resume data onto the profile, and the profile saved straight
+   * away (9 Nov 2026: candidates had to press Save after applying, and
+   * many left without). The fields go into the form too, so a save that
+   * fails leaves them there to correct and save.
+   *
+   * firstName/lastName are applied like every other field: they live on
+   * the User record, and saveProfile sends a changed name there. (Sending
+   * the name on its own here, as this once did, let a later Save put the
+   * old name back.)
+   */
+  const applyParsedAndSave = async (fields: Partial<ApplyableResumeFields>): Promise<boolean> => {
+    // ApplyableResumeFields keys match UpdateCandidateRequest keys 1:1
+    const applied = Object.fromEntries(
+      Object.entries(fields).filter(([, v]) => v !== undefined && v !== null),
+    ) as Partial<UpdateCandidateRequest>;
+    const next: UpdateCandidateRequest = { ...form, ...applied };
+    setForm(next);
+    setFormDirty(JSON.stringify(next) !== initialFormRef.current);
+    setParseSaveState('saving');
+    const saved = await saveProfile(next, 'Resume details added to your profile and saved.');
+    setParseSaveState(saved ? 'saved' : 'failed');
+    return saved;
+  };
+
+  const handleApplyParsedFields = (fields: Partial<ApplyableResumeFields>) => {
+    setResumeParseApplied(true);
+    void applyParsedAndSave(fields);
+  };
 
   if (isLoading) {
     return (
@@ -1130,17 +1156,39 @@ export default function CandidateProfilePage() {
                               />
                             )}
 
-                            {/* Applied confirmation */}
-                            {resumeParseApplied && (
+                            {/* Applied: saved to the profile straight away */}
+                            {resumeParseApplied && parseSaveState === 'saving' && (
+                              <div className="flex items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg-secondary)] p-4">
+                                <Loader2 className="text-primary h-5 w-5 animate-spin" />
+                                <p className="text-sm font-medium text-[var(--text)]">
+                                  Saving your resume details to your profile…
+                                </p>
+                              </div>
+                            )}
+                            {resumeParseApplied && parseSaveState === 'saved' && (
                               <div className="flex items-center gap-2 rounded-lg border border-green-200 bg-green-50 p-4">
                                 <Sparkles className="h-5 w-5 text-green-600" />
                                 <div>
                                   <p className="text-sm font-medium text-green-800">
-                                    Resume data applied!
+                                    Resume details saved to your profile!
                                   </p>
                                   <p className="text-xs text-green-600">
-                                    The extracted data has been applied to your profile fields.
-                                    Don&apos;t forget to save your changes.
+                                    Look through each section: anything you change is saved with
+                                    Save Changes.
+                                  </p>
+                                </div>
+                              </div>
+                            )}
+                            {resumeParseApplied && parseSaveState === 'failed' && (
+                              <div className="flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 p-4">
+                                <AlertTriangle className="h-5 w-5 text-amber-600" />
+                                <div>
+                                  <p className="text-sm font-medium text-amber-800">
+                                    Your resume details are in the form but weren&apos;t saved
+                                  </p>
+                                  <p className="text-xs text-amber-700">
+                                    Check the fields the message pointed to, then click Save
+                                    Changes.
                                   </p>
                                 </div>
                               </div>
@@ -1154,7 +1202,7 @@ export default function CandidateProfilePage() {
                 {/* AI Resume Parser — for parsing existing (already uploaded) resume */}
                 {profile?.resume && !resumeUploaded && (
                   <div id="parse-resume">
-                    <ResumeParserSection updateField={updateField} />
+                    <ResumeParserSection onApplyFields={applyParsedAndSave} />
                   </div>
                 )}
 
@@ -1409,6 +1457,42 @@ export default function CandidateProfilePage() {
 
                     <ResumeTemplatePicker value={resumeTemplateId} onChange={setResumeTemplateId} />
 
+                    {/* Optional parts: everything else on the profile always goes in */}
+                    <div className="space-y-2 rounded-lg border border-[var(--border)] bg-[var(--bg-secondary)] p-3">
+                      <p className="text-xs font-semibold tracking-wide text-[var(--text-secondary)] uppercase">
+                        Also include
+                      </p>
+                      <label className="flex cursor-pointer items-start gap-2 text-sm text-[var(--text)]">
+                        <input
+                          type="checkbox"
+                          className="mt-0.5 h-4 w-4 accent-[var(--primary)]"
+                          checked={resumePreferences}
+                          onChange={(e) => setResumePreferences(e.target.checked)}
+                        />
+                        <span>
+                          Availability and job preferences
+                          <span className="block text-xs text-[var(--text-muted)]">
+                            Notice period, preferred locations, relocation, job types and work modes
+                          </span>
+                        </span>
+                      </label>
+                      <label className="flex cursor-pointer items-start gap-2 text-sm text-[var(--text)]">
+                        <input
+                          type="checkbox"
+                          className="mt-0.5 h-4 w-4 accent-[var(--primary)]"
+                          checked={resumePersonal}
+                          onChange={(e) => setResumePersonal(e.target.checked)}
+                        />
+                        <span>
+                          Personal details
+                          <span className="block text-xs text-[var(--text-muted)]">
+                            Date of birth, gender, marital status, nationality and hometown. Salary,
+                            category and disability are never printed.
+                          </span>
+                        </span>
+                      </label>
+                    </div>
+
                     <Button
                       variant="outline"
                       onClick={() => generateResumeMutation.mutate()}
@@ -1460,12 +1544,10 @@ export default function CandidateProfilePage() {
 }
 
 function ResumeParserSection({
-  updateField,
+  onApplyFields,
 }: {
-  updateField: <K extends keyof UpdateCandidateRequest>(
-    key: K,
-    value: UpdateCandidateRequest[K],
-  ) => void;
+  /** Puts parsed resume data on the profile and saves it (the page's applyParsedAndSave) */
+  onApplyFields: (fields: Partial<ApplyableResumeFields>) => Promise<boolean>;
 }) {
   const queryClient = useQueryClient();
   const [polling, setPolling] = useState(false);
@@ -1539,18 +1621,10 @@ function ResumeParserSection({
   });
 
   const handleApplyFields = (fields: Partial<ApplyableResumeFields>) => {
-    // Same approach as the outer handler — see its comment for the
-    // full rationale. Spread firstName/lastName into form state along
-    // with every other field; handleSave on the profile page detects
-    // name diffs and persists them via authService.updateProfile.
-    // Doing it immediately here caused the parsed name to be reverted
-    // by handleSave's stale form value.
-    for (const [k, v] of Object.entries(fields)) {
-      if (v === undefined || v === null) continue;
-      updateField(k as keyof UpdateCandidateRequest, v as never);
-    }
-    showToast.success('Parsed data applied to profile!');
+    // The page puts them on the profile and saves it (its toast says how
+    // that went); see applyParsedAndSave
     setShowReview(false);
+    void onApplyFields(fields);
   };
 
   return (

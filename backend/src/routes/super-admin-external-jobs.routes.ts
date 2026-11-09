@@ -36,6 +36,7 @@ import {
   connectRequestFilterSchema,
 } from '../ingest/admin/connect-requests';
 import { connectionFilterSchema, staffDisconnectSchema } from '../ingest/admin/connections';
+import { applicantFilterSchema } from '../ingest/admin/applicants';
 import {
   operationUpdateSchema,
   scheduleFilterSchema,
@@ -970,6 +971,24 @@ router.post(
   ctrl.enterGovNotice
 );
 router.get('/government/notices/:id', P('government.view'), validate(idParams), ctrl.govNoticeForm);
+
+// ── Applicants: who went to apply on an employer's site through us ─────
+// (ingest/admin/applicants.ts). Contact details: their own view and export keys.
+router.get(
+  '/applicants',
+  P('applicants.view'),
+  validate({ query: applicantFilterSchema }),
+  ctrl.listApplicants
+);
+router.get(
+  '/applicants/export',
+  P('applicants.export'),
+  validate({
+    query: applicantFilterSchema.extend({ format: z.enum(['csv', 'xlsx']).default('csv') }),
+  }),
+  audit('EXTERNAL_JOBS_APPLICANTS_EXPORT', 'ExternalApplyLead'),
+  ctrl.exportApplicants
+);
 
 // ── Reports and takedowns ───────────────────────────────────────────────
 router.get(

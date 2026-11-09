@@ -77,6 +77,7 @@ import type { CandidateProfile } from '@/types/candidate';
 import type { CompanyProfile } from '@/types/employer';
 import type { AuditLog, JobApplication, JobPost } from '@/types/admin';
 import AuditHistoryLink from '@/components/audit/AuditHistoryLink';
+import CandidateResumesCard from '@/components/super-admin/CandidateResumesCard';
 
 type BadgeVariant = 'success' | 'warning' | 'error' | 'info' | 'neutral';
 
@@ -717,6 +718,8 @@ export default function AdminUserDetailPage() {
                   {user.role === 'CANDIDATE' && user.candidateProfile && (
                     <CandidateProfileViewer profile={user.candidateProfile} />
                   )}
+                  {/* Their resumes: uploaded, kept and generated (with the resume permission) */}
+                  {user.role === 'CANDIDATE' && <CandidateResumesCard userId={user.id} />}
                   {user.role === 'EMPLOYER' && user.companyProfile && (
                     <EmployerProfileViewer profile={user.companyProfile} />
                   )}

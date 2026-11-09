@@ -11,59 +11,11 @@ import {
   type ResumeTemplateConfig,
 } from '../config/resume-templates';
 import { presentResumeData } from './resume-view';
+import { DEMO_RESUME } from './resume-demo';
+import type { ResumeData } from './resume-document';
 
-export interface ResumeData {
-  fullName: string;
-  email: string;
-  phone: string;
-  location: string;
-  headline?: string;
-  linkedin?: string;
-  portfolio?: string;
-  github?: string;
-  summary?: string;
-  experience?: Array<{
-    title: string;
-    company: string;
-    location?: string;
-    startDate: string;
-    endDate: string;
-    description: string;
-    highlights?: string[];
-  }>;
-  education?: Array<{
-    institution: string;
-    degree: string;
-    field?: string;
-    year: string;
-    grade?: string;
-  }>;
-  skills?: string[];
-  certifications?: Array<{
-    name: string;
-    issuer: string;
-    date?: string;
-    credentialId?: string;
-    url?: string;
-  }>;
-  projects?: Array<{
-    name: string;
-    description?: string;
-    technologies?: string[];
-    url?: string;
-    role?: string;
-  }>;
-  awards?: Array<{
-    title: string;
-    issuer?: string;
-    date?: string;
-    description?: string;
-  }>;
-  languages?: Array<{
-    language: string;
-    proficiency: string;
-  }>;
-}
+// What a resume holds lives with the mapping from the profile (resume-document.ts)
+export type { ResumeData, ResumeOptions } from './resume-document';
 
 export interface ResumeReadinessItem {
   field: string;
@@ -95,7 +47,11 @@ export interface GenerateResumeOptions {
 export class ResumeGeneratorService {
   private static instance: ResumeGeneratorService;
   private readonly templateDir = path.join(__dirname, '../templates/resume');
+  // Its own Handlebars, so nothing registered elsewhere leaks into a resume
+  private readonly hbs = handlebars.create();
   private compiledCache = new Map<string, HandlebarsTemplateDelegate>();
+  /** The demo previews: the same until the templates change (a deploy) */
+  private previewCache = new Map<string, string>();
 
   private constructor() {}
 
@@ -135,12 +91,23 @@ export class ResumeGeneratorService {
     }
   }
 
+  /** Whether the candidate has Candidate Premium (the premium templates) right now. */
+  public async hasPremium(userId: string): Promise<boolean> {
+    try {
+      const { getActiveEntitlementsForUser } = await import('./entitlement.service');
+      const snapshot = await getActiveEntitlementsForUser(userId);
+      return Boolean(snapshot.features['feature.candidate_ai_resume_premium']);
+    } catch {
+      return false;
+    }
+  }
+
   private getCompiledTemplate(template: ResumeTemplateConfig): HandlebarsTemplateDelegate {
     const cached = this.compiledCache.get(template.id);
     if (cached) return cached;
     const filePath = path.join(this.templateDir, `${template.file}.hbs`);
     const html = fs.readFileSync(filePath, 'utf8');
-    const compiled = handlebars.compile(html);
+    const compiled = this.hbs.compile(html);
     this.compiledCache.set(template.id, compiled);
     return compiled;
   }
@@ -152,6 +119,8 @@ export class ResumeGeneratorService {
   public validateResumeReadiness(profile: {
     user: { firstName?: string | null; lastName?: string | null; email: string };
     phone?: string | null;
+    /** The account's mobile number: a resume can use it when the profile has no phone */
+    mobileNumber?: string | null;
     currentLocation?: string | null;
     bio?: string | null;
     headline?: string | null;
@@ -176,7 +145,7 @@ export class ResumeGeneratorService {
     if (!profile.user.email) {
       errors.push({ field: 'email', message: 'Add your email address', section: 'personal' });
     }
-    if (!profile.phone) {
+    if (!profile.phone && !profile.mobileNumber) {
       errors.push({ field: 'phone', message: 'Add your phone number', section: 'personal' });
     }
 
@@ -272,6 +241,37 @@ export class ResumeGeneratorService {
    * require an active `feature.candidate_ai_resume_premium` entitlement —
    * verified per-call against the latest snapshot.
    */
+  /**
+   * The resume as HTML, in a template: what the PDF prints, and what a
+   * preview shows. Dates, levels and links are worked out first
+   * (resume-view.ts), so every template shows the same information.
+   */
+  public renderHtml(templateId: string | undefined, data: ResumeData): string {
+    const template = getResumeTemplate(templateId ?? DEFAULT_RESUME_TEMPLATE_ID);
+    return this.getCompiledTemplate(template)(presentResumeData(data));
+  }
+
+  /**
+   * A template with the made-up candidate (resume-demo.ts), for the preview a
+   * candidate sees before they choose. Every template, free or premium: the
+   * demo is nobody's data.
+   */
+  public previewHtml(templateId: string): string {
+    const template = getResumeTemplate(templateId);
+    const cached = this.previewCache.get(template.id);
+    if (cached) return cached;
+    const html = this.renderHtml(template.id, DEMO_RESUME);
+    this.previewCache.set(template.id, html);
+    return html;
+  }
+
+  /**
+   * Generates a PDF resume from the provided data using the requested template.
+   *
+   * Free template (`classic`) is available to every candidate. Paid templates
+   * require an active `feature.candidate_ai_resume_premium` entitlement —
+   * verified per-call against the latest snapshot.
+   */
   public async generateResume(
     data: ResumeData,
     options: GenerateResumeOptions = {}
@@ -281,9 +281,7 @@ export class ResumeGeneratorService {
 
     let browser;
     try {
-      const compiled = this.getCompiledTemplate(template);
-      // Dates, language levels and links as a resume reads them (resume-view.ts)
-      const htmlContent = compiled(presentResumeData(data));
+      const htmlContent = this.renderHtml(template.id, data);
 
       browser = await puppeteer.launch({
         args: ['--no-sandbox', '--disable-setuid-sandbox'],
@@ -292,11 +290,15 @@ export class ResumeGeneratorService {
 
       const page = await browser.newPage();
       await page.setContent(htmlContent, { waitUntil: 'networkidle0' });
+      // Print styles (the @page size and margins each template sets)
+      await page.emulateMediaType('print');
 
       const pdfBuffer = await page.pdf({
         format: 'A4',
         printBackground: true,
-        margin: { top: '20px', right: '20px', bottom: '20px', left: '20px' },
+        // Each template sets its own page margins (@page), so a two-column
+        // design can run its sidebar to the edge
+        preferCSSPageSize: true,
       });
 
       return Buffer.from(pdfBuffer);

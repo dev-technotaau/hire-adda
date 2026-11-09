@@ -15,8 +15,11 @@ export interface RecommendedCandidate {
   currentLocation: string | null;
   matchScore?: number;
   /**
-   * A job's matches only: the company already has their contact (unlocked,
-   * applied to another of its jobs, or delivered by Assisted Hiring)
+   * The company may see their contact (unlocked, applied to one of its jobs,
+   * delivered by Assisted Hiring, or an unlimited-unlock plan). A job's
+   * matches carry only this flag; the employer-wide recommendations (Find
+   * Candidates, read as CandidateProfile cards) also carry the contact then,
+   * and nulls otherwise, like search results.
    */
   contactUnlocked?: boolean;
   user?: {

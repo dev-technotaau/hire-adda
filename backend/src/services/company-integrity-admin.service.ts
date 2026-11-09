@@ -225,6 +225,7 @@ const SUMMARY_SELECT = {
   publicSearchable: true,
   mergedIntoId: true,
   accountType: true,
+  hiringType: true,
   foundedYear: true,
   gstNumber: true,
   panNumber: true,

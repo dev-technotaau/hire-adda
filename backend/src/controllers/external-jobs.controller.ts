@@ -19,6 +19,7 @@ import * as notices from '../ingest/admin/notices';
 import * as companies from '../ingest/admin/companies';
 import * as rules from '../ingest/admin/rules';
 import * as reports from '../ingest/admin/reports';
+import * as applicants from '../ingest/admin/applicants';
 import * as analytics from '../ingest/admin/analytics';
 import * as settings from '../ingest/admin/settings';
 import { startBulk, type BulkRequest } from '../ingest/warehouse/bulk';
@@ -573,6 +574,19 @@ export const listReports = wrap(async (req, res) => ok(res, await reports.listRe
 export const resolveReport = wrap(async (req, res) =>
   ok(res, await reports.resolveReport(id(req), req.body, actor(req)))
 );
+
+// ── Applicants: who went to apply through us (ingest/admin/applicants.ts) ──
+export const listApplicants = wrap(async (req, res) =>
+  ok(res, await applicants.listApplicants(q(req)))
+);
+export const exportApplicants = wrap(async (req, res) => {
+  const format = (req.query.format === 'xlsx' ? 'xlsx' : 'csv') as 'csv' | 'xlsx';
+  sendFile(
+    res,
+    await applicants.exportApplicants(q(req), format),
+    `external-job-applicants-${new Date().toISOString().slice(0, 10)}`
+  );
+});
 
 // ── Analytics ───────────────────────────────────────────────────────────
 export const getAnalytics = wrap(async (req, res) => ok(res, await analytics.analytics(q(req))));

@@ -470,6 +470,16 @@ export const AUDIT_ACTIONS: Record<string, AuditActionDef> = {
   CANCEL_ORDER: { category: 'FINANCE', severity: 'WARNING' },
   CANCEL_PENDING_DOWNGRADE: { category: 'FINANCE', severity: 'WARNING' },
   CANCEL_SUBSCRIPTION: { category: 'FINANCE', severity: 'WARNING' },
+  CANDIDATE_DATA_CVS_EXPORTED: {
+    category: 'ADMIN',
+    severity: 'WARNING',
+    label: 'Candidate CVs downloaded in a bundle',
+  },
+  CANDIDATE_DATA_EXPORTED: {
+    category: 'ADMIN',
+    severity: 'WARNING',
+    label: 'Candidate data exported',
+  },
   CANDIDATE_LIST_ADD: { category: 'USER', severity: 'INFO', label: 'Candidates added to a list' },
   CANDIDATE_LIST_CREATE: { category: 'USER', severity: 'INFO' },
   CANDIDATE_LIST_DELETE: { category: 'USER', severity: 'NOTICE' },
@@ -858,6 +868,11 @@ export const AUDIT_ACTIONS: Record<string, AuditActionDef> = {
   EMPLOYMENT_VERIFICATION_CONTACT: { category: 'ADMIN', severity: 'INFO' },
   ENTITLEMENT_EXPIRED: { category: 'FINANCE', severity: 'INFO', label: 'Plan access expired' },
   EXTERNAL_JOBS_ANALYTICS_EXPORT: { category: 'ADMIN', severity: 'WARNING' },
+  EXTERNAL_JOBS_APPLICANTS_EXPORT: {
+    category: 'ADMIN',
+    severity: 'WARNING',
+    label: 'External job applicants exported',
+  },
   EXTERNAL_JOBS_COUNSEL_GATE: { category: 'ADMIN', severity: 'CRITICAL' },
   EXTERNAL_JOBS_ENGINE_STATE: { category: 'ADMIN', severity: 'CRITICAL' },
   EXTERNAL_JOBS_HIDE_ALL: { category: 'ADMIN', severity: 'INFO' },
@@ -977,12 +992,39 @@ export const AUDIT_ACTIONS: Record<string, AuditActionDef> = {
     label: 'Job published at its scheduled time',
   },
   JOB_REPORT_RESOLVE: { category: 'ADMIN', severity: 'INFO' },
+  // Jobs from companies that aren't verified, reviewed before going live
+  // (job-review.service.ts, 10 Nov 2026)
+  JOB_REVIEW_APPROVE: {
+    category: 'ADMIN',
+    severity: 'NOTICE',
+    label: 'Job approved after review: it went live',
+  },
+  JOB_REVIEW_AUTO_APPROVED: {
+    category: 'USER',
+    severity: 'INFO',
+    label: 'Job went live without review: its company was verified',
+  },
+  JOB_REVIEW_REJECT: {
+    category: 'ADMIN',
+    severity: 'WARNING',
+    label: 'Job not approved after review: sent back to the employer',
+  },
+  JOB_REVIEW_WITHDRAW: {
+    category: 'USER',
+    severity: 'INFO',
+    label: 'Job taken back from review by the employer',
+  },
   JOB_ROUTE_CREATE: { category: 'ADMIN', severity: 'INFO' },
   JOB_ROUTE_DELETE: { category: 'ADMIN', severity: 'WARNING' },
   JOB_ROUTE_FIELD_POLICY: { category: 'ADMIN', severity: 'INFO' },
   JOB_ROUTE_PAUSE: { category: 'ADMIN', severity: 'NOTICE' },
   JOB_ROUTE_UPDATE: { category: 'ADMIN', severity: 'NOTICE' },
   JOB_SAVE_TOGGLE: { category: 'USER', severity: 'INFO', label: 'Job saved or unsaved' },
+  JOB_SENT_TO_REVIEW: {
+    category: 'USER',
+    severity: 'INFO',
+    label: 'Scheduled job sent for review: its company is not verified',
+  },
   JOB_SCHEDULED_RUN_CANCEL: { category: 'ADMIN', severity: 'WARNING' },
   JOB_SCHEDULED_RUN_CREATE: { category: 'ADMIN', severity: 'INFO' },
   JOB_SOURCE_ACTIVATE: {
@@ -1065,6 +1107,11 @@ export const AUDIT_ACTIONS: Record<string, AuditActionDef> = {
   RESUME_DOWNLOAD: { category: 'READ', severity: 'INFO' },
   RESUME_PARSE: { category: 'USER', severity: 'INFO', label: 'Resume parsed' },
   RESUME_SUBSCRIPTION: { category: 'FINANCE', severity: 'NOTICE' },
+  RESUME_INSIGHTS_EXPORTED: {
+    category: 'ADMIN',
+    severity: 'NOTICE',
+    label: 'Resume builder or parsing activity exported',
+  },
   RESUME_UPLOAD: { category: 'USER', severity: 'NOTICE', label: 'Resume Upload' },
   RESUME_USE_GENERATED: { category: 'USER', severity: 'INFO', label: 'Generated resume chosen' },
   RESUME_WATERMARK_BULK_DOWNLOAD: {

@@ -1959,6 +1959,32 @@ export interface BlocklistInput {
 
 // ── Reports ──────────────────────────────────────────────────────────────
 
+/** Who went to apply on an employer's site through us (External Jobs → Applicants). */
+export type ApplicantKind = 'GUEST' | 'CANDIDATE';
+
+export interface ApplicantRow {
+  id: string;
+  kind: ApplicantKind;
+  /** The candidate's account; null for a guest */
+  userId: string | null;
+  name: string;
+  email: string;
+  location: string | null;
+  /** Where the last click came from (card, detail, ...) */
+  surface: string | null;
+  clicks: number;
+  firstAt: string;
+  lastAt: string;
+  jobPost: {
+    id: string;
+    slug: string | null;
+    title: string;
+    status: string;
+    company: { id: string; companyName: string; slug: string | null } | null;
+    source: { id: string; key: string; displayName: string } | null;
+  };
+}
+
 export interface JobReportRow {
   id: string;
   jobPostId: string;

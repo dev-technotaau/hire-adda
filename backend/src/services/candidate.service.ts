@@ -1,6 +1,5 @@
 import { prisma } from '../config/prisma';
 import logger from '../config/logger';
-import { redis } from '../config/redis';
 import { AppError } from '../middleware/error';
 import type { CandidateProfile } from '@prisma/client';
 import { uploadImage, uploadOptions, deleteImage, extractPublicId } from '../config/cloudinary';
@@ -11,16 +10,13 @@ import { publishEvent } from '../kafka/producer';
 import { KafkaTopics } from '../kafka/topics';
 import { trackEvent, getClientId } from './analytics.service';
 import { moderationService } from './moderation.service';
-
-/**
- * How long a candidate stays "already charged" against a searcher's
- * SEARCH_RESULT pool. Re-viewing within this window is free; once it lapses
- * (after inactivity) the dedup set expires and a fresh view re-bills. The
- * window is refreshed on every new charge, so an actively-searching
- * employer keeps their dedup history for the life of their plan. 60 days
- * comfortably covers monthly / quarterly plan periods.
- */
-const SEARCH_RESULT_DEDUP_TTL_SECONDS = 60 * 24 * 60 * 60;
+import {
+  assertCandidateOpenTo,
+  companyNameFor,
+  toCandidateCard,
+  withoutHiddenCandidates,
+} from './candidate-visibility';
+import { meterCandidateResults } from './search-metering';
 
 export class CandidateService {
   /**
@@ -438,6 +434,11 @@ export class CandidateService {
 
     const isPrivilegedSearcher = searcherRole === 'ADMIN' || searcherRole === 'SUPER_ADMIN';
 
+    // The company candidates' "Hide from these companies" lists are matched
+    // against (candidate-visibility.ts). Staff search everyone.
+    const hiddenFromCompany =
+      !isPrivilegedSearcher && searcherUserId ? await companyNameFor(searcherUserId) : null;
+
     /**
      * Post-process a page of results before it leaves the service:
      *
@@ -452,104 +453,30 @@ export class CandidateService {
      *     searcher hasn't unlocked (and who hasn't applied to them), the
      *     same rule as the detail endpoint. Without this, search results
      *     hand out contacts for free and CV unlocks never get consumed.
+     *
+     * Before both (9 Nov 2026): candidates kept away from this employer
+     * (deactivated or suspended, or hiding from its company), read from the
+     * database as they are now, are never shown nor charged for. After both:
+     * each row is cut to what a card shows (candidate-visibility.ts
+     * toCandidateCard), not the whole profile.
      */
     const finalizeResultsPage = async (rows: any[]): Promise<any[]> => {
       if (isPrivilegedSearcher || !searcherUserId || rows.length === 0) return rows;
-      let out = rows;
+      let out = await withoutHiddenCandidates(
+        searcherUserId,
+        rows,
+        (r) => r.userId ?? r.user?.id,
+        hiddenFromCompany
+      );
 
-      try {
-        const { getActiveEntitlementsForUser, consumeResource } =
-          await import('./entitlement.service');
-        const snap = await getActiveEntitlementsForUser(searcherUserId);
-        if (!snap.features['feature.search_unlimited']) {
-          const pool = snap.resources.SEARCH_RESULT;
-          if (pool) {
-            const remaining = Math.max(0, pool.totalRemaining);
-
-            // Per-candidate dedup. The SEARCH_RESULT pool reflects the
-            // UNIQUE candidates this searcher has accessed — NOT raw row
-            // impressions. Re-viewing the same candidate across pages,
-            // filter tweaks, refetches, or repeat searches must not
-            // re-consume; without dedup the pool drains far faster than the
-            // distinct candidates actually viewed (which reads as "the whole
-            // result set got consumed"). Within a single forward-paginated
-            // search every row is unique, so this still bills ~per page.
-            const dedupKey = `search:charged:${searcherUserId}`;
-            const pageIds = out
-              .map((r) => (r.userId ?? r.user?.id) as string | undefined)
-              .filter((id): id is string => Boolean(id));
-            let alreadyCharged = new Set<string>();
-            try {
-              if (pageIds.length > 0) {
-                // ioredis auto-pipelines these into a single round-trip.
-                const flags = await Promise.all(pageIds.map((id) => redis.sismember(dedupKey, id)));
-                alreadyCharged = new Set(pageIds.filter((_, i) => Number(flags[i]) === 1));
-              }
-            } catch {
-              // Redis unavailable — degrade to "nothing pre-charged" so the
-              // page is billed as before rather than served free.
-              alreadyCharged = new Set();
-            }
-
-            // Walk the page in order: already-charged rows are free to
-            // re-view; each NEW candidate spends 1 unit until the pool budget
-            // runs out; new candidates past the budget are dropped so the
-            // pool can never be over-spent (replaces the old blanket page
-            // truncation, while still letting paid-for rows stay visible).
-            let budget = remaining;
-            const toCharge: string[] = [];
-            const kept: any[] = [];
-            for (const row of out) {
-              const cid: string | undefined = row.userId ?? row.user?.id;
-              if (cid && alreadyCharged.has(cid)) {
-                kept.push(row);
-                continue;
-              }
-              if (budget > 0) {
-                kept.push(row);
-                budget -= 1;
-                if (cid) toCharge.push(cid);
-              }
-              // else: new candidate but pool exhausted — drop from this page
-            }
-            out = kept;
-
-            if (toCharge.length > 0) {
-              try {
-                await consumeResource({
-                  userId: searcherUserId,
-                  unit: 'SEARCH_RESULT',
-                  amount: toCharge.length,
-                  refType: 'SEARCH',
-                  notes: `Candidate search — ${toCharge.length} new result(s) charged (page ${page})`,
-                });
-                // Mark as charged only AFTER a successful consume, so a lost
-                // race doesn't hand out free future views. Best-effort — a
-                // missed marker just risks re-charging that candidate later.
-                try {
-                  await redis.sadd(dedupKey, ...toCharge);
-                  await redis.expire(dedupKey, SEARCH_RESULT_DEDUP_TTL_SECONDS);
-                } catch {
-                  /* dedup marker is best-effort */
-                }
-              } catch (err) {
-                // Results already assembled — a lost race here under-counts
-                // one page rather than failing the search.
-                logger.warn('SEARCH_RESULT consumption failed', {
-                  searcherUserId,
-                  count: toCharge.length,
-                  err: err instanceof Error ? err.message : err,
-                });
-              }
-            }
-          }
-        }
-      } catch (err) {
-        logger.warn('SEARCH_RESULT metering skipped — snapshot read failed', {
-          searcherUserId,
-          err: err instanceof Error ? err.message : err,
-        });
-      }
+      // SEARCH_RESULT metering (search-metering.ts, shared with
+      // recommendations and similar candidates)
+      out = await meterCandidateResults(
+        searcherUserId,
+        out,
+        (r) => r.userId ?? r.user?.id,
+        (n) => `Candidate search — ${n} new result(s) charged (page ${page})`
+      );
 
       try {
         const { getContactVisibilitySet } = await import('./cv-unlock.service');
@@ -595,7 +522,7 @@ export class CandidateService {
         }));
       }
 
-      return out;
+      return out.map(toCandidateCard);
     };
 
     // 1. Try Elasticsearch — only when actual search criteria exist (not just page/limit/sortBy)
@@ -611,6 +538,7 @@ export class CandidateService {
             ...filters,
             from: skip,
             size: cappedLimit,
+            hiddenFromCompany: hiddenFromCompany ?? undefined,
           }
         );
 
@@ -660,7 +588,11 @@ export class CandidateService {
 
     // 2. Prisma DB fallback — used when no search criteria or when ES fails
     {
-      const where: any = {};
+      // Employers see live accounts only (candidate-visibility.ts); the
+      // filters below add to `user.is`
+      const where: any = isPrivilegedSearcher
+        ? {}
+        : { user: { is: { isActive: true, isSuspended: false } } };
 
       if (filters.keyword) {
         const kw = filters.keyword;
@@ -1219,6 +1151,12 @@ export class CandidateService {
     });
     if (!profile) throw new AppError('Candidate not found', 404);
 
+    // An employer opens a candidate only if they may (candidate-visibility.ts):
+    // not a deactivated or suspended account, nor one hiding from its
+    // company, unless they applied to one of its jobs. Staff open anyone.
+    const employerView = requester?.role === 'EMPLOYER';
+    if (employerView) await assertCandidateOpenTo(requester.id, profile.userId);
+
     // Resolve Premium markers (verified badge, profile boost) so employers
     // see the trust signal on candidate detail. Best-effort — if the
     // entitlement service errors we still return the profile.
@@ -1255,6 +1193,24 @@ export class CandidateService {
     // Strip raw R2 URLs — employers must use the signed download endpoint
     return {
       ...profile,
+      // What an employer never gets, unlocked or not (9 Nov 2026): the
+      // passport, the home address and exact location, the companies the
+      // candidate hides from, the raw parsed resume and their notification
+      // settings. The employer's profile page shows none of them.
+      ...(employerView
+        ? {
+            passportNumber: null,
+            passportExpiryDate: null,
+            addressLine1: null,
+            addressLine2: null,
+            pincode: null,
+            latitude: null,
+            longitude: null,
+            blockedCompanies: [],
+            parsedResumeData: null,
+            notificationPreferences: null,
+          }
+        : {}),
       ...(contactUnlocked
         ? {}
         : {

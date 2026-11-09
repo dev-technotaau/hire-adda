@@ -123,7 +123,9 @@ function limitReachedMessage(quota: ResumeParseQuota): string {
  * 429 because the frontend's API client retries every 429.
  */
 export async function reserveResumeParse(
-  userId: string
+  userId: string,
+  /** The file's type, kept with the parse for the resume insights page */
+  details: { mimeType?: string } = {}
 ): Promise<{ usageId: string; startedAt: string; quota: ResumeParseQuota }> {
   const reserved = await withLock(`lock:resume-parse:${userId}`, 30, async () => {
     const now = new Date();
@@ -151,7 +153,7 @@ export async function reserveResumeParse(
     }
 
     const usage = await prisma.resumeParseUsage.create({
-      data: { userId },
+      data: { userId, mimeType: details.mimeType ?? null },
       select: { id: true, createdAt: true },
     });
     return {
@@ -171,6 +173,23 @@ export async function reserveResumeParse(
   return reserved;
 }
 
+/** What a finished parse produced, or why it failed (the resume insights page). */
+export interface ResumeParseOutcome {
+  fileSize?: number;
+  /** 0 to 1 */
+  confidence?: number;
+  warningCount?: number;
+  skillCount?: number;
+  experienceCount?: number;
+  educationCount?: number;
+  /** The parser's own work: fetching the file, OCR, extraction */
+  durationMs?: number;
+  attempts?: number;
+  /** gemini, or regex-fallback */
+  extractor?: string;
+  error?: string;
+}
+
 /**
  * Record how a parse ended. FAILED gives the allowance back. Only moves a row
  * out of QUEUED, so a late or repeated event can't flip a finished parse.
@@ -178,13 +197,32 @@ export async function reserveResumeParse(
  */
 export async function finishResumeParse(
   usageId: string | undefined,
-  status: 'SUCCEEDED' | 'FAILED'
+  status: 'SUCCEEDED' | 'FAILED',
+  outcome: ResumeParseOutcome = {}
 ): Promise<void> {
   if (!usageId) return;
+  const whole = (n: number | undefined) =>
+    n === undefined || !Number.isFinite(n) ? undefined : Math.round(n);
   try {
     await prisma.resumeParseUsage.updateMany({
       where: { id: usageId, status: ResumeParseStatus.QUEUED },
-      data: { status: ResumeParseStatus[status], completedAt: new Date() },
+      data: {
+        status: ResumeParseStatus[status],
+        completedAt: new Date(),
+        fileSize: whole(outcome.fileSize),
+        confidence:
+          outcome.confidence !== undefined && Number.isFinite(outcome.confidence)
+            ? Math.max(0, Math.min(1, outcome.confidence))
+            : undefined,
+        warningCount: whole(outcome.warningCount),
+        skillCount: whole(outcome.skillCount),
+        experienceCount: whole(outcome.experienceCount),
+        educationCount: whole(outcome.educationCount),
+        durationMs: whole(outcome.durationMs),
+        attempts: whole(outcome.attempts),
+        extractor: outcome.extractor?.slice(0, 40),
+        error: outcome.error?.slice(0, 500),
+      },
     });
   } catch (err) {
     logger.warn('Failed to record resume parse outcome', {

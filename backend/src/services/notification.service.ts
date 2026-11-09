@@ -1513,6 +1513,100 @@ class NotificationService {
   }
 
   /**
+   * The employer's job waits for our team before going live: the company
+   * isn't verified (job-review.service.ts, 10 Nov 2026). In-app and email;
+   * going live is `notifyJobPosted`.
+   */
+  async notifyJobSentForReview(
+    employerUserId: string,
+    jobTitle: string,
+    jobId: string,
+    opts: { scheduled?: boolean } = {}
+  ): Promise<void> {
+    const user = await prisma.user.findUnique({
+      where: { id: employerUserId },
+      select: { email: true, firstName: true, isEmailVerified: true },
+    });
+    if (!user) return;
+
+    const link = `/employer/jobs/${jobId}`;
+    const channels: NotificationChannel[] = ['in_app'];
+    let emailOptions;
+    if (user.isEmailVerified) {
+      channels.push('email');
+      const { jobSentForReviewEmail } = await import('../templates/email/job-review');
+      const tmpl = jobSentForReviewEmail({
+        name: user.firstName,
+        jobTitle,
+        link: `${frontendBase()}${link}`,
+        verifyLink: `${frontendBase()}/employer/verification`,
+        scheduled: opts.scheduled,
+      });
+      emailOptions = { to: user.email, subject: tmpl.subject, html: tmpl.html, text: tmpl.text };
+    }
+
+    await this.send({
+      userId: employerUserId,
+      title: 'Job sent for review',
+      message: opts.scheduled
+        ? `"${jobTitle}" reached its scheduled time. Your company isn't verified yet, so our team checks it first: it goes live as soon as it's approved.`
+        : `"${jobTitle}" goes live as soon as our team approves it. Verify your company and your jobs go live without review.`,
+      type: NotificationType.INFO,
+      category: 'job',
+      link,
+      metadata: { jobId },
+      channels,
+      emailOptions,
+    });
+  }
+
+  /**
+   * Our team didn't approve the employer's job: it's a draft again, with the
+   * reason (job-review.service.ts). In-app and email.
+   */
+  async notifyJobNotApproved(
+    employerUserId: string,
+    jobTitle: string,
+    jobId: string,
+    reason: string,
+    opts: { creditReturned?: boolean } = {}
+  ): Promise<void> {
+    const user = await prisma.user.findUnique({
+      where: { id: employerUserId },
+      select: { email: true, firstName: true, isEmailVerified: true },
+    });
+    if (!user) return;
+
+    const link = `/employer/jobs/${jobId}/edit`;
+    const channels: NotificationChannel[] = ['in_app'];
+    let emailOptions;
+    if (user.isEmailVerified) {
+      channels.push('email');
+      const { jobNotApprovedEmail } = await import('../templates/email/job-review');
+      const tmpl = jobNotApprovedEmail({
+        name: user.firstName,
+        jobTitle,
+        reason,
+        editLink: `${frontendBase()}${link}`,
+        creditReturned: Boolean(opts.creditReturned),
+      });
+      emailOptions = { to: user.email, subject: tmpl.subject, html: tmpl.html, text: tmpl.text };
+    }
+
+    await this.send({
+      userId: employerUserId,
+      title: 'Job not approved',
+      message: `"${jobTitle}" wasn't approved: ${reason}${opts.creditReturned ? ' The job credit it used is back on your plan.' : ''} Edit it and send it again.`,
+      type: NotificationType.WARNING,
+      category: 'job',
+      link,
+      metadata: { jobId },
+      channels,
+      emailOptions,
+    });
+  }
+
+  /**
    * Notify applicants that a job has been closed (email + in-app)
    */
   async notifyJobClosed(jobId: string, jobTitle: string, companyName: string): Promise<void> {

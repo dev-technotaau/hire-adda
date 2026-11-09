@@ -21,6 +21,11 @@ export async function handleScheduledPublish(job: Job) {
           // A company held for an identity check, or restricted, publishes
           // nothing; its scheduled jobs wait (company-integrity.service).
           company: { integrityStatus: CompanyIntegrityStatus.CLEAR },
+          // Only a job paid for, inside its paid period (services/job-credit.ts,
+          // 9 Nov 2026): scheduling a draft spends its credit when it's saved.
+          // An unpaid copy, or one whose period ran out, waits for the employer.
+          jobCreditAt: { not: null },
+          OR: [{ paidUntil: null }, { paidUntil: { gt: new Date() } }],
         },
         select: {
           id: true,
@@ -28,7 +33,7 @@ export async function handleScheduledPublish(job: Job) {
           companyId: true,
           location: true,
           publishedAt: true,
-          company: { select: { userId: true } },
+          company: { select: { userId: true, isVerified: true } },
         },
       });
 
@@ -41,6 +46,15 @@ export async function handleScheduledPublish(job: Job) {
       for (const sj of scheduledJobs) {
         // Distributed lock prevents double-publish if multiple instances run this cron
         const result = await withLock(`lock:job-publish:${sj.id}`, 300, async () => {
+          // A company that isn't verified (lost the badge since it scheduled,
+          // or scheduled before 10 Nov 2026) doesn't put jobs live itself:
+          // the job goes to our team instead (job-review.service.ts)
+          const { goesToReview, sendDueScheduledJobToReview } =
+            await import('../services/job-review.service');
+          if (await goesToReview({ isVerified: Boolean(sj.company?.isVerified) })) {
+            await sendDueScheduledJobToReview(sj.id);
+            return true;
+          }
           await prisma.jobPost.update({
             where: { id: sj.id },
             // Goes live now, so alerts and search count it as new from today,

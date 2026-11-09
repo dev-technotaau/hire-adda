@@ -1,367 +1,312 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
-    <meta charset="utf-8">
-    <style>
-        * { margin: 0; padding: 0; box-sizing: border-box; }
+<meta charset="utf-8">
+<title>{{fullName}} — Resume</title>
+<style>
+  /* Modern (premium): a teal sidebar card beside the story. The card is drawn
+     on every page (a fixed element repeats in print), so a second page keeps
+     the design. */
+  @page { size: A4; margin: 10mm; }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body {
+    font-family: 'Liberation Sans', Arial, Helvetica, sans-serif;
+    font-size: 12px;
+    line-height: 1.5;
+    color: #1f2937;
+  }
+  a { color: inherit; text-decoration: none; overflow-wrap: anywhere; }
+  .icon { width: 12px; height: 12px; flex-shrink: 0; }
 
-        body {
-            font-family: 'Segoe UI', 'Helvetica Neue', Arial, sans-serif;
-            font-size: 11px;
-            line-height: 1.5;
-            color: #111827;
-            max-width: 760px;
-            margin: 0 auto;
-        }
+  .page { display: grid; grid-template-columns: 64mm 1fr; column-gap: 8mm; }
+  .sidebar-bg {
+    position: fixed; top: 0; bottom: 0; left: 0; width: 64mm; z-index: -1;
+    border-radius: 10px;
+    background: linear-gradient(180deg, #0f766e 0%, #115e59 100%);
+  }
+  @media screen {
+    html { background: #e5e7eb; }
+    /* isolation: the sidebar's z-index -1 then sits above the sheet's white, not under it */
+    .page { position: relative; isolation: isolate; width: 210mm; min-height: 297mm; margin: 0 auto; padding: 10mm; background: #fff; box-shadow: 0 4px 24px rgba(15, 23, 42, .12); }
+    .sidebar-bg { position: absolute; top: 10mm; bottom: 10mm; left: 10mm; }
+  }
 
-        a { color: #0f766e; text-decoration: none; overflow-wrap: anywhere; }
+  /* ── Sidebar ── */
+  .side { color: #ecfdf5; padding: 9mm 6mm 8mm 6mm; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+  .avatar {
+    width: 58px; height: 58px; border-radius: 50%;
+    border: 2px solid rgba(255,255,255,.75);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 22px; font-weight: 700; letter-spacing: 1px; color: #fff;
+    background: rgba(255,255,255,.12);
+  }
+  .name { font-size: 23px; font-weight: 700; line-height: 1.15; color: #fff; margin-top: 12px; }
+  .headline { font-size: 12px; color: #99f6e4; margin-top: 5px; font-weight: 700; line-height: 1.35; }
+  .years { font-size: 10.5px; color: #ccfbf1; margin-top: 3px; }
+  .side-section { margin-top: 16px; break-inside: avoid; page-break-inside: avoid; }
+  .side-title {
+    font-size: 10.5px; font-weight: 700; letter-spacing: .8px; text-transform: uppercase;
+    color: #5eead4; padding-bottom: 4px; margin-bottom: 7px; border-bottom: 1px solid rgba(255,255,255,.18);
+  }
+  .side-row { display: flex; align-items: flex-start; gap: 7px; font-size: 11px; margin-bottom: 5px; color: #f0fdfa; }
+  .side-row .icon { margin-top: 2px; color: #5eead4; }
+  .skill { margin-bottom: 6px; }
+  .skill-head { display: flex; justify-content: space-between; font-size: 11px; color: #f0fdfa; }
+  .skill-head small { color: #99f6e4; font-size: 10px; }
+  .track { height: 5px; border-radius: 3px; background: rgba(255,255,255,.18); margin-top: 3px; overflow: hidden; }
+  .track i { display: block; height: 100%; border-radius: 3px; background: #5eead4; }
+  .tags { display: flex; flex-wrap: wrap; gap: 4px; }
+  .tag { font-size: 10px; padding: 2px 7px; border-radius: 9px; border: 1px solid rgba(255,255,255,.35); color: #f0fdfa; }
+  .side-item { font-size: 11px; margin-bottom: 6px; }
+  .side-item b { color: #fff; }
+  .side-item div { color: #ccfbf1; font-size: 10px; }
+  .dots { display: inline-flex; gap: 3px; }
+  .dots b { width: 6px; height: 6px; border-radius: 50%; background: rgba(255,255,255,.25); }
+  .dots b.on { background: #5eead4; }
+  .lang { display: flex; justify-content: space-between; align-items: center; font-size: 11px; margin-bottom: 4px; color: #f0fdfa; }
+  .fact { font-size: 11px; margin-bottom: 4px; color: #f0fdfa; }
+  .fact span { display: block; font-size: 9.5px; color: #99f6e4; text-transform: uppercase; letter-spacing: .6px; }
 
-        .layout {
-            display: flex;
-            min-height: 100%;
-            position: relative;
-            z-index: 1;
-        }
-
-        /* ── Sidebar ── */
-        /* The colour is a fixed strip, which print repeats on every page at full height */
-        .sidebar-bg {
-            position: fixed;
-            top: 0;
-            bottom: 0;
-            left: 0;
-            width: 240px;
-            background: #0f766e;
-            z-index: 0;
-        }
-
-        .sidebar {
-            width: 240px;
-            flex-shrink: 0;
-            color: #ecfdf5;
-            padding: 28px 22px;
-        }
-
-        .sidebar a { color: #99f6e4; overflow-wrap: anywhere; }
-
-        .sidebar .name {
-            font-size: 22px;
-            font-weight: 700;
-            letter-spacing: -0.3px;
-            line-height: 1.15;
-        }
-
-        .sidebar .headline {
-            font-size: 11.5px;
-            color: #a7f3d0;
-            margin-top: 4px;
-            font-weight: 400;
-        }
-
-        .sidebar-section {
-            margin-top: 22px;
-            break-inside: avoid;
-            page-break-inside: avoid;
-        }
-
-        .sidebar-title {
-            font-size: 10px;
-            font-weight: 700;
-            color: #99f6e4;
-            text-transform: uppercase;
-            letter-spacing: 1.5px;
-            margin-bottom: 8px;
-            padding-bottom: 4px;
-            border-bottom: 1px solid rgba(153, 246, 228, 0.3);
-        }
-
-        .sidebar-row {
-            font-size: 10.5px;
-            color: #ecfdf5;
-            margin-bottom: 5px;
-            line-height: 1.5;
-        }
-
-        .sidebar-row .label {
-            font-size: 9.5px;
-            color: #99f6e4;
-            text-transform: uppercase;
-            letter-spacing: 0.5px;
-            display: block;
-            margin-bottom: 1px;
-        }
-
-        .sidebar-tag-list {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 4px;
-        }
-
-        .sidebar-tag {
-            background: rgba(255, 255, 255, 0.1);
-            color: #ecfdf5;
-            padding: 3px 8px;
-            border-radius: 4px;
-            font-size: 10px;
-        }
-
-        /* ── Main column ── */
-        .main {
-            flex: 1;
-            padding: 32px 30px;
-            background: #ffffff;
-        }
-
-        /* A section may run onto the next page; its entries and title don't split */
-        .section {
-            margin-bottom: 18px;
-        }
-
-        .section-title {
-            font-size: 12.5px;
-            font-weight: 700;
-            color: #0f766e;
-            text-transform: uppercase;
-            letter-spacing: 1.5px;
-            margin-bottom: 12px;
-            padding-bottom: 4px;
-            border-bottom: 2px solid #0f766e;
-            break-after: avoid;
-            page-break-after: avoid;
-        }
-
-        .summary-text {
-            font-size: 11px;
-            color: #374151;
-            line-height: 1.7;
-            white-space: pre-line;
-        }
-
-        .entry {
-            margin-bottom: 14px;
-            break-inside: avoid;
-            page-break-inside: avoid;
-            border-left: 3px solid #99f6e4;
-            padding-left: 12px;
-        }
-
-        .entry-header {
-            display: flex;
-            justify-content: space-between;
-            align-items: baseline;
-            margin-bottom: 2px;
-        }
-
-        .entry-title {
-            font-weight: 600;
-            font-size: 12px;
-            color: #111827;
-        }
-
-        .entry-subtitle {
-            color: #4b5563;
-            font-size: 11px;
-            display: block;
-            margin-bottom: 1px;
-        }
-
-        .entry-date {
-            font-size: 10px;
-            color: #0f766e;
-            white-space: nowrap;
-            font-weight: 600;
-        }
-
-        .entry-description {
-            font-size: 10.5px;
-            color: #374151;
-            margin-top: 4px;
-            white-space: pre-line;
-        }
-
-        .entry-highlights {
-            margin: 5px 0 0 0;
-            padding-left: 16px;
-        }
-
-        .entry-highlights li {
-            font-size: 10.5px;
-            color: #374151;
-            margin-bottom: 2px;
-        }
-
-        .project-entry {
-            margin-bottom: 10px;
-            page-break-inside: avoid;
-        }
-
-        .project-name {
-            font-weight: 600;
-            font-size: 11.5px;
-            color: #111827;
-        }
-
-        .project-role {
-            color: #4b5563;
-            font-size: 11px;
-        }
-
-        .project-tech {
-            font-size: 10px;
-            color: #0f766e;
-            margin-top: 2px;
-            font-style: italic;
-        }
-
-        .project-desc {
-            font-size: 10.5px;
-            color: #374151;
-            margin-top: 2px;
-            white-space: pre-line;
-        }
-
-        .cert-entry, .award-entry {
-            margin-bottom: 7px;
-        }
-
-        .cert-name, .award-title {
-            font-weight: 600;
-            font-size: 11px;
-            color: #111827;
-        }
-
-        .cert-issuer, .award-issuer {
-            color: #4b5563;
-            font-size: 10.5px;
-        }
-
-        .cert-meta {
-            font-size: 9.5px;
-            color: #6b7280;
-        }
-    </style>
+  /* ── Main column ── */
+  .main { padding-top: 7mm; }
+  .section { margin-bottom: 15px; }
+  .section-title {
+    font-size: 13px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; color: #0f766e;
+    margin-bottom: 9px; break-after: avoid; page-break-after: avoid;
+  }
+  .section-title::after { content: ''; display: block; width: 32px; height: 3px; border-radius: 2px; background: #14b8a6; margin-top: 4px; }
+  .summary { color: #334155; white-space: pre-line; }
+  .timeline { margin-left: 5px; padding-left: 15px; border-left: 2px solid #ccfbf1; }
+  .entry { margin-bottom: 12px; break-inside: avoid; page-break-inside: avoid; }
+  .entry:last-child { margin-bottom: 0; }
+  .timeline .entry::before { content: ''; float: left; box-sizing: border-box; width: 12px; height: 12px; margin: 3px 0 0 -22px; border-radius: 50%; background: #fff; border: 3px solid #0f766e; }
+  .entry-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+  .entry-title { font-size: 13px; font-weight: 700; color: #0f172a; }
+  .entry-dates { font-size: 10.5px; font-weight: 700; color: #0f766e; white-space: nowrap; background: #f0fdfa; padding: 1px 7px; border-radius: 9px; }
+  .entry-org { color: #0f766e; font-weight: 700; margin-top: 1px; }
+  .entry-meta { font-size: 10.5px; color: #64748b; }
+  .entry-text { margin-top: 4px; color: #334155; white-space: pre-line; }
+  .bullets { list-style: none; margin-top: 4px; }
+  .bullets li { padding-left: 13px; margin-top: 2px; color: #334155; }
+  .bullets li::before { content: ''; display: inline-block; width: 6px; height: 2px; margin: 0 6px 0 -12px; vertical-align: 3px; background: #14b8a6; }
+  .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
+  .chip { font-size: 10px; font-weight: 700; padding: 2px 8px; border-radius: 9px; background: #f0fdfa; color: #115e59; border: 1px solid #ccfbf1; }
+  .link { font-size: 10.5px; color: #0f766e; }
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 18px; }
+  .item { margin-bottom: 8px; break-inside: avoid; page-break-inside: avoid; }
+  .item-title { font-weight: 700; color: #0f172a; }
+  .item-meta { font-size: 10.5px; color: #64748b; }
+</style>
 </head>
 <body>
-    <div class="sidebar-bg"></div>
-    <div class="layout">
-        <!-- Sidebar -->
-        <aside class="sidebar">
-            <div class="name">{{fullName}}</div>
-            {{#if headline}}<div class="headline">{{headline}}</div>{{/if}}
+<div class="page">
+  <div class="sidebar-bg"></div>
 
-            <div class="sidebar-section">
-                <div class="sidebar-title">Contact</div>
-                {{#if email}}<div class="sidebar-row"><span class="label">Email</span>{{email}}</div>{{/if}}
-                {{#if phone}}<div class="sidebar-row"><span class="label">Phone</span>{{phone}}</div>{{/if}}
-                {{#if location}}<div class="sidebar-row"><span class="label">Location</span>{{location}}</div>{{/if}}
-                {{#if linkedin}}<div class="sidebar-row"><span class="label">LinkedIn</span><a href="{{linkedin}}">{{linkedinLabel}}</a></div>{{/if}}
-                {{#if github}}<div class="sidebar-row"><span class="label">GitHub</span><a href="{{github}}">{{githubLabel}}</a></div>{{/if}}
-                {{#if portfolio}}<div class="sidebar-row"><span class="label">Portfolio</span><a href="{{portfolio}}">{{portfolioLabel}}</a></div>{{/if}}
-            </div>
+  <aside class="side">
+    <div class="avatar">{{initials}}</div>
+    <div class="name">{{fullName}}</div>
+    {{#if headline}}<div class="headline">{{headline}}</div>{{/if}}
+    {{#if experienceText}}<div class="years">{{experienceText}}</div>{{/if}}
 
-            {{#if skills.length}}
-            <div class="sidebar-section">
-                <div class="sidebar-title">Skills</div>
-                <div class="sidebar-tag-list">
-                    {{#each skills}}<span class="sidebar-tag">{{this}}</span>{{/each}}
-                </div>
-            </div>
-            {{/if}}
-
-            {{#if languages.length}}
-            <div class="sidebar-section">
-                <div class="sidebar-title">Languages</div>
-                {{#each languages}}<div class="sidebar-row">{{language}} <span style="color:#a7f3d0;">({{proficiency}})</span></div>{{/each}}
-            </div>
-            {{/if}}
-        </aside>
-
-        <!-- Main content -->
-        <main class="main">
-            {{#if summary}}
-            <div class="section">
-                <div class="section-title">Profile</div>
-                <p class="summary-text">{{summary}}</p>
-            </div>
-            {{/if}}
-
-            {{#if experience.length}}
-            <div class="section">
-                <div class="section-title">Experience</div>
-                {{#each experience}}
-                <div class="entry">
-                    <div class="entry-header">
-                        <span class="entry-title">{{title}}</span>
-                        <span class="entry-date">{{startDate}} – {{endDate}}</span>
-                    </div>
-                    <span class="entry-subtitle">{{company}}{{#if location}} · {{location}}{{/if}}</span>
-                    {{#if description}}<div class="entry-description">{{description}}</div>{{/if}}
-                    {{#if highlights}}
-                    <ul class="entry-highlights">
-                        {{#each highlights}}<li>{{this}}</li>{{/each}}
-                    </ul>
-                    {{/if}}
-                </div>
-                {{/each}}
-            </div>
-            {{/if}}
-
-            {{#if education.length}}
-            <div class="section">
-                <div class="section-title">Education</div>
-                {{#each education}}
-                <div class="entry">
-                    <div class="entry-header">
-                        <span class="entry-title">{{degree}}{{#if field}}, {{field}}{{/if}}</span>
-                        {{#if year}}<span class="entry-date">{{year}}</span>{{/if}}
-                    </div>
-                    <span class="entry-subtitle">{{institution}}{{#if grade}} · Grade: {{grade}}{{/if}}</span>
-                </div>
-                {{/each}}
-            </div>
-            {{/if}}
-
-            {{#if projects.length}}
-            <div class="section">
-                <div class="section-title">Projects</div>
-                {{#each projects}}
-                <div class="project-entry">
-                    <div>
-                        <span class="project-name">{{name}}</span>
-                        {{#if role}}<span class="project-role"> – {{role}}</span>{{/if}}
-                        {{#if url}} · <a href="{{url}}">link</a>{{/if}}
-                    </div>
-                    {{#if technologies}}<div class="project-tech">{{#each technologies}}{{this}}{{#unless @last}} · {{/unless}}{{/each}}</div>{{/if}}
-                    {{#if description}}<div class="project-desc">{{description}}</div>{{/if}}
-                </div>
-                {{/each}}
-            </div>
-            {{/if}}
-
-            {{#if certifications.length}}
-            <div class="section">
-                <div class="section-title">Certifications</div>
-                {{#each certifications}}
-                <div class="cert-entry">
-                    <span class="cert-name">{{name}}</span> <span class="cert-issuer">— {{issuer}}</span>
-                    <div class="cert-meta">{{#if date}}{{date}}{{/if}}{{#if credentialId}} · ID: {{credentialId}}{{/if}}{{#if url}} · <a href="{{url}}">verify</a>{{/if}}</div>
-                </div>
-                {{/each}}
-            </div>
-            {{/if}}
-
-            {{#if awards.length}}
-            <div class="section">
-                <div class="section-title">Awards</div>
-                {{#each awards}}
-                <div class="award-entry">
-                    <span class="award-title">{{title}}</span>{{#if issuer}} <span class="award-issuer">— {{issuer}}</span>{{/if}}{{#if date}} <span class="cert-meta">({{date}})</span>{{/if}}
-                    {{#if description}}<div class="entry-description">{{description}}</div>{{/if}}
-                </div>
-                {{/each}}
-            </div>
-            {{/if}}
-        </main>
+    <div class="side-section">
+      <div class="side-title">Contact</div>
+      {{#each contact}}<div class="side-row">{{{icon}}}<span>{{#if url}}<a href="{{url}}">{{text}}</a>{{else}}{{text}}{{/if}}</span></div>{{/each}}
+      {{#each links}}<div class="side-row">{{{icon}}}<a href="{{url}}">{{label}}</a></div>{{/each}}
     </div>
+
+    {{#if hasSkills}}
+    <div class="side-section">
+      <div class="side-title">Skills</div>
+      {{#each skillLevels}}
+      <div class="skill">
+        <div class="skill-head"><span>{{name}}</span><small>{{#if levelLabel}}{{levelLabel}}{{/if}}{{#if years}} · {{years}}{{/if}}</small></div>
+        {{#if pct}}<div class="track"><i style="width: {{pct}}%"></i></div>{{/if}}
+      </div>
+      {{/each}}
+      {{#if skillTags.length}}<div class="tags" style="margin-top: 6px;">{{#each skillTags}}<span class="tag">{{this}}</span>{{/each}}</div>{{/if}}
+    </div>
+    {{/if}}
+
+    {{#if itSkills.length}}
+    <div class="side-section">
+      <div class="side-title">Tools and technologies</div>
+      {{#each itSkills}}<div class="side-item"><b>{{name}}</b>{{#if meta}}<div>{{meta}}{{#if levelLabel}} · {{levelLabel}}{{/if}}</div>{{else}}{{#if levelLabel}}<div>{{levelLabel}}</div>{{/if}}{{/if}}</div>{{/each}}
+    </div>
+    {{/if}}
+
+    {{#if languages.length}}
+    <div class="side-section">
+      <div class="side-title">Languages</div>
+      {{#each languages}}
+      <div class="lang"><span>{{language}}{{#if levelLabel}} <small style="color:#99f6e4">· {{levelLabel}}</small>{{/if}}</span>{{#if dots}}<span class="dots">{{#each dots}}<b class="{{#if this}}on{{/if}}"></b>{{/each}}</span>{{/if}}</div>
+      {{/each}}
+    </div>
+    {{/if}}
+
+    {{#if certifications.length}}
+    <div class="side-section">
+      <div class="side-title">Certifications</div>
+      {{#each certifications}}<div class="side-item"><b>{{name}}</b><div>{{issuer}}{{#if date}} · {{date}}{{/if}}</div>{{#if credentialId}}<div>Credential {{credentialId}}</div>{{/if}}{{#if url}}<div><a href="{{url}}">{{urlLabel}}</a></div>{{/if}}</div>{{/each}}
+    </div>
+    {{/if}}
+
+    {{#if interestsAndHobbies.length}}
+    <div class="side-section">
+      <div class="side-title">Interests</div>
+      <div class="tags">{{#each interestsAndHobbies}}<span class="tag">{{this}}</span>{{/each}}</div>
+    </div>
+    {{/if}}
+
+    {{#if availability.length}}
+    <div class="side-section">
+      <div class="side-title">Availability</div>
+      {{#each availability}}<div class="fact"><span>{{label}}</span>{{value}}</div>{{/each}}
+    </div>
+    {{/if}}
+
+    {{#if personal.length}}
+    <div class="side-section">
+      <div class="side-title">Personal details</div>
+      {{#each personal}}<div class="fact"><span>{{label}}</span>{{value}}</div>{{/each}}
+    </div>
+    {{/if}}
+  </aside>
+
+  <main class="main">
+    {{#if summary}}
+    <section class="section">
+      <h2 class="section-title">About me</h2>
+      <p class="summary">{{summary}}</p>
+    </section>
+    {{/if}}
+
+    {{#if experience.length}}
+    <section class="section">
+      <h2 class="section-title">Experience</h2>
+      <div class="timeline">
+        {{#each experience}}
+        <div class="entry">
+          <div class="entry-head"><div class="entry-title">{{title}}</div>{{#if dates}}<div class="entry-dates">{{dates}}</div>{{/if}}</div>
+          <div class="entry-org">{{company}}{{#if location}} <span class="entry-meta">· {{location}}</span>{{/if}}</div>
+          {{#if meta}}<div class="entry-meta">{{meta}}</div>{{/if}}
+          {{#if description}}<div class="entry-text">{{description}}</div>{{/if}}
+          {{#if highlights}}<ul class="bullets">{{#each highlights}}<li>{{this}}</li>{{/each}}</ul>{{/if}}
+        </div>
+        {{/each}}
+      </div>
+    </section>
+    {{/if}}
+
+    {{#if projects.length}}
+    <section class="section">
+      <h2 class="section-title">Projects</h2>
+      {{#each projects}}
+      <div class="entry">
+        <div class="entry-head"><div class="entry-title">{{name}}</div>{{#if dates}}<div class="entry-dates">{{dates}}</div>{{/if}}</div>
+        {{#if meta}}<div class="entry-meta">{{meta}}</div>{{/if}}
+        {{#if description}}<div class="entry-text">{{description}}</div>{{/if}}
+        {{#if technologies}}<div class="chips">{{#each technologies}}<span class="chip">{{this}}</span>{{/each}}</div>{{/if}}
+        {{#if url}}<div class="link"><a href="{{url}}">{{urlLabel}}</a></div>{{/if}}
+      </div>
+      {{/each}}
+    </section>
+    {{/if}}
+
+    {{#if education.length}}
+    <section class="section">
+      <h2 class="section-title">Education</h2>
+      {{#each education}}
+      <div class="entry">
+        <div class="entry-head"><div class="entry-title">{{degree}}{{#if field}}, {{field}}{{/if}}</div>{{#if dates}}<div class="entry-dates">{{dates}}</div>{{/if}}</div>
+        <div class="entry-org">{{institution}}{{#if grade}} <span class="entry-meta">· {{grade}}</span>{{/if}}</div>
+        {{#if meta}}<div class="entry-meta">{{meta}}</div>{{/if}}
+        {{#if description}}<div class="entry-text">{{description}}</div>{{/if}}
+        {{#if activities}}<div class="entry-text">{{activities}}</div>{{/if}}
+      </div>
+      {{/each}}
+    </section>
+    {{/if}}
+
+    {{#if publications.length}}
+    <section class="section">
+      <h2 class="section-title">Publications</h2>
+      {{#each publications}}
+      <div class="item">
+        <div class="item-title">{{title}}</div>
+        {{#if meta}}<div class="item-meta">{{meta}}</div>{{/if}}
+        {{#if authors}}<div class="item-meta">{{authors}}</div>{{/if}}
+        {{#if description}}<div class="entry-text">{{description}}</div>{{/if}}
+        {{#if url}}<div class="link"><a href="{{url}}">{{urlLabel}}</a></div>{{/if}}
+      </div>
+      {{/each}}
+    </section>
+    {{/if}}
+
+    {{#if patents.length}}
+    <section class="section">
+      <h2 class="section-title">Patents</h2>
+      {{#each patents}}
+      <div class="item">
+        <div class="item-title">{{title}}</div>
+        {{#if meta}}<div class="item-meta">{{meta}}</div>{{/if}}
+        {{#if inventors}}<div class="item-meta">Inventors: {{inventors}}</div>{{/if}}
+        {{#if description}}<div class="entry-text">{{description}}</div>{{/if}}
+        {{#if url}}<div class="link"><a href="{{url}}">{{urlLabel}}</a></div>{{/if}}
+      </div>
+      {{/each}}
+    </section>
+    {{/if}}
+
+    {{#if awards.length}}
+    <section class="section">
+      <h2 class="section-title">Awards</h2>
+      <div class="grid-2">
+        {{#each awards}}
+        <div class="item">
+          <div class="item-title">{{title}}</div>
+          <div class="item-meta">{{issuer}}{{#if date}}{{#if issuer}} · {{/if}}{{date}}{{/if}}</div>
+          {{#if description}}<div class="entry-text">{{description}}</div>{{/if}}
+        </div>
+        {{/each}}
+      </div>
+    </section>
+    {{/if}}
+
+    {{#if volunteering.length}}
+    <section class="section">
+      <h2 class="section-title">Volunteering</h2>
+      {{#each volunteering}}
+      <div class="item">
+        <div class="item-title">{{role}}{{#if organization}}, {{organization}}{{/if}}</div>
+        <div class="item-meta">{{dates}}{{#if cause}}{{#if dates}} · {{/if}}{{cause}}{{/if}}</div>
+        {{#if description}}<div class="entry-text">{{description}}</div>{{/if}}
+      </div>
+      {{/each}}
+    </section>
+    {{/if}}
+
+    <div class="grid-2">
+      {{#if memberships.length}}
+      <section class="section">
+        <h2 class="section-title">Memberships</h2>
+        {{#each memberships}}<div class="item"><div class="item-title">{{organization}}</div><div class="item-meta">{{role}}{{#if dates}}{{#if role}} · {{/if}}{{dates}}{{/if}}{{#if membershipId}} · ID {{membershipId}}{{/if}}</div>{{#if description}}<div class="entry-text">{{description}}</div>{{/if}}</div>{{/each}}
+      </section>
+      {{/if}}
+      {{#if courses.length}}
+      <section class="section">
+        <h2 class="section-title">Courses</h2>
+        {{#each courses}}<div class="item"><div class="item-title">{{name}}</div>{{#if meta}}<div class="item-meta">{{meta}}</div>{{/if}}{{#if url}}<div class="link"><a href="{{url}}">{{urlLabel}}</a></div>{{/if}}</div>{{/each}}
+      </section>
+      {{/if}}
+      {{#if testScores.length}}
+      <section class="section">
+        <h2 class="section-title">Test scores</h2>
+        {{#each testScores}}<div class="item"><div class="item-title">{{name}}: {{score}}</div>{{#if date}}<div class="item-meta">{{date}}</div>{{/if}}{{#if description}}<div class="entry-text">{{description}}</div>{{/if}}</div>{{/each}}
+      </section>
+      {{/if}}
+    </div>
+  </main>
+</div>
 </body>
 </html>

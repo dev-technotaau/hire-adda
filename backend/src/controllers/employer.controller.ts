@@ -437,6 +437,20 @@ export const getProfileCompleteness = async (
 };
 
 /**
+ * Of the candidates picked for an export, the ones the employer may open
+ * (candidate-visibility.ts); a 404 when none are left.
+ */
+async function openCandidateIds(employerUserId: string, ids: string[]): Promise<string[]> {
+  const { candidatesOpenTo } = await import('../services/candidate-visibility');
+  const open = await candidatesOpenTo(employerUserId, ids);
+  const kept = ids.filter((id) => open.has(id));
+  if (kept.length === 0) {
+    throw new AppError('None of these candidates can be exported.', 404, 'CANDIDATES_NOT_FOUND');
+  }
+  return kept;
+}
+
+/**
  * Bulk Export Candidates (CSV/Excel)
  */
 export const bulkExportCandidates = async (
@@ -461,13 +475,18 @@ export const bulkExportCandidates = async (
       throw new AppError('Format must be csv or xlsx', 400, 'INVALID_FORMAT');
     }
 
+    // Only candidates the employer may open: not ones kept away from it
+    // (deactivated, suspended or hiding from its company) unless they
+    // applied to one of its jobs (candidate-visibility.ts)
+    const exportable = await openCandidateIds(req.user.id, candidateIds);
+
     // Queue the export job
     const { addDataExportJob } = await import('../jobs/data-export.queue');
     const job = await addDataExportJob({
       userId: req.user.id,
       exportType: 'CANDIDATE_EXPORT',
       format,
-      candidateIds,
+      candidateIds: exportable,
       requesterRole: req.user.role,
     });
 
@@ -501,6 +520,8 @@ export const bulkExportResumes = async (
     if (candidateIds.length > 100) {
       throw new AppError('Maximum 100 candidates per resume export', 400, 'LIMIT_EXCEEDED');
     }
+    // Only candidates the employer may open (see bulkExportCandidates)
+    const exportable = await openCandidateIds(req.user.id, candidateIds);
 
     // Resume access follows the CONTACT PAYWALL — resumes embed the
     // candidate's phone/email, so each candidate must be an applicant of
@@ -509,8 +530,8 @@ export const bulkExportResumes = async (
     // its saved lookup compared employerId against the company id while
     // saves store the user id — a dead branch.)
     const { getContactVisibilitySet } = await import('../services/cv-unlock.service');
-    const { all, visible } = await getContactVisibilitySet(req.user.id, candidateIds);
-    const unauthorizedIds = all ? [] : candidateIds.filter((id: string) => !visible.has(id));
+    const { all, visible } = await getContactVisibilitySet(req.user.id, exportable);
+    const unauthorizedIds = all ? [] : exportable.filter((id: string) => !visible.has(id));
     if (unauthorizedIds.length > 0) {
       throw new AppError(
         `Unlock ${unauthorizedIds.length} candidate(s) before exporting their resumes — resumes contain contact details.`,
@@ -524,7 +545,7 @@ export const bulkExportResumes = async (
     const job = await addDataExportJob({
       userId: req.user.id,
       exportType: 'RESUME_EXPORT',
-      candidateIds,
+      candidateIds: exportable,
     });
 
     res.status(202).json({
@@ -568,7 +589,12 @@ export const getCandidateMatchScore = async (
 };
 
 /**
- * Get similar candidates using Elasticsearch More Like This
+ * Candidates like this one (Elasticsearch "more like this"). Part of the CV
+ * database, so the route checks its plan, and sent like search results
+ * (9 Nov 2026): what a card shows, contacts through the paywall, live
+ * accounts only, never a candidate hiding from the company
+ * (candidate-visibility.ts). Before, it sent the raw index documents,
+ * contacts included, to any employer.
  */
 export const getSimilarCandidates = async (
   req: Request,
@@ -587,34 +613,70 @@ export const getSimilarCandidates = async (
 
     const elasticClient = (await import('../config/elasticsearch')).default;
     const { ELASTIC_INDICES } = await import('../constants');
+    const { blocksCompanyQuery } = await import('../utils/blocked-companies');
+    const { default: prisma } = await import('../config/prisma');
+    const visibility = await import('../services/candidate-visibility');
+
+    const companyName = await visibility.companyNameFor(req.user.id);
+    const keptAway = blocksCompanyQuery(companyName);
 
     const result = await (elasticClient.search as any)({
       index: ELASTIC_INDICES.CANDIDATES,
       size: limit,
+      _source: false,
       query: {
-        more_like_this: {
-          fields: [
-            'skills',
-            'currentRole',
-            'headline',
-            'currentIndustry',
-            'currentLocation',
-            'currentCompany',
-          ],
-          like: [
+        bool: {
+          must: [
             {
-              _index: ELASTIC_INDICES.CANDIDATES,
-              _id: candidateId,
+              more_like_this: {
+                fields: [
+                  'skills',
+                  'currentRole',
+                  'headline',
+                  'currentIndustry',
+                  'currentLocation',
+                  'currentCompany',
+                ],
+                like: [
+                  {
+                    _index: ELASTIC_INDICES.CANDIDATES,
+                    _id: candidateId,
+                  },
+                ],
+                min_term_freq: 1,
+                max_query_terms: 25,
+                min_doc_freq: 1,
+              },
             },
           ],
-          min_term_freq: 1,
-          max_query_terms: 25,
-          min_doc_freq: 1,
+          ...(keptAway ? { must_not: [keptAway] } : {}),
         },
       },
     });
 
-    const candidates = result.hits.hits.map((hit: any) => hit._source);
+    // The index's order, the database's current rows
+    const ids: string[] = result.hits.hits.map((hit: any) => hit._id);
+    const rank = new Map(ids.map((id, i) => [id, i]));
+    const rows = ids.length
+      ? await prisma.candidateProfile.findMany({
+          where: { id: { in: ids }, ...visibility.LIVE_CANDIDATE },
+          select: visibility.CANDIDATE_CARD_SELECT,
+        })
+      : [];
+    const shown = (
+      await visibility.withoutHiddenCandidates(req.user.id, rows, (r) => r.userId, companyName)
+    ).sort((x, y) => (rank.get(x.id) ?? 0) - (rank.get(y.id) ?? 0));
+    // Search results, as the search uses them (search-metering.ts)
+    const { meterCandidateResults } = await import('../services/search-metering');
+    const metered = await meterCandidateResults(
+      req.user.id,
+      shown,
+      (r) => r.userId,
+      (n) => `Similar candidates — ${n} new result(s) charged`
+    );
+    const candidates = (await visibility.withContactPaywall(req.user.id, metered)).map(
+      visibility.toCandidateCard
+    );
 
     res.json({
       status: 'success',

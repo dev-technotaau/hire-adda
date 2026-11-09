@@ -36,6 +36,8 @@ import Tag from '@/components/ui/Tag';
 import Tooltip from '@/components/ui/Tooltip';
 import JobContactVisibility from '@/components/jobs/JobContactVisibility';
 import JobMatchedCandidates from '@/components/jobs/JobMatchedCandidates';
+import JobReviewBanner from '@/components/jobs/JobReviewBanner';
+import JobReviewStatus from '@/components/jobs/JobReviewStatus';
 import { showToast } from '@/components/ui/Toast';
 import { jobService } from '@/services/job.service';
 import { useRecommendedCandidates } from '@/hooks/use-recommendations';
@@ -71,6 +73,7 @@ const statusBadgeMap: Record<string, BadgeVariant> = {
   DRAFT: 'warning',
   EXPIRED: 'error',
   PAUSED: 'warning',
+  PENDING_REVIEW: 'info',
 };
 
 const statusColorMap: Record<string, BadgeVariant> = {
@@ -239,6 +242,9 @@ export default function JobDetailPage() {
             { label: job.title },
           ]}
         />
+
+        {/* Not verified: jobs wait for our team before going live */}
+        <JobReviewBanner />
 
         {/* Job Header */}
         <Card>
@@ -409,6 +415,10 @@ export default function JobDetailPage() {
             </div>
           </div>
         </Card>
+
+        {/* Our team's review: waiting (it can be taken back), or not approved
+            with the reason */}
+        <JobReviewStatus job={job} canManage={canManageJobs && !synced} />
 
         {/* Vacancy tracker — visible whenever the job declares openings. Lets the
             employer record hires made off-platform, which is the only way those
@@ -596,6 +606,29 @@ export default function JobDetailPage() {
             })}
           </div>
         </Card>
+
+        {/* Candidates matching the job, right under its pipeline (9 Nov 2026: it
+            sat at the very bottom): where a job-posting plan's CV unlocks are spent */}
+        <JobMatchedCandidates
+          jobId={id}
+          candidates={aiCandidates}
+          searchHref={`${ROUTES.EMPLOYER.CANDIDATES}?${(() => {
+            const params = new URLSearchParams();
+            if (job.skillsRequired?.length) params.set('skills', job.skillsRequired.join(','));
+            if (job.location) params.set('location', job.location);
+            if (job.experienceMin != null)
+              params.set('experienceMin', job.experienceMin.toString());
+            if (job.experienceMax != null)
+              params.set('experienceMax', job.experienceMax.toString());
+            if (job.experienceLevel) params.set('experienceLevel', job.experienceLevel);
+            if (job.educationRequired) params.set('highestEducationLevel', job.educationRequired);
+            if (job.workMode) params.set('preferredWorkMode', job.workMode);
+            if (job.type) params.set('preferredJobType', job.type);
+            if (job.industry) params.set('industry', job.industry);
+            if (job.department) params.set('department', job.department);
+            return params.toString();
+          })()}`}
+        />
 
         {/* Job Details */}
         <div className="grid gap-6 lg:grid-cols-3">
@@ -1106,28 +1139,6 @@ export default function JobDetailPage() {
             <p className="text-sm text-[var(--text-secondary)]">{job.bondDetails}</p>
           </Card>
         )}
-
-        {/* Candidates matching the job: where a job-posting plan's CV unlocks are spent */}
-        <JobMatchedCandidates
-          jobId={id}
-          candidates={aiCandidates}
-          searchHref={`${ROUTES.EMPLOYER.CANDIDATES}?${(() => {
-            const params = new URLSearchParams();
-            if (job.skillsRequired?.length) params.set('skills', job.skillsRequired.join(','));
-            if (job.location) params.set('location', job.location);
-            if (job.experienceMin != null)
-              params.set('experienceMin', job.experienceMin.toString());
-            if (job.experienceMax != null)
-              params.set('experienceMax', job.experienceMax.toString());
-            if (job.experienceLevel) params.set('experienceLevel', job.experienceLevel);
-            if (job.educationRequired) params.set('highestEducationLevel', job.educationRequired);
-            if (job.workMode) params.set('preferredWorkMode', job.workMode);
-            if (job.type) params.set('preferredJobType', job.type);
-            if (job.industry) params.set('industry', job.industry);
-            if (job.department) params.set('department', job.department);
-            return params.toString();
-          })()}`}
-        />
 
         {/* Recent Applications */}
         {canSeeApplicants && (

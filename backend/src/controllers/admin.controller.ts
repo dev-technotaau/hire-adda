@@ -86,12 +86,14 @@ export const getUsers = async (req: Request, res: Response, next: NextFunction) 
       filters.verified = verifiedArray as ('email' | 'mobile' | 'whatsapp')[];
     }
 
-    // Employer account type / hiring type filters
-    if (req.query.accountType) {
-      filters.accountType = req.query.accountType as 'COMPANY' | 'INDIVIDUAL';
+    // Employer account type / hiring type filters (the Users list sends them).
+    // Only the enum's values: anything else went to Prisma as-is and failed
+    // the whole list.
+    if (req.query.accountType === 'COMPANY' || req.query.accountType === 'INDIVIDUAL') {
+      filters.accountType = req.query.accountType;
     }
-    if (req.query.hiringType) {
-      filters.hiringType = req.query.hiringType as 'DIRECT' | 'CONSULTANCY';
+    if (req.query.hiringType === 'DIRECT' || req.query.hiringType === 'CONSULTANCY') {
+      filters.hiringType = req.query.hiringType;
     }
 
     // ── Subject narrowing ──
@@ -163,7 +165,7 @@ export const deleteUser = async (req: Request, res: Response, next: NextFunction
  */
 export const moderateJob = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const { status } = req.body;
+    const { status, reason } = req.body;
 
     // Per-action permission. The route gate is `jobs.moderation.approve`;
     // without this branch it also covered rejection, leaving
@@ -172,12 +174,22 @@ export const moderateJob = async (req: Request, res: Response, next: NextFunctio
     // is why the registry separates them.
     if (status === 'REJECTED' || status === 'CLOSED') {
       await assertPermission(req, 'jobs.moderation.reject');
+    } else if (status !== 'OPEN') {
+      // Any other move sends a job waiting for review back: a rejection too
+      const current = await prisma.jobPost.findUnique({
+        where: { id: req.params.id as string },
+        select: { status: true },
+      });
+      if (current?.status === 'PENDING_REVIEW') {
+        await assertPermission(req, 'jobs.moderation.reject');
+      }
     }
 
     const job = await adminService.updateJobStatus(
       req.params.id as string,
       status,
-      req.user?.id ?? null
+      req.user?.id ?? null,
+      typeof reason === 'string' ? reason : null
     );
 
     res.status(200).json({
@@ -415,6 +427,56 @@ export const flagJob = async (req: Request, res: Response, next: NextFunction) =
     const { reason } = req.body;
     await adminService.flagJob(req.params.id as string, reason, req.user.id);
     res.status(200).json({ status: 'success', message: 'Job flagged' });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Jobs waiting for review, longest-waiting first (job-review.service.ts):
+ * jobs from companies that aren't verified, before they go live.
+ */
+export const getJobReviewQueue = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { jobReviewQueue } = await import('../services/job-review.service');
+    const { page, limit, q } = req.query as { page?: string; limit?: string; q?: string };
+    const data = await jobReviewQueue({
+      page: page ? Number(page) : undefined,
+      limit: limit ? Number(limit) : undefined,
+      q,
+    });
+    res.status(200).json({ status: 'success', data });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/** Approve a job waiting for review: it goes live now, for the days the employer asked. */
+export const approveJobReview = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    if (!req.user) throw new AppError('Not authorized', 401);
+    const { approveJobReview: approve } = await import('../services/job-review.service');
+    const job = await approve(req.params.id as string, {
+      userId: req.user.id,
+      note: req.body?.note ?? null,
+    });
+    res.status(200).json({ status: 'success', message: 'Job approved: it is live', data: { job } });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/** Send a job waiting for review back to the employer as a draft, with the reason. */
+export const rejectJobReview = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    if (!req.user) throw new AppError('Not authorized', 401);
+    const { rejectJobReview: reject } = await import('../services/job-review.service');
+    const job = await reject(req.params.id as string, req.user.id, req.body.reason);
+    res.status(200).json({
+      status: 'success',
+      message: 'Job sent back to the employer',
+      data: { job },
+    });
   } catch (error) {
     next(error);
   }

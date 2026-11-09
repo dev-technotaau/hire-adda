@@ -654,6 +654,51 @@ export const TEMPLATE_REGISTRY: Record<
     sampleArgs: () => ['Acme Corp', 'Senior React Developer', 'job-123'],
     description: 'Confirms to the employer that their job is live',
   },
+  // Jobs from companies that aren't verified wait for review (job-review.service.ts)
+  'job.sentForReview': {
+    module: '../templates/email/job-review',
+    export: 'jobSentForReviewEmail',
+    sampleArgs: () => [
+      {
+        name: 'Priya',
+        jobTitle: 'Senior React Developer',
+        link: 'https://hireadda.in/employer/jobs/job-123',
+        verifyLink: 'https://hireadda.in/employer/verification',
+      },
+    ],
+    description:
+      "A job from a company that isn't verified is with our team: it goes live once approved",
+  },
+  'job.sentForReviewScheduled': {
+    module: '../templates/email/job-review',
+    export: 'jobSentForReviewEmail',
+    sampleArgs: () => [
+      {
+        name: 'Priya',
+        jobTitle: 'Senior React Developer',
+        link: 'https://hireadda.in/employer/jobs/job-123',
+        verifyLink: 'https://hireadda.in/employer/verification',
+        scheduled: true,
+      },
+    ],
+    description:
+      "A scheduled job came due while its company isn't verified: it went to review, not live",
+  },
+  'job.notApproved': {
+    module: '../templates/email/job-review',
+    export: 'jobNotApprovedEmail',
+    sampleArgs: () => [
+      {
+        name: 'Priya',
+        jobTitle: 'Senior React Developer',
+        reason:
+          'The salary in the description and the salary range do not match. Correct one of them and send the job again.',
+        editLink: 'https://hireadda.in/employer/jobs/job-123/edit',
+        creditReturned: true,
+      },
+    ],
+    description: 'Our team did not approve the job: the reason, and the job credit returned',
+  },
   'job.closedNotification': {
     module: '../templates/email/job',
     export: 'jobClosedNotification',

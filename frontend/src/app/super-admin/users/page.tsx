@@ -37,6 +37,11 @@ import Skeleton from '@/components/ui/Skeleton';
 import EmptyState from '@/components/ui/EmptyState';
 import Modal from '@/components/ui/Modal';
 import CreateUserModal from '@/components/super-admin/CreateUserModal';
+import EmployerTypeTags, {
+  ACCOUNT_TYPE_STAFF_LABELS,
+  HIRING_TYPE_STAFF_LABELS,
+  employerTypeText,
+} from '@/components/employer/EmployerTypeTags';
 import Dropdown from '@/components/ui/Dropdown';
 import OtpInput from '@/components/auth/OtpInput';
 import Tooltip from '@/components/ui/Tooltip';
@@ -143,6 +148,17 @@ export default function SuperAdminUsersPage() {
   const [verifiedFilters, setVerifiedFilters] = useUrlList<'email' | 'mobile' | 'whatsapp'>(
     'verified',
     ['email', 'mobile', 'whatsapp'],
+  );
+  // Employers by what they said in onboarding (or later in Settings)
+  const [accountTypeFilter, setAccountTypeFilter] = useUrlParam<'COMPANY' | 'INDIVIDUAL' | ''>(
+    'account',
+    '',
+    ['COMPANY', 'INDIVIDUAL', ''],
+  );
+  const [hiringTypeFilter, setHiringTypeFilter] = useUrlParam<'DIRECT' | 'CONSULTANCY' | ''>(
+    'hiring',
+    '',
+    ['DIRECT', 'CONSULTANCY', ''],
   );
 
   // Bulk operation modals
@@ -252,6 +268,8 @@ export default function SuperAdminUsersPage() {
     ...(profileCompletenessMax !== undefined && { profileCompletenessMax }),
     ...(lastActiveFilter && { lastActive: lastActiveFilter }),
     ...(verifiedFilters.length > 0 && { verified: verifiedFilters }),
+    ...(accountTypeFilter && { accountType: accountTypeFilter }),
+    ...(hiringTypeFilter && { hiringType: hiringTypeFilter }),
     ...sortParams(sort),
   };
 
@@ -548,6 +566,27 @@ export default function SuperAdminUsersPage() {
       ),
     },
     {
+      // A company or an individual, hiring for itself or for clients: what the
+      // employer said in onboarding, read live (a change in Settings shows)
+      id: 'employerType',
+      header: 'Employer type',
+      value: (user) =>
+        user.role === 'EMPLOYER' && user.companyProfile
+          ? employerTypeText(user.companyProfile.accountType, user.companyProfile.hiringType)
+          : null,
+      headerClassName: th,
+      cellClassName: 'px-4 py-3',
+      cell: (user) =>
+        user.role === 'EMPLOYER' && user.companyProfile ? (
+          <EmployerTypeTags
+            accountType={user.companyProfile.accountType}
+            hiringType={user.companyProfile.hiringType}
+          />
+        ) : (
+          <span className="text-[var(--text-muted)]">—</span>
+        ),
+    },
+    {
       id: 'status',
       header: 'Status',
       type: 'enum',
@@ -716,7 +755,9 @@ export default function SuperAdminUsersPage() {
                 {(profileCompletenessMin !== undefined ||
                   profileCompletenessMax !== undefined ||
                   lastActiveFilter ||
-                  verifiedFilters.length > 0) && (
+                  verifiedFilters.length > 0 ||
+                  accountTypeFilter ||
+                  hiringTypeFilter) && (
                   <Badge variant="info" size="sm" className="ml-2">
                     {
                       [
@@ -724,6 +765,8 @@ export default function SuperAdminUsersPage() {
                           profileCompletenessMax !== undefined,
                         lastActiveFilter,
                         verifiedFilters.length > 0,
+                        accountTypeFilter,
+                        hiringTypeFilter,
                       ].filter(Boolean).length
                     }
                   </Badge>
@@ -746,6 +789,8 @@ export default function SuperAdminUsersPage() {
                   setProfileCompletenessMax(undefined);
                   setLastActiveFilter('');
                   setVerifiedFilters([]);
+                  setAccountTypeFilter('');
+                  setHiringTypeFilter('');
                   setPage(1);
                 }}
                 tooltip="Reset all advanced filters"
@@ -859,6 +904,35 @@ export default function SuperAdminUsersPage() {
                   </label>
                 </div>
               </div>
+
+              {/* Employers: what they said in onboarding (or later in
+                  Settings). Either one lists employers only. */}
+              <Select
+                label="Account type"
+                value={accountTypeFilter}
+                onChange={(val) => {
+                  setAccountTypeFilter(val as typeof accountTypeFilter);
+                  setPage(1);
+                }}
+                options={[
+                  { value: '', label: 'Any' },
+                  { value: 'COMPANY', label: ACCOUNT_TYPE_STAFF_LABELS.COMPANY },
+                  { value: 'INDIVIDUAL', label: ACCOUNT_TYPE_STAFF_LABELS.INDIVIDUAL },
+                ]}
+              />
+              <Select
+                label="Hiring for"
+                value={hiringTypeFilter}
+                onChange={(val) => {
+                  setHiringTypeFilter(val as typeof hiringTypeFilter);
+                  setPage(1);
+                }}
+                options={[
+                  { value: '', label: 'Any' },
+                  { value: 'DIRECT', label: HIRING_TYPE_STAFF_LABELS.DIRECT },
+                  { value: 'CONSULTANCY', label: HIRING_TYPE_STAFF_LABELS.CONSULTANCY },
+                ]}
+              />
             </div>
           </Card>
         )}

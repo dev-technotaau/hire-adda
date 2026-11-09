@@ -24,6 +24,18 @@ import RichTextEditor from '@/components/ui/RichTextEditor';
 import ScreeningQuestionBuilder from '@/components/ui/ScreeningQuestionBuilder';
 import { showToast } from '@/components/ui/Toast';
 import DirectHrContactField from '@/components/jobs/DirectHrContactField';
+import {
+  JobCreditNote,
+  isOutOfJobCredits,
+  jobPaidPeriodRunning,
+} from '@/components/billing/JobCreditNote';
+import { useUpgradeModal } from '@/components/billing/UpgradeModal';
+import { INTEGRITY_STATUS_KEY } from '@/components/company-integrity/IntegrityBanner';
+import JobReviewBanner from '@/components/jobs/JobReviewBanner';
+import JobReviewStatus from '@/components/jobs/JobReviewStatus';
+import { DeadlineDaysSelect, LiveDaysSelect } from '@/components/jobs/ReviewDaysFields';
+import { useJobReviewMode } from '@/hooks/use-job-review-mode';
+import { useEntitlements } from '@/hooks/use-entitlements';
 import { jobService } from '@/services/job.service';
 import { employerService } from '@/services/employer.service';
 import { ROUTES } from '@/constants/routes';
@@ -50,7 +62,18 @@ import {
 } from '@/constants/enums';
 import { formatSalaryAsLPA, jobLanguageName } from '@/utils/format';
 import { saveErrorMessage } from '@/lib/form-fields';
-import { buildJobPayload, findJobFormProblem, toLocalDateTime } from '@/lib/job-form';
+import {
+  buildJobPayload,
+  defaultLiveDays,
+  findJobFormProblem,
+  forReview,
+  listingWindow,
+  planValidityDaysOf,
+  scheduleProblems,
+  toLocalDateTime,
+  withoutDays,
+} from '@/lib/job-form';
+import { formatDate } from '@/lib/utils';
 import type { UpdateJobRequest, UpdateJobPayload, ScreeningQuestionInput } from '@/types/job';
 
 function toSelectOptions(labels: Record<string, string>): SelectOption[] {
@@ -83,6 +106,14 @@ export default function EditJobPage() {
   const [tagInput, setTagInput] = useState('');
   const [screeningQuestions, setScreeningQuestions] = useState<ScreeningQuestionInput[]>([]);
   const [initialized, setInitialized] = useState(false);
+  // What the plan allows the job (backend services/job-credit.ts), and buying
+  // a job plan when putting a copy live finds no credit left
+  const { hasFeature, snapshot } = useEntitlements();
+  // "Schedule for later" on a draft: on once turned on or while a publish time
+  // is set; turning it off clears the time
+  const [scheduleOn, setScheduleOn] = useState(false);
+  const scheduling = scheduleOn || Boolean(form.scheduledPublishAt);
+  const upgrade = useUpgradeModal();
 
   const { data: companyData } = useQuery({
     queryKey: QUERY_KEYS.EMPLOYERS.COMPANY,
@@ -98,19 +129,83 @@ export default function EditJobPage() {
 
   const updateMutation = useMutation({
     mutationFn: (data: UpdateJobPayload) => jobService.updateJob(id, data),
-    onSuccess: () => {
+    onSuccess: (res) => {
       queryClient.invalidateQueries({ queryKey: QUERY_KEYS.JOBS.DETAIL(id) });
       queryClient.invalidateQueries({ queryKey: QUERY_KEYS.JOBS.MY_JOBS });
-      showToast.success('Job updated successfully');
+      queryClient.invalidateQueries({ queryKey: INTEGRITY_STATUS_KEY });
+      // What became of it: sent to our team, live (the company was verified
+      // while it waited), or just saved
+      const now = res.data?.status;
+      const was = jobData?.data?.status;
+      showToast.success(
+        now === 'PENDING_REVIEW' && was !== 'PENDING_REVIEW'
+          ? "Sent to our team for review. It goes live as soon as it's approved."
+          : now === 'OPEN' && was === 'PENDING_REVIEW'
+            ? 'Your company is verified, so the job is live now'
+            : 'Job updated successfully',
+      );
       router.push(ROUTES.EMPLOYER.JOB_DETAIL(id));
     },
     onError: (err) => {
+      // Scheduling a copy that hasn't been paid for, with no job credit left
+      if (isOutOfJobCredits(err)) {
+        upgrade.open({ feature: 'feature.job_post' });
+        return;
+      }
       // Names the field the API refused instead of a bare "Validation failed".
       showToast.error(saveErrorMessage(err, 'Failed to update job'));
     },
   });
 
   const job = jobData?.data;
+  // A draft not yet paid for (a copy): scheduling it to publish uses a credit
+  const unpaidDraft = job?.status === 'DRAFT' && !jobPaidPeriodRunning(job);
+  // The expiry can't pass the job's paid period
+  const paidUntil = job?.paidUntil ? new Date(job.paidUntil) : undefined;
+  // A draft goes live at its scheduled time; the plan's validity counts from
+  // then (backend job-credit.ts). If its paid period covers that moment the
+  // expiry stays inside the period; otherwise going live starts a new period
+  // on the plan, from the publish time.
+  const isDraft = job?.status === 'DRAFT';
+  const planValidityDays = planValidityDaysOf(snapshot);
+  const {
+    scheduledFor,
+    liveFrom,
+    latestExpiry: planLatestExpiry,
+  } = listingWindow(isDraft ? form.scheduledPublishAt : null, planValidityDays);
+  const periodCoversLive = Boolean(job && jobPaidPeriodRunning(job, liveFrom));
+  const newPeriod = isDraft && !periodCoversLive;
+  const latestExpiry = newPeriod ? planLatestExpiry : (paidUntil ?? null);
+  const timeProblems = scheduleProblems(form, {
+    scheduleOn: isDraft && scheduling,
+    scheduledFor: isDraft ? scheduledFor : null,
+    latestExpiry,
+    limit: newPeriod
+      ? planValidityDays != null
+        ? { kind: 'plan', days: planValidityDays }
+        : null
+      : paidUntil
+        ? { kind: 'paid' }
+        : null,
+  });
+  // Our team's review before a job goes live (backend job-review.service.ts):
+  // a company that isn't verified can't schedule, and picks days, counted
+  // from the approval, instead of dates, for a job that isn't live yet (a
+  // draft, or one waiting for review)
+  const { needsReview } = useJobReviewMode();
+  const isPending = job?.status === 'PENDING_REVIEW';
+  const dayMode = Boolean(job) && (isPending || (needsReview && isDraft));
+  // A draft sent to our team when it's saved; one sent back starts on
+  const [sendForReview, setSendForReview] = useState<boolean | null>(null);
+  const sending = isDraft && needsReview && (sendForReview ?? job?.review?.decision === 'REJECTED');
+  // The most days it may stay live: what the credit already spent pays for
+  // (waiting), or the plan
+  const dayLimit =
+    isPending && job?.review?.creditSpent ? (job.review.paidDays ?? null) : planValidityDays;
+  const reviewLiveDays = form.liveDays ?? defaultLiveDays(dayLimit);
+  // Boosts come with the plan; one the job already has can be turned off
+  const canFeature = hasFeature('feature.top_listing_boost') || Boolean(job?.isFeatured);
+  const canPremium = hasFeature('feature.top_search_visibility') || Boolean(job?.isPremium);
 
   // Populate form when job data loads
   useEffect(() => {
@@ -197,6 +292,10 @@ export default function EditJobPage() {
         externalApplyUrl: job.externalApplyUrl || '',
         // Date and time (the picker was date-only, so a save reset the time).
         scheduledPublishAt: toLocalDateTime(job.scheduledPublishAt),
+        // Waiting for review, or sent back: the days it asked for (sent only
+        // while it isn't live, see handleSubmit)
+        liveDays: job.review?.liveDays ?? undefined,
+        deadlineDays: job.review?.deadlineDays ?? undefined,
       });
       setScreeningQuestions(
         (job.screeningQuestions || []).map((q) => ({
@@ -276,11 +375,42 @@ export default function EditJobPage() {
       showToast.error('At least one required skill is needed');
       return;
     }
-    // Validate expiresAt is after applicationDeadline
-    if (form.expiresAt && form.applicationDeadline) {
-      if (new Date(form.expiresAt) < new Date(form.applicationDeadline)) {
-        showToast.error('Job expiration date must be after application deadline');
+    // Required as when posting (the post form's Next button needs them): a
+    // job without them drops out of category counts and search filters
+    if (!form.type) {
+      showToast.error('Job type is required');
+      return;
+    }
+    if (!form.workMode) {
+      showToast.error('Work mode is required');
+      return;
+    }
+    if (!form.department?.trim()) {
+      showToast.error('Department is required');
+      return;
+    }
+    if (!form.numberOfOpenings || form.numberOfOpenings < 1) {
+      showToast.error('Number of openings is required');
+      return;
+    }
+    if (form.experienceMin == null || form.experienceMax == null) {
+      showToast.error('Min and max experience are required');
+      return;
+    }
+    // The publish time and the expiry together (days instead, for a job our
+    // team reviews before it goes live)
+    if (!dayMode) {
+      const timeProblem = timeProblems.schedule ?? timeProblems.expiry;
+      if (timeProblem) {
+        showToast.error(timeProblem);
         return;
+      }
+      // Validate expiresAt is after applicationDeadline
+      if (form.expiresAt && form.applicationDeadline) {
+        if (new Date(form.expiresAt) < new Date(form.applicationDeadline)) {
+          showToast.error('Job expiration date must be after application deadline');
+          return;
+        }
       }
     }
     // The API's format and range rules (lib/job-form), named here instead of
@@ -294,7 +424,22 @@ export default function EditJobPage() {
     // Dates as ISO timestamps, cleared dropdowns as null, blank screening
     // questions dropped (an empty list now removes them all), https:// added
     // to the external apply URL.
-    updateMutation.mutate(buildJobPayload(withQuestions, 'update'));
+    if (dayMode) {
+      // Waiting for review, or a draft of a company that isn't verified: the
+      // days, never dates or a schedule. A draft not being sent keeps just
+      // its content; waiting, or being sent, the days go with it (a cleared
+      // deadline as null: applications close when it expires).
+      const forTeam = forReview({ ...withQuestions, liveDays: reviewLiveDays }, dayLimit);
+      const payload = buildJobPayload(
+        isPending || sending ? forTeam : withoutDays(forTeam),
+        'update',
+      );
+      if (isPending || sending) payload.deadlineDays = payload.deadlineDays ?? null;
+      if (sending) payload.status = 'OPEN';
+      updateMutation.mutate(payload);
+      return;
+    }
+    updateMutation.mutate(buildJobPayload(withoutDays(withQuestions), 'update'));
   };
 
   if (isLoading) {
@@ -352,11 +497,20 @@ export default function EditJobPage() {
             leftIcon={<Save className="h-4 w-4" />}
             onClick={handleSubmit}
             isLoading={updateMutation.isPending}
-            tooltip="Save all changes to this job"
+            tooltip={
+              sending
+                ? 'Save it and send it to our team: it goes live once approved'
+                : 'Save all changes to this job'
+            }
           >
-            Save Changes
+            {sending ? 'Save and send for review' : 'Save Changes'}
           </Button>
         </div>
+
+        {/* Not verified: jobs wait for our team before going live */}
+        <JobReviewBanner />
+        {/* This job and our team's review: waiting, or sent back with the reason */}
+        <JobReviewStatus job={job} canManage showEditLink={false} />
 
         {/* Basic Info */}
         <Card>
@@ -435,6 +589,7 @@ export default function EditJobPage() {
               />
               <ServerAutoSuggest
                 label="Department"
+                required
                 placeholder="e.g. Engineering"
                 value={form.department || ''}
                 onChange={(v) => handleChange('department', v as string)}
@@ -445,6 +600,7 @@ export default function EditJobPage() {
             <div className="grid gap-4 sm:grid-cols-2">
               <Input
                 label="Number of Openings"
+                required
                 type="number"
                 placeholder="1"
                 value={form.numberOfOpenings?.toString() || ''}
@@ -593,6 +749,7 @@ export default function EditJobPage() {
             <div className="grid gap-4 sm:grid-cols-3">
               <Select
                 label="Job Type"
+                required
                 options={jobTypeOptions}
                 value={form.type || ''}
                 onChange={(val) => handleChange('type', val || undefined)}
@@ -601,6 +758,7 @@ export default function EditJobPage() {
               />
               <Select
                 label="Work Mode"
+                required
                 options={workModeOptions}
                 value={form.workMode || ''}
                 onChange={(val) => handleChange('workMode', val || undefined)}
@@ -749,6 +907,7 @@ export default function EditJobPage() {
             <div className="grid gap-4 sm:grid-cols-2">
               <Input
                 label="Min Experience (years)"
+                required
                 type="number"
                 value={form.experienceMin ?? ''}
                 onChange={(e) =>
@@ -759,6 +918,7 @@ export default function EditJobPage() {
               />
               <Input
                 label="Max Experience (years)"
+                required
                 type="number"
                 value={form.experienceMax ?? ''}
                 onChange={(e) =>
@@ -928,31 +1088,71 @@ export default function EditJobPage() {
                 onChange={(val) => handleChange('urgencyLevel', val)}
                 placeholder="Select urgency"
               />
-              <DatePicker
-                label="Application Deadline (Date & Time)"
-                value={form.applicationDeadline || ''}
-                onChange={(val) => handleChange('applicationDeadline', val)}
-                mode="datetime"
-              />
-              <DatePicker
-                label="Job Expiration Date & Time"
-                helperText="Date and time when this job will automatically expire and close"
-                value={form.expiresAt || ''}
-                onChange={(val) => handleChange('expiresAt', val)}
-                mode="datetime"
-                minDate={new Date()}
-              />
+              {dayMode ? (
+                // Not live yet, and our team puts it live: days from then
+                <>
+                  <DeadlineDaysSelect
+                    value={form.deadlineDays}
+                    onChange={(days) => handleChange('deadlineDays', days)}
+                    liveDays={reviewLiveDays}
+                  />
+                  <LiveDaysSelect
+                    value={reviewLiveDays}
+                    onChange={(days) => {
+                      handleChange('liveDays', days);
+                      // Applications close before the job expires
+                      if (form.deadlineDays && form.deadlineDays >= days) {
+                        handleChange('deadlineDays', undefined);
+                      }
+                    }}
+                    validityDays={dayLimit}
+                  />
+                </>
+              ) : (
+                <>
+                  <DatePicker
+                    label="Application Deadline (Date & Time)"
+                    value={form.applicationDeadline || ''}
+                    onChange={(val) => handleChange('applicationDeadline', val)}
+                    mode="datetime"
+                  />
+                  <DatePicker
+                    label="Job Expiration Date & Time"
+                    helperText={
+                      latestExpiry
+                        ? newPeriod && planValidityDays != null
+                          ? `When this job expires and closes. Your plan keeps a listing live for up to ${planValidityDays} days from when it goes live, so the latest is ${latestExpiry.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}.`
+                          : `When this job expires and closes. Its paid time ends ${latestExpiry.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}, so it can't be later.`
+                        : 'Date and time when this job will automatically expire and close'
+                    }
+                    error={timeProblems.expiry}
+                    value={form.expiresAt || ''}
+                    onChange={(val) => handleChange('expiresAt', val)}
+                    mode="datetime"
+                    // After it goes live: now, or a draft's scheduled publish time
+                    minDate={isDraft ? liveFrom : new Date()}
+                    maxDate={latestExpiry ?? undefined}
+                  />
+                </>
+              )}
             </div>
 
             <Switch
               label="Feature this job (premium)"
+              description={canFeature ? undefined : 'Not included in your current plan.'}
               checked={form.isFeatured || false}
+              disabled={!canFeature && !form.isFeatured}
               onChange={() => handleChange('isFeatured', !form.isFeatured)}
             />
             <Switch
               label="Premium Job Posting"
-              description="Highlight this job with premium badge and priority placement"
+              description={
+                canPremium
+                  ? 'Highlight this job with premium badge and priority placement'
+                  : 'Highlight this job with premium badge and priority placement. Not included in your current plan.'
+              }
               checked={form.isPremium || false}
+              disabled={!canPremium && !form.isPremium}
               onChange={() => handleChange('isPremium', !form.isPremium)}
             />
             {/* Notice Period Preference */}
@@ -1136,14 +1336,76 @@ export default function EditJobPage() {
                 onChange={(e) => handleChange('externalApplyUrl', e.target.value)}
               />
             )}
-            <DatePicker
-              label="Scheduled Publish Date & Time"
-              value={form.scheduledPublishAt || ''}
-              onChange={(v) => handleChange('scheduledPublishAt', v)}
-              mode="datetime"
-            />
+            {/* A company that isn't verified can't schedule: its draft goes to
+                our team, who put it live (backend job-review.service.ts) */}
+            {isDraft && needsReview && (
+              <div className="space-y-3 rounded-lg border border-[var(--border)] p-3">
+                <Switch
+                  label="Send to our team for review when I save"
+                  description={
+                    sending
+                      ? "Saving sends it to our team; it goes live as soon as it's approved, for the days you picked above."
+                      : "Off: it stays a draft. Your company isn't verified yet, so jobs go to our team before going live and can't be scheduled."
+                  }
+                  checked={sending}
+                  onChange={() => setSendForReview(!sending)}
+                />
+                {job.scheduledPublishAt && (
+                  <p className="text-xs text-[var(--text-muted)]">
+                    It was scheduled for {formatDate(job.scheduledPublishAt)}. Your company
+                    isn&apos;t verified, so at that time it goes to our team instead of going live.
+                  </p>
+                )}
+                {unpaidDraft && sending && (
+                  <JobCreditNote
+                    action="review"
+                    onBuy={() => upgrade.open({ feature: 'feature.job_post' })}
+                  />
+                )}
+              </div>
+            )}
+            {/* Scheduling is for a draft (a live job is already out), and can
+                be turned off again: that clears the time */}
+            {isDraft && !needsReview && (
+              <div className="space-y-3 rounded-lg border border-[var(--border)] p-3">
+                <Switch
+                  label="Schedule for later"
+                  description={
+                    scheduling
+                      ? 'It goes live at the time you pick. Turn this off to keep it as a draft.'
+                      : 'Off: it stays a draft until you schedule it.'
+                  }
+                  checked={scheduling}
+                  onChange={() => {
+                    if (scheduling) {
+                      setScheduleOn(false);
+                      handleChange('scheduledPublishAt', '');
+                    } else {
+                      setScheduleOn(true);
+                    }
+                  }}
+                />
+                {scheduling && (
+                  <DatePicker
+                    label="Publish Date & Time"
+                    required
+                    value={form.scheduledPublishAt || ''}
+                    onChange={(v) => handleChange('scheduledPublishAt', v)}
+                    mode="datetime"
+                    minDate={new Date()}
+                    helperText="Your plan's listing time counts from this moment."
+                    error={timeProblems.schedule}
+                  />
+                )}
+                {unpaidDraft && (
+                  <JobCreditNote onBuy={() => upgrade.open({ feature: 'feature.job_post' })} />
+                )}
+              </div>
+            )}
           </div>
         </Card>
+        {/* Buying a job plan (a copy went to publish with no credit left) */}
+        {upgrade.modal}
 
         {/* Bottom Save */}
         <div className="flex items-center justify-end gap-3 pt-2">
@@ -1156,9 +1418,13 @@ export default function EditJobPage() {
             leftIcon={<Save className="h-4 w-4" />}
             onClick={handleSubmit}
             isLoading={updateMutation.isPending}
-            tooltip="Save all changes to this job"
+            tooltip={
+              sending
+                ? 'Save it and send it to our team: it goes live once approved'
+                : 'Save all changes to this job'
+            }
           >
-            Save Changes
+            {sending ? 'Save and send for review' : 'Save Changes'}
           </Button>
         </div>
       </div>

@@ -214,6 +214,20 @@ export const listResumeTemplates = async (
   }
 };
 
+/** The account's mobile number: a resume can use it when the profile has no phone. */
+async function accountMobile(userId: string): Promise<string | null> {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { mobileNumber: true },
+  });
+  return user?.mobileNumber ?? null;
+}
+
+/** "true" or "false" in a query string; anything else means the default. */
+function queryFlag(value: unknown): boolean | undefined {
+  return value === 'true' ? true : value === 'false' ? false : undefined;
+}
+
 /**
  * Get resume generation readiness status
  */
@@ -224,9 +238,12 @@ export const getResumeReadiness = async (
 ): Promise<void> => {
   try {
     if (!req.user) throw new AppError('Not authorized', 401);
-    const profile = await candidateService.getProfile(req.user.id);
+    const [profile, mobileNumber] = await Promise.all([
+      candidateService.getProfile(req.user.id),
+      accountMobile(req.user.id),
+    ]);
     const { resumeGenerator } = await import('../services/resume-generator.service');
-    const readiness = resumeGenerator.validateResumeReadiness(profile);
+    const readiness = resumeGenerator.validateResumeReadiness({ ...profile, mobileNumber });
     res.status(200).json({ status: 'success', data: readiness });
   } catch (error) {
     next(error);
@@ -234,20 +251,96 @@ export const getResumeReadiness = async (
 };
 
 /**
- * Generate Resume PDF from profile
+ * GET /candidates/me/resume/templates/previews
+ * Every template with the made-up candidate, for the picker's thumbnails.
+ * Not counted as a preview opened (the thumbnails load with the page).
  */
-export const generateResumePdf = async (
+export const getResumeTemplatePreviews = async (
+  _req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const { resumeGenerator } = await import('../services/resume-generator.service');
+    const previews = Object.fromEntries(
+      resumeGenerator.listTemplates().map((t) => [t.id, resumeGenerator.previewHtml(t.id)])
+    );
+    res.setHeader('Cache-Control', 'private, max-age=600');
+    res.status(200).json({ status: 'success', data: previews });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * GET /candidates/me/resume/templates/:templateId/preview
+ * One template with the made-up candidate (never their own data), opened to
+ * look at before choosing: counted for the resume insights page.
+ */
+export const getResumeTemplatePreview = async (
   req: Request,
   res: Response,
   next: NextFunction
 ): Promise<void> => {
   try {
     if (!req.user) throw new AppError('Not authorized', 401);
-    const profile = await candidateService.getProfile(req.user.id);
+    const userId = req.user.id;
     const { resumeGenerator } = await import('../services/resume-generator.service');
+    const { getResumeTemplate } = await import('../config/resume-templates');
+    const asked = String(req.params.templateId ?? '').toLowerCase();
+    const template = getResumeTemplate(asked);
+    if (template.id !== asked) throw new AppError('No such resume template', 404, 'NOT_FOUND');
+    const html = resumeGenerator.previewHtml(template.id);
+    const { recordPreviewOpened } = await import('../services/resume-insights.service');
+    void resumeGenerator
+      .hasPremium(userId)
+      .then((premium) => recordPreviewOpened(userId, template.id, premium))
+      .catch(() => undefined);
+    res.status(200).json({ status: 'success', data: { template, html } });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Generate Resume PDF from profile
+ *
+ * Query: `template` (the template id), and the candidate's choices
+ * `preferences` (availability and job preferences, on unless "false") and
+ * `personal` (date of birth, gender and such, off unless "true"). Every
+ * attempt is counted for the resume insights page: made, refused (a premium
+ * template without the plan, a profile not ready) or failed.
+ */
+export const generateResumePdf = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  const started = Date.now();
+  const userId = req.user?.id;
+  const options = {
+    personal: queryFlag(req.query.personal) ?? false,
+    preferences: queryFlag(req.query.preferences) ?? true,
+  };
+  let templateId: string | undefined;
+  let premium = false;
+  try {
+    if (!req.user || !userId) throw new AppError('Not authorized', 401);
+    const { resumeGenerator } = await import('../services/resume-generator.service');
+    const { getResumeTemplate } = await import('../config/resume-templates');
+    const template = getResumeTemplate(
+      typeof req.query.template === 'string' ? req.query.template : undefined
+    );
+    templateId = template.id;
+    const [profile, mobileNumber, hasPremium] = await Promise.all([
+      candidateService.getProfile(userId),
+      accountMobile(userId),
+      resumeGenerator.hasPremium(userId),
+    ]);
+    premium = hasPremium;
 
     // Validate readiness
-    const readiness = resumeGenerator.validateResumeReadiness(profile);
+    const readiness = resumeGenerator.validateResumeReadiness({ ...profile, mobileNumber });
     if (!readiness.canGenerate) {
       throw new AppError(
         'Profile incomplete — add required fields before generating resume',
@@ -256,74 +349,12 @@ export const generateResumePdf = async (
       );
     }
 
-    const resumeData = {
-      fullName: `${profile.user.firstName || ''} ${profile.user.lastName || ''}`.trim(),
-      email: profile.user.email,
-      phone: profile.phone || '',
-      location: profile.currentLocation || '',
-      headline: profile.headline || undefined,
-      linkedin: profile.linkedinProfile || undefined,
-      portfolio: profile.portfolioUrl || undefined,
-      github: profile.githubProfile || undefined,
-      summary: profile.bio || undefined,
-      experience: profile.experience
-        ? (profile.experience as any[]).map((e) => ({
-            title: e.role,
-            company: e.company,
-            location: e.location || '',
-            startDate: e.startDate,
-            endDate: e.endDate || 'Present',
-            description: e.description || '',
-            highlights: e.keyAchievements?.length ? e.keyAchievements : undefined,
-          }))
-        : undefined,
-      education: profile.education
-        ? (profile.education as any[]).map((e) => ({
-            institution: e.institution || e.college,
-            degree: e.degree,
-            field: e.field || '',
-            year: e.year || e.endDate || '',
-            grade: e.grade || undefined,
-          }))
-        : undefined,
-      skills: profile.skills.length > 0 ? profile.skills : undefined,
-      certifications: profile.certifications
-        ? (profile.certifications as any[]).map((c) => ({
-            name: c.name,
-            issuer: c.issuer,
-            date: c.issueDate || '',
-            credentialId: c.credentialId || undefined,
-            url: c.url || undefined,
-          }))
-        : undefined,
-      projects: profile.projects
-        ? (profile.projects as any[]).map((p) => ({
-            name: p.name,
-            description: p.description || '',
-            technologies: p.technologies || [],
-            url: p.url || undefined,
-            role: p.role || undefined,
-          }))
-        : undefined,
-      awards: profile.awards
-        ? (profile.awards as any[]).map((a) => ({
-            title: a.title,
-            issuer: a.issuer || '',
-            date: a.date || '',
-            description: a.description || undefined,
-          }))
-        : undefined,
-      languages: profile.languageProficiency
-        ? (profile.languageProficiency as any[]).map((l) => ({
-            language: l.language,
-            proficiency: l.proficiency,
-          }))
-        : undefined,
-    };
-    const templateId = typeof req.query.template === 'string' ? req.query.template : undefined;
+    // Everything the profile holds (resume-document.ts)
+    const { resumeDataFromProfile, resumeSections } = await import('../services/resume-document');
+    const resumeData = resumeDataFromProfile({ ...profile, mobileNumber }, options);
     const pdfBuffer = await resumeGenerator.generateResume(resumeData, {
-      templateId,
-      userId: req.user.id,
+      templateId: template.id,
+      userId,
     });
 
     // Delete old generated resume from R2
@@ -345,15 +376,42 @@ export const generateResumePdf = async (
 
     // Persist URL in profile
     await prisma.candidateProfile.update({
-      where: { userId: req.user.id },
+      where: { userId },
       data: { generatedResumeUrl: url, generatedResumeAt: new Date() },
+    });
+
+    const { recordResumeEvent } = await import('../services/resume-insights.service');
+    await recordResumeEvent({
+      userId,
+      action: 'GENERATE',
+      templateId: template.id,
+      premium,
+      durationMs: Date.now() - started,
+      bytes: pdfBuffer.length,
+      sections: resumeSections(resumeData),
+      options,
     });
 
     res.status(200).json({
       status: 'success',
-      data: { url, generatedAt: new Date().toISOString() },
+      data: { url, generatedAt: new Date().toISOString(), template: template.id },
     });
   } catch (error) {
+    if (userId) {
+      const code = (error as { code?: unknown }).code;
+      const refused = code === 'PAYMENT_REQUIRED' || code === 'RESUME_NOT_READY';
+      const { recordResumeEvent } = await import('../services/resume-insights.service');
+      await recordResumeEvent({
+        userId,
+        action: 'GENERATE',
+        templateId: templateId ?? null,
+        outcome: refused ? 'BLOCKED' : 'FAILED',
+        premium,
+        durationMs: Date.now() - started,
+        options,
+        errorCode: typeof code === 'string' ? code : 'GENERATION_FAILED',
+      });
+    }
     next(error);
   }
 };
@@ -395,6 +453,14 @@ export const useGeneratedResume = async (
         resumeUploadedAt: new Date(),
       },
     });
+
+    // Counted for the resume insights page, with the template it was made in
+    const { recordResumeEvent, lastGeneratedTemplate } =
+      await import('../services/resume-insights.service');
+    const userId = req.user.id;
+    void lastGeneratedTemplate(userId)
+      .then((templateId) => recordResumeEvent({ userId, action: 'USE_GENERATED', templateId }))
+      .catch(() => undefined);
 
     res.status(200).json({
       status: 'success',
@@ -654,14 +720,14 @@ export const triggerResumeParse = async (
         ? 'application/msword'
         : 'application/pdf';
 
-    const { usageId, startedAt, quota } = await reserveResumeParse(req.user.id);
+    const { usageId, startedAt, quota } = await reserveResumeParse(req.user.id, { mimeType });
 
     let flowJobId: string;
     try {
       flowJobId = await startResumeFlow(req.user.id, profile.id, profile.resume, mimeType, usageId);
     } catch (error) {
       // Never queued, so it mustn't use up the month's allowance.
-      await finishResumeParse(usageId, 'FAILED');
+      await finishResumeParse(usageId, 'FAILED', { error: 'The parse could not be queued' });
       throw error;
     }
 
@@ -826,6 +892,11 @@ export const getResumeDownloadUrl = async (
     // unlock on them, or your plan has unlimited unlocks. Saving a
     // candidate is free and deliberately does NOT grant resume access.
     if (!isSelf && req.user.role === Role.EMPLOYER) {
+      // Never a candidate kept away from this employer (deactivated,
+      // suspended or hiding from its company), unless they applied to one
+      // of its jobs (candidate-visibility.ts)
+      const { assertCandidateOpenTo } = await import('../services/candidate-visibility');
+      await assertCandidateOpenTo(req.user.id, candidateUserId);
       const { canViewContact } = await import('../services/cv-unlock.service');
       const allowed = await canViewContact(req.user.id, candidateUserId);
       if (!allowed) {
@@ -842,11 +913,25 @@ export const getResumeDownloadUrl = async (
     let resumeUrl: string | null = null;
 
     if (applicationId) {
-      const application = await prisma.jobApplication.findUnique({
-        where: { id: applicationId },
+      // The resume sent with an application: one of this candidate's, and
+      // for an employer one to its own company's job. (Before 9 Nov 2026 any
+      // application id was taken, so someone else's resume could be fetched
+      // through a candidate the caller could open.)
+      const { companyAccessWhere } = await import('../services/employer-context.service');
+      const application = await prisma.jobApplication.findFirst({
+        where: {
+          id: applicationId,
+          candidate: { userId: candidateUserId },
+          ...(req.user.role === Role.EMPLOYER
+            ? { job: { company: companyAccessWhere(req.user.id) } }
+            : {}),
+        },
         select: { resumeSnapshot: true, candidate: { select: { resume: true } } },
       });
-      resumeUrl = application?.resumeSnapshot || application?.candidate?.resume || null;
+      if (!application) {
+        throw new AppError('Application not found', 404, 'APPLICATION_NOT_FOUND');
+      }
+      resumeUrl = application.resumeSnapshot || application.candidate?.resume || null;
     } else {
       const profile = await prisma.candidateProfile.findFirst({
         where: { userId: candidateUserId },

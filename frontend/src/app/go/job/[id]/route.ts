@@ -9,6 +9,7 @@ import {
   sessionCookieOptions,
 } from '@/app/api/auth/_lib/config';
 import { attemptServerRefresh } from '@/app/api/auth/_lib/refresh';
+import { APPLY_LEAD_COOKIE } from '@/lib/apply-lead';
 
 /**
  * /go/job/{id}: "Apply" on an external job (external-jobs-free-routes-scope.md §3.9)
@@ -18,6 +19,10 @@ import { attemptServerRefresh } from '@/app/api/auth/_lib/refresh';
  * sign-in, or can't be sent on. The employer's link never appears in our
  * pages. Link previews and prefetches are never sent on (aggregator links
  * are paid per click). Disallowed in robots.txt, and never cached.
+ *
+ * A guest's apply-form details (lib/apply-lead.ts) arrive in a short-lived
+ * cookie and go on to the backend in the `x-apply-lead` header, to be kept
+ * with the click; the cookie is cleared once the guest is sent on.
  */
 export const dynamic = 'force-dynamic';
 
@@ -85,6 +90,11 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     const value = request.headers.get(name);
     if (value) headers.set(name, value);
   }
+  // A guest's apply form: base64url JSON, checked again by the backend
+  const lead = cookieStore.get(APPLY_LEAD_COOKIE)?.value;
+  if (!accessToken && lead && /^[A-Za-z0-9_-]{10,2000}$/.test(lead)) {
+    headers.set('x-apply-lead', lead);
+  }
 
   let decision: Decision;
   try {
@@ -106,6 +116,8 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   switch (decision.action) {
     case 'redirect':
       response = NextResponse.redirect(decision.url, 302);
+      // Kept with this click; the next apply asks again
+      if (lead) response.cookies.set(APPLY_LEAD_COOKIE, '', { path: '/go', maxAge: 0 });
       break;
     case 'prefetch':
       response = new NextResponse(null, { status: 204 });

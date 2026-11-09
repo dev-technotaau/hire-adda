@@ -6,6 +6,7 @@ import { outboundClicksTotal } from './metrics';
 import { getGlobalSettings } from './policy/global-settings';
 import { loadSource, policiesFor } from './runner/context';
 import { anonIdFor, hashIp, uaClass } from './privacy';
+import { recordApplyLead, type ApplyLeadDetails } from './apply-leads';
 
 /**
  * "Apply" on an external job: /go/job/{id} (free-routes §3.9, task 1.11)
@@ -18,6 +19,8 @@ import { anonIdFor, hashIp, uaClass } from './privacy';
  * Soft-hidden: a page that says we're checking it, with a way through.
  * Bots and link previews are never sent on (aggregator links are paid per
  * click) and never counted. Guests need no login unless a setting asks.
+ * Who went through is kept as well (apply-leads.ts, 9 Nov 2026): a guest's
+ * details from the apply form, a signed-in candidate's from their account.
  */
 
 export const SURFACES = [
@@ -81,6 +84,8 @@ export async function resolveOutbound(args: {
   purpose: string | null;
   /** The candidate saw the "we're checking this job" page and chose to go on */
   confirm?: boolean;
+  /** A guest's details from the apply form (apply-leads.ts) */
+  guest?: ApplyLeadDetails | null;
 }): Promise<OutboundDecision> {
   const job = await prisma.jobPost.findUnique({
     where: { id: args.jobPostId },
@@ -194,6 +199,16 @@ export async function resolveOutbound(args: {
   } catch (err) {
     // The click is logged on a best-effort basis; the candidate still goes through.
     logger.warn('Outbound click log failed', { err: err instanceof Error ? err.message : err });
+  }
+  if (outcome === 'REDIRECTED') {
+    // Who went through: a guest's form, a candidate's account (never throws)
+    await recordApplyLead({
+      jobPostId: job.id,
+      userId: args.userId,
+      guest: args.guest ?? null,
+      surface,
+      ip: args.ip,
+    });
   }
   return decision;
 }

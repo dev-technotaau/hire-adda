@@ -42,6 +42,8 @@ const JOB_STATUS_OPTIONS = [
   { value: 'CLOSED', label: 'Closed' },
   { value: 'DRAFT', label: 'Draft' },
   { value: 'EXPIRED', label: 'Expired' },
+  // Jobs from companies that aren't verified, waiting for review before going live
+  { value: 'PENDING_REVIEW', label: 'In review' },
 ];
 
 export default function ReportsPage() {

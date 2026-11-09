@@ -1,0 +1,200 @@
+/**
+ * Which candidates an employer may be shown from the CV database
+ * (services/candidate-visibility.ts, 9 Nov 2026), and the search index's
+ * matching of "Hide from these companies" (utils/blocked-companies.ts),
+ * which must leave out exactly the candidates blocksCompany does.
+ */
+const prisma = {
+  candidateProfile: { findMany: jest.fn() },
+  jobApplication: { findMany: jest.fn() },
+};
+const findAccessibleCompany = jest.fn();
+const getContactVisibilitySet = jest.fn();
+
+jest.mock('../../config/prisma', () => ({ prisma }));
+jest.mock('../../config/logger', () => ({
+  __esModule: true,
+  default: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
+}));
+jest.mock('../employer-context.service', () => ({
+  findAccessibleCompany: (...args: unknown[]) => findAccessibleCompany(...args),
+  companyAccessWhere: (userId: string) => ({ userId }),
+}));
+jest.mock('../cv-unlock.service', () => ({
+  getContactVisibilitySet: (...args: unknown[]) => getContactVisibilitySet(...args),
+}));
+
+import {
+  assertCandidateOpenTo,
+  candidatesOpenTo,
+  toCandidateCard,
+  withContactPaywall,
+  withoutHiddenCandidates,
+} from '../candidate-visibility';
+import {
+  blockedCompanyKeys,
+  blocksCompany,
+  blocksCompanyQuery,
+} from '../../utils/blocked-companies';
+
+interface Clause {
+  bool: {
+    should: Array<{
+      terms?: { blockedCompanyKeys: string[] };
+      wildcard?: { blockedCompanyKeys: { value: string } };
+    }>;
+  };
+}
+
+/** The clause as OpenSearch evaluates it on a document holding these keys. */
+function clauseMatches(clause: Record<string, unknown> | null, keys: string[]): boolean {
+  if (!clause) return false;
+  return (clause as unknown as Clause).bool.should.some((q) => {
+    if (q.terms) return q.terms.blockedCompanyKeys.some((t) => keys.includes(t));
+    const inner = String(q.wildcard?.blockedCompanyKeys.value).replace(/^\*|\*$/g, '');
+    return keys.some((k) => k.includes(inner));
+  });
+}
+
+const state = (
+  userId: string,
+  opts: { blocked?: string[]; active?: boolean; suspended?: boolean } = {}
+) => ({
+  id: `profile-${userId}`,
+  userId,
+  blockedCompanies: opts.blocked ?? [],
+  user: { isActive: opts.active ?? true, isSuspended: opts.suspended ?? false },
+});
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  findAccessibleCompany.mockResolvedValue({ companyName: 'Acme Corp Pvt Ltd' });
+  prisma.jobApplication.findMany.mockResolvedValue([]);
+});
+
+describe('the search index matches "Hide from these companies" like blocksCompany', () => {
+  const cases: Array<[string[], string, boolean]> = [
+    [['Acme'], 'Acme Corp Pvt Ltd', true],
+    [['Acme Corporation India'], 'Acme', true],
+    [['tata consultancy'], 'Tata Consultancy Services Limited', true],
+    [['AB'], 'AB Industries', false],
+    [['hp'], 'HP Inc', false],
+    [['hpinc'], 'HP', true],
+    [['Infosys'], 'Wipro', false],
+    [[], 'Acme', false],
+  ];
+  it.each(cases)('%j keeps away from %s: %s', (list, company, expected) => {
+    expect(blocksCompany(list, company)).toBe(expected);
+    expect(clauseMatches(blocksCompanyQuery(company), blockedCompanyKeys(list))).toBe(expected);
+  });
+
+  it('keeps the keys that can block, once each', () => {
+    expect(
+      blockedCompanyKeys(['Acme Corp.', 'acme-corp', 'AB', null as unknown as string])
+    ).toEqual(['acmecorp']);
+  });
+
+  it('has no clause for a name without letters or digits', () => {
+    expect(blocksCompanyQuery('...')).toBeNull();
+    expect(blocksCompanyQuery(null)).toBeNull();
+  });
+});
+
+describe('finding new people', () => {
+  it('leaves out closed and suspended accounts and anyone hiding from the company', async () => {
+    prisma.candidateProfile.findMany.mockResolvedValue([
+      state('ok'),
+      state('closed', { active: false }),
+      state('suspended', { suspended: true }),
+      state('hiding', { blocked: ['Acme'] }),
+    ]);
+    const rows = ['ok', 'closed', 'suspended', 'hiding', 'gone'].map((userId) => ({ userId }));
+    const shown = await withoutHiddenCandidates('employer', rows, (r) => r.userId);
+    expect(shown).toEqual([{ userId: 'ok' }]);
+    // Applicants aren't asked about: the company has them through their applications
+    expect(prisma.jobApplication.findMany).not.toHaveBeenCalled();
+  });
+});
+
+describe('opening a candidate by id', () => {
+  it('refuses one hiding from the company unless they applied to one of its jobs', async () => {
+    prisma.candidateProfile.findMany.mockResolvedValue([
+      state('hiding', { blocked: ['Acme'] }),
+      state('applied', { blocked: ['Acme'] }),
+      state('ok'),
+    ]);
+    prisma.jobApplication.findMany.mockResolvedValue([{ candidateId: 'profile-applied' }]);
+
+    const open = await candidatesOpenTo('employer', ['hiding', 'profile-applied', 'ok', 'unknown']);
+    expect([...open].sort()).toEqual(['ok', 'profile-applied', 'unknown']);
+
+    // Only the candidate's own applications count, not a shortlist the employer made
+    const where = prisma.jobApplication.findMany.mock.calls[0][0].where;
+    expect(where.OR).toEqual([
+      { source: null },
+      { source: { notIn: ['EMPLOYER_SHORTLISTED', 'EMPLOYER_SELECTED'] } },
+    ]);
+  });
+
+  it('says "Candidate not found" for one it may not open', async () => {
+    prisma.candidateProfile.findMany.mockResolvedValue([state('closed', { active: false })]);
+    await expect(assertCandidateOpenTo('employer', 'closed')).rejects.toThrow(
+      'Candidate not found'
+    );
+  });
+});
+
+describe('a card', () => {
+  it('carries what the cards show and nothing private', () => {
+    const card = toCandidateCard({
+      id: 'p1',
+      userId: 'u1',
+      headline: 'Analyst',
+      skills: ['SQL'],
+      dob: '1990-01-01',
+      passportNumber: 'P123',
+      blockedCompanies: ['Acme'],
+      addressLine1: '1 Main St',
+      category: 'GENERAL',
+      parsedResumeData: { raw: true },
+      alternateEmail: 'alt@example.com',
+      hasResume: true,
+      user: { id: 'u1', firstName: 'A', email: 'a@example.com', isSuspended: false },
+    });
+    expect(card).toEqual({
+      id: 'p1',
+      userId: 'u1',
+      headline: 'Analyst',
+      skills: ['SQL'],
+      resume: true,
+      user: { id: 'u1', firstName: 'A', email: 'a@example.com' },
+    });
+  });
+});
+
+describe('the contact paywall on cards', () => {
+  const row = () => ({
+    userId: 'u1',
+    phone: '+910000000000',
+    user: { id: 'u1', email: 'a@example.com', mobileNumber: '1', whatsappNumber: '2' },
+  });
+
+  it('keeps contacts the company may see', async () => {
+    getContactVisibilitySet.mockResolvedValue({ all: false, visible: new Set(['u1']) });
+    const [card] = await withContactPaywall('employer', [row()]);
+    expect(card).toMatchObject({ phone: '+910000000000', contactUnlocked: true });
+  });
+
+  it('holds them back otherwise, and when the check fails', async () => {
+    getContactVisibilitySet.mockResolvedValueOnce({ all: false, visible: new Set() });
+    getContactVisibilitySet.mockRejectedValueOnce(new Error('down'));
+    for (let i = 0; i < 2; i++) {
+      const [card] = await withContactPaywall('employer', [row()]);
+      expect(card).toMatchObject({
+        phone: null,
+        contactUnlocked: false,
+        user: { email: null, mobileNumber: null, whatsappNumber: null },
+      });
+    }
+  });
+});

@@ -97,6 +97,15 @@ export interface EmployerIntegrityStatus {
     pausedJobs: number;
     /** Out of search and the directory while held or restricted */
     hidden: boolean;
+    /**
+     * Its jobs go to our team before going live, and it can't schedule: not
+     * verified, once that rule is on (it starts 30 minutes after its deploy)
+     */
+    jobsNeedReview?: boolean;
+    /** Not verified: jobs waiting for our team before going live */
+    jobsInReview?: number;
+    /** Not verified: a GST or identity verification is with the reviewers */
+    verificationPending?: boolean;
   } | null;
   membership: { role: TeamRoleName; company: CompanyBrief } | null;
   joinRequests: MyJoinRequest[];
@@ -360,6 +369,8 @@ export interface CaseCompany {
   publicSearchable: boolean;
   mergedIntoId: string | null;
   accountType: 'COMPANY' | 'INDIVIDUAL' | null;
+  /** Hires for itself (DIRECT) or for clients (CONSULTANCY) */
+  hiringType: 'DIRECT' | 'CONSULTANCY' | null;
   foundedYear: number | null;
   gstNumber: string | null;
   panMasked: string | null;

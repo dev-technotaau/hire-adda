@@ -129,7 +129,8 @@ export default function VerificationPage() {
             <h1 className="text-2xl font-bold text-[var(--text)]">Company verification</h1>
             <p className="mt-1 text-sm text-[var(--text-muted)]">
               Verified companies show a Verified badge on their company page and every job they
-              post.
+              post, and their jobs go live as soon as they&apos;re posted. Until then, our team
+              checks each job before it goes live.
             </p>
           </div>
           {!form && canStart && (
@@ -354,6 +355,10 @@ function CompanyStatusCard({
           <p className="font-semibold text-[var(--text)]">Your company is not verified yet</p>
           <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-[var(--text-muted)]">
             <li>A Verified badge on your company page and every job you post</li>
+            <li>
+              Your jobs go live as soon as you post them, with no review by our team, and you can
+              schedule them
+            </li>
             <li>Candidates trust verified employers and apply with more confidence</li>
             <li>Usually decided within 2 days</li>
           </ul>

@@ -21,14 +21,15 @@ interface OnboardingShellProps {
   currentStep: number;
   onNext: () => void;
   onPrev: () => void;
-  onSkip: () => void;
+  /** "Skip for now" (the standalone page only) */
+  onSkip?: () => void;
   onGoToStep?: (step: number) => void;
   isSubmitting?: boolean;
   isLastStep?: boolean;
   isFirstStep?: boolean;
   nextLabel?: string;
   nextDisabled?: boolean;
-  dashboardPath: string;
+  dashboardPath?: string;
   title?: string;
   subtitle?: string;
   editFromReview?: boolean;
@@ -37,6 +38,21 @@ interface OnboardingShellProps {
   /** When false, the Skip button is hidden (used to gate skipping until required
    *  steps are filled). Defaults to true. */
   canSkip?: boolean;
+  /**
+   * Show Continue on the first step too. Off by default: the candidate and
+   * employer wizards open on a Welcome step with its own start button. A
+   * wizard whose first step is a form (the vendor profile) needs it, or there
+   * is no way forward.
+   */
+  showNextOnFirstStep?: boolean;
+  /**
+   * Where it shows. 'page' (the default): a full-screen page with its own
+   * header and Skip, for first-time onboarding (candidate, employer).
+   * 'dashboard': inside DashboardLayout, for a wizard reached from the
+   * sidebar and reopened to edit (the vendor profile): no header, no Skip
+   * (the sidebar is there), no keyboard-shortcut hint.
+   */
+  variant?: 'page' | 'dashboard';
   /**
    * Page-footer slot — rendered INSIDE the max-w-4xl container but BELOW
    * the step card, nav buttons, and autosave hint. Used for the
@@ -67,8 +83,11 @@ export default function OnboardingShell({
   onReturnToReview,
   highestVisitedStep,
   canSkip = true,
+  showNextOnFirstStep = false,
+  variant = 'page',
   footer,
 }: OnboardingShellProps) {
+  const inDashboard = variant === 'dashboard';
   const progress = steps.length > 1 ? Math.round((currentStep / (steps.length - 1)) * 100) : 0;
   const scrollRef = useRef<HTMLDivElement>(null);
   const activeTabRef = useRef<HTMLButtonElement>(null);
@@ -112,40 +131,46 @@ export default function OnboardingShell({
   };
 
   return (
-    <div className="min-h-screen bg-[var(--bg-secondary)]">
-      {/* Top Bar */}
-      <header className="sticky top-0 z-40 border-b border-[var(--border)] bg-white/90 backdrop-blur-sm">
-        <div className="mx-auto flex h-16 max-w-4xl items-center justify-between px-4 sm:h-20 sm:px-6">
-          <Logo size="md" />
-          <div className="flex items-center gap-3">
-            <span className="hidden text-xs text-[var(--text-muted)] sm:block">
-              Ctrl+S to save &middot; Esc to go back
-            </span>
-            {canSkip && (
-              <Tooltip
-                content={
-                  isSubmitting ? 'Saving your progress...' : 'Save progress and go to dashboard'
-                }
-              >
-                <button
-                  onClick={onSkip}
-                  disabled={isSubmitting}
-                  className="flex items-center gap-2 rounded-lg px-4 py-2.5 text-sm text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-secondary)] hover:text-[var(--text)] disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:bg-transparent disabled:hover:text-[var(--text-muted)]"
+    <div className={inDashboard ? undefined : 'min-h-screen bg-[var(--bg-secondary)]'}>
+      {/* Top Bar (the standalone page only: the dashboard has its own) */}
+      {!inDashboard && (
+        <header className="sticky top-0 z-40 border-b border-[var(--border)] bg-white/90 backdrop-blur-sm">
+          <div className="mx-auto flex h-16 max-w-4xl items-center justify-between px-4 sm:h-20 sm:px-6">
+            <Logo size="md" />
+            <div className="flex items-center gap-3">
+              <span className="hidden text-xs text-[var(--text-muted)] sm:block">
+                Ctrl+S to save &middot; Esc to go back
+              </span>
+              {canSkip && onSkip && (
+                <Tooltip
+                  content={
+                    isSubmitting ? 'Saving your progress...' : 'Save progress and go to dashboard'
+                  }
                 >
-                  {isSubmitting ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <SkipForward className="h-4 w-4" />
-                  )}
-                  {isSubmitting ? 'Saving...' : 'Skip for now'}
-                </button>
-              </Tooltip>
-            )}
+                  <button
+                    onClick={onSkip}
+                    disabled={isSubmitting}
+                    className="flex items-center gap-2 rounded-lg px-4 py-2.5 text-sm text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-secondary)] hover:text-[var(--text)] disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:bg-transparent disabled:hover:text-[var(--text-muted)]"
+                  >
+                    {isSubmitting ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <SkipForward className="h-4 w-4" />
+                    )}
+                    {isSubmitting ? 'Saving...' : 'Skip for now'}
+                  </button>
+                </Tooltip>
+              )}
+            </div>
           </div>
-        </div>
-      </header>
+        </header>
+      )}
 
-      <div className="mx-auto max-w-4xl px-4 py-6 sm:px-6 sm:py-8">
+      <div
+        className={
+          inDashboard ? 'mx-auto max-w-4xl' : 'mx-auto max-w-4xl px-4 py-6 sm:px-6 sm:py-8'
+        }
+      >
         {/* Progress Bar */}
         <div className="mb-6">
           <div className="mb-2 flex items-center justify-between text-xs text-[var(--text-muted)]">
@@ -279,7 +304,7 @@ export default function OnboardingShell({
                 Skip this step
               </Button>
             )}
-            {!editFromReview && !isFirstStep && (
+            {!editFromReview && (!isFirstStep || showNextOnFirstStep) && (
               <Button
                 onClick={onNext}
                 isLoading={isSubmitting}
@@ -295,7 +320,9 @@ export default function OnboardingShell({
 
         {/* Footer hint */}
         <p className="mt-4 text-center text-xs text-[var(--text-muted)]">
-          {canSkip ? (
+          {inDashboard || !onSkip ? (
+            <>Your progress is saved each time you continue.</>
+          ) : canSkip ? (
             <>
               Your progress is automatically saved. You can{' '}
               <Tooltip

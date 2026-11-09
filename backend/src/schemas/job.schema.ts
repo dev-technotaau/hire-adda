@@ -118,7 +118,14 @@ const enterpriseFields = {
   postingVisibility: z.nativeEnum(PostingVisibility, { error: 'Invalid visibility' }).optional(),
   applyMethod: z.nativeEnum(ApplyMethod, { error: 'Invalid apply method' }).optional(),
   externalApplyUrl: z.string().url().optional().or(z.literal('')),
-  scheduledPublishAt: z.string().datetime().optional(),
+  // null turns a draft's schedule off (the edit form's "Schedule for later")
+  scheduledPublishAt: z.string().datetime().nullable().optional(),
+  // Days instead of dates (job-review.service.ts): how long the job stays
+  // live and when applications close, counted from when it goes live. A
+  // company that isn't verified picks these, because its job goes live when
+  // our team approves it. null on edit: when it expires (deadlineDays).
+  liveDays: z.number().int().min(1).max(365).nullable().optional(),
+  deadlineDays: z.number().int().min(1).max(365).nullable().optional(),
 
   // Screening Questions
   screeningQuestions: z.array(screeningQuestionSchema).max(20).optional(),

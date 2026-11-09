@@ -12,6 +12,22 @@ import type {
 } from '@/types/employer';
 import type { CandidateProfile, CandidateSearchFilters } from '@/types/candidate';
 import type { JobApplication, ApplicationStatus } from '@/types/job';
+import type { UnlockResult } from '@/services/cv-unlock.service';
+
+/**
+ * Adding a candidate to a job (Shortlist or Select): the application, and the
+ * CV unlock it took (9 Nov 2026: one from the CV database uses an unlock
+ * unless the company already has their contact).
+ */
+export interface PipelineResult {
+  application: JobApplication;
+  cvUnlock?: {
+    /** A CV unlock was spent */
+    used: boolean;
+    /** The contact it revealed (null when the company already had it) */
+    contact: UnlockResult | null;
+  };
+}
 
 export const employerService = {
   async getDashboard(): Promise<ApiResponse<EmployerDashboard>> {
@@ -163,7 +179,7 @@ export const employerService = {
   async shortlistCandidateForJob(
     candidateId: string,
     jobId: string,
-  ): Promise<ApiResponse<JobApplication>> {
+  ): Promise<ApiResponse<PipelineResult>> {
     const res = await api.post(API.EMPLOYERS.SHORTLIST_CANDIDATE(candidateId), { jobId });
     return res.data;
   },
@@ -171,7 +187,7 @@ export const employerService = {
   async selectCandidateForJob(
     candidateId: string,
     jobId: string,
-  ): Promise<ApiResponse<JobApplication>> {
+  ): Promise<ApiResponse<PipelineResult>> {
     const res = await api.post(API.EMPLOYERS.SELECT_CANDIDATE(candidateId), { jobId });
     return res.data;
   },

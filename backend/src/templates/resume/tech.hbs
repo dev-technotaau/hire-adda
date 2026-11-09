@@ -1,376 +1,300 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
-    <meta charset="utf-8">
-    <style>
-        * { margin: 0; padding: 0; box-sizing: border-box; }
+<meta charset="utf-8">
+<title>{{fullName}} — Resume</title>
+<style>
+  /* Tech (premium): stack first, projects before jobs, monospace accents in
+     violet. Liberation Mono on the server; Courier New is its twin in a
+     browser preview. */
+  @page { size: A4; margin: 11mm 12mm 12mm 12mm; }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body {
+    font-family: 'Liberation Sans', Arial, Helvetica, sans-serif;
+    font-size: 11.5px;
+    line-height: 1.5;
+    color: #1e293b;
+  }
+  .mono { font-family: 'Liberation Mono', 'Courier New', Courier, monospace; }
+  a { color: #7e22ce; text-decoration: none; overflow-wrap: anywhere; }
+  .icon { width: 12px; height: 12px; flex-shrink: 0; }
 
-        body {
-            font-family: 'Inter', 'Helvetica Neue', Arial, sans-serif;
-            font-size: 11px;
-            line-height: 1.55;
-            color: #18181b;
-            max-width: 760px;
-            margin: 0 auto;
-            padding: 32px 36px;
-            background: #ffffff;
-        }
+  @media screen {
+    html { background: #e5e7eb; }
+    .page { width: 210mm; min-height: 297mm; margin: 0 auto; padding: 11mm 12mm; background: #fff; box-shadow: 0 4px 24px rgba(15, 23, 42, .12); }
+  }
 
-        .mono { font-family: 'JetBrains Mono', 'Fira Mono', 'Courier New', monospace; }
+  /* ── Header card ── */
+  .header {
+    background: #0f172a; color: #e2e8f0; border-radius: 10px; padding: 16px 20px 14px 22px;
+    box-shadow: inset 5px 0 0 #a855f7;
+  }
+  .header-top { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; }
+  .name { font-size: 28px; font-weight: 700; color: #fff; letter-spacing: -.3px; line-height: 1.1; }
+  .headline { font-family: 'Liberation Mono', 'Courier New', Courier, monospace; font-size: 12px; color: #c4b5fd; margin-top: 5px; }
+  .headline::before { content: '> '; color: #a855f7; }
+  .badge { font-family: 'Liberation Mono', 'Courier New', Courier, monospace; font-size: 10.5px; color: #e9d5ff; border: 1px solid #6b21a8; background: #1e1b4b; border-radius: 6px; padding: 3px 8px; white-space: nowrap; }
+  .contact { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 18px; margin-top: 11px; font-size: 11px; }
+  .contact div { display: flex; align-items: center; gap: 7px; min-width: 0; }
+  .contact .key { font-family: 'Liberation Mono', 'Courier New', Courier, monospace; color: #a78bfa; font-size: 10.5px; min-width: 64px; }
+  .contact a, .contact span { color: #e2e8f0; }
 
-        a { color: #9333ea; text-decoration: none; overflow-wrap: anywhere; }
+  /* ── Sections ── */
+  .section { margin-top: 15px; }
+  .section-title {
+    display: flex; align-items: center; gap: 8px;
+    font-family: 'Liberation Mono', 'Courier New', Courier, monospace; font-size: 13px; font-weight: 700; color: #7e22ce;
+    margin-bottom: 8px; break-after: avoid; page-break-after: avoid;
+  }
+  .section-title::before { content: '//'; color: #c4b5fd; }
+  .section-title::after { content: ''; flex: 1; height: 1px; background: #ede9fe; }
+  .summary { white-space: pre-line; color: #334155; }
 
-        /* ── Header ── */
-        .header {
-            border-left: 4px solid #9333ea;
-            padding-left: 18px;
-            margin-bottom: 22px;
-        }
+  .stack { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 26px; break-inside: avoid; page-break-inside: avoid; }
+  .stack-row { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 10px; }
+  .stack-name { font-weight: 700; color: #0f172a; }
+  .stack-name small { font-weight: 400; color: #64748b; font-family: 'Liberation Mono', 'Courier New', Courier, monospace; font-size: 10px; }
+  .blocks { display: inline-flex; gap: 2px; }
+  .blocks b { width: 13px; height: 7px; border-radius: 2px; background: #ede9fe; }
+  .blocks b.on { background: linear-gradient(90deg, #9333ea, #6366f1); }
+  .chips { display: flex; flex-wrap: wrap; gap: 4px; break-inside: avoid; page-break-inside: avoid; }
+  .chip { font-family: 'Liberation Mono', 'Courier New', Courier, monospace; font-size: 10px; padding: 2px 7px; border-radius: 4px; color: #6b21a8; background: #faf5ff; border: 1px solid #e9d5ff; }
+  .tools { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 11px; }
+  .tools th { text-align: left; font-family: 'Liberation Mono', 'Courier New', Courier, monospace; font-size: 9.5px; font-weight: 700; color: #94a3b8; text-transform: uppercase; letter-spacing: .5px; padding: 3px 6px; border-bottom: 1px solid #ede9fe; }
+  .tools td { padding: 3px 6px; border-bottom: 1px dashed #f1f5f9; }
+  .tools tr { break-inside: avoid; }
 
-        .name {
-            font-size: 26px;
-            font-weight: 700;
-            color: #09090b;
-            letter-spacing: -0.5px;
-            line-height: 1.15;
-        }
-
-        .headline {
-            font-size: 12.5px;
-            color: #6b21a8;
-            margin-top: 3px;
-            font-family: 'JetBrains Mono', 'Fira Mono', 'Courier New', monospace;
-            font-weight: 500;
-        }
-
-        .contact-info {
-            margin-top: 10px;
-            font-size: 10.5px;
-            color: #3f3f46;
-            display: flex;
-            flex-wrap: wrap;
-            gap: 14px;
-        }
-
-        .contact-info span { display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 100%; }
-        .contact-info .key { color: #9333ea; font-family: 'JetBrains Mono', 'Fira Mono', 'Courier New', monospace; font-size: 10px; }
-
-        /* ── Sections ── */
-        /* A section may run onto the next page; its entries and title don't split */
-        .section {
-            margin-bottom: 18px;
-        }
-
-        .section-title {
-            font-family: 'JetBrains Mono', 'Fira Mono', 'Courier New', monospace;
-            font-size: 11px;
-            font-weight: 700;
-            color: #9333ea;
-            margin-bottom: 10px;
-            display: flex;
-            align-items: center;
-            gap: 8px;
-            break-after: avoid;
-            page-break-after: avoid;
-        }
-
-        .section-title::before {
-            content: '#';
-            color: #d8b4fe;
-            font-size: 14px;
-        }
-
-        .section-title::after {
-            content: '';
-            flex: 1;
-            height: 1px;
-            background: #ede9fe;
-            margin-left: 8px;
-        }
-
-        .summary-text {
-            font-size: 11px;
-            color: #27272a;
-            line-height: 1.7;
-            white-space: pre-line;
-        }
-
-        /* ── Stack chips ── */
-        .stack {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 5px;
-            break-inside: avoid;
-            page-break-inside: avoid;
-        }
-
-        .stack .chip {
-            background: #faf5ff;
-            color: #6b21a8;
-            border: 1px solid #ede9fe;
-            padding: 2px 8px;
-            border-radius: 3px;
-            font-family: 'JetBrains Mono', 'Fira Mono', 'Courier New', monospace;
-            font-size: 9.5px;
-            font-weight: 500;
-        }
-
-        /* ── Project cards (highlighted) ── */
-        .project-entry {
-            margin-bottom: 12px;
-            page-break-inside: avoid;
-            padding: 10px 12px;
-            background: #fafafa;
-            border-left: 3px solid #d8b4fe;
-            border-radius: 0 3px 3px 0;
-        }
-
-        .project-name {
-            font-weight: 700;
-            font-size: 12px;
-            color: #09090b;
-        }
-
-        .project-role {
-            color: #6b21a8;
-            font-size: 10.5px;
-            font-family: 'JetBrains Mono', 'Fira Mono', 'Courier New', monospace;
-        }
-
-        .project-tech {
-            margin-top: 4px;
-        }
-
-        .project-desc {
-            font-size: 10.5px;
-            color: #3f3f46;
-            margin-top: 4px;
-            line-height: 1.55;
-            white-space: pre-line;
-        }
-
-        /* ── Experience ── */
-        .entry {
-            margin-bottom: 13px;
-            break-inside: avoid;
-            page-break-inside: avoid;
-        }
-
-        .entry-header {
-            display: flex;
-            justify-content: space-between;
-            align-items: baseline;
-            margin-bottom: 1px;
-        }
-
-        .entry-title {
-            font-weight: 600;
-            font-size: 12px;
-            color: #09090b;
-        }
-
-        .entry-subtitle {
-            color: #52525b;
-            font-size: 11px;
-        }
-
-        .entry-date {
-            font-family: 'JetBrains Mono', 'Fira Mono', 'Courier New', monospace;
-            font-size: 9.5px;
-            color: #9333ea;
-            white-space: nowrap;
-            font-weight: 500;
-        }
-
-        .entry-description {
-            font-size: 10.5px;
-            color: #3f3f46;
-            margin-top: 3px;
-            line-height: 1.6;
-            white-space: pre-line;
-        }
-
-        .entry-highlights {
-            margin: 4px 0 0 0;
-            padding-left: 16px;
-            list-style: none;
-        }
-
-        .entry-highlights li {
-            font-size: 10.5px;
-            color: #3f3f46;
-            margin-bottom: 2px;
-            line-height: 1.55;
-            position: relative;
-        }
-
-        /* A drawn triangle: the server's fonts have no ▸ */
-        .entry-highlights li::before {
-            content: '';
-            position: absolute;
-            left: -13px;
-            top: 0.5em;
-            border-left: 5px solid #9333ea;
-            border-top: 3.5px solid transparent;
-            border-bottom: 3.5px solid transparent;
-        }
-
-        /* ── Other ── */
-        .small-entry {
-            margin-bottom: 6px;
-            font-size: 10.5px;
-            color: #27272a;
-            line-height: 1.55;
-            break-inside: avoid;
-            page-break-inside: avoid;
-        }
-
-        .small-entry strong { color: #09090b; }
-        .small-entry .desc { white-space: pre-line; }
-        .small-entry .meta { color: #71717a; font-family: 'JetBrains Mono', 'Fira Mono', 'Courier New', monospace; font-size: 9.5px; }
-
-        /* ── Languages ── */
-        .lang-list { display: flex; flex-wrap: wrap; gap: 8px; break-inside: avoid; page-break-inside: avoid; }
-        .lang-list .lang {
-            background: #faf5ff;
-            border: 1px solid #ede9fe;
-            border-radius: 3px;
-            padding: 3px 8px;
-            font-size: 10px;
-            color: #27272a;
-        }
-        .lang-list .prof {
-            color: #9333ea;
-            font-family: 'JetBrains Mono', 'Fira Mono', 'Courier New', monospace;
-            font-size: 9px;
-        }
-    </style>
+  .card { border: 1px solid #ede9fe; border-left: 3px solid #a855f7; border-radius: 6px; padding: 8px 11px; margin-bottom: 8px; break-inside: avoid; page-break-inside: avoid; }
+  .entry { margin-bottom: 11px; break-inside: avoid; page-break-inside: avoid; }
+  .entry:last-child, .card:last-child { margin-bottom: 0; }
+  .entry-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+  .entry-title { font-size: 12.5px; font-weight: 700; color: #0f172a; }
+  .entry-org { color: #7e22ce; font-weight: 700; }
+  .dates { font-family: 'Liberation Mono', 'Courier New', Courier, monospace; font-size: 10px; color: #64748b; white-space: nowrap; }
+  .meta { font-size: 10.5px; color: #64748b; }
+  .text { margin-top: 3px; color: #334155; white-space: pre-line; }
+  .bullets { list-style: none; margin-top: 3px; }
+  .bullets li { padding-left: 14px; margin-top: 1px; color: #334155; }
+  .bullets li::before { content: '\25B8'; display: inline-block; width: 14px; margin-left: -14px; color: #a855f7; font-size: 10px; }
+  .grid-2 > .section { break-inside: avoid; page-break-inside: avoid; }
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 22px; }
+  .item { margin-bottom: 7px; break-inside: avoid; page-break-inside: avoid; }
+  .item-title { font-weight: 700; color: #0f172a; }
+  .facts { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; }
+  .facts dt { font-family: 'Liberation Mono', 'Courier New', Courier, monospace; font-size: 10.5px; color: #7e22ce; }
+  .facts dd { color: #0f172a; }
+</style>
 </head>
 <body>
-    <header class="header">
-        <h1 class="name">{{fullName}}</h1>
+<div class="page">
+
+  <header class="header">
+    <div class="header-top">
+      <div>
+        <div class="name">{{fullName}}</div>
         {{#if headline}}<div class="headline">{{headline}}</div>{{/if}}
-        <div class="contact-info">
-            {{#if email}}<span><span class="key">email:</span>{{email}}</span>{{/if}}
-            {{#if phone}}<span><span class="key">phone:</span>{{phone}}</span>{{/if}}
-            {{#if location}}<span><span class="key">loc:</span>{{location}}</span>{{/if}}
-            {{#if github}}<span><span class="key">git:</span><a href="{{github}}">{{githubLabel}}</a></span>{{/if}}
-            {{#if linkedin}}<span><span class="key">in:</span><a href="{{linkedin}}">{{linkedinLabel}}</a></span>{{/if}}
-            {{#if portfolio}}<span><span class="key">web:</span><a href="{{portfolio}}">{{portfolioLabel}}</a></span>{{/if}}
-        </div>
-    </header>
+      </div>
+      {{#if experienceText}}<div class="badge">{{experienceText}}</div>{{/if}}
+    </div>
+    <div class="contact">
+      {{#each contact}}<div><span class="key">{{name}}</span>{{#if url}}<a href="{{url}}">{{text}}</a>{{else}}<span>{{text}}</span>{{/if}}</div>{{/each}}
+      {{#each links}}<div><span class="key">{{name}}</span><a href="{{url}}">{{label}}</a></div>{{/each}}
+    </div>
+  </header>
 
-    {{#if summary}}
+  {{#if summary}}
+  <section class="section">
+    <h2 class="section-title">about</h2>
+    <p class="summary">{{summary}}</p>
+  </section>
+  {{/if}}
+
+  {{#if hasSkills}}
+  <section class="section">
+    <h2 class="section-title">stack</h2>
+    {{#if skillLevels.length}}
+    <div class="stack">
+      {{#each skillLevels}}
+      <div class="stack-row">
+        <div class="stack-name">{{name}} {{#if years}}<small>{{years}}</small>{{/if}}</div>
+        {{#if dots}}<span class="blocks">{{#each dots}}<b class="{{#if this}}on{{/if}}"></b>{{/each}}</span>{{else}}<span class="meta">{{levelLabel}}</span>{{/if}}
+      </div>
+      {{/each}}
+    </div>
+    {{/if}}
+    {{#if skillTags.length}}<div class="chips" style="margin-top: 8px;">{{#each skillTags}}<span class="chip">{{this}}</span>{{/each}}</div>{{/if}}
+    {{#if itSkills.length}}
+    <table class="tools">
+      <thead><tr><th>Tool</th><th>Version</th><th>Experience</th><th>Level</th></tr></thead>
+      <tbody>
+        {{#each itSkills}}<tr><td><b>{{name}}</b></td><td class="mono">{{version}}</td><td>{{experience}}</td><td>{{levelLabel}}</td></tr>{{/each}}
+      </tbody>
+    </table>
+    {{/if}}
+  </section>
+  {{/if}}
+
+  {{#if projects.length}}
+  <section class="section">
+    <h2 class="section-title">projects</h2>
+    {{#each projects}}
+    <div class="card">
+      <div class="entry-head"><div class="entry-title">{{name}}</div>{{#if dates}}<div class="dates">{{dates}}</div>{{/if}}</div>
+      {{#if meta}}<div class="meta">{{meta}}</div>{{/if}}
+      {{#if description}}<div class="text">{{description}}</div>{{/if}}
+      {{#if technologies}}<div class="chips" style="margin-top: 5px;">{{#each technologies}}<span class="chip">{{this}}</span>{{/each}}</div>{{/if}}
+      {{#if url}}<div class="meta mono" style="margin-top: 3px;"><a href="{{url}}">{{urlLabel}}</a></div>{{/if}}
+    </div>
+    {{/each}}
+  </section>
+  {{/if}}
+
+  {{#if experience.length}}
+  <section class="section">
+    <h2 class="section-title">experience</h2>
+    {{#each experience}}
+    <div class="entry">
+      <div class="entry-head"><div class="entry-title">{{title}} <span class="entry-org">@ {{company}}</span></div>{{#if dates}}<div class="dates">{{dates}}</div>{{/if}}</div>
+      <div class="meta">{{#if location}}{{location}}{{#if meta}} · {{/if}}{{/if}}{{meta}}</div>
+      {{#if description}}<div class="text">{{description}}</div>{{/if}}
+      {{#if highlights}}<ul class="bullets">{{#each highlights}}<li>{{this}}</li>{{/each}}</ul>{{/if}}
+    </div>
+    {{/each}}
+  </section>
+  {{/if}}
+
+  {{#if education.length}}
+  <section class="section">
+    <h2 class="section-title">education</h2>
+    {{#each education}}
+    <div class="entry">
+      <div class="entry-head"><div class="entry-title">{{degree}}{{#if field}}, {{field}}{{/if}}</div>{{#if dates}}<div class="dates">{{dates}}</div>{{/if}}</div>
+      <div class="meta"><span class="entry-org">{{institution}}</span>{{#if grade}} · {{grade}}{{/if}}{{#if meta}} · {{meta}}{{/if}}</div>
+      {{#if description}}<div class="text">{{description}}</div>{{/if}}
+      {{#if activities}}<div class="text">{{activities}}</div>{{/if}}
+    </div>
+    {{/each}}
+  </section>
+  {{/if}}
+
+  {{#if certifications.length}}
+  <section class="section">
+    <h2 class="section-title">certifications</h2>
+    <div class="grid-2">
+      {{#each certifications}}
+      <div class="item">
+        <div class="item-title">{{name}}</div>
+        <div class="meta">{{issuer}}{{#if dates}}{{#if issuer}} · {{/if}}{{dates}}{{/if}}</div>
+        {{#if credentialId}}<div class="meta mono">id: {{credentialId}}</div>{{/if}}
+        {{#if url}}<div class="meta mono"><a href="{{url}}">{{urlLabel}}</a></div>{{/if}}
+      </div>
+      {{/each}}
+    </div>
+  </section>
+  {{/if}}
+
+  {{#if publications.length}}
+  <section class="section">
+    <h2 class="section-title">publications</h2>
+    {{#each publications}}
+    <div class="item">
+      <div class="item-title">{{title}}</div>
+      {{#if meta}}<div class="meta">{{meta}}</div>{{/if}}
+      {{#if authors}}<div class="meta">{{authors}}</div>{{/if}}
+      {{#if description}}<div class="text">{{description}}</div>{{/if}}
+      {{#if url}}<div class="meta mono"><a href="{{url}}">{{urlLabel}}</a></div>{{/if}}
+    </div>
+    {{/each}}
+  </section>
+  {{/if}}
+
+  {{#if patents.length}}
+  <section class="section">
+    <h2 class="section-title">patents</h2>
+    {{#each patents}}
+    <div class="item">
+      <div class="item-title">{{title}}</div>
+      {{#if meta}}<div class="meta">{{meta}}</div>{{/if}}
+      {{#if inventors}}<div class="meta">Inventors: {{inventors}}</div>{{/if}}
+      {{#if description}}<div class="text">{{description}}</div>{{/if}}
+      {{#if url}}<div class="meta mono"><a href="{{url}}">{{urlLabel}}</a></div>{{/if}}
+    </div>
+    {{/each}}
+  </section>
+  {{/if}}
+
+  {{#if awards.length}}
+  <section class="section">
+    <h2 class="section-title">awards</h2>
+    <div class="grid-2">
+      {{#each awards}}
+      <div class="item">
+        <div class="item-title">{{title}}</div>
+        <div class="meta">{{issuer}}{{#if date}}{{#if issuer}} · {{/if}}{{date}}{{/if}}</div>
+        {{#if description}}<div class="text">{{description}}</div>{{/if}}
+      </div>
+      {{/each}}
+    </div>
+  </section>
+  {{/if}}
+
+  {{#if hasMore}}
+  <div class="grid-2">
+    {{#if volunteering.length}}
     <section class="section">
-        <div class="section-title">about</div>
-        <p class="summary-text">{{summary}}</p>
+      <h2 class="section-title">volunteering</h2>
+      {{#each volunteering}}<div class="item"><div class="item-title">{{role}}{{#if organization}}, {{organization}}{{/if}}</div><div class="meta">{{dates}}{{#if cause}}{{#if dates}} · {{/if}}{{cause}}{{/if}}</div>{{#if description}}<div class="text">{{description}}</div>{{/if}}</div>{{/each}}
     </section>
     {{/if}}
-
-    {{#if skills.length}}
+    {{#if memberships.length}}
     <section class="section">
-        <div class="section-title">stack</div>
-        <div class="stack">
-            {{#each skills}}<span class="chip">{{this}}</span>{{/each}}
-        </div>
+      <h2 class="section-title">memberships</h2>
+      {{#each memberships}}<div class="item"><div class="item-title">{{organization}}</div><div class="meta">{{role}}{{#if dates}}{{#if role}} · {{/if}}{{dates}}{{/if}}{{#if membershipId}} · ID {{membershipId}}{{/if}}</div>{{#if description}}<div class="text">{{description}}</div>{{/if}}</div>{{/each}}
     </section>
     {{/if}}
-
-    {{#if projects.length}}
+    {{#if courses.length}}
     <section class="section">
-        <div class="section-title">projects</div>
-        {{#each projects}}
-        <div class="project-entry">
-            <div>
-                <span class="project-name">{{name}}</span>
-                {{#if role}}<span class="project-role"> — {{role}}</span>{{/if}}
-                {{#if url}} · <a href="{{url}}">{{urlLabel}}</a>{{/if}}
-            </div>
-            {{#if technologies}}
-            <div class="project-tech">
-                <div class="stack">
-                    {{#each technologies}}<span class="chip">{{this}}</span>{{/each}}
-                </div>
-            </div>
-            {{/if}}
-            {{#if description}}<div class="project-desc">{{description}}</div>{{/if}}
-        </div>
-        {{/each}}
+      <h2 class="section-title">courses</h2>
+      {{#each courses}}<div class="item"><div class="item-title">{{name}}</div>{{#if meta}}<div class="meta">{{meta}}</div>{{/if}}{{#if url}}<div class="meta mono"><a href="{{url}}">{{urlLabel}}</a></div>{{/if}}</div>{{/each}}
     </section>
     {{/if}}
-
-    {{#if experience.length}}
+    {{#if testScores.length}}
     <section class="section">
-        <div class="section-title">experience</div>
-        {{#each experience}}
-        <div class="entry">
-            <div class="entry-header">
-                <div>
-                    <span class="entry-title">{{title}}</span>
-                    <span class="entry-subtitle"> @ {{company}}{{#if location}}, {{location}}{{/if}}</span>
-                </div>
-                <div class="entry-date">{{startDate}} → {{endDate}}</div>
-            </div>
-            {{#if description}}<div class="entry-description">{{description}}</div>{{/if}}
-            {{#if highlights}}
-            <ul class="entry-highlights">
-                {{#each highlights}}<li>{{this}}</li>{{/each}}
-            </ul>
-            {{/if}}
-        </div>
-        {{/each}}
+      <h2 class="section-title">test_scores</h2>
+      {{#each testScores}}<div class="item"><div class="item-title">{{name}}: {{score}}</div>{{#if date}}<div class="meta">{{date}}</div>{{/if}}{{#if description}}<div class="text">{{description}}</div>{{/if}}</div>{{/each}}
     </section>
     {{/if}}
+  </div>
+  {{/if}}
 
-    {{#if education.length}}
-    <section class="section">
-        <div class="section-title">education</div>
-        {{#each education}}
-        <div class="entry">
-            <div class="entry-header">
-                <div>
-                    <span class="entry-title">{{degree}}{{#if field}}, {{field}}{{/if}}</span>
-                    <span class="entry-subtitle"> @ {{institution}}</span>
-                </div>
-                {{#if year}}<div class="entry-date">{{year}}</div>{{/if}}
-            </div>
-            {{#if grade}}<div class="entry-subtitle" style="color:#71717a;font-size:10px;">grade: {{grade}}</div>{{/if}}
-        </div>
-        {{/each}}
-    </section>
-    {{/if}}
-
-    {{#if certifications.length}}
-    <section class="section">
-        <div class="section-title">certifications</div>
-        {{#each certifications}}
-        <div class="small-entry">
-            <strong>{{name}}</strong> — {{issuer}} <span class="meta">{{#if date}}{{date}}{{/if}}{{#if credentialId}} · id {{credentialId}}{{/if}}</span>
-            {{#if url}} <a href="{{url}}">verify</a>{{/if}}
-        </div>
-        {{/each}}
-    </section>
-    {{/if}}
-
-    {{#if awards.length}}
-    <section class="section">
-        <div class="section-title">awards</div>
-        {{#each awards}}
-        <div class="small-entry">
-            <strong>{{title}}</strong>{{#if issuer}} — {{issuer}}{{/if}}{{#if date}} <span class="meta">({{date}})</span>{{/if}}
-            {{#if description}}<div class="desc">{{description}}</div>{{/if}}
-        </div>
-        {{/each}}
-    </section>
-    {{/if}}
-
+  <div class="grid-2">
     {{#if languages.length}}
     <section class="section">
-        <div class="section-title">languages</div>
-        <div class="lang-list">
-            {{#each languages}}<span class="lang">{{language}} <span class="prof">{{proficiency}}</span></span>{{/each}}
-        </div>
+      <h2 class="section-title">languages</h2>
+      <dl class="facts">{{#each languages}}<dt>{{language}}</dt><dd>{{levelLabel}}{{#if abilities}}{{#if levelLabel}} · {{/if}}{{abilities}}{{/if}}</dd>{{/each}}</dl>
     </section>
     {{/if}}
+    {{#if interestsAndHobbies.length}}
+    <section class="section">
+      <h2 class="section-title">interests</h2>
+      <div class="chips">{{#each interestsAndHobbies}}<span class="chip">{{this}}</span>{{/each}}</div>
+    </section>
+    {{/if}}
+    {{#if availability.length}}
+    <section class="section">
+      <h2 class="section-title">availability</h2>
+      <dl class="facts">{{#each availability}}<dt>{{label}}</dt><dd>{{value}}</dd>{{/each}}</dl>
+    </section>
+    {{/if}}
+    {{#if personal.length}}
+    <section class="section">
+      <h2 class="section-title">personal</h2>
+      <dl class="facts">{{#each personal}}<dt>{{label}}</dt><dd>{{value}}</dd>{{/each}}</dl>
+    </section>
+    {{/if}}
+  </div>
+
+</div>
 </body>
 </html>

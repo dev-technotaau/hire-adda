@@ -30,6 +30,7 @@ export function createResumeParseWorker(): Worker<ResumeParseJobData> {
         SpanKind.CONSUMER,
         async () => {
           const { userId, candidateProfileId, resumeUrl, mimeType, usageId } = job.data;
+          const started = Date.now();
 
           logger.info(`Processing resume parse job ${job.id} for user ${userId}`);
 
@@ -87,7 +88,18 @@ export function createResumeParseWorker(): Worker<ResumeParseJobData> {
             });
 
             // The parse produced data, so it counts against the monthly quota.
-            await finishResumeParse(usageId, 'SUCCEEDED');
+            // What came out goes with it (the resume insights page).
+            await finishResumeParse(usageId, 'SUCCEEDED', {
+              fileSize: fileBuffer.length,
+              confidence: confidence.overall,
+              warningCount: warnings.length,
+              skillCount: parsed.skills.length,
+              experienceCount: parsed.experience.length,
+              educationCount: parsed.education.length,
+              durationMs: Date.now() - started,
+              attempts: job.attemptsMade + 1,
+              extractor: metadata.extractionSource,
+            });
 
             // Notify user with confidence info
             const confidencePct = Math.round(confidence.overall * 100);
@@ -141,7 +153,10 @@ export function createResumeParseWorker(): Worker<ResumeParseJobData> {
     // Out of retries: the parse produced nothing, so give the monthly
     // allowance back. Earlier attempts will be retried and are left alone.
     if (job && job.attemptsMade >= (job.opts.attempts ?? 1)) {
-      void finishResumeParse(job.data.usageId, 'FAILED');
+      void finishResumeParse(job.data.usageId, 'FAILED', {
+        error: err.message,
+        attempts: job.attemptsMade,
+      });
     }
   });
 

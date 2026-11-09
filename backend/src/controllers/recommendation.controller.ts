@@ -8,6 +8,13 @@ import { EXTERNAL_JOB_INCLUDE, externalJobBlock } from '../ingest/job-page';
 import { jobSurfaceWhere } from '../ingest/surface-scope';
 import { getContactVisibilitySet } from '../services/cv-unlock.service';
 import { blocksCompany } from '../utils/blocked-companies';
+import {
+  CANDIDATE_CARD_SELECT,
+  LIVE_CANDIDATE,
+  toCandidateCard,
+  withContactPaywall,
+} from '../services/candidate-visibility';
+import { meterCandidateResults } from '../services/search-metering';
 
 /**
  * GET /api/v1/recommendations/jobs
@@ -181,6 +188,7 @@ export const getRecommendedCandidates = async (
     const job = await prisma.jobPost.findFirst({
       where: { id: jobId, company: companyAccessWhere(req.user.id) },
       select: {
+        status: true,
         title: true,
         skillsRequired: true,
         location: true,
@@ -197,6 +205,11 @@ export const getRecommendedCandidates = async (
 
     if (!job) {
       throw new AppError('Job not found', 404, 'JOB_NOT_FOUND');
+    }
+    // Matches are for a live job: a draft, closed or expired one has none
+    if (job.status !== 'OPEN') {
+      res.status(200).json({ status: 'success', data: [] });
+      return;
     }
 
     const recommendations = await talentMatchingService.getAIRecommendedCandidates({
@@ -286,7 +299,17 @@ export const getRecommendedCandidates = async (
 
 /**
  * GET /api/v1/recommendations/candidates
- * AI-recommended candidates for employer based on their recent open jobs.
+ * "Recommended for you" on the Find Candidates page: candidates matching the
+ * employer's recent open jobs. Part of the CV database: the route checks the
+ * plan, as the search's does.
+ *
+ * Sent like a search result (9 Nov 2026): the fields the cards show, with
+ * `contactUnlocked`, and the email and phones only when the company may see
+ * them (cv-unlock.service getContactVisibilitySet: unlocked, applied to one
+ * of its jobs, delivered by Assisted Hiring, or an unlimited-unlock plan).
+ * Live accounts only, and never anyone who blocked the company. Before, it
+ * sent whole profiles, contacts included, to any employer with an open job,
+ * and the cards offered those contacts without an unlock.
  */
 export const getRecommendedCandidatesForEmployer = async (
   req: Request,
@@ -299,7 +322,11 @@ export const getRecommendedCandidatesForEmployer = async (
     const limit = Math.min(Number(req.query.limit) || 10, 20);
 
     // Get employer's company
-    const company = await findAccessibleCompany(req.user.id, { id: true, industry: true });
+    const company = await findAccessibleCompany(req.user.id, {
+      id: true,
+      industry: true,
+      companyName: true,
+    });
 
     if (!company) {
       res.status(200).json({ status: 'success', data: [] });
@@ -363,36 +390,41 @@ export const getRecommendedCandidatesForEmployer = async (
       return;
     }
 
-    // Fetch full candidate profiles
-    const candidateIds = recommendations.slice(0, limit).map((r) => r.candidateId);
     const scoreMap = new Map(recommendations.map((r) => [r.candidateId, r.matchScore]));
 
-    const candidates = await prisma.candidateProfile.findMany({
-      where: { id: { in: candidateIds } },
-      include: {
-        user: {
-          select: {
-            id: true,
-            firstName: true,
-            lastName: true,
-            email: true,
-            avatar: true,
-            lastActiveAt: true,
-          },
-        },
+    // Every match (the service returns at most 20), so the ones left out
+    // below don't leave the list short
+    const profiles = await prisma.candidateProfile.findMany({
+      // Only accounts that are live: a deactivated or suspended one can't be contacted
+      where: {
+        id: { in: recommendations.map((r) => r.candidateId) },
+        ...LIVE_CANDIDATE,
       },
+      select: CANDIDATE_CARD_SELECT,
     });
 
-    const enriched = candidates.map((c) => ({
-      ...c,
-      matchScore: scoreMap.get(c.id) || 0,
-    }));
+    const shown = profiles
+      // Nor anyone who asked to be kept away from this company
+      .filter((c) => !blocksCompany(c.blockedCompanies ?? [], company.companyName))
+      .map((c) => ({ ...c, matchScore: scoreMap.get(c.id) || 0 }))
+      .sort((a, b) => b.matchScore - a.matchScore)
+      .slice(0, limit);
 
-    enriched.sort((a, b) => b.matchScore - a.matchScore);
+    // Search results, as the search uses them (search-metering.ts): each new
+    // candidate shown uses one; past what's left they're left out
+    const metered = await meterCandidateResults(
+      req.user.id,
+      shown,
+      (c) => c.userId,
+      (n) => `Recommended candidates — ${n} new result(s) charged`
+    );
+    // The contact paywall, as on search results (fails closed), then what a
+    // card shows (candidate-visibility.ts)
+    const data = (await withContactPaywall(req.user.id, metered)).map(toCandidateCard);
 
     res.status(200).json({
       status: 'success',
-      data: enriched,
+      data,
     });
   } catch (error) {
     next(error);

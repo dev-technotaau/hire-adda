@@ -12,6 +12,8 @@ import {
   Prisma,
   Role,
   TeamMemberStatus,
+  VerificationStatus,
+  VerificationType,
 } from '@prisma/client';
 import { prisma } from '../config/prisma';
 import logger from '../config/logger';
@@ -1412,6 +1414,7 @@ export async function employerIntegrityStatus(userId: string) {
     // The company the employer works in: theirs, or their team's
     findAccessibleCompany(userId, {
       id: true,
+      userId: true,
       companyName: true,
       isVerified: true,
       integrityStatus: true,
@@ -1480,6 +1483,34 @@ export async function employerIntegrityStatus(userId: string) {
       ])
     : [[], 0];
 
+  // Not verified: its jobs wait for our team before going live
+  // (job-review.service.ts), once that rule is on. How many are waiting, and
+  // whether a verification that would end it is already with the reviewers
+  // (the owner's request).
+  const { goesToReview } = await import('./job-review.service');
+  const jobsNeedReview = company ? await goesToReview(company) : false;
+  const [jobsInReview, verificationPending] =
+    company && !company.isVerified
+      ? await Promise.all([
+          prisma.jobPost.count({
+            where: { companyId: company.id, status: JobStatus.PENDING_REVIEW },
+          }),
+          company.userId
+            ? prisma.verificationRequest
+                .count({
+                  where: {
+                    userId: company.userId,
+                    type: { in: [VerificationType.GST, VerificationType.IDENTITY] },
+                    status: {
+                      in: [VerificationStatus.PENDING, VerificationStatus.REQUESTED_CHANGES],
+                    },
+                  },
+                })
+                .then((n) => n > 0)
+            : Promise.resolve(false),
+        ])
+      : [0, false];
+
   return {
     company: company
       ? {
@@ -1495,6 +1526,9 @@ export async function employerIntegrityStatus(userId: string) {
           pausedJobs,
           hidden:
             company.integrityStatus !== CompanyIntegrityStatus.CLEAR && !company.publicSearchable,
+          jobsNeedReview,
+          jobsInReview,
+          verificationPending,
         }
       : null,
     membership: seat ? { role: seat.role, company: seat.company } : null,

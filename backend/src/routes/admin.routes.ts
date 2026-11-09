@@ -4,6 +4,7 @@ import { createBullBoard } from '@bull-board/api';
 import { BullMQAdapter } from '@bull-board/api/bullMQAdapter';
 import { ExpressAdapter } from '@bull-board/express';
 import * as adminController from '../controllers/admin.controller';
+import * as resumeAdmin from '../controllers/resume-admin.controller';
 import * as emailPreviewController from '../controllers/email-preview.controller';
 import * as permissionController from '../controllers/admin-permission.controller';
 import * as lockController from '../controllers/resource-lock.controller';
@@ -26,14 +27,18 @@ import {
 } from '../schemas/admin-permission.schema';
 import {
   analyticsQuerySchema,
+  approveJobReviewSchema,
   auditLogQuerySchema,
   flagJobSchema,
+  jobReviewQueueSchema,
+  rejectJobReviewSchema,
   suspendUserSchema,
   updateUserRoleSchema,
 } from '../schemas/admin.schema';
 import { getLiveCounters } from '../services/live-counters.service';
 import { kafkaEventsService } from '../services/kafka-events.service';
 import { validate } from '../validators/validate';
+import { z } from 'zod';
 
 // Import all BullMQ queues for Bull Board monitoring
 import { ALL_INGEST_QUEUES } from '../ingest/queues';
@@ -134,6 +139,23 @@ router.get(
   adminController.getUsers
 );
 router.get('/users/:id', requireSubjectPermission('account.view'), adminController.getUserDetails);
+// A candidate's resume files (the profile resume, others they keep, the one
+// generated), read through the server to view or download, and what they did
+// with the resume tools (services/candidate-resume-files.service.ts)
+router.get(
+  '/users/:id/resumes',
+  requirePermission('users.candidates.profile.resume'),
+  validate({ params: z.object({ id: z.string().uuid() }) }),
+  resumeAdmin.candidateResumes
+);
+router.get(
+  '/users/:id/resumes/:fileId/download',
+  requirePermission('users.candidates.profile.resume'),
+  validate({
+    params: z.object({ id: z.string().uuid(), fileId: z.string().regex(/^[a-f0-9]{16}$/) }),
+  }),
+  resumeAdmin.candidateResumeFile
+);
 router.delete(
   '/users/:id',
   requireSubjectPermission('account.delete'),
@@ -164,6 +186,28 @@ router.patch(
 );
 
 router.get('/jobs', requirePermission('jobs.listing.view'), adminController.getAllJobs);
+// Jobs from companies that aren't verified, waiting for review before going
+// live (job-review.service.ts): the queue, and the two decisions
+router.get(
+  '/jobs/review-queue',
+  requirePermission('jobs.listing.view'),
+  validate(jobReviewQueueSchema),
+  adminController.getJobReviewQueue
+);
+router.post(
+  '/jobs/:id/review/approve',
+  requirePermission('jobs.moderation.approve'),
+  validate(approveJobReviewSchema),
+  audit('JOB_REVIEW_APPROVE', 'JobPost'),
+  adminController.approveJobReview
+);
+router.post(
+  '/jobs/:id/review/reject',
+  requirePermission('jobs.moderation.reject'),
+  validate(rejectJobReviewSchema),
+  audit('JOB_REVIEW_REJECT', 'JobPost'),
+  adminController.rejectJobReview
+);
 router.delete(
   '/jobs/:id',
   requirePermission('jobs.moderation.delete'),
@@ -339,6 +383,14 @@ router.get(
   '/applications/stats',
   requirePermission('jobs.applications.stats'),
   adminController.getApplicationStats
+);
+// The resume sent with an application (as it was when they applied), read
+// through the server to view or download (services/candidate-resume-files.service.ts)
+router.get(
+  '/applications/:id/resume/download',
+  requirePermission('users.candidates.profile.resume'),
+  validate({ params: z.object({ id: z.string().uuid() }) }),
+  resumeAdmin.applicationResumeFile
 );
 
 // Export Job Monitoring

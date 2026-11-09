@@ -32,7 +32,9 @@ import Tooltip from '@/components/ui/Tooltip';
  * drawer into this same corner as a menu offering both the channel and the
  * chat. The two are mutually exclusive (`hidden md:flex` here, `md:hidden`
  * there), so exactly one WhatsApp control exists at every width, and tablet
- * and desktop render exactly as they did before.
+ * and desktop render exactly as they did before. The channel menu shows only
+ * where the channel invite belongs (whatsapp-channel.ts, 9 Nov 2026); on every
+ * other page the phone control is a plain chat link, like this one.
  */
 
 /** Same destination as the contact page's WhatsApp card used to point at. */

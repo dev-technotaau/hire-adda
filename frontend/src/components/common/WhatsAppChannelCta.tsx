@@ -5,19 +5,20 @@ import { usePathname } from 'next/navigation';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import BrandIcon from '@/components/common/BrandIcon';
 import { CONSENT_VISIBILITY_EVENT } from '@/components/common/CookieConsent';
+import { showsWhatsAppChannel } from '@/components/common/whatsapp-channel';
 import { cn } from '@/lib/utils';
 import { useUIStore } from '@/store/ui.store';
 
 /**
- * WhatsAppChannelCta — sticky "join our WhatsApp channel" widget, bottom-left
- * of public marketing pages.
+ * WhatsAppChannelCta — sticky "join our WhatsApp channel" widget, bottom-left,
+ * tablet and desktop.
  *
- * WHERE IT SHOWS
- *   Only while PublicLayout's marketing chrome is on screen (it registers in
- *   the UI store). Pages that also render inside the dashboard chrome for
- *   signed-in candidates/employers (pricing, vendors, company and job detail)
- *   therefore drop it there, as do pages with no public chrome at all.
- *   HIDDEN_PREFIXES still rules out the auth flow and app areas outright.
+ * WHERE IT SHOWS (owner decision, 9 Nov 2026; whatsapp-channel.ts)
+ *   Only on the candidate sign-in and registration pages and the public
+ *   candidate pricing page. The pricing page has it only while PublicLayout's
+ *   marketing chrome is on screen (it registers in the UI store), so a signed-in
+ *   candidate, who gets that page inside the dashboard chrome, doesn't see it.
+ *   The sign-in pages draw their own header and footer and always have it.
  *
  * BEHAVIOUR
  *   · Opens expanded, then auto-collapses after 10s.
@@ -31,8 +32,8 @@ import { useUIStore } from '@/store/ui.store';
  * The 10s intro must play once per page LOAD, not once per route change —
  * replaying it on every navigation would be maddening. Mounting in the root
  * layout keeps React state across client navigation, but this widget also
- * unmounts whenever the user visits an auth/dashboard route (see HIDDEN_PREFIXES)
- * and would replay on return. A module-scoped flag survives that unmount/remount
+ * renders nothing on every page off its list (see WHERE IT SHOWS) and would
+ * replay on return. A module-scoped flag survives that unmount/remount
  * yet resets on a real page load, which is exactly the requested semantics.
  * It is only ever written on the client, and its initial value matches on
  * server and client, so first paint hydrates cleanly.
@@ -43,23 +44,6 @@ const CHANNEL_URL = 'https://whatsapp.com/channel/0029Vb7CVhWLdQebO4oa5G2G';
 
 /** Height of the always-visible collapsed tab. Also the collapse offset. */
 const TAB_HEIGHT = '3.25rem';
-
-/**
- * Route prefixes that must NOT show the widget: the auth flow (per product
- * direction) and every signed-in app area, which is not a "public page".
- * Matched on segment boundaries so `/aboutx` can never match `/about`.
- */
-const HIDDEN_PREFIXES = [
-  '/auth',
-  '/candidate',
-  '/employer',
-  '/admin',
-  '/super-admin',
-  '/billing',
-  '/notifications',
-  '/portal',
-  '/offline',
-];
 
 /**
  * Bespoke illustration — a broadcast channel pushing job cards out to
@@ -157,7 +141,8 @@ export default function WhatsAppChannelCta() {
   // z-index, so it would simply bury this widget. Stand down while it is up.
   const [consentUp, setConsentUp] = useState(false);
   // False on the server and first client paint (PublicChrome registers in an
-  // effect), so hydration matches; it appears once the public chrome mounts.
+  // effect), so hydration matches; on the pricing page it appears once the
+  // public chrome mounts. The sign-in pages don't need it (whatsapp-channel.ts).
   const onPublicChrome = useUIStore((s) => s.publicChromeCount > 0);
   const hoveringRef = useRef(false);
 
@@ -186,8 +171,7 @@ export default function WhatsAppChannelCta() {
     return () => window.removeEventListener(CONSENT_VISIBILITY_EVENT, onVisibility);
   }, []);
 
-  const hidden = HIDDEN_PREFIXES.some((p) => pathname === p || pathname.startsWith(`${p}/`));
-  if (hidden || consentUp || !onPublicChrome) return null;
+  if (consentUp || !showsWhatsAppChannel(pathname, onPublicChrome)) return null;
 
   const collapseNow = () => {
     introPlayed = true;

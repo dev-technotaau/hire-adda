@@ -52,6 +52,10 @@ import {
   type Severity,
 } from '@/types/company-integrity';
 import AuditHistoryLink from '@/components/audit/AuditHistoryLink';
+import {
+  ACCOUNT_TYPE_STAFF_LABELS,
+  HIRING_TYPE_STAFF_LABELS,
+} from '@/components/employer/EmployerTypeTags';
 
 /**
  * One company integrity case: the company under suspicion next to the one
@@ -522,7 +526,24 @@ function CompanyPanel({
           ['CIN', company.cinNumber ?? '—'],
           ['LLPIN', company.llpinNumber ?? '—'],
           ['Location', [company.city, company.state].filter(Boolean).join(', ') || '—'],
-          ['Account type', company.accountType ?? '—'],
+          // What the employer said in onboarding (or later in Settings);
+          // a page nobody owns has neither
+          [
+            'Account type',
+            company.accountType
+              ? (ACCOUNT_TYPE_STAFF_LABELS[company.accountType] ?? company.accountType)
+              : company.userId
+                ? 'Not set'
+                : '—',
+          ],
+          [
+            'Hiring for',
+            company.hiringType
+              ? (HIRING_TYPE_STAFF_LABELS[company.hiringType] ?? company.hiringType)
+              : company.userId
+                ? 'Not set'
+                : '—',
+          ],
         ]}
       />
       {owner && (

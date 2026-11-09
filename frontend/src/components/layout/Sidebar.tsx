@@ -14,6 +14,8 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useUnreadCount } from '@/hooks/use-notifications';
 import { useSocket } from '@/hooks/use-socket';
+import { useNavCounters, useNavCountersLive } from '@/hooks/use-nav-counters';
+import { NAV_COUNTER_META, type NavCounterKey } from '@/types/nav-counters';
 import { superAdminWhatsappService } from '@/services/super-admin-whatsapp.service';
 import { superAdminEmailService } from '@/services/super-admin-email.service';
 import {
@@ -77,6 +79,7 @@ import {
   LayoutGrid,
   CalendarClock,
   Database,
+  DatabaseZap,
   ListChecks,
   Copy,
   Radio,
@@ -167,6 +170,13 @@ export interface NavItem {
   onlyWithoutCompany?: boolean;
   /** Shows the count of requests to join waiting for an answer. */
   teamRequestsBadge?: boolean;
+  /**
+   * Attention counters (GET /nav/counters, backend nav-counters.service): the
+   * badge shows their sum and names each part for screen readers and on
+   * hover. A counter the user may not see is absent from the answer, so it
+   * adds nothing.
+   */
+  counters?: NavCounterKey[];
 }
 
 /** A collapsible accordion section of the sidebar. */
@@ -196,7 +206,12 @@ function buildBillingNav(role: Role | undefined): NavItem[] {
     { label: 'Plans', href: getRolePricingHref(role), icon: Tag },
     // "My Plans" is the master view of what the user actually HOLDS, as opposed
     // to "Plans" above which is the catalogue. Both roles get it.
-    { label: 'My Plans', href: ROUTES.BILLING.MY_PLANS, icon: Layers },
+    {
+      label: 'My Plans',
+      href: ROUTES.BILLING.MY_PLANS,
+      icon: Layers,
+      counters: ['myPlansExpiring'],
+    },
     { label: 'Credits & Quotas', href: ROUTES.BILLING.CREDITS, icon: Coins },
   ];
   if (role === 'EMPLOYER') {
@@ -205,6 +220,7 @@ function buildBillingNav(role: Role | undefined): NavItem[] {
       href: ROUTES.BILLING.SUBSCRIPTIONS,
       icon: Repeat,
       requiresFeature: 'feature.vendor_leads',
+      counters: ['subscriptionsHalted'],
     });
   }
   items.push(
@@ -228,12 +244,15 @@ const superAdminBillingNav: NavItem[] = [
     href: '/super-admin/billing/transactions',
     icon: Receipt,
     requiresPermission: PERM.BILLING_TRANSACTIONS_VIEW,
+    // The Financial Centre sends "Webhooks failed" here
+    counters: ['failedWebhooks'],
   },
   {
     label: 'Refunds',
     href: '/super-admin/billing/refunds',
     icon: AlertCircle,
     requiresPermission: PERM.BILLING_REFUNDS_VIEW,
+    counters: ['refundRequests', 'refundsPending'],
   },
   {
     label: 'Settlements',
@@ -246,6 +265,7 @@ const superAdminBillingNav: NavItem[] = [
     href: '/super-admin/billing/disputes',
     icon: AlertCircle,
     requiresPermission: PERM.BILLING_DISPUTES_VIEW,
+    counters: ['disputes'],
   },
   {
     label: 'Plan Catalog',
@@ -264,12 +284,14 @@ const superAdminBillingNav: NavItem[] = [
     href: '/super-admin/billing/quotes',
     icon: MessageSquare,
     requiresPermission: PERM.BILLING_QUOTES_VIEW,
+    counters: ['quoteRequests'],
   },
   {
     label: 'Fraud Queue',
     href: '/super-admin/billing/fraud',
     icon: Shield,
     requiresPermission: PERM.BILLING_FRAUD_VIEW,
+    counters: ['fraudFlags'],
   },
   {
     label: 'Billing Settings',
@@ -297,7 +319,12 @@ function candidateStructure(): NavStructure {
           { label: 'Search Jobs', href: ROUTES.CANDIDATE.JOBS, icon: Search },
           { label: 'Find Companies', href: '/candidate/companies', icon: Building2 },
           { label: 'Recommendations', href: ROUTES.CANDIDATE.RECOMMENDATIONS, icon: Sparkles },
-          { label: 'Saved Jobs', href: ROUTES.CANDIDATE.SAVED_JOBS, icon: Bookmark },
+          {
+            label: 'Saved Jobs',
+            href: ROUTES.CANDIDATE.SAVED_JOBS,
+            icon: Bookmark,
+            counters: ['savedJobsClosingSoon'],
+          },
           { label: 'Job Alerts', href: ROUTES.CANDIDATE.JOB_ALERTS, icon: Bell },
         ],
       },
@@ -305,7 +332,12 @@ function candidateStructure(): NavStructure {
         label: 'My Activity',
         icon: Activity,
         items: [
-          { label: 'Applications', href: ROUTES.CANDIDATE.APPLICATIONS, icon: FileText },
+          {
+            label: 'Applications',
+            href: ROUTES.CANDIDATE.APPLICATIONS,
+            icon: FileText,
+            counters: ['applicationUpdates'],
+          },
           {
             label: 'Following',
             href: '/candidate/following',
@@ -321,9 +353,19 @@ function candidateStructure(): NavStructure {
         label: 'Account',
         icon: Settings,
         items: [
-          { label: 'Verification', href: ROUTES.CANDIDATE.VERIFICATION, icon: ShieldCheck },
+          {
+            label: 'Verification',
+            href: ROUTES.CANDIDATE.VERIFICATION,
+            icon: ShieldCheck,
+            counters: ['myVerificationChanges'],
+          },
           { label: 'Settings', href: ROUTES.CANDIDATE.SETTINGS, icon: Settings },
-          { label: 'Help & Support', href: ROUTES.CANDIDATE.HELP, icon: HelpCircle },
+          {
+            label: 'Help & Support',
+            href: ROUTES.CANDIDATE.HELP,
+            icon: HelpCircle,
+            counters: ['myTicketsAwaitingReply'],
+          },
         ],
       },
     ],
@@ -365,6 +407,7 @@ function employerStructure(): NavStructure {
             icon: Briefcase,
             requiresFeature: 'feature.job_post',
             requiresTeamPermission: 'jobs.view',
+            counters: ['jobsExpiringSoon'],
           },
           {
             label: 'Applications',
@@ -372,6 +415,7 @@ function employerStructure(): NavStructure {
             icon: ClipboardList,
             requiresFeature: 'feature.job_post',
             requiresTeamPermission: 'applications.view',
+            counters: ['newApplications'],
           },
           // Jobs synced from the employer's own ATS: no job-post plan needed.
           {
@@ -380,11 +424,13 @@ function employerStructure(): NavStructure {
             icon: PlugZap,
             requiresTeamPermission: 'integrations.manage',
           },
+          // Shown without the CV Database plan too (9 Nov 2026): the page has
+          // its own plan gate with the upgrade offer, and the header's
+          // candidate search and the dashboard already lead there.
           {
             label: 'Find Candidates',
             href: ROUTES.EMPLOYER.CANDIDATES,
             icon: Users,
-            requiresFeature: 'feature.cv_db_access',
             requiresTeamPermission: 'candidates.search',
           },
           {
@@ -400,6 +446,7 @@ function employerStructure(): NavStructure {
             icon: Headphones,
             requiresFeature: 'feature.assisted_hiring',
             requiresTeamPermission: 'services.manage',
+            counters: ['assistedHiringDelivered'],
           },
         ],
       },
@@ -445,6 +492,7 @@ function employerStructure(): NavStructure {
             href: ROUTES.EMPLOYER.VENDOR_REQUESTS,
             icon: Send,
             requiresTeamPermission: 'vendors.manage',
+            counters: ['vendorHireFollowUps'],
           },
           {
             label: 'Hiring Job Board',
@@ -459,6 +507,7 @@ function employerStructure(): NavStructure {
             icon: Mail,
             requiresFeature: 'feature.vendor_leads',
             requiresTeamPermission: 'vendors.manage',
+            counters: ['vendorLeadsPending'],
           },
           {
             label: 'Vendor Profile',
@@ -519,9 +568,15 @@ function employerStructure(): NavStructure {
             href: ROUTES.EMPLOYER.VERIFICATION,
             icon: ShieldCheck,
             requiresTeamPermission: 'company.verification',
+            counters: ['myVerificationChanges'],
           },
           { label: 'Settings', href: ROUTES.EMPLOYER.SETTINGS, icon: Settings },
-          { label: 'Help & Support', href: ROUTES.EMPLOYER.HELP, icon: HelpCircle },
+          {
+            label: 'Help & Support',
+            href: ROUTES.EMPLOYER.HELP,
+            icon: HelpCircle,
+            counters: ['myTicketsAwaitingReply'],
+          },
         ],
       },
     ],
@@ -583,6 +638,20 @@ function adminConsoleStructure(role: string | undefined): NavStructure {
             requiresAnyPermission: [PERM.USERS_CANDIDATES_VIEW, PERM.USERS_EMPLOYERS_VIEW],
           },
           {
+            // Search, export and CV bundles of candidates (9 Nov 2026)
+            label: 'Candidate Data',
+            href: ROUTES.SUPER_ADMIN.CANDIDATE_DATA,
+            icon: DatabaseZap,
+            requiresPermission: PERM.CANDIDATE_DATA_VIEW,
+          },
+          {
+            // Resume builder and parsing: who did what, and how it went (9 Nov 2026)
+            label: 'Resume Insights',
+            href: ROUTES.SUPER_ADMIN.RESUME_INSIGHTS,
+            icon: FileBarChart,
+            requiresPermission: PERM.RESUME_INSIGHTS_VIEW,
+          },
+          {
             label: 'Manage Admins',
             href: ROUTES.SUPER_ADMIN.ADMINS,
             icon: Shield,
@@ -611,6 +680,9 @@ function adminConsoleStructure(role: string | undefined): NavStructure {
             href: isSuper ? ROUTES.SUPER_ADMIN.JOBS : ROUTES.ADMIN.JOBS,
             icon: Briefcase,
             requiresPermission: PERM.JOBS_VIEW,
+            // Jobs from companies that aren't verified, waiting for review
+            // before going live (the page's "Waiting for review" tab)
+            counters: ['jobsToReview'],
           },
           {
             label: 'Post a Job',
@@ -634,6 +706,7 @@ function adminConsoleStructure(role: string | undefined): NavStructure {
               PERM.VERIFICATIONS_CANDIDATE_VIEW,
               PERM.VERIFICATIONS_EMPLOYER_VIEW,
             ],
+            counters: ['verifications'],
           },
           {
             label: 'Company Claims',
@@ -709,6 +782,7 @@ function adminConsoleStructure(role: string | undefined): NavStructure {
             href: '/super-admin/assisted-hiring',
             icon: Headphones,
             requiresPermission: PERM.ASSISTED_HIRING_VIEW,
+            counters: ['assistedHiring'],
           },
         ],
       },
@@ -724,6 +798,8 @@ function adminConsoleStructure(role: string | undefined): NavStructure {
             // makes the page useful, so gating on `.view` alone hid it from
             // agents granted only the broader key.
             requiresAnyPermission: [PERM.SUPPORT_TICKETS_VIEW, PERM.SUPPORT_TICKETS_VIEW_ALL],
+            // The whole queue with view_all, else the agent's own assignments
+            counters: ['supportTickets'],
           },
           {
             // Employers asking us to help them hire: a pipeline of its own,
@@ -732,6 +808,7 @@ function adminConsoleStructure(role: string | undefined): NavStructure {
             href: ROUTES.SUPER_ADMIN.HIRING_ENQUIRIES,
             icon: Briefcase,
             requiresPermission: PERM.SUPPORT_ENQUIRIES_VIEW,
+            counters: ['hiringEnquiries'],
           },
           {
             label: 'Canned Replies',
@@ -750,6 +827,7 @@ function adminConsoleStructure(role: string | undefined): NavStructure {
             href: ROUTES.SUPER_ADMIN.SUPPORT_CONTACT_MESSAGES,
             icon: Inbox,
             requiresPermission: PERM.SUPPORT_CONTACT_VIEW,
+            counters: ['contactMessages'],
           },
           {
             label: 'Help Desk Settings',
@@ -916,12 +994,14 @@ function adminConsoleStructure(role: string | undefined): NavStructure {
             href: ROUTES.SUPER_ADMIN.XJ_SOURCES,
             icon: Rss,
             requiresPermission: PERM.EXTERNAL_JOBS_SOURCES_VIEW,
+            counters: ['xjSourcesFailing'],
           },
           {
             label: 'Boards',
             href: ROUTES.SUPER_ADMIN.XJ_BOARDS,
             icon: LayoutGrid,
             requiresPermission: PERM.EXTERNAL_JOBS_BOARDS_VIEW,
+            counters: ['xjBoardsToReview', 'xjConnectRequests'],
           },
           {
             label: 'Schedules',
@@ -934,6 +1014,7 @@ function adminConsoleStructure(role: string | undefined): NavStructure {
             href: ROUTES.SUPER_ADMIN.XJ_RUNS,
             icon: Activity,
             requiresPermission: PERM.EXTERNAL_JOBS_RUNS_VIEW,
+            counters: ['xjSuspectRuns'],
           },
           {
             label: 'Warehouse',
@@ -946,18 +1027,27 @@ function adminConsoleStructure(role: string | undefined): NavStructure {
             href: ROUTES.SUPER_ADMIN.XJ_REVIEW,
             icon: ListChecks,
             requiresPermission: PERM.EXTERNAL_JOBS_REVIEW_VIEW,
+            counters: ['xjQuarantine', 'xjCompanyReview'],
           },
           {
             label: 'Duplicates',
             href: ROUTES.SUPER_ADMIN.XJ_DUPLICATES,
             icon: Copy,
             requiresPermission: PERM.EXTERNAL_JOBS_DUPLICATES_VIEW,
+            counters: ['xjDuplicates'],
           },
           {
             label: 'Live Jobs',
             href: ROUTES.SUPER_ADMIN.XJ_JOBS,
             icon: Radio,
             requiresPermission: PERM.EXTERNAL_JOBS_JOBS_VIEW,
+          },
+          {
+            // Who went to apply on an employer's site through us (guests and candidates)
+            label: 'Applicants',
+            href: ROUTES.SUPER_ADMIN.XJ_APPLICANTS,
+            icon: UserCheck,
+            requiresPermission: PERM.EXTERNAL_JOBS_APPLICANTS_VIEW,
           },
           {
             label: 'Change Feed',
@@ -970,6 +1060,7 @@ function adminConsoleStructure(role: string | undefined): NavStructure {
             href: ROUTES.SUPER_ADMIN.XJ_NOTICES,
             icon: MailCheck,
             requiresPermission: PERM.EXTERNAL_JOBS_NOTICES_VIEW,
+            counters: ['xjOptOutRequests'],
           },
           {
             label: 'Companies',
@@ -988,12 +1079,14 @@ function adminConsoleStructure(role: string | undefined): NavStructure {
             href: ROUTES.SUPER_ADMIN.XJ_GOVERNMENT,
             icon: Landmark,
             requiresPermission: PERM.EXTERNAL_JOBS_GOVERNMENT_VIEW,
+            counters: ['xjGovFlags'],
           },
           {
             label: 'Reports & Takedowns',
             href: ROUTES.SUPER_ADMIN.XJ_REPORTS,
             icon: Flag,
             requiresPermission: PERM.EXTERNAL_JOBS_REPORTS_VIEW,
+            counters: ['xjReports'],
           },
           {
             label: 'Analytics',
@@ -1019,6 +1112,7 @@ function adminConsoleStructure(role: string | undefined): NavStructure {
             href: ROUTES.ADMIN.AUDIT_LOGS,
             icon: ClipboardList,
             requiresPermission: PERM.PLATFORM_AUDIT_LOGS_VIEW,
+            counters: ['auditAlerts'],
           },
           {
             label: 'Reports',
@@ -1186,6 +1280,8 @@ export function SidebarNavTree({
 }) {
   const prefs = useSidebarPrefs(role);
   const [filter, setFilter] = useState('');
+  // Keeps the counter badges live (notifications, page changes)
+  useNavCountersLive();
 
   // Active href resolved GLOBALLY via longest-prefix match, so exactly one tab
   // highlights even when a parent route prefixes a child in another group.
@@ -1384,6 +1480,7 @@ function PinnedZone({
                 {item.teamRequestsBadge && <TeamRequestsBadge />}
                 {item.whatsappUnread && <WhatsappUnreadBadge />}
                 {item.emailUnread && <EmailUnreadBadge />}
+                {item.counters && <NavCounterBadge counters={item.counters} />}
               </Link>
               {/* Reorder / unpin controls — appear on hover/focus of the row. */}
               <div className="absolute top-1/2 right-1.5 flex -translate-y-1/2 items-center gap-0.5 opacity-0 transition-opacity group-focus-within/pin:opacity-100 group-hover/pin:opacity-100">
@@ -1495,6 +1592,7 @@ function AccordionGroup({
                 <HeaderUnreadBadge key={i.href} category={i.notificationCategory as string} />
               ),
             )}
+          {!expanded && <GroupCounterBadge items={group.items} />}
           {!staticOpen && (
             <ChevronDown
               className={cn('h-4 w-4 transition-transform duration-200', expanded && 'rotate-180')}
@@ -1570,6 +1668,7 @@ function NavItemsList({
               {item.teamRequestsBadge && <TeamRequestsBadge />}
               {item.whatsappUnread && <WhatsappUnreadBadge />}
               {item.emailUnread && <EmailUnreadBadge />}
+              {item.counters && <NavCounterBadge counters={item.counters} />}
             </Link>
             {prefs && (
               <button
@@ -1699,6 +1798,7 @@ function RailSection({
 }) {
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
   const btnRef = useRef<HTMLButtonElement>(null);
+  const waiting = useCounterTotal(group.items);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const open = () => {
@@ -1729,7 +1829,7 @@ function RailSection({
           if (e.key === 'Escape') setPos(null);
         }}
         aria-haspopup="menu"
-        aria-label={`${group.label} section`}
+        aria-label={`${group.label} section${waiting.total > 0 ? `, ${waiting.label}` : ''}`}
         className={cn(
           'focus-visible:ring-primary relative flex w-full items-center justify-center rounded-lg px-2 py-2.5 transition-colors focus-visible:ring-2 focus-visible:outline-none',
           isActiveSection
@@ -1741,6 +1841,15 @@ function RailSection({
           <span className="bg-primary absolute top-1/2 left-0 h-5 w-0.5 -translate-y-1/2 rounded-r" />
         )}
         <SectionGlyph group={group} className="h-5 w-5 shrink-0" />
+        {waiting.total > 0 && (
+          <span
+            aria-hidden="true"
+            className={cn(
+              'absolute top-1.5 right-1.5 h-2 w-2 rounded-full ring-2 ring-white',
+              waiting.tone === 'attention' ? 'bg-amber-500' : 'bg-primary',
+            )}
+          />
+        )}
       </button>
       {pos &&
         typeof window !== 'undefined' &&
@@ -1784,6 +1893,7 @@ function RailSection({
                   {item.teamRequestsBadge && <TeamRequestsBadge />}
                   {item.whatsappUnread && <WhatsappUnreadBadge />}
                   {item.emailUnread && <EmailUnreadBadge />}
+                  {item.counters && <NavCounterBadge counters={item.counters} />}
                 </Link>
               );
             })}
@@ -2053,6 +2163,82 @@ function HeaderUnreadBadge({ category }: { category: string }) {
       aria-label={`${count} unread`}
     >
       {count > 99 ? '99+' : count}
+    </span>
+  );
+}
+
+/**
+ * What a set of counters adds up to for the signed-in user: the total, the
+ * spoken label ("3 tickets to answer, 1 refund request to review") and the
+ * tone (amber when any part is work waiting on them). Zero while loading or
+ * when nothing is waiting.
+ */
+function useCounterTotal(itemsOrKeys: NavItem[] | NavCounterKey[]): {
+  total: number;
+  label: string;
+  tone: 'attention' | 'info';
+} {
+  const { data } = useNavCounters();
+  const counts = data?.counts;
+  const keys = new Set<NavCounterKey>(
+    (itemsOrKeys as Array<NavItem | NavCounterKey>).flatMap((x) =>
+      typeof x === 'string' ? [x] : (x.counters ?? []),
+    ),
+  );
+  let total = 0;
+  let attention = false;
+  const parts: string[] = [];
+  for (const key of keys) {
+    const count = counts?.[key] ?? 0;
+    if (count <= 0) continue;
+    total += count;
+    const meta = NAV_COUNTER_META[key];
+    if (meta.tone === 'attention') attention = true;
+    parts.push(meta.label(count));
+  }
+  return { total, label: parts.join(', '), tone: attention ? 'attention' : 'info' };
+}
+
+/**
+ * A tab's attention counters (GET /nav/counters): their total, amber when
+ * it is work waiting on the user, the brand colour when it is something new.
+ * The number is for the eye; screen readers hear what it counts, which the
+ * tooltip shows too. Hides at zero.
+ */
+function NavCounterBadge({ counters }: { counters: NavCounterKey[] }) {
+  const { total, label, tone } = useCounterTotal(counters);
+  if (total <= 0) return null;
+  return (
+    <span
+      title={label}
+      className={cn(
+        'ml-2 inline-flex min-w-[20px] items-center justify-center rounded-full px-1.5 py-0.5 text-[10px] font-bold text-white',
+        tone === 'attention' ? 'bg-amber-500' : 'bg-primary',
+      )}
+    >
+      <span aria-hidden="true">{total > 99 ? '99+' : total}</span>
+      <span className="sr-only">, {label}</span>
+    </span>
+  );
+}
+
+/**
+ * A folded section's header: the total of its tabs' counters, so a closed
+ * section still shows that something inside it is waiting. Hides at zero.
+ */
+function GroupCounterBadge({ items }: { items: NavItem[] }) {
+  const { total, label, tone } = useCounterTotal(items);
+  if (total <= 0) return null;
+  return (
+    <span
+      title={label}
+      className={cn(
+        'inline-flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[9px] font-bold text-white',
+        tone === 'attention' ? 'bg-amber-500' : 'bg-primary',
+      )}
+    >
+      <span aria-hidden="true">{total > 99 ? '99+' : total}</span>
+      <span className="sr-only">{label}</span>
     </span>
   );
 }
