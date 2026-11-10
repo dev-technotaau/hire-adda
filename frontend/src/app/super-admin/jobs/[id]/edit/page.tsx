@@ -420,7 +420,7 @@ export default function EditJobPage() {
             {job.external?.attribution?.sourceName ?? 'Its source'} keeps it up to date. Edit it in
             its warehouse record, where an edited field is locked against syncs.
           </p>
-          <div className="mt-4 flex gap-2">
+          <div className="mt-4 flex flex-wrap justify-center gap-2">
             {job.externalLinkId && (
               <Link href={ROUTES.SUPER_ADMIN.XJ_RECORD(job.externalLinkId)}>
                 <Button size="sm">Open the warehouse record</Button>

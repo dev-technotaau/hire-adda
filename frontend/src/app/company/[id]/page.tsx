@@ -49,7 +49,7 @@ import type { CompanyProfile } from '@/types/employer';
 
 function PublicPageShell({ children }: { children: React.ReactNode }) {
   return (
-    <div className="min-h-screen bg-[var(--bg)]">
+    <div className="min-h-dvh bg-[var(--bg)]">
       <header className="border-b border-[var(--border)] bg-white">
         <div className="mx-auto flex max-w-5xl items-center justify-between px-4 py-3">
           <Tooltip content="Go to the home page">

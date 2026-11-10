@@ -29,7 +29,7 @@ export default function VerifyEmploymentPage() {
 
   if (submitted) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[var(--bg-page)] p-4">
+      <div className="flex min-h-dvh items-center justify-center bg-[var(--bg-page)] p-4">
         <Card className="max-w-md text-center">
           <div className="p-8">
             <CheckCircle className="mx-auto h-12 w-12 text-[var(--success)]" />
@@ -44,7 +44,7 @@ export default function VerifyEmploymentPage() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-[var(--bg-page)] p-4">
+    <div className="flex min-h-dvh items-center justify-center bg-[var(--bg-page)] p-4">
       <Card className="w-full max-w-lg">
         <div className="p-8">
           <div className="text-center">

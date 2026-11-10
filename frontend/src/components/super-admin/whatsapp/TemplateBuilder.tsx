@@ -608,7 +608,7 @@ export default function TemplateBuilder({ onClose }: TemplateBuilderProps) {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-xl bg-white shadow-xl">
+      <div className="flex max-h-[92dvh] w-full max-w-4xl flex-col overflow-hidden rounded-xl bg-white shadow-xl">
         <div className="flex shrink-0 items-center justify-between border-b border-[var(--border)] px-6 py-4">
           <h2 className="text-lg font-bold text-[var(--text)]">New Template</h2>
           <button onClick={onClose} className="rounded p-1 hover:bg-[var(--bg-secondary)]">
@@ -1195,7 +1195,7 @@ export default function TemplateBuilder({ onClose }: TemplateBuilderProps) {
           </div>
         </div>
 
-        <div className="flex shrink-0 justify-end gap-2 border-t border-[var(--border)] px-6 py-4">
+        <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-[var(--border)] px-4 py-3 sm:px-6 sm:py-4">
           <Button variant="secondary" onClick={onClose}>
             Cancel
           </Button>

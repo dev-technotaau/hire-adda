@@ -138,7 +138,7 @@ export default function MaintenancePage(props: MaintenancePageProps = {}) {
   }, [handleRefresh]);
 
   return (
-    <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-[var(--bg)]">
+    <div className="relative flex min-h-dvh items-center justify-center overflow-hidden bg-[var(--bg)]">
       {/* Animated background orbs */}
       <motion.div
         className="from-primary/20 pointer-events-none absolute -top-32 -left-32 h-96 w-96 rounded-full bg-gradient-to-br to-blue-500/10 blur-3xl"

@@ -100,7 +100,7 @@ export default function SuperAdminBillingDashboard() {
   if (loading) {
     return (
       <DashboardLayout requiredRole={ROLE} requiredPermission="billing.dashboard">
-        <div className="flex min-h-[40vh] items-center justify-center">
+        <div className="flex min-h-[40dvh] items-center justify-center">
           <Spinner size="lg" />
         </div>
       </DashboardLayout>
@@ -131,7 +131,7 @@ export default function SuperAdminBillingDashboard() {
       <div className="mx-auto max-w-7xl px-6 py-8">
         <BillingNav active="dashboard" />
 
-        <div className="mt-6 mb-8 flex items-center justify-between">
+        <div className="mt-6 mb-8 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="text-3xl font-bold text-[var(--text)]">Financial control center</h1>
             <p className="text-sm text-[var(--text-muted)]">

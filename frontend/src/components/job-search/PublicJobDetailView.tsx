@@ -129,7 +129,10 @@ export default function PublicJobDetailView({ data }: Props) {
             )}
             <Card padding="lg">
               <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-                <div className="flex min-w-0 flex-1 gap-4">
+                {/* Below 360px the logo sits above the title, which then has the
+                    card's whole width (beside it, a 280px screen left the title
+                    ~120px, too narrow for a word like "Cybersecurity") */}
+                <div className="flex min-w-0 flex-1 gap-4 max-[360px]:flex-col max-[360px]:gap-3">
                   <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-[var(--bg-tertiary)]">
                     {job.company?.logo ? (
                       <Image

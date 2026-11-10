@@ -392,7 +392,7 @@ export default function EmployerOnboardingPage() {
   }, [team.isMember, router]);
   if (!user?.id || team.isLoading || team.isMember) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[var(--bg-secondary)]">
+      <div className="flex min-h-dvh items-center justify-center bg-[var(--bg-secondary)]">
         <Spinner size="lg" />
       </div>
     );

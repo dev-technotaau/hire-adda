@@ -233,7 +233,7 @@ export default function LegalModal({ isOpen, onClose, type }: LegalModalProps) {
               'relative flex w-full max-w-3xl flex-col outline-none',
               'rounded-t-2xl sm:rounded-2xl',
               'bg-white shadow-2xl',
-              'max-h-[90vh] sm:max-h-[85vh]',
+              'max-h-[90dvh] sm:max-h-[85dvh]',
             )}
           >
             {/* Drag indicator (mobile) */}

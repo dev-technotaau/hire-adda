@@ -324,9 +324,11 @@ export default function Header() {
         scrolled || mobileMenuOpen ? 'bg-white/80 shadow-sm backdrop-blur-lg' : 'bg-transparent',
       )}
     >
-      <div className="mx-auto flex h-20 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
-        {/* Logo */}
-        <Logo />
+      <div className="mx-auto flex h-20 max-w-7xl items-center justify-between gap-2 px-4 sm:px-6 lg:px-8">
+        {/* Logo. The one part of the row that gives way: on a phone with the
+            signed-in icons beside it, it scales down into the room left rather
+            than sliding under them */}
+        <Logo className="min-w-0 object-contain object-left" />
 
         {/* Desktop Nav.
 
@@ -340,11 +342,17 @@ export default function Header() {
             because Tooltip's wrapper carries `min-w-0` — was crushed to 0px and
             the brand simply vanished from 768 to 1023.
 
-            The hamburger at :645 and its panel at :669 are the other half of
-            this switch and must stay on the SAME breakpoint: exactly one of the
+            The hamburger and its panel below are the other half of this
+            switch and must stay on the SAME breakpoint: exactly one of the
             two navigation affordances has to exist at every width. Nothing is
             lost below lg — the panel renders every destination this nav does
-            (and up to 12 items per mega-menu column against this one's 6). */}
+            (and up to 12 items per mega-menu column against this one's 6).
+
+            From lg to xl the same row was still ~970px against 960px of room
+            at 1024px, so the logo was squeezed to nothing there too (a tablet
+            on its side). In that range the five triggers drop their icons and
+            some padding (here and in NavMegaMenu) and the employer button its
+            icon; from xl up the row is exactly as before. */}
         <nav className="hidden items-center gap-1 lg:flex">
           {publicNavItems.map((item) => {
             const Icon = item.icon;
@@ -353,13 +361,13 @@ export default function Header() {
                 <Link
                   href={item.href}
                   className={cn(
-                    'inline-flex items-center gap-1 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors',
+                    'inline-flex items-center gap-1 rounded-lg px-2 py-2.5 text-sm font-medium transition-colors xl:px-3',
                     pathname === item.href
                       ? 'bg-primary-light text-primary'
                       : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text)]',
                   )}
                 >
-                  <Icon className="h-4 w-4" />
+                  <Icon className="hidden h-4 w-4 xl:block" />
                   {item.label}
                 </Link>
               </Tooltip>
@@ -392,7 +400,7 @@ export default function Header() {
               aria-expanded={pricingMenuOpen}
               aria-haspopup="menu"
               className={cn(
-                'flex items-center gap-1 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors',
+                'flex items-center gap-1 rounded-lg px-2 py-2.5 text-sm font-medium transition-colors xl:px-3',
                 // Highlight when the dropdown is open OR when we're on a
                 // pricing page — matches Jobs/Companies NavTrigger behavior.
                 pricingMenuOpen || pathname.startsWith('/pricing')
@@ -400,7 +408,7 @@ export default function Header() {
                   : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text)]',
               )}
             >
-              <Tag className="h-4 w-4" />
+              <Tag className="hidden h-4 w-4 xl:block" />
               Services
               <ChevronDown
                 className={cn('h-4 w-4 transition-transform', pricingMenuOpen && 'rotate-180')}
@@ -410,7 +418,9 @@ export default function Header() {
               <div
                 role="menu"
                 onMouseEnter={cancelPricingClose}
-                className="animate-scale-in absolute left-0 z-50 mt-2 w-[min(96vw,640px)] overflow-hidden rounded-2xl border border-[var(--border)] bg-white shadow-xl"
+                // Below xl it's centred under its trigger: from its left edge
+                // a 640px panel ran off the right of a 1024px screen
+                className="animate-scale-in absolute left-0 z-50 mt-2 w-[min(96vw,640px)] overflow-hidden rounded-2xl border border-[var(--border)] bg-white shadow-xl max-xl:left-1/2 max-xl:-translate-x-1/2"
               >
                 <div className="grid gap-x-8 gap-y-6 p-6 sm:grid-cols-2">
                   {serviceMenuColumns.map((column) => (
@@ -497,7 +507,7 @@ export default function Header() {
               aria-expanded={resourcesMenuOpen}
               aria-haspopup="menu"
               className={cn(
-                'flex items-center gap-1 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors',
+                'flex items-center gap-1 rounded-lg px-2 py-2.5 text-sm font-medium transition-colors xl:px-3',
                 // Highlight when the dropdown is open OR when we're on
                 // any of the resource pages. Same active-route logic
                 // the Pricing trigger uses.
@@ -508,7 +518,7 @@ export default function Header() {
                   : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text)]',
               )}
             >
-              <BookOpen className="h-4 w-4" />
+              <BookOpen className="hidden h-4 w-4 xl:block" />
               Resources
               <ChevronDown
                 className={cn('h-4 w-4 transition-transform', resourcesMenuOpen && 'rotate-180')}
@@ -548,7 +558,7 @@ export default function Header() {
         </nav>
 
         {/* Right side */}
-        <div className="flex items-center gap-3">
+        <div className="flex shrink-0 items-center gap-1 sm:gap-3">
           {isAuthenticated && user ? (
             <>
               {/* Billing alert (only when there's an actionable billing state) */}
@@ -558,7 +568,7 @@ export default function Header() {
               <Tooltip content="View notifications">
                 <Link
                   href={ROUTES.NOTIFICATIONS}
-                  className="relative rounded-lg p-2.5 text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-secondary)]"
+                  className="relative rounded-lg p-2 text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-secondary)] sm:p-2.5"
                   aria-label={`Notifications${unreadCount > 0 ? ` (${unreadCount} unread)` : ''}`}
                 >
                   <Bell className="h-5 w-5" />
@@ -575,7 +585,7 @@ export default function Header() {
                 <Tooltip content="Open user menu">
                   <button
                     onClick={() => setUserMenuOpen(!userMenuOpen)}
-                    className="flex items-center gap-2 rounded-lg p-2 transition-colors hover:bg-[var(--bg-secondary)]"
+                    className="flex items-center gap-2 rounded-lg p-1.5 transition-colors hover:bg-[var(--bg-secondary)] sm:p-2"
                   >
                     <AvatarWithVerified>
                       <Avatar
@@ -598,7 +608,9 @@ export default function Header() {
                 </Tooltip>
 
                 {userMenuOpen && (
-                  <div className="animate-scale-in absolute right-0 z-50 mt-2 w-56 overflow-hidden rounded-xl border border-[var(--border)] bg-white shadow-lg">
+                  // Below lg the menu button beside it (about 3.5rem) is to
+                  // the right; the cap keeps a 280px phone's menu on screen
+                  <div className="animate-scale-in absolute right-0 z-50 mt-2 w-56 max-w-[calc(100vw-4.5rem)] overflow-hidden rounded-xl border border-[var(--border)] bg-white shadow-lg">
                     <div className="border-b border-[var(--border)] px-4 py-3">
                       <p className="text-sm font-medium text-[var(--text)]">
                         {user.firstName} {user.lastName}
@@ -660,7 +672,7 @@ export default function Header() {
               <div className="mx-1 h-6 w-px bg-[var(--border)]" />
               <Link href={ROUTES.AUTH.LOGIN_EMPLOYER}>
                 <Button variant="highlight" size="md" tooltip="Sign in as an employer">
-                  <Briefcase className="mr-1.5 h-4 w-4" />
+                  <Briefcase className="mr-1.5 h-4 w-4 lg:max-xl:hidden" />
                   For Employers
                 </Button>
               </Link>
@@ -671,7 +683,7 @@ export default function Header() {
           <Tooltip content={mobileMenuOpen ? 'Close menu' : 'Open menu'}>
             <button
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-              className="rounded-lg p-2.5 text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-secondary)] lg:hidden"
+              className="rounded-lg p-2 text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-secondary)] sm:p-2.5 lg:hidden"
               aria-label={mobileMenuOpen ? 'Close menu' : 'Open menu'}
               aria-expanded={mobileMenuOpen}
               aria-controls={mobileMenuOpen ? 'mobile-nav' : undefined}
@@ -685,8 +697,8 @@ export default function Header() {
       {/* Mobile Menu */}
       {/* The panel is taller than the viewport once Services + Resources are
           expanded, and it had no scroll container — everything past the fold
-          was simply unreachable. `4rem` is the header height, so the panel
-          takes the rest of the screen and scrolls inside itself.
+          was simply unreachable. `5rem` is the header height (h-20), so the
+          panel takes the rest of the screen and scrolls inside itself.
           `overscroll-contain` stops the scroll chaining to the page behind it,
           and `scrollbar-hide` keeps the bar out of sight. That utility is
           defined in globals.css — it is the only scrollbar-hiding class this
@@ -695,7 +707,9 @@ export default function Header() {
         <div
           data-lenis-prevent
           id="mobile-nav"
-          className="animate-slide-down scrollbar-hide max-h-[calc(100dvh-4rem)] overflow-y-auto overscroll-contain border-t border-[var(--border)] bg-white lg:hidden"
+          // The header is h-20 (5rem; 4rem left the last 1rem below the
+          // screen), and the last row stays clear of the home indicator
+          className="animate-slide-down scrollbar-hide pb-safe max-h-[calc(100dvh-5rem)] overflow-y-auto overscroll-contain border-t border-[var(--border)] bg-white lg:hidden"
           role="navigation"
           aria-label="Mobile navigation"
         >

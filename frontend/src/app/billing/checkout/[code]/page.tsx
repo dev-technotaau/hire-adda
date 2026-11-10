@@ -197,7 +197,7 @@ export default function CheckoutPage() {
   if (phase === 'loading') {
     return (
       <DashboardLayout>
-        <div className="flex min-h-[60vh] items-center justify-center">
+        <div className="flex min-h-[60dvh] items-center justify-center">
           <Spinner size="lg" />
         </div>
       </DashboardLayout>

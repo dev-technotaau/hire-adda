@@ -279,7 +279,7 @@ function CompaniesTab({ page, onPageChange }: { page: number; onPageChange: (n: 
                           )}
                           <span>Followed {formatRelativeDate(row.followedAt)}</span>
                         </div>
-                        <div className="mt-2 flex items-center gap-2">
+                        <div className="mt-2 flex flex-wrap items-center gap-2">
                           {c.openJobsCount > 0 ? (
                             <Link
                               href={`${href}?tab=jobs`}

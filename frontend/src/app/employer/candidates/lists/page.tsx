@@ -193,7 +193,7 @@ export default function CandidateListsPage() {
   return (
     <DashboardLayout requiredRole={['EMPLOYER']}>
       <div className="space-y-6">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="text-2xl font-bold text-[var(--text)]">Candidate Lists</h1>
             <p className="mt-1 text-sm text-[var(--text-muted)]">
@@ -491,8 +491,11 @@ export default function CandidateListsPage() {
 
         {/* Delete Confirmation Dialog */}
         {deleteDialogOpen && listToDelete && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-            <div className="w-full max-w-md rounded-xl bg-[var(--bg)] p-6 shadow-xl">
+          <div className="overlay-safe fixed inset-0 z-50 flex items-center justify-center bg-black/50">
+            <div
+              data-lenis-prevent
+              className="max-h-full w-full max-w-md overflow-y-auto overscroll-contain rounded-xl bg-[var(--bg)] p-6 shadow-xl"
+            >
               <h3 className="text-lg font-semibold text-[var(--text)]">Delete List</h3>
               <p className="mt-2 text-sm text-[var(--text-secondary)]">
                 Are you sure you want to delete &ldquo;{listToDelete.name}&rdquo;? This action
@@ -525,8 +528,11 @@ export default function CandidateListsPage() {
 
         {/* Remove Member Confirmation */}
         {memberToRemove && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-            <div className="w-full max-w-md rounded-xl bg-[var(--bg)] p-6 shadow-xl">
+          <div className="overlay-safe fixed inset-0 z-50 flex items-center justify-center bg-black/50">
+            <div
+              data-lenis-prevent
+              className="max-h-full w-full max-w-md overflow-y-auto overscroll-contain rounded-xl bg-[var(--bg)] p-6 shadow-xl"
+            >
               <h3 className="text-lg font-semibold text-[var(--text)]">Remove Candidate</h3>
               <p className="mt-2 text-sm text-[var(--text-secondary)]">
                 Are you sure you want to remove this candidate from the list?
@@ -554,8 +560,11 @@ export default function CandidateListsPage() {
 
         {/* Notes Dialog */}
         {notesDialogOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-            <div className="w-full max-w-md rounded-xl bg-[var(--bg)] p-6 shadow-xl">
+          <div className="overlay-safe fixed inset-0 z-50 flex items-center justify-center bg-black/50">
+            <div
+              data-lenis-prevent
+              className="max-h-full w-full max-w-md overflow-y-auto overscroll-contain rounded-xl bg-[var(--bg)] p-6 shadow-xl"
+            >
               <h3 className="mb-4 text-lg font-semibold text-[var(--text)]">Edit Notes</h3>
               <textarea
                 value={notesEdit.notes}
@@ -603,8 +612,11 @@ function CreateListDialog({
   const [icon, setIcon] = useState(DEFAULT_ICONS[0]);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-      <div className="w-full max-w-md rounded-xl bg-[var(--bg)] p-6 shadow-xl">
+    <div className="overlay-safe fixed inset-0 z-50 flex items-center justify-center bg-black/50">
+      <div
+        data-lenis-prevent
+        className="max-h-full w-full max-w-md overflow-y-auto overscroll-contain rounded-xl bg-[var(--bg)] p-6 shadow-xl"
+      >
         <div className="mb-4 flex items-center justify-between">
           <h3 className="text-lg font-semibold text-[var(--text)]">Create New List</h3>
           <Tooltip content="Close">
@@ -726,8 +738,11 @@ function EditListDialog({
   const [icon, setIcon] = useState(list.icon || DEFAULT_ICONS[0]);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-      <div className="w-full max-w-md rounded-xl bg-[var(--bg)] p-6 shadow-xl">
+    <div className="overlay-safe fixed inset-0 z-50 flex items-center justify-center bg-black/50">
+      <div
+        data-lenis-prevent
+        className="max-h-full w-full max-w-md overflow-y-auto overscroll-contain rounded-xl bg-[var(--bg)] p-6 shadow-xl"
+      >
         <div className="mb-4 flex items-center justify-between">
           <h3 className="text-lg font-semibold text-[var(--text)]">Edit List</h3>
           <Tooltip content="Close">

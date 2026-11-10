@@ -557,7 +557,7 @@ function ClaimWizard({ context }: { context: ClaimContext }) {
 
   if (done) {
     return (
-      <div className="rounded-2xl border border-[var(--border)] bg-white p-8 text-center">
+      <div className="rounded-2xl border border-[var(--border)] bg-white p-5 text-center sm:p-8">
         <div className="bg-success-light mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full">
           <CheckCircle2 className="text-success h-8 w-8" />
         </div>
@@ -1074,7 +1074,7 @@ function ClaimWizard({ context }: { context: ClaimContext }) {
             </motion.div>
           </AnimatePresence>
 
-          <div className="mt-8 flex items-center justify-between gap-3">
+          <div className="mt-8 flex flex-wrap items-center justify-between gap-3">
             {stepIndex > 0 ? (
               <Button
                 type="button"

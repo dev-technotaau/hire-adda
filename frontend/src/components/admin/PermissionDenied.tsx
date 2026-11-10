@@ -24,7 +24,7 @@ export default function PermissionDenied({ permissionKey }: { permissionKey?: st
     user?.role === 'SUPER_ADMIN' ? ROUTES.SUPER_ADMIN.DASHBOARD : ROUTES.ADMIN.DASHBOARD;
 
   return (
-    <div className="flex min-h-[60vh] items-center justify-center px-4">
+    <div className="flex min-h-[60dvh] items-center justify-center px-4">
       <div className="w-full max-w-md text-center">
         <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-amber-50 ring-1 ring-amber-200">
           <ShieldOff className="h-8 w-8 text-amber-600" />

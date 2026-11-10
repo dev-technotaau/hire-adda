@@ -79,7 +79,7 @@ export default function DashboardLayout({
 
   if (isLoading) {
     return (
-      <div className="flex h-screen items-center justify-center">
+      <div className="flex min-h-dvh items-center justify-center">
         <Spinner size="lg" />
       </div>
     );
@@ -101,7 +101,7 @@ export default function DashboardLayout({
   if ((requiredPermission || requiredAnyPermission?.length) && !isSuperAdmin) {
     if (permissionsLoading) {
       return (
-        <div className="flex h-screen items-center justify-center">
+        <div className="flex min-h-dvh items-center justify-center">
           <Spinner size="lg" />
         </div>
       );
@@ -125,7 +125,7 @@ export default function DashboardLayout({
   const page = user.role === 'EMPLOYER' ? <TeamRouteGuard>{children}</TeamRouteGuard> : children;
 
   return (
-    <div className="flex min-h-screen flex-1 flex-col bg-[var(--bg-secondary)]">
+    <div className="flex min-h-dvh flex-1 flex-col bg-[var(--bg-secondary)]">
       <DashboardHeader />
       <MobileSidebar />
       <div className="flex flex-1">

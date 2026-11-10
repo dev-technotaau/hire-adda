@@ -262,7 +262,7 @@ export default function SuperAdminCoupons() {
     <DashboardLayout requiredRole={ROLE} requiredPermission="billing.coupons.view">
       <div className="mx-auto max-w-7xl px-6 py-8">
         <BillingNav active="coupons" />
-        <div className="mt-6 mb-4 flex items-center justify-between">
+        <div className="mt-6 mb-4 flex flex-wrap items-center justify-between gap-3">
           <h1 className="text-3xl font-bold text-[var(--text)]">Coupons</h1>
           <Link href="/super-admin/billing/coupons/new">
             <Button variant="primary">

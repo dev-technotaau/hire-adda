@@ -84,7 +84,7 @@ export default function CompareModal({ isOpen, onClose, jobs, onRemove }: Compar
 
   return (
     <Modal isOpen={isOpen} onClose={onClose} title="Compare Jobs" size="full">
-      <div className="-mx-6 overflow-x-auto px-6">
+      <div className="-mx-4 overflow-x-auto px-4 sm:-mx-6 sm:px-6">
         <table className="w-full min-w-[600px] border-collapse">
           <thead>
             <tr className="border-b border-[var(--border)]">

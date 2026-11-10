@@ -116,7 +116,7 @@ export default function SuperAdminEmailPlatformUsersPage() {
       requiredPermission="email.contacts.platform_users"
     >
       <div className="space-y-4">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h1 className="flex items-center gap-2 text-2xl font-bold text-[var(--text)]">
             <UserCheck className="h-6 w-6 text-blue-600" /> Platform Users
           </h1>
@@ -134,7 +134,7 @@ export default function SuperAdminEmailPlatformUsersPage() {
         </p>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative">
+          <div className="relative w-full sm:w-auto">
             <Search className="absolute top-2.5 left-2.5 h-4 w-4 text-[var(--text-muted)]" />
             <input
               value={q}
@@ -143,7 +143,7 @@ export default function SuperAdminEmailPlatformUsersPage() {
                 setPage(1);
               }}
               placeholder="Search…"
-              className="w-56 rounded-lg border border-[var(--border)] bg-white py-2 pr-3 pl-8 text-sm"
+              className="w-full rounded-lg border border-[var(--border)] bg-white py-2 pr-3 pl-8 text-sm sm:w-56"
             />
           </div>
           {ROLES.map((r) => (
@@ -171,7 +171,7 @@ export default function SuperAdminEmailPlatformUsersPage() {
 
         <div className="flex flex-wrap items-center gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-sm text-blue-800">
           <span className="font-medium">{matchCount.toLocaleString()} users match this filter</span>
-          <div className="ml-auto flex gap-2">
+          <div className="ml-auto flex flex-wrap gap-2">
             <Button
               size="sm"
               variant="secondary"
@@ -365,7 +365,10 @@ function AddToSetModal({
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
       data-lenis-prevent
     >
-      <div className="w-full max-w-md rounded-xl bg-white p-5 shadow-xl">
+      <div
+        data-lenis-prevent
+        className="max-h-full w-full max-w-md overflow-y-auto overscroll-contain rounded-xl bg-white p-5 shadow-xl"
+      >
         <h2 className="mb-1 text-lg font-bold text-[var(--text)]">Add to set</h2>
         <p className="mb-3 text-xs text-[var(--text-muted)]">
           {bySelection ? (

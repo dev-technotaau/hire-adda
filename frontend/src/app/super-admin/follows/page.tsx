@@ -273,7 +273,7 @@ function CompanyFollowersDrillModal({
           <p className="text-xs text-[var(--text-muted)]">
             {data.pagination.total.toLocaleString('en-IN')} total followers
           </p>
-          <ul data-lenis-prevent role="list" className="max-h-[60vh] space-y-2 overflow-y-auto">
+          <ul data-lenis-prevent role="list" className="max-h-[60dvh] space-y-2 overflow-y-auto">
             {data.items.map((row) => {
               const u = row.user;
               const fullName =
@@ -357,7 +357,7 @@ function UserFollowingDrillModal({ userId, onClose }: { userId: string; onClose:
           <p className="text-xs text-[var(--text-muted)]">
             Following {data.pagination.total.toLocaleString('en-IN')} companies
           </p>
-          <ul data-lenis-prevent role="list" className="max-h-[60vh] space-y-2 overflow-y-auto">
+          <ul data-lenis-prevent role="list" className="max-h-[60dvh] space-y-2 overflow-y-auto">
             {data.items.map((row) => {
               const c = row.company;
               return (

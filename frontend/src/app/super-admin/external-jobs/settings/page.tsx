@@ -609,7 +609,7 @@ function GlobalForm({ s, live, canEdit }: { s: GlobalSettings; live: number; can
       </Section>
 
       {canEdit && (
-        <div className="sticky bottom-4 z-10 flex justify-end gap-2">
+        <div className="sticky bottom-4 z-10 flex flex-wrap justify-end gap-2">
           <Button
             variant="outline"
             leftIcon={<Undo2 className="h-4 w-4" />}

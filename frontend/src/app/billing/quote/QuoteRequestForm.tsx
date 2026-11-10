@@ -182,7 +182,7 @@ export default function QuoteRequestForm() {
   // /auth/login mid-hydration for a guest user.
   if (isAuthLoading) {
     return (
-      <div className="flex min-h-screen items-center justify-center">
+      <div className="flex min-h-dvh items-center justify-center">
         <Spinner />
       </div>
     );

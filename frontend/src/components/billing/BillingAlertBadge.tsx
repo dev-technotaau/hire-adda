@@ -100,7 +100,7 @@ export default function BillingAlertBadge() {
     <Tooltip content={alert.label}>
       <Link
         href={alert.href}
-        className={`relative inline-flex items-center justify-center rounded-lg p-2.5 transition-colors ${toneClass} ${
+        className={`relative inline-flex items-center justify-center rounded-lg p-2 transition-colors sm:p-2.5 ${toneClass} ${
           hideOnDesktop ? 'lg:hidden' : ''
         }`}
         aria-label={alert.label}

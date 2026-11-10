@@ -427,7 +427,7 @@ function ReviewCard({
 
   return (
     <Card className="transition-shadow hover:shadow-sm">
-      <div className="flex gap-3">
+      <div className="flex flex-wrap gap-3 sm:flex-nowrap">
         {onToggle && (
           <input
             type="checkbox"
@@ -611,7 +611,7 @@ function ReviewCard({
           )}
         </div>
 
-        <div className="flex shrink-0 flex-col items-stretch gap-2">
+        <div className="flex shrink-0 flex-col items-stretch gap-2 max-sm:basis-full">
           <Link href={jobHref(job.id)}>
             <Button
               variant="outline"

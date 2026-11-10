@@ -196,7 +196,7 @@ export default function CurrencySelect({
         {open && (
           <div
             className={cn(
-              'absolute left-0 z-50 w-full min-w-64 rounded-lg border border-[var(--border)] bg-[var(--bg)] shadow-lg',
+              'absolute left-0 z-50 w-full min-w-[min(16rem,calc(100vw-2rem))] rounded-lg border border-[var(--border)] bg-[var(--bg)] shadow-lg',
               placement === 'top' ? 'bottom-full mb-1' : 'top-full mt-1',
             )}
           >

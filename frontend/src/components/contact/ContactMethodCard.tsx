@@ -152,7 +152,9 @@ export default function ContactMethodCard({
   return (
     <div
       className={cn(
-        'group relative rounded-xl border border-[var(--border)] bg-white p-6 transition-all duration-200 motion-reduce:transition-none',
+        // On a phone the padding, the gap and the arrow (moved to the corner)
+        // give their room to the address, so it stays whole
+        'group relative rounded-xl border border-[var(--border)] bg-white p-4 transition-all duration-200 motion-reduce:transition-none sm:p-6',
         // Focus-WITHIN, not focus: the thing that actually receives focus is the
         // overlay link, so the ring has to be drawn by the card around it.
         'focus-within:ring-primary/40 focus-within:border-primary/40 focus-within:ring-2',
@@ -160,7 +162,7 @@ export default function ContactMethodCard({
           'hover:border-primary/40 hover:shadow-primary/5 cursor-pointer hover:-translate-y-0.5 hover:shadow-lg motion-reduce:hover:translate-y-0',
       )}
     >
-      <div className="flex items-start gap-4">
+      <div className="flex items-start gap-3 sm:gap-4">
         <div
           className={cn(
             'bg-primary-light text-primary flex h-11 w-11 shrink-0 items-center justify-center rounded-lg transition-colors duration-200 motion-reduce:transition-none',
@@ -175,12 +177,19 @@ export default function ContactMethodCard({
         </div>
 
         <div className="min-w-0 flex-1">
-          <h3 className="font-semibold text-[var(--text)]">{title}</h3>
+          <h3 className={cn('font-semibold text-[var(--text)]', actionable && 'max-sm:pr-6')}>
+            {title}
+          </h3>
 
-          <div className="mt-1 flex items-center gap-1.5">
+          {/* Wraps on the narrowest phones: the Copy button drops under the
+              address rather than splitting it */}
+          <div className="mt-1 flex flex-wrap items-center gap-1.5">
             <span
               className={cn(
-                'text-primary font-medium break-words',
+                // min-w-0 + anywhere: an address longer than the whole row
+                // still breaks instead of widening the card (and the stacked
+                // page column with it) past the screen
+                'text-primary min-w-0 font-medium wrap-anywhere',
                 actionable && 'group-hover:underline',
               )}
             >
@@ -243,7 +252,7 @@ export default function ContactMethodCard({
         {actionable && (
           <ArrowUpRight
             aria-hidden="true"
-            className="text-primary mt-0.5 h-5 w-5 shrink-0 opacity-40 transition-all duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:opacity-100 motion-reduce:transition-none motion-reduce:group-hover:translate-x-0 motion-reduce:group-hover:translate-y-0"
+            className="text-primary mt-0.5 h-5 w-5 shrink-0 opacity-40 transition-all duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:opacity-100 motion-reduce:transition-none motion-reduce:group-hover:translate-x-0 motion-reduce:group-hover:translate-y-0 max-sm:absolute max-sm:top-4 max-sm:right-4 max-sm:mt-0"
           />
         )}
       </div>

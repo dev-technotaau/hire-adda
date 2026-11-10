@@ -2102,7 +2102,7 @@ export default function CandidateSearchPage() {
 
               {/* Toolbar */}
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   {/* Mobile-only filter trigger. On desktop the
                   filters sidebar is always visible to the left,
                   so this button is hidden via `lg:hidden`. On
@@ -2152,7 +2152,7 @@ export default function CandidateSearchPage() {
                     </>
                   )}
                 </div>
-                <div className="flex items-center gap-3">
+                <div className="flex flex-wrap items-center gap-3">
                   {/* View Mode Toggle */}
                   <div className="flex rounded-lg border border-[var(--border)] bg-white p-0.5">
                     <Tooltip content="List view">
@@ -2385,7 +2385,7 @@ export default function CandidateSearchPage() {
 
               {/* Results */}
               {viewMode === 'map' ? (
-                <div className="h-[calc(100vh-350px)] min-h-[600px]">
+                <div className="h-[calc(100dvh-350px)] min-h-[600px]">
                   <CandidateMapView
                     candidates={candidates}
                     savedCandidateIds={savedCandidateIds}
@@ -2576,8 +2576,11 @@ export default function CandidateSearchPage() {
               {upgrade.modal}
               {/* Job Picker Modal */}
               {jobPickerOpen && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-                  <div className="w-full max-w-lg rounded-xl bg-[var(--bg)] shadow-xl">
+                <div className="overlay-safe fixed inset-0 z-50 flex items-center justify-center bg-black/50">
+                  <div
+                    data-lenis-prevent
+                    className="max-h-full w-full max-w-lg overflow-y-auto overscroll-contain rounded-xl bg-[var(--bg)] shadow-xl"
+                  >
                     <div className="flex items-center justify-between border-b border-[var(--border)] p-4">
                       <h3 className="text-lg font-semibold text-[var(--text)]">
                         {jobPickerAction === 'shortlist' ? 'Shortlist' : 'Select'} for Job

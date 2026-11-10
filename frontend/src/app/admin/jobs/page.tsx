@@ -321,11 +321,11 @@ export default function JobModerationPage() {
                       </div>
 
                       {/* Status + Actions */}
-                      <div className="flex shrink-0 items-center gap-3">
+                      <div className="flex shrink-0 flex-wrap items-center gap-3">
                         <Badge variant={getStatusBadgeVariant(job.status)}>
                           {JOB_STATUS_LABELS[job.status] || job.status}
                         </Badge>
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <Tooltip content="View job details">
                             <Link href={`/admin/jobs/${job.id}`}>
                               <Button

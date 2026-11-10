@@ -72,7 +72,7 @@ export default function EmployerPlanGuard({ children, skip = false }: Props) {
 
   if (isLoading || team.isLoading || blocked) {
     return (
-      <div className="flex h-[60vh] items-center justify-center">
+      <div className="flex h-[60dvh] items-center justify-center">
         <Spinner size="lg" />
       </div>
     );

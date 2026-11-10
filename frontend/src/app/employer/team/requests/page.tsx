@@ -169,7 +169,7 @@ function RequestsView() {
 
       <div
         role="tablist"
-        className="flex gap-1 rounded-lg bg-[var(--bg-tertiary)] p-1 sm:inline-flex"
+        className="scrollbar-hide flex gap-1 overflow-x-auto rounded-lg bg-[var(--bg-tertiary)] p-1 sm:inline-flex"
       >
         {tabs.map((t) => (
           <button
@@ -523,7 +523,7 @@ function JoinRequestsTab({
         plan with the access you give.
       </p>
       {rows.length === 0 ? (
-        <div className="rounded-xl border border-[var(--border)] bg-white p-8">
+        <div className="rounded-xl border border-[var(--border)] bg-white p-5 sm:p-8">
           <EmptyState
             icon={Inbox}
             title="No requests to join"
@@ -731,7 +731,7 @@ function BlockedTab({
         </Button>
       </form>
       {rows.length === 0 ? (
-        <div className="rounded-xl border border-[var(--border)] bg-white p-8">
+        <div className="rounded-xl border border-[var(--border)] bg-white p-5 sm:p-8">
           <EmptyState
             icon={Ban}
             title="Nobody is blocked"

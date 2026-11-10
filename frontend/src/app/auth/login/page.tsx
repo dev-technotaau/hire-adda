@@ -85,7 +85,7 @@ function LoginChooserContent() {
     redirect ? `${href}?redirect=${encodeURIComponent(redirect)}` : href;
 
   return (
-    <div className="rounded-2xl border border-[var(--border)] bg-white p-6 shadow-sm sm:p-8">
+    <div className="rounded-2xl border border-[var(--border)] bg-white p-4 shadow-sm min-[360px]:p-6 sm:p-8">
       <div className="mb-6 text-center">
         <h1 className="text-2xl font-bold text-[var(--text)]">Sign In</h1>
         <p className="mt-1 text-sm text-[var(--text-muted)]">Choose how you want to sign in</p>
@@ -98,12 +98,14 @@ function LoginChooserContent() {
             <Link
               key={card.href}
               href={buildHref(card.href)}
-              className="hover:border-primary/40 group flex items-center gap-4 rounded-xl border border-[var(--border)] bg-white p-4 transition-all hover:shadow-sm"
+              className="hover:border-primary/40 group flex items-center gap-3 rounded-xl border border-[var(--border)] bg-white p-4 transition-all hover:shadow-sm min-[360px]:gap-4"
             >
-              <div className="bg-primary/10 text-primary flex h-12 w-12 flex-none items-center justify-center rounded-xl">
+              <div className="bg-primary/10 text-primary flex h-10 w-10 flex-none items-center justify-center rounded-xl min-[360px]:h-12 min-[360px]:w-12">
                 <Icon className="h-6 w-6" />
               </div>
-              <div className="flex-1">
+              {/* On a 280px screen the padding, gaps and icon above come
+                  down so the role reads as whole words (64px wide before) */}
+              <div className="min-w-0 flex-1">
                 <h2 className="group-hover:text-primary font-semibold text-[var(--text)]">
                   Sign in as {card.title}
                 </h2>

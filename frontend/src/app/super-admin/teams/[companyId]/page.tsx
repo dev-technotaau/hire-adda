@@ -205,7 +205,7 @@ export default function SuperAdminTeamDetailPage() {
   if (isLoading) {
     return (
       <DashboardLayout requiredRole={['ADMIN', 'SUPER_ADMIN']} requiredPermission="teams.view">
-        <div className="flex min-h-[40vh] items-center justify-center">
+        <div className="flex min-h-[40dvh] items-center justify-center">
           <Spinner size="lg" />
         </div>
       </DashboardLayout>
@@ -385,7 +385,7 @@ export default function SuperAdminTeamDetailPage() {
           </div>
           <div className="mt-5 grid gap-3 md:grid-cols-[1fr_auto]">
             <SeatMeter seats={seats} />
-            <div className="grid grid-cols-4 gap-2">
+            <div className="xs:grid-cols-4 grid grid-cols-2 gap-2">
               <Mini label="Active" value={counts.active} />
               <Mini label="Suspended" value={counts.suspended} warn={counts.suspended > 0} />
               <Mini label="No seat" value={counts.waiting} warn={counts.waiting > 0} />

@@ -179,8 +179,9 @@ export default function CandidateAuthHeader({ mode }: { mode: 'login' | 'registe
         solid ? 'bg-white/80 shadow-sm backdrop-blur-lg' : 'bg-transparent',
       )}
     >
-      <div className="mx-auto flex h-20 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
-        <Logo />
+      <div className="mx-auto flex h-20 max-w-7xl items-center justify-between gap-2 px-4 sm:px-6 lg:px-8">
+        {/* Gives way first: scales down into the room left on a narrow screen */}
+        <Logo className="min-w-0 object-contain object-left" />
 
         {/* ── desktop nav ── */}
         <nav className="hidden items-center gap-1 lg:flex">
@@ -339,7 +340,10 @@ export default function CandidateAuthHeader({ mode }: { mode: 'login' | 'registe
 
       {/* ── mobile panel ── */}
       {mobileOpen && (
-        <div className="animate-scale-in border-t border-[var(--border)] bg-white px-4 py-4 lg:hidden">
+        <div
+          data-lenis-prevent
+          className="animate-scale-in max-h-[calc(100dvh-5rem)] overflow-y-auto overscroll-contain border-t border-[var(--border)] bg-white px-4 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] lg:hidden"
+        >
           <p className="mb-2 text-xs font-bold tracking-wider text-[var(--text-muted)] uppercase">
             Our Offerings
           </p>

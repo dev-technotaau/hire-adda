@@ -88,7 +88,7 @@ export default function VendorDetailPage() {
             would sit beside the spinner instead of pushing it clear of the
             overlaying header. */}
         <div className="under-public-header">
-          <div className="flex min-h-[60vh] items-center justify-center">
+          <div className="flex min-h-[60dvh] items-center justify-center">
             <Spinner size="lg" />
           </div>
         </div>

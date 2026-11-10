@@ -56,7 +56,7 @@ export default function CreditsDashboardPage() {
   if (isLoading) {
     return (
       <DashboardLayout>
-        <div className="flex min-h-[40vh] items-center justify-center">
+        <div className="flex min-h-[40dvh] items-center justify-center">
           <Spinner size="lg" />
         </div>
       </DashboardLayout>

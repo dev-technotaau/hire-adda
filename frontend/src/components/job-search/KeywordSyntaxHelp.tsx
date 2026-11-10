@@ -58,7 +58,9 @@ export default function KeywordSyntaxHelp({ hidden = false }: Props = {}) {
         <div
           role="dialog"
           aria-label="Search syntax help"
-          className="animate-scale-in absolute top-full right-0 z-50 mt-2 w-80 rounded-xl border border-[var(--border)] bg-white p-4 shadow-lg"
+          // The icon sits at the right end of a full-width field on a phone:
+          // the cap keeps the panel's left edge on the screen
+          className="animate-scale-in absolute top-full right-0 z-50 mt-2 w-80 max-w-[calc(100vw-4rem)] rounded-xl border border-[var(--border)] bg-white p-4 shadow-lg"
         >
           <div className="mb-3 flex items-center justify-between">
             <h4 className="text-sm font-semibold text-[var(--text)]">Search syntax</h4>

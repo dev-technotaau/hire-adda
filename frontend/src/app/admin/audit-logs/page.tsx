@@ -336,7 +336,7 @@ export default function AuditLogsPage() {
                     leftIcon={<Search className="h-4 w-4" />}
                   />
                   <div className="flex flex-wrap items-center gap-2">
-                    <div className="w-56">
+                    <div className="w-full sm:w-56">
                       <Select
                         options={opts.views}
                         value=""

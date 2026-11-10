@@ -1,6 +1,6 @@
 'use client';
 
-import { type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 
 interface TabItem {
@@ -28,14 +28,34 @@ function Tabs({
   className,
 }: TabsProps) {
   const panelId = `tabpanel-${activeTab}`;
+  const listRef = useRef<HTMLDivElement>(null);
+
+  // When the row is wider than the screen (a phone, many tabs) it scrolls
+  // sideways; keep the active tab in view, without scrolling the page
+  useEffect(() => {
+    const list = listRef.current;
+    if (!list || list.scrollWidth <= list.clientWidth) return;
+    const active = list.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (!active) return;
+    const tab = active.getBoundingClientRect();
+    const row = list.getBoundingClientRect();
+    if (tab.left < row.left) list.scrollLeft -= row.left - tab.left + 16;
+    else if (tab.right > row.right) list.scrollLeft += tab.right - row.right + 16;
+  }, [activeTab]);
 
   return (
     <div className={cn('w-full', className)}>
       <div
+        ref={listRef}
         role="tablist"
         className={cn(
-          'flex',
-          variant === 'underline' && 'gap-0 border-b border-[var(--border)]',
+          // Scrolls sideways when the tabs don't fit (phones, small tablets)
+          // instead of running off the page
+          'scrollbar-hide flex overflow-x-auto overscroll-x-contain',
+          // The row's bottom line is an inset shadow, not a border: the
+          // active tab's underline covers it, and a scrolling row would clip
+          // an underline pulled over a border with a negative margin
+          variant === 'underline' && 'gap-0 shadow-[inset_0_-1px_0_var(--border)]',
           variant === 'pills' && 'gap-1 rounded-lg bg-[var(--bg-tertiary)] p-1',
         )}
       >
@@ -62,10 +82,10 @@ function Tabs({
               tabIndex={isActive ? 0 : -1}
               onClick={() => onChange(tab.key)}
               className={cn(
-                'text-sm font-medium whitespace-nowrap transition-all duration-200',
+                'shrink-0 text-sm font-medium whitespace-nowrap transition-all duration-200',
                 variant === 'underline' &&
                   cn(
-                    '-mb-px border-b-2 px-4 py-2.5',
+                    'border-b-2 px-4 py-2.5',
                     isActive
                       ? 'border-primary text-primary'
                       : 'border-transparent text-[var(--text-muted)] hover:border-[var(--border)] hover:text-[var(--text)]',

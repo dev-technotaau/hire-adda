@@ -132,8 +132,9 @@ export default function SkillsSection({ form, updateField }: ProfileSectionProps
             </p>
           ) : (
             (form.skillsWithProficiency || []).map((sp, i) => (
-              <div key={i} className="flex items-center gap-3">
-                <div className="flex-1">
+              // A phone: the skill on its own line, its level and years on the next
+              <div key={i} className="flex flex-wrap items-center gap-3 sm:flex-nowrap">
+                <div className="min-w-0 flex-1 max-sm:basis-full">
                   <ServerSuggestionInput
                     category="skill"
                     label={i === 0 ? 'Skill' : undefined}
@@ -142,7 +143,7 @@ export default function SkillsSection({ form, updateField }: ProfileSectionProps
                     onChange={(val) => updateSkillWithProficiency(i, { skill: val })}
                   />
                 </div>
-                <div className="w-40">
+                <div className="w-40 max-sm:min-w-0 max-sm:flex-1">
                   <Select
                     label={i === 0 ? 'Proficiency' : undefined}
                     options={[
@@ -204,8 +205,9 @@ export default function SkillsSection({ form, updateField }: ProfileSectionProps
             </p>
           ) : (
             (form.itSkills || []).map((it, i) => (
-              <div key={i} className="flex items-center gap-3">
-                <div className="flex-1">
+              // A phone: the technology, then version and years, then the level
+              <div key={i} className="flex flex-wrap items-center gap-3 sm:flex-nowrap">
+                <div className="min-w-0 flex-1 max-sm:basis-full">
                   <ServerSuggestionInput
                     category="skill"
                     label={i === 0 ? 'Technology' : undefined}
@@ -214,7 +216,7 @@ export default function SkillsSection({ form, updateField }: ProfileSectionProps
                     onChange={(val) => updateITSkill(i, { technology: val })}
                   />
                 </div>
-                <div className="w-28">
+                <div className="w-28 max-sm:min-w-0 max-sm:flex-1">
                   <Input
                     label={i === 0 ? 'Version' : undefined}
                     placeholder="e.g. 24.0"
@@ -233,7 +235,7 @@ export default function SkillsSection({ form, updateField }: ProfileSectionProps
                     }
                   />
                 </div>
-                <div className="w-40">
+                <div className="w-40 max-sm:min-w-0 max-sm:basis-[calc(100%-1.75rem)]">
                   <Select
                     label={i === 0 ? 'Proficiency' : undefined}
                     options={[

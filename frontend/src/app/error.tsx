@@ -18,7 +18,7 @@ export default function Error({
   }, [error]);
 
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center px-4">
+    <div className="flex min-h-dvh flex-col items-center justify-center px-4">
       <div className="text-center">
         <div className="bg-error-light mx-auto mb-6 flex h-20 w-20 items-center justify-center rounded-full">
           <AlertTriangle className="text-error h-10 w-10" />

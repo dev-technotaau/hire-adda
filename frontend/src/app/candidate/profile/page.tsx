@@ -599,7 +599,7 @@ export default function CandidateProfilePage() {
               Keep your profile updated to get better job matches
             </p>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Link href={ROUTES.CANDIDATE.PROFILE_PREVIEW}>
               <Button variant="outline" tooltip="Preview your profile as an employer">
                 <Eye className="mr-1.5 h-4 w-4" /> Preview as Employer
@@ -746,7 +746,7 @@ export default function CandidateProfilePage() {
                         profile.resumeOriginalName?.toLowerCase().endsWith('.pdf');
                       return (
                         <div className="space-y-4">
-                          <div className="flex items-start gap-4 rounded-lg border border-[var(--border)] bg-[var(--bg-secondary)] p-4">
+                          <div className="flex flex-wrap items-start gap-4 rounded-lg border border-[var(--border)] bg-[var(--bg-secondary)] p-4">
                             <div className="bg-primary/10 flex h-12 w-12 shrink-0 items-center justify-center rounded-lg">
                               {isGenerated ? (
                                 <WandSparkles className="text-primary h-6 w-6" />
@@ -810,7 +810,7 @@ export default function CandidateProfilePage() {
                                 </div>
                               </div>
                             </div>
-                            <div className="flex shrink-0 gap-2">
+                            <div className="flex shrink-0 flex-wrap gap-2">
                               {isPdf ? (
                                 <Button
                                   size="sm"
@@ -1043,7 +1043,7 @@ export default function CandidateProfilePage() {
                         return (
                           <>
                             {/* Green success card */}
-                            <div className="flex items-start gap-4 rounded-lg border border-green-200 bg-green-50/50 p-4">
+                            <div className="flex flex-wrap items-start gap-4 rounded-lg border border-green-200 bg-green-50/50 p-4">
                               <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-green-100">
                                 <FileCheck className="h-5 w-5 text-green-600" />
                               </div>
@@ -1069,7 +1069,7 @@ export default function CandidateProfilePage() {
                                   </p>
                                 )}
                               </div>
-                              <div className="flex shrink-0 gap-2">
+                              <div className="flex shrink-0 flex-wrap gap-2">
                                 {isPdf && (
                                   <Button
                                     size="sm"
@@ -1221,7 +1221,7 @@ export default function CandidateProfilePage() {
                         }
                       >
                         <div className="space-y-4">
-                          <div className="flex items-start gap-4 rounded-lg border border-[var(--border)] bg-[var(--bg-secondary)] p-4">
+                          <div className="flex flex-wrap items-start gap-4 rounded-lg border border-[var(--border)] bg-[var(--bg-secondary)] p-4">
                             <div className="bg-primary/10 flex h-12 w-12 shrink-0 items-center justify-center rounded-lg">
                               <WandSparkles className="text-primary h-6 w-6" />
                             </div>
@@ -1255,7 +1255,7 @@ export default function CandidateProfilePage() {
                                 </span>
                               </div>
                             </div>
-                            <div className="flex shrink-0 gap-2">
+                            <div className="flex shrink-0 flex-wrap gap-2">
                               <Button
                                 size="sm"
                                 variant="outline"

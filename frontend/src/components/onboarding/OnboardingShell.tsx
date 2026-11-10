@@ -131,13 +131,14 @@ export default function OnboardingShell({
   };
 
   return (
-    <div className={inDashboard ? undefined : 'min-h-screen bg-[var(--bg-secondary)]'}>
+    <div className={inDashboard ? undefined : 'min-h-dvh bg-[var(--bg-secondary)]'}>
       {/* Top Bar (the standalone page only: the dashboard has its own) */}
       {!inDashboard && (
         <header className="sticky top-0 z-40 border-b border-[var(--border)] bg-white/90 backdrop-blur-sm">
-          <div className="mx-auto flex h-16 max-w-4xl items-center justify-between px-4 sm:h-20 sm:px-6">
-            <Logo size="md" />
-            <div className="flex items-center gap-3">
+          <div className="mx-auto flex h-16 max-w-4xl items-center justify-between gap-2 px-4 sm:h-20 sm:px-6">
+            {/* Gives way first: scales down beside "Skip for now" on a small phone */}
+            <Logo size="md" className="min-w-0 object-contain object-left" />
+            <div className="flex shrink-0 items-center gap-3">
               <span className="hidden text-xs text-[var(--text-muted)] sm:block">
                 Ctrl+S to save &middot; Esc to go back
               </span>
@@ -150,7 +151,7 @@ export default function OnboardingShell({
                   <button
                     onClick={onSkip}
                     disabled={isSubmitting}
-                    className="flex items-center gap-2 rounded-lg px-4 py-2.5 text-sm text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-secondary)] hover:text-[var(--text)] disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:bg-transparent disabled:hover:text-[var(--text-muted)]"
+                    className="flex items-center gap-2 rounded-lg px-3 py-2.5 text-sm whitespace-nowrap text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-secondary)] hover:text-[var(--text)] disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:bg-transparent disabled:hover:text-[var(--text-muted)] sm:px-4"
                   >
                     {isSubmitting ? (
                       <Loader2 className="h-4 w-4 animate-spin" />
@@ -269,7 +270,7 @@ export default function OnboardingShell({
         </div>
 
         {/* Navigation */}
-        <div className="mt-6 flex items-center justify-between">
+        <div className="mt-6 flex items-center justify-between gap-3">
           <div>
             {!isFirstStep && (
               <Button
@@ -283,7 +284,7 @@ export default function OnboardingShell({
               </Button>
             )}
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center justify-end gap-3">
             {editFromReview && onReturnToReview && (
               <Button
                 variant="outline"

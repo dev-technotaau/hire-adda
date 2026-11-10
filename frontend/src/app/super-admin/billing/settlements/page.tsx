@@ -191,7 +191,7 @@ export default function SuperAdminSettlements() {
     <DashboardLayout requiredRole={ROLE} requiredPermission="billing.settlements.view">
       <div className="mx-auto max-w-7xl px-6 py-8">
         <BillingNav active="settlements" />
-        <div className="mt-6 mb-4 flex items-center justify-between">
+        <div className="mt-6 mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="text-3xl font-bold text-[var(--text)]">Settlements</h1>
             <p className="text-sm text-[var(--text-muted)]">

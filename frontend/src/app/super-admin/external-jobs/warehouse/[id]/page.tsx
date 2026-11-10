@@ -789,7 +789,7 @@ function EditTab({ d, canEdit, canLock }: { d: RecordDetail; canEdit: boolean; c
         description="A locked field keeps its value however the source changes it. Unlock to follow the source again."
       >
         <div className="flex flex-wrap items-end gap-2">
-          <div className="min-w-[280px] flex-1">
+          <div className="min-w-[min(280px,100%)] flex-1">
             <Select
               multiple
               value={lockSel}

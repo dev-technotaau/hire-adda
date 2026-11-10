@@ -388,7 +388,7 @@ export default function PermissionTree({
                           'mt-0.5 rounded p-1 transition-opacity',
                           state === 'denied'
                             ? 'bg-red-100 text-red-600 opacity-100'
-                            : 'text-[var(--text-muted)] opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 hover:bg-red-50 hover:text-red-600',
+                            : 'text-[var(--text-muted)] opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 hover:bg-red-50 hover:text-red-600 [@media(hover:none)]:opacity-100',
                         )}
                       >
                         <Ban className="h-3.5 w-3.5" />

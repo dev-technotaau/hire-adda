@@ -52,7 +52,7 @@ export default function InvoiceDetailPage() {
   if (loading) {
     return (
       <DashboardLayout>
-        <div className="flex min-h-[40vh] items-center justify-center">
+        <div className="flex min-h-[40dvh] items-center justify-center">
           <Spinner size="lg" />
         </div>
       </DashboardLayout>
@@ -130,41 +130,44 @@ export default function InvoiceDetailPage() {
             )}
 
             <h2 className="mt-6 text-base font-semibold text-[var(--text)]">Line items</h2>
-            <table className="mt-2 w-full text-sm">
-              <thead className="border-b border-[var(--border)]">
-                <tr className="text-left text-xs text-[var(--text-muted)]">
-                  <th className="py-2">Description</th>
-                  <th className="py-2 text-center">HSN/SAC</th>
-                  <th className="py-2 text-right">Qty</th>
-                  <th className="py-2 text-right">Taxable</th>
-                  <th className="py-2 text-right">GST</th>
-                  <th className="py-2 text-right">Total</th>
-                </tr>
-              </thead>
-              <tbody>
-                {invoice.lines.map((line) => (
-                  <tr key={line.id} className="border-b border-[var(--border)] last:border-0">
-                    <td className="py-2.5">{line.description}</td>
-                    <td className="py-2.5 text-center text-[var(--text-muted)]">
-                      {line.hsnCode || line.sacCode}
-                    </td>
-                    <td className="py-2.5 text-right">{line.quantity}</td>
-                    <td className="py-2.5 text-right">
-                      {formatPaise(line.taxableAmountPaise, invoice.currency)}
-                    </td>
-                    <td className="py-2.5 text-right">
-                      {formatPaise(
-                        line.cgstPaise + line.sgstPaise + line.igstPaise,
-                        invoice.currency,
-                      )}
-                    </td>
-                    <td className="py-2.5 text-right font-semibold">
-                      {formatPaise(line.totalPaise, invoice.currency)}
-                    </td>
+            <div className="overflow-x-auto">
+              {/* Scrolls sideways on a phone instead of running off the page */}
+              <table className="mt-2 w-full min-w-[34rem] text-sm">
+                <thead className="border-b border-[var(--border)]">
+                  <tr className="text-left text-xs text-[var(--text-muted)]">
+                    <th className="py-2">Description</th>
+                    <th className="py-2 text-center">HSN/SAC</th>
+                    <th className="py-2 text-right">Qty</th>
+                    <th className="py-2 text-right">Taxable</th>
+                    <th className="py-2 text-right">GST</th>
+                    <th className="py-2 text-right">Total</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {invoice.lines.map((line) => (
+                    <tr key={line.id} className="border-b border-[var(--border)] last:border-0">
+                      <td className="py-2.5">{line.description}</td>
+                      <td className="py-2.5 text-center text-[var(--text-muted)]">
+                        {line.hsnCode || line.sacCode}
+                      </td>
+                      <td className="py-2.5 text-right">{line.quantity}</td>
+                      <td className="py-2.5 text-right">
+                        {formatPaise(line.taxableAmountPaise, invoice.currency)}
+                      </td>
+                      <td className="py-2.5 text-right">
+                        {formatPaise(
+                          line.cgstPaise + line.sgstPaise + line.igstPaise,
+                          invoice.currency,
+                        )}
+                      </td>
+                      <td className="py-2.5 text-right font-semibold">
+                        {formatPaise(line.totalPaise, invoice.currency)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
 
             <div className="mt-6 ml-auto max-w-xs space-y-1 text-sm">
               <Row k="Subtotal" v={formatPaise(invoice.taxableAmountPaise, invoice.currency)} />

@@ -387,7 +387,7 @@ export default function EmployerDashboard() {
     waitingToJoin
   ) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[var(--bg-secondary)]">
+      <div className="flex min-h-dvh items-center justify-center bg-[var(--bg-secondary)]">
         <Spinner size="lg" />
       </div>
     );
@@ -632,7 +632,7 @@ export default function EmployerDashboard() {
                     {topJob.title}
                   </Link>
                 </Tooltip>
-                <div className="mt-3 grid grid-cols-4 gap-4">
+                <div className="mt-3 grid grid-cols-2 gap-4 sm:grid-cols-4">
                   <div>
                     <p className="text-xs text-[var(--text-muted)]">Views</p>
                     <p className="text-lg font-bold text-[var(--text)]">{topJob.views}</p>

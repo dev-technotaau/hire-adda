@@ -104,7 +104,7 @@ function ImportModal({ onClose }: { onClose: () => void }) {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl bg-white p-6 shadow-xl">
+      <div className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-xl bg-white p-6 shadow-xl">
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-lg font-bold text-[var(--text)]">Import contacts</h2>
           <button onClick={onClose} className="rounded p-1 hover:bg-[var(--bg-secondary)]">
@@ -217,7 +217,7 @@ function EditModal({ contact, onClose }: { contact: WaContact; onClose: () => vo
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-xl bg-white p-6 shadow-xl">
+      <div className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-xl bg-white p-6 shadow-xl">
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-lg font-bold text-[var(--text)]">Edit contact</h2>
           <button onClick={onClose} className="rounded p-1 hover:bg-[var(--bg-secondary)]">
@@ -343,7 +343,7 @@ export default function SuperAdminWhatsappContactsPage() {
       requiredPermission="whatsapp.contacts.view"
     >
       <div className="space-y-4">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <h1 className="flex items-center gap-2 text-2xl font-bold text-[var(--text)]">
             <Users className="h-6 w-6 text-emerald-600" /> WhatsApp Contacts
           </h1>
@@ -464,11 +464,11 @@ export default function SuperAdminWhatsappContactsPage() {
             <div
               key={c.id}
               className={cn(
-                'flex items-center justify-between gap-4 border-b border-[var(--border)] px-4 py-3',
+                'flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-[var(--border)] px-4 py-3',
                 selectedIds.has(c.id) && 'bg-[var(--info-light)]',
               )}
             >
-              <div className="flex min-w-0 items-center gap-3">
+              <div className="flex min-w-0 flex-1 basis-56 items-center gap-3">
                 <Checkbox
                   aria-label={`Select ${c.name || c.phone}`}
                   checked={selectedIds.has(c.id)}
@@ -488,7 +488,7 @@ export default function SuperAdminWhatsappContactsPage() {
                   </p>
                 </div>
               </div>
-              <div className="flex shrink-0 items-center gap-2">
+              <div className="ml-auto flex flex-wrap items-center gap-2">
                 <span
                   className={cn(
                     'rounded-full px-2 py-0.5 text-[10px] font-semibold',

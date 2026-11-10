@@ -104,8 +104,17 @@ function Select({
     // element height so use it for the second-pass adjustment.
     const estimatedHeight = dropdownEl?.offsetHeight ?? (searchable ? 320 : 280);
     const GAP = 4; // matches the `mt-1` / `mb-1` Tailwind spacing
+    const EDGE = 8;
+    const wanted =
+      dropdownPlacement === 'top' ? rect.top - estimatedHeight - GAP : rect.bottom + GAP;
+    // A short screen (a phone on its side) can have room on neither side:
+    // the whole list stays on the screen, over the field if it must. A field
+    // scrolled off the screen takes its list with it.
+    const fieldOnScreen = rect.bottom > 0 && rect.top < window.innerHeight;
     setDropdownPos({
-      top: dropdownPlacement === 'top' ? rect.top - estimatedHeight - GAP : rect.bottom + GAP,
+      top: fieldOnScreen
+        ? Math.max(EDGE, Math.min(wanted, window.innerHeight - estimatedHeight - EDGE))
+        : wanted,
       left: rect.left,
       width: rect.width,
     });
@@ -213,7 +222,8 @@ function Select({
   const hasValue = multiple ? (value as string[]).length > 0 : !!(value as string);
 
   return (
-    <div className={cn('w-full', className)} ref={containerRef}>
+    // max-w-full: a fixed width passed in never runs past a narrow screen
+    <div className={cn('w-full max-w-full', className)} ref={containerRef}>
       {label && (
         <label htmlFor={selectId} className="mb-1.5 block text-sm font-medium text-[var(--text)]">
           {label}
@@ -282,9 +292,14 @@ function Select({
                         dropdownPos.width,
                         Math.min(352, window.innerWidth - dropdownPos.left - 8),
                       ),
+                      // Shorter than the screen, scrolling inside when it must
+                      maxHeight: window.innerHeight - 16,
+                      overflowY: 'auto',
+                      overscrollBehavior: 'contain',
                     }
                   : { position: 'fixed', top: -9999, left: -9999 }
               }
+              data-lenis-prevent
               className="animate-slide-down z-[60] rounded-lg border border-[var(--border)] bg-white shadow-lg"
             >
               {searchable && (

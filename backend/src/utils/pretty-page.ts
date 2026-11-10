@@ -226,7 +226,8 @@ body{
   background:var(--bg);color:var(--text);
   font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
   font-size:15px;line-height:1.55;-webkit-font-smoothing:antialiased;
-  min-height:100vh;display:flex;flex-direction:column;
+  min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;
+  -webkit-text-size-adjust:100%;text-size-adjust:100%;overflow-wrap:anywhere;
 }
 a{color:var(--primary);text-decoration:none}
 a:hover{text-decoration:underline}
@@ -258,7 +259,7 @@ h2{font-size:18px;font-weight:600;letter-spacing:-.01em;margin:32px 0 16px}
 .pill-error{color:var(--error);background:var(--error-bg)}
 .pill-info{color:var(--info);background:var(--info-bg)}
 .pill-muted{color:var(--muted);background:var(--muted-bg)}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(240px,100%),1fr));gap:16px}
 .card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:20px;box-shadow:var(--shadow)}
 .card-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
 .card-title{font-weight:600;font-size:14px;color:var(--text-muted);text-transform:uppercase;letter-spacing:.05em}
@@ -269,7 +270,7 @@ h2{font-size:18px;font-weight:600;letter-spacing:-.01em;margin:32px 0 16px}
 .kv{display:grid;grid-template-columns:minmax(140px,max-content) 1fr;gap:8px 20px;font-size:14px}
 .kv dt{color:var(--text-muted);font-weight:500}
 .kv dd{margin:0;font-family:var(--mono);word-break:break-all}
-.link-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px}
+.link-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(260px,100%),1fr));gap:12px}
 .link-card{display:flex;flex-direction:column;gap:4px;padding:14px 16px;background:var(--surface);
   border:1px solid var(--border);border-radius:10px;transition:border-color .15s,transform .15s}
 .link-card:hover{text-decoration:none;border-color:var(--primary);transform:translateY(-1px)}

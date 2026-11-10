@@ -454,7 +454,7 @@ function MobileVerificationSection() {
       </div>
 
       {hasMobile && step !== 'change' && (
-        <div className="mb-4 flex items-center gap-3 rounded-lg bg-[var(--bg-secondary)] px-4 py-3">
+        <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg bg-[var(--bg-secondary)] px-4 py-3">
           <div className="flex-1">
             <p className="text-sm text-[var(--text-muted)]">Current number</p>
             <p className="text-sm font-medium text-[var(--text)]">{user.mobileNumber}</p>
@@ -1186,7 +1186,7 @@ function DangerZoneSection() {
           </div>
         </div>
 
-        <div className="border-opacity-30 flex items-center justify-between rounded-lg border border-[var(--error)] p-4">
+        <div className="border-opacity-30 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--error)] p-4">
           <div>
             <p className="font-medium text-[var(--text)]">Delete Account</p>
             <p className="text-sm text-[var(--text-secondary)]">
@@ -1424,7 +1424,7 @@ function MfaSection({ mfaEnabled }: { mfaEnabled: boolean }) {
           </div>
         </div>
 
-        <div className="flex items-center justify-between rounded-lg border border-[var(--border)] p-4">
+        <div className="flex items-center justify-between gap-3 rounded-lg border border-[var(--border)] p-4">
           <div className="flex items-center gap-3">
             <KeyRound className="h-5 w-5 text-[var(--text-muted)]" />
             <div>
@@ -1954,7 +1954,7 @@ function ActiveSessionsSection() {
   return (
     <>
       <Card variant="bordered">
-        <div className="mb-6 flex items-center justify-between">
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <div className="bg-primary-light flex h-10 w-10 items-center justify-center rounded-lg">
               <Monitor className="text-primary h-5 w-5" />

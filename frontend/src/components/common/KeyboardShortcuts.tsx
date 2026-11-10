@@ -203,7 +203,7 @@ export default function KeyboardShortcuts() {
 
   return (
     <div
-      className="fixed inset-0 z-[500] flex items-start justify-center pt-[15vh]"
+      className="fixed inset-0 z-[500] flex items-start justify-center px-3 pt-[15dvh] pb-3 sm:px-4"
       role="dialog"
       aria-modal="true"
       aria-label="Command palette"
@@ -213,7 +213,7 @@ export default function KeyboardShortcuts() {
         onClick={() => setOpen(false)}
       />
 
-      <div className="animate-scale-in relative z-10 w-full max-w-xl rounded-2xl border border-[var(--border)] bg-white shadow-2xl">
+      <div className="animate-scale-in relative z-10 flex max-h-full w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-[var(--border)] bg-white shadow-2xl">
         <div className="flex items-center gap-3 border-b border-[var(--border)] px-4 py-3">
           <Search className="h-5 w-5 shrink-0 text-[var(--text-muted)]" />
           <input
@@ -233,7 +233,7 @@ export default function KeyboardShortcuts() {
           </kbd>
         </div>
 
-        <div data-lenis-prevent className="max-h-80 overflow-y-auto p-2">
+        <div data-lenis-prevent className="max-h-80 min-h-0 overflow-y-auto overscroll-contain p-2">
           {!q && results.length > 0 && (
             <p className="px-3 pt-1 pb-1.5 text-[11px] font-semibold tracking-wide text-[var(--text-muted)]">
               Quick access

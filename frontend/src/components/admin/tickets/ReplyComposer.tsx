@@ -271,7 +271,8 @@ export default function ReplyComposer({
   return (
     <div
       ref={rootRef}
-      className="space-y-3"
+      // relative: on a phone the canned-reply list spans the composer
+      className="relative space-y-3"
       onKeyDown={(e) => {
         if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
           e.preventDefault();
@@ -284,8 +285,11 @@ export default function ReplyComposer({
         <h3 className="text-sm font-medium text-[var(--text)]">
           {isInternal ? 'Add Internal Note' : 'Send Reply'}
         </h3>
-        <div className="flex items-center gap-3">
-          <div className="relative">
+        <div className="flex flex-wrap items-center gap-3">
+          {/* Below sm the list is placed against the whole composer (the
+              button can wrap to the left edge, and a list hung from its
+              right edge then opened off the screen) */}
+          <div className="relative max-sm:static">
             <Button
               type="button"
               size="sm"
@@ -297,7 +301,7 @@ export default function ReplyComposer({
               Canned replies
             </Button>
             {pickerOpen && (
-              <div className="absolute right-0 z-20 mt-1 w-80 rounded-lg border border-[var(--border)] bg-white p-2 shadow-lg">
+              <div className="absolute right-0 z-20 mt-1 w-80 rounded-lg border border-[var(--border)] bg-white p-2 shadow-lg max-sm:left-0 max-sm:w-auto">
                 <input
                   autoFocus
                   value={pickerQuery}
@@ -435,7 +439,7 @@ export default function ReplyComposer({
           }
         />
         {slash !== null && slashMatches.length > 0 && (
-          <ul className="absolute bottom-full left-3 z-20 mb-1 w-72 rounded-lg border border-[var(--border)] bg-white p-1 shadow-lg">
+          <ul className="absolute bottom-full left-3 z-20 mb-1 w-72 max-w-[calc(100%-1.5rem)] rounded-lg border border-[var(--border)] bg-white p-1 shadow-lg">
             {slashMatches.map((m) => (
               <li key={m.id}>
                 <button
@@ -478,7 +482,7 @@ export default function ReplyComposer({
         )}
       >
         {canSetStatus && !isInternal && (
-          <div className="w-60">
+          <div className="w-60 max-w-full">
             <Select
               options={STATUS_AFTER}
               value={statusAfter}

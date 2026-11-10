@@ -680,7 +680,7 @@ export default function PublicJobListingShell({
 
           {/* Results column */}
           <div className="min-w-0">
-            <div className="mb-4 flex items-center justify-between">
+            <div className="mb-4 flex items-center justify-between gap-3">
               <p className="text-sm text-[var(--text-secondary)]">
                 {isLoading ? (
                   <span className="inline-flex items-center gap-1">
@@ -704,7 +704,7 @@ export default function PublicJobListingShell({
                 type="button"
                 aria-label="Open filters"
                 onClick={() => setAdvancedOpen(true)}
-                className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] bg-white px-3 py-1.5 text-xs text-[var(--text-secondary)] lg:hidden"
+                className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[var(--border)] bg-white px-3 py-1.5 text-xs text-[var(--text-secondary)] lg:hidden"
               >
                 <FilterIcon className="h-3.5 w-3.5" />
                 Filters
@@ -804,7 +804,9 @@ export default function PublicJobListingShell({
         >
           <div
             data-lenis-prevent
-            className="max-h-[85vh] w-full overflow-y-auto rounded-t-2xl bg-white p-4"
+            // dvh: measured against the screen the toolbars leave; the bottom
+            // padding clears an iPhone's home indicator
+            className="max-h-[85dvh] w-full overflow-y-auto overscroll-contain rounded-t-2xl bg-white p-4 pb-[max(1rem,env(safe-area-inset-bottom))]"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="mb-3 flex items-center justify-between">

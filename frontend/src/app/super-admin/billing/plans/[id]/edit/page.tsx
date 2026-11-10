@@ -125,7 +125,7 @@ export default function EditPlanPage() {
   if (loading) {
     return (
       <DashboardLayout requiredRole={ROLE} requiredPermission="billing.plans.edit">
-        <div className="flex min-h-[40vh] items-center justify-center">
+        <div className="flex min-h-[40dvh] items-center justify-center">
           <Spinner size="lg" />
         </div>
       </DashboardLayout>

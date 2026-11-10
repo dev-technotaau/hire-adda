@@ -40,7 +40,7 @@ export default function EmployerAuthShell({ mode, children }: EmployerAuthShellP
   const copy = HERO_COPY[mode];
 
   return (
-    <div className="flex min-h-screen flex-col bg-[var(--bg)]">
+    <div className="flex min-h-dvh flex-col bg-[var(--bg)]">
       <EmployerAuthHeader mode={mode} />
 
       {/* ── Hero — video background (not full-viewport height) + black overlay ── */}

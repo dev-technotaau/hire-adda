@@ -308,7 +308,7 @@ export default function SchedulesPage() {
         <div className="space-y-4">
           {isLoading && <TableStateBlock />}
           {!isLoading && byDay.length === 0 && (
-            <p className="rounded-xl border border-[var(--border)] bg-white p-8 text-center text-sm text-[var(--text-muted)]">
+            <p className="rounded-xl border border-[var(--border)] bg-white p-5 text-center text-sm text-[var(--text-muted)] sm:p-8">
               Nothing scheduled in this window.
             </p>
           )}

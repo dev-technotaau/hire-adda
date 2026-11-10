@@ -222,7 +222,7 @@ export default function SuperAdminRefundRequests() {
               nothing moves until you do.
             </p>
           </div>
-          <div className="flex items-end gap-3">
+          <div className="flex flex-wrap items-end gap-3">
             {pendingCount > 0 && (
               <Badge variant="warning">
                 {pendingCount} pending {pendingCount === 1 ? 'request' : 'requests'}

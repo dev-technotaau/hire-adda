@@ -463,7 +463,7 @@ function NotesPanel({ conversationId }: { conversationId: string }) {
             <button
               type="button"
               onClick={() => deleteMut.mutate(note.id)}
-              className="shrink-0 text-[var(--text-muted)] opacity-0 transition-opacity group-hover:opacity-100 hover:text-[var(--error)]"
+              className="shrink-0 text-[var(--text-muted)] opacity-0 transition-opacity group-hover:opacity-100 hover:text-[var(--error)] [@media(hover:none)]:opacity-100"
               aria-label="Delete note"
             >
               <Trash2 className="h-3.5 w-3.5" />

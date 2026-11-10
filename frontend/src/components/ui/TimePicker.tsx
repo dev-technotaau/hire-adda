@@ -78,11 +78,24 @@ export default function TimePicker({
   const parsed = parseTime(value);
   const displayValue = parsed ? display12(parsed.h, parsed.m) : '';
 
+  // Under the input, or over it when there's more room above (a phone in
+  // landscape, an input low on the screen); never past the screen's edges
   const updatePosition = useCallback(() => {
     const el = inputRef.current;
     if (!el) return;
+    const EDGE = 8;
+    // The two lists (max-h-48) with their labels and padding
+    const ESTIMATED_HEIGHT = 240;
     const r = el.getBoundingClientRect();
-    setPos({ top: r.bottom + 4, left: r.left, width: r.width });
+    const width = Math.min(Math.max(r.width, 200), window.innerWidth - EDGE * 2);
+    const left = Math.max(EDGE, Math.min(r.left, window.innerWidth - width - EDGE));
+    const below = window.innerHeight - r.bottom - 4 - EDGE;
+    const above = r.top - 4 - EDGE;
+    const top =
+      below >= ESTIMATED_HEIGHT || below >= above
+        ? r.bottom + 4
+        : Math.max(EDGE, r.top - 4 - ESTIMATED_HEIGHT);
+    setPos({ top, left, width });
   }, []);
 
   useEffect(() => {
@@ -191,7 +204,8 @@ export default function TimePicker({
                   position: 'fixed',
                   top: pos.top,
                   left: pos.left,
-                  minWidth: Math.max(pos.width, 200),
+                  // At least the input's width (200px minimum), within the screen
+                  width: pos.width,
                   zIndex: 9999,
                 }}
                 className="rounded-lg border border-[var(--border)] bg-white p-2 shadow-lg"

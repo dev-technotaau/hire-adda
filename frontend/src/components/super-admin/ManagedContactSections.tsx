@@ -149,7 +149,7 @@ export function ManagedEmailSection({ userId, user, invalidateUser }: ManagedCon
             onChange={(e) => setPassword(e.target.value)}
             placeholder="Enter your password to confirm"
           />
-          <div className="flex gap-3">
+          <div className="flex flex-wrap gap-3">
             <Button
               onClick={handleInitiate}
               isLoading={loading}
@@ -190,7 +190,7 @@ export function ManagedEmailSection({ userId, user, invalidateUser }: ManagedCon
               )}
             </p>
           </div>
-          <div className="flex gap-3">
+          <div className="flex flex-wrap gap-3">
             <Button
               onClick={handleConfirm}
               isLoading={loading}
@@ -632,7 +632,7 @@ export function ManagedWhatsappSection({ userId, user, invalidateUser }: Managed
                   <BrandIcon name="whatsapp" className="h-5 w-5 text-[var(--text-muted)]" />
                   <p className="text-sm text-[var(--text-muted)]">WhatsApp not verified</p>
                 </div>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
                   {hasMobile && (
                     <Button
                       variant="outline"

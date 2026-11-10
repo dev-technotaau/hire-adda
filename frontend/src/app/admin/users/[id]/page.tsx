@@ -1474,7 +1474,7 @@ function EmployerProfileViewer({ profile }: { profile: CompanyProfile }) {
       <Card>
         {/* Cover Image Banner */}
         {profile.coverImage && (
-          <div className="-mx-6 -mt-6 mb-6 h-48 w-[calc(100%+3rem)] overflow-hidden rounded-t-lg">
+          <div className="-mx-4 -mt-4 mb-4 h-48 w-[calc(100%+2rem)] overflow-hidden rounded-t-lg sm:-mx-6 sm:-mt-6 sm:mb-6 sm:w-[calc(100%+3rem)]">
             <img
               src={profile.coverImage}
               alt={`${profile.companyName} cover`}

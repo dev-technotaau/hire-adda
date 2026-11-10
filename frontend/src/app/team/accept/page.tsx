@@ -44,7 +44,7 @@ import type { ApiError } from '@/types/api';
  */
 export default function TeamAcceptInvitePage() {
   return (
-    <div className="flex min-h-screen items-start justify-center bg-[var(--bg-secondary)] px-4 py-10 sm:items-center">
+    <div className="flex min-h-dvh items-start justify-center bg-[var(--bg-secondary)] px-4 py-10 sm:items-center">
       <div className="w-full max-w-xl">
         <div className="mb-6 flex justify-center">
           <Logo size="md" href="/" />

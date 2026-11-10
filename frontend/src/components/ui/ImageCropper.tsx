@@ -141,7 +141,7 @@ export default function ImageCropper({
               ref={imgRef}
               alt="Crop preview"
               src={imageSrc}
-              style={{ transform: `scale(${scale})`, maxHeight: '60vh' }}
+              style={{ transform: `scale(${scale})`, maxHeight: '60dvh' }}
               onLoad={onImageLoad}
             />
           </ReactCrop>

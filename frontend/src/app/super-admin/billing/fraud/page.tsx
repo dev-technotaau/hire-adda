@@ -41,7 +41,7 @@ export default function SuperAdminFraud() {
     <DashboardLayout requiredRole={ROLE} requiredPermission="billing.fraud.view">
       <div className="mx-auto max-w-7xl px-6 py-8">
         <BillingNav active="fraud" />
-        <div className="mt-6 mb-4 flex items-center justify-between">
+        <div className="mt-6 mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="text-3xl font-bold text-[var(--text)]">Fraud detection</h1>
             <p className="text-sm text-[var(--text-muted)]">Review flagged events + tune rules</p>

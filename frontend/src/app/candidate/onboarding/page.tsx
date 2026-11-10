@@ -637,7 +637,7 @@ export default function CandidateOnboardingPage() {
   const { user } = useAuth();
   if (!user?.id) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[var(--bg-secondary)]">
+      <div className="flex min-h-dvh items-center justify-center bg-[var(--bg-secondary)]">
         <Spinner size="lg" />
       </div>
     );
@@ -1878,7 +1878,7 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
                   </div>
                 </div>
               </div>
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center gap-3">
                 <Button
                   onClick={handleUploadOnly}
                   isLoading={resumeMutation.isPending && !resumeParsing}
@@ -5013,7 +5013,7 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
                 !data.behanceProfile &&
                 !data.mediumProfile &&
                 !data.youtubeChannel && (
-                  <p className="col-span-2 text-sm text-[var(--text-muted)]">
+                  <p className="col-span-full text-sm text-[var(--text-muted)]">
                     No social links added
                   </p>
                 )}

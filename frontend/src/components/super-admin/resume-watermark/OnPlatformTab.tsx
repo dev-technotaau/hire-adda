@@ -119,7 +119,7 @@ export default function OnPlatformTab() {
 
       {/* Filters */}
       <div className="flex flex-wrap items-center gap-2">
-        <div className="w-64">
+        <div className="w-full sm:w-64">
           <Input
             value={q}
             onChange={(e) => {
@@ -208,14 +208,14 @@ export default function OnPlatformTab() {
             return (
               <div
                 key={c.userId}
-                className="flex items-center gap-3 border-b border-[var(--border)] px-4 py-3 last:border-b-0 hover:bg-[var(--bg-secondary)]"
+                className="flex flex-wrap items-center gap-3 border-b border-[var(--border)] px-4 py-3 last:border-b-0 hover:bg-[var(--bg-secondary)]"
               >
                 <RowCheckbox
                   checked={sel.isSelected(c.userId)}
                   onChange={() => sel.toggle(c.userId)}
                 />
 
-                <div className="min-w-0 flex-1">
+                <div className="min-w-0 flex-1 basis-48">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="truncate font-semibold text-[var(--text)]">
                       {c.name || '—'}
@@ -247,7 +247,7 @@ export default function OnPlatformTab() {
                   )}
                 </div>
 
-                <div className="flex shrink-0 items-center gap-1.5">
+                <div className="ml-auto flex flex-wrap items-center gap-1.5">
                   {both && (
                     <>
                       <Button

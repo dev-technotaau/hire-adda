@@ -50,14 +50,21 @@ export default function StatsSection({ variant = 'inline' }: { variant?: 'inline
 
   if (variant === 'card') {
     return (
-      <div className="grid grid-cols-2 gap-8 lg:grid-cols-4">
+      // Two cards a row on a phone: the gap, the padding and (below 360px) the
+      // type come down so a figure like "9.3k+" and a label like
+      // "Applications" fit inside a card a 280px screen leaves (58px before)
+      <div className="grid grid-cols-2 gap-3 sm:gap-8 lg:grid-cols-4">
         {items.map((stat) => (
           <div
             key={stat.label}
-            className="rounded-xl border border-[var(--border)] bg-white p-6 text-center"
+            className="rounded-xl border border-[var(--border)] bg-white p-4 text-center sm:p-6"
           >
-            <div className={`${stat.color} text-3xl font-bold sm:text-4xl`}>{stat.value}</div>
-            <div className="mt-2 text-sm font-medium text-[var(--text-muted)]">{stat.label}</div>
+            <div className={`${stat.color} text-2xl font-bold min-[360px]:text-3xl sm:text-4xl`}>
+              {stat.value}
+            </div>
+            <div className="mt-2 text-xs font-medium text-[var(--text-muted)] min-[360px]:text-sm">
+              {stat.label}
+            </div>
           </div>
         ))}
       </div>

@@ -94,7 +94,7 @@ export default function OrderDetailPage() {
   if (loading) {
     return (
       <DashboardLayout>
-        <div className="flex min-h-[50vh] items-center justify-center">
+        <div className="flex min-h-[50dvh] items-center justify-center">
           <Spinner size="lg" />
         </div>
       </DashboardLayout>

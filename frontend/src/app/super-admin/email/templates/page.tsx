@@ -159,7 +159,7 @@ export default function SuperAdminEmailTemplatesPage() {
       requiredPermission="email.templates.view"
     >
       <div className="space-y-4">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <h1 className="flex items-center gap-2 text-2xl font-bold text-[var(--text)]">
             <FileText className="h-6 w-6 text-blue-600" /> Email Templates
           </h1>
@@ -172,13 +172,13 @@ export default function SuperAdminEmailTemplatesPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative">
+          <div className="relative w-full sm:w-auto">
             <Search className="absolute top-2.5 left-2.5 h-4 w-4 text-[var(--text-muted)]" />
             <input
               value={q}
               onChange={(e) => setQ(e.target.value)}
               placeholder="Search templates…"
-              className="w-56 rounded-lg border border-[var(--border)] bg-white py-2 pr-3 pl-8 text-sm"
+              className="w-full rounded-lg border border-[var(--border)] bg-white py-2 pr-3 pl-8 text-sm sm:w-56"
             />
           </div>
           <div className="w-44">
@@ -524,11 +524,11 @@ function TemplateBuilder({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+      className="overlay-safe fixed inset-0 z-50 flex items-center justify-center bg-black/40"
       data-lenis-prevent
     >
-      <div className="flex h-[90vh] w-full max-w-5xl flex-col rounded-xl bg-white shadow-xl">
-        <div className="flex items-center justify-between border-b border-[var(--border)] px-5 py-3">
+      <div className="flex h-[90dvh] max-h-full w-full max-w-5xl flex-col rounded-xl bg-white shadow-xl">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] px-4 py-3 sm:px-5">
           <h2 className="text-lg font-bold text-[var(--text)]">
             {template.id ? 'Edit' : 'New'} template
           </h2>
@@ -594,7 +594,9 @@ function TemplateBuilder({
             </Button>
           </div>
         </div>
-        <div className="grid flex-1 grid-cols-2 gap-4 overflow-hidden p-4">
+        {/* Fields beside the preview from md; below that, one over the other,
+            each with half the height and scrolling inside */}
+        <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-2 gap-4 overflow-hidden p-4 md:grid-cols-2 md:grid-rows-1">
           <div className="space-y-3 overflow-y-auto pr-1" data-lenis-prevent>
             <Input label="Name" value={name} onChange={(e) => setName(e.target.value)} />
             <Input label="Subject" value={subject} onChange={(e) => setSubject(e.target.value)} />
@@ -911,10 +913,13 @@ function FooterCreateModal({
 
   return (
     <div
-      className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4"
+      className="overlay-safe fixed inset-0 z-[60] flex items-center justify-center bg-black/40"
       data-lenis-prevent
     >
-      <div className="w-full max-w-lg rounded-xl bg-white p-5 shadow-xl">
+      <div
+        data-lenis-prevent
+        className="max-h-full w-full max-w-lg overflow-y-auto overscroll-contain rounded-xl bg-white p-5 shadow-xl"
+      >
         <h3 className="mb-1 text-lg font-bold text-[var(--text)]">New reusable footer</h3>
         <p className="mb-3 text-xs text-[var(--text-muted)]">
           Saved footers can be attached to any template and render at the bottom of every send

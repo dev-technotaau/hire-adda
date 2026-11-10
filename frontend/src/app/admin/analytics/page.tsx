@@ -1210,7 +1210,7 @@ export default function AdminAnalyticsPage() {
                 <Skeleton variant="rect" height={340} />
               ) : dailyActiveUsers.length > 0 ? (
                 <div className="space-y-4">
-                  <div className="grid grid-cols-3 gap-4">
+                  <div className="xs:grid-cols-3 grid grid-cols-1 gap-4">
                     {[
                       {
                         label: "Today's Total",
@@ -1551,8 +1551,8 @@ export default function AdminAnalyticsPage() {
                     const conversionRate =
                       prevCount > 0 ? Math.round((step.count / prevCount) * 100) : 100;
                     return (
-                      <div key={step.status} className="flex items-center gap-4">
-                        <div className="w-28 shrink-0 text-sm font-medium text-[var(--text)]">
+                      <div key={step.status} className="flex items-center gap-2 sm:gap-4">
+                        <div className="w-20 shrink-0 text-sm font-medium text-[var(--text)] sm:w-28">
                           {STATUS_LABELS[step.status] || step.status}
                         </div>
                         <div className="flex-1">

@@ -536,7 +536,8 @@ export function SearchBox({
   className?: string;
 }) {
   return (
-    <div className={cn('relative', className)}>
+    // Full width on a phone; never wider than its row
+    <div className={cn('relative max-w-full max-sm:w-full', className)}>
       <Search className="pointer-events-none absolute top-2.5 left-2.5 h-4 w-4 text-[var(--text-muted)]" />
       <input
         value={value}
@@ -566,7 +567,8 @@ export function FilterSelect({
   searchable?: boolean;
 }) {
   return (
-    <div className={cn('w-48', className)}>
+    // On a phone it stretches to fill its line of a wrapping filter row
+    <div className={cn('w-48 max-w-full max-sm:grow', className)}>
       <Select
         size="sm"
         value={value}

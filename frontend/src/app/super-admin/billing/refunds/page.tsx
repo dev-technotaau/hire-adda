@@ -240,7 +240,7 @@ export default function SuperAdminRefunds() {
               refund request queue.
             </p>
           </div>
-          <div className="flex items-end gap-3">
+          <div className="flex flex-wrap items-end gap-3">
             <div className="w-48">
               <label className="text-xs text-[var(--text-muted)]">Status</label>
               <Select

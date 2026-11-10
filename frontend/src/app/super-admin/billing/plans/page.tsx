@@ -224,7 +224,7 @@ export default function SuperAdminPlans() {
     <DashboardLayout requiredRole={ROLE} requiredPermission="billing.plans.view">
       <div className="mx-auto max-w-7xl px-6 py-8">
         <BillingNav active="plans" />
-        <div className="mt-6 mb-4 flex items-center justify-between">
+        <div className="mt-6 mb-4 flex flex-wrap items-center justify-between gap-3">
           <h1 className="text-3xl font-bold text-[var(--text)]">Plans</h1>
           <Link href="/super-admin/billing/plans/new">
             <Button variant="primary">

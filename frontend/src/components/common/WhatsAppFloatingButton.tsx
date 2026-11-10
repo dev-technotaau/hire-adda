@@ -53,7 +53,7 @@ export default function WhatsAppFloatingButton() {
           // BrandIcon's BRAND_COLOURS registry holds for this slug. Hard-coded
           // rather than themed: a brand button that changes colour with our
           // palette stops being recognisable as WhatsApp.
-          className="fixed right-6 bottom-20 z-50 hidden h-11 w-11 items-center justify-center rounded-full bg-[#25D366] shadow-lg transition-transform duration-200 hover:scale-105 focus-visible:ring-2 focus-visible:ring-[#25D366]/50 focus-visible:ring-offset-2 focus-visible:outline-none motion-reduce:transition-none motion-reduce:hover:scale-100 md:flex"
+          className="fab-right fab-bottom-2 fixed z-50 hidden h-11 w-11 items-center justify-center rounded-full bg-[#25D366] shadow-lg transition-transform duration-200 hover:scale-105 focus-visible:ring-2 focus-visible:ring-[#25D366]/50 focus-visible:ring-offset-2 focus-visible:outline-none motion-reduce:transition-none motion-reduce:hover:scale-100 md:flex"
         >
           <BrandIcon name="whatsapp" className="h-5.5 w-5.5 text-white" />
         </a>

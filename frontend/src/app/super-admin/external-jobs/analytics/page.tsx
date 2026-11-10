@@ -1081,19 +1081,22 @@ function WarehouseSection({ d }: { d: Analytics }) {
           {w.backlog.length === 0 ? (
             <p className="text-sm text-[var(--text-muted)]">Nothing waiting.</p>
           ) : (
-            <table className="w-full text-sm">
-              <tbody>
-                {w.backlog.map((b) => (
-                  <tr key={b.state} className="border-t border-[var(--border)] first:border-0">
-                    <td className="py-1.5">{stateLabel(b.state)}</td>
-                    <td className="py-1.5 text-right tabular-nums">{fmtNum(b.count)}</td>
-                    <td className="py-1.5 text-right text-xs text-[var(--text-muted)]">
-                      {b.avgAgeHours === null ? '' : `~${b.avgAgeHours} h old`}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <div className="overflow-x-auto">
+              {/* Scrolls sideways on a phone instead of running off the page */}
+              <table className="w-full text-sm">
+                <tbody>
+                  {w.backlog.map((b) => (
+                    <tr key={b.state} className="border-t border-[var(--border)] first:border-0">
+                      <td className="py-1.5">{stateLabel(b.state)}</td>
+                      <td className="py-1.5 text-right tabular-nums">{fmtNum(b.count)}</td>
+                      <td className="py-1.5 text-right text-xs text-[var(--text-muted)]">
+                        {b.avgAgeHours === null ? '' : `~${b.avgAgeHours} h old`}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
         </div>
         <div>
@@ -1171,49 +1174,55 @@ function DedupeSection({ d }: { d: Analytics }) {
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="lg:col-span-1">
           <h3 className="mb-2 text-sm font-semibold">Duplicate rate per source</h3>
-          <table className="w-full text-sm">
-            <tbody>
-              {x.ratePerSource.length === 0 && (
-                <tr>
-                  <td className="py-1.5 text-[var(--text-muted)]">None.</td>
-                </tr>
-              )}
-              {[...x.ratePerSource]
-                .sort((a, b) => (b.ratePct ?? 0) - (a.ratePct ?? 0))
-                .map((s) => (
-                  <tr key={s.source} className="border-t border-[var(--border)] first:border-0">
-                    <td className="py-1.5">{s.source}</td>
-                    <td className="py-1.5 text-right tabular-nums">{fmtPct(s.ratePct)}</td>
-                    <td className="py-1.5 text-right text-xs text-[var(--text-muted)]">
-                      {fmtNum(s.duplicates)} / {fmtNum(s.records)}
-                    </td>
+          <div className="overflow-x-auto">
+            {/* Scrolls sideways on a phone instead of running off the page */}
+            <table className="w-full text-sm">
+              <tbody>
+                {x.ratePerSource.length === 0 && (
+                  <tr>
+                    <td className="py-1.5 text-[var(--text-muted)]">None.</td>
                   </tr>
-                ))}
-            </tbody>
-          </table>
+                )}
+                {[...x.ratePerSource]
+                  .sort((a, b) => (b.ratePct ?? 0) - (a.ratePct ?? 0))
+                  .map((s) => (
+                    <tr key={s.source} className="border-t border-[var(--border)] first:border-0">
+                      <td className="py-1.5">{s.source}</td>
+                      <td className="py-1.5 text-right tabular-nums">{fmtPct(s.ratePct)}</td>
+                      <td className="py-1.5 text-right text-xs text-[var(--text-muted)]">
+                        {fmtNum(s.duplicates)} / {fmtNum(s.records)}
+                      </td>
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
+          </div>
         </div>
         <div>
           <h3 className="mb-2 text-sm font-semibold">Clusters touched</h3>
-          <table className="w-full text-sm">
-            <tbody>
-              {x.clusters.length === 0 && (
-                <tr>
-                  <td className="py-1.5 text-[var(--text-muted)]">None.</td>
-                </tr>
-              )}
-              {x.clusters.map((c) => (
-                <tr
-                  key={`${c.status}-${c.matchType}`}
-                  className="border-t border-[var(--border)] first:border-0"
-                >
-                  <td className="py-1.5">
-                    {humanise(c.matchType)} · {humanise(c.status)}
-                  </td>
-                  <td className="py-1.5 text-right tabular-nums">{fmtNum(c.n)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <div className="overflow-x-auto">
+            {/* Scrolls sideways on a phone instead of running off the page */}
+            <table className="w-full text-sm">
+              <tbody>
+                {x.clusters.length === 0 && (
+                  <tr>
+                    <td className="py-1.5 text-[var(--text-muted)]">None.</td>
+                  </tr>
+                )}
+                {x.clusters.map((c) => (
+                  <tr
+                    key={`${c.status}-${c.matchType}`}
+                    className="border-t border-[var(--border)] first:border-0"
+                  >
+                    <td className="py-1.5">
+                      {humanise(c.matchType)} · {humanise(c.status)}
+                    </td>
+                    <td className="py-1.5 text-right tabular-nums">{fmtNum(c.n)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
           <p className="mt-2 text-xs text-[var(--text-muted)]">
             {fmtNum(x.reviewed)} reviewed by a person.
           </p>

@@ -9,7 +9,7 @@ export default function AdminMfaRequired() {
   const { logout } = useAuth();
 
   return (
-    <div className="flex min-h-screen flex-col bg-[var(--bg-secondary)]">
+    <div className="flex min-h-dvh flex-col bg-[var(--bg-secondary)]">
       <header className="flex h-16 items-center px-4 sm:h-20 sm:px-6">
         <Logo />
       </header>

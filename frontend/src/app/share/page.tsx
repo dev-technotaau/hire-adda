@@ -64,7 +64,7 @@ export default function SharePage() {
   }, [router]);
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-[var(--bg)] px-4">
+    <div className="flex min-h-dvh items-center justify-center bg-[var(--bg)] px-4">
       <Card className="w-full max-w-md">
         <div className="flex flex-col items-center gap-4 p-8 text-center">
           {status === 'processing' && (

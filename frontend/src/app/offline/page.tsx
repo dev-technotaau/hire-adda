@@ -5,7 +5,7 @@ import Tooltip from '@/components/ui/Tooltip';
 
 export default function OfflinePage() {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-[var(--bg)] px-4">
+    <div className="flex min-h-dvh items-center justify-center bg-[var(--bg)] px-4">
       <div className="text-center">
         <WifiOff className="mx-auto h-16 w-16 text-[var(--text-muted)]" />
         <h1 className="mt-6 text-2xl font-bold text-[var(--text)]">You&apos;re Offline</h1>

@@ -209,7 +209,7 @@ export default function MessageImage({ message, outbound }: MessageImageProps) {
             src={src}
             alt={caption || filename}
             onClick={(e) => e.stopPropagation()}
-            className="max-h-[90vh] max-w-[92vw] rounded-lg object-contain shadow-2xl"
+            className="max-h-[90dvh] max-w-[92vw] rounded-lg object-contain shadow-2xl"
           />
         </div>
       )}

@@ -289,7 +289,7 @@ function LeadCard({ lead, onRespond }: { lead: VendorLead; onRespond: () => void
     <Card padding="md">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Badge
               variant={
                 lead.status === 'PENDING'

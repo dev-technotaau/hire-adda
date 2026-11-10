@@ -49,11 +49,15 @@ export default function NotificationDropdown({
   return (
     <div
       className={cn(
-        'animate-scale-in absolute right-0 z-50 w-80 rounded-xl border border-[var(--border)] bg-white shadow-lg sm:w-96',
+        // Never taller than the screen below the header; the list scrolls
+        'animate-scale-in absolute right-0 z-50 flex max-h-[calc(100dvh-6.5rem)] w-80 flex-col rounded-xl border border-[var(--border)] bg-white shadow-lg sm:w-96',
         placement === 'top' ? 'bottom-full mb-2' : 'top-full mt-2',
+        // A phone: across the screen under the header (h-20), not hanging off
+        // the screen's left edge from the bell
+        'max-sm:fixed max-sm:inset-x-2 max-sm:top-20 max-sm:bottom-auto max-sm:mb-0 max-sm:w-auto',
       )}
     >
-      <div className="flex items-center justify-between border-b border-[var(--border)] px-4 py-3">
+      <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--border)] px-4 py-3">
         <h3 className="font-semibold text-[var(--text)]">Notifications</h3>
         {notifications.some((n) => !n.isRead) && (
           <Tooltip content="Mark all notifications as read">
@@ -67,7 +71,7 @@ export default function NotificationDropdown({
         )}
       </div>
 
-      <div data-lenis-prevent className="max-h-96 overflow-y-auto overscroll-contain">
+      <div data-lenis-prevent className="max-h-96 min-h-0 overflow-y-auto overscroll-contain">
         {isLoading ? (
           <div className="space-y-1 p-2">
             {Array.from({ length: 4 }).map((_, i) => (
@@ -131,7 +135,7 @@ export default function NotificationDropdown({
         )}
       </div>
 
-      <div className="border-t border-[var(--border)] p-2">
+      <div className="shrink-0 border-t border-[var(--border)] p-2">
         <Tooltip content="Go to notifications page">
           <Link
             href={ROUTES.NOTIFICATIONS}

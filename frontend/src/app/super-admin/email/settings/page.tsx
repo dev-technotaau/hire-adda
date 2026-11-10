@@ -69,10 +69,13 @@ function Modal({
 }) {
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+      className="overlay-safe fixed inset-0 z-50 flex items-center justify-center bg-black/40"
       data-lenis-prevent
     >
-      <div className="w-full max-w-lg rounded-xl bg-white p-5 shadow-xl">
+      <div
+        data-lenis-prevent
+        className="max-h-full w-full max-w-lg overflow-y-auto overscroll-contain rounded-xl bg-white p-5 shadow-xl"
+      >
         <div className="mb-4 flex items-center justify-between">
           <h3 className="font-semibold text-[var(--text)]">{title}</h3>
           <button
@@ -472,8 +475,9 @@ export default function SuperAdminEmailSettingsPage() {
                   (name, d) => {
                     const slot = dayFor(d);
                     return (
-                      <div key={d} className="flex items-center gap-2 text-sm">
-                        <label className="flex w-28 items-center gap-2">
+                      <div key={d} className="flex flex-wrap items-center gap-2 text-sm">
+                        {/* A phone: the day on its own line, its hours on the next */}
+                        <label className="flex w-28 items-center gap-2 max-sm:basis-full">
                           <input
                             type="checkbox"
                             checked={!!slot}
@@ -483,7 +487,7 @@ export default function SuperAdminEmailSettingsPage() {
                         </label>
                         {slot ? (
                           <>
-                            <div className="w-32">
+                            <div className="min-w-0 flex-1 sm:w-32 sm:flex-none">
                               <TimePicker
                                 value={slot.open}
                                 onChange={(v) => setDayTime(d, 'open', v)}
@@ -491,7 +495,7 @@ export default function SuperAdminEmailSettingsPage() {
                               />
                             </div>
                             <span className="text-[var(--text-muted)]">–</span>
-                            <div className="w-32">
+                            <div className="min-w-0 flex-1 sm:w-32 sm:flex-none">
                               <TimePicker
                                 value={slot.close}
                                 onChange={(v) => setDayTime(d, 'close', v)}

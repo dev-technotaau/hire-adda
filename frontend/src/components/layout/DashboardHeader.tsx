@@ -223,10 +223,12 @@ export default function DashboardHeader() {
           fullWidth
         />
       </div>
-      {/* Field 1 — Location. Hidden until lg in the inline row so md screens
-          keep the keyword + button only; always shown in the dropdown. */}
+      {/* Field 1 — Location. Hidden until xl in the inline row so narrower
+          screens keep the keyword + button only (at lg the two extra fields
+          squeezed the keyword box to a few pixels); always shown in the
+          dropdown. */}
       <div
-        className={cn('w-full max-w-[220px]', inDropdown ? 'block' : 'hidden lg:block')}
+        className={cn('w-full max-w-[220px]', inDropdown ? 'block' : 'hidden xl:block')}
         data-search-field
       >
         <AutoSuggest
@@ -246,7 +248,7 @@ export default function DashboardHeader() {
       </div>
       {/* Field 2 — Experience. Last auto-advance step. */}
       <div
-        className={cn('w-36 shrink-0', inDropdown ? 'block' : 'hidden lg:block')}
+        className={cn('w-36 shrink-0', inDropdown ? 'block' : 'hidden xl:block')}
         data-search-field
       >
         <ExperienceSelect
@@ -266,8 +268,10 @@ export default function DashboardHeader() {
           setSearchOpen(false);
         }}
         tooltip="Search"
+        // In the header row below xl, just the icon: the keyword box needs the room
+        className={inDropdown ? undefined : 'max-xl:px-3'}
       >
-        Search
+        {inDropdown ? 'Search' : <span className="max-xl:sr-only">Search</span>}
       </Button>
     </>
   );
@@ -380,21 +384,23 @@ export default function DashboardHeader() {
 
   return (
     <header className="sticky top-0 z-50 w-full border-b border-[var(--border)] bg-white">
-      <div className="flex h-20 items-center gap-3 px-4">
-        {/* Left section */}
-        <div className="flex shrink-0 items-center gap-2">
+      <div className="flex h-20 items-center gap-2 px-3 sm:gap-3 sm:px-4">
+        {/* Left section. On a phone the buttons on the right keep their size
+            and the logo scales down into the room left (a 320px phone with a
+            billing alert), instead of the row running off the screen */}
+        <div className="flex min-w-0 items-center gap-2">
           {/* Mobile sidebar toggle */}
-          <Tooltip content="Open sidebar">
+          <Tooltip content="Open sidebar" className="shrink-0">
             <button
               onClick={() => setSidebarOpen(true)}
-              className="rounded-lg p-2.5 text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-secondary)] lg:hidden"
+              className="rounded-lg p-2 text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-secondary)] sm:p-2.5 lg:hidden"
               aria-label="Open sidebar"
             >
               <Menu className="h-5 w-5" />
             </button>
           </Tooltip>
 
-          <Logo size="md" href={dashboardPath} />
+          <Logo size="md" href={dashboardPath} className="min-w-0 object-contain object-left" />
         </div>
 
         {/* Center — Search section.
@@ -416,7 +422,7 @@ export default function DashboardHeader() {
             /* CANDIDATE — untouched inline row. */
             <div
               ref={searchRowRef}
-              className="hidden min-w-0 flex-1 items-center justify-center gap-2 px-6 md:flex"
+              className="hidden min-w-0 flex-1 items-center justify-center gap-2 px-2 md:flex lg:px-4 xl:px-6"
             >
               {searchFields(false)}
             </div>
@@ -429,8 +435,10 @@ export default function DashboardHeader() {
                 onClick={openCommandPalette}
                 className="flex items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg-secondary)] px-4 py-2.5 text-sm text-[var(--text-muted)] transition-colors hover:border-[var(--text-muted)] hover:bg-white"
               >
-                <Search className="h-4 w-4" />
-                <span className="hidden lg:inline">Search...</span>
+                <Search className="h-4 w-4 shrink-0" />
+                {/* The button spans the header's middle: on a tablet, without
+                    its label it read as an empty bar */}
+                <span className="truncate">Search...</span>
                 <kbd className="ml-4 hidden rounded border border-[var(--border)] bg-white px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-muted)] lg:inline-flex">
                   Ctrl K
                 </kbd>
@@ -449,7 +457,7 @@ export default function DashboardHeader() {
             <Tooltip content="Search">
               <button
                 onClick={() => router.push(SEARCH_ROUTES[user.role] || '/')}
-                className="rounded-lg p-2.5 text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-secondary)] md:hidden"
+                className="rounded-lg p-2 text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-secondary)] sm:p-2.5 md:hidden"
                 aria-label="Search"
               >
                 <Search className="h-5 w-5" />
@@ -526,16 +534,17 @@ export default function DashboardHeader() {
             <Tooltip content="Open user menu">
               <button
                 onClick={() => setUserMenuOpen(!userMenuOpen)}
-                className="flex items-center gap-2 rounded-lg p-2 transition-colors hover:bg-[var(--bg-secondary)]"
+                className="flex items-center gap-2 rounded-lg p-1.5 transition-colors hover:bg-[var(--bg-secondary)] sm:p-2"
                 aria-expanded={userMenuOpen}
                 aria-haspopup="true"
               >
+                {/* From sm up; a phone shows it at the top of the side menu */}
                 {companyLogo && (
                   <img
                     src={companyLogo}
                     alt="Company"
                     loading="lazy"
-                    className="h-10 w-10 rounded-md border border-[var(--border)] object-contain"
+                    className="hidden h-10 w-10 rounded-md border border-[var(--border)] object-contain sm:block"
                   />
                 )}
                 <AvatarWithVerified>
@@ -569,7 +578,7 @@ export default function DashboardHeader() {
             </Tooltip>
 
             {userMenuOpen && (
-              <div className="animate-scale-in absolute right-0 z-50 mt-2 w-64 overflow-hidden rounded-xl border border-[var(--border)] bg-white shadow-lg">
+              <div className="animate-scale-in absolute right-0 z-50 mt-2 w-64 max-w-[calc(100vw-1.5rem)] overflow-hidden rounded-xl border border-[var(--border)] bg-white shadow-lg">
                 {/* User info */}
                 <div className="border-b border-[var(--border)] px-4 py-3">
                   <p className="text-sm font-medium text-[var(--text)]">

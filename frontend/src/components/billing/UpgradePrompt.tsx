@@ -49,7 +49,7 @@ export default function UpgradePrompt({
       </div>
       <h2 className="mt-4 text-xl font-semibold text-[var(--text)]">{copy.heading(feature)}</h2>
       <p className="mx-auto mt-2 max-w-md text-sm text-[var(--text-muted)]">{copy.body(feature)}</p>
-      <div className="mt-6 flex items-center justify-center gap-3">
+      <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
         <Link href={targetHref}>
           <Button variant="primary">{copy.cta}</Button>
         </Link>

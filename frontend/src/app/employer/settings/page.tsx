@@ -675,7 +675,7 @@ function MobileVerificationSection() {
       </div>
 
       {hasMobile && step !== 'change' && (
-        <div className="mb-4 flex items-center gap-3 rounded-lg bg-[var(--bg-secondary)] px-4 py-3">
+        <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg bg-[var(--bg-secondary)] px-4 py-3">
           <div className="flex-1">
             <p className="text-sm text-[var(--text-muted)]">Current number</p>
             <p className="text-sm font-medium text-[var(--text)]">{user.mobileNumber}</p>
@@ -1390,7 +1390,7 @@ function DangerZoneSection() {
           </div>
         </div>
 
-        <div className="border-opacity-30 flex items-center justify-between rounded-lg border border-[var(--error)] p-4">
+        <div className="border-opacity-30 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--error)] p-4">
           <div>
             <p className="font-medium text-[var(--text)]">Delete Account</p>
             <p className="text-sm text-[var(--text-secondary)]">
@@ -1639,7 +1639,7 @@ function MfaSection({ mfaEnabled }: { mfaEnabled: boolean }) {
           </div>
         </div>
 
-        <div className="flex items-center justify-between rounded-lg border border-[var(--border)] p-4">
+        <div className="flex items-center justify-between gap-3 rounded-lg border border-[var(--border)] p-4">
           <div className="flex items-center gap-3">
             <KeyRound className="h-5 w-5 text-[var(--text-muted)]" />
             <div>
@@ -2163,7 +2163,7 @@ function ActiveSessionsSection() {
   return (
     <>
       <Card variant="bordered">
-        <div className="mb-6 flex items-center justify-between">
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <div className="bg-primary-light flex h-10 w-10 items-center justify-center rounded-lg">
               <Monitor className="text-primary h-5 w-5" />
@@ -2592,36 +2592,43 @@ function WebhookDeliveries({ webhookId }: { webhookId: string }) {
 
   return (
     <div className="border-t border-[var(--border)]">
-      <table className="w-full text-xs">
-        <thead>
-          <tr className="border-b border-[var(--border)] bg-[var(--bg-secondary)]">
-            <th className="px-3 py-2 text-left font-medium text-[var(--text-secondary)]">Event</th>
-            <th className="px-3 py-2 text-left font-medium text-[var(--text-secondary)]">Status</th>
-            <th className="px-3 py-2 text-left font-medium text-[var(--text-secondary)]">
-              Attempt
-            </th>
-            <th className="px-3 py-2 text-left font-medium text-[var(--text-secondary)]">Time</th>
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-[var(--border)]">
-          {deliveries.slice(0, 10).map((d) => (
-            <tr key={d.id}>
-              <td className="px-3 py-2 text-[var(--text)]">{d.event}</td>
-              <td className="px-3 py-2">
-                <span
-                  className={`inline-flex items-center rounded-full px-1.5 py-0.5 text-xs font-medium ${d.success ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}
-                >
-                  {d.success ? `${d.statusCode}` : d.error?.substring(0, 30) || 'Failed'}
-                </span>
-              </td>
-              <td className="px-3 py-2 text-[var(--text-muted)]">{d.attempt}</td>
-              <td className="px-3 py-2 text-[var(--text-muted)]">
-                {formatRelativeDate(d.createdAt)}
-              </td>
+      <div className="overflow-x-auto">
+        {/* Scrolls sideways on a phone instead of running off the page */}
+        <table className="w-full text-xs">
+          <thead>
+            <tr className="border-b border-[var(--border)] bg-[var(--bg-secondary)]">
+              <th className="px-3 py-2 text-left font-medium text-[var(--text-secondary)]">
+                Event
+              </th>
+              <th className="px-3 py-2 text-left font-medium text-[var(--text-secondary)]">
+                Status
+              </th>
+              <th className="px-3 py-2 text-left font-medium text-[var(--text-secondary)]">
+                Attempt
+              </th>
+              <th className="px-3 py-2 text-left font-medium text-[var(--text-secondary)]">Time</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody className="divide-y divide-[var(--border)]">
+            {deliveries.slice(0, 10).map((d) => (
+              <tr key={d.id}>
+                <td className="px-3 py-2 text-[var(--text)]">{d.event}</td>
+                <td className="px-3 py-2">
+                  <span
+                    className={`inline-flex items-center rounded-full px-1.5 py-0.5 text-xs font-medium ${d.success ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}
+                  >
+                    {d.success ? `${d.statusCode}` : d.error?.substring(0, 30) || 'Failed'}
+                  </span>
+                </td>
+                <td className="px-3 py-2 text-[var(--text-muted)]">{d.attempt}</td>
+                <td className="px-3 py-2 text-[var(--text-muted)]">
+                  {formatRelativeDate(d.createdAt)}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }

@@ -494,7 +494,7 @@ function UpgradeModalContent({
           `title` prop is passed. Adding a second one duplicated the
           affordance. The `pr-10` reserve below keeps long titles
           from running under that built-in X. */}
-      <div className="relative -mx-6 -mt-4 overflow-hidden bg-gradient-to-br from-amber-100 via-orange-50 to-rose-50 px-6 py-7 dark:from-amber-900/30 dark:via-orange-900/20 dark:to-rose-900/20">
+      <div className="relative -mx-4 -mt-4 overflow-hidden bg-gradient-to-br from-amber-100 via-orange-50 to-rose-50 px-4 py-7 sm:-mx-6 sm:px-6 dark:from-amber-900/30 dark:via-orange-900/20 dark:to-rose-900/20">
         {/* Blurred accent glow — the same depth treatment the plan cards use
             behind their category illustration. Decorative only. */}
         <div
@@ -549,7 +549,7 @@ function UpgradeModalContent({
           `-mb-6` which over-shot and visually clipped the
           "Tax inclusive · Cancel anytime" line at the modal's
           rounded bottom). */}
-      <div className="-mx-6 -mb-4 border-t border-[var(--border)] bg-[var(--bg-secondary)] px-6 py-4">
+      <div className="-mx-4 -mb-4 border-t border-[var(--border)] bg-[var(--bg-secondary)] px-4 py-4 sm:-mx-6 sm:px-6">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0">
             <p className="text-[11px] font-semibold tracking-wider text-[var(--text-muted)] uppercase">

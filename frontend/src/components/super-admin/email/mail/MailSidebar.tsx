@@ -234,7 +234,7 @@ export default function MailSidebar({
                     </button>
                   </Tooltip>
                   {isCustom && (
-                    <div className="absolute top-1/2 right-1 hidden -translate-y-1/2 items-center gap-0.5 group-hover:flex">
+                    <div className="absolute top-1/2 right-1 hidden -translate-y-1/2 items-center gap-0.5 group-hover:flex [@media(hover:none)]:flex">
                       <Tooltip content="Rename folder">
                         <button
                           type="button"

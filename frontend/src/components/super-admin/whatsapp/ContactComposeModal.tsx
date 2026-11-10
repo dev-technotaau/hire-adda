@@ -86,7 +86,7 @@ export default function ContactComposeModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="flex max-h-[90vh] w-full max-w-md flex-col rounded-xl bg-white shadow-xl">
+      <div className="flex max-h-[90dvh] w-full max-w-md flex-col rounded-xl bg-white shadow-xl">
         <div className="flex items-center justify-between border-b border-[var(--border)] p-6 pb-4">
           <h2 className="text-lg font-bold text-[var(--text)]">Send a contact</h2>
           <button onClick={onClose} className="rounded p-1 hover:bg-[var(--bg-secondary)]">

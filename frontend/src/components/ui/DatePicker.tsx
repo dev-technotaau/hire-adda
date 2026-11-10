@@ -195,18 +195,42 @@ export default function DatePicker({
     }
   }, [isOpen, mode, value]);
 
-  // Position the popover
+  // Position the popover: under the input (or over it when there's more
+  // room above), always inside the screen. On a phone it is never wider than
+  // the screen; near the right edge it moves left; in landscape, where
+  // neither side has room, it takes the larger side and scrolls inside.
   const updatePosition = useCallback(() => {
     if (!inputRef.current) return;
+    const EDGE = 8;
     const rect = inputRef.current.getBoundingClientRect();
-    const spaceBelow = window.innerHeight - rect.bottom;
+    const viewWidth = window.innerWidth;
+    const viewHeight = window.innerHeight;
+    const width = Math.min(Math.max(rect.width, 300), viewWidth - EDGE * 2);
+    const left = Math.max(EDGE, Math.min(rect.left, viewWidth - width - EDGE));
     const popoverHeight = mode === 'datetime' ? 420 : 340;
-    const top = spaceBelow >= popoverHeight ? rect.bottom + 4 : rect.top - popoverHeight - 4;
+    const spaceBelow = viewHeight - rect.bottom - 4 - EDGE;
+    const spaceAbove = rect.top - 4 - EDGE;
+    let top: number;
+    let maxHeight: number | undefined;
+    if (spaceBelow >= popoverHeight) {
+      top = rect.bottom + 4;
+    } else if (spaceAbove >= popoverHeight) {
+      top = rect.top - popoverHeight - 4;
+    } else if (spaceBelow >= spaceAbove) {
+      top = rect.bottom + 4;
+      maxHeight = Math.max(spaceBelow, 160);
+    } else {
+      top = EDGE;
+      maxHeight = Math.max(spaceAbove, 160);
+    }
     setPopoverStyle({
       position: 'fixed',
       top: `${top}px`,
-      left: `${rect.left}px`,
-      width: `${Math.max(rect.width, 300)}px`,
+      left: `${left}px`,
+      width: `${width}px`,
+      ...(maxHeight !== undefined
+        ? { maxHeight: `${maxHeight}px`, overflowY: 'auto', overscrollBehavior: 'contain' }
+        : {}),
       zIndex: 9999,
     });
   }, [mode]);
@@ -613,6 +637,8 @@ export default function DatePicker({
           exit={{ opacity: 0, y: -4 }}
           transition={{ duration: 0.15 }}
           style={popoverStyle}
+          // Scrolls inside when the screen is short (a phone in landscape)
+          data-lenis-prevent
           className="rounded-xl border border-[var(--border)] bg-white p-3 shadow-lg"
         >
           {viewMode === 'days' && renderDays()}

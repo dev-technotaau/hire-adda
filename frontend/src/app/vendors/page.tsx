@@ -465,11 +465,11 @@ export default function VendorsDirectoryPage() {
                   </li>
                 ))}
               </ul>
-              <div className="flex justify-between gap-2 border-t border-[var(--border)] pt-3">
+              <div className="flex flex-wrap justify-between gap-2 border-t border-[var(--border)] pt-3">
                 <Button variant="ghost" onClick={() => setAutoStep('form')}>
                   ← Back to edit
                 </Button>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
                   <Button variant="outline" onClick={resetAutoModal}>
                     Cancel
                   </Button>

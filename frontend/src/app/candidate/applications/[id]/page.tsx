@@ -100,7 +100,7 @@ export default function CandidateApplicationDetailPage() {
   if (isLoading) {
     return (
       <DashboardLayout requiredRole={['CANDIDATE']}>
-        <div className="flex min-h-[50vh] items-center justify-center">
+        <div className="flex min-h-[50dvh] items-center justify-center">
           <Spinner size="md" />
         </div>
       </DashboardLayout>

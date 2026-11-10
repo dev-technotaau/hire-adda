@@ -268,12 +268,12 @@ export default function EmployerCandidateDetailPage() {
   return (
     <DashboardLayout requiredRole={['EMPLOYER']}>
       <div className="space-y-6">
-        {/* Top Bar */}
-        <div className="flex items-center justify-between">
+        {/* Top Bar: the actions wrap under Back on a phone */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <Button variant="ghost" size="sm" onClick={() => router.back()} tooltip="Go back">
             <ArrowLeft className="mr-1.5 h-4 w-4" /> Back
           </Button>
-          <div className="flex items-center gap-2">
+          <div className="relative flex flex-wrap items-center gap-2">
             {actionedStatus && (
               <Badge variant="success" size="sm">
                 {actionedStatus === 'shortlisted' ? 'Shortlisted' : 'Selected'}
@@ -330,8 +330,10 @@ export default function EmployerCandidateDetailPage() {
               />
             )}
 
-            {/* Contact dropdown */}
-            <div ref={contactMenuRef} className="relative">
+            {/* Contact dropdown. Below sm it opens across the whole row of
+                actions, under it: the button can wrap to the left edge, where
+                a menu hung from its right edge opened off the screen */}
+            <div ref={contactMenuRef} className="relative max-sm:static">
               <Button
                 variant="outline"
                 size="sm"
@@ -342,7 +344,7 @@ export default function EmployerCandidateDetailPage() {
                 <ChevronDown className="ml-1 h-3 w-3" />
               </Button>
               {contactOpen && (
-                <div className="absolute top-full right-0 z-50 mt-1 w-72 rounded-lg border border-[var(--border)] bg-[var(--bg)] p-2 shadow-lg">
+                <div className="absolute top-full right-0 z-50 mt-1 w-72 rounded-lg border border-[var(--border)] bg-[var(--bg)] p-2 shadow-lg max-sm:left-0 max-sm:w-auto">
                   {effectiveContact ? (
                     <div className="space-y-1.5">
                       {effectiveContact.email && (
@@ -1804,8 +1806,11 @@ export default function EmployerCandidateDetailPage() {
         {/* Buying CV unlocks (adding the candidate to a job found none left) */}
         {upgrade.modal}
         {jobPickerOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-            <div className="w-full max-w-lg rounded-xl bg-[var(--bg)] shadow-xl">
+          <div className="overlay-safe fixed inset-0 z-50 flex items-center justify-center bg-black/50">
+            <div
+              data-lenis-prevent
+              className="max-h-full w-full max-w-lg overflow-y-auto overscroll-contain rounded-xl bg-[var(--bg)] shadow-xl"
+            >
               <div className="flex items-center justify-between border-b border-[var(--border)] p-4">
                 <h3 className="text-lg font-semibold text-[var(--text)]">
                   {jobPickerAction === 'shortlist' ? 'Shortlist' : 'Select'} for Job

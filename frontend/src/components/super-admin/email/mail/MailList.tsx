@@ -144,7 +144,7 @@ export default function MailList({
           </div>
 
           {hasSelection ? (
-            <div className="flex min-w-0 flex-1 items-center gap-1.5">
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
               <Badge variant="info" size="sm">
                 {selectedCount} selected
               </Badge>
@@ -222,7 +222,7 @@ export default function MailList({
               </div>
             </div>
           ) : (
-            <div className="flex min-w-0 flex-1 items-center gap-2">
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
               <div className="inline-flex overflow-hidden rounded-md border border-[var(--border)]">
                 {FILTERS.map((f) => (
                   <button

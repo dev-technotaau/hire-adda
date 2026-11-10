@@ -50,6 +50,7 @@ import SourceLogo from '@/components/jobs/SourceLogo';
 import { employmentTypeFor } from '@/lib/json-ld';
 import { useJob, useApplyJob, useToggleSaveJob, useAppliedJobIds } from '@/hooks/use-jobs';
 import { useListHref, useUrlParam } from '@/hooks/use-url-state';
+import { useBottomBar } from '@/hooks/use-bottom-bar';
 import { ROUTES } from '@/constants/routes';
 import {
   JOB_TYPE_LABELS,
@@ -187,6 +188,9 @@ export default function JobDetailPage() {
   const { applied: appliedJobIds, appliedElsewhere } = useAppliedJobIds();
   // "Back to Jobs" returns to the search as it was left
   const jobsHref = useListHref(ROUTES.CANDIDATE.JOBS);
+  // The phone's sticky Apply bar (either kind; only one shows): the corner's
+  // floating buttons move up above it instead of covering the button
+  const applyBarRef = useBottomBar();
 
   const [activeTab, setActiveTab] = useUrlParam<string>('tab', 'description', [
     'description',
@@ -362,7 +366,7 @@ export default function JobDetailPage() {
               ? `${closedJob.title}${closedJob.companyName ? ` at ${closedJob.companyName}` : ''} is no longer accepting applications.`
               : 'This job is no longer accepting applications.'}
           </p>
-          <div className="mt-4 flex gap-2">
+          <div className="mt-4 flex flex-wrap gap-2">
             <Link href={`${ROUTES.CANDIDATE.JOBS}?${similar.toString()}`}>
               <Button tooltip="Open jobs like this one">Find similar jobs</Button>
             </Link>
@@ -432,7 +436,9 @@ export default function JobDetailPage() {
         {/* Header */}
         <Card>
           <div className="flex flex-col gap-6 sm:flex-row sm:items-start sm:justify-between">
-            <div className="flex gap-4">
+            {/* Below 360px the logo sits above the title, which then has the
+                card's whole width */}
+            <div className="flex min-w-0 gap-4 max-[360px]:flex-col max-[360px]:gap-3">
               <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-xl bg-[var(--bg-tertiary)]">
                 {job.isConfidential ? (
                   <Shield className="h-8 w-8 text-[var(--text-muted)]" />
@@ -446,7 +452,7 @@ export default function JobDetailPage() {
                   <Building2 className="h-8 w-8 text-[var(--text-muted)]" />
                 )}
               </div>
-              <div>
+              <div className="min-w-0">
                 <h1 className="text-xl font-bold text-[var(--text)] sm:text-2xl">{job.title}</h1>
                 <p className="mt-1 text-[var(--text-secondary)]">
                   {job.isConfidential ? (
@@ -553,7 +559,7 @@ export default function JobDetailPage() {
               </div>
             </div>
 
-            <div className="flex shrink-0 gap-2">
+            <div className="flex shrink-0 flex-wrap gap-2">
               <Button
                 variant="outline"
                 size="sm"
@@ -1052,7 +1058,7 @@ export default function JobDetailPage() {
                   <div className="space-y-4">
                     {/* Cover Image Banner */}
                     {job.company.coverImage && (
-                      <div className="relative -mx-6 -mt-6 mb-6 h-48 w-[calc(100%+3rem)] overflow-hidden rounded-t-lg">
+                      <div className="relative -mx-4 -mt-4 mb-4 h-48 w-[calc(100%+2rem)] overflow-hidden rounded-t-lg sm:-mx-6 sm:-mt-6 sm:mb-6 sm:w-[calc(100%+3rem)]">
                         <img
                           src={job.company.coverImage}
                           alt={`${job.company.companyName} cover`}
@@ -1220,7 +1226,10 @@ export default function JobDetailPage() {
 
         {/* Sticky apply on the employer's site (a job from another source) */}
         {applyAction?.kind === 'source' && !appliedOnSite && (
-          <div className="fixed right-0 bottom-0 left-0 z-40 border-t border-[var(--border)] bg-white p-4 sm:hidden">
+          <div
+            ref={applyBarRef}
+            className="fixed right-0 bottom-0 left-0 z-40 border-t border-[var(--border)] bg-white p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:hidden"
+          >
             <ExternalApplyLink
               jobId={job.id}
               surface="detail"
@@ -1234,7 +1243,10 @@ export default function JobDetailPage() {
 
         {/* Sticky Apply */}
         {job.applyMethod === 'IN_PLATFORM' && !external && (
-          <div className="fixed right-0 bottom-0 left-0 z-40 border-t border-[var(--border)] bg-white p-4 sm:hidden">
+          <div
+            ref={applyBarRef}
+            className="fixed right-0 bottom-0 left-0 z-40 border-t border-[var(--border)] bg-white p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:hidden"
+          >
             {isApplied ? (
               <Link href={ROUTES.CANDIDATE.APPLICATIONS}>
                 <Button

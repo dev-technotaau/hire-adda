@@ -184,7 +184,7 @@ export default function CandidateVerificationPage() {
   return (
     <DashboardLayout requiredRole={['CANDIDATE']}>
       <div className="space-y-6">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="text-2xl font-bold text-[var(--text)]">Document Verification</h1>
             <p className="mt-1 text-sm text-[var(--text-muted)]">

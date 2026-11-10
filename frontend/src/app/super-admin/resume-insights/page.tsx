@@ -178,7 +178,7 @@ export default function ResumeInsightsPage() {
                   value={exportChoice}
                   onChange={setExportChoice}
                   placeholder="Download…"
-                  className="w-56"
+                  className="w-full sm:w-56"
                 />
                 <Button
                   variant="secondary"

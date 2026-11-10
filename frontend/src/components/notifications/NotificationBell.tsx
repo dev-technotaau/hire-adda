@@ -37,7 +37,7 @@ export default function NotificationBell() {
       <Tooltip content="View notifications">
         <button
           onClick={() => setOpen(!open)}
-          className="relative rounded-lg p-2.5 text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-secondary)]"
+          className="relative rounded-lg p-2 text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-secondary)] sm:p-2.5"
           aria-label="Notifications"
         >
           <Bell className="h-5 w-5" />

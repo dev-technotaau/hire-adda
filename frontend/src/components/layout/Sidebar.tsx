@@ -1483,7 +1483,7 @@ function PinnedZone({
                 {item.counters && <NavCounterBadge counters={item.counters} />}
               </Link>
               {/* Reorder / unpin controls — appear on hover/focus of the row. */}
-              <div className="absolute top-1/2 right-1.5 flex -translate-y-1/2 items-center gap-0.5 opacity-0 transition-opacity group-focus-within/pin:opacity-100 group-hover/pin:opacity-100">
+              <div className="absolute top-1/2 right-1.5 flex -translate-y-1/2 items-center gap-0.5 opacity-0 transition-opacity group-focus-within/pin:opacity-100 group-hover/pin:opacity-100 [@media(hover:none)]:opacity-100">
                 <button
                   type="button"
                   onClick={() => prefs.movePin(item.href, -1)}
@@ -1680,7 +1680,7 @@ function NavItemsList({
                   'absolute top-1/2 right-1.5 -translate-y-1/2 rounded p-0.5 transition-opacity hover:bg-white',
                   pinned
                     ? 'text-primary opacity-100'
-                    : 'text-[var(--text-muted)] opacity-0 group-focus-within/row:opacity-100 group-hover/row:opacity-100 hover:text-[var(--text)]',
+                    : 'text-[var(--text-muted)] opacity-0 group-focus-within/row:opacity-100 group-hover/row:opacity-100 hover:text-[var(--text)] [@media(hover:none)]:opacity-100',
                 )}
               >
                 <Star className={cn('h-3.5 w-3.5', pinned && 'fill-current')} />
@@ -1948,7 +1948,7 @@ export default function Sidebar() {
   return (
     <aside
       className={cn(
-        'sticky top-18 hidden h-[calc(100vh-4.5rem)] flex-col border-r border-[var(--border)] bg-white transition-all duration-300 lg:flex',
+        'sticky top-18 hidden h-[calc(100dvh-4.5rem)] flex-col border-r border-[var(--border)] bg-white transition-all duration-300 lg:flex',
         sidebarCollapsed ? 'w-16' : 'w-64',
       )}
     >

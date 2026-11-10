@@ -51,7 +51,7 @@ export default function ResumeTemplatePreviewModal({
             <Info className="h-3.5 w-3.5 flex-none" aria-hidden="true" />
             Sample data. Your resume is made from your own profile.
           </p>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button variant="ghost" onClick={onClose}>
               Close
             </Button>
@@ -81,7 +81,7 @@ export default function ResumeTemplatePreviewModal({
             </span>
           )}
         </div>
-        <div className="max-h-[68vh] overflow-y-auto rounded-lg bg-[var(--bg-secondary)] p-3 sm:p-4">
+        <div className="max-h-[68dvh] overflow-y-auto rounded-lg bg-[var(--bg-secondary)] p-3 sm:p-4">
           {isLoading ? (
             <div className="flex items-center justify-center py-24">
               <Spinner size="lg" />

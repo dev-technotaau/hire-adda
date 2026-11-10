@@ -112,7 +112,7 @@ export default function EmployerApplicationDetailPage() {
   if (isLoading) {
     return (
       <DashboardLayout requiredRole={['EMPLOYER']}>
-        <div className="flex min-h-[50vh] items-center justify-center">
+        <div className="flex min-h-[50dvh] items-center justify-center">
           <Spinner size="md" />
         </div>
       </DashboardLayout>

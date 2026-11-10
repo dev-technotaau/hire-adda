@@ -41,7 +41,7 @@ export default function CandidateAuthShell({ mode, children }: CandidateAuthShel
   const copy = HERO_COPY[mode];
 
   return (
-    <div className="flex min-h-screen flex-col bg-[var(--bg)]">
+    <div className="flex min-h-dvh flex-col bg-[var(--bg)]">
       <CandidateAuthHeader mode={mode} />
 
       {/* ── Hero — image background (not full-viewport height) + black overlay ── */}

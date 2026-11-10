@@ -184,7 +184,7 @@ function TemplateCard({
             <span className="mt-1.5 text-[10px] font-semibold tracking-wider text-white uppercase">
               Premium
             </span>
-            <span className="mt-0.5 text-[9px] text-white/85 opacity-0 transition-opacity group-hover:opacity-100">
+            <span className="mt-0.5 text-[9px] text-white/85 opacity-0 transition-opacity group-hover:opacity-100 [@media(hover:none)]:opacity-100">
               Click to unlock
             </span>
           </div>

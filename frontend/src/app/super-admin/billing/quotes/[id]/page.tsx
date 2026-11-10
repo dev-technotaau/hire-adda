@@ -107,7 +107,7 @@ export default function QuoteDetailPage() {
   if (loading) {
     return (
       <DashboardLayout requiredRole={ROLE} requiredPermission="billing.quotes.view">
-        <div className="flex min-h-[40vh] items-center justify-center">
+        <div className="flex min-h-[40dvh] items-center justify-center">
           <Spinner size="lg" />
         </div>
       </DashboardLayout>
@@ -207,7 +207,7 @@ export default function QuoteDetailPage() {
                 <h2 className="mb-3 text-lg font-semibold text-[var(--text)]">
                   Create custom plan offer
                 </h2>
-                <div className="grid grid-cols-2 gap-3">
+                <div className="xs:grid-cols-2 grid grid-cols-1 gap-3">
                   <Field label="Price (₹, tax-inclusive)">
                     <input
                       type="number"
@@ -246,7 +246,7 @@ export default function QuoteDetailPage() {
                       className="w-full rounded-lg border border-[var(--border)] px-3 py-2 text-sm"
                     />
                   </Field>
-                  <div className="col-span-2">
+                  <div className="col-span-full">
                     <Field label="Offer expires at (default 7 days)">
                       <DatePicker
                         mode="datetime"

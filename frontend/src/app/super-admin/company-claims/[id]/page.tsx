@@ -734,33 +734,36 @@ function IntegritySection({ data }: { data: ClaimDetail }) {
 
 function CompareTable({ rows }: { rows: Array<[string, string | null, string | null]> }) {
   return (
-    <table className="w-full text-sm">
-      <thead>
-        <tr className="text-left text-xs text-[var(--text-secondary)]">
-          <th className="py-1 pr-3 font-medium" />
-          <th className="py-1 pr-3 font-medium">Declared in the claim</th>
-          <th className="py-1 font-medium">On the company now</th>
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map(([label, declared, current]) => {
-          const differs = Boolean(
-            declared && current && declared.toLowerCase() !== current.toLowerCase(),
-          );
-          return (
-            <tr key={label} className="border-t border-[var(--border)] align-top">
-              <td className="py-1.5 pr-3 text-xs text-[var(--text-secondary)]">{label}</td>
-              <td className="py-1.5 pr-3 break-words text-[var(--text)]">{declared || '—'}</td>
-              <td
-                className={`py-1.5 break-words ${differs ? 'text-amber-700' : 'text-[var(--text-muted)]'}`}
-              >
-                {current || '—'}
-              </td>
-            </tr>
-          );
-        })}
-      </tbody>
-    </table>
+    <div className="overflow-x-auto">
+      {/* Scrolls sideways on a phone instead of running off the page */}
+      <table className="w-full text-sm">
+        <thead>
+          <tr className="text-left text-xs text-[var(--text-secondary)]">
+            <th className="py-1 pr-3 font-medium" />
+            <th className="py-1 pr-3 font-medium">Declared in the claim</th>
+            <th className="py-1 font-medium">On the company now</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(([label, declared, current]) => {
+            const differs = Boolean(
+              declared && current && declared.toLowerCase() !== current.toLowerCase(),
+            );
+            return (
+              <tr key={label} className="border-t border-[var(--border)] align-top">
+                <td className="py-1.5 pr-3 text-xs text-[var(--text-secondary)]">{label}</td>
+                <td className="py-1.5 pr-3 break-words text-[var(--text)]">{declared || '—'}</td>
+                <td
+                  className={`py-1.5 break-words ${differs ? 'text-amber-700' : 'text-[var(--text-muted)]'}`}
+                >
+                  {current || '—'}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
   );
 }
 

@@ -108,7 +108,7 @@ const RAYS = Array.from({ length: 16 }, (_, i) => i * (360 / 16));
 function WelcomeCrest({ role }: { role: Role }) {
   const isEmployer = role === 'EMPLOYER';
   return (
-    <div className="relative h-36 w-36 sm:h-44 sm:w-44">
+    <div className="relative h-36 w-36 sm:h-44 sm:w-44 [@media(max-height:520px)]:h-24 [@media(max-height:520px)]:w-24">
       {/* Rotating ray fan, behind the medallion. */}
       <svg
         viewBox="0 0 200 200"
@@ -442,7 +442,8 @@ export default function WelcomeScreen() {
              aurora blobs and the gold crest something to sit against. Deepened
              from #071b3d: the old value sat only a shade below the wash's own
              mid-navy, so the whole field collapsed to one flat blue. */
-          className="fixed inset-0 z-[200] overflow-hidden bg-[#04122c]"
+          className="fixed inset-0 z-[200] overflow-x-hidden overflow-y-auto overscroll-contain bg-[#04122c]"
+          data-lenis-prevent
           role="dialog"
           aria-modal="true"
           aria-labelledby="welcome-greeting"
@@ -501,14 +502,14 @@ export default function WelcomeScreen() {
             The CTA button still dismisses via its own handler.
           */}
           <div
-            className="relative z-10 flex h-full flex-col items-center justify-center px-6 text-center"
+            className="relative z-10 flex min-h-full flex-col items-center justify-center px-6 py-8 text-center"
             onClick={(e) => e.stopPropagation()}
           >
             <motion.div
               initial={{ scale: 0, rotate: -45 }}
               animate={{ scale: 1, rotate: 0 }}
               transition={{ delay: 0.1, type: 'spring', stiffness: 200, damping: 18 }}
-              className="mb-8"
+              className="mb-8 [@media(max-height:520px)]:mb-4"
             >
               <WelcomeCrest role={user.role} />
             </motion.div>
@@ -527,7 +528,7 @@ export default function WelcomeScreen() {
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: 0.5, duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
-              className="mt-2 bg-gradient-to-r from-white via-[#ffe9c7] to-white bg-clip-text text-5xl font-extrabold text-transparent sm:text-7xl"
+              className="mt-2 max-w-full bg-gradient-to-r from-white via-[#ffe9c7] to-white bg-clip-text text-5xl font-extrabold break-words text-transparent sm:text-7xl"
             >
               {name}!
             </motion.div>
@@ -536,7 +537,7 @@ export default function WelcomeScreen() {
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: 0.75, duration: 0.6 }}
-              className="mt-6 max-w-md text-lg text-white/85 sm:text-xl"
+              className="mt-6 max-w-md text-lg text-white/85 sm:text-xl [@media(max-height:520px)]:mt-3"
             >
               {tagline}
             </motion.p>
@@ -547,7 +548,7 @@ export default function WelcomeScreen() {
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: 1.0, duration: 0.5 }}
               onClick={handleDismiss}
-              className="group mt-12 inline-flex items-center gap-2 rounded-full bg-white px-8 py-3.5 text-sm font-semibold text-[var(--primary)] shadow-2xl transition-all hover:scale-105 hover:bg-white focus:ring-4 focus:ring-white/40 focus:outline-none"
+              className="group mt-12 inline-flex items-center gap-2 rounded-full bg-white px-8 py-3.5 text-sm font-semibold text-[var(--primary)] shadow-2xl transition-all hover:scale-105 hover:bg-white focus:ring-4 focus:ring-white/40 focus:outline-none [@media(max-height:520px)]:mt-6"
             >
               Continue to dashboard
               <ArrowRight className="h-4 w-4 transition-transform duration-300 group-hover:translate-x-1" />

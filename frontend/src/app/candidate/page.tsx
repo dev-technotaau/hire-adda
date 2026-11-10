@@ -419,7 +419,7 @@ export default function CandidateDashboard() {
   // headline).
   if (!user?.id || profileLoading || needsOnboarding) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[var(--bg-secondary)]">
+      <div className="flex min-h-dvh items-center justify-center bg-[var(--bg-secondary)]">
         <Spinner size="lg" />
       </div>
     );

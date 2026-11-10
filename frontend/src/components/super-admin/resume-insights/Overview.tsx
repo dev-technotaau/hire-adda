@@ -291,24 +291,27 @@ export default function Overview({ data }: { data: ResumeInsightsSummary }) {
           note="The sections in the resumes generated (share of all resumes generated)."
         >
           {b.sections.length ? (
-            <table className="w-full">
-              <tbody>
-                {b.sections.map((s) => (
-                  <tr key={s.section} className="border-t border-[var(--border)] first:border-0">
-                    <td className={td}>{SECTION_LABEL[s.section] ?? s.section}</td>
-                    <td className={`${td} w-32`}>
-                      <InlineBar value={s.share} max={1} />
-                    </td>
-                    <td className={`${td} w-24 text-right tabular-nums`}>
-                      {fmtPct(s.share)}{' '}
-                      <span className="text-xs text-[var(--text-muted)]">
-                        ({fmtNum(s.resumes)})
-                      </span>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <div className="overflow-x-auto">
+              {/* Scrolls sideways on a phone instead of running off the page */}
+              <table className="w-full">
+                <tbody>
+                  {b.sections.map((s) => (
+                    <tr key={s.section} className="border-t border-[var(--border)] first:border-0">
+                      <td className={td}>{SECTION_LABEL[s.section] ?? s.section}</td>
+                      <td className={`${td} w-32`}>
+                        <InlineBar value={s.share} max={1} />
+                      </td>
+                      <td className={`${td} w-24 text-right tabular-nums`}>
+                        {fmtPct(s.share)}{' '}
+                        <span className="text-xs text-[var(--text-muted)]">
+                          ({fmtNum(s.resumes)})
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           ) : (
             <p className="text-sm text-[var(--text-muted)]">No resumes generated in this period.</p>
           )}

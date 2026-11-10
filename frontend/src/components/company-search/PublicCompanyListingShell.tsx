@@ -571,7 +571,7 @@ export default function PublicCompanyListingShell({
         >
           <div
             data-lenis-prevent
-            className="max-h-[85vh] w-full overflow-y-auto rounded-t-2xl bg-white p-4"
+            className="max-h-[85dvh] w-full overflow-y-auto overscroll-contain rounded-t-2xl bg-white p-4 pb-[max(1rem,env(safe-area-inset-bottom))]"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="mb-3 flex items-center justify-between">

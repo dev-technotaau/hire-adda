@@ -1307,7 +1307,7 @@ export default function JobSearchPage() {
                 )}
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 {/* View toggle */}
                 <div className="flex rounded-lg border border-[var(--border)] bg-white p-0.5">
                   <Tooltip content="List view">
@@ -1421,7 +1421,7 @@ export default function JobSearchPage() {
             {viewMode === 'map' && (
               <div className="space-y-3">
                 {/* Desktop: side list + map */}
-                <div className="hidden h-[calc(100vh-320px)] min-h-[400px] gap-4 lg:flex">
+                <div className="hidden h-[calc(100dvh-320px)] min-h-[400px] gap-4 lg:flex">
                   <div
                     data-lenis-prevent
                     className="w-[340px] shrink-0 space-y-2 overflow-y-auto pr-1"
@@ -1476,7 +1476,7 @@ export default function JobSearchPage() {
                   </div>
                 </div>
                 {/* Mobile: full map + bottom sheet */}
-                <div className="relative h-[calc(100vh-260px)] min-h-[350px] overflow-hidden rounded-xl lg:hidden">
+                <div className="relative h-[calc(100dvh-260px)] min-h-[350px] overflow-hidden rounded-xl lg:hidden">
                   <MapView
                     jobs={jobs}
                     selectedJobId={selectedJobId}
@@ -1497,7 +1497,7 @@ export default function JobSearchPage() {
                   />
                   <div
                     data-lenis-prevent
-                    className="absolute right-0 bottom-0 left-0 max-h-[40vh] space-y-2 overflow-y-auto rounded-t-2xl bg-white p-3 shadow-xl"
+                    className="absolute right-0 bottom-0 left-0 max-h-[40dvh] space-y-2 overflow-y-auto rounded-t-2xl bg-white p-3 shadow-xl"
                   >
                     {jobs.slice(0, 5).map((job) => (
                       <div

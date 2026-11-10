@@ -27,8 +27,12 @@ function detailHref(company: PublicCompanyCardData): string {
 export default function PublicCompanyCard({ company, searchKeyword }: Props) {
   const _kw = searchKeyword;
   return (
-    <Card className="hover:border-primary/20 transition-all hover:shadow-sm">
-      <div className="flex items-start gap-4">
+    // @container: laid out by the card's own width. In a narrow card (any
+    // phone) the Follow / View column moves under the details: beside them it
+    // left the company name ~40px at 280px, and the follow button sat on top
+    // of the rating badge.
+    <Card className="hover:border-primary/20 @container transition-all hover:shadow-sm">
+      <div className="flex flex-wrap items-start gap-x-4 gap-y-3 @sm:flex-nowrap">
         <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-[var(--bg-tertiary)]">
           {company.logo ? (
             <Image
@@ -47,9 +51,11 @@ export default function PublicCompanyCard({ company, searchKeyword }: Props) {
         </div>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
+            {/* min-w-0: a name with no spaces ("TORQCOMMODITIES") wraps
+                inside the card instead of pushing it past a phone screen */}
             <Link
               href={detailHref(company)}
-              className="hover:text-primary text-base font-semibold text-[var(--text)] transition-colors"
+              className="hover:text-primary min-w-0 text-base font-semibold text-[var(--text)] transition-colors"
             >
               {company.companyName}
             </Link>
@@ -102,7 +108,7 @@ export default function PublicCompanyCard({ company, searchKeyword }: Props) {
             )}
           </div>
         </div>
-        <div className="flex shrink-0 flex-col items-end gap-2 self-center">
+        <div className="flex shrink-0 items-center gap-2 @max-sm:w-full @max-sm:justify-between @max-sm:border-t @max-sm:border-[var(--border)] @max-sm:pt-3 @sm:flex-col @sm:items-end @sm:self-center">
           {/* Compact follow button — visible on every card so users
               don't have to click into each company to follow. Same
               auth-gate behaviour as the detail-page button. */}

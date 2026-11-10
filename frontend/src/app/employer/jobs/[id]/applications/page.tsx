@@ -193,7 +193,7 @@ export default function JobApplicationsPage() {
             <div className="flex h-10 w-10 flex-none items-center justify-center rounded-full bg-white/20 text-white shadow-inner ring-1 ring-white/30 backdrop-blur-sm">
               <Crown className="h-5 w-5" />
             </div>
-            <div className="flex-1">
+            <div className="min-w-0 flex-1">
               <p className="font-semibold text-white">
                 {appsRemaining === 0
                   ? `You've used all ${appsAllocated} applications on this plan`

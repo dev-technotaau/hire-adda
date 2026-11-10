@@ -798,7 +798,9 @@ export default async function SitemapPage() {
 
       {/* Sections */}
       <section className="mx-auto max-w-7xl px-4 py-16 sm:px-6 sm:py-20 lg:px-8">
-        <div className="grid gap-8 md:grid-cols-2 lg:gap-10">
+        {/* grid-cols-1, not the implicit column: that one grows to the
+            longest unbroken URL pattern in a card and widened a 280px page */}
+        <div className="grid grid-cols-1 gap-8 md:grid-cols-2 lg:gap-10">
           {SECTIONS.map((section) => {
             const Icon = section.icon;
             return (

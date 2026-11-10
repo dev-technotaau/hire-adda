@@ -1189,7 +1189,7 @@ export default function AdminVerificationsPage() {
               An email will be sent to the previous employer to confirm or deny the candidate&apos;s
               employment history. The link in it works for 14 days.
             </p>
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <Input
                 label="Contact Name"
                 placeholder="HR Manager name..."

@@ -310,7 +310,7 @@ export default function JobSearchHistoryChips({
                   e.stopPropagation();
                   remove(entry.id);
                 }}
-                className="rounded-full p-1 text-[var(--text-muted)] opacity-0 transition-opacity group-hover:opacity-100 hover:bg-[var(--bg-secondary)] hover:text-[var(--text)] focus:opacity-100"
+                className="rounded-full p-1 text-[var(--text-muted)] opacity-0 transition-opacity group-hover:opacity-100 hover:bg-[var(--bg-secondary)] hover:text-[var(--text)] focus:opacity-100 [@media(hover:none)]:opacity-100"
               >
                 <X className="h-3 w-3" />
               </button>
@@ -372,7 +372,7 @@ function SearchHistoryOverflow({
     >
       <div
         data-lenis-prevent
-        className="max-h-[80vh] w-full max-w-md overflow-y-auto rounded-t-2xl bg-white p-4 shadow-xl sm:rounded-2xl"
+        className="max-h-[80dvh] w-full max-w-md overflow-y-auto overscroll-contain rounded-t-2xl bg-white p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-xl sm:rounded-2xl sm:pb-4"
       >
         <div className="mb-3 flex items-center justify-between">
           <h3 className="text-base font-semibold text-[var(--text)]">Recent searches</h3>
@@ -419,7 +419,7 @@ function SearchHistoryOverflow({
                   type="button"
                   aria-label="Remove from history"
                   onClick={() => remove(entry.id)}
-                  className="rounded-full p-1 text-[var(--text-muted)] opacity-0 group-hover:opacity-100 hover:bg-[var(--bg)] hover:text-[var(--text)]"
+                  className="rounded-full p-1 text-[var(--text-muted)] opacity-0 group-hover:opacity-100 hover:bg-[var(--bg)] hover:text-[var(--text)] [@media(hover:none)]:opacity-100"
                 >
                   <X className="h-3 w-3" />
                 </button>

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  ArrowLeft,
   Mail,
   MailOpen,
   Search,
@@ -63,6 +64,19 @@ export default function SuperAdminEmailInboxPage() {
   const [showScheduled, setShowScheduled] = useUrlFlag('scheduled');
   const [q, setQ] = useUrlSearch('q');
   const [activeId, setActiveId] = useState<string | null>(null);
+  // On a phone the list hides while a message is open; coming back puts the
+  // list where it was rather than at the top
+  const threadListRef = useRef<HTMLDivElement>(null);
+  const threadListTop = useRef(0);
+  const openThread = (id: string) => {
+    threadListTop.current = threadListRef.current?.scrollTop ?? 0;
+    setActiveId(id);
+  };
+  useEffect(() => {
+    if (activeId === null && threadListRef.current) {
+      threadListRef.current.scrollTop = threadListTop.current;
+    }
+  }, [activeId]);
   const sel = useBulkSelect();
 
   const { data, isLoading } = useQuery({
@@ -157,7 +171,9 @@ export default function SuperAdminEmailInboxPage() {
 
   return (
     <DashboardLayout requiredRole={['ADMIN', 'SUPER_ADMIN']} requiredPermission="email.inbox.view">
-      <div className="flex h-[calc(100vh-8rem)] flex-col gap-3">
+      {/* dvh: a phone's toolbars don't cover the bottom; never shorter than
+          28rem, so a phone on its side scrolls the page instead of squashing */}
+      <div className="flex h-[calc(100dvh-8rem)] min-h-112 flex-col gap-3">
         {sel.active && (
           <BulkBar
             count={sel.count}
@@ -215,8 +231,14 @@ export default function SuperAdminEmailInboxPage() {
           </BulkBar>
         )}
         <div className="flex min-h-0 flex-1 gap-4">
-          {/* List pane */}
-          <div className="flex w-80 shrink-0 flex-col rounded-xl border border-[var(--border)] bg-white">
+          {/* List pane: beside the message from md up; below that, the list
+              or the open message fills the width */}
+          <div
+            className={cn(
+              'w-full flex-col rounded-xl border border-[var(--border)] bg-white md:flex md:w-80 md:shrink-0',
+              activeId ? 'hidden' : 'flex',
+            )}
+          >
             <div className="border-b border-[var(--border)] p-3">
               <h1 className="mb-2 flex items-center gap-2 text-lg font-bold text-[var(--text)]">
                 <Mail className="h-5 w-5 text-blue-600" /> Email Inbox
@@ -288,7 +310,7 @@ export default function SuperAdminEmailInboxPage() {
                 <span>Select page</span>
               </div>
             )}
-            <div className="flex-1 overflow-y-auto" data-lenis-prevent>
+            <div ref={threadListRef} className="flex-1 overflow-y-auto" data-lenis-prevent>
               {isLoading && (
                 <p className="p-4 text-center text-sm text-[var(--text-muted)]">Loading…</p>
               )}
@@ -312,7 +334,7 @@ export default function SuperAdminEmailInboxPage() {
                       onClick={(e) => e.stopPropagation()}
                     />
                   </div>
-                  <button onClick={() => setActiveId(t.id)} className="min-w-0 flex-1 text-left">
+                  <button onClick={() => openThread(t.id)} className="min-w-0 flex-1 text-left">
                     <div className="flex items-center justify-between gap-2">
                       <span className="truncate text-sm font-medium text-[var(--text)]">
                         {t.contact?.name || t.contact?.email || 'Unknown'}
@@ -336,14 +358,30 @@ export default function SuperAdminEmailInboxPage() {
           </div>
 
           {/* Detail pane: min-w-0 lets it narrow to the space left, whatever the message holds */}
-          <div className="min-w-0 flex-1 rounded-xl border border-[var(--border)] bg-white">
-            {activeId ? (
-              <ThreadDetail threadId={activeId} />
-            ) : (
-              <div className="flex h-full items-center justify-center text-sm text-[var(--text-muted)]">
-                Select a conversation to read + reply.
-              </div>
+          <div
+            className={cn(
+              'min-w-0 flex-1 flex-col rounded-xl border border-[var(--border)] bg-white md:flex',
+              activeId ? 'flex' : 'hidden',
             )}
+          >
+            {activeId && (
+              <button
+                type="button"
+                onClick={() => setActiveId(null)}
+                className="flex shrink-0 items-center gap-1.5 border-b border-[var(--border)] px-4 py-2.5 text-left text-sm font-medium text-blue-700 md:hidden"
+              >
+                <ArrowLeft className="h-4 w-4" /> Back to inbox
+              </button>
+            )}
+            <div className="min-h-0 flex-1">
+              {activeId ? (
+                <ThreadDetail threadId={activeId} />
+              ) : (
+                <div className="flex h-full items-center justify-center text-sm text-[var(--text-muted)]">
+                  Select a conversation to read + reply.
+                </div>
+              )}
+            </div>
           </div>
         </div>
       </div>
@@ -535,14 +573,15 @@ function ThreadDetail({ threadId }: { threadId: string }) {
 
   return (
     <div className="flex h-full flex-col">
-      <div className="flex items-center justify-between border-b border-[var(--border)] px-4 py-2.5">
-        <div className="min-w-0">
+      {/* The actions move under the subject when both don't fit (a phone) */}
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-b border-[var(--border)] px-4 py-2.5">
+        <div className="min-w-40 flex-1">
           <p className="truncate font-semibold text-[var(--text)]">
             {thread.threadSubject || '(no subject)'}
           </p>
           <p className="truncate text-xs text-[var(--text-muted)]">{thread.contact?.email}</p>
         </div>
-        <div className="flex shrink-0 items-center gap-1.5">
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
           <Badge
             variant={
               thread.status === 'RESOLVED'
@@ -723,9 +762,10 @@ function ThreadDetail({ threadId }: { threadId: string }) {
         <div className="mt-2">
           <AttachmentPicker value={attach} onChange={setAttach} disabled={busy} />
         </div>
-        <div className="mt-2 flex items-center gap-2">
+        <div className="mt-2 flex flex-wrap items-center gap-2">
           <CalendarClock className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
-          <div className="w-56">
+          {/* Room left for the icon on a narrow screen */}
+          <div className="w-56 max-w-[calc(100%-1.5rem)]">
             <DatePicker
               mode="datetime"
               value={scheduleAt}
@@ -738,13 +778,14 @@ function ThreadDetail({ threadId }: { threadId: string }) {
             Schedule send
           </Button>
         </div>
-        <div className="mt-2 flex items-center justify-between gap-2">
-          <div className="flex flex-1 gap-2">
+        {/* On a phone the note takes the row and Reply drops below, on the right */}
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 flex-1 basis-60 gap-2">
             <input
               value={note}
               onChange={(e) => setNote(e.target.value)}
               placeholder="Internal note (not sent)…"
-              className="flex-1 rounded-lg border border-[var(--border)] px-2 py-1.5 text-xs"
+              className="min-w-0 flex-1 rounded-lg border border-[var(--border)] px-2 py-1.5 text-xs"
             />
             <Button
               size="sm"
@@ -764,6 +805,7 @@ function ThreadDetail({ threadId }: { threadId: string }) {
             leftIcon={<Send className="h-4 w-4" />}
             isLoading={busy}
             onClick={sendReply}
+            className="ml-auto"
           >
             Reply
           </Button>

@@ -108,7 +108,7 @@ function TemplateAnalyticsModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl bg-white p-6 shadow-xl">
+      <div className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-xl bg-white p-6 shadow-xl">
         <div className="mb-4 flex items-start justify-between gap-3">
           <div className="min-w-0">
             <h2 className="flex items-center gap-2 text-lg font-bold text-[var(--text)]">
@@ -160,7 +160,7 @@ function TemplateAnalyticsModal({
 
         {!isLoading && a && (
           <div className="space-y-4">
-            <div className="grid grid-cols-4 gap-2">
+            <div className="xs:grid-cols-4 grid grid-cols-2 gap-2">
               <StatTile label="Sent" value={a.sent} accent="text-[var(--text)]" />
               <StatTile label="Delivered" value={a.delivered} accent="text-emerald-600" />
               <StatTile label="Read" value={a.read} accent="text-blue-600" />
@@ -277,7 +277,7 @@ export default function SuperAdminWhatsappTemplatesPage() {
       requiredPermission="whatsapp.templates.view"
     >
       <div className="space-y-4">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="flex items-center gap-2 text-2xl font-bold text-[var(--text)]">
               <FileText className="h-6 w-6 text-emerald-600" /> WhatsApp Templates
@@ -286,7 +286,7 @@ export default function SuperAdminWhatsappTemplatesPage() {
               Approved templates can be sent any time; new templates go to Meta for review.
             </p>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button
               variant="secondary"
               leftIcon={

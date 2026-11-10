@@ -109,7 +109,7 @@ export default function WhatsappSettingsForms() {
 
   if (isLoading) {
     return (
-      <p className="flex items-center justify-center gap-2 rounded-xl border border-[var(--border)] bg-white p-8 text-sm text-[var(--text-muted)]">
+      <p className="flex items-center justify-center gap-2 rounded-xl border border-[var(--border)] bg-white p-5 text-sm text-[var(--text-muted)] sm:p-8">
         <Loader2 className="h-4 w-4 animate-spin" /> Loading settings…
       </p>
     );
@@ -337,8 +337,8 @@ function BusinessHoursSection({
                 <span className="text-sm font-medium text-[var(--text)]">{label}</span>
               </label>
               {row.enabled ? (
-                <div className="flex items-center gap-2">
-                  <div className="w-32">
+                <div className="flex min-w-0 items-center gap-2 max-sm:flex-1 max-sm:basis-full">
+                  <div className="min-w-0 flex-1 sm:w-32 sm:flex-none">
                     <TimePicker
                       value={row.open}
                       onChange={(v) => updateRow(day, 'open', v)}
@@ -346,7 +346,7 @@ function BusinessHoursSection({
                     />
                   </div>
                   <span className="text-xs text-[var(--text-muted)]">to</span>
-                  <div className="w-32">
+                  <div className="min-w-0 flex-1 sm:w-32 sm:flex-none">
                     <TimePicker
                       value={row.close}
                       onChange={(v) => updateRow(day, 'close', v)}

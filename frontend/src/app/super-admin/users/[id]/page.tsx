@@ -240,7 +240,7 @@ function EditableField({
               setEditValue(value != null ? String(value) : '');
               setIsEditing(true);
             }}
-            className="text-primary hover:text-primary/80 cursor-pointer p-1 opacity-0 transition-opacity group-hover:opacity-100"
+            className="text-primary hover:text-primary/80 cursor-pointer p-1 opacity-0 transition-opacity group-hover:opacity-100 [@media(hover:none)]:opacity-100"
             aria-label="Edit"
           >
             <Edit className="h-4 w-4" />
@@ -1753,7 +1753,7 @@ export default function SuperAdminUserDetailPage() {
         <Card>
           {/* Cover Image Banner */}
           {profile.coverImage && (
-            <div className="-mx-6 -mt-6 mb-6 h-48 w-[calc(100%+3rem)] overflow-hidden rounded-t-lg">
+            <div className="-mx-4 -mt-4 mb-4 h-48 w-[calc(100%+2rem)] overflow-hidden rounded-t-lg sm:-mx-6 sm:-mt-6 sm:mb-6 sm:w-[calc(100%+3rem)]">
               <img
                 src={profile.coverImage}
                 alt={`${profile.companyName} cover`}
@@ -2496,7 +2496,7 @@ export default function SuperAdminUserDetailPage() {
                         (user.firstName?.[0] || user.email[0]).toUpperCase()
                       )}
                     </div>
-                    <div className="absolute inset-0 flex items-center justify-center gap-1 rounded-full bg-black/50 opacity-0 transition-opacity group-hover:opacity-100">
+                    <div className="absolute inset-0 flex items-center justify-center gap-1 rounded-full bg-black/50 opacity-0 transition-opacity group-hover:opacity-100 [@media(hover:none)]:opacity-100">
                       <Tooltip content="Upload new avatar">
                         <button
                           type="button"

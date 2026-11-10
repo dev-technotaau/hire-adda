@@ -32,7 +32,7 @@ export default function ReviewStatModal({ stats, cardKey, onClose }: Props) {
       <div
         data-lenis-prevent
         onClick={(e) => e.stopPropagation()}
-        className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl border border-[var(--border)] bg-[var(--bg)] p-5 shadow-2xl sm:p-6"
+        className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-xl border border-[var(--border)] bg-[var(--bg)] p-5 shadow-2xl sm:p-6"
       >
         <div className="mb-4 flex items-start justify-between gap-2">
           <h2 className="text-lg font-bold text-[var(--text)]">

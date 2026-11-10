@@ -653,7 +653,7 @@ function ManualTab({
     <div className="space-y-4">
       <ProfileFields form={form} set={set} />
       <CvPicker file={file} onFile={setFile} />
-      <div className="flex justify-end gap-2">
+      <div className="flex flex-wrap justify-end gap-2">
         <Button variant="ghost" onClick={onClose}>
           Cancel
         </Button>

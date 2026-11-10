@@ -138,7 +138,7 @@ export default function OAuthCallbackPage() {
 
   if (mfaToken) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[var(--bg-secondary)] px-4">
+      <div className="flex min-h-dvh items-center justify-center bg-[var(--bg-secondary)] px-4">
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -203,7 +203,7 @@ export default function OAuthCallbackPage() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-[var(--bg-secondary)]">
+    <div className="flex min-h-dvh items-center justify-center bg-[var(--bg-secondary)]">
       <div className="text-center">
         <div className="mx-auto mb-4 h-8 w-8 animate-spin rounded-full border-4 border-[var(--border)] border-t-[var(--color-primary)]" />
         <p className="text-sm text-[var(--text-muted)]">Completing sign in...</p>

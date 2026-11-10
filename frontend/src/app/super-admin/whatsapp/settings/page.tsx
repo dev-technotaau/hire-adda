@@ -122,7 +122,7 @@ export default function SuperAdminWhatsappSettingsPage() {
       requiredPermission="whatsapp.settings.view"
     >
       <div className="space-y-6">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="flex items-center gap-2 text-2xl font-bold text-[var(--text)]">
               <Settings className="h-6 w-6 text-emerald-600" /> WhatsApp Settings
@@ -160,7 +160,7 @@ export default function SuperAdminWhatsappSettingsPage() {
             </p>
           )}
           {!channelsLoading && !channelsError && channels.length === 0 && (
-            <p className="rounded-xl border border-[var(--border)] bg-white p-8 text-center text-sm text-[var(--text-muted)]">
+            <p className="rounded-xl border border-[var(--border)] bg-white p-5 text-center text-sm text-[var(--text-muted)] sm:p-8">
               No channels configured.
             </p>
           )}

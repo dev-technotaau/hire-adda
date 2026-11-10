@@ -147,7 +147,7 @@ export default function SuperAdminEmailCampaignsPage() {
       requiredPermission="email.campaigns.view"
     >
       <div className="space-y-4">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <h1 className="flex items-center gap-2 text-2xl font-bold text-[var(--text)]">
             <Send className="h-6 w-6 text-blue-600" /> Email Campaigns
           </h1>
@@ -188,7 +188,7 @@ export default function SuperAdminEmailCampaignsPage() {
         )}
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="w-64">
+          <div className="w-full sm:w-64">
             <Input
               inputSize="sm"
               leftIcon={<Search className="h-4 w-4" />}

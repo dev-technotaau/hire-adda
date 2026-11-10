@@ -313,7 +313,7 @@ function MessageBubble({
             {/* Reply + react + actions affordances on the left of outbound bubbles */}
             {outbound && !selectionMode && (
               <div className="mb-1 flex shrink-0 items-center gap-0.5">
-                <div className="opacity-0 transition-opacity group-hover:opacity-100">
+                <div className="opacity-0 transition-opacity group-hover:opacity-100 [@media(hover:none)]:opacity-100">
                   <MessageActionsMenu
                     canCopy={!!message.text?.trim()}
                     onCopy={() => onCopy(message.text)}
@@ -328,7 +328,7 @@ function MessageBubble({
                       type="button"
                       onClick={() => onReply?.(message)}
                       aria-label="Reply to message"
-                      className="flex h-6 w-6 items-center justify-center rounded-full text-[var(--text-muted)] opacity-0 transition-opacity group-hover:opacity-100 hover:bg-[var(--bg-secondary)] hover:text-[var(--text)]"
+                      className="flex h-6 w-6 items-center justify-center rounded-full text-[var(--text-muted)] opacity-0 transition-opacity group-hover:opacity-100 hover:bg-[var(--bg-secondary)] hover:text-[var(--text)] [@media(hover:none)]:opacity-100"
                     >
                       <Reply className="h-3.5 w-3.5" />
                     </button>
@@ -336,7 +336,7 @@ function MessageBubble({
                 )}
                 {/* React to our own message (also shows on the customer's side). */}
                 {message.wamid && (
-                  <div className="opacity-0 transition-opacity group-hover:opacity-100">
+                  <div className="opacity-0 transition-opacity group-hover:opacity-100 [@media(hover:none)]:opacity-100">
                     <ReactionPicker conversationId={conversationId} wamid={message.wamid} />
                   </div>
                 )}
@@ -402,18 +402,18 @@ function MessageBubble({
                       type="button"
                       onClick={() => onReply?.(message)}
                       aria-label="Reply to message"
-                      className="flex h-6 w-6 items-center justify-center rounded-full text-[var(--text-muted)] opacity-0 transition-opacity group-hover:opacity-100 hover:bg-[var(--bg-secondary)] hover:text-[var(--text)]"
+                      className="flex h-6 w-6 items-center justify-center rounded-full text-[var(--text-muted)] opacity-0 transition-opacity group-hover:opacity-100 hover:bg-[var(--bg-secondary)] hover:text-[var(--text)] [@media(hover:none)]:opacity-100"
                     >
                       <Reply className="h-3.5 w-3.5" />
                     </button>
                   </Tooltip>
                 )}
                 {message.wamid && (
-                  <div className="opacity-0 transition-opacity group-hover:opacity-100">
+                  <div className="opacity-0 transition-opacity group-hover:opacity-100 [@media(hover:none)]:opacity-100">
                     <ReactionPicker conversationId={conversationId} wamid={message.wamid} />
                   </div>
                 )}
-                <div className="opacity-0 transition-opacity group-hover:opacity-100">
+                <div className="opacity-0 transition-opacity group-hover:opacity-100 [@media(hover:none)]:opacity-100">
                   <MessageActionsMenu
                     canCopy={!!message.text?.trim()}
                     onCopy={() => onCopy(message.text)}
@@ -1294,7 +1294,10 @@ export default function SuperAdminWhatsappInboxPage() {
       requiredRole={['ADMIN', 'SUPER_ADMIN']}
       requiredPermission="whatsapp.inbox.view"
     >
-      <div className="flex h-[calc(100vh-9rem)] overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--bg)]">
+      {/* dvh: a phone's toolbars don't cover the bottom; never shorter than
+          28rem, so a phone on its side scrolls the page instead of squashing.
+          relative: the details panel overlays the chat from lg to xl */}
+      <div className="relative flex h-[calc(100dvh-9rem)] min-h-112 overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--bg)]">
         {/* Conversation list — full width on mobile; hidden once a pane other
             than "list" is active below lg. */}
         <aside
@@ -1862,7 +1865,9 @@ export default function SuperAdminWhatsappInboxPage() {
                       e.preventDefault();
                       submitDraft(draft);
                     }}
-                    className="relative flex items-end gap-2"
+                    // A phone: the message box and Send on the first line, the
+                    // tools on the next; one row from sm up as before
+                    className="relative flex flex-wrap items-end gap-2 sm:flex-nowrap"
                   >
                     <InboxComposerTools
                       conversationId={selected.id}
@@ -1930,7 +1935,7 @@ export default function SuperAdminWhatsappInboxPage() {
                       }}
                       rows={1}
                       placeholder="Type a message…"
-                      className="max-h-32 min-h-[40px] flex-1 resize-none rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm text-[var(--text)] outline-none focus:border-[var(--primary)]"
+                      className="max-h-32 min-h-[40px] min-w-0 flex-1 resize-none rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm text-[var(--text)] outline-none focus:border-[var(--primary)] max-sm:order-first max-sm:basis-[calc(100%-4rem)]"
                     />
                     {/* Record + send a voice message (overlays the row while active) */}
                     <VoiceRecorder
@@ -1941,8 +1946,10 @@ export default function SuperAdminWhatsappInboxPage() {
                       type="submit"
                       isLoading={sendMut.isPending}
                       leftIcon={<Send className="h-4 w-4" />}
+                      className="max-sm:order-first"
                     >
-                      Send
+                      {/* Just the icon on a phone; still read out as "Send" */}
+                      <span className="max-sm:sr-only">Send</span>
                     </Button>
                   </form>
                 ) : selected.contact.isBlocked ? (
@@ -1996,7 +2003,13 @@ export default function SuperAdminWhatsappInboxPage() {
               setSelectionMode(false);
               setSelectedMessageIds(new Set());
             }}
-            className={cn('w-full lg:w-72', mobilePane === 'details' ? 'flex' : 'hidden lg:flex')}
+            className={cn(
+              'w-full lg:w-72',
+              mobilePane === 'details' ? 'flex' : 'hidden lg:flex',
+              // From lg to xl a third column beside the list left the chat
+              // about 6rem wide, so there it opens over the chat's right side
+              'lg:max-xl:absolute lg:max-xl:inset-y-0 lg:max-xl:right-0 lg:max-xl:z-20 lg:max-xl:shadow-xl',
+            )}
           />
         )}
       </div>

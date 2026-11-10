@@ -30,7 +30,7 @@ export default function AccountLinkRedirect() {
   }, [isLoading, isAuthenticated, user?.role, pathname, router]);
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-[var(--bg-secondary)]">
+    <div className="flex min-h-dvh items-center justify-center bg-[var(--bg-secondary)]">
       <div className="text-center" role="status" aria-live="polite">
         <div className="mx-auto mb-4 h-8 w-8 animate-spin rounded-full border-4 border-[var(--border)] border-t-[var(--color-primary)]" />
         <p className="text-sm text-[var(--text-muted)]">Opening your account…</p>

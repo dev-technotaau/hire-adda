@@ -268,7 +268,7 @@ function MfaSection({ mfaEnabled }: { mfaEnabled: boolean }) {
           </div>
         </div>
 
-        <div className="flex items-center justify-between rounded-lg border border-[var(--border)] p-4">
+        <div className="flex items-center justify-between gap-3 rounded-lg border border-[var(--border)] p-4">
           <div className="flex items-center gap-3">
             <KeyRound className="h-5 w-5 text-[var(--text-muted)]" />
             <div>
@@ -800,7 +800,7 @@ function ActiveSessionsSection() {
   return (
     <>
       <Card variant="bordered">
-        <div className="mb-6 flex items-center justify-between">
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <div className="bg-primary-light flex h-10 w-10 items-center justify-center rounded-lg">
               <Monitor className="text-primary h-5 w-5" />

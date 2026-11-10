@@ -169,7 +169,7 @@ export default function CandidateDataPage() {
                       (kept while you search: find more by name and tick them too)
                     </span>
                   </p>
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap gap-2">
                     {canAssisted && (
                       <Button
                         size="sm"

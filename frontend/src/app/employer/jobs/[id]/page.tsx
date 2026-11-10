@@ -318,7 +318,7 @@ export default function JobDetailPage() {
                 )}
               </div>
             </div>
-            <div className="flex shrink-0 items-center gap-2">
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
               {canSearchCandidates && (
                 <Tooltip content="Find candidates that match this job">
                   <Link
@@ -1201,7 +1201,7 @@ export default function JobDetailPage() {
                           <span>Applied {formatRelativeDate(app.appliedAt)}</span>
                         </div>
                       </div>
-                      <div className="flex shrink-0 items-center gap-2">
+                      <div className="flex shrink-0 flex-wrap items-center gap-2">
                         {app.matchScore !== null && (
                           <span className="text-primary text-xs font-medium">
                             {Math.round(app.matchScore)}% match

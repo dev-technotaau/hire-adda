@@ -135,7 +135,7 @@ export default function EmailTemplatesPage() {
                 </p>
                 <div
                   data-lenis-prevent
-                  className="max-h-[calc(100vh-20rem)] space-y-3 overflow-y-auto"
+                  className="max-h-[calc(100dvh-20rem)] space-y-3 overflow-y-auto"
                 >
                   {grouped.length === 0 && (
                     <p className="px-3 py-6 text-center text-sm text-[var(--text-muted)]">

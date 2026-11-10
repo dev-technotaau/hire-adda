@@ -9,12 +9,15 @@
 import { useEffect, useState } from 'react';
 import { LogIn, X, Sparkles } from 'lucide-react';
 import { useAuthGate } from '@/hooks/use-auth-gate';
+import { useBottomBar } from '@/hooks/use-bottom-bar';
 
 const DISMISS_KEY = 'ha_sticky_cta_dismissed';
 
 export default function StickyMobileBottomCta() {
   const { isAuthenticated, gatedAction } = useAuthGate();
   const [dismissed, setDismissed] = useState(true); // Default hidden until hydrated
+  // The floating buttons in the corner move up above this strip
+  const barRef = useBottomBar();
 
   useEffect(() => {
     try {
@@ -28,7 +31,11 @@ export default function StickyMobileBottomCta() {
   if (isAuthenticated || dismissed) return null;
 
   return (
-    <div className="fixed inset-x-0 bottom-0 z-40 border-t border-[var(--border)] bg-white shadow-lg sm:hidden">
+    // pb-safe: clear of an iPhone's home indicator
+    <div
+      ref={barRef}
+      className="pb-safe fixed inset-x-0 bottom-0 z-40 border-t border-[var(--border)] bg-white shadow-lg sm:hidden"
+    >
       <div className="flex items-center gap-2 px-3 py-2">
         <div className="bg-primary flex h-9 w-9 flex-none items-center justify-center rounded-full text-white">
           <Sparkles className="h-4 w-4" />

@@ -112,10 +112,12 @@ function ChannelFab() {
   return (
     <div
       ref={rootRef}
-      /* Same corner and inset as the desktop button (`right-6 bottom-20`), so
-         it continues to stack 0.75rem above BackToTop's `bottom-6`. `md:hidden`
-         is what keeps tablet and desktop on the original control. */
-      className="fixed right-6 bottom-20 z-50 md:hidden print:hidden"
+      /* Same corner and inset as the desktop button (`fab-right fab-bottom-2`,
+         1.5rem in and 5rem up), so it continues to stack 0.75rem above
+         BackToTop's `fab-bottom`; both rise together above a bar along the
+         bottom and the home indicator. `md:hidden` is what keeps tablet and
+         desktop on the original control. */
+      className="fab-right fab-bottom-2 fixed z-50 md:hidden print:hidden"
     >
       {/* ── Menu. Anchored bottom-right so it grows UP and LEFT, away from
              both viewport edges — it can never push the document wider. ── */}
@@ -235,7 +237,7 @@ function ChatLink() {
       target="_blank"
       rel="noopener noreferrer"
       aria-label="Chat with us on WhatsApp"
-      className="fixed right-6 bottom-20 z-50 flex h-11 w-11 items-center justify-center rounded-full bg-[#25D366] shadow-lg transition-transform duration-200 focus-visible:ring-2 focus-visible:ring-[#25D366]/50 focus-visible:ring-offset-2 focus-visible:outline-none active:scale-95 motion-reduce:transition-none motion-reduce:active:scale-100 md:hidden print:hidden"
+      className="fab-right fab-bottom-2 fixed z-50 flex h-11 w-11 items-center justify-center rounded-full bg-[#25D366] shadow-lg transition-transform duration-200 focus-visible:ring-2 focus-visible:ring-[#25D366]/50 focus-visible:ring-offset-2 focus-visible:outline-none active:scale-95 motion-reduce:transition-none motion-reduce:active:scale-100 md:hidden print:hidden"
     >
       <BrandIcon name="whatsapp" className="h-5.5 w-5.5 text-white" />
     </a>

@@ -383,7 +383,7 @@ export default function CampaignDetailPage() {
         requiredRole={['ADMIN', 'SUPER_ADMIN']}
         requiredPermission="whatsapp.campaigns.view"
       >
-        <div className="flex flex-col items-center gap-3 p-10 text-center">
+        <div className="flex flex-col items-center gap-3 p-6 text-center sm:p-10">
           <p className="text-sm text-[var(--text-muted)]">Couldn’t load this campaign.</p>
           <Button
             variant="secondary"
@@ -495,7 +495,7 @@ export default function CampaignDetailPage() {
               </p>
             )}
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             {canLaunch && (
               <Button
                 leftIcon={<Play className="h-4 w-4" />}
@@ -701,7 +701,7 @@ export default function CampaignDetailPage() {
         {/* Sequence steps (drip) */}
         {isSequence && (
           <div className="space-y-3 rounded-xl border border-[var(--border)] bg-white p-4">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-sm font-semibold text-[var(--text)]">Sequence steps</h2>
                 <p className="mt-0.5 text-xs text-[var(--text-muted)]">
@@ -852,7 +852,7 @@ export default function CampaignDetailPage() {
         {/* A/B variants performance */}
         {showVariants && (
           <div className="space-y-3 rounded-xl border border-[var(--border)] bg-white p-4">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-sm font-semibold text-[var(--text)]">A/B variants</h2>
                 <p className="mt-0.5 text-xs text-[var(--text-muted)]">

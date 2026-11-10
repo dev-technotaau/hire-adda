@@ -328,7 +328,7 @@ export default function AdminLoginPage() {
   );
 
   return (
-    <div className="flex min-h-screen flex-col bg-[var(--bg-secondary)]">
+    <div className="flex min-h-dvh flex-col bg-[var(--bg-secondary)]">
       {/* Centered content — logo sits directly above the auth card
           (instead of a top-left header) so the Hire Adda brand reads
           first, then the Admin Portal headline inside the card.

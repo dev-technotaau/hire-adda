@@ -335,7 +335,7 @@ export default function SuperAdminWhatsappAnalyticsPage() {
       requiredPermission="whatsapp.analytics.view"
     >
       <div className="space-y-6">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <h1 className="flex items-center gap-2 text-2xl font-bold text-[var(--text)]">
             <BarChart3 className="h-6 w-6 text-emerald-600" /> WhatsApp Analytics
           </h1>
@@ -493,7 +493,7 @@ export default function SuperAdminWhatsappAnalyticsPage() {
                   </Bar>
                 </BarChart>
               </ResponsiveContainer>
-              <div className="grid grid-cols-3 gap-3 text-xs text-[var(--text-secondary)]">
+              <div className="grid grid-cols-1 gap-1.5 text-xs text-[var(--text-secondary)] sm:grid-cols-3 sm:gap-3">
                 <span>
                   Delivery rate:{' '}
                   <span className="font-semibold text-[var(--text)]">

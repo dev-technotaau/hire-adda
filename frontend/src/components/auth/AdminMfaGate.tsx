@@ -29,7 +29,7 @@ export default function AdminMfaGate({ children }: { children: React.ReactNode }
 
   if (!isHydrated) {
     return (
-      <div className="flex h-screen items-center justify-center">
+      <div className="flex h-dvh items-center justify-center">
         <Spinner size="lg" />
       </div>
     );

@@ -160,7 +160,7 @@ export default function OffPlatformTab() {
 
       {/* Toolbar */}
       <div className="flex flex-wrap items-center gap-2">
-        <div className="w-64">
+        <div className="w-full sm:w-64">
           <Input
             value={q}
             onChange={(e) => {
@@ -174,7 +174,7 @@ export default function OffPlatformTab() {
         <span className="text-sm text-[var(--text-muted)]">
           {total.toLocaleString()} candidate{total === 1 ? '' : 's'}
         </span>
-        <div className="ml-auto flex gap-2">
+        <div className="ml-auto flex flex-wrap gap-2">
           <Button
             variant="secondary"
             leftIcon={<Upload className="h-4 w-4" />}
@@ -241,7 +241,7 @@ export default function OffPlatformTab() {
             const contact = [c.email, c.phone].filter(Boolean).join(' · ');
             return (
               <div key={c.id} className="border-b border-[var(--border)] last:border-b-0">
-                <div className="flex items-center gap-3 px-4 py-3 hover:bg-[var(--bg-secondary)]">
+                <div className="flex flex-wrap items-center gap-3 px-4 py-3 hover:bg-[var(--bg-secondary)] sm:flex-nowrap">
                   <RowCheckbox checked={sel.isSelected(c.id)} onChange={() => sel.toggle(c.id)} />
 
                   <Tooltip content={isOpen ? 'Hide resumes' : 'Show resumes'}>
@@ -259,7 +259,7 @@ export default function OffPlatformTab() {
                     </button>
                   </Tooltip>
 
-                  <div className="min-w-0 flex-1">
+                  <div className="min-w-0 flex-1 max-sm:basis-[calc(100%-2.25rem)]">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="truncate font-semibold text-[var(--text)]">
                         {c.name || '—'}
@@ -295,7 +295,7 @@ export default function OffPlatformTab() {
                     {fmtDate(c.createdAt)}
                   </span>
 
-                  <div className="flex shrink-0 items-center gap-1">
+                  <div className="flex shrink-0 items-center gap-1 max-sm:ml-auto">
                     <Tooltip content="Add resumes">
                       <button
                         type="button"

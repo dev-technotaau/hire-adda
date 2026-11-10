@@ -24,7 +24,8 @@ const sizeStyles: Record<ModalSize, string> = {
   md: 'max-w-lg',
   lg: 'max-w-2xl',
   xl: 'max-w-4xl',
-  full: 'max-w-[calc(100vw-2rem)] max-h-[calc(100vh-2rem)]',
+  // As big as the screen allows: the overlay's padding is the margin
+  full: 'max-w-none',
 };
 
 function Modal({ isOpen, onClose, title, children, footer, size = 'md', className }: ModalProps) {
@@ -98,7 +99,12 @@ function Modal({ isOpen, onClose, title, children, footer, size = 'md', classNam
   return createPortal(
     <AnimatePresence>
       {isOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+        // The overlay's padding keeps the dialog clear of the screen edges
+        // and, on phones, of the notch and the home indicator; the dialog
+        // fills what is left at most (`max-h-full`), which follows the
+        // visible area as a mobile browser's toolbars show and hide (100vh
+        // didn't, and could put the footer buttons under the toolbar)
+        <div className="overlay-safe fixed inset-0 z-50 flex items-center justify-center">
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
@@ -128,14 +134,18 @@ function Modal({ isOpen, onClose, title, children, footer, size = 'md', classNam
             // `overflow-y-auto`, so scrolling inside the modal works
             // independently of this clip.
             className={cn(
-              'relative flex max-h-[calc(100vh-2rem)] w-full flex-col overflow-hidden rounded-xl bg-white shadow-[var(--shadow-xl)] outline-none',
+              'relative flex max-h-full w-full flex-col overflow-hidden rounded-xl bg-white shadow-[var(--shadow-xl)] outline-none',
               sizeStyles[size],
               className,
             )}
           >
             {title && (
-              <div className="flex items-center justify-between border-b border-[var(--border)] px-6 py-4">
-                <h2 id={titleId} className="text-lg font-semibold text-[var(--text)]">
+              // A long title wraps beside the close button (phones)
+              <div className="flex items-start justify-between gap-3 border-b border-[var(--border)] px-4 py-3 sm:px-6 sm:py-4">
+                <h2
+                  id={titleId}
+                  className="min-w-0 text-lg font-semibold break-words text-[var(--text)]"
+                >
                   {title}
                 </h2>
                 <Tooltip content="Close dialog">
@@ -143,7 +153,7 @@ function Modal({ isOpen, onClose, title, children, footer, size = 'md', classNam
                     type="button"
                     onClick={onClose}
                     aria-label="Close dialog"
-                    className="rounded-lg p-1.5 text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-secondary)] hover:text-[var(--text)]"
+                    className="shrink-0 rounded-lg p-1.5 text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-secondary)] hover:text-[var(--text)]"
                   >
                     <X className="h-5 w-5" />
                   </button>
@@ -162,10 +172,19 @@ function Modal({ isOpen, onClose, title, children, footer, size = 'md', classNam
                 </button>
               </Tooltip>
             )}
-            <div data-lenis-prevent className="flex-1 overflow-y-auto overscroll-contain px-6 py-4">
+            <div
+              data-lenis-prevent
+              className="flex-1 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6"
+            >
               {children}
             </div>
-            {footer && <div className="border-t border-[var(--border)] px-6 py-4">{footer}</div>}
+            {/* A row of footer buttons wraps on a narrow screen instead of
+                running past the dialog's edge */}
+            {footer && (
+              <div className="border-t border-[var(--border)] px-4 py-3 sm:px-6 sm:py-4 [&>div]:flex-wrap">
+                {footer}
+              </div>
+            )}
           </motion.div>
         </div>
       )}

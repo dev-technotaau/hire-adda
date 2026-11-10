@@ -110,7 +110,7 @@ export default function SuperAdminEmailSuppressionPage() {
       requiredPermission="email.suppression.view"
     >
       <div className="space-y-4">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <h1 className="flex items-center gap-2 text-2xl font-bold text-[var(--text)]">
             <Shield className="h-6 w-6 text-red-600" /> Suppression List
           </h1>
@@ -160,13 +160,13 @@ export default function SuperAdminEmailSuppressionPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative">
+          <div className="relative w-full sm:w-auto">
             <Search className="absolute top-2.5 left-2.5 h-4 w-4 text-[var(--text-muted)]" />
             <input
               value={q}
               onChange={(e) => setQ(e.target.value)}
               placeholder="Search…"
-              className="w-56 rounded-lg border border-[var(--border)] bg-white py-2 pr-3 pl-8 text-sm"
+              className="w-full rounded-lg border border-[var(--border)] bg-white py-2 pr-3 pl-8 text-sm sm:w-56"
             />
           </div>
           <div className="w-44">
@@ -334,10 +334,13 @@ function ImportModal({ onClose }: { onClose: () => void }) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+      className="overlay-safe fixed inset-0 z-50 flex items-center justify-center bg-black/40"
       data-lenis-prevent
     >
-      <div className="w-full max-w-lg rounded-xl bg-white p-5 shadow-xl">
+      <div
+        data-lenis-prevent
+        className="max-h-full w-full max-w-lg overflow-y-auto overscroll-contain rounded-xl bg-white p-5 shadow-xl"
+      >
         <h2 className="mb-1 text-lg font-bold text-[var(--text)]">Import suppressions</h2>
         <p className="mb-3 text-xs text-[var(--text-muted)]">
           Bulk-add addresses that must never receive a campaign. Duplicates are skipped.

@@ -369,11 +369,11 @@ export default function SuperAdminJobsPage() {
             {/* Bulk Actions Bar */}
             {selectedJobs.size > 0 && (
               <Card className="border-primary">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <p className="text-sm font-medium text-[var(--text)]">
                     {selectedJobs.size} job{selectedJobs.size !== 1 ? 's' : ''} selected
                   </p>
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap gap-2">
                     <Button
                       variant="outline"
                       size="sm"
@@ -723,11 +723,11 @@ export default function SuperAdminJobsPage() {
                       </div>
 
                       {/* Status + Actions */}
-                      <div className="flex shrink-0 items-center gap-3">
+                      <div className="flex shrink-0 flex-wrap items-center gap-3">
                         <Badge variant={getStatusBadgeVariant(job.status)}>
                           {JOB_STATUS_LABELS[job.status] || job.status}
                         </Badge>
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <Tooltip content="View job details">
                             <Link href={`/super-admin/jobs/${job.id}`}>
                               <Button

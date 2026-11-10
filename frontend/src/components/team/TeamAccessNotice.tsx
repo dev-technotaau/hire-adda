@@ -116,7 +116,7 @@ function NoticeCard({
   footer?: ReactNode;
 }) {
   return (
-    <div className="mx-auto max-w-xl rounded-2xl border border-[var(--border)] bg-white p-8 text-center shadow-sm">
+    <div className="mx-auto max-w-xl rounded-2xl border border-[var(--border)] bg-white p-5 text-center shadow-sm sm:p-8">
       <div
         className={
           tone === 'amber'
@@ -152,7 +152,7 @@ export function TeamGuard({
   const team = useTeamContext();
   if (team.isLoading) {
     return (
-      <div className="flex min-h-[40vh] items-center justify-center">
+      <div className="flex min-h-[40dvh] items-center justify-center">
         <Spinner size="lg" />
       </div>
     );

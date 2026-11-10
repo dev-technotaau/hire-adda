@@ -439,7 +439,7 @@ const AutoSuggest = forwardRef<AutoSuggestRef, AutoSuggestProps>(
         (filteredSuggestions.length > 0 || showCreate || isLoading || anyAdditionalContent));
 
     return (
-      <div className={cn('relative w-full', className)} ref={containerRef}>
+      <div className={cn('relative w-full max-w-full', className)} ref={containerRef}>
         {/* Label */}
         {label && (
           <label htmlFor={inputId} className="mb-1.5 block text-sm font-medium text-[var(--text)]">

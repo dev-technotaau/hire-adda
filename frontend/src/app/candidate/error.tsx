@@ -14,7 +14,7 @@ export default function Error({
   }, [error]);
 
   return (
-    <div className="flex min-h-[50vh] flex-col items-center justify-center gap-4">
+    <div className="flex min-h-[50dvh] flex-col items-center justify-center gap-4">
       <h2 className="text-xl font-semibold text-[var(--text)]">Something went wrong</h2>
       <p className="text-[var(--text-light)]">{error.message || 'An unexpected error occurred'}</p>
       <button

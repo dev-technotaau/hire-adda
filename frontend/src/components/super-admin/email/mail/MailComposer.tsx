@@ -218,7 +218,7 @@ export default function MailComposer({
     'rounded px-2 py-0.5 text-xs font-medium text-[var(--text-tertiary)] transition-colors hover:bg-[var(--bg-secondary)] hover:text-[var(--text)]';
 
   const footer = (
-    <div className="flex items-center justify-between gap-2">
+    <div className="flex flex-wrap items-center justify-between gap-2">
       <Button variant="ghost" onClick={onClose} disabled={busy}>
         Discard
       </Button>

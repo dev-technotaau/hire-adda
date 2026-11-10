@@ -3,6 +3,7 @@
 import { X, GitCompareArrows } from 'lucide-react';
 import Button from '@/components/ui/Button';
 import Tooltip from '@/components/ui/Tooltip';
+import { useBottomBar } from '@/hooks/use-bottom-bar';
 import type { Job } from '@/types/job';
 
 interface CompareBarProps {
@@ -13,17 +14,24 @@ interface CompareBarProps {
 }
 
 export default function CompareBar({ jobs, onRemove, onClear, onCompare }: CompareBarProps) {
+  // The floating buttons in the corner move up above this tray
+  const barRef = useBottomBar();
   if (jobs.length === 0) return null;
 
   return (
-    <div className="fixed inset-x-0 bottom-0 z-40 border-t border-[var(--border)] bg-white/95 shadow-[0_-4px_12px_rgba(0,0,0,0.08)] backdrop-blur-sm">
-      <div className="mx-auto flex max-w-7xl items-center gap-3 px-4 py-3">
+    // pb-safe / px-safe: clear of an iPhone's home indicator and, on its side, its notch
+    <div
+      ref={barRef}
+      className="pb-safe px-safe fixed inset-x-0 bottom-0 z-40 border-t border-[var(--border)] bg-white/95 shadow-[0_-4px_12px_rgba(0,0,0,0.08)] backdrop-blur-sm"
+    >
+      {/* On a phone the picks get their own row above the label and buttons */}
+      <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 sm:flex-nowrap">
         <GitCompareArrows className="text-primary h-4 w-4 shrink-0" />
         <span className="shrink-0 text-xs font-medium text-[var(--text-secondary)]">
           Compare ({jobs.length}/3)
         </span>
 
-        <div className="flex flex-1 items-center gap-2 overflow-x-auto">
+        <div className="flex flex-1 items-center gap-2 overflow-x-auto max-sm:order-first max-sm:basis-full">
           {jobs.map((job) => (
             <span
               key={job.id}
@@ -44,7 +52,7 @@ export default function CompareBar({ jobs, onRemove, onClear, onCompare }: Compa
           ))}
         </div>
 
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="ml-auto flex shrink-0 items-center gap-2">
           <Button
             variant="ghost"
             size="sm"

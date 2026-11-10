@@ -2,7 +2,10 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Menu, Pencil } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import Button from '@/components/ui/Button';
+import { cn } from '@/lib/utils';
 import { showToast } from '@/components/ui/Toast';
 import { confirmDialog, promptDialog } from '@/components/ui/dialog-service';
 import { useSocket } from '@/hooks/use-socket';
@@ -94,6 +97,16 @@ export default function SuperAdminWebmailPage() {
   const [selectedUids, setSelectedUids] = useState<number[]>([]);
   const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
   const [selectedThreadIds, setSelectedThreadIds] = useState<string[]>([]);
+  // Below xl the accounts and folders open as a drawer over the list
+  const [foldersOpen, setFoldersOpen] = useState(false);
+  useEffect(() => {
+    if (!foldersOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setFoldersOpen(false);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [foldersOpen]);
 
   const [composer, setComposer] = useState<{ open: boolean; initial: ComposerInitial }>({
     open: false,
@@ -736,12 +749,39 @@ export default function SuperAdminWebmailPage() {
       />
     );
 
+  // Over the list below xl: the open folder (tap for the accounts and
+  // folders drawer) and Compose, which otherwise sits in that drawer
+  const foldersBar = (
+    <div className="flex shrink-0 items-center gap-2 border-b border-[var(--border)] px-2 py-1.5 xl:hidden">
+      <button
+        type="button"
+        onClick={() => setFoldersOpen(true)}
+        aria-expanded={foldersOpen}
+        aria-label="Accounts and folders"
+        className="flex min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-sm font-medium text-[var(--text)] hover:bg-[var(--bg-secondary)]"
+      >
+        <Menu className="h-4 w-4 shrink-0" />
+        <span className="truncate">
+          {folders.find((f) => f.path === activeFolder)?.name ?? 'Folders'}
+        </span>
+      </button>
+      <Button
+        size="sm"
+        leftIcon={<Pencil className="h-4 w-4" />}
+        className="ml-auto shrink-0"
+        onClick={openCompose}
+      >
+        Compose
+      </Button>
+    </div>
+  );
+
   return (
     <DashboardLayout
       requiredRole={['ADMIN', 'SUPER_ADMIN']}
       requiredPermission="email.mailbox.view"
     >
-      <div className="flex h-[calc(100vh-8rem)] min-h-[520px] overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--bg)]">
+      <div className="relative flex h-[calc(100dvh-8rem)] min-h-[520px] overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--bg)]">
         {noAccounts ? (
           <div className="flex flex-1 flex-col items-center justify-center gap-4 p-8 text-center">
             <h2 className="text-lg font-semibold text-[var(--text)]">Connect a mailbox</h2>
@@ -758,33 +798,67 @@ export default function SuperAdminWebmailPage() {
           </div>
         ) : (
           <>
-            <MailSidebar
-              accounts={accounts}
-              activeAccountId={activeAccountId}
-              onSelectAccount={setSelectedAccountId}
-              folders={folders}
-              activeFolder={activeFolder}
-              onSelectFolder={setSelectedFolder}
-              foldersLoading={foldersQuery.isLoading}
-              onCompose={openCompose}
-              onManageAccounts={() => setAccountModal({ open: true, account: activeAccount })}
-              onAddAccount={() => setAccountModal({ open: true, account: null })}
-              onCreateFolder={createFolderPrompt}
-              onRenameFolder={renameFolderPrompt}
-              onDeleteFolder={deleteFolderConfirm}
-              onRefresh={refreshAll}
-            />
+            {/* Accounts and folders: a column from xl up. Below that the
+                three columns left the message a sliver (and on a phone the
+                list), so they open as a drawer from the bar over the list */}
+            <div
+              className={cn(
+                'shrink-0 xl:static xl:z-auto xl:flex xl:max-w-none xl:shadow-none',
+                foldersOpen
+                  ? 'absolute inset-y-0 left-0 z-30 flex max-w-[85%] shadow-xl'
+                  : 'hidden',
+              )}
+            >
+              <MailSidebar
+                accounts={accounts}
+                activeAccountId={activeAccountId}
+                onSelectAccount={setSelectedAccountId}
+                folders={folders}
+                activeFolder={activeFolder}
+                onSelectFolder={(path) => {
+                  setSelectedFolder(path);
+                  setFoldersOpen(false);
+                }}
+                foldersLoading={foldersQuery.isLoading}
+                onCompose={() => {
+                  setFoldersOpen(false);
+                  openCompose();
+                }}
+                onManageAccounts={() => setAccountModal({ open: true, account: activeAccount })}
+                onAddAccount={() => setAccountModal({ open: true, account: null })}
+                onCreateFolder={createFolderPrompt}
+                onRenameFolder={renameFolderPrompt}
+                onDeleteFolder={deleteFolderConfirm}
+                onRefresh={refreshAll}
+              />
+            </div>
+            {foldersOpen && (
+              <div
+                aria-hidden
+                className="absolute inset-0 z-20 bg-black/30 xl:hidden"
+                onClick={() => setFoldersOpen(false)}
+              />
+            )}
 
-            <div className="hidden w-full max-w-md flex-shrink-0 border-r border-[var(--border)] md:flex md:flex-col">
+            {/* 20rem beside the message until 2xl, where there's room for 28 */}
+            <div className="hidden w-80 flex-shrink-0 flex-col border-r border-[var(--border)] md:flex 2xl:w-full 2xl:max-w-md">
+              {foldersBar}
               {renderList()}
             </div>
 
             {/* Mobile: list until an item is open, then the reader */}
-            <div className="flex w-full flex-1 flex-col md:hidden">
-              {hasOpen ? renderReader() : renderList()}
+            <div className="flex w-full min-w-0 flex-1 flex-col md:hidden">
+              {hasOpen ? (
+                renderReader()
+              ) : (
+                <>
+                  {foldersBar}
+                  {renderList()}
+                </>
+              )}
             </div>
 
-            <div className="hidden flex-1 md:flex md:flex-col">{renderReader()}</div>
+            <div className="hidden min-w-0 flex-1 md:flex md:flex-col">{renderReader()}</div>
           </>
         )}
       </div>

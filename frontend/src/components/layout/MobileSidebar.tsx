@@ -134,15 +134,20 @@ export default function MobileSidebar() {
       {/* Panel */}
       <aside
         className={cn(
-          'absolute inset-y-0 left-0 flex w-72 flex-col bg-white shadow-xl transition-transform duration-300 ease-in-out',
-          sidebarOpen ? 'translate-x-0' : '-translate-x-full',
+          // Never wider than most of the screen (a 280px folded phone), and
+          // clear of the notch in landscape
+          'pl-safe absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col bg-white transition-transform duration-300 ease-in-out',
+          // The shadow only while open: a closed drawer sits just off the
+          // screen's left edge, and its shadow showed as a grey strip there
+          sidebarOpen ? 'translate-x-0 shadow-xl' : '-translate-x-full',
         )}
         role="dialog"
         aria-modal="true"
         aria-label="Navigation"
       >
-        {/* Header */}
-        <div className="flex h-20 items-center justify-between border-b border-[var(--border)] px-4">
+        {/* Header. On a phone in landscape (a short screen) the fixed rows
+            above and below the list are tighter, so more of the list shows. */}
+        <div className="flex h-20 shrink-0 items-center justify-between border-b border-[var(--border)] px-4 [@media(max-height:520px)]:h-16">
           <Logo size="sm" href={dashboardPath} />
           <Tooltip content="Close sidebar">
             <button
@@ -157,7 +162,7 @@ export default function MobileSidebar() {
 
         {/* User info */}
         {user && (
-          <div className="flex items-center gap-3 border-b border-[var(--border)] px-4 py-3">
+          <div className="flex shrink-0 items-center gap-3 border-b border-[var(--border)] px-4 py-3 [@media(max-height:520px)]:py-2">
             {companyLogo && (
               <img
                 src={companyLogo}
@@ -204,20 +209,22 @@ export default function MobileSidebar() {
           />
         </nav>
 
-        {/* Footer */}
-        <div className="border-t border-[var(--border)] p-3">
-          <Tooltip content="Sign out of your account">
-            <button
-              onClick={() => {
-                setSidebarOpen(false);
-                logout();
-              }}
-              className="text-error hover:bg-error-light flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors"
-            >
-              <LogOut className="h-5 w-5" />
-              Logout
-            </button>
-          </Tooltip>
+        {/* Footer (clear of the home indicator) */}
+        <div className="pb-safe shrink-0 border-t border-[var(--border)]">
+          <div className="p-3 [@media(max-height:520px)]:p-2">
+            <Tooltip content="Sign out of your account">
+              <button
+                onClick={() => {
+                  setSidebarOpen(false);
+                  logout();
+                }}
+                className="text-error hover:bg-error-light flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors [@media(max-height:520px)]:py-2"
+              >
+                <LogOut className="h-5 w-5" />
+                Logout
+              </button>
+            </Tooltip>
+          </div>
         </div>
       </aside>
     </div>

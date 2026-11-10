@@ -101,8 +101,11 @@ export default function HomeJobCard({ job, isGuest }: Props) {
         className="bg-primary absolute inset-x-0 top-0 h-1 origin-left scale-x-0 transition-transform duration-300 group-hover:scale-x-100"
       />
 
-      {/* Header: logo · title · company · save */}
-      <div className="flex items-start gap-3">
+      {/* Header: logo · title · company · save. Below 360px the carousel card
+          left the title ~80px between the logo and the save button ("Cyberse…"),
+          so there the title and company take their own full-width line under
+          the logo and the save button, and the title gets two lines. */}
+      <div className="flex items-start gap-3 max-[360px]:flex-wrap">
         <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--bg-secondary)]">
           {job.isConfidential ? (
             <Briefcase className="h-6 w-6 text-[var(--text-muted)]" />
@@ -122,11 +125,11 @@ export default function HomeJobCard({ job, isGuest }: Props) {
           )}
         </div>
 
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 max-[360px]:order-last max-[360px]:basis-full">
           <div className="flex flex-wrap items-center gap-1.5">
             <Link
               href={href}
-              className="hover:text-primary line-clamp-1 font-semibold text-[var(--text)] transition-colors"
+              className="hover:text-primary line-clamp-1 font-semibold text-[var(--text)] transition-colors max-[360px]:line-clamp-2"
             >
               {job.title}
             </Link>
@@ -171,7 +174,7 @@ export default function HomeJobCard({ job, isGuest }: Props) {
           type="button"
           onClick={handleSave}
           aria-label={guest ? 'Sign in to save' : 'Save job'}
-          className="hover:text-primary -mt-1 -mr-1 flex-none cursor-pointer rounded-lg p-2 text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-secondary)]"
+          className="hover:text-primary -mt-1 -mr-1 flex-none cursor-pointer rounded-lg p-2 text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-secondary)] max-[360px]:ml-auto"
         >
           <Bookmark className="h-5 w-5" />
         </button>

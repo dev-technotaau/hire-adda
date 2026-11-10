@@ -166,7 +166,7 @@ function SetsListView({ onOpen }: { onOpen: (set: EmailContactSet) => void }) {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="flex items-center gap-2 text-2xl font-bold text-[var(--text)]">
           <ListChecks className="h-6 w-6 text-blue-600" /> Contact Sets
         </h1>
@@ -210,7 +210,7 @@ function SetsListView({ onOpen }: { onOpen: (set: EmailContactSet) => void }) {
         )}
         {isLoading && <p className="p-6 text-center text-sm text-[var(--text-muted)]">Loading…</p>}
         {!isLoading && sets.length === 0 && (
-          <div className="p-10 text-center">
+          <div className="p-6 text-center sm:p-10">
             <ListChecks className="mx-auto mb-2 h-8 w-8 text-[var(--text-muted)]" />
             <p className="text-sm text-[var(--text-muted)]">
               No sets yet. Create one to group contacts into a reusable list.
@@ -220,10 +220,10 @@ function SetsListView({ onOpen }: { onOpen: (set: EmailContactSet) => void }) {
         {sets.map((s) => (
           <div
             key={s.id}
-            className="flex items-center gap-3 border-b border-[var(--border)] px-4 py-3 last:border-b-0 hover:bg-[var(--bg-secondary)]"
+            className="flex flex-wrap items-center gap-3 border-b border-[var(--border)] px-4 py-3 last:border-b-0 hover:bg-[var(--bg-secondary)]"
           >
             <RowCheckbox checked={setSel.isSelected(s.id)} onChange={() => setSel.toggle(s.id)} />
-            <div className="min-w-0 flex-1">
+            <div className="min-w-0 flex-1 basis-48">
               <div className="flex items-center gap-2">
                 <button
                   onClick={() => onOpen(s)}
@@ -239,7 +239,7 @@ function SetsListView({ onOpen }: { onOpen: (set: EmailContactSet) => void }) {
                 <p className="truncate text-xs text-[var(--text-muted)]">{s.description}</p>
               )}
             </div>
-            <div className="flex shrink-0 items-center gap-1">
+            <div className="ml-auto flex flex-wrap items-center gap-1">
               <Button size="sm" variant="secondary" onClick={() => onOpen(s)}>
                 Open
               </Button>
@@ -325,10 +325,13 @@ function SetFormModal({ set, onClose }: { set?: EmailContactSet; onClose: () => 
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+      className="overlay-safe fixed inset-0 z-50 flex items-center justify-center bg-black/40"
       data-lenis-prevent
     >
-      <div className="w-full max-w-lg rounded-xl bg-white p-5 shadow-xl">
+      <div
+        data-lenis-prevent
+        className="max-h-full w-full max-w-lg overflow-y-auto overscroll-contain rounded-xl bg-white p-5 shadow-xl"
+      >
         <h2 className="mb-3 text-lg font-bold text-[var(--text)]">
           {set ? 'Edit set' : 'New set'}
         </h2>
@@ -418,8 +421,8 @@ function SetMembersView({ set, onBack }: { set: EmailContactSet; onBack: () => v
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex min-w-0 flex-1 basis-56 items-center gap-3">
           <Tooltip content="Back to sets">
             <button
               onClick={onBack}
@@ -438,7 +441,7 @@ function SetMembersView({ set, onBack }: { set: EmailContactSet; onBack: () => v
             </p>
           </div>
         </div>
-        <div className="flex shrink-0 gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button
             variant="secondary"
             leftIcon={<ListPlus className="h-4 w-4" />}
@@ -452,7 +455,7 @@ function SetMembersView({ set, onBack }: { set: EmailContactSet; onBack: () => v
         </div>
       </div>
 
-      <div className="relative">
+      <div className="relative w-full sm:w-auto">
         <Search className="absolute top-2.5 left-2.5 h-4 w-4 text-[var(--text-muted)]" />
         <input
           value={q}
@@ -461,7 +464,7 @@ function SetMembersView({ set, onBack }: { set: EmailContactSet; onBack: () => v
             setPage(1);
           }}
           placeholder="Search email or name…"
-          className="w-64 rounded-lg border border-[var(--border)] bg-white py-2 pr-3 pl-8 text-sm"
+          className="w-full rounded-lg border border-[var(--border)] bg-white py-2 pr-3 pl-8 text-sm sm:w-64"
         />
       </div>
 
@@ -621,7 +624,7 @@ function ContactPickerModal({ set, onClose }: { set: EmailContactSet; onClose: (
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
       data-lenis-prevent
     >
-      <div className="flex max-h-[85vh] w-full max-w-lg flex-col rounded-xl bg-white p-5 shadow-xl">
+      <div className="flex max-h-[85dvh] w-full max-w-lg flex-col rounded-xl bg-white p-5 shadow-xl">
         <h2 className="text-lg font-bold text-[var(--text)]">Add contacts</h2>
         <p className="mb-3 truncate text-xs text-[var(--text-muted)]">into “{set.name}”</p>
 
@@ -761,7 +764,7 @@ function AddMembersModal({ set, onClose }: { set: EmailContactSet; onClose: () =
       data-lenis-prevent
     >
       <div
-        className="max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-xl bg-white p-5 shadow-xl"
+        className="max-h-[85dvh] w-full max-w-lg overflow-y-auto rounded-xl bg-white p-5 shadow-xl"
         data-lenis-prevent
       >
         <h2 className="mb-1 text-lg font-bold text-[var(--text)]">Add members</h2>

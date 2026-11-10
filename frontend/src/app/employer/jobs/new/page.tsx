@@ -614,7 +614,7 @@ export default function PostJobPage() {
    * Without this, moving between steps left the scroll position where it was —
    * so after filling a long step you'd land part-way down (often at the very
    * bottom of) the next one, with its heading and first fields off screen. The
-   * page scrolls the window (DashboardLayout is `min-h-screen`, not an
+   * page scrolls the window (DashboardLayout is `min-h-dvh`, not an
    * overflow container), so scrolling the anchor into view is enough.
    *
    * The scroll is deferred to the next frame on purpose: React has not
@@ -808,14 +808,14 @@ export default function PostJobPage() {
             </div>
           )}
 
-          <div ref={formTopRef} className="flex items-center justify-between">
+          <div ref={formTopRef} className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h1 className="text-2xl font-bold text-[var(--text)]">Post a New Job</h1>
               <p className="mt-1 text-sm text-[var(--text-muted)]">
                 Fill in the details to create a job posting
               </p>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Button
                 variant="outline"
                 size="sm"
@@ -2571,8 +2571,9 @@ export default function PostJobPage() {
             )}
           </Card>
 
-          {/* Navigation Buttons */}
-          <div className="flex items-center justify-between">
+          {/* Navigation Buttons. On a phone the step count sits on its own
+              line above them, so Back and the next action keep their room */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <Button
               variant="outline"
               onClick={handleBack}
@@ -2581,7 +2582,7 @@ export default function PostJobPage() {
             >
               <ChevronLeft className="mr-1 h-4 w-4" /> Back
             </Button>
-            <span className="text-sm text-[var(--text-muted)]">
+            <span className="text-sm text-[var(--text-muted)] max-sm:order-first max-sm:basis-full max-sm:text-center">
               Step {step + 1} of {steps.length}
             </span>
             {step < 5 && editFromReview ? (

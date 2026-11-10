@@ -448,8 +448,11 @@ export default function SavedCandidatesPage() {
         {/* Buying CV unlocks (adding a candidate to a job found none left) */}
         {upgrade.modal}
         {jobPickerOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-            <div className="w-full max-w-lg rounded-xl bg-[var(--bg)] shadow-xl">
+          <div className="overlay-safe fixed inset-0 z-50 flex items-center justify-center bg-black/50">
+            <div
+              data-lenis-prevent
+              className="max-h-full w-full max-w-lg overflow-y-auto overscroll-contain rounded-xl bg-[var(--bg)] shadow-xl"
+            >
               <div className="flex items-center justify-between border-b border-[var(--border)] p-4">
                 <h3 className="text-lg font-semibold text-[var(--text)]">
                   {jobPickerAction === 'shortlist' ? 'Shortlist' : 'Select'} for Job
@@ -866,7 +869,7 @@ function SavedCandidateCard({
               )}
             </div>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Link href={ROUTES.EMPLOYER.CANDIDATE_DETAIL(candidate.id)}>
               <Button size="sm" tooltip="View profile">
                 View Profile

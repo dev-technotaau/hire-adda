@@ -23,10 +23,19 @@ const variantStyles: Record<CardVariant, string> = {
   elevated: 'border border-[var(--border)] bg-white shadow-[var(--shadow-md)]',
 };
 
+// Tighter below sm: on a 320px phone a card's own padding was taking a
+// sixth of the width. From sm up, as before.
 const paddingStyles: Record<CardPadding, string> = {
   sm: 'p-4',
-  md: 'p-6',
-  lg: 'p-8',
+  md: 'p-4 sm:p-6',
+  lg: 'p-5 sm:p-8',
+};
+
+// The header and footer bands line up with the body's padding
+const bandStyles: Record<CardPadding, string> = {
+  sm: 'px-4 py-3',
+  md: 'px-4 py-3 sm:px-6 sm:py-4',
+  lg: 'px-5 py-4 sm:px-8 sm:py-5',
 };
 
 function Card({
@@ -64,25 +73,11 @@ function Card({
       role={onClick ? 'button' : undefined}
     >
       {header && (
-        <div
-          className={cn(
-            'border-b border-[var(--border)]',
-            padding === 'sm' ? 'px-4 py-3' : padding === 'md' ? 'px-6 py-4' : 'px-8 py-5',
-          )}
-        >
-          {header}
-        </div>
+        <div className={cn('border-b border-[var(--border)]', bandStyles[padding])}>{header}</div>
       )}
       <div className={paddingStyles[padding]}>{children}</div>
       {footer && (
-        <div
-          className={cn(
-            'border-t border-[var(--border)]',
-            padding === 'sm' ? 'px-4 py-3' : padding === 'md' ? 'px-6 py-4' : 'px-8 py-5',
-          )}
-        >
-          {footer}
-        </div>
+        <div className={cn('border-t border-[var(--border)]', bandStyles[padding])}>{footer}</div>
       )}
     </div>
   );

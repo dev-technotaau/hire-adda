@@ -214,7 +214,7 @@ export default function ChangesPage() {
         <p className="py-8 text-center text-sm text-red-600">Could not load the change feed.</p>
       )}
       {!isLoading && rows.length === 0 && (
-        <p className="rounded-xl border border-[var(--border)] bg-white p-8 text-center text-sm text-[var(--text-muted)]">
+        <p className="rounded-xl border border-[var(--border)] bg-white p-5 text-center text-sm text-[var(--text-muted)] sm:p-8">
           No changes match.
         </p>
       )}

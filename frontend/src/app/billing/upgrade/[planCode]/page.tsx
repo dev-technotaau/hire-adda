@@ -166,7 +166,7 @@ export default function UpgradePage() {
   if (phase === 'loading') {
     return (
       <DashboardLayout>
-        <div className="flex min-h-[50vh] items-center justify-center">
+        <div className="flex min-h-[50dvh] items-center justify-center">
           <Spinner size="lg" />
         </div>
       </DashboardLayout>
@@ -378,7 +378,7 @@ export default function UpgradePage() {
 
         {/* Confirm */}
         <Card padding="lg" className="mt-6">
-          <div className="flex items-center justify-between gap-3">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <p className="text-sm text-[var(--text-muted)]">
               {preview.changeType === 'UPGRADE' && 'Activates immediately on payment.'}
               {preview.changeType === 'DOWNGRADE' &&

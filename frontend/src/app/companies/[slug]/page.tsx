@@ -819,27 +819,33 @@ export default async function CompanyDetailPage({
                 </h3>
                 <dl className="space-y-2 text-sm">
                   {company.foundedYear && (
-                    <div className="flex justify-between">
+                    <div className="flex justify-between gap-3">
                       <dt className="text-[var(--text-muted)]">Founded</dt>
-                      <dd className="font-medium text-[var(--text)]">{company.foundedYear}</dd>
+                      <dd className="text-right font-medium text-[var(--text)]">
+                        {company.foundedYear}
+                      </dd>
                     </div>
                   )}
                   {company.companySize && (
-                    <div className="flex justify-between">
+                    <div className="flex justify-between gap-3">
                       <dt className="text-[var(--text-muted)]">Size</dt>
-                      <dd className="font-medium text-[var(--text)]">{company.companySize}</dd>
+                      <dd className="text-right font-medium text-[var(--text)]">
+                        {company.companySize}
+                      </dd>
                     </div>
                   )}
                   {company.industry && (
-                    <div className="flex justify-between">
+                    <div className="flex justify-between gap-3">
                       <dt className="text-[var(--text-muted)]">Industry</dt>
-                      <dd className="font-medium text-[var(--text)]">{company.industry}</dd>
+                      <dd className="text-right font-medium text-[var(--text)]">
+                        {company.industry}
+                      </dd>
                     </div>
                   )}
                   {(company.city || company.headquarters) && (
-                    <div className="flex justify-between">
+                    <div className="flex justify-between gap-3">
                       <dt className="text-[var(--text-muted)]">Location</dt>
-                      <dd className="font-medium text-[var(--text)]">
+                      <dd className="text-right font-medium text-[var(--text)]">
                         {company.city ?? company.headquarters}
                       </dd>
                     </div>

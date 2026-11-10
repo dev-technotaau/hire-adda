@@ -32,14 +32,18 @@ const sizeStyles: Record<TagSize, string> = {
 function Tag({ label, onRemove, variant = 'default', size = 'md', className }: TagProps) {
   return (
     <span
+      // Never wider than its row: a long skill ("Cross-functional
+      // Collaboration") ends in an ellipsis on a narrow phone instead of
+      // pushing the page sideways; the title keeps the full text
+      title={label}
       className={cn(
-        'inline-flex items-center rounded-md font-medium whitespace-nowrap transition-colors duration-200',
+        'inline-flex max-w-full items-center rounded-md font-medium whitespace-nowrap transition-colors duration-200',
         variantStyles[variant],
         sizeStyles[size],
         className,
       )}
     >
-      {label}
+      <span className="min-w-0 truncate">{label}</span>
       {onRemove && (
         <Tooltip content={`Remove ${label}`}>
           <button

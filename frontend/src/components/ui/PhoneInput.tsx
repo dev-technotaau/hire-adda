@@ -356,7 +356,8 @@ const PhoneInput = forwardRef<HTMLInputElement, PhoneInputProps>(
             {dropdownOpen && (
               <div
                 className={cn(
-                  'absolute left-0 z-50 w-72 rounded-lg border border-[var(--border)] bg-[var(--bg)] shadow-lg',
+                  // Capped so it ends inside a 280-320px phone's screen
+                  'absolute left-0 z-50 w-72 max-w-[calc(100vw-3rem)] rounded-lg border border-[var(--border)] bg-[var(--bg)] shadow-lg',
                   dropdownPlacement === 'top' ? 'bottom-full mb-1' : 'top-full mt-1',
                 )}
               >
@@ -425,7 +426,9 @@ const PhoneInput = forwardRef<HTMLInputElement, PhoneInputProps>(
             value={localValue}
             onChange={handleChange}
             className={cn(
-              'w-full bg-transparent px-3 text-[var(--text)] placeholder:text-[var(--text-muted)]',
+              // min-w-0: narrower than a text field's built-in width when the
+              // field is (a 280px phone), instead of pushing past its border
+              'w-full min-w-0 bg-transparent px-3 text-[var(--text)] placeholder:text-[var(--text-muted)]',
               'focus:outline-none',
               'disabled:cursor-not-allowed',
               sizeStyles[inputSize],

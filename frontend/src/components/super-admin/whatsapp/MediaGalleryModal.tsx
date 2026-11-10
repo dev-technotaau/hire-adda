@@ -86,7 +86,7 @@ function MediaTile({ message }: { message: WaMessage }) {
             <span>{message.type.toLowerCase()}</span>
           </div>
         )}
-        <span className="absolute top-1 right-1 rounded bg-black/40 p-1 text-white opacity-0 transition-opacity group-hover:opacity-100">
+        <span className="absolute top-1 right-1 rounded bg-black/40 p-1 text-white opacity-0 transition-opacity group-hover:opacity-100 [@media(hover:none)]:opacity-100">
           <Download className="h-3 w-3" />
         </span>
       </button>

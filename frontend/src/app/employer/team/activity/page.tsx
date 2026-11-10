@@ -79,7 +79,7 @@ function ActivityView() {
             options={ACTIONS}
             value={action}
             onChange={setAction}
-            className="w-56"
+            className="w-full sm:w-56"
             clearable={false}
           />
         }

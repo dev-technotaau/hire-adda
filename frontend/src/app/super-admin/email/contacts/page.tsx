@@ -287,11 +287,11 @@ export default function SuperAdminEmailContactsPage() {
       requiredPermission="email.contacts.view"
     >
       <div className="space-y-4">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <h1 className="flex items-center gap-2 text-2xl font-bold text-[var(--text)]">
             <Users className="h-6 w-6 text-blue-600" /> Email Contacts
           </h1>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button
               variant="secondary"
               leftIcon={<Download className="h-4 w-4" />}
@@ -313,7 +313,7 @@ export default function SuperAdminEmailContactsPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative">
+          <div className="relative w-full sm:w-auto">
             <Search className="absolute top-2.5 left-2.5 h-4 w-4 text-[var(--text-muted)]" />
             <input
               value={q}
@@ -322,7 +322,7 @@ export default function SuperAdminEmailContactsPage() {
                 setPage(1);
               }}
               placeholder="Search email or name…"
-              className="w-64 rounded-lg border border-[var(--border)] bg-white py-2 pr-3 pl-8 text-sm"
+              className="w-full rounded-lg border border-[var(--border)] bg-white py-2 pr-3 pl-8 text-sm sm:w-64"
             />
           </div>
           <div className="w-44">
@@ -655,10 +655,13 @@ function AddContactModal({ onClose }: { onClose: () => void }) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+      className="overlay-safe fixed inset-0 z-50 flex items-center justify-center bg-black/40"
       data-lenis-prevent
     >
-      <div className="w-full max-w-lg rounded-xl bg-white p-5 shadow-xl">
+      <div
+        data-lenis-prevent
+        className="max-h-full w-full max-w-lg overflow-y-auto overscroll-contain rounded-xl bg-white p-5 shadow-xl"
+      >
         <h2 className="mb-3 text-lg font-bold text-[var(--text)]">Add contact</h2>
         <div className="space-y-3">
           <Input
@@ -721,10 +724,13 @@ function EditContactModal({ contact, onClose }: { contact: EmailContact; onClose
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+      className="overlay-safe fixed inset-0 z-50 flex items-center justify-center bg-black/40"
       data-lenis-prevent
     >
-      <div className="w-full max-w-lg rounded-xl bg-white p-5 shadow-xl">
+      <div
+        data-lenis-prevent
+        className="max-h-full w-full max-w-lg overflow-y-auto overscroll-contain rounded-xl bg-white p-5 shadow-xl"
+      >
         <h2 className="mb-1 text-lg font-bold text-[var(--text)]">Edit contact</h2>
         <p className="mb-3 truncate text-xs text-[var(--text-muted)]">{contact.email}</p>
         <div className="space-y-3">
@@ -869,7 +875,10 @@ function ImportModal({ onClose }: { onClose: () => void }) {
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
       data-lenis-prevent
     >
-      <div className="w-full max-w-lg rounded-xl bg-white p-5 shadow-xl">
+      <div
+        data-lenis-prevent
+        className="max-h-full w-full max-w-lg overflow-y-auto overscroll-contain rounded-xl bg-white p-5 shadow-xl"
+      >
         <h2 className="mb-1 text-lg font-bold text-[var(--text)]">Import contacts</h2>
         {errors.length > 0 ? (
           <>
@@ -893,7 +902,7 @@ function ImportModal({ onClose }: { onClose: () => void }) {
                 </li>
               ))}
             </ul>
-            <div className="mt-4 flex justify-end gap-2">
+            <div className="mt-4 flex flex-wrap justify-end gap-2">
               <Button
                 variant="secondary"
                 leftIcon={<Download className="h-4 w-4" />}
@@ -943,7 +952,7 @@ function ImportModal({ onClose }: { onClose: () => void }) {
                   <p className="mb-2 text-xs font-medium text-[var(--text-secondary)]">
                     Column mapping (optional — source header names)
                   </p>
-                  <div className="grid grid-cols-3 gap-2">
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                     <Input
                       label="Email column"
                       value={mapEmail}

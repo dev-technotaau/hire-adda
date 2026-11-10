@@ -27,7 +27,7 @@ export const metadata: Metadata = {
 
 export default function NotFound() {
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center px-4">
+    <div className="flex min-h-dvh flex-col items-center justify-center px-4">
       <div className="text-center">
         <div className="bg-primary-light mx-auto mb-6 flex h-20 w-20 items-center justify-center rounded-full">
           <FileQuestion className="text-primary h-10 w-10" />

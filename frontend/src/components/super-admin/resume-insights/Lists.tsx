@@ -94,7 +94,7 @@ function SearchBox({ value, onChange }: { value: string; onChange: (v: string) =
       placeholder="Candidate name or email"
       leftIcon={<Search className="h-4 w-4" />}
       aria-label="Find a candidate"
-      className="w-72"
+      className="w-full sm:w-72"
       maxLength={120}
     />
   );
@@ -521,7 +521,7 @@ export function ParsesList({ range }: { range: InsightsRangeQuery }) {
           value={status}
           onChange={setStatus}
           placeholder="Any status"
-          className="w-56"
+          className="w-full sm:w-56"
         />
       </div>
       <DataTable

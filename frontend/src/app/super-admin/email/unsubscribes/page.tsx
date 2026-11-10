@@ -169,7 +169,7 @@ export default function SuperAdminEmailUnsubscribesPage() {
       requiredPermission="email.unsubscribes.view"
     >
       <div className="space-y-4">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h1 className="flex items-center gap-2 text-2xl font-bold text-[var(--text)]">
             <MailX className="h-6 w-6 text-red-600" /> Unsubscribes
           </h1>
@@ -187,7 +187,7 @@ export default function SuperAdminEmailUnsubscribesPage() {
         </p>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative">
+          <div className="relative w-full sm:w-auto">
             <Search className="absolute top-2.5 left-2.5 h-4 w-4 text-[var(--text-muted)]" />
             <input
               value={q}
@@ -196,7 +196,7 @@ export default function SuperAdminEmailUnsubscribesPage() {
                 setPage(1);
               }}
               placeholder="Search email…"
-              className="w-64 rounded-lg border border-[var(--border)] bg-white py-2 pr-3 pl-8 text-sm"
+              className="w-full rounded-lg border border-[var(--border)] bg-white py-2 pr-3 pl-8 text-sm sm:w-64"
             />
           </div>
           <div className="w-44">

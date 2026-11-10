@@ -163,7 +163,7 @@ export default function VendorRequestsPage() {
         </div>
 
         {isLoading ? (
-          <div className="flex min-h-[30vh] items-center justify-center">
+          <div className="flex min-h-[30dvh] items-center justify-center">
             <Spinner size="lg" />
           </div>
         ) : (data?.items.length ?? 0) === 0 ? (

@@ -108,7 +108,7 @@ export default function ExperienceSelect({
     value != null && value.min === bucket.min && value.max === bucket.max;
 
   return (
-    <div ref={containerRef} className={cn('relative', className)}>
+    <div ref={containerRef} className={cn('relative max-w-full', className)}>
       {/* Trigger */}
       <button
         type="button"

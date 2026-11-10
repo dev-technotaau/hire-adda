@@ -387,7 +387,7 @@ export default function RecommendationsPage() {
                     )}
 
                     {/* Actions */}
-                    <div className="flex items-center gap-2 pt-1">
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
                       {isExternalJob(job) ? (
                         appliedElsewhere.has(job.id) ? (
                           <Tooltip content="You told us you applied on the employer's site">

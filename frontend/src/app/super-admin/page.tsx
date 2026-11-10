@@ -595,7 +595,7 @@ export default function SuperAdminDashboard() {
               {getDashboardSubtitle(user?.role)}
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {onlineStats && (
               <div className="flex items-center gap-1.5 rounded-lg bg-[var(--success-light)] px-3 py-1.5">
                 <Wifi className="h-4 w-4 text-[var(--success)]" />

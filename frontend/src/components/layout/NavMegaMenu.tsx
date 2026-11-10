@@ -136,7 +136,9 @@ export default function NavMegaMenu({ onNavigate }: Props) {
         <div
           role="menu"
           onMouseEnter={cancelClose}
-          className="animate-scale-in absolute top-full left-0 z-50 mt-2 w-[min(96vw,840px)] rounded-2xl border border-[var(--border)] bg-white p-6 shadow-xl"
+          // The cap: this panel starts about 18-20rem in from the left, so from
+          // lg to ~1200px a full 840px ran off the screen's right edge
+          className="animate-scale-in absolute top-full left-0 z-50 mt-2 w-[min(96vw,840px)] max-w-[calc(100vw-22rem)] rounded-2xl border border-[var(--border)] bg-white p-6 shadow-xl"
         >
           <div className="grid grid-cols-2 gap-x-4 gap-y-6 lg:grid-cols-4">
             {JOBS_COLUMNS.map((col) => (
@@ -213,13 +215,14 @@ function NavTrigger({
       aria-expanded={isOpen}
       aria-haspopup="menu"
       className={cn(
-        'inline-flex items-center gap-1 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors',
+        // Tighter, without the icon, from lg to xl: see the desktop nav in Header
+        'inline-flex items-center gap-1 rounded-lg px-2 py-2.5 text-sm font-medium transition-colors xl:px-3',
         isOpen
           ? 'bg-primary-light text-primary'
           : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text)]',
       )}
     >
-      <Icon className="h-4 w-4" />
+      <Icon className="hidden h-4 w-4 xl:block" />
       {label}
       <ChevronDown className={cn('h-3.5 w-3.5 transition-transform', isOpen && 'rotate-180')} />
     </button>

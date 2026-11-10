@@ -181,9 +181,15 @@ export default function PublicJobCard({
     typeof job.salaryMax === 'string' ? Number(job.salaryMax) : (job.salaryMax ?? null);
 
   return (
-    <Card className="hover:border-primary/20 transition-all hover:shadow-sm">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-        <div className="flex min-w-0 flex-1 gap-4">
+    // @container: the card lays itself out by its own width, not the
+    // screen's. In the three-column /jobs at 1024px it is only ~350px wide
+    // and stacks like on a phone, instead of pinching the title to ~110px
+    // beside the salary and Apply column.
+    <Card className="hover:border-primary/20 @container transition-all hover:shadow-sm">
+      <div className="flex flex-col gap-4 @lg:flex-row @lg:items-start @lg:justify-between">
+        {/* In a card under 240px wide (a 280px screen, or nested in another
+            card) the logo sits above the title, which then has the whole width */}
+        <div className="flex min-w-0 flex-1 gap-4 @max-[15rem]:flex-col @max-[15rem]:gap-3">
           <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-[var(--bg-tertiary)]">
             {job.isConfidential ? (
               <Briefcase className="h-6 w-6 text-[var(--text-muted)]" />
@@ -203,7 +209,10 @@ export default function PublicJobCard({
             )}
           </div>
           <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2">
+            {/* The badges never shrink (squeezed beside a long title they
+                broke letter by letter, and pinched the title to a sliver);
+                in a narrow card they wrap under the title instead */}
+            <div className="flex items-center gap-x-2 gap-y-1 @max-lg:flex-wrap">
               <Tooltip content={`View details for ${job.title}`}>
                 <Link
                   href={jobDetailHref(job)}
@@ -213,20 +222,20 @@ export default function PublicJobCard({
                 </Link>
               </Tooltip>
               {isNew && (
-                <span className="inline-flex items-center gap-0.5 rounded-full bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-600">
+                <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold whitespace-nowrap text-emerald-600">
                   <Zap className="h-2.5 w-2.5" />
                   New
                 </span>
               )}
               {isHot && (
-                <span className="bg-secondary-50 text-secondary inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[10px] font-semibold">
+                <span className="bg-secondary-50 text-secondary inline-flex shrink-0 items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[10px] font-semibold whitespace-nowrap">
                   <Flame className="h-2.5 w-2.5" />
                   Hot
                 </span>
               )}
             </div>
 
-            <p className="mt-0.5 flex items-center gap-1.5 text-sm text-[var(--text-secondary)]">
+            <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm text-[var(--text-secondary)]">
               {job.isConfidential ? (
                 <span className="text-[var(--text-muted)]">Confidential Company</span>
               ) : (
@@ -392,7 +401,7 @@ export default function PublicJobCard({
         </div>
 
         {/* Right column: salary + actions */}
-        <div className="flex shrink-0 items-center gap-3 sm:flex-col sm:items-end sm:gap-2">
+        <div className="flex shrink-0 flex-wrap items-center gap-3 @max-lg:justify-between @lg:flex-col @lg:items-end @lg:gap-2">
           <div className="text-right">
             <p className="text-sm font-semibold text-[var(--text)]">
               {job.salaryNotDisclosed

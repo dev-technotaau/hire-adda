@@ -192,7 +192,7 @@ export default function SavedJobsPage() {
                       </div>
                     </div>
 
-                    <div className="flex shrink-0 items-center gap-2">
+                    <div className="flex shrink-0 flex-wrap items-center gap-2">
                       {appliedElsewhere.has(job.id) && (
                         <Tooltip content="You told us you applied on the employer's site">
                           <Link

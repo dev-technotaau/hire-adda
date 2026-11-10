@@ -66,7 +66,7 @@ export default function FeatureFlagsPage() {
     >
       <div className="space-y-6">
         {/* Header */}
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="text-2xl font-bold text-[var(--text)]">Feature Flags</h1>
             <p className="mt-1 text-sm text-[var(--text-muted)]">
@@ -94,41 +94,45 @@ export default function FeatureFlagsPage() {
           />
         ) : (
           <Card>
-            <div className="divide-y divide-[var(--border)]">
-              {/* Table Header */}
-              <div className="grid grid-cols-12 gap-4 px-4 py-3 text-xs font-medium tracking-wider text-[var(--text-muted)] uppercase">
-                <div className="col-span-1">Type</div>
-                <div className="col-span-5">Flag Key</div>
-                <div className="col-span-3">Value</div>
-                <div className="col-span-3">Status</div>
-              </div>
-
-              {/* Table Rows */}
-              {flagEntries.map(([key, value]) => (
-                <div
-                  key={key}
-                  className="grid grid-cols-12 items-center gap-4 px-4 py-3 transition-colors hover:bg-[var(--bg-secondary)]"
-                >
-                  <div className="col-span-1">
-                    <FlagIcon value={value} />
-                  </div>
-                  <div className="col-span-5">
-                    <span className="font-mono text-sm text-[var(--text)]">{key}</span>
-                  </div>
-                  <div className="col-span-3">
-                    <FlagValue value={value} />
-                  </div>
-                  <div className="col-span-3 text-sm text-[var(--text-muted)]">
-                    {typeof value === 'boolean'
-                      ? value
-                        ? 'Active'
-                        : 'Inactive'
-                      : typeof value === 'number'
-                        ? 'Numeric config'
-                        : 'String config'}
-                  </div>
+            {/* A table of 12-column rows: on a phone it scrolls sideways
+                instead of crushing the keys between its gaps */}
+            <div className="overflow-x-auto">
+              <div className="min-w-[40rem] divide-y divide-[var(--border)]">
+                {/* Table Header */}
+                <div className="grid grid-cols-12 gap-4 px-4 py-3 text-xs font-medium tracking-wider text-[var(--text-muted)] uppercase">
+                  <div className="col-span-1">Type</div>
+                  <div className="col-span-5">Flag Key</div>
+                  <div className="col-span-3">Value</div>
+                  <div className="col-span-3">Status</div>
                 </div>
-              ))}
+
+                {/* Table Rows */}
+                {flagEntries.map(([key, value]) => (
+                  <div
+                    key={key}
+                    className="grid grid-cols-12 items-center gap-4 px-4 py-3 transition-colors hover:bg-[var(--bg-secondary)]"
+                  >
+                    <div className="col-span-1">
+                      <FlagIcon value={value} />
+                    </div>
+                    <div className="col-span-5">
+                      <span className="font-mono text-sm text-[var(--text)]">{key}</span>
+                    </div>
+                    <div className="col-span-3">
+                      <FlagValue value={value} />
+                    </div>
+                    <div className="col-span-3 text-sm text-[var(--text-muted)]">
+                      {typeof value === 'boolean'
+                        ? value
+                          ? 'Active'
+                          : 'Inactive'
+                        : typeof value === 'number'
+                          ? 'Numeric config'
+                          : 'String config'}
+                    </div>
+                  </div>
+                ))}
+              </div>
             </div>
           </Card>
         )}

@@ -154,8 +154,9 @@ function preferencesPage(email: string, status: string, token: string, updated: 
 
 function page(title: string, message: string): string {
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} · Hire Adda</title>
-<style>body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;background:#f3f4f6;margin:0;display:flex;min-height:100vh;align-items:center;justify-content:center}
-.card{background:#fff;border:1px solid #e5e7eb;border-radius:16px;max-width:480px;padding:40px;text-align:center;box-shadow:0 1px 3px rgba(0,0,0,.06)}
+<style>*,*::before,*::after{box-sizing:border-box}body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;background:#f3f4f6;margin:0;padding:16px;display:flex;min-height:100vh;min-height:100dvh;align-items:center;justify-content:center;-webkit-text-size-adjust:100%;text-size-adjust:100%;overflow-wrap:anywhere}
+.card{background:#fff;border:1px solid #e5e7eb;border-radius:16px;width:100%;max-width:480px;padding:40px;text-align:center;box-shadow:0 1px 3px rgba(0,0,0,.06)}
+@media (max-width:480px){.card{padding:28px 20px}}
 h1{font-size:22px;color:#111827;margin:0 0 12px}p{font-size:15px;color:#4b5563;line-height:1.6;margin:0}</style></head>
 <body><div class="card"><h1>${title}</h1><p>${message}</p></div></body></html>`;
 }

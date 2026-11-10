@@ -88,7 +88,9 @@ export default function BackToTop() {
         type="button"
         onClick={scrollToTop}
         aria-label="Scroll to top"
-        className={`fixed right-6 bottom-6 z-50 flex h-11 w-11 items-center justify-center rounded-full shadow-lg transition-all duration-300 ${
+        // fab-right / fab-bottom (globals.css): 1.5rem in from the corner,
+        // clear of the home indicator, the notch and any bar along the bottom
+        className={`fab-right fab-bottom fixed z-50 flex h-11 w-11 items-center justify-center rounded-full shadow-lg transition-all duration-300 ${
           visible ? 'translate-y-0 opacity-100' : 'pointer-events-none translate-y-4 opacity-0'
         }`}
       >

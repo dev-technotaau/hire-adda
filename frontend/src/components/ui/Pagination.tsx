@@ -111,14 +111,20 @@ function Pagination({
         )}
       </div>
       {totalPages > 1 && (
-        <nav className="flex items-center gap-1" aria-label="Pagination">
-          <Tooltip content="First page">
+        <nav
+          // A phone: first/last and the pages either side of the current one
+          // drop out (1 … 5 … 42), and the row wraps as a last resort; the
+          // full row from sm up, as before
+          className="flex flex-wrap items-center justify-center gap-1"
+          aria-label="Pagination"
+        >
+          <Tooltip content="First page" className="hidden sm:flex">
             <button
               type="button"
               onClick={() => onPageChange(1)}
               disabled={currentPage === 1}
               className={cn(
-                'inline-flex h-9 w-9 items-center justify-center rounded-lg text-sm transition-colors duration-200',
+                'inline-flex h-8 w-8 items-center justify-center rounded-lg text-sm transition-colors duration-200 sm:h-9 sm:w-9',
                 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)]',
                 'disabled:pointer-events-none disabled:opacity-50',
               )}
@@ -133,7 +139,7 @@ function Pagination({
               onClick={() => onPageChange(currentPage - 1)}
               disabled={currentPage === 1}
               className={cn(
-                'inline-flex h-9 w-9 items-center justify-center rounded-lg text-sm transition-colors duration-200',
+                'inline-flex h-8 w-8 items-center justify-center rounded-lg text-sm transition-colors duration-200 sm:h-9 sm:w-9',
                 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)]',
                 'disabled:pointer-events-none disabled:opacity-50',
               )}
@@ -148,7 +154,7 @@ function Pagination({
               return (
                 <span
                   key={`ellipsis-${index}`}
-                  className="inline-flex h-9 w-9 items-center justify-center text-sm text-[var(--text-muted)]"
+                  className="inline-flex h-8 w-6 items-center justify-center text-sm text-[var(--text-muted)] sm:h-9 sm:w-9"
                 >
                   ...
                 </span>
@@ -156,13 +162,18 @@ function Pagination({
             }
 
             const isActive = page === currentPage;
+            const neighbour = totalPages > 7 && !isActive && page !== 1 && page !== totalPages;
             return (
-              <Tooltip key={page} content={`Go to page ${page}`}>
+              <Tooltip
+                key={page}
+                content={`Go to page ${page}`}
+                className={neighbour ? 'hidden sm:flex' : undefined}
+              >
                 <button
                   type="button"
                   onClick={() => onPageChange(page)}
                   className={cn(
-                    'inline-flex h-9 w-9 items-center justify-center rounded-lg text-sm font-medium transition-colors duration-200',
+                    'inline-flex h-8 min-w-8 items-center justify-center rounded-lg px-1 text-sm font-medium transition-colors duration-200 sm:h-9 sm:min-w-9',
                     isActive
                       ? 'bg-primary text-white'
                       : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)]',
@@ -181,7 +192,7 @@ function Pagination({
               onClick={() => onPageChange(currentPage + 1)}
               disabled={currentPage === totalPages}
               className={cn(
-                'inline-flex h-9 w-9 items-center justify-center rounded-lg text-sm transition-colors duration-200',
+                'inline-flex h-8 w-8 items-center justify-center rounded-lg text-sm transition-colors duration-200 sm:h-9 sm:w-9',
                 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)]',
                 'disabled:pointer-events-none disabled:opacity-50',
               )}
@@ -190,13 +201,13 @@ function Pagination({
               <ChevronRight className="h-4 w-4" />
             </button>
           </Tooltip>
-          <Tooltip content="Last page">
+          <Tooltip content="Last page" className="hidden sm:flex">
             <button
               type="button"
               onClick={() => onPageChange(totalPages)}
               disabled={currentPage === totalPages}
               className={cn(
-                'inline-flex h-9 w-9 items-center justify-center rounded-lg text-sm transition-colors duration-200',
+                'inline-flex h-8 w-8 items-center justify-center rounded-lg text-sm transition-colors duration-200 sm:h-9 sm:w-9',
                 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)]',
                 'disabled:pointer-events-none disabled:opacity-50',
               )}
