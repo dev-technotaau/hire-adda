@@ -11,6 +11,12 @@
  * applies on the employer's site through /go/job/{id}, and says so when
  * it's out of search for now or its company hasn't joined Hire Adda
  * (external-jobs-free-routes-scope.md §3.8, task 1.10).
+ *
+ * Everything the posting form asks shows here, as on the signed-in
+ * candidate's job page (12 Nov 2026): the client hired for, other cities,
+ * shift, PwD / visa / diversity badges, a negotiable salary, preferred skills
+ * with a star, the job's facts, perks, the interview process and a walk-in's
+ * when and where (PublicJobFacts.tsx). Contacts stay off (the sanitiser).
  */
 
 import { useEffect, useRef, useState } from 'react';
@@ -32,27 +38,37 @@ import {
   Flag,
   Globe,
   AlertTriangle,
+  UserPlus,
+  Users,
 } from 'lucide-react';
 import Card from '@/components/ui/Card';
 import Button, { buttonVariants } from '@/components/ui/Button';
 import Badge from '@/components/ui/Badge';
 import Tag from '@/components/ui/Tag';
+import Tooltip from '@/components/ui/Tooltip';
 import Breadcrumbs from '@/components/common/Breadcrumbs';
 import PublicJobCard from './PublicJobCard';
 import RatingBadge from '@/components/reviews/RatingBadge';
 import HiringTeamCard from '@/components/jobs/HiringTeamCard';
 import ReportJobModal from '@/components/jobs/ReportJobModal';
 import { useAuthGate } from '@/hooks/use-auth-gate';
-import { resolveApplyAction } from '@/lib/job-apply';
+import { resolveApplyAction, WALK_IN_DETAILS_ID } from '@/lib/job-apply';
 import { experienceText, jobTypeKnown, sourceLogoOf } from '@/lib/external-jobs';
 import SourceLogo from '@/components/jobs/SourceLogo';
-import { JOB_TYPE_LABELS, WORK_MODE_LABELS } from '@/constants/enums';
+import {
+  FUNCTIONAL_AREA_LABELS,
+  JOB_TYPE_LABELS,
+  SHIFT_TYPE_LABELS,
+  WORK_MODE_LABELS,
+} from '@/constants/enums';
 import { formatRelativeDate, formatSalaryRange, jobPostedAt } from '@/lib/utils';
-import { publicJobUrl, shareLink } from '@/lib/share';
+import { startJobShare } from '@/lib/job-share';
 import { analytics } from '@/lib/analytics/track';
 import { formatSalaryAsLPA } from '@/utils/format';
+import { applicantsLabel, openingsLabel, salaryHidden } from '@/lib/job-stats';
 import type { PublicJobDetailResult } from '@/services/public-jobs.service';
 import ExternalApplyLink from '@/components/jobs/ExternalApplyLink';
+import { JobFactsCard, JobSkillsCard, WalkInCard } from './PublicJobFacts';
 
 interface Props {
   data: PublicJobDetailResult;
@@ -66,6 +82,15 @@ export default function PublicJobDetailView({ data }: Props) {
   const attribution = external?.attribution ?? null;
   const typeKnown = jobTypeKnown(job);
   const experienceKnown = external?.experienceKnown ?? true;
+  // The company's page, unless it's hidden (its owner's choice, or a review):
+  // then the company is named without a link to a page that isn't there
+  const companySlug = job.company?.publicSearchable === false ? null : job.company?.slug;
+  const companyHref =
+    job.company?.publicSearchable === false
+      ? null
+      : companySlug
+        ? `/companies/${companySlug}`
+        : `/company/${job.company?.id ?? ''}`;
   const [reportOpen, setReportOpen] = useState(false);
 
   // One job_view per job page, with where the job comes from.
@@ -86,10 +111,20 @@ export default function PublicJobDetailView({ data }: Props) {
   }, [job.id, job.title, job.company?.companyName, external, attribution?.sourceName]);
 
   const showLPA = (job.currency || 'INR').toUpperCase() === 'INR' && job.salaryType === 'ANNUAL';
+  // The header's openings and applicants (a band, never the exact number)
+  const openings = openingsLabel(job.numberOfOpenings);
+  const applicants = applicantsLabel(job.applicantsBand);
   const salaryNumMin =
     typeof job.salaryMin === 'string' ? Number(job.salaryMin) : (job.salaryMin ?? null);
   const salaryNumMax =
     typeof job.salaryMax === 'string' ? Number(job.salaryMax) : (job.salaryMax ?? null);
+  const salaryIsHidden = salaryHidden(job);
+  // An agency's job for a client (a confidential job names neither)
+  const forClient = Boolean(job.clientCompanyName && !job.isConfidential);
+  // The other cities the job is in (the header's location is the first)
+  const otherLocations = (job.additionalLocations ?? []).filter((l) => l && l !== job.location);
+  const perks = job.jobPerks ?? [];
+  const diversityTags = job.diversityTags ?? [];
 
   const onApply = () => {
     analytics.track({
@@ -105,6 +140,17 @@ export default function PublicJobDetailView({ data }: Props) {
   const onSave = () => {
     if (gatedAction('save')) return;
     window.location.href = `/candidate/jobs/${job.id}?action=save`;
+  };
+  // A walk-in with its venue published: the when and where are on this page
+  // (the contact is for signed-in candidates), so the button goes there
+  const onWalkInDetails = () => {
+    analytics.track({
+      name: 'job_apply_click',
+      props: { jobId: job.id, origin: 'NATIVE', surface: 'detail' },
+    });
+    document
+      .getElementById(WALK_IN_DETAILS_ID)
+      ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
   return (
@@ -154,21 +200,24 @@ export default function PublicJobDetailView({ data }: Props) {
                       {job.title}
                     </h1>
                     <p className="mt-1 flex flex-wrap items-center gap-2 text-sm text-[var(--text-secondary)]">
-                      {/* Confidential postings arrive with the employer masked by the API, so there is no profile to link. */}
-                      {job.isConfidential ? (
-                        <span className="font-medium">{job.company?.companyName}</span>
-                      ) : (
-                        <Link
-                          href={
-                            job.company?.slug
-                              ? `/companies/${job.company.slug}`
-                              : `/company/${job.company?.id ?? ''}`
-                          }
-                          className="hover:text-primary font-medium"
-                        >
-                          {job.company?.companyName}
-                        </Link>
+                      {/* Confidential postings arrive with the employer masked by the API, so there is no profile to link; nor when the company hid its page. */}
+                      {/* An agency hiring for a client: the client by name, then the
+                          agency posting it (the one with a page) */}
+                      {forClient && (
+                        <span className="font-medium text-[var(--text)]">
+                          {job.clientCompanyName}
+                        </span>
                       )}
+                      <span className={forClient ? 'text-xs text-[var(--text-muted)]' : undefined}>
+                        {forClient && 'via '}
+                        {job.isConfidential || !companyHref ? (
+                          <span className="font-medium">{job.company?.companyName}</span>
+                        ) : (
+                          <Link href={companyHref} className="hover:text-primary font-medium">
+                            {job.company?.companyName}
+                          </Link>
+                        )}
+                      </span>
                       {job.company?.isVerified && (
                         <span className="inline-flex items-center gap-0.5 rounded-full bg-[var(--success-light)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--success-dark)]">
                           <ShieldCheck className="h-3 w-3" />
@@ -181,8 +230,8 @@ export default function PublicJobDetailView({ data }: Props) {
                           count={(job.company as { totalReviews?: number })?.totalReviews ?? 0}
                           size="xs"
                           href={
-                            job.company?.slug
-                              ? `/companies/${encodeURIComponent(job.company.slug)}/reviews`
+                            companySlug
+                              ? `/companies/${encodeURIComponent(companySlug)}/reviews`
                               : undefined
                           }
                         />
@@ -209,8 +258,13 @@ export default function PublicJobDetailView({ data }: Props) {
                     )}
                     <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[var(--text-muted)]">
                       <span className="flex items-center gap-1">
-                        <MapPin className="h-3.5 w-3.5" /> {job.location}
+                        <MapPin className="h-3.5 w-3.5 shrink-0" /> {job.location}
                       </span>
+                      {otherLocations.length > 0 && (
+                        <span className="min-w-0 break-words">
+                          Also in {otherLocations.join(', ')}
+                        </span>
+                      )}
                       <span className="flex items-center gap-1">
                         <Briefcase className="h-3.5 w-3.5" /> {experienceText(job)}
                       </span>
@@ -218,6 +272,18 @@ export default function PublicJobDetailView({ data }: Props) {
                         <Clock className="h-3.5 w-3.5" /> Posted{' '}
                         {formatRelativeDate(jobPostedAt(job))}
                       </span>
+                      {openings && (
+                        <span className="flex items-center gap-1">
+                          <UserPlus className="h-3.5 w-3.5" /> {openings}
+                        </span>
+                      )}
+                      {applicants && (
+                        <Tooltip content="People who applied on Hire Adda, rounded down">
+                          <span className="flex items-center gap-1">
+                            <Users className="h-3.5 w-3.5" /> {applicants}
+                          </span>
+                        </Tooltip>
+                      )}
                     </div>
                     <div className="mt-3 flex flex-wrap gap-1.5">
                       {job.type && typeKnown && (
@@ -228,6 +294,11 @@ export default function PublicJobDetailView({ data }: Props) {
                       {job.workMode && (
                         <Badge variant="neutral" size="sm">
                           {WORK_MODE_LABELS[job.workMode] || job.workMode}
+                        </Badge>
+                      )}
+                      {job.shiftType && (
+                        <Badge variant="neutral" size="sm">
+                          {SHIFT_TYPE_LABELS[job.shiftType] || job.shiftType}
                         </Badge>
                       )}
                       {job.urgencyLevel === 'URGENT' && (
@@ -245,16 +316,45 @@ export default function PublicJobDetailView({ data }: Props) {
                           Featured
                         </Badge>
                       )}
+                      {job.isPwdFriendly && (
+                        <Badge variant="success" size="sm">
+                          PwD friendly
+                        </Badge>
+                      )}
+                      {job.visaSponsorshipAvailable && (
+                        <Badge variant="info" size="sm">
+                          Visa sponsorship
+                        </Badge>
+                      )}
+                      {job.functionalArea && (
+                        <Badge variant="neutral" size="sm">
+                          {FUNCTIONAL_AREA_LABELS[job.functionalArea] || job.functionalArea}
+                        </Badge>
+                      )}
                     </div>
+                    {diversityTags.length > 0 && (
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {diversityTags.map((tag) => (
+                          <Badge key={tag} variant="accent" size="sm">
+                            {tag}
+                          </Badge>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 </div>
                 <div className="flex flex-col items-stretch gap-2 sm:items-end">
                   <p className="text-right text-base font-bold text-[var(--text)] sm:text-lg">
-                    {job.salaryNotDisclosed
+                    {salaryIsHidden
                       ? 'Not disclosed'
                       : showLPA
                         ? formatSalaryAsLPA(salaryNumMin, salaryNumMax)
                         : formatSalaryRange(salaryNumMin, salaryNumMax, job.currency ?? 'INR')}
+                    {job.salaryNegotiable && !salaryIsHidden && (
+                      <span className="block text-xs font-medium text-[var(--success)]">
+                        Negotiable
+                      </span>
+                    )}
                   </p>
                   {applyAction.kind === 'source' ? (
                     // Through /go/job: it logs the click and checks the job is still open.
@@ -279,9 +379,19 @@ export default function PublicJobDetailView({ data }: Props) {
                     >
                       Apply on company site
                     </Button>
+                  ) : applyAction.kind === 'walk_in' && applyAction.hasDetails ? (
+                    <Button
+                      variant="primary"
+                      size="md"
+                      leftIcon={<MapPin className="h-4 w-4" />}
+                      onClick={onWalkInDetails}
+                    >
+                      Walk-in details
+                    </Button>
                   ) : (
-                    // Email and walk-in details are for signed-in candidates: the
-                    // candidate job page shows them (?action=apply picks the right one).
+                    // An email address, and a walk-in with no venue yet, are for
+                    // signed-in candidates: the candidate job page shows them
+                    // (?action=apply picks the right one).
                     <Button
                       variant="primary"
                       size="md"
@@ -304,9 +414,9 @@ export default function PublicJobDetailView({ data }: Props) {
                       variant="ghost"
                       size="sm"
                       leftIcon={<Share2 className="h-3.5 w-3.5" />}
-                      onClick={() =>
-                        void shareLink(job.title, publicJobUrl(job) ?? window.location.href)
-                      }
+                      // A followed link of its own (lib/job-share.ts); a job
+                      // with no public page still shares this page, as before
+                      onClick={() => startJobShare(job, 'JOB_PAGE', { allowPageLink: true })}
                     >
                       Share
                     </Button>
@@ -385,30 +495,50 @@ export default function PublicJobDetailView({ data }: Props) {
                   />
                 </div>
               )}
-              {job.benefits && (
+              {job.interviewProcess && (
                 <div className="mt-5">
                   <h3 className="mb-2 text-sm font-bold tracking-wider text-[var(--text)] uppercase">
-                    Benefits
+                    Interview process
                   </h3>
-                  <div
-                    className="prose prose-sm max-w-none text-[var(--text-secondary)]"
-                    dangerouslySetInnerHTML={{ __html: job.benefits }}
-                  />
+                  <p className="text-sm whitespace-pre-wrap text-[var(--text-secondary)]">
+                    {job.interviewProcess}
+                  </p>
+                </div>
+              )}
+              {(job.benefits || perks.length > 0) && (
+                <div className="mt-5">
+                  <h3 className="mb-2 text-sm font-bold tracking-wider text-[var(--text)] uppercase">
+                    {job.benefits ? 'Benefits' : 'Perks'}
+                  </h3>
+                  {job.benefits && (
+                    <div
+                      className="prose prose-sm max-w-none text-[var(--text-secondary)]"
+                      dangerouslySetInnerHTML={{ __html: job.benefits }}
+                    />
+                  )}
+                  {perks.length > 0 && (
+                    <div
+                      className={
+                        job.benefits ? 'mt-3 flex flex-wrap gap-1.5' : 'flex flex-wrap gap-1.5'
+                      }
+                    >
+                      {perks.map((perk) => (
+                        <Tag key={perk} label={perk} size="md" variant="success" />
+                      ))}
+                    </div>
+                  )}
                 </div>
               )}
             </Card>
 
-            {/* Skills */}
-            {(job.skillsRequired?.length ?? 0) > 0 && (
-              <Card padding="lg">
-                <h2 className="mb-3 text-lg font-bold text-[var(--text)]">Skills required</h2>
-                <div className="flex flex-wrap gap-1.5">
-                  {job.skillsRequired!.map((s) => (
-                    <Tag key={s} label={s} size="md" variant="primary" />
-                  ))}
-                </div>
-              </Card>
-            )}
+            {/* A walk-in's when and where ("Walk-in details" scrolls here) */}
+            <WalkInCard job={job} />
+
+            {/* Skills: must have, preferred (starred), certifications, languages */}
+            <JobSkillsCard job={job} />
+
+            {/* The job's facts: role, education, dates, requirements and extras */}
+            <JobFactsCard job={job} />
           </div>
 
           {/* Right rail */}
@@ -487,8 +617,8 @@ export default function PublicJobDetailView({ data }: Props) {
                           count={(job.company as { totalReviews?: number }).totalReviews ?? 0}
                           size="xs"
                           href={
-                            job.company.slug
-                              ? `/companies/${encodeURIComponent(job.company.slug)}/reviews`
+                            companySlug
+                              ? `/companies/${encodeURIComponent(companySlug)}/reviews`
                               : undefined
                           }
                         />
@@ -510,17 +640,15 @@ export default function PublicJobDetailView({ data }: Props) {
                     {attribution?.sourceName ?? 'public sources'}, and you apply on its own site.
                   </p>
                 )}
-                <Link
-                  href={
-                    job.company.slug
-                      ? `/companies/${job.company.slug}`
-                      : `/company/${job.company.id ?? ''}`
-                  }
-                  className="text-primary mt-3 inline-flex items-center gap-1 text-sm hover:underline"
-                >
-                  View full company profile
-                  <ChevronRight className="h-3.5 w-3.5" />
-                </Link>
+                {companyHref && (
+                  <Link
+                    href={companyHref}
+                    className="text-primary mt-3 inline-flex items-center gap-1 text-sm hover:underline"
+                  >
+                    View full company profile
+                    <ChevronRight className="h-3.5 w-3.5" />
+                  </Link>
+                )}
               </Card>
             )}
           </aside>
@@ -533,7 +661,7 @@ export default function PublicJobDetailView({ data }: Props) {
             <ul className="space-y-3">
               {related.map((j) => (
                 <li key={j.id}>
-                  <PublicJobCard job={j} isGuest={!isAuthenticated} />
+                  <PublicJobCard job={j} isGuest={!isAuthenticated} shareSurface="SIMILAR_JOBS" />
                 </li>
               ))}
             </ul>

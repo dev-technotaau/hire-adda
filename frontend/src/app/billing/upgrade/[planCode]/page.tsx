@@ -27,6 +27,8 @@ import { orderService } from '@/services/order.service';
 import { usePricingHref } from '@/lib/pricing-href';
 import { formatPaise } from '@/types/billing';
 import type { ApiError } from '@/types/api';
+import { analytics } from '@/lib/analytics/track';
+import { formFailed, formSucceeded, trackFunnelStep } from '@/lib/analytics/funnel';
 
 type Phase =
   | 'loading'
@@ -57,6 +59,22 @@ export default function UpgradePage() {
         if (active) {
           setPreview(res);
           setPhase('ready');
+          // Conversion tracking: an upgrade's checkout shown (the checkout funnel)
+          if (res.changeType !== 'DOWNGRADE') {
+            const due = res.netChargePaise / 100;
+            trackFunnelStep('checkout', 'checkout', {
+              props: { plan: res.toPlan.code, upgrade: true },
+            });
+            analytics.track(
+              { name: 'begin_checkout', props: { planCode: res.toPlan.code, valueInr: due } },
+              {
+                subject: res.toPlan.code,
+                value: due,
+                currency: 'INR',
+                items: [{ id: res.toPlan.code, name: res.toPlan.name, price: due, quantity: 1 }],
+              },
+            );
+          }
         }
       })
       .catch((err) => {
@@ -100,6 +118,11 @@ export default function UpgradePage() {
     }
 
     if (exec.zeroAmountAutoApply) {
+      // Paid for by the credit left: done, with nothing to pay (no purchase)
+      trackFunnelStep('checkout', 'success', {
+        props: { plan: code, upgrade: true, credit: true },
+      });
+      formSucceeded('checkout', { upgrade: true, credit: true });
       setPhase('success');
       router.replace(`/billing/orders/${exec.order.id}?from=upgrade`);
       return;
@@ -112,6 +135,7 @@ export default function UpgradePage() {
     }
 
     setPhase('opening');
+    trackFunnelStep('checkout', 'payment', { props: { plan: code, upgrade: true } });
     let success;
     try {
       success = await openRazorpayCheckout({
@@ -134,10 +158,12 @@ export default function UpgradePage() {
       });
     } catch (err) {
       if (err instanceof Error && err.message === 'CHECKOUT_DISMISSED') {
+        formFailed('checkout', 'PAYMENT_DISMISSED', { plan: code, upgrade: true });
         setPhase('ready');
         return;
       }
       const fail = err as RazorpayCheckoutFailure;
+      formFailed('checkout', 'PAYMENT_FAILED', { plan: code, upgrade: true });
       setError(fail?.error?.description ?? 'Payment failed.');
       setPhase('error');
       return;
@@ -151,6 +177,29 @@ export default function UpgradePage() {
         razorpay_signature: success.razorpay_signature,
       });
       if (result.status === 'PAID') {
+        // Conversion: a purchase (the API records it too, same key)
+        const paid = exec.razorpay.amount / 100;
+        trackFunnelStep('checkout', 'success', { props: { plan: code, upgrade: true } });
+        formSucceeded('checkout', { upgrade: true });
+        analytics.track(
+          {
+            name: 'purchase',
+            props: {
+              orderId: exec.order.id,
+              planCode: code,
+              valueInr: paid,
+              currency: exec.razorpay.currency || 'INR',
+            },
+          },
+          {
+            dedupeKey: `purchase:${exec.order.id}`,
+            subject: code,
+            value: paid,
+            currency: exec.razorpay.currency || 'INR',
+            items: [{ id: code, name: preview.toPlan.name, price: paid, quantity: 1 }],
+            userData: { email: user.email, phone: user.mobileNumber },
+          },
+        );
         setPhase('success');
         router.replace(`/billing/orders/${exec.order.id}?from=upgrade`);
         return;

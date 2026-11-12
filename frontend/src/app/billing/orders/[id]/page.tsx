@@ -9,6 +9,8 @@ import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Spinner from '@/components/ui/Spinner';
 import RefundRequestPanel from '@/components/billing/RefundRequestPanel';
+import BadgeIdCheckModal from '@/components/billing/BadgeIdCheckModal';
+import BadgeIdCheckNotice from '@/components/billing/BadgeIdCheckNotice';
 import { useBillingAccess } from '@/hooks/use-billing-access';
 import { useListHref } from '@/hooks/use-url-state';
 import { orderService } from '@/services/order.service';
@@ -52,6 +54,8 @@ export default function OrderDetailPage() {
   const router = useRouter();
   const id = String(params?.id ?? '');
   const fromCheckout = search?.get('from') === 'checkout';
+  // Just bought: through checkout, or an upgrade
+  const justBought = fromCheckout || search?.get('from') === 'upgrade';
 
   const [order, setOrder] = useState<OrderDetail | null>(null);
   const [loading, setLoading] = useState(true);
@@ -116,6 +120,8 @@ export default function OrderDetailPage() {
   }
 
   const tone = STATUS_TONE[order.status];
+  // Candidate Premium's Verified badge shows once the buyer's ID is verified
+  const badgePlan = order.status === 'PAID' && Boolean(order.plan?.grantsVerifiedBadge);
   // The request the order opened (it appears moments after payment; the list until then)
   const assistedHref = order.assistedHiringRequest
     ? ROUTES.EMPLOYER.ASSISTED_HIRING_DETAIL(order.assistedHiringRequest.id)
@@ -153,6 +159,15 @@ export default function OrderDetailPage() {
               )}
             </div>
           </Card>
+        )}
+
+        {/* The Verified badge waits on the buyer's ID check: say so, and
+            right after the purchase, ask (once per order) */}
+        {badgePlan && (
+          <>
+            <BadgeIdCheckNotice className="mt-4" showWhenLive assumePremium={justBought} />
+            <BadgeIdCheckModal orderId={order.id} enabled={justBought} />
+          </>
         )}
 
         <div className="mt-6 grid grid-cols-1 gap-6 md:grid-cols-[1fr_320px]">

@@ -9,8 +9,8 @@ import {
   useMemo,
   type KeyboardEvent,
   type ChangeEvent,
+  type MouseEvent as ReactMouseEvent,
 } from 'react';
-import { useRouter } from 'next/navigation';
 import {
   Search,
   X,
@@ -22,8 +22,10 @@ import {
   Sparkles,
   Trash2,
   ArrowRight,
+  CornerDownLeft,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { markWords, matchRank } from '@/lib/search-highlight';
 import {
   useAutocomplete,
   useSearchHistory,
@@ -39,15 +41,28 @@ import type { AutocompleteResult, SuggestionType } from '@/types/search';
 
 /* ---------- types ---------- */
 
+export type SearchBarType = 'jobs' | 'candidates' | 'companies' | 'all';
+
 interface SearchBarProps {
   placeholder?: string;
-  searchType?: 'jobs' | 'candidates' | 'all';
+  /**
+   * What the suggestions are about: jobs / all (job titles, skills,
+   * companies, places), candidates (roles, skills, places), companies
+   * (company names).
+   */
+  searchType?: SearchBarType;
   /** Initial query value */
   defaultValue?: string;
   /** Called when user submits a search (enter key or click) */
   onSearch?: (query: string) => void;
   /** Called when suggestion is selected */
   onSelect?: (item: AutocompleteResult) => void;
+  /**
+   * A place picked from the suggestions ("Pune" typed in the keyword box):
+   * set as the location filter instead of searched as words. The box is
+   * cleared. Without it, a place is searched like any suggestion.
+   */
+  onLocationSelect?: (place: string) => void;
   /** Size variant */
   size?: 'sm' | 'md' | 'lg';
   /** Full-width mode (e.g., for hero sections) */
@@ -59,6 +74,13 @@ interface SearchBarProps {
   /** Auto-focus on mount */
   autoFocus?: boolean;
 }
+
+type NavigableItem = {
+  id: string;
+  label: string;
+  type: 'query' | 'suggestion' | 'history' | 'popular' | 'seeded';
+  data?: AutocompleteResult;
+};
 
 /* ---------- constants ---------- */
 
@@ -99,6 +121,18 @@ const SIZE_STYLES = {
   },
 };
 
+/** The row styles: the keyboard's row is marked; the pointer only shows hover. */
+const rowClass = (active: boolean, muted = false) =>
+  cn(
+    'flex w-full items-center gap-3 px-3 py-2 text-left transition-colors',
+    active
+      ? 'text-primary bg-[var(--primary-light)]'
+      : cn(
+          muted ? 'text-[var(--text-secondary)]' : 'text-[var(--text)]',
+          'hover:bg-[var(--bg-secondary)]',
+        ),
+  );
+
 /* ---------- component ---------- */
 
 export default function SearchBar({
@@ -107,21 +141,29 @@ export default function SearchBar({
   defaultValue = '',
   onSearch,
   onSelect,
+  onLocationSelect,
   size = 'md',
   fullWidth = false,
   showTypeTabs = false,
   className,
   autoFocus = false,
 }: SearchBarProps) {
-  const router = useRouter();
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
 
   /* ---- state ---- */
   const [query, setQuery] = useState(defaultValue);
   const [debouncedQuery, setDebouncedQuery] = useState('');
   const [isOpen, setIsOpen] = useState(false);
-  const [activeIndex, setActiveIndex] = useState(-1);
-  const [activeType, setActiveType] = useState(searchType);
+  // The row the arrow keys moved to, for the list it was picked in. The
+  // pointer never moves it: a list redrawn under a resting pointer used to
+  // "hover" a suggestion, and Enter then searched that suggestion instead
+  // of the words typed. Enter searches the typed words unless the arrow
+  // keys chose a row.
+  const [keyboardRow, setKeyboardRow] = useState<{ index: number; list: string }>({
+    index: -1,
+    list: '',
+  });
+  const [activeType, setActiveType] = useState<SearchBarType>(searchType);
 
   /* ---- refs ---- */
   const inputRef = useRef<HTMLInputElement>(null);
@@ -153,88 +195,139 @@ export default function SearchBar({
   const addToHistory = useAddToSearchHistory();
   const clearHistory = useClearSearchHistory();
 
-  const suggestions = autocompleteData?.data?.suggestions ?? [];
-  const history = historyData?.data?.history ?? [];
-  const popular = popularData?.data?.searches ?? [];
+  const suggestions = useMemo(() => autocompleteData?.data?.suggestions ?? [], [autocompleteData]);
+  // This box's own past searches: job searches in a jobs box, CV searches in
+  // a candidates box (the companies page keeps its own history)
+  const history = useMemo(() => {
+    if (activeType === 'companies') return [];
+    const own = activeType === 'candidates' ? 'candidate' : 'job';
+    return (historyData?.data?.history ?? []).filter((h) => !h.type || h.type === own);
+  }, [historyData, activeType]);
+  const popular = useMemo(() => popularData?.data?.searches ?? [], [popularData]);
+  // Past searches that fit what's typed, offered first ("web d" → "web developer pune")
+  const recentMatches = useMemo(() => {
+    if (!isAuthenticated || debouncedQuery.length < 2) return [];
+    const typed = debouncedQuery.toLowerCase();
+    return history
+      .filter((h) => {
+        const rank = matchRank(h.query, debouncedQuery);
+        return rank >= 0 && rank <= 1 && h.query.trim().toLowerCase() !== typed;
+      })
+      .slice(0, 2);
+  }, [isAuthenticated, debouncedQuery, history]);
 
-  /* ---- seeded suggestions from suggestions index ---- */
+  /* ---- seeded suggestions from suggestions index ----
+     Titles and skills: not for the companies box, which suggests names. */
+  const seedsWanted = activeType !== 'companies';
   const { suggestions: seedSkills, isLoading: isLoadingSeedSkills } = useSuggest({
     category: 'skill',
     query: debouncedQuery,
     limit: 5,
     minChars: 2,
+    enabled: seedsWanted,
   });
   const { suggestions: seedJobTitles, isLoading: isLoadingSeedTitles } = useSuggest({
     category: 'job_title',
     query: debouncedQuery,
     limit: 5,
     minChars: 2,
+    enabled: seedsWanted,
   });
-  const isLoadingSeedSuggestions = isLoadingSeedSkills || isLoadingSeedTitles;
+  const isLoadingSeedSuggestions = seedsWanted && (isLoadingSeedSkills || isLoadingSeedTitles);
 
   const seededSuggestions = useMemo(() => {
-    if (debouncedQuery.length < 2) return [];
+    if (!seedsWanted || debouncedQuery.length < 2) return [];
     const existingTexts = new Set(suggestions.map((s) => s.text.toLowerCase()));
     const items: { text: string; category: string }[] = [];
-    for (const s of seedJobTitles) {
-      if (!existingTexts.has(s.toLowerCase())) items.push({ text: s, category: 'job_title' });
-    }
-    for (const s of seedSkills) {
-      if (!existingTexts.has(s.toLowerCase())) items.push({ text: s, category: 'skill' });
-    }
+    const add = (text: string, category: string) => {
+      const key = text.toLowerCase();
+      if (existingTexts.has(key)) return;
+      existingTexts.add(key);
+      items.push({ text, category });
+    };
+    for (const s of seedJobTitles) add(s, 'job_title');
+    for (const s of seedSkills) add(s, 'skill');
     return items.slice(0, 8);
-  }, [debouncedQuery, suggestions, seedJobTitles, seedSkills]);
+  }, [seedsWanted, debouncedQuery, suggestions, seedJobTitles, seedSkills]);
 
-  /* ---- build flat list of navigable items ---- */
-  const getNavigableItems = useCallback((): Array<{
-    id: string;
-    label: string;
-    type: 'suggestion' | 'history' | 'popular' | 'seeded';
-    data?: AutocompleteResult;
-  }> => {
-    const items: Array<{
-      id: string;
-      label: string;
-      type: 'suggestion' | 'history' | 'popular' | 'seeded';
-      data?: AutocompleteResult;
-    }> = [];
+  /* ---- suggestions grouped by kind, in the order the server ranked them ---- */
+  const groupedSuggestions = useMemo(() => {
+    const groups = new Map<SuggestionType, AutocompleteResult[]>();
+    for (const s of suggestions) {
+      const group = groups.get(s.type) ?? [];
+      group.push(s);
+      groups.set(s.type, group);
+    }
+    return [...groups.entries()];
+  }, [suggestions]);
 
+  /* ---- flat list of navigable rows, in the order they're drawn ---- */
+  const navigableItems = useMemo((): NavigableItem[] => {
+    const items: NavigableItem[] = [];
     if (debouncedQuery.length >= 2) {
-      suggestions.forEach((s, i) => {
-        items.push({
-          id: `suggestion-${i}`,
-          label: s.text,
-          type: 'suggestion',
-          data: s,
+      // The words as typed come first: what Enter searches
+      items.push({ id: `${listboxId}-query`, label: query.trim(), type: 'query' });
+      recentMatches.forEach((h, i) => {
+        items.push({ id: `${listboxId}-recent-${i}`, label: h.query, type: 'history' });
+      });
+      groupedSuggestions.forEach(([kind, group]) => {
+        group.forEach((s, i) => {
+          items.push({
+            id: `${listboxId}-${kind}-${i}`,
+            label: s.text,
+            type: 'suggestion',
+            data: s,
+          });
         });
       });
       seededSuggestions.forEach((s, i) => {
-        items.push({ id: `seeded-${i}`, label: s.text, type: 'seeded' });
+        items.push({ id: `${listboxId}-seeded-${i}`, label: s.text, type: 'seeded' });
       });
     } else if (!debouncedQuery) {
       // Show history first, then popular
       if (isAuthenticated && history.length > 0) {
         history.slice(0, 5).forEach((h, i) => {
-          items.push({ id: `history-${i}`, label: h.query, type: 'history' });
+          items.push({ id: `${listboxId}-history-${i}`, label: h.query, type: 'history' });
         });
       }
       if (popular.length > 0) {
         popular.slice(0, 5).forEach((p, i) => {
-          items.push({ id: `popular-${i}`, label: p.query, type: 'popular' });
+          items.push({ id: `${listboxId}-popular-${i}`, label: p.query, type: 'popular' });
         });
       }
     }
-
     return items;
-  }, [debouncedQuery, suggestions, seededSuggestions, isAuthenticated, history, popular]);
+  }, [
+    listboxId,
+    debouncedQuery,
+    query,
+    recentMatches,
+    groupedSuggestions,
+    seededSuggestions,
+    isAuthenticated,
+    history,
+    popular,
+  ]);
 
-  const navigableItems = getNavigableItems();
+  // The list as drawn: a keyboard row belongs to it and lapses when it changes
+  const listKey = `${activeType}\u0000${debouncedQuery}\u0000${navigableItems
+    .map((item) => (item.type === 'query' ? 'q' : item.label))
+    .join('\u0001')}`;
+  const activeIndex = keyboardRow.list === listKey ? keyboardRow.index : -1;
+  const moveTo = useCallback(
+    (index: number) => {
+      setKeyboardRow({ index, list: listKey });
+      itemRefs.current[index]?.scrollIntoView({ block: 'nearest' });
+    },
+    [listKey],
+  );
 
   /* ---- debounced query update ---- */
   const handleInputChange = useCallback((e: ChangeEvent<HTMLInputElement>) => {
     const value = e.target.value;
     setQuery(value);
-    setActiveIndex(-1);
+    setIsOpen(true);
+    setKeyboardRow({ index: -1, list: '' });
 
     clearTimeout(debounceTimerRef.current);
     debounceTimerRef.current = setTimeout(() => {
@@ -242,100 +335,102 @@ export default function SearchBar({
     }, 250);
   }, []);
 
+  /* ---- search history (jobs and candidates; the companies page keeps its own) ---- */
+  const remember = useCallback(
+    (text: string) => {
+      if (!isAuthenticated || activeType === 'companies') return;
+      addToHistory.mutate({
+        query: text,
+        type: activeType === 'candidates' ? 'candidate' : 'job',
+      });
+    },
+    [isAuthenticated, activeType, addToHistory],
+  );
+
+  const closeDropdown = useCallback(() => {
+    clearTimeout(debounceTimerRef.current);
+    setIsOpen(false);
+    setDebouncedQuery('');
+    setKeyboardRow({ index: -1, list: '' });
+    inputRef.current?.blur();
+  }, []);
+
   /* ---- submit ---- */
   const handleSubmit = useCallback(
     (searchQuery: string) => {
       const trimmed = searchQuery.trim();
       if (!trimmed) return;
-
-      setIsOpen(false);
       setQuery(trimmed);
-      setDebouncedQuery('');
-      inputRef.current?.blur();
-
-      // Add to search history
-      if (isAuthenticated) {
-        addToHistory.mutate({
-          query: trimmed,
-          type: activeType === 'candidates' ? 'candidate' : 'job',
-        });
-      }
-
-      if (onSearch) {
-        onSearch(trimmed);
-      }
+      closeDropdown();
+      remember(trimmed);
+      onSearch?.(trimmed);
     },
-    [isAuthenticated, addToHistory, activeType, onSearch],
+    [closeDropdown, remember, onSearch],
   );
 
   /* ---- selection ---- */
   const handleSelectSuggestion = useCallback(
     (item: AutocompleteResult) => {
-      setQuery(item.text);
-      setIsOpen(false);
-      setDebouncedQuery('');
-      inputRef.current?.blur();
-
-      if (isAuthenticated) {
-        addToHistory.mutate({
-          query: item.text,
-          type: activeType === 'candidates' ? 'candidate' : 'job',
-        });
+      // A place typed in the keyword box is where, not what
+      if (item.type === 'location' && onLocationSelect) {
+        setQuery('');
+        closeDropdown();
+        onLocationSelect(item.text);
+        return;
       }
-
+      setQuery(item.text);
+      closeDropdown();
+      remember(item.text);
       if (onSelect) {
         onSelect(item);
       } else if (onSearch) {
         onSearch(item.text);
       }
     },
-    [isAuthenticated, addToHistory, activeType, onSelect, onSearch],
+    [onLocationSelect, closeDropdown, remember, onSelect, onSearch],
   );
 
   const handleSelectItem = useCallback(
-    (item: (typeof navigableItems)[number]) => {
+    (item: NavigableItem) => {
       if (item.type === 'suggestion' && item.data) {
         handleSelectSuggestion(item.data);
+      } else if (item.type === 'query') {
+        handleSubmit(query);
       } else {
         handleSubmit(item.label);
       }
     },
-    [handleSelectSuggestion, handleSubmit],
+    [handleSelectSuggestion, handleSubmit, query],
   );
 
   /* ---- keyboard navigation ---- */
   const handleKeyDown = useCallback(
     (e: KeyboardEvent<HTMLInputElement>) => {
-      if (!isOpen && e.key !== 'Escape') {
-        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-          e.preventDefault();
-          setIsOpen(true);
-          return;
-        }
+      // An IME composing (Hindi, Japanese…): its Enter confirms the word
+      if (e.nativeEvent.isComposing) return;
+      if (!isOpen && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+        e.preventDefault();
+        setIsOpen(true);
+        return;
       }
 
       switch (e.key) {
         case 'ArrowDown': {
+          if (navigableItems.length === 0) return;
           e.preventDefault();
-          const nextIndex = activeIndex < navigableItems.length - 1 ? activeIndex + 1 : 0;
-          setActiveIndex(nextIndex);
-          itemRefs.current[nextIndex]?.scrollIntoView({
-            block: 'nearest',
-          });
+          moveTo(activeIndex < navigableItems.length - 1 ? activeIndex + 1 : 0);
           break;
         }
         case 'ArrowUp': {
+          if (navigableItems.length === 0) return;
           e.preventDefault();
-          const prevIndex = activeIndex > 0 ? activeIndex - 1 : navigableItems.length - 1;
-          setActiveIndex(prevIndex);
-          itemRefs.current[prevIndex]?.scrollIntoView({
-            block: 'nearest',
-          });
+          moveTo(activeIndex > 0 ? activeIndex - 1 : navigableItems.length - 1);
           break;
         }
         case 'Enter': {
           e.preventDefault();
-          if (activeIndex >= 0 && navigableItems[activeIndex]) {
+          // The arrow keys' row, else exactly what was typed
+          if (isOpen && activeIndex >= 0 && navigableItems[activeIndex]) {
             handleSelectItem(navigableItems[activeIndex]);
           } else {
             handleSubmit(query);
@@ -345,25 +440,26 @@ export default function SearchBar({
         case 'Escape': {
           e.preventDefault();
           setIsOpen(false);
-          setActiveIndex(-1);
+          setKeyboardRow({ index: -1, list: '' });
           inputRef.current?.blur();
           break;
         }
         case 'Tab': {
           setIsOpen(false);
-          setActiveIndex(-1);
+          setKeyboardRow({ index: -1, list: '' });
           break;
         }
       }
     },
-    [isOpen, activeIndex, navigableItems, handleSelectItem, handleSubmit, query],
+    [isOpen, activeIndex, navigableItems, moveTo, handleSelectItem, handleSubmit, query],
   );
 
   /* ---- clear ---- */
   const handleClear = useCallback(() => {
+    clearTimeout(debounceTimerRef.current);
     setQuery('');
     setDebouncedQuery('');
-    setActiveIndex(-1);
+    setKeyboardRow({ index: -1, list: '' });
     inputRef.current?.focus();
     onSearch?.('');
   }, [onSearch]);
@@ -379,7 +475,7 @@ export default function SearchBar({
         !inputRef.current.contains(target)
       ) {
         setIsOpen(false);
-        setActiveIndex(-1);
+        setKeyboardRow({ index: -1, list: '' });
       }
     }
     document.addEventListener('mousedown', handleClickOutside);
@@ -405,27 +501,25 @@ export default function SearchBar({
   const showDropdown =
     isOpen && (navigableItems.length > 0 || isLoadingAutocomplete || isLoadingSeedSuggestions);
 
-  /* ---- grouped suggestions for rendering ---- */
-  const groupedSuggestions = suggestions.reduce<Record<SuggestionType, AutocompleteResult[]>>(
-    (acc, s) => {
-      if (!acc[s.type]) acc[s.type] = [];
-      acc[s.type].push(s);
-      return acc;
+  /* ---- a row's props: its place in the list, for the keyboard and screen readers ---- */
+  const rowProps = (index: number) => ({
+    ref: (el: HTMLButtonElement | null) => {
+      itemRefs.current[index] = el;
     },
-    {} as Record<SuggestionType, AutocompleteResult[]>,
-  );
+    id: navigableItems[index]?.id,
+    role: 'option' as const,
+    type: 'button' as const,
+    'aria-selected': activeIndex === index,
+    // Keep the input focused while a row is clicked
+    onMouseDown: (e: ReactMouseEvent) => e.preventDefault(),
+  });
 
-  /* ---- get flat index for a given section item ---- */
   let flatIndexCounter = 0;
 
   return (
     <div
       ref={containerRef}
       className={cn('relative', fullWidth ? 'w-full' : 'w-full max-w-2xl', className)}
-      role="combobox"
-      aria-expanded={showDropdown}
-      aria-haspopup="listbox"
-      aria-owns={showDropdown ? listboxId : undefined}
     >
       {/* Type tabs */}
       {showTypeTabs && (
@@ -470,7 +564,12 @@ export default function SearchBar({
           autoFocus={autoFocus}
           autoComplete="off"
           spellCheck={false}
-          role="searchbox"
+          enterKeyHint="search"
+          // The ARIA 1.2 combobox: the input owns the popup it controls
+          role="combobox"
+          aria-label={placeholder}
+          aria-expanded={showDropdown}
+          aria-haspopup="listbox"
           aria-autocomplete="list"
           aria-controls={showDropdown ? listboxId : undefined}
           aria-activedescendant={
@@ -519,129 +618,143 @@ export default function SearchBar({
             styles.dropdown,
           )}
         >
-          {/* Loading state */}
-          {isLoadingAutocomplete &&
-            debouncedQuery.length >= 2 &&
-            suggestions.length === 0 &&
-            seededSuggestions.length === 0 && (
-              <div className="flex items-center justify-center gap-2 p-4 text-[var(--text-muted)]">
-                <Spinner size="sm" />
-                <span>Searching...</span>
-              </div>
-            )}
+          {debouncedQuery.length >= 2 && (
+            <div className="py-1">
+              {/* The words as typed: what Enter searches */}
+              {(() => {
+                const idx = flatIndexCounter++;
+                return (
+                  <button
+                    {...rowProps(idx)}
+                    onClick={() => handleSubmit(query)}
+                    className={cn(rowClass(activeIndex === idx), 'group')}
+                  >
+                    <Search className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
+                    <span className="min-w-0 flex-1 truncate">
+                      Search for <span className="font-semibold">&ldquo;{query.trim()}&rdquo;</span>
+                    </span>
+                    <CornerDownLeft
+                      className={cn(
+                        'h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]',
+                        activeIndex === idx || activeIndex < 0 ? 'opacity-100' : 'opacity-0',
+                      )}
+                      aria-hidden
+                    />
+                  </button>
+                );
+              })()}
 
-          {/* Autocomplete + seeded suggestions */}
-          {debouncedQuery.length >= 2 &&
-            (suggestions.length > 0 ||
-              seededSuggestions.length > 0 ||
-              isLoadingSeedSuggestions) && (
-              <div className="py-1">
-                {/* Autocomplete suggestions (grouped by type) */}
-                {suggestions.length > 0 &&
-                  (
-                    Object.entries(groupedSuggestions) as [SuggestionType, AutocompleteResult[]][]
-                  ).map(([type, items]) => {
-                    const Icon = TYPE_ICONS[type];
-                    return (
-                      <div key={type}>
-                        <div className="px-3 py-1.5 text-[11px] font-semibold tracking-wider text-[var(--text-muted)] uppercase">
-                          {TYPE_LABELS[type]}
-                        </div>
-                        {items.map((item) => {
-                          const idx = flatIndexCounter++;
-                          return (
-                            <button
-                              key={`${type}-${item.text}`}
-                              ref={(el) => {
-                                itemRefs.current[idx] = el;
-                              }}
-                              id={navigableItems[idx]?.id}
-                              role="option"
-                              aria-selected={activeIndex === idx}
-                              onClick={() => handleSelectSuggestion(item)}
-                              onMouseEnter={() => setActiveIndex(idx)}
-                              className={cn(
-                                'flex w-full items-center gap-3 px-3 py-2 text-left transition-colors',
-                                activeIndex === idx
-                                  ? 'text-primary bg-[var(--primary-light)]'
-                                  : 'text-[var(--text)] hover:bg-[var(--bg-secondary)]',
-                              )}
-                            >
-                              <Icon className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
-                              <span className="flex-1 truncate">
-                                <HighlightMatch text={item.text} query={debouncedQuery} />
-                              </span>
-                              {item.count !== undefined && item.count > 0 && (
-                                <span className="shrink-0 text-xs text-[var(--text-muted)]">
-                                  {item.count.toLocaleString()}
-                                </span>
-                              )}
-                              <ArrowRight className="h-3 w-3 shrink-0 text-[var(--text-muted)] opacity-0 group-hover:opacity-100" />
-                            </button>
-                          );
-                        })}
-                      </div>
-                    );
-                  })}
+              {/* Their own past searches that fit what's typed */}
+              {recentMatches.map((h) => {
+                const idx = flatIndexCounter++;
+                return (
+                  <button
+                    key={`recent-${h.query}`}
+                    {...rowProps(idx)}
+                    onClick={() => handleSubmit(h.query)}
+                    className={rowClass(activeIndex === idx)}
+                  >
+                    <Clock className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
+                    <span className="min-w-0 flex-1 truncate">
+                      <HighlightMatch text={h.query} query={debouncedQuery} />
+                    </span>
+                    <span className="shrink-0 text-[11px] text-[var(--text-muted)]">Recent</span>
+                  </button>
+                );
+              })}
 
-                {/* Seeded suggestions section */}
-                {(seededSuggestions.length > 0 || isLoadingSeedSuggestions) && (
-                  <div>
-                    <div className="border-t border-[var(--border)] bg-[var(--bg-secondary)] px-3 py-1.5 text-[11px] font-semibold tracking-wider text-[var(--text-muted)] uppercase">
-                      Suggestions
+              {/* Loading state */}
+              {isLoadingAutocomplete &&
+                suggestions.length === 0 &&
+                seededSuggestions.length === 0 && (
+                  <div className="flex items-center justify-center gap-2 p-3 text-[var(--text-muted)]">
+                    <Spinner size="sm" />
+                    <span>Searching...</span>
+                  </div>
+                )}
+
+              {/* Autocomplete suggestions (grouped by type) */}
+              {groupedSuggestions.map(([type, items]) => {
+                const Icon = TYPE_ICONS[type] ?? Search;
+                return (
+                  <div key={type}>
+                    <div className="px-3 py-1.5 text-[11px] font-semibold tracking-wider text-[var(--text-muted)] uppercase">
+                      {TYPE_LABELS[type] ?? type}
+                      {type === 'location' && onLocationSelect && (
+                        <span className="ml-1 font-normal tracking-normal normal-case">
+                          · sets the location
+                        </span>
+                      )}
                     </div>
-                    {isLoadingSeedSuggestions && seededSuggestions.length === 0 && (
-                      <div className="flex items-center justify-center gap-2 p-2 text-xs text-[var(--text-muted)]">
-                        <Spinner size="sm" />
-                        <span>Loading...</span>
-                      </div>
-                    )}
-                    {seededSuggestions.map((item) => {
+                    {items.map((item) => {
                       const idx = flatIndexCounter++;
-                      const Icon = item.category === 'skill' ? Sparkles : Briefcase;
                       return (
                         <button
-                          key={`seeded-${item.text}`}
-                          ref={(el) => {
-                            itemRefs.current[idx] = el;
-                          }}
-                          id={navigableItems[idx]?.id}
-                          role="option"
-                          aria-selected={activeIndex === idx}
-                          onClick={() => handleSubmit(item.text)}
-                          onMouseEnter={() => setActiveIndex(idx)}
-                          className={cn(
-                            'flex w-full items-center gap-3 px-3 py-2 text-left transition-colors',
-                            activeIndex === idx
-                              ? 'text-primary bg-[var(--primary-light)]'
-                              : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)]',
-                          )}
+                          key={`${type}-${item.text}`}
+                          {...rowProps(idx)}
+                          onClick={() => handleSelectSuggestion(item)}
+                          className={cn(rowClass(activeIndex === idx), 'group')}
                         >
                           <Icon className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
-                          <span className="flex-1 truncate">
+                          <span className="min-w-0 flex-1 truncate">
                             <HighlightMatch text={item.text} query={debouncedQuery} />
                           </span>
+                          {item.count !== undefined && item.count > 0 && (
+                            <span className="shrink-0 text-xs text-[var(--text-muted)] tabular-nums">
+                              {item.count.toLocaleString()}
+                            </span>
+                          )}
+                          <ArrowRight className="h-3 w-3 shrink-0 text-[var(--text-muted)] opacity-0 group-hover:opacity-100" />
                         </button>
                       );
                     })}
                   </div>
-                )}
+                );
+              })}
 
-                {/* Search for full query */}
-                <div className="border-t border-[var(--border)] px-3 py-2">
-                  <button
-                    type="button"
-                    onClick={() => handleSubmit(query)}
-                    className="text-primary flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-sm transition-colors hover:bg-[var(--primary-light)]"
-                  >
-                    <Search className="h-4 w-4" />
-                    <span>
-                      Search for &quot;<span className="font-medium">{query}</span>&quot;
-                    </span>
-                  </button>
+              {/* Seeded suggestions section */}
+              {(seededSuggestions.length > 0 || isLoadingSeedSuggestions) && (
+                <div>
+                  <div className="border-t border-[var(--border)] bg-[var(--bg-secondary)] px-3 py-1.5 text-[11px] font-semibold tracking-wider text-[var(--text-muted)] uppercase">
+                    Suggestions
+                  </div>
+                  {isLoadingSeedSuggestions && seededSuggestions.length === 0 && (
+                    <div className="flex items-center justify-center gap-2 p-2 text-xs text-[var(--text-muted)]">
+                      <Spinner size="sm" />
+                      <span>Loading...</span>
+                    </div>
+                  )}
+                  {seededSuggestions.map((item) => {
+                    const idx = flatIndexCounter++;
+                    const Icon = item.category === 'skill' ? Sparkles : Briefcase;
+                    return (
+                      <button
+                        key={`seeded-${item.text}`}
+                        {...rowProps(idx)}
+                        onClick={() => handleSubmit(item.text)}
+                        className={rowClass(activeIndex === idx, true)}
+                      >
+                        <Icon className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
+                        <span className="min-w-0 flex-1 truncate">
+                          <HighlightMatch text={item.text} query={debouncedQuery} />
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
-              </div>
-            )}
+              )}
+
+              {/* No suggestions: the typed words are still searched */}
+              {!isLoadingAutocomplete &&
+                !isLoadingSeedSuggestions &&
+                suggestions.length === 0 &&
+                seededSuggestions.length === 0 && (
+                  <div className="px-3 pt-1 pb-2 text-xs text-[var(--text-muted)]">
+                    No suggestions for &ldquo;{debouncedQuery}&rdquo;. Press Enter to search it.
+                  </div>
+                )}
+            </div>
+          )}
 
           {/* Empty state: show history + popular */}
           {!debouncedQuery && (
@@ -665,28 +778,17 @@ export default function SearchBar({
                       Clear
                     </button>
                   </div>
-                  {history.slice(0, 5).map((h, i) => {
+                  {history.slice(0, 5).map((h) => {
                     const idx = flatIndexCounter++;
                     return (
                       <button
                         key={`history-${h.query}`}
-                        ref={(el) => {
-                          itemRefs.current[idx] = el;
-                        }}
-                        id={navigableItems[idx]?.id}
-                        role="option"
-                        aria-selected={activeIndex === idx}
+                        {...rowProps(idx)}
                         onClick={() => handleSubmit(h.query)}
-                        onMouseEnter={() => setActiveIndex(idx)}
-                        className={cn(
-                          'flex w-full items-center gap-3 px-3 py-2 text-left transition-colors',
-                          activeIndex === idx
-                            ? 'text-primary bg-[var(--primary-light)]'
-                            : 'text-[var(--text)] hover:bg-[var(--bg-secondary)]',
-                        )}
+                        className={rowClass(activeIndex === idx)}
                       >
                         <Clock className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
-                        <span className="flex-1 truncate">{h.query}</span>
+                        <span className="min-w-0 flex-1 truncate">{h.query}</span>
                       </button>
                     );
                   })}
@@ -702,28 +804,17 @@ export default function SearchBar({
                   <div className="px-3 py-1.5 text-[11px] font-semibold tracking-wider text-[var(--text-muted)] uppercase">
                     Trending Searches
                   </div>
-                  {popular.slice(0, 5).map((p, i) => {
+                  {popular.slice(0, 5).map((p) => {
                     const idx = flatIndexCounter++;
                     return (
                       <button
                         key={`popular-${p.query}`}
-                        ref={(el) => {
-                          itemRefs.current[idx] = el;
-                        }}
-                        id={navigableItems[idx]?.id}
-                        role="option"
-                        aria-selected={activeIndex === idx}
+                        {...rowProps(idx)}
                         onClick={() => handleSubmit(p.query)}
-                        onMouseEnter={() => setActiveIndex(idx)}
-                        className={cn(
-                          'flex w-full items-center gap-3 px-3 py-2 text-left transition-colors',
-                          activeIndex === idx
-                            ? 'text-primary bg-[var(--primary-light)]'
-                            : 'text-[var(--text)] hover:bg-[var(--bg-secondary)]',
-                        )}
+                        className={rowClass(activeIndex === idx)}
                       >
                         <TrendingUp className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
-                        <span className="flex-1 truncate">{p.query}</span>
+                        <span className="min-w-0 flex-1 truncate">{p.query}</span>
                         {p.count > 0 && (
                           <span className="shrink-0 text-xs text-[var(--text-muted)]">
                             {p.count.toLocaleString()} searches
@@ -737,17 +828,6 @@ export default function SearchBar({
             </div>
           )}
 
-          {/* No results */}
-          {debouncedQuery.length >= 2 &&
-            !isLoadingAutocomplete &&
-            !isLoadingSeedSuggestions &&
-            suggestions.length === 0 &&
-            seededSuggestions.length === 0 && (
-              <div className="p-4 text-center text-sm text-[var(--text-muted)]">
-                No suggestions found for &quot;{debouncedQuery}&quot;
-              </div>
-            )}
-
           {/* Keyboard hint */}
           <div className="flex items-center gap-3 border-t border-[var(--border)] px-3 py-1.5 text-[11px] text-[var(--text-muted)]">
             <span className="flex items-center gap-1">
@@ -760,7 +840,7 @@ export default function SearchBar({
               <kbd className="rounded border border-[var(--border)] bg-[var(--bg-secondary)] px-1 py-0.5 font-mono text-[10px]">
                 ↵
               </kbd>
-              select
+              {activeIndex > 0 ? 'select' : 'search'}
             </span>
             <span className="flex items-center gap-1">
               <kbd className="rounded border border-[var(--border)] bg-[var(--bg-secondary)] px-1 py-0.5 font-mono text-[10px]">
@@ -777,24 +857,24 @@ export default function SearchBar({
 
 /* ---------- helper: highlight match ---------- */
 
+/**
+ * A suggestion with the typed words in bold where a word starts with them:
+ * "web dev" bolds "Senior **Web** **Dev**eloper".
+ */
 function HighlightMatch({ text, query }: { text: string; query: string }) {
-  if (!query) return <>{text}</>;
-
-  const lowerText = text.toLowerCase();
-  const lowerQuery = query.toLowerCase();
-  const index = lowerText.indexOf(lowerQuery);
-
-  if (index === -1) return <>{text}</>;
-
-  const before = text.slice(0, index);
-  const match = text.slice(index, index + query.length);
-  const after = text.slice(index + query.length);
-
+  const parts = markWords(text, query);
+  if (!parts) return <>{text}</>;
   return (
     <>
-      {before}
-      <span className="text-primary font-semibold">{match}</span>
-      {after}
+      {parts.map((part, i) =>
+        part.marked ? (
+          <span key={i} className="text-primary font-semibold">
+            {part.text}
+          </span>
+        ) : (
+          <span key={i}>{part.text}</span>
+        ),
+      )}
     </>
   );
 }

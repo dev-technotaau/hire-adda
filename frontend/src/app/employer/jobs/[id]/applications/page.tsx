@@ -40,6 +40,7 @@ import { ROUTES } from '@/constants/routes';
 import { QUERY_KEYS, PAGINATION } from '@/constants/config';
 import { APPLICATION_STATUS_LABELS, APPLICATION_STATUS_COLORS } from '@/constants/enums';
 import { formatRelativeDate } from '@/lib/utils';
+import CandidateTrustChips from '@/components/verification/CandidateTrustChips';
 import type { JobApplication } from '@/types/job';
 import type { ApiError } from '@/types/api';
 
@@ -395,6 +396,15 @@ function ApplicationCard({
                   {name}
                 </Link>
               </Tooltip>
+              {/* What their verifications show: ID verified, verified jobs */}
+              {(candidate?.idVerified || (candidate?.verifiedEmployments?.length ?? 0) > 0) && (
+                <div className="mt-1 flex flex-wrap gap-1.5">
+                  <CandidateTrustChips
+                    idVerified={candidate?.idVerified}
+                    verifiedEmployments={candidate?.verifiedEmployments}
+                  />
+                </div>
+              )}
               {candidate?.headline && (
                 <p className="text-sm text-[var(--text-muted)]">{candidate.headline}</p>
               )}

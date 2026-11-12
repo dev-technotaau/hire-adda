@@ -8,7 +8,7 @@ import { AppError } from '../middleware/error';
 import {} from '../kafka/producer';
 import { publishEvent } from '../kafka/producer';
 import { KafkaTopics } from '../kafka/topics';
-import { trackEvent, getClientId } from '../services/analytics.service';
+import { trackServerEvent } from '../tracking/ingest';
 import { setTokenCookies } from '../utils/cookie-helpers';
 import { runSignInChecks } from '../utils/sign-in-checks';
 import prisma from '../config/prisma';
@@ -217,8 +217,10 @@ export const verifyAuthentication = async (
       email: user.email,
       method: 'webauthn',
     });
-    trackEvent(getClientId(user.id), { name: 'login', params: { method: 'webauthn' } }).catch(
-      () => {}
+    void trackServerEvent(
+      user.id,
+      { name: 'login', params: { method: 'webauthn' } },
+      { role: user.role }
     );
 
     res.status(200).json({

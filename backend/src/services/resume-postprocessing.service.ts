@@ -18,6 +18,7 @@
  * never throw out useful data because of a normaliser bug.
  */
 import logger from '../config/logger';
+import { SKILL_ALIASES } from '../data/skill-aliases';
 import type { ParsedResumeData } from './resume-schema';
 
 interface ConfidenceScores {
@@ -77,81 +78,8 @@ function normalizeName(name: string | null | undefined): string | null {
   return cleaned.length > 0 ? cleaned : null;
 }
 
-// Canonical-form lookup table for common skill aliases. Extend
-// conservatively — wrong aliases hurt search matching downstream.
-const SKILL_ALIASES: Record<string, string> = {
-  javascript: 'JavaScript',
-  js: 'JavaScript',
-  typescript: 'TypeScript',
-  ts: 'TypeScript',
-  nodejs: 'Node.js',
-  'node.js': 'Node.js',
-  node: 'Node.js',
-  reactjs: 'React',
-  'react.js': 'React',
-  vuejs: 'Vue.js',
-  'vue.js': 'Vue.js',
-  angularjs: 'Angular',
-  nextjs: 'Next.js',
-  'next.js': 'Next.js',
-  mongodb: 'MongoDB',
-  postgresql: 'PostgreSQL',
-  postgres: 'PostgreSQL',
-  mysql: 'MySQL',
-  aws: 'AWS',
-  gcp: 'Google Cloud',
-  'google cloud platform': 'Google Cloud',
-  azure: 'Microsoft Azure',
-  docker: 'Docker',
-  kubernetes: 'Kubernetes',
-  k8s: 'Kubernetes',
-  git: 'Git',
-  github: 'GitHub',
-  gitlab: 'GitLab',
-  python: 'Python',
-  java: 'Java',
-  'c++': 'C++',
-  cpp: 'C++',
-  csharp: 'C#',
-  'c#': 'C#',
-  dotnet: '.NET',
-  '.net': '.NET',
-  golang: 'Go',
-  go: 'Go',
-  rust: 'Rust',
-  ruby: 'Ruby',
-  rails: 'Ruby on Rails',
-  'ruby on rails': 'Ruby on Rails',
-  swift: 'Swift',
-  kotlin: 'Kotlin',
-  flutter: 'Flutter',
-  'react native': 'React Native',
-  graphql: 'GraphQL',
-  rest: 'REST API',
-  'rest api': 'REST API',
-  html: 'HTML',
-  html5: 'HTML5',
-  css: 'CSS',
-  css3: 'CSS3',
-  sass: 'Sass',
-  scss: 'Sass',
-  tailwind: 'Tailwind CSS',
-  'tailwind css': 'Tailwind CSS',
-  bootstrap: 'Bootstrap',
-  jquery: 'jQuery',
-  express: 'Express.js',
-  'express.js': 'Express.js',
-  django: 'Django',
-  flask: 'Flask',
-  spring: 'Spring',
-  'spring boot': 'Spring Boot',
-  redis: 'Redis',
-  kafka: 'Apache Kafka',
-  rabbitmq: 'RabbitMQ',
-  elasticsearch: 'Elasticsearch',
-  terraform: 'Terraform',
-  ansible: 'Ansible',
-};
+// Canonical forms of common skill aliases: data/skill-aliases.ts, shared with
+// the suggestion lists (where admins can add more spellings).
 
 function normalizeSkills(skills: string[]): string[] {
   if (!skills.length) return [];

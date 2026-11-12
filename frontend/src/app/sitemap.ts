@@ -163,6 +163,25 @@ const STATIC_ENTRIES: SitemapEntry[] = [
     priority: 0.5,
   },
   { path: '/bot', source: 'src/app/bot/page.tsx', changeFrequency: 'monthly', priority: 0.4 },
+  // For developers: webhooks and the integrations API (11 Nov 2026)
+  {
+    path: '/developers',
+    source: 'src/app/developers/page.tsx',
+    changeFrequency: 'monthly',
+    priority: 0.4,
+  },
+  {
+    path: '/developers/webhooks',
+    source: 'src/app/developers/webhooks/page.tsx',
+    changeFrequency: 'monthly',
+    priority: 0.5,
+  },
+  {
+    path: '/developers/api',
+    source: 'src/app/developers/api/page.tsx',
+    changeFrequency: 'monthly',
+    priority: 0.5,
+  },
 
   // No sign-in or register pages: they tell search engines not to index them,
   // and a sitemap shouldn't list a page it asks to have skipped.
@@ -225,6 +244,13 @@ const STATIC_ENTRIES: SitemapEntry[] = [
     priority: 0.7,
   },
 
+  // Legal & Docs: the hub that lists every policy and docs page below
+  {
+    path: '/legal',
+    source: 'src/app/legal/page.tsx',
+    changeFrequency: 'monthly',
+    priority: 0.5,
+  },
   // Legal / policy pages — required for compliance + app store approval
   {
     path: '/privacy',
@@ -254,6 +280,13 @@ const STATIC_ENTRIES: SitemapEntry[] = [
   {
     path: '/disclaimer',
     source: 'src/app/disclaimer/page.tsx',
+    changeFrequency: 'yearly',
+    priority: 0.3,
+  },
+  // Security and the vulnerability disclosure policy (security.txt's Policy)
+  {
+    path: '/security',
+    source: 'src/app/security/page.tsx',
     changeFrequency: 'yearly',
     priority: 0.3,
   },

@@ -7,6 +7,7 @@ import {
   Briefcase,
   MapPin,
   Eye,
+  Share2,
   Users,
   Clock,
   Plus,
@@ -21,6 +22,7 @@ import { useTeamContext } from '@/hooks/use-team-context';
 import { useUrlNumber, useUrlPageSize, useUrlParam } from '@/hooks/use-url-state';
 import IntegrityBanner from '@/components/company-integrity/IntegrityBanner';
 import JobReviewBanner from '@/components/jobs/JobReviewBanner';
+import JobShareButton from '@/components/jobs/JobShareButton';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Badge from '@/components/ui/Badge';
@@ -375,6 +377,10 @@ function JobCard({
                   <Eye className="h-3 w-3" /> {job.views} views
                 </span>
                 <span className="flex items-center gap-1">
+                  <Share2 className="h-3 w-3" /> {job.shareCount ?? 0}{' '}
+                  {(job.shareCount ?? 0) === 1 ? 'share' : 'shares'}
+                </span>
+                <span className="flex items-center gap-1">
                   <Users className="h-3 w-3" /> {job._applicationCount ?? 0} applications
                 </span>
                 <span className="flex items-center gap-1">
@@ -451,6 +457,8 @@ function JobCard({
         </div>
 
         <div className="flex shrink-0 items-center gap-2">
+          {/* A live job with a public page (lib/job-share.ts) */}
+          <JobShareButton job={job} surface="EMPLOYER_JOBS" iconClassName="h-4 w-4" />
           <Tooltip content="View job details">
             <Link href={ROUTES.EMPLOYER.JOB_DETAIL(job.id)}>
               <Button variant="outline" size="sm" tooltip="View job details">

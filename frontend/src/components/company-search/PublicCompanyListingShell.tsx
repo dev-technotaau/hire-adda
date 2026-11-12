@@ -41,11 +41,15 @@ import LoginToContinueBanner from '@/components/job-search/LoginToContinueBanner
 import InlineSignupCard from '@/components/job-search/InlineSignupCard';
 import SidebarSignupCard from '@/components/job-search/SidebarSignupCard';
 import StickyMobileBottomCta from '@/components/job-search/StickyMobileBottomCta';
+import CandidatePremiumCard from '@/components/job-search/CandidatePremiumCard';
 import JobSearchHistoryChips from '@/components/job-search/JobSearchHistoryChips';
 import { publicCompaniesService } from '@/services/public-companies.service';
 import { searchHistoryService } from '@/services/search-history.service';
 import { useAuthStore } from '@/store/auth.store';
-import { useSuggestLocations } from '@/hooks/use-search';
+import { useDidYouMean, useSuggestLocations } from '@/hooks/use-search';
+import SearchCorrectionNotice from '@/components/ui/SearchCorrectionNotice';
+import KeywordSyntaxHelp from '@/components/job-search/KeywordSyntaxHelp';
+import { useSearchReporting } from '@/hooks/use-search-reporting';
 import { useStaticSuggestions } from '@/hooks/use-suggestions';
 import { useRememberAddress } from '@/hooks/use-url-state';
 import {
@@ -154,6 +158,7 @@ export default function PublicCompanyListingShell({
   // Remember the search for "Back to companies" links
   useRememberAddress();
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+  const role = useAuthStore((s) => s.user?.role);
 
   const [filters, setFilters] = useState<Record<string, string>>(() => ({
     ...(initialFilters ?? {}),
@@ -177,6 +182,9 @@ export default function PublicCompanyListingShell({
     queryFn: () => publicCompaniesService.search({ ...filters, page, limit: 20 }),
     placeholderData: (prev) => prev,
   });
+  // A company name spelled the way the directory has it, for words that
+  // found something (words that found nothing are corrected by the server)
+  const { data: didYouMeanData } = useDidYouMean(filters.q ?? '', 'companies');
 
   const { data: industries } = useQuery({
     queryKey: ['public-company-industries'],
@@ -326,10 +334,21 @@ export default function PublicCompanyListingShell({
   const lastPage = Math.max(totalPages, 1);
   if (data && !isPlaceholderData && page > lastPage) setPage(lastPage);
 
+  // Search insights: each page of results shown, and each company opened from it
+  const openHandlers = useSearchReporting('COMPANIES', filters, {
+    ready: Boolean(data) && !isPlaceholderData && !isLoading,
+    page,
+    pageSize,
+    total: data?.pagination.totalMatching ?? total,
+    query: filters.q,
+    location: filters.location,
+    correctedQuery: data?.search?.correctedQuery,
+    relaxed: data?.search?.relaxed,
+  });
+
   const cards = items.flatMap((it, i) => {
-    const arr: Array<{ kind: 'company'; data: typeof it } | { kind: 'inline-cta' }> = [
-      { kind: 'company', data: it },
-    ];
+    const arr: Array<{ kind: 'company'; data: typeof it; index: number } | { kind: 'inline-cta' }> =
+      [{ kind: 'company', data: it, index: i }];
     if (!isAuthenticated && (i + 1) % 8 === 0 && i !== items.length - 1) {
       arr.push({ kind: 'inline-cta' });
     }
@@ -367,16 +386,21 @@ export default function PublicCompanyListingShell({
           {/* Search Card — parity with /candidate/jobs (no experience field) */}
           <Card className="mt-6">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
-              <div className="min-w-0 flex-1">
+              <div className="relative min-w-0 flex-1">
                 <SearchBar
                   placeholder="Company name, industry, or tagline"
-                  searchType="all"
+                  searchType="companies"
                   defaultValue={filters.q ?? ''}
                   onSearch={handleKeywordSearch}
                   onSelect={handleKeywordSelect}
                   size="lg"
                   fullWidth
                 />
+                {/* Operator syntax: industry:fintech, city:pune, -motors.
+                    Hidden while there are words, where the clear (×) button sits. */}
+                <div className="absolute top-1/2 right-2 -translate-y-1/2">
+                  <KeywordSyntaxHelp surface="companies" hidden={Boolean(filters.q?.trim())} />
+                </div>
               </div>
               <div className="min-w-0 flex-1 sm:max-w-xs">
                 <AutoSuggest
@@ -384,6 +408,7 @@ export default function PublicCompanyListingShell({
                   value={filters.location ?? ''}
                   onChange={handleLocationChange}
                   suggestions={locationOptions}
+                  serverMatched
                   isLoading={isLoadingLocations}
                   onInputChange={setLocationQuery}
                   allowCreate
@@ -457,6 +482,17 @@ export default function PublicCompanyListingShell({
           </aside>
 
           <div className="min-w-0">
+            {/* "Showing results for…", loosened words, or "Did you mean" */}
+            {!isPlaceholderData && (
+              <SearchCorrectionNotice
+                correction={data?.search}
+                didYouMean={didYouMeanData?.data?.suggestion}
+                query={filters.q}
+                onSearch={handleKeywordSearch}
+                noun="companies"
+                className="mb-3"
+              />
+            )}
             <div className="mb-4 flex items-center justify-between">
               <p className="text-sm text-[var(--text-secondary)]">
                 {isLoading ? (
@@ -513,12 +549,13 @@ export default function PublicCompanyListingShell({
                   c.kind === 'inline-cta' ? (
                     <li key={`cta-${i}`}>
                       <InlineSignupCard
+                        variant="companies"
                         headline="Follow companies you love"
                         subheadline="Sign up free to follow companies and get notified about new openings."
                       />
                     </li>
                   ) : (
-                    <li key={c.data.id}>
+                    <li key={c.data.id} {...openHandlers(c.data.id, c.index)}>
                       <PublicCompanyCard company={c.data} searchKeyword={filters.q} />
                     </li>
                   ),
@@ -553,9 +590,17 @@ export default function PublicCompanyListingShell({
             )}
           </div>
 
-          {!isAuthenticated && (
-            <div>
-              <SidebarSignupCard headline="Save companies you like" />
+          {/* Right-rail sidebar: guests' signup card, then the Premium card
+              (guests, and candidates without it). Kept in view while the
+              list scrolls on screens tall enough to hold both. */}
+          {(!isAuthenticated || role === 'CANDIDATE') && (
+            <div className={isAuthenticated ? 'hidden lg:block' : undefined}>
+              <div className="space-y-4 lg:[@media(min-height:860px)]:sticky lg:[@media(min-height:860px)]:top-24">
+                {!isAuthenticated && (
+                  <SidebarSignupCard variant="companies" headline="Save companies you like" />
+                )}
+                <CandidatePremiumCard />
+              </div>
             </div>
           )}
         </div>

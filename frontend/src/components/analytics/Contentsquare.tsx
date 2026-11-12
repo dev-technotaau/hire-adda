@@ -30,13 +30,14 @@
  */
 
 import Script from 'next/script';
-import { useConsent } from '@/lib/analytics/consent';
+import { useTagAllowed } from './use-tag-allowed';
 
 const CONTENTSQUARE_ID = process.env.NEXT_PUBLIC_CONTENTSQUARE_ID;
 
 export default function Contentsquare({ nonce }: { nonce?: string }) {
-  const { analytics } = useConsent();
-  if (!CONTENTSQUARE_ID || !analytics) return null;
+  // Consent, not a staff console or token page, and not switched off by staff
+  const allowed = useTagAllowed('contentsquare', 'analytics');
+  if (!CONTENTSQUARE_ID || !allowed) return null;
 
   return (
     <>

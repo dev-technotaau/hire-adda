@@ -32,7 +32,7 @@ export async function handleStaleProfileCheck(job: Job) {
           id: true,
           userId: true,
           user: {
-            select: { firstName: true, email: true },
+            select: { firstName: true, email: true, isEmailVerified: true },
           },
         },
         take: 200, // Limit per run
@@ -45,10 +45,23 @@ export async function handleStaleProfileCheck(job: Job) {
 
       let notified = 0;
       const { notificationService } = await import('../services/notification.service');
+      const { staleProfileReminder } = await import('../templates/email/onboarding');
+      const { redis } = await import('../config/redis');
 
       for (const profile of staleProfiles) {
         try {
           const name = profile.user.firstName || 'there';
+
+          // The in-app note comes every week the profile stays stale; the
+          // email at most once in 90 days (a Redis key per person). It
+          // listed email and sent none until 11 Nov 2026. Redis down: no
+          // email this week, rather than one every week.
+          const emailDue =
+            profile.user.isEmailVerified &&
+            (await redis
+              .set(`notice:stale-profile:${profile.userId}`, '1', 'EX', 90 * 86_400, 'NX')
+              .catch(() => null)) === 'OK';
+          const tmpl = emailDue ? staleProfileReminder(name) : null;
 
           await notificationService.send({
             userId: profile.userId,
@@ -57,7 +70,17 @@ export async function handleStaleProfileCheck(job: Job) {
             type: 'INFO',
             category: 'profile',
             link: '/candidate/profile',
-            channels: ['in_app', 'email'],
+            channels: tmpl ? ['in_app', 'email'] : ['in_app'],
+            ...(tmpl
+              ? {
+                  emailOptions: {
+                    to: profile.user.email,
+                    subject: tmpl.subject,
+                    html: tmpl.html,
+                    text: tmpl.text,
+                  },
+                }
+              : {}),
           });
 
           notified++;

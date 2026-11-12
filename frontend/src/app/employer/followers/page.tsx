@@ -27,6 +27,7 @@ import { isOptimisableImageHost } from '@/lib/image-host';
 import { companyFollowService } from '@/services/company-follow.service';
 import { ROUTES } from '@/constants/routes';
 import { formatRelativeDate } from '@/lib/utils';
+import SearchField from '@/components/ui/SearchField';
 
 const PAGE_SIZE = 20;
 
@@ -96,8 +97,8 @@ export default function EmployerFollowersPage() {
             search page). */}
         {(items.length > 0 || debouncedQ.length > 0 || sort !== 'recent') && (
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-            <input
-              type="search"
+            <SearchField
+              wrapperClassName="flex-1"
               value={q}
               onChange={(e) => {
                 setQ(e.target.value);

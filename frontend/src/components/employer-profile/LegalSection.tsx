@@ -3,7 +3,7 @@ import GstinInput from '@/components/ui/GstinInput';
 import CinInput from '@/components/ui/CinInput';
 import LlpinInput from '@/components/ui/LlpinInput';
 import TanInput from '@/components/ui/TanInput';
-import { gstinEmbedsPan } from '@/lib/legal-ids';
+import { gstinEmbedsPan, panTypeProblem } from '@/lib/legal-ids';
 import Select, { type SelectOption } from '@/components/ui/Select';
 import { REVENUE_RANGE_OPTIONS } from '@/constants/suggestions';
 import type { UpdateCompanyRequest } from '@/types/employer';
@@ -27,11 +27,22 @@ export default function LegalSection({
   isIndividual,
   isVerified,
 }: LegalSectionProps) {
+  // Who holds the PAN fits the account, shown as soon as the PAN is complete
+  const panType =
+    (form.panNumber || '').length === 10
+      ? panTypeProblem({
+          pan: form.panNumber || '',
+          accountType: isIndividual ? 'INDIVIDUAL' : 'COMPANY',
+          cin: isIndividual ? '' : form.cinNumber || '',
+          llpin: isIndividual ? '' : form.llpinNumber || '',
+        })
+      : null;
   return (
     <div className="space-y-4">
       <p className="text-sm text-[var(--text-muted)]">
-        These details are optional and kept private. They help verify your{' '}
-        {isIndividual ? 'identity' : 'company'} and are not shown publicly.
+        Your PAN is required{isIndividual ? '' : '; the other numbers are optional'}. These details
+        are kept private: they help verify your {isIndividual ? 'identity' : 'company'} and are
+        never shown publicly.
       </p>
       {isVerified && (
         <p className="rounded-md border border-[var(--warning)]/30 bg-[var(--warning-light)] p-2.5 text-sm text-[var(--warning-dark)]">
@@ -66,6 +77,8 @@ export default function LegalSection({
           value={form.panNumber || ''}
           onChange={(v) => updateField('panNumber', v)}
           required
+          error={panType ?? undefined}
+          helperText={isIndividual ? 'Your personal PAN: its 4th character is P' : undefined}
         />
         <TanInput value={form.tanNumber || ''} onChange={(v) => updateField('tanNumber', v)} />
         <Select

@@ -3,6 +3,9 @@ import logger from '../config/logger';
 import { prisma } from '../config/prisma';
 import { JobOrigin, JobStatus } from '@prisma/client';
 import { withLock } from '../utils/distributed-lock';
+import { employerJobsWaiting, jobNoApplicationsYet } from '../templates/email/job';
+
+const APP_URL = (process.env.FRONTEND_URL || 'https://hireadda.in').replace(/\/+$/, '');
 
 /**
  * Job-engagement nudges — the "posted and forgotten" problem.
@@ -23,6 +26,8 @@ import { withLock } from '../utils/distributed-lock';
  *     stamp, giving a hard 7-day floor between ANY two nudges about one job.
  *     That also means expiry warnings and these nudges can never pile onto the
  *     same job in the same week.
+ *   · A dormant company is nudged at most once a week (a Redis key per
+ *     company, 11 Nov 2026: before, every daily run nudged it again).
  *   · Batches are capped (100/50) per run, exactly like the sibling workers.
  *   · Jobs about to expire are skipped — the expiry warning already covers
  *     them and two mails about one job in a day is spam.
@@ -70,7 +75,12 @@ export async function handleJobEngagementNudge(job: Job) {
       select: {
         id: true,
         title: true,
-        company: { select: { userId: true } },
+        company: {
+          select: {
+            userId: true,
+            user: { select: { email: true, firstName: true, isEmailVerified: true } },
+          },
+        },
       },
       take: 100,
     });
@@ -78,6 +88,17 @@ export async function handleJobEngagementNudge(job: Job) {
     for (const stale of staleJobs) {
       if (!stale.company?.userId) continue;
       try {
+        const owner = stale.company.user;
+        const link = `/employer/jobs/${stale.id}`;
+        // The email it always meant to send (until 11 Nov 2026 it listed email and sent none)
+        const tmpl = owner?.isEmailVerified
+          ? jobNoApplicationsYet({
+              name: owner.firstName,
+              jobTitle: stale.title,
+              daysLive: NO_APPLICATION_DAYS,
+              link: `${APP_URL}${link}`,
+            })
+          : null;
         await notificationService.send({
           userId: stale.company.userId,
           title: 'No applications yet',
@@ -86,8 +107,18 @@ export async function handleJobEngagementNudge(job: Job) {
             'Adding a salary range, widening the required skills, or expanding the location usually helps.',
           type: 'WARNING',
           category: 'job',
-          link: `/employer/jobs/${stale.id}`,
-          channels: ['in_app', 'email'],
+          link,
+          channels: tmpl ? ['in_app', 'email'] : ['in_app'],
+          ...(tmpl && owner
+            ? {
+                emailOptions: {
+                  to: owner.email,
+                  subject: tmpl.subject,
+                  html: tmpl.html,
+                  text: tmpl.text,
+                },
+              }
+            : {}),
         });
         await prisma.jobPost.update({
           where: { id: stale.id },
@@ -112,6 +143,7 @@ export async function handleJobEngagementNudge(job: Job) {
         id: true,
         companyName: true,
         userId: true,
+        user: { select: { email: true, firstName: true, isEmailVerified: true } },
         _count: {
           select: { jobs: { where: { status: JobStatus.OPEN, origin: JobOrigin.NATIVE } } },
         },
@@ -119,9 +151,17 @@ export async function handleJobEngagementNudge(job: Job) {
       take: 50,
     });
 
+    const { redis } = await import('../config/redis');
     for (const company of dormantCompanies) {
       if (!company.userId) continue;
       try {
+        // A week between two dormancy nudges to one company: it runs daily,
+        // and the employer isn't signing in to see the last one. Redis down:
+        // skip rather than risk a daily email.
+        const fresh = await redis
+          .set(`nudge:dormant:${company.id}`, '1', 'EX', NUDGE_COOLDOWN_DAYS * 86_400, 'NX')
+          .catch(() => null);
+        if (fresh !== 'OK') continue;
         // Pending applicants are the strongest reason to come back, so lead
         // with them when there are any.
         const pending = await prisma.jobApplication.count({
@@ -131,6 +171,17 @@ export async function handleJobEngagementNudge(job: Job) {
           },
         });
         const openCount = company._count.jobs;
+        const link = pending > 0 ? '/employer/applications' : '/employer/jobs';
+        const owner = company.user;
+        const tmpl = owner?.isEmailVerified
+          ? employerJobsWaiting({
+              name: owner.firstName,
+              companyName: company.companyName,
+              openJobs: openCount,
+              pendingApplications: pending,
+              link: `${APP_URL}${link}`,
+            })
+          : null;
         await notificationService.send({
           userId: company.userId,
           title:
@@ -141,8 +192,18 @@ export async function handleJobEngagementNudge(job: Job) {
               : `You have ${openCount} live job(s) on Hire Adda. Reviewing or refreshing them keeps them visible to candidates.`,
           type: 'INFO',
           category: 'job',
-          link: '/employer/jobs',
-          channels: ['in_app', 'email'],
+          link,
+          channels: tmpl ? ['in_app', 'email'] : ['in_app'],
+          ...(tmpl && owner
+            ? {
+                emailOptions: {
+                  to: owner.email,
+                  subject: tmpl.subject,
+                  html: tmpl.html,
+                  text: tmpl.text,
+                },
+              }
+            : {}),
         });
         dormantNudges += 1;
       } catch (err) {

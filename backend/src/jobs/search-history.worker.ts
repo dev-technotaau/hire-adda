@@ -22,6 +22,9 @@
 import type { Job } from 'bullmq';
 import { prisma } from '../config/prisma';
 import logger from '../config/logger';
+import { purgeOldSearchEvents } from '../services/search-events.service';
+import { purgeOldJobShareData } from '../services/job-share.service';
+import { purgeOldTrackingEvents } from '../tracking/ingest';
 
 const SOFT_CAP_PER_OWNER = 50;
 const TTL_DAYS = 90;
@@ -37,6 +40,10 @@ export async function handleSearchHistorySweep(job: Job): Promise<{
   prunedExpired: number;
   prunedOverCap: number;
   ownersScanned: number;
+  searchEventsPurged: number;
+  jobShareEventsPurged: number;
+  cancelledSharesPurged: number;
+  trackingEventsPurged: number;
 }> {
   logger.info(`[search-history-sweep] start (job ${job.id})`);
   const expiredCutoff = new Date(Date.now() - TTL_MS);
@@ -83,13 +90,38 @@ export async function handleSearchHistorySweep(job: Job): Promise<{
     prunedOverCap += result.count;
   }
 
+  // 3. Search insights' reports past their 180 days (search-events.service.ts)
+  const searchEventsPurged = await purgeOldSearchEvents().catch((err) => {
+    logger.warn(`[search-history-sweep] search events not purged: ${(err as Error).message}`);
+    return 0;
+  });
+
+  // 4. Job share opens and sign-ins past their 2 years, and share sheets
+  //    closed without sharing past 180 days (job-share.service.ts). The
+  //    shares themselves and their open counts stay.
+  const jobShares = await purgeOldJobShareData().catch((err) => {
+    logger.warn(`[search-history-sweep] job share data not purged: ${(err as Error).message}`);
+    return { events: 0, cancelled: 0 };
+  });
+
+  // 5. Conversion tracking events past the retention its settings give
+  //    (180 days unless changed at /super-admin/conversions; src/tracking)
+  const trackingPurged = await purgeOldTrackingEvents().catch((err) => {
+    logger.warn(`[search-history-sweep] tracking events not purged: ${(err as Error).message}`);
+    return 0;
+  });
+
   logger.info(
-    `[search-history-sweep] done · expired=${expired.count} · over-cap=${prunedOverCap} · owners=${owners.length}`
+    `[search-history-sweep] done · expired=${expired.count} · over-cap=${prunedOverCap} · owners=${owners.length} · search-events=${searchEventsPurged} · job-share-events=${jobShares.events} · cancelled-shares=${jobShares.cancelled} · tracking-events=${trackingPurged}`
   );
 
   return {
     prunedExpired: expired.count,
     prunedOverCap,
     ownersScanned: owners.length,
+    searchEventsPurged,
+    jobShareEventsPurged: jobShares.events,
+    cancelledSharesPurged: jobShares.cancelled,
+    trackingEventsPurged: trackingPurged,
   };
 }

@@ -160,6 +160,9 @@ export const initializeServices = async (): Promise<void> => {
       // (search-index-lifecycle.ts). Not awaited: the server starts serving
       // from the current indices straight away.
       searchService.syncIndices().catch((err) => logger.error('Search index sync failed', err));
+      // The engine's own record of slow and heavy searches, for the
+      // super-admin search insights (idempotent; skipped without the plugin)
+      searchService.ensureQueryInsights().catch(() => undefined);
     } catch (error) {
       registerService('Elasticsearch', 'error', (error as Error).message?.slice(0, 50));
     }

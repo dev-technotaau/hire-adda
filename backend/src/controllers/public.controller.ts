@@ -15,6 +15,7 @@ import {
   countPublicJobsMatching,
   listPublicJobsForSitemap,
   listPublicJobsInSitemapBucket,
+  jobSearchCompanies,
   type PublicJobSearchInput,
 } from '../services/public-jobs.service';
 import {
@@ -76,6 +77,28 @@ function toIsoDate(v: unknown): string | undefined {
 }
 
 /** A public job search from its query parameters (the listing pages' vocabulary). */
+/** A coordinate within ±`limit` degrees, to 4 places (about 11 m); anything else is none. */
+function toCoordinate(value: unknown, limit: number): number | undefined {
+  if (typeof value !== 'string' || value.trim() === '') return undefined;
+  const n = Number(value);
+  return Number.isFinite(n) && Math.abs(n) <= limit ? Math.round(n * 1e4) / 1e4 : undefined;
+}
+
+/** "Near me" (11 Nov 2026): a point, with its radius when one is given. */
+function nearMeInput(
+  q: Record<string, unknown>
+): Pick<PublicJobSearchInput, 'latitude' | 'longitude' | 'radiusKm'> {
+  const latitude = toCoordinate(q.latitude, 90);
+  const longitude = toCoordinate(q.longitude, 180);
+  if (latitude === undefined || longitude === undefined) return {};
+  const radius = toInt(q.radiusKm);
+  return {
+    latitude,
+    longitude,
+    ...(radius !== undefined && radius >= 1 && radius <= 500 ? { radiusKm: radius } : {}),
+  };
+}
+
 function publicSearchInput(q: Record<string, unknown>): PublicJobSearchInput {
   return {
     query: typeof q.q === 'string' ? q.q : undefined,
@@ -87,6 +110,8 @@ function publicSearchInput(q: Record<string, unknown>): PublicJobSearchInput {
     cities: typeof q.cities === 'string' ? q.cities : undefined,
     location: typeof q.location === 'string' ? q.location : undefined,
     company: typeof q.company === 'string' ? q.company : undefined,
+    // The Company filter: a company's id (the service checks its shape)
+    employer: typeof q.employer === 'string' ? q.employer.slice(0, 64) : undefined,
     experienceMin: toInt(q.experienceMin),
     experienceMax: toInt(q.experienceMax),
     workMode: typeof q.workMode === 'string' ? q.workMode : undefined,
@@ -102,6 +127,8 @@ function publicSearchInput(q: Record<string, unknown>): PublicJobSearchInput {
     salaryMin: toInt(q.salaryMin),
     salaryMax: toInt(q.salaryMax),
     postedAfter: toIsoDate(q.postedAfter),
+    // "Near me": both coordinates or neither, and a radius of 1 to 500 km
+    ...nearMeInput(q),
     sortBy: typeof q.sortBy === 'string' ? (q.sortBy as any) : undefined,
     page: toInt(q.page),
     limit: toInt(q.limit),
@@ -117,12 +144,33 @@ function publicSearchInput(q: Record<string, unknown>): PublicJobSearchInput {
 
 export const searchJobs = async (req: Request, res: Response, next: NextFunction) => {
   try {
+    const input = publicSearchInput(req.query as Record<string, unknown>);
     const result = await searchPublicJobs({
-      ...publicSearchInput(req.query as Record<string, unknown>),
+      ...input,
       authenticated: isAuthenticated(req),
       serverRender: isServerRender(req),
+      // The search page: nothing found is retried, and the answer says so.
+      // Feeds, related lists and counts name a surface and get exact answers.
+      correct: !input.surface,
     });
     res.status(200).json({ status: 'success', data: result });
+  } catch (err) {
+    next(err);
+  }
+};
+
+/**
+ * GET /public/jobs/companies?q=&limit= — companies hiring on the job search,
+ * for its Company filter: by the words of their name (two letters or more),
+ * else the most hiring, each with its number of jobs.
+ */
+export const jobCompanies = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const q = typeof req.query.q === 'string' ? req.query.q : '';
+    const limit = toInt(req.query.limit) ?? 8;
+    res
+      .status(200)
+      .json({ status: 'success', data: { companies: await jobSearchCompanies(q, limit) } });
   } catch (err) {
     next(err);
   }
@@ -446,6 +494,8 @@ export const searchCompanies = async (req: Request, res: Response, next: NextFun
       sortBy: typeof q.sortBy === 'string' ? (q.sortBy as any) : undefined,
       page: toInt(q.page),
       limit: toInt(q.limit),
+      // The companies page: nothing found is retried, and the answer says so
+      correct: true,
       authenticated: isAuthenticated(req),
       serverRender: isServerRender(req),
     });

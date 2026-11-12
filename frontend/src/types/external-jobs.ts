@@ -1270,6 +1270,8 @@ export interface LiveJobRow extends RecordRow {
     views: number;
     saves: number;
     reports: number;
+    /** Times shared (job shares) */
+    shares?: number;
     clicks7d: number;
   } | null;
 }
@@ -1399,7 +1401,7 @@ export interface RecordDetail {
       closedReason: string | null;
       externalApplyUrl: string | null;
       companyId: string | null;
-      _count: { outboundClicks: number; savedBy: number; reports: number };
+      _count: { outboundClicks: number; savedBy: number; reports: number; shares?: number };
     } | null;
   };
   effectivePolicy: Pick<SourcePolicy, 'surfaces' | 'seo' | 'ranking' | 'apply'>;
@@ -2391,6 +2393,8 @@ export interface Analytics {
     clickThroughPct: number | null;
     uniqueClickers: Change;
     saves: Change;
+    /** Links to these jobs people shared (job shares) */
+    shares?: Change;
     appliedElsewhere: Counts;
     appliedElsewhereYes: number;
     nativeApplications: number;

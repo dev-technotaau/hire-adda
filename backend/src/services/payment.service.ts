@@ -25,6 +25,7 @@ import {
   billingPaymentDurationSeconds,
 } from '../routes/metrics.routes';
 import logger from '../config/logger';
+import { trackServerEvent } from '../tracking/ingest';
 
 // =====================================================================
 // Razorpay payment shape (subset we actually use). Razorpay's TS types
@@ -357,6 +358,31 @@ async function notifyPaymentCaptured(orderId: string): Promise<void> {
     include: { plan: { select: { name: true, code: true } } },
   });
   if (!order) return;
+
+  // Conversion: purchase, once per order, with what was paid (src/tracking)
+  const quantity = Math.max(1, order.quantity ?? 1);
+  void trackServerEvent(
+    order.userId,
+    {
+      name: 'purchase',
+      params: { plan: order.plan.code, kind: order.upgradeFromOrderId ? 'upgrade' : 'new' },
+    },
+    {
+      subject: order.plan.code,
+      value: Math.round(order.totalPaise) / 100,
+      currency: 'INR',
+      dedupeKey: `purchase:${order.id}`,
+      items: [
+        {
+          id: order.plan.code,
+          name: order.plan.name,
+          price: Math.round(order.totalPaise / quantity) / 100,
+          quantity,
+        },
+      ],
+    }
+  );
+
   const { sendBillingNotification, formatINR } = await import('./billing-notification.service');
 
   // Upgrade orders carry `upgradeFromOrderId` — send UPGRADED instead of the

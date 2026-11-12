@@ -6,10 +6,13 @@ import { scheduleRecurring } from './scheduler.queue';
  *
  *  - `search-integrity-check`      hourly — compare each index with the
  *    database in both directions and queue repairs (services/search-sync.ts).
- *  - `search-suggestions-rebuild`  21:30 UTC (03:00 IST) — rebuild the
- *    autocomplete terms and counts from the database with no downtime. Live
- *    sync only ever adds terms and raises counts, so this drops the terms of
- *    deleted rows and resets the counts.
+ *  - `search-suggestions-rebuild`  21:30 UTC (03:00 IST) — the suggestion
+ *    lists made whole (services/suggestions/admin.ts runRebuild): new starter
+ *    data brought in, every record's values counted afresh by the live sync's
+ *    own rules (people and open jobs, not saves; suspended accounts and
+ *    hidden companies left out), then the suggestions index rebuilt from the
+ *    catalogue with no downtime. Admins can also ask for it at
+ *    /super-admin/suggestions; the same job name, added once.
  */
 scheduleRecurring('search-integrity-check', '17 * * * *');
 scheduleRecurring('search-suggestions-rebuild', '30 21 * * *');

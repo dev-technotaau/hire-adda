@@ -830,9 +830,10 @@ const SYSTEM_ROLES: SystemRoleSpec[] = [
     name: 'Content Moderator',
     slug: 'content-moderator',
     description:
-      'Polices job posts, reviews, flagged content, verifications and company claims and integrity cases, with the uploaded documents. Can approve, reject and flag, and delete reviews, but not restrict or remove accounts.',
+      'Polices job posts, reviews, flagged content, the suggestion lists, verifications and company claims and integrity cases, with the uploaded documents. Can approve, reject and flag, merge suggestion spellings, and delete reviews, but not restrict or remove accounts.',
     previousDescriptions: [
       'Polices job posts, reviews and flagged content. Can approve, reject and flag — and delete reviews, but not accounts.',
+      'Polices job posts, reviews, flagged content, verifications and company claims and integrity cases, with the uploaded documents. Can approve, reject and flag, and delete reviews, but not restrict or remove accounts.',
     ],
     color: 'amber',
     keys: [
@@ -846,6 +847,10 @@ const SYSTEM_ROLES: SystemRoleSpec[] = [
       'verifications.documents.view',
       'curated_listings',
       'analytics.overview',
+      // What people add to the suggestion lists: review, merge, tidy (11 Nov 2026)
+      'suggestions.view',
+      'suggestions.review',
+      'suggestions.edit',
       // The company trust queues; holds, restrictions and the blocklist are
       // Company Trust & Safety's
       'company_claims.view',
@@ -988,6 +993,9 @@ const SYSTEM_ROLES: SystemRoleSpec[] = [
       'vendors.analytics',
       'assisted_hiring.view',
       'curated_listings.view',
+      'suggestions.view',
+      // Companies' webhook URLs and API keys, not what deliveries sent (11 Nov 2026)
+      'integrations.view',
       'resume_watermark.config.view',
       'follows.view',
       'follows.stats',
@@ -1147,13 +1155,19 @@ const SYSTEM_ROLES: SystemRoleSpec[] = [
     name: 'Employer Teams Support',
     slug: 'employer-teams-support',
     description:
+      "Helps companies with their teams and integrations: sees members, invitations and requests to join, and changes a member's role, suspends or reactivates them when asked; sees their webhook URLs and API keys, switches a misbehaving URL off and revokes a key. Removing members, changing a company's owner and reading what a webhook sent stay separate grants.",
+    previousDescriptions: [
       "Helps companies with their teams: sees members, invitations and requests to join, and changes a member's role, suspends or reactivates them when asked. Removing members and changing a company's owner stay separate grants.",
+    ],
     color: 'blue',
     keys: [
       'teams.view',
       'teams.manage',
       'users.employers.account.view',
       'users.employers.company.view',
+      // Companies' webhook URLs and API keys (11 Nov 2026)
+      'integrations.view',
+      'integrations.manage',
     ],
   },
   {

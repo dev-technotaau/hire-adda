@@ -7,6 +7,7 @@ import BrandIcon from '@/components/common/BrandIcon';
 import WhatsappOptInToggle from '@/components/common/WhatsappOptInToggle';
 import Button from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
+import BrowserPushStatus from '@/components/notifications/BrowserPushStatus';
 import ConfirmDialog from '@/components/ui/ConfirmDialog';
 import RevokeOtherSessionsDialog from '@/components/auth/RevokeOtherSessionsDialog';
 import Input from '@/components/ui/Input';
@@ -67,7 +68,8 @@ const TABS = [
   { key: 'legal', label: 'Legal' },
 ];
 
-type ProfileVisibility = 'public' | 'registered' | 'private';
+/** Who may see the profile (backend candidate-visibility.ts) */
+type ProfileVisibility = 'EMPLOYERS' | 'PRIVATE';
 
 export default function CandidateSettingsPage() {
   const { user } = useAuth();
@@ -2142,20 +2144,16 @@ function NotificationsTab() {
     },
     {
       key: 'inAppNotifications' as const,
-      label: 'In-App Notifications',
-      description: 'See notifications inside the app notification center',
+      label: 'In-App Pop-ups',
+      description:
+        "Show a pop-up while you're on Hire Adda. The bell keeps every notification either way",
       icon: <Bell className="h-5 w-5" />,
     },
     {
-      key: 'fcmNotifications' as const,
-      label: 'Mobile Push Notifications',
-      description: 'Get push notifications on your mobile device',
-      icon: <Smartphone className="h-5 w-5" />,
-    },
-    {
       key: 'webPushNotifications' as const,
-      label: 'Web Push Notifications',
-      description: 'Get real-time push notifications in your browser',
+      label: 'Browser Notifications',
+      description:
+        "Alerts from your browser on this computer or phone, even when Hire Adda isn't open",
       icon: <Monitor className="h-5 w-5" />,
     },
   ];
@@ -2202,6 +2200,9 @@ function NotificationsTab() {
           ))}
         </div>
 
+        {/* Whether THIS browser shows them: the switch above is the account's */}
+        <BrowserPushStatus />
+
         <div className="mt-8 border-t border-[var(--border)] pt-8">
           <DigestPreferences role="candidate" value={digestPrefs} onChange={setDigestPrefs} />
         </div>
@@ -2228,12 +2229,13 @@ function NotificationsTab() {
 // ---------------------------------------------------------------------------
 
 function PrivacyTab() {
+  const queryClient = useQueryClient();
   const { data: profileData } = useQuery({
     queryKey: QUERY_KEYS.CANDIDATES.PROFILE,
     queryFn: () => candidateService.getProfile(),
   });
 
-  const [profileVisibility, setProfileVisibility] = useState<ProfileVisibility>('registered');
+  const [profileVisibility, setProfileVisibility] = useState<ProfileVisibility>('EMPLOYERS');
   const [resumeSearchable, setResumeSearchable] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
@@ -2241,11 +2243,16 @@ function PrivacyTab() {
   useEffect(() => {
     const p = profileData?.data as unknown as Record<string, unknown> | undefined;
     if (p) {
-      if (p.profileVisibility) setProfileVisibility(p.profileVisibility as ProfileVisibility);
+      if (p.profileVisibility === 'EMPLOYERS' || p.profileVisibility === 'PRIVATE') {
+        setProfileVisibility(p.profileVisibility);
+      }
       if (typeof p.resumeSearchable === 'boolean') setResumeSearchable(p.resumeSearchable);
     }
   }, [profileData]);
 
+  // There is no public profile page: employers are the only ones who can see
+  // a candidate's profile, all of those with the CV database or only those
+  // the candidate applied to
   const visibilityOptions: {
     value: ProfileVisibility;
     label: string;
@@ -2253,29 +2260,27 @@ function PrivacyTab() {
     icon: React.ReactNode;
   }[] = [
     {
-      value: 'public',
-      label: 'Public',
-      description: 'Anyone can view your profile, including non-registered users',
-      icon: <Globe className="h-5 w-5" />,
-    },
-    {
-      value: 'registered',
-      label: 'Registered Users Only',
-      description: 'Only employers and recruiters with an account can view your profile',
+      value: 'EMPLOYERS',
+      label: 'Employers on Hire Adda',
+      description:
+        'Employers using our CV database can find and view your profile, except the companies on your Blocked Companies list (Profile → Preferences)',
       icon: <Users className="h-5 w-5" />,
     },
     {
-      value: 'private',
-      label: 'Private',
-      description: 'Your profile is hidden. Only employers you apply to can see it',
+      value: 'PRIVATE',
+      label: 'Only employers you apply to',
+      description:
+        "Your profile is hidden from employers' searches and suggestions. Only the companies you apply to can see it",
       icon: <EyeOff className="h-5 w-5" />,
     },
   ];
+  const isPrivate = profileVisibility === 'PRIVATE';
 
   const handleSave = async () => {
     setIsSaving(true);
     try {
       await candidateService.updateProfile({ profileVisibility, resumeSearchable });
+      queryClient.invalidateQueries({ queryKey: QUERY_KEYS.CANDIDATES.PROFILE });
       showToast.success('Privacy settings saved');
     } catch (err) {
       const error = err as ApiError;
@@ -2296,7 +2301,7 @@ function PrivacyTab() {
           <div>
             <h2 className="text-lg font-semibold text-[var(--text)]">Profile Visibility</h2>
             <p className="text-sm text-[var(--text-secondary)]">
-              Control who can see your profile information
+              Choose which employers can see your profile
             </p>
           </div>
         </div>
@@ -2345,22 +2350,31 @@ function PrivacyTab() {
           </div>
         </div>
 
-        <label className="flex cursor-pointer items-center justify-between rounded-lg border border-[var(--border)] p-4 transition-colors hover:bg-[var(--bg-secondary)]">
-          <div className="flex items-center gap-3">
-            <FileText className="h-5 w-5 text-[var(--text-muted)]" />
-            <div>
+        <label
+          className={`flex items-center justify-between gap-3 rounded-lg border border-[var(--border)] p-4 transition-colors ${
+            isPrivate
+              ? 'cursor-not-allowed opacity-60'
+              : 'cursor-pointer hover:bg-[var(--bg-secondary)]'
+          }`}
+        >
+          <div className="flex min-w-0 items-center gap-3">
+            <FileText className="h-5 w-5 shrink-0 text-[var(--text-muted)]" />
+            <div className="min-w-0">
               <p className="text-sm font-medium text-[var(--text)]">
                 Allow employers to search your resume
               </p>
               <p className="text-xs text-[var(--text-muted)]">
-                When enabled, employers can discover your resume through their candidate search
+                {isPrivate
+                  ? 'Your profile is private, so employers can’t find it in their searches.'
+                  : 'When on, employers can find you in their candidate search and suggested candidates. When off, they can’t; employers you applied to, or who already saved or unlocked your profile, can still open it.'}
               </p>
             </div>
           </div>
-          <div className="relative">
+          <div className="relative shrink-0">
             <input
               type="checkbox"
-              checked={resumeSearchable}
+              checked={resumeSearchable && !isPrivate}
+              disabled={isPrivate}
               onChange={() => setResumeSearchable(!resumeSearchable)}
               className="peer sr-only"
             />

@@ -34,6 +34,8 @@ import {
   type EnquiryTimeline,
 } from '@/types/hiring-enquiry';
 import type { ApiError } from '@/types/api';
+import { analytics } from '@/lib/analytics/track';
+import { errorCodeOf, formFailed, formSucceeded } from '@/lib/analytics/funnel';
 
 const FREE_MAIL =
   /@(gmail|googlemail|yahoo|ymail|outlook|hotmail|live|msn|icloud|aol|proton|protonmail|zoho|rediffmail|yandex|gmx)\./i;
@@ -130,7 +132,10 @@ export default function HiringEnquiryForm({
     if (!user && TURNSTILE_ON && !turnstileToken)
       next.turnstile = 'Please complete the check below';
     setErrors(next);
-    if (Object.keys(next).length) return;
+    if (Object.keys(next).length) {
+      formFailed('hiring_enquiry', 'VALIDATION', { fields: Object.keys(next).length });
+      return;
+    }
 
     setSubmitting(true);
     try {
@@ -168,8 +173,27 @@ export default function HiringEnquiryForm({
         ...(turnstileToken ? { 'cf-turnstile-response': turnstileToken } : {}),
       });
       setDone({ number: res.data.enquiryNumber });
+      // Conversion: a hiring lead (the API records it too, same key)
+      formSucceeded('hiring_enquiry');
+      const enquiryId = (res.data as { id?: string | null }).id;
+      analytics.track(
+        {
+          name: 'generate_lead',
+          props: {
+            kind: 'hiring_enquiry',
+            ...(form.companySize ? { companySize: form.companySize } : {}),
+            ...(positions ? { positions } : {}),
+          },
+        },
+        {
+          subject: 'hiring_enquiry',
+          ...(enquiryId ? { dedupeKey: `generate_lead:hiring_enquiry:${enquiryId}` } : {}),
+          userData: { email: form.email.trim(), phone: form.phone.trim() },
+        },
+      );
       onSubmitted?.(res.data.enquiryNumber);
     } catch (err) {
+      formFailed('hiring_enquiry', errorCodeOf(err));
       const fields = apiFieldErrors(err);
       if (Object.keys(fields).length) setErrors(fields);
       showToast.error(
@@ -240,7 +264,12 @@ export default function HiringEnquiryForm({
   }
 
   return (
-    <form onSubmit={submit} className={cn('space-y-4', className)} noValidate>
+    <form
+      onSubmit={submit}
+      className={cn('space-y-4', className)}
+      noValidate
+      data-track-form="hiring_enquiry"
+    >
       {onBack && (
         <button
           type="button"

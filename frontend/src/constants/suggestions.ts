@@ -4540,6 +4540,8 @@ export const VISA_STATUS_OPTIONS = [
   'Student Visa',
   'PR (Permanent Resident)',
   'Not Applicable',
+  // A foreign national working in India
+  'Employment Visa (India)',
 
   'H-4 Visa (Dependent)',
   'L-1A Visa (Intracompany Transfer - Manager)',

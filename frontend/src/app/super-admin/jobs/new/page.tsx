@@ -26,6 +26,7 @@ import {
   type AssistedStaffRequest,
 } from '@/services/assisted-hiring.service';
 import { saRequestKey } from '@/hooks/use-assisted-hiring';
+import { useSkillsForTitle } from '@/hooks/use-suggestions';
 import { usePermissions } from '@/hooks/use-permissions';
 import { useListHref } from '@/hooks/use-url-state';
 import { PERM } from '@/constants/permissions';
@@ -128,6 +129,9 @@ function QuickPostForm({ assisted }: { assisted: AssistedStaffRequest | null }) 
 
   const set = <K extends keyof CreateJobRequest>(key: K, value: CreateJobRequest[K]) =>
     setForm((prev) => ({ ...prev, [key]: value }));
+
+  // The skills jobs with this title ask for most, first in the skills list
+  const titleSkills = useSkillsForTitle(form.title);
 
   const mutation = useMutation({
     mutationFn: () => superAdminJobService.createJob(company!.id, form),
@@ -364,6 +368,11 @@ function QuickPostForm({ assisted }: { assisted: AssistedStaffRequest | null }) 
         <div className="space-y-4">
           <ServerAutoSuggest
             label="Required Skills"
+            contextual={titleSkills.skills}
+            contextualLabel={
+              form.title?.trim() ? `Often asked for in “${form.title.trim()}” jobs` : 'Suggested'
+            }
+            contextualLoading={titleSkills.isLoading}
             multiple
             allowCreate
             value={form.skillsRequired || []}

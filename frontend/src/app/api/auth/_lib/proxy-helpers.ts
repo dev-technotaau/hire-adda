@@ -10,6 +10,7 @@ import {
   refreshTokenCookieOptions,
   sessionCookieOptions,
 } from './config';
+import { TRACKING_HEADER, trackingHeaderValue } from './tracking-header';
 
 // Strict v4-UUID match, as for the guest search session: a malformed value
 // is replaced, never forwarded.
@@ -127,6 +128,11 @@ export async function backendFetch(
       const value = request.headers.get(name);
       if (value) headers.set(name, value);
     }
+
+    // Conversion tracking: the visit's consent, ids and source, so a sign-up
+    // or sign-in the backend records carries them (backend/src/tracking)
+    const tracking = trackingHeaderValue(request);
+    if (tracking) headers.set(TRACKING_HEADER, tracking);
   }
 
   // The backend tells the account owner about sign-ins from new devices. A

@@ -100,8 +100,11 @@ const nextConfig: NextConfig = {
             // display-capture=(self): the help desk's "Capture screen"
             // (components/support/SupportAttachmentInput.tsx) takes one frame
             // through the browser's own share picker; no iframe gets it.
+            // fullscreen + picture-in-picture for the YouTube (no-cookie) and
+            // Vimeo players: a company page's video plays in them
+            // (lib/video-embed.ts, 12 Nov 2026), and both are in `frame-src`.
             value:
-              'camera=(), microphone=(self), geolocation=(self), payment=(self "https://api.razorpay.com"), usb=(), serial=(), bluetooth=(), accelerometer=(self "https://api.razorpay.com"), gyroscope=(self "https://api.razorpay.com"), magnetometer=(), midi=(), publickey-credentials-get=(self), publickey-credentials-create=(self), interest-cohort=(), browsing-topics=(), clipboard-read=(self), clipboard-write=(self), display-capture=(self), fullscreen=(self), picture-in-picture=(self "https://challenges.cloudflare.com"), screen-wake-lock=(self), web-share=(self), xr-spatial-tracking=(self "https://challenges.cloudflare.com"), gamepad=(), hid=(), idle-detection=(), local-fonts=(), storage-access=(self)',
+              'camera=(), microphone=(self), geolocation=(self), payment=(self "https://api.razorpay.com"), usb=(), serial=(), bluetooth=(), accelerometer=(self "https://api.razorpay.com"), gyroscope=(self "https://api.razorpay.com"), magnetometer=(), midi=(), publickey-credentials-get=(self), publickey-credentials-create=(self), interest-cohort=(), browsing-topics=(), clipboard-read=(self), clipboard-write=(self), display-capture=(self), fullscreen=(self "https://www.youtube-nocookie.com" "https://www.youtube.com" "https://player.vimeo.com"), picture-in-picture=(self "https://challenges.cloudflare.com" "https://www.youtube-nocookie.com" "https://www.youtube.com" "https://player.vimeo.com"), screen-wake-lock=(self), web-share=(self), xr-spatial-tracking=(self "https://challenges.cloudflare.com"), gamepad=(), hid=(), idle-detection=(), local-fonts=(), storage-access=(self)',
           },
           {
             key: 'Strict-Transport-Security',

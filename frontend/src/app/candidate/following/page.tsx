@@ -44,6 +44,7 @@ import { useNotifications, useMarkAsRead } from '@/hooks/use-notifications';
 import { useUrlNumber, useUrlPageSize, useUrlParam, useUrlSearch } from '@/hooks/use-url-state';
 import { formatRelativeDate } from '@/lib/utils';
 import type { Job } from '@/types/job';
+import SearchField from '@/components/ui/SearchField';
 
 type FollowingTab = 'companies' | 'jobs' | 'updates';
 
@@ -163,8 +164,8 @@ function CompaniesTab({ page, onPageChange }: { page: number; onPageChange: (n: 
           empty-state CTA prominent. */}
       {(items.length > 0 || isFiltering) && (
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-          <input
-            type="search"
+          <SearchField
+            wrapperClassName="flex-1"
             value={q}
             onChange={(e) => {
               setQ(e.target.value);
@@ -217,7 +218,10 @@ function CompaniesTab({ page, onPageChange }: { page: number; onPageChange: (n: 
           <ul role="list" className="grid gap-4 sm:grid-cols-2">
             {items.map((row) => {
               const c = row.company;
-              const href = c.slug ? `/companies/${c.slug}` : `/company/${c.id}`;
+              // The company hid its page since (its owner's choice, or a
+              // review): the card stays, unlinked, and can be unfollowed
+              const listed = c.publicSearchable !== false;
+              const href = listed ? (c.slug ? `/companies/${c.slug}` : `/company/${c.id}`) : null;
               return (
                 <li key={c.id} role="listitem">
                   <Card padding="md">
@@ -239,12 +243,18 @@ function CompaniesTab({ page, onPageChange }: { page: number; onPageChange: (n: 
                       </div>
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-1">
-                          <Link
-                            href={href}
-                            className="hover:text-primary line-clamp-1 text-sm font-bold text-[var(--text)]"
-                          >
-                            {c.companyName}
-                          </Link>
+                          {href ? (
+                            <Link
+                              href={href}
+                              className="hover:text-primary line-clamp-1 text-sm font-bold text-[var(--text)]"
+                            >
+                              {c.companyName}
+                            </Link>
+                          ) : (
+                            <span className="line-clamp-1 text-sm font-bold text-[var(--text)]">
+                              {c.companyName}
+                            </span>
+                          )}
                           {c.isVerified && (
                             <ShieldCheck
                               className="h-3.5 w-3.5 shrink-0 text-[var(--success)]"
@@ -257,7 +267,7 @@ function CompaniesTab({ page, onPageChange }: { page: number; onPageChange: (n: 
                               count={(c as { totalReviews?: number }).totalReviews ?? 0}
                               size="xs"
                               href={
-                                c.slug
+                                listed && c.slug
                                   ? `/companies/${encodeURIComponent(c.slug)}/reviews`
                                   : undefined
                               }
@@ -267,6 +277,11 @@ function CompaniesTab({ page, onPageChange }: { page: number; onPageChange: (n: 
                         {c.tagline && (
                           <p className="line-clamp-1 text-xs text-[var(--text-muted)]">
                             {c.tagline}
+                          </p>
+                        )}
+                        {!listed && (
+                          <p className="text-xs text-[var(--text-muted)]">
+                            The company&apos;s page isn&apos;t available right now.
                           </p>
                         )}
                         <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-[var(--text-muted)]">
@@ -280,7 +295,7 @@ function CompaniesTab({ page, onPageChange }: { page: number; onPageChange: (n: 
                           <span>Followed {formatRelativeDate(row.followedAt)}</span>
                         </div>
                         <div className="mt-2 flex flex-wrap items-center gap-2">
-                          {c.openJobsCount > 0 ? (
+                          {c.openJobsCount > 0 && href ? (
                             <Link
                               href={`${href}?tab=jobs`}
                               className="bg-primary/10 text-primary hover:bg-primary/20 inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold"
@@ -288,6 +303,11 @@ function CompaniesTab({ page, onPageChange }: { page: number; onPageChange: (n: 
                               <Briefcase className="h-3 w-3" />
                               {c.openJobsCount} open {c.openJobsCount === 1 ? 'job' : 'jobs'}
                             </Link>
+                          ) : c.openJobsCount > 0 ? (
+                            <span className="bg-primary/10 text-primary inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold">
+                              <Briefcase className="h-3 w-3" />
+                              {c.openJobsCount} open {c.openJobsCount === 1 ? 'job' : 'jobs'}
+                            </span>
                           ) : (
                             <Badge variant="neutral" size="sm">
                               No open jobs

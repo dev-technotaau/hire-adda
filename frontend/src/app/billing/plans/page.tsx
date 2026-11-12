@@ -24,6 +24,7 @@ import Spinner from '@/components/ui/Spinner';
 import PlanVisualBand, { PlanParticles } from '@/components/billing/plan-visuals';
 import { EmptyPlansArt } from '@/components/billing/plan-detail-art';
 import { getPlanTier, getPlanTierVisual } from '@/components/billing/plan-theme';
+import BadgeIdCheckNotice from '@/components/billing/BadgeIdCheckNotice';
 import {
   EntitlementStatusBadge,
   Panel,
@@ -41,6 +42,7 @@ import { useAuthStore } from '@/store/auth.store';
 import { ROUTES } from '@/constants/routes';
 import { formatPaise } from '@/types/billing';
 import type { ResolvedEntitlement } from '@/types/entitlement';
+import FunnelStepMarker from '@/components/analytics/FunnelStepMarker';
 
 /** How many quota meters to preview on a category card before "view details". */
 const PREVIEW_METERS = 2;
@@ -96,6 +98,8 @@ export default function MyPlansPage() {
 
   return (
     <DashboardLayout>
+      {/* Conversion tracking: the checkout funnel's first step */}
+      <FunnelStepMarker funnel="checkout" step="plans" index={0} />
       <div className="mx-auto max-w-5xl space-y-6 px-4 py-10">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div>
@@ -120,6 +124,10 @@ export default function MyPlansPage() {
             </Link>
           </div>
         </div>
+
+        {/* Candidate Premium's Verified badge, when it waits on the ID check
+            (hides itself for everyone else) */}
+        <BadgeIdCheckNotice />
 
         {categories.length === 0 ? (
           <Card padding="lg" className="text-center">

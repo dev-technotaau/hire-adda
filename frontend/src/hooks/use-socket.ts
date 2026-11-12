@@ -6,7 +6,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useAuthStore } from '@/store/auth.store';
 import { QUERY_KEYS } from '@/constants/config';
 import { APP_CONFIG } from '@/constants/config';
-import { showToast } from '@/components/ui/Toast';
+import { toastNotificationOnce } from '@/lib/notification-toast';
 import { forceLogout, type SessionEndReason } from '@/lib/force-logout';
 
 let globalSocket: Socket | null = null;
@@ -132,7 +132,7 @@ export function useSocket() {
       });
 
       newSocket.on('notification', (data: { title: string; message: string }) => {
-        showToast.info(`${data.title}: ${data.message}`);
+        toastNotificationOnce(data.title, data.message);
         queryClient.invalidateQueries({ queryKey: QUERY_KEYS.NOTIFICATIONS.UNREAD_COUNT });
         queryClient.invalidateQueries({ queryKey: QUERY_KEYS.NOTIFICATIONS.LIST });
       });

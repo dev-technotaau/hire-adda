@@ -9,6 +9,7 @@
  *   - listFollowers()       — employer's own followers
  */
 import api from '@/lib/api';
+import { analytics } from '@/lib/analytics/track';
 
 interface BackendEnvelope<T> {
   status?: string;
@@ -35,6 +36,8 @@ export interface FollowedCompanyItem {
     state: string | null;
     headquarters: string | null;
     companyType: string | null;
+    /** false: the company hid its page since (its owner's choice, or a review) */
+    publicSearchable?: boolean;
     openJobsCount: number;
     /** Optional — present when backend has a review aggregate row. */
     averageRating?: number;
@@ -122,6 +125,7 @@ export const companyFollowService = {
     const { data } = await api.post<BackendEnvelope<FollowStatus>>(
       `/companies/${encodeURIComponent(idOrSlug)}/follow`,
     );
+    analytics.track({ name: 'company_follow', props: { company: idOrSlug } });
     return data.data;
   },
 

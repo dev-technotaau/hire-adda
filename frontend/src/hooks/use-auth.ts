@@ -9,6 +9,7 @@ import { ROUTES, ROLE_DASHBOARDS } from '@/constants/routes';
 import { broadcastLogout, broadcastLogin } from '@/lib/auth-channel';
 import { signOutFirebase } from '@/lib/firebase';
 import { forceLogout } from '@/lib/force-logout';
+import { pushService } from '@/services/push.service';
 import type { LoginRequest, Role, User } from '@/types/auth';
 
 const ADMIN_ROLES: Role[] = ['ADMIN', 'SUPER_ADMIN'];
@@ -103,6 +104,8 @@ export function useAuth() {
     } catch {
       // Continue with local logout even if API fails
     }
+    // This browser stops receiving the account's notifications
+    await pushService.forgetThisBrowser();
     // Sign out of Firebase Auth (presence cleanup)
     signOutFirebase().catch(() => {});
     // Clear all cached query data to prevent stale data on next login

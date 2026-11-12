@@ -582,6 +582,7 @@ function JobTab({ d }: { d: RecordDetail }) {
               ['Views', fmtNum(j.views)],
               ['Apply clicks', fmtNum(j._count.outboundClicks)],
               ['Saves', fmtNum(j._count.savedBy)],
+              ['Shares', fmtNum(j._count.shares ?? 0)],
               [
                 'Reports',
                 j._count.reports > 0 ? (

@@ -46,7 +46,7 @@ import {} from '../kafka/producer';
 import { publishEvent } from '../kafka/producer';
 import { sendWelcomeEmail, sendWelcomeWhatsapp } from './welcome.service';
 import { KafkaTopics } from '../kafka/topics';
-import { trackEvent, getClientId } from './analytics.service';
+import { trackServerEvent } from '../tracking/ingest';
 import { checkOtpAttempts, resetOtpAttempts } from '../utils/otp-rate-limit';
 
 const SALT_ROUNDS = 12;
@@ -430,11 +430,12 @@ export const register = async (
     role: user.role,
   });
 
-  // GA4: track sign_up
-  trackEvent(getClientId(user.id), {
-    name: 'sign_up',
-    params: { method: 'email', role: user.role },
-  }).catch(() => {});
+  // Conversion: sign_up (first-party, GA4, Meta; src/tracking)
+  void trackServerEvent(
+    user.id,
+    { name: 'sign_up', params: { method: 'email', role: user.role } },
+    { role: user.role, dedupeKey: `sign_up:${user.id}` }
+  );
 
   return {
     user: {
@@ -617,8 +618,12 @@ export const login = async (
   publishEvent(KafkaTopics.USER_LOGIN, user.id, { userId: user.id, email: user.email });
   publishEvent(KafkaTopics.SESSION_CREATED, user.id, { userId: user.id, sessionId: session.id });
 
-  // GA4: track login
-  trackEvent(getClientId(user.id), { name: 'login', params: { method: 'email' } }).catch(() => {});
+  // Conversion: login (first-party and GA4; src/tracking)
+  void trackServerEvent(
+    user.id,
+    { name: 'login', params: { method: 'email' } },
+    { role: user.role }
+  );
 
   // Presence is owned entirely by the live client connection (Firebase
   // RTDB onDisconnect) — the server no longer writes online on login.
@@ -683,6 +688,14 @@ export const logoutEverywhere = async (
   userId: string,
   currentSessionId?: string
 ): Promise<void> => {
+  // In the bell and pushed to every device first: ending the sessions
+  // removes their push subscriptions (session.service endSessions).
+  const { notificationService } = await import('./notification.service');
+  await notificationService.notifySecurityChange(userId, {
+    title: 'Signed out everywhere',
+    message:
+      "Your account was signed out on every device. If this wasn't you, change your password.",
+  });
   await revokeAllUserTokens(userId);
   const ended = await sessionService.revokeAllSessions(userId);
   // This browser is signing out already; tell the others now.
@@ -1178,8 +1191,8 @@ export const resetPassword = async (data: ResetPasswordInput): Promise<void> => 
   // Reset OTP attempt counter after successful reset
   resetOtpAttempts(user.id).catch(() => {});
 
-  // GA4: track password_reset
-  trackEvent(getClientId(user.id), { name: 'password_reset' }).catch(() => {});
+  // Tracking: password_reset (first-party and GA4; src/tracking)
+  void trackServerEvent(user.id, { name: 'password_reset' }, { role: user.role });
 
   // Tell the owner (fire-and-forget): if it wasn't them, the recovery hold gives them time.
   void import('./notification.service')
@@ -1856,6 +1869,15 @@ export const confirmChangeEmail = async (userId: string, otp: string): Promise<v
   } catch (waErr) {
     logger.error('Failed to enqueue WhatsApp email changed', waErr);
   }
+
+  // And in the bell, pushed to the account's devices (since 11 Nov 2026)
+  void import('./notification.service').then(({ notificationService }) =>
+    notificationService.notifySecurityChange(userId, {
+      title: 'Email address changed',
+      message:
+        "The email address on your account was changed. If this wasn't you, contact support right away.",
+    })
+  );
 
   logger.info(`Email changed for user ${userId} from ${oldEmail} to ${newEmail}`);
 };

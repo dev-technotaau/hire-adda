@@ -5,10 +5,17 @@ import Link from 'next/link';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { AlertTriangle, Loader2, Search } from 'lucide-react';
 import Badge from '@/components/ui/Badge';
+import Card from '@/components/ui/Card';
 import Input from '@/components/ui/Input';
 import Select from '@/components/ui/Select';
 import Pagination from '@/components/ui/Pagination';
-import { DataTable, type DataTableColumn } from '@/components/ui/data-table';
+import {
+  DataTable,
+  STANDARD_TABLE,
+  standardColumns,
+  type DataTableColumn,
+  type DataTableProps,
+} from '@/components/ui/data-table';
 import { ROUTES } from '@/constants/routes';
 import { resumeInsightsService } from '@/services/resume-insights.service';
 import type {
@@ -57,12 +64,17 @@ function PersonCell({ person }: { person: Person | null }) {
   );
 }
 
-const TABLE = {
-  className: 'overflow-x-auto rounded-xl border border-[var(--border)] bg-white',
-  headClassName:
-    'border-b border-[var(--border)] bg-[var(--bg-secondary)] text-left text-xs text-[var(--text-secondary)] uppercase',
-  rowClassName: 'border-b border-[var(--border)] last:border-0 hover:bg-[var(--bg-secondary)]',
-} as const;
+/**
+ * The tabs' tables: the site's usual admin table (Super Admin → Users),
+ * padded cells and lines between rows, each in a card (see ListTable).
+ */
+function ListTable<T>({ columns, ...props }: DataTableProps<T>) {
+  return (
+    <Card padding="sm">
+      <DataTable<T> {...STANDARD_TABLE} {...props} columns={standardColumns(columns)} />
+    </Card>
+  );
+}
 
 function bodyState(loading: boolean, failed: boolean, empty: boolean, emptyText: string) {
   return function BodyState(colSpan: number) {
@@ -87,16 +99,21 @@ function bodyState(loading: boolean, failed: boolean, empty: boolean, emptyText:
 }
 
 function SearchBox({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  // Sized here, not on the Input: its className reaches only the inner
+  // <input>, and its full-width wrapper pushed the filters beside it onto a
+  // second line
   return (
-    <Input
-      value={value}
-      onChange={(e) => onChange(e.target.value)}
-      placeholder="Candidate name or email"
-      leftIcon={<Search className="h-4 w-4" />}
-      aria-label="Find a candidate"
-      className="w-full sm:w-72"
-      maxLength={120}
-    />
+    <div className="w-full sm:w-72">
+      <Input
+        type="search"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder="Candidate name or email"
+        leftIcon={<Search className="h-4 w-4" />}
+        aria-label="Find a candidate"
+        maxLength={120}
+      />
+    </div>
   );
 }
 
@@ -181,7 +198,7 @@ export function CandidatesList({ range }: { range: InsightsRangeQuery }) {
           </p>
         )}
       </div>
-      <DataTable
+      <ListTable
         id="resume-insights-candidates"
         mode="server"
         data={rows}
@@ -189,7 +206,6 @@ export function CandidatesList({ range }: { range: InsightsRangeQuery }) {
         rowKey={(r) => r.userId}
         exportCsv={false}
         tableClassName="w-full min-w-[900px] text-sm"
-        {...TABLE}
         renderBodyState={bodyState(
           isLoading,
           isError,
@@ -360,7 +376,7 @@ export function ActivityList({
           className="w-40"
         />
       </div>
-      <DataTable
+      <ListTable
         id="resume-insights-events"
         mode="server"
         data={rows}
@@ -368,7 +384,6 @@ export function ActivityList({
         rowKey={(r) => r.id}
         exportCsv={false}
         tableClassName="w-full min-w-[860px] text-sm"
-        {...TABLE}
         renderBodyState={bodyState(
           isLoading,
           isError,
@@ -524,7 +539,7 @@ export function ParsesList({ range }: { range: InsightsRangeQuery }) {
           className="w-full sm:w-56"
         />
       </div>
-      <DataTable
+      <ListTable
         id="resume-insights-parses"
         mode="server"
         data={rows}
@@ -532,7 +547,6 @@ export function ParsesList({ range }: { range: InsightsRangeQuery }) {
         rowKey={(r) => r.id}
         exportCsv={false}
         tableClassName="w-full min-w-[960px] text-sm"
-        {...TABLE}
         renderBodyState={bodyState(
           isLoading,
           isError,

@@ -19,14 +19,15 @@
  */
 
 import Script from 'next/script';
-import { useConsent } from '@/lib/analytics/consent';
+import { useTagAllowed } from './use-tag-allowed';
 
 const POSTHOG_KEY = process.env.NEXT_PUBLIC_POSTHOG_KEY;
 const POSTHOG_HOST = process.env.NEXT_PUBLIC_POSTHOG_HOST || 'https://us.i.posthog.com';
 
 export default function PostHog({ nonce }: { nonce?: string }) {
-  const { analytics } = useConsent();
-  if (!POSTHOG_KEY || !analytics) return null;
+  // Consent, not a staff console or token page, and not switched off by staff
+  const allowed = useTagAllowed('posthog', 'analytics');
+  if (!POSTHOG_KEY || !allowed) return null;
 
   return (
     <Script id="posthog" strategy="afterInteractive" nonce={nonce}>
@@ -37,7 +38,14 @@ export default function PostHog({ nonce }: { nonce?: string }) {
           capture_pageview: false,
           capture_pageleave: true,
           autocapture: true,
-          session_recording: { maskAllInputs: true }
+          enable_heatmaps: true,
+          // Clicks are kept, never the text clicked on (a name, a number)
+          mask_all_text: true,
+          session_recording: {
+            maskAllInputs: true,
+            // Personal data the page shows (lib/analytics/privacy.ts PRIVATE)
+            maskTextSelector: '[data-private], [data-private] *'
+          }
         });`}
     </Script>
   );

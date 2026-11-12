@@ -88,6 +88,8 @@ export default function CandidateDetailTabs({ available }: Props) {
     <nav
       aria-label="Candidate sections"
       role="tablist"
+      // Tabs keep working inside a candidate's look-only preview (PreviewSurface)
+      data-preview-allow
       className="sticky top-0 z-10 -mx-4 mb-6 flex gap-1 overflow-x-auto border-b border-[var(--border)] bg-white/95 px-4 backdrop-blur sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8"
     >
       {visibleTabs.map((t) => {
@@ -128,6 +130,8 @@ export default function CandidateDetailTabs({ available }: Props) {
 export function deriveAvailableCandidateTabs(p: {
   experience?: unknown;
   education?: unknown;
+  highestEducationLevel?: string | null;
+  highestDegree?: string | null;
   skills?: string[] | null;
   itSkills?: unknown;
   skillsWithProficiency?: unknown;
@@ -150,7 +154,9 @@ export function deriveAvailableCandidateTabs(p: {
   const hasArray = (v: unknown) => Array.isArray(v) && v.length > 0;
 
   if (hasArray(p.experience)) set.add('experience');
-  if (hasArray(p.education)) set.add('education');
+  // The highest level and degree alone are education too (12 Nov 2026:
+  // without an entry the tab was hidden, and with it what they said)
+  if (hasArray(p.education) || p.highestEducationLevel || p.highestDegree) set.add('education');
   if (
     (p.skills?.length ?? 0) > 0 ||
     hasArray(p.itSkills) ||

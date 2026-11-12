@@ -9,6 +9,7 @@ import prisma from '../config/prisma';
 import { getOnlineCount } from '../utils/online-users';
 import { getTrendingJobs, getTrendingSearches } from '../utils/trending';
 import { readListSort } from '../utils/list-sort';
+import { SHARED_COUNT } from '../services/job-share.service';
 
 /**
  * Get Dashboard Stats
@@ -826,12 +827,19 @@ export const bulkExportUsers = async (
   try {
     if (!req.user) throw new AppError('Not authorized', 401);
     const { userIds, format } = req.body;
-    const result = await adminService.bulkExportUsers(userIds, req.user.id, format, req.user.role);
-    res.status(200).json({
-      status: 'success',
-      data: result,
-      message: 'Export queued. You will receive an email.',
-    });
+    const { count, file } = await adminService.bulkExportUsers(
+      userIds,
+      req.user.id,
+      format,
+      req.user.role
+    );
+    // The file itself, downloaded straight away (it used to answer "Export
+    // queued. You will receive an email." and send nothing)
+    res.setHeader('Content-Type', file.mime);
+    res.setHeader('Content-Disposition', `attachment; filename="${file.filename}"`);
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Export-Count', String(count));
+    res.status(200).send(file.buffer);
   } catch (error) {
     next(error);
   }
@@ -904,6 +912,82 @@ export const bulkActivateUsers = async (
   }
 };
 
+/** Bulk deactivate: each one inactive, signed out everywhere and told. */
+export const bulkDeactivateUsers = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    if (!req.user) throw new AppError('Not authorized', 401);
+    const result = await adminService.bulkDeactivateUsers(
+      req.body.userIds,
+      req.user.id,
+      req.user.role
+    );
+    res
+      .status(200)
+      .json({ status: 'success', data: result, message: `${result.count} users deactivated` });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/** Bulk sign-out: every session of each account ends. */
+export const bulkSignOutUsers = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    if (!req.user) throw new AppError('Not authorized', 401);
+    const result = await adminService.bulkSignOutUsers(
+      req.body.userIds,
+      req.user.id,
+      req.user.role
+    );
+    res
+      .status(200)
+      .json({ status: 'success', data: result, message: `${result.count} users signed out` });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/** Bulk password reset links, to active candidates and employers. */
+export const bulkSendPasswordResetLinks = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    if (!req.user) throw new AppError('Not authorized', 401);
+    const result = await adminService.bulkSendPasswordResetLinks(req.body.userIds, req.user.id);
+    res
+      .status(200)
+      .json({ status: 'success', data: result, message: `${result.count} reset links sent` });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/** Bulk delete: each account as deleting one would; refusals listed with the reason. */
+export const bulkDeleteUsers = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    if (!req.user) throw new AppError('Not authorized', 401);
+    const result = await adminService.bulkDeleteUsers(req.body.userIds, req.user.id, req.user.role);
+    res
+      .status(200)
+      .json({ status: 'success', data: result, message: `${result.count} users deleted` });
+  } catch (error) {
+    next(error);
+  }
+};
+
 /**
  * Get online user stats
  */
@@ -938,6 +1022,8 @@ export const getTrending = async (req: Request, res: Response, next: NextFunctio
               title: true,
               location: true,
               company: { select: { companyName: true, logo: true } },
+              // Links people shared (job-share.service), shown beside its views
+              _count: { select: { shares: SHARED_COUNT } },
             },
           })
         : [];
@@ -947,7 +1033,8 @@ export const getTrending = async (req: Request, res: Response, next: NextFunctio
       .map((t) => {
         const job = jobMap.get(t.jobId);
         if (!job) return null;
-        return { ...job, viewCount: t.score };
+        const { _count, ...rest } = job;
+        return { ...rest, viewCount: t.score, shareCount: _count.shares };
       })
       .filter(Boolean);
 

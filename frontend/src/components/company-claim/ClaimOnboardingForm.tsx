@@ -51,6 +51,7 @@ import { createPasswordSchema, emailSchema, nameSchema, phoneSchema } from '@/ut
 import type { PasswordRules } from '@/constants/config';
 import { SignedInNotice } from './claim-utils';
 import { LinkProblem } from './ClaimInfoForm';
+import { errorCodeOf, formFailed, formSucceeded } from '@/lib/analytics/funnel';
 
 type Step = 'info' | 'password' | 'verify' | 'success';
 
@@ -184,6 +185,7 @@ function OnboardingForm({
       setResendTimer(res.resendCooldown || otpConfig.RESEND_COOLDOWN);
       setStep('verify');
     } catch (err) {
+      formFailed('claim_onboarding', errorCodeOf(err), { step: 'password' });
       const invalid = firstInvalidField(err);
       const field = invalid?.field as keyof FormValues | undefined;
       if (field && field in getValues()) {
@@ -216,9 +218,12 @@ function OnboardingForm({
         storeLogin(user);
         broadcastLogin(user);
         setStep('success');
+        // The API records the sign-up itself (method company_claim)
+        formSucceeded('claim_onboarding');
         showToast.success('Your company account is ready');
         setTimeout(() => router.push(ROLE_DASHBOARDS.EMPLOYER), 2200);
       } catch (err) {
+        formFailed('claim_onboarding', errorCodeOf(err), { step: 'verify' });
         showToast.error((err as ApiError)?.message || 'Invalid or expired verification code.');
       } finally {
         setVerifying(false);
@@ -307,6 +312,7 @@ function OnboardingForm({
 
         <form
           noValidate
+          data-track-form="claim_onboarding"
           onSubmit={(e) => {
             e.preventDefault();
             if (step === 'info') void handleInfoNext();

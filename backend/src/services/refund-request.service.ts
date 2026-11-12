@@ -599,14 +599,26 @@ async function notifySuperAdminsOfRequest(id: string): Promise<void> {
 
   const superAdmins = await prisma.user.findMany({
     where: { role: Role.SUPER_ADMIN, isActive: true, isSuspended: false },
-    select: { id: true },
+    select: { id: true, email: true, isEmailVerified: true },
   });
   if (superAdmins.length === 0) return;
 
   const { formatINR } = await import('./billing-notification.service');
   const { notificationService } = await import('./notification.service');
+  const { refundRequestStaffEmail } = await import('../templates/email/billing');
   const who =
     [request.user.firstName, request.user.lastName].filter(Boolean).join(' ') || request.user.email;
+  const link = '/super-admin/billing/refund-requests';
+  // The email it listed and never sent (11 Nov 2026)
+  const email = refundRequestStaffEmail({
+    customerName: who,
+    planName: request.order.plan.name,
+    amountPaise: request.amountPaise,
+    receiptNumber: request.order.receiptNumber,
+    reason: request.userReason,
+    withinWindow: request.withinWindow,
+    reviewUrl: `${env.FRONTEND_URL.replace(/\/+$/, '')}${link}`,
+  });
 
   for (const admin of superAdmins) {
     await notificationService
@@ -618,9 +630,21 @@ async function notifySuperAdminsOfRequest(id: string): Promise<void> {
         } Reason: ${request.userReason}`,
         type: request.withinWindow ? 'INFO' : 'WARNING',
         category: 'billing',
-        link: `/super-admin/billing/refund-requests`,
+        link,
         metadata: workItem('refund-request', id),
-        channels: ['in_app', 'email', 'fcm'],
+        channels: admin.isEmailVerified
+          ? ['in_app', 'email', 'fcm', 'web_push']
+          : ['in_app', 'fcm', 'web_push'],
+        ...(admin.isEmailVerified
+          ? {
+              emailOptions: {
+                to: admin.email,
+                subject: email.subject,
+                html: email.html,
+                text: email.text,
+              },
+            }
+          : {}),
       })
       .catch((err) =>
         logger.error('Refund request admin notification failed', { adminId: admin.id, err })

@@ -12,10 +12,11 @@ import {
   WORK_MODE_LABELS,
   SHIFT_TYPE_LABELS,
   DISABILITY_TYPE_LABELS,
-  DRIVING_LICENSE_TYPE_LABELS,
+  CANDIDATE_DRIVING_LICENSE_LABELS,
   VEHICLE_TYPE_LABELS,
 } from '@/constants/enums';
 import { VISA_STATUS_OPTIONS } from '@/constants/suggestions';
+import { visaStatusOptionsFor, workPermitSuggestionsFor } from '@/constants/profile-suggestions';
 import type { ProfileSectionProps } from './types';
 import type { UpdateCandidateRequest } from '@/types/candidate';
 
@@ -183,9 +184,11 @@ export default function PreferencesSection({ form, updateField }: ProfileSection
                 updateField('travelWillingnessPercent', parseInt(e.target.value) || undefined)
               }
             />
+            {/* In the order the nationality makes sense with (no "Indian
+                Citizen" for a foreign national, no OCI for an Indian one) */}
             <Select
               label="Visa Status"
-              options={VISA_STATUS_OPTIONS.map((s) => ({ value: s, label: s }))}
+              options={visaStatusOptionsFor(VISA_STATUS_OPTIONS, form.nationality, form.visaStatus)}
               value={form.visaStatus || ''}
               onChange={(v) => updateField('visaStatus', v)}
               placeholder="Select visa status"
@@ -220,13 +223,15 @@ export default function PreferencesSection({ form, updateField }: ProfileSection
               onChange={(val) => updateField('passportExpiryDate', val)}
             />
           </div>
+          {/* Where they may work, for their nationality (not the visa list again) */}
           <ServerSuggestionInput
             category="visa_status"
             label="Work Permit Status"
+            contextual={workPermitSuggestionsFor(form.nationality)}
             value={form.workPermitStatus || ''}
             onChange={(v) => updateField('workPermitStatus', v)}
             onSelect={(v) => updateField('workPermitStatus', v)}
-            placeholder="e.g. Indian Citizen, H-1B Visa"
+            placeholder={`e.g. ${workPermitSuggestionsFor(form.nationality)[0]}`}
           />
           <Input
             label="Video Resume URL"
@@ -237,7 +242,7 @@ export default function PreferencesSection({ form, updateField }: ProfileSection
           <div className="grid gap-4 sm:grid-cols-2">
             <Select
               label="Driving License Type"
-              options={toSelectOptions(DRIVING_LICENSE_TYPE_LABELS)}
+              options={toSelectOptions(CANDIDATE_DRIVING_LICENSE_LABELS)}
               value={form.drivingLicenseType || ''}
               onChange={(v) =>
                 updateField('drivingLicenseType', v as UpdateCandidateRequest['drivingLicenseType'])

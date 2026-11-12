@@ -41,6 +41,7 @@ import Link from 'next/link';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import Card from '@/components/ui/Card';
 import { confirmDialog } from '@/components/ui/dialog-service';
+import { useCandidateBadge } from '@/hooks/use-candidate-badge';
 import Button from '@/components/ui/Button';
 import ProgressBar from '@/components/ui/ProgressBar';
 import FileUpload from '@/components/ui/FileUpload';
@@ -56,6 +57,7 @@ import { ROUTES } from '@/constants/routes';
 import { useAuth } from '@/hooks/use-auth';
 import { useAuthStore } from '@/store/auth.store';
 import type { UpdateCandidateRequest, ResumeReadinessItem } from '@/types/candidate';
+import { candidateProfilePayload, candidateProfileToForm } from '@/lib/candidate-profile-form';
 import type { ApiError } from '@/types/api';
 import type { ParsedResumeData, ApplyableResumeFields } from '@/types/resume-parse';
 import ResumeParseReview from '@/components/common/ResumeParseReview';
@@ -125,6 +127,8 @@ export default function CandidateProfilePage() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const searchParams = useSearchParams();
+  // A verified ID proves the account's name: renaming withdraws it (the API)
+  const ownBadge = useCandidateBadge();
   const [activeSection, setActiveSection] = useState<Section>('personal');
 
   const handleSectionChange = (section: Section) => {
@@ -182,103 +186,7 @@ export default function CandidateProfilePage() {
   useEffect(() => {
     if (profile) {
       queueMicrotask(() => {
-        const initial: UpdateCandidateRequest = {
-          firstName: profile.user?.firstName || '',
-          lastName: profile.user?.lastName || '',
-          headline: profile.headline || '',
-          pronouns: profile.pronouns || '',
-          gender: profile.gender || undefined,
-          dob: profile.dob || '',
-          maritalStatus: profile.maritalStatus || undefined,
-          nationality: profile.nationality || '',
-          hometown: profile.hometown || '',
-          category: profile.category || undefined,
-          bio: profile.bio || '',
-          videoResumeUrl: profile.videoResumeUrl || '',
-          addressLine1: profile.addressLine1 || '',
-          addressLine2: profile.addressLine2 || '',
-          city: profile.city || '',
-          state: profile.state || '',
-          pincode: profile.pincode || '',
-          country: profile.country || 'India',
-          currentLocation: profile.currentLocation || '',
-          preferredLocations: profile.preferredLocations || [],
-          phone: profile.phone || '',
-          alternatePhone: profile.alternatePhone || '',
-          alternateEmail: profile.alternateEmail || '',
-          experienceYears: profile.experienceYears || 0,
-          totalExperienceMonths: profile.totalExperienceMonths || undefined,
-          experienceLevel: profile.experienceLevel || undefined,
-          currentCompany: profile.currentCompany || '',
-          currentRole: profile.currentRole || '',
-          currentIndustry: profile.currentIndustry || '',
-          currentDepartment: profile.currentDepartment || '',
-          functionalArea: profile.functionalArea || '',
-          currSalary: profile.currSalary != null ? Number(profile.currSalary) : undefined,
-          expectedSalaryMin:
-            profile.expectedSalaryMin != null ? Number(profile.expectedSalaryMin) : undefined,
-          expectedSalaryMax:
-            profile.expectedSalaryMax != null ? Number(profile.expectedSalaryMax) : undefined,
-          salaryCurrency: profile.salaryCurrency || 'INR',
-          noticePeriod: profile.noticePeriod || undefined,
-          servingNoticePeriod: profile.servingNoticePeriod || false,
-          workStatus: profile.workStatus || undefined,
-          hasCareerBreak: profile.hasCareerBreak || false,
-          careerBreakType: profile.careerBreakType || undefined,
-          careerBreakReason: profile.careerBreakReason || '',
-          openToWork: profile.openToWork || undefined,
-          preferredJobType: profile.preferredJobType || [],
-          preferredWorkMode: profile.preferredWorkMode || [],
-          preferredShift: profile.preferredShift || undefined,
-          preferredIndustries: profile.preferredIndustries || [],
-          preferredRoleCategories: profile.preferredRoleCategories || [],
-          dateOfAvailability: profile.dateOfAvailability || '',
-          willingToRelocate: profile.willingToRelocate || false,
-          travelWillingnessPercent: profile.travelWillingnessPercent || undefined,
-          highestEducationLevel: profile.highestEducationLevel || undefined,
-          highestDegree: profile.highestDegree || undefined,
-          visaStatus: profile.visaStatus || '',
-          workPermitStatus: profile.workPermitStatus || '',
-          passportNumber: profile.passportNumber || '',
-          passportExpiryDate: profile.passportExpiryDate || '',
-          hasDrivingLicense: profile.hasDrivingLicense || false,
-          drivingLicenseType: profile.drivingLicenseType || undefined,
-          ownVehicle: profile.ownVehicle || false,
-          isVeteran: profile.isVeteran || false,
-          blockedCompanies: profile.blockedCompanies || [],
-          skills: profile.skills || [],
-          itSkills: profile.itSkills || [],
-          education: profile.education || [],
-          experience: profile.experience || [],
-          certifications: profile.certifications || [],
-          projects: profile.projects || [],
-          publications: profile.publications || [],
-          patents: profile.patents || [],
-          awards: profile.awards || [],
-          volunteerExperience: profile.volunteerExperience || [],
-          professionalMemberships: profile.professionalMemberships || [],
-          courses: profile.courses || [],
-          testScores: profile.testScores || [],
-          references: profile.references || [],
-          languageProficiency: profile.languageProficiency || [],
-          skillsWithProficiency: profile.skillsWithProficiency || [],
-          interests: profile.interests || [],
-          hobbies: profile.hobbies || [],
-          languages: profile.languages || [],
-          isPhysicallyChallenged: profile.isPhysicallyChallenged || false,
-          disabilityType: profile.disabilityType || undefined,
-          disabilityPercentage: profile.disabilityPercentage || undefined,
-          githubProfile: profile.githubProfile || '',
-          linkedinProfile: profile.linkedinProfile || '',
-          portfolioUrl: profile.portfolioUrl || '',
-          stackOverflowProfile: profile.stackOverflowProfile || '',
-          twitterProfile: profile.twitterProfile || '',
-          personalBlogUrl: profile.personalBlogUrl || '',
-          dribbbleProfile: profile.dribbbleProfile || '',
-          behanceProfile: profile.behanceProfile || '',
-          mediumProfile: profile.mediumProfile || '',
-          youtubeChannel: profile.youtubeChannel || '',
-        };
+        const initial = candidateProfileToForm(profile);
         initialFormRef.current = JSON.stringify(initial);
         setFormDirty(false);
         setForm(initial);
@@ -455,6 +363,26 @@ export default function CandidateProfilePage() {
     const nameChanged =
       data.firstName !== (user?.firstName || '') || data.lastName !== (user?.lastName || '');
     if (nameChanged && data.firstName?.trim() && data.lastName?.trim()) {
+      // A different name (case, spacing and punctuation aside) withdraws a
+      // verified ID: say so before it happens
+      const key = (f?: string | null, l?: string | null) =>
+        `${f ?? ''} ${l ?? ''}`
+          .toLowerCase()
+          .replace(/[^\p{L}\p{N}]+/gu, ' ')
+          .trim();
+      if (
+        ownBadge.idCheck === 'verified' &&
+        key(data.firstName, data.lastName) !== key(user?.firstName, user?.lastName)
+      ) {
+        const ok = await confirmDialog({
+          title: 'Change the name on your account?',
+          message:
+            'Your verified ID shows your current name. Changing it removes "ID verified" from your profile (and, with Candidate Premium, the Verified badge) until you verify your ID again.',
+          confirmLabel: 'Change name',
+          variant: 'warning',
+        });
+        if (!ok) return false;
+      }
       try {
         const res = await authService.updateProfile({
           firstName: data.firstName.trim(),
@@ -462,6 +390,10 @@ export default function CandidateProfilePage() {
         });
         if (res.data?.user) {
           useAuthStore.getState().setUser(res.data.user);
+        }
+        if (res.data?.idVerificationRemoved) {
+          showToast.info('Your ID verification was removed because your name changed.');
+          queryClient.invalidateQueries({ queryKey: QUERY_KEYS.VERIFICATIONS.MINE });
         }
       } catch (err) {
         const error = err as unknown as ApiError;
@@ -471,27 +403,7 @@ export default function CandidateProfilePage() {
     }
 
     // Update candidate profile
-    const { firstName: _fn, lastName: _ln, ...profileFields } = data;
-    const payload = {
-      ...profileFields,
-      dob: data.dob ? new Date(data.dob).toISOString() : undefined,
-      dateOfAvailability: data.dateOfAvailability
-        ? new Date(data.dateOfAvailability).toISOString()
-        : undefined,
-      passportExpiryDate: data.passportExpiryDate
-        ? new Date(data.passportExpiryDate).toISOString()
-        : undefined,
-      // Prisma Decimal fields serialize as strings — coerce back to numbers for Zod
-      currSalary: profileFields.currSalary != null ? Number(profileFields.currSalary) : undefined,
-      expectedSalaryMin:
-        profileFields.expectedSalaryMin != null
-          ? Number(profileFields.expectedSalaryMin)
-          : undefined,
-      expectedSalaryMax:
-        profileFields.expectedSalaryMax != null
-          ? Number(profileFields.expectedSalaryMax)
-          : undefined,
-    };
+    const payload = candidateProfilePayload(data);
     try {
       await updateMutation.mutateAsync(payload);
       showToast.success(successMessage);
@@ -1717,9 +1629,9 @@ function CandidateProfilePremiumBanner() {
             <div>
               <h3 className="font-semibold text-white">Stand out with Candidate Premium</h3>
               <p className="mt-0.5 text-xs text-white/90">
-                AI Resume Premium · Verified Badge · 7-day Profile Boost · Priority WhatsApp Support
-                · Top Visibility · Recruiter contact when shortlisted · Call or WhatsApp HR — just
-                ₹199/month.
+                AI Resume Premium · Verified Badge (with a verified ID) · 7-day Profile Boost ·
+                Priority WhatsApp Support · Top Visibility · Recruiter contact when shortlisted ·
+                Call or WhatsApp HR — just ₹199/month.
               </p>
             </div>
           </div>

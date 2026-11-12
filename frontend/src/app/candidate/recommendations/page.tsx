@@ -40,6 +40,7 @@ import { jobPostedAt } from '@/lib/utils';
 import { experienceText, isExternalJob, jobTypeKnown, sourceLogoOf } from '@/lib/external-jobs';
 import SourceLogo from '@/components/jobs/SourceLogo';
 import ExternalApplyLink from '@/components/jobs/ExternalApplyLink';
+import JobShareButton from '@/components/jobs/JobShareButton';
 
 type RecommendedJob = Job & { matchScore?: number };
 
@@ -428,6 +429,12 @@ export default function RecommendationsPage() {
                           View & Apply
                         </Button>
                       )}
+                      <JobShareButton
+                        job={job}
+                        surface="RECOMMENDATIONS"
+                        variant="button"
+                        buttonVariant="ghost"
+                      />
                     </div>
                   </div>
                 </Card>

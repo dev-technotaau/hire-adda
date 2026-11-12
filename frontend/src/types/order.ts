@@ -98,6 +98,11 @@ export interface OrderListItem {
     name: string;
     slug: string;
     category: PlanCategory;
+    /**
+     * Order detail only: the plan comes with Candidate Premium's Verified
+     * badge, which shows once the buyer's ID is verified
+     */
+    grantsVerifiedBadge?: boolean;
   };
 }
 

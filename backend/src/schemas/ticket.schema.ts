@@ -177,7 +177,10 @@ export const bulkTicketSchema = z.object({
       z.object({ type: z.literal('assign'), assignedToId: z.string().min(1).nullable() }),
       z.object({ type: z.literal('status'), status: z.nativeEnum(TicketStatus) }),
       z.object({ type: z.literal('priority'), priority: z.nativeEnum(TicketPriority) }),
+      z.object({ type: z.literal('category'), category: z.nativeEnum(TicketCategory) }),
       z.object({ type: z.literal('spam') }),
+      // Undoes "spam": reopens them, as each ticket's "Not spam" does
+      z.object({ type: z.literal('notSpam') }),
     ]),
   }),
 });

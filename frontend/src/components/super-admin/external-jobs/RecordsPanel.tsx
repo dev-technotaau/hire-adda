@@ -372,7 +372,7 @@ export function RecordsPanel({ mode }: { mode: 'warehouse' | 'live' }) {
           value: (r) => r.job?.clicks7d ?? null,
           exportValue: (r) =>
             r.job
-              ? `${r.job.views} views, ${r.job.saves} saves, ${r.job.clicks7d} clicks, ${r.job.reports} reports`
+              ? `${r.job.views} views, ${r.job.saves} saves, ${r.job.shares ?? 0} shares, ${r.job.clicks7d} clicks, ${r.job.reports} reports`
               : null,
           headerClassName: T.th,
           cellClassName: `${T.td} text-xs`,
@@ -380,7 +380,8 @@ export function RecordsPanel({ mode }: { mode: 'warehouse' | 'live' }) {
             r.job ? (
               <>
                 <div>
-                  {fmtNum(r.job.views)} views · {fmtNum(r.job.saves)} saves
+                  {fmtNum(r.job.views)} views · {fmtNum(r.job.saves)} saves ·{' '}
+                  {fmtNum(r.job.shares ?? 0)} shares
                 </div>
                 <div>
                   {fmtNum(r.job.clicks7d)} clicks

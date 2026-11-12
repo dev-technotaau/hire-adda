@@ -18,12 +18,14 @@ import Pagination from '@/components/ui/Pagination';
 import { confirmDialog } from '@/components/ui/dialog-service';
 import { candidateService } from '@/services/candidate.service';
 import { QUERY_KEYS } from '@/constants/config';
+import JobShareButton from '@/components/jobs/JobShareButton';
 import type {
   JobAlert,
   CreateJobAlertRequest,
   UpdateJobAlertRequest,
   AlertFrequency,
 } from '@/types/candidate';
+import { errorCodeOf, formFailed, formSucceeded } from '@/lib/analytics/funnel';
 
 const frequencyOptions = [
   { value: 'INSTANT', label: 'Instant (hourly)' },
@@ -160,9 +162,12 @@ export default function JobAlertsPage() {
   const createMutation = useMutation({
     mutationFn: (data: CreateJobAlertRequest) => candidateService.createJobAlert(data),
     onSuccess: () => {
+      // The conversion (job_alert_created) goes from candidateService
+      formSucceeded('job_alert');
       queryClient.invalidateQueries({ queryKey: QUERY_KEYS.CANDIDATES.JOB_ALERTS });
       closeModal();
     },
+    onError: (err) => formFailed('job_alert', errorCodeOf(err)),
   });
 
   const updateMutation = useMutation({
@@ -215,7 +220,10 @@ export default function JobAlertsPage() {
 
   const handleSubmit = () => {
     const filters = formToFilters(form);
-    if (Object.keys(filters).length === 0) return;
+    if (Object.keys(filters).length === 0) {
+      formFailed('job_alert', 'VALIDATION', { step: 'filters' });
+      return;
+    }
 
     if (editingAlert) {
       updateMutation.mutate({
@@ -386,7 +394,17 @@ export default function JobAlertsPage() {
                   key={job.id}
                   className="rounded-lg border border-[var(--border)] p-4 transition-colors hover:bg-[var(--bg-secondary)]"
                 >
-                  <h4 className="font-medium text-[var(--text)]">{job.title}</h4>
+                  <div className="flex items-start justify-between gap-2">
+                    <h4 className="min-w-0 font-medium text-[var(--text)]">{job.title}</h4>
+                    <div className="-mt-1 -mr-1 shrink-0">
+                      <JobShareButton
+                        job={job}
+                        surface="JOB_ALERTS"
+                        iconClassName="h-4 w-4"
+                        className="p-1.5"
+                      />
+                    </div>
+                  </div>
                   <p className="mt-0.5 text-sm text-[var(--text-secondary)]">
                     {job.company?.companyName || 'Company'}
                   </p>
@@ -428,6 +446,7 @@ export default function JobAlertsPage() {
           onClose={closeModal}
           title={editingAlert ? 'Edit Job Alert' : 'Create Job Alert'}
           size="lg"
+          trackForm={editingAlert ? undefined : 'job_alert'}
           footer={
             <div className="flex justify-end gap-3">
               <Button variant="outline" onClick={closeModal} tooltip="Cancel and close">
@@ -454,6 +473,7 @@ export default function JobAlertsPage() {
             />
             <div className="grid gap-4 sm:grid-cols-2">
               <Input
+                type="search"
                 label="Keywords"
                 placeholder="e.g. React, Node.js"
                 value={form.keyword}

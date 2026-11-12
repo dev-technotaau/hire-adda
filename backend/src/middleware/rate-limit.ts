@@ -75,6 +75,19 @@ export const authLimiter = rateLimit({
 });
 
 /**
+ * The pages' reports, each counted by its own limiter alone: the search
+ * pages' (searchEventsLimiter), the share buttons' and shared pages'
+ * (jobShareLimiter) and the conversion tracking events (trackingLimiter).
+ */
+const REPORT_PATHS = new Set([
+  '/api/v1/public/search-events',
+  '/api/v1/public/job-shares',
+  '/api/v1/public/track',
+]);
+const isPageReport = (req: Request) =>
+  req.method === 'POST' && REPORT_PATHS.has(req.originalUrl.split('?')[0]);
+
+/**
  * Standard Rate Limiter for General API Routes
  * Usage: Apply to /api
  * Counts per account when signed in, per IP otherwise (`accountOrIp`).
@@ -86,8 +99,9 @@ export const apiLimiter = rateLimit({
   legacyHeaders: false,
   keyGenerator: accountOrIp,
   store: createRedisStore('api'),
-  // The frontend's server-side renders share a pod's address, not the visitor's
-  skip: (req) => isServerRender(req),
+  // The frontend's server-side renders share a pod's address, not the
+  // visitor's; the pages' reports have their own budgets (REPORT_PATHS)
+  skip: (req) => isServerRender(req) || isPageReport(req),
   message: {
     status: 'fail',
     message: 'Too many requests, please try again later.',
@@ -109,6 +123,52 @@ export const publicLimiter = rateLimit({
   // Listing pages, sitemaps and feeds render through here; a 429 left them
   // showing no jobs (and cached that way)
   skip: (req) => isServerRender(req),
+});
+
+/**
+ * Search insights reports (POST /public/search-events): one per page of
+ * results shown and one per result opened. Their own budget, outside the
+ * general and public ones, so reporting never uses up what a person's real
+ * requests may make (an office sharing one address included). Someone past
+ * it just isn't counted for the rest of the minute; the page never knows.
+ */
+export const searchEventsLimiter = rateLimit({
+  windowMs: 60 * 1000, // 1 minute
+  max: 60, // a person makes a few a minute
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: accountOrIp,
+  store: createRedisStore('search-events'),
+});
+
+/**
+ * Job share reports (POST /public/job-shares): a link shared, a shared link
+ * opened, a sign-in after one. Their own budget, outside the general and
+ * public ones, for the same reason as the search reports. The service also
+ * keeps one person to 20 links per job an hour.
+ */
+export const jobShareLimiter = rateLimit({
+  windowMs: 60 * 1000, // 1 minute
+  max: 30, // a person shares or opens a few links a minute at most
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: accountOrIp,
+  store: createRedisStore('job-shares'),
+});
+
+/**
+ * Conversion tracking events (POST /public/track): a page's funnel steps,
+ * form events, clicks and conversions, sent in batches of up to 30. Their own
+ * budget, outside the general and public ones, for the same reason as the
+ * search reports. Someone past it just isn't counted for the rest of the minute.
+ */
+export const trackingLimiter = rateLimit({
+  windowMs: 60 * 1000, // 1 minute
+  max: 120, // a busy page sends a batch every few seconds
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: accountOrIp,
+  store: createRedisStore('tracking'),
 });
 
 /**
@@ -362,6 +422,43 @@ export const partnerFailureLimiter = rateLimit({
       code: 'PUSH_TOO_MANY_FAILURES',
       message: 'Too many failed requests from this address, try again later.',
     },
+  },
+});
+
+/**
+ * The integrations API (/api/v1/integrations, 11 Nov 2026): failed requests
+ * per address (a missing, wrong or revoked key), so keys can't be guessed.
+ * Successful calls are limited per key (webhooks settings).
+ */
+export const integrationsFailureLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skipSuccessfulRequests: true,
+  store: createRedisStore('integrations-fail'),
+  message: {
+    success: false,
+    error: {
+      code: 'API_TOO_MANY_FAILURES',
+      message: 'Too many failed requests from this address, try again later.',
+    },
+  },
+});
+
+/**
+ * The CV links in webhook messages (/api/v1/integrations/cv/:token): a few a
+ * minute per address is what a receiver downloading new applicants needs.
+ */
+export const cvLinkLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  store: createRedisStore('cv-link'),
+  message: {
+    success: false,
+    error: { code: 'RATE_LIMITED', message: 'Too many downloads, try again in a minute.' },
   },
 });
 

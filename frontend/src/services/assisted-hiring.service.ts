@@ -248,6 +248,8 @@ export interface AssistedStaffProfile {
   candidateUserId: string | null;
   candidate: { id: string; name: string; email: string; avatar: string | null } | null;
   blocksCompany: boolean;
+  /** Made their profile private, or turned off resume search, since: can't be sent */
+  hiddenFromEmployers?: boolean;
   offPlatformCandidateId: string | null;
   offPlatformResumeId: string | null;
   candidateName: string;
@@ -378,6 +380,8 @@ export interface AssistedCandidateHit {
   noticePeriod: string | null;
   hasCv: boolean;
   blocksCompany: boolean;
+  /** Private profile, or resume search off (Settings → Privacy): can't be added */
+  hiddenFromEmployers?: boolean;
   alreadyAdded: boolean;
 }
 

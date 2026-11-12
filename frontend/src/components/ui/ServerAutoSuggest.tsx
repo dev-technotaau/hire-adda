@@ -1,7 +1,11 @@
 'use client';
 
 import { useState, useCallback, forwardRef } from 'react';
-import AutoSuggest, { type SuggestOption, type AutoSuggestRef } from '@/components/ui/AutoSuggest';
+import AutoSuggest, {
+  type SuggestOption,
+  type AutoSuggestRef,
+  type AdditionalSuggestSection,
+} from '@/components/ui/AutoSuggest';
 import { useSuggest } from '@/hooks/use-suggestions';
 
 interface ServerAutoSuggestProps {
@@ -11,6 +15,17 @@ interface ServerAutoSuggestProps {
   region?: string;
   /** Max results to fetch (default 30) */
   limit?: number;
+  /**
+   * Suggestions that fit what was chosen before this field (a job's skills
+   * for its title, the branches of the degrees it accepts…): listed under
+   * `contextualLabel` as soon as the empty field is focused, and first while
+   * typing. The category's own suggestions follow, so anything can be added.
+   */
+  contextual?: readonly string[];
+  /** The heading over the contextual suggestions (default "Suggested") */
+  contextualLabel?: string;
+  /** The contextual suggestions are still being fetched */
+  contextualLoading?: boolean;
   // All AutoSuggest props except `suggestions`, `isLoading`, `onInputChange`
   label?: string;
   placeholder?: string;
@@ -31,7 +46,18 @@ interface ServerAutoSuggestProps {
 }
 
 const ServerAutoSuggest = forwardRef<AutoSuggestRef, ServerAutoSuggestProps>(
-  ({ category, region, limit = 30, ...rest }, ref) => {
+  (
+    {
+      category,
+      region,
+      limit = 30,
+      contextual,
+      contextualLabel = 'Suggested',
+      contextualLoading = false,
+      ...rest
+    },
+    ref,
+  ) => {
     const [query, setQuery] = useState('');
 
     const { suggestions, isLoading } = useSuggest({
@@ -41,7 +67,24 @@ const ServerAutoSuggest = forwardRef<AutoSuggestRef, ServerAutoSuggestProps>(
       region,
     });
 
-    const options: SuggestOption[] = suggestions.map((s) => ({ label: s, value: s }));
+    // The fitting ones first, then the rest without repeats
+    const fitting = contextual ?? [];
+    const seen = new Set(fitting.map((s) => s.toLowerCase()));
+    const options: SuggestOption[] = [
+      ...fitting,
+      ...suggestions.filter((s) => !seen.has(s.toLowerCase())),
+    ].map((s) => ({ label: s, value: s }));
+
+    const focusSections: AdditionalSuggestSection[] =
+      fitting.length > 0 || contextualLoading
+        ? [
+            {
+              label: contextualLabel,
+              options: fitting.map((s) => ({ label: s, value: s })),
+              isLoading: contextualLoading,
+            },
+          ]
+        : [];
 
     const handleInputChange = useCallback((q: string) => {
       setQuery(q);
@@ -54,6 +97,7 @@ const ServerAutoSuggest = forwardRef<AutoSuggestRef, ServerAutoSuggestProps>(
         suggestions={options}
         isLoading={isLoading}
         onInputChange={handleInputChange}
+        focusSections={focusSections}
       />
     );
   },

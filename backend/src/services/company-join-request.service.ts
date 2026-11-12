@@ -15,7 +15,7 @@ import {
   joinRequestReceivedEmail,
 } from '../templates/email/company-integrity';
 import { frontendUrl } from './company-claim-notify';
-import { sendIntegrityEmail, tellUser } from './company-integrity-notify';
+import { sendIntegrityEmail } from './company-integrity-notify';
 import { getIntegritySettings } from './company-integrity-settings.service';
 
 /**
@@ -255,6 +255,7 @@ export async function notifyJoinRequestPending(requestId: string): Promise<void>
       `${request.requester.firstName ?? ''} ${request.requester.lastName ?? ''}`.trim() ||
       request.requester.email;
     const link = '/employer/team/requests?tab=join-requests';
+    const { sendTeamWhatsapp, tellTeamUser } = await import('./team-notify');
     for (const person of await deciders(request.companyId)) {
       await sendIntegrityEmail(
         person.email,
@@ -268,13 +269,29 @@ export async function notifyJoinRequestPending(requestId: string): Promise<void>
           expiresAt: request.expiresAt,
         })
       );
-      await tellUser({
+      // A team note (it was filed under company integrity until 11 Nov
+      // 2026), pushed: someone waits on the answer
+      await tellTeamUser({
         userId: person.id,
         title: `${requesterName} asked to join your team`,
         message: `Approve the request if they work with you at ${request.company.companyName}.`,
         link,
         metadata: { joinRequestId: requestId },
+        push: true,
       });
+      // Someone waits on the answer: WhatsApp too (11 Nov 2026)
+      await sendTeamWhatsapp(
+        person.id,
+        async () => {
+          const { teamJoinRequestWhatsapp } = await import('../templates/whatsapp');
+          return teamJoinRequestWhatsapp(
+            request.company.companyName,
+            requesterName,
+            frontendUrl(link)
+          );
+        },
+        'teamJoinRequest'
+      );
     }
   } catch (err) {
     logger.warn('Join request not announced', {
@@ -467,11 +484,13 @@ export async function decideJoinRequest(args: {
         link: frontendUrl('/employer/join-request'),
       })
     );
-    await tellUser({
+    const { tellTeamUser } = await import('./team-notify');
+    await tellTeamUser({
       userId: request.requester.id,
       title: 'Request declined',
       message: `${company.companyName} didn't add you to its team.`,
       link: '/employer/join-request',
+      push: true,
     });
     return { status: S.DECLINED, blocked: args.decision === 'BLOCK' };
   }
@@ -565,12 +584,14 @@ export async function decideJoinRequest(args: {
       dashboardUrl: frontendUrl('/employer'),
     })
   );
-  await tellUser({
+  const { tellTeamUser } = await import('./team-notify');
+  await tellTeamUser({
     userId: request.requester.id,
     title: `You joined ${company.companyName}`,
     message: 'Your request was approved.',
     link: '/employer',
     type: 'SUCCESS',
+    push: true,
   });
   return { status: S.APPROVED, role: seat.role };
 }

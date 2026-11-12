@@ -5,6 +5,7 @@ import { X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { columnLabel, facetOptions, filterKind, isFilterActive, valueLabel } from './logic';
 import type { DataTableColumn, FilterState, FilterValue } from './types';
+import SearchField from '@/components/ui/SearchField';
 
 const inputClass =
   'h-8 w-full min-w-0 rounded-md border border-[var(--border)] bg-white px-2 text-sm text-[var(--text)] focus:border-primary focus:outline-none';
@@ -130,8 +131,7 @@ export function FiltersPanel<T>({
                 onChange={(values) => onChange(col.id, { kind: 'enum', values })}
               />
             ) : kind === 'text' ? (
-              <input
-                type="search"
+              <SearchField
                 value={f?.kind === 'text' ? f.query : ''}
                 onChange={(e) => onChange(col.id, { kind: 'text', query: e.target.value })}
                 placeholder="Contains…"

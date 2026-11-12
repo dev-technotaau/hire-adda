@@ -12,19 +12,43 @@ import type {
   VerificationFilters,
   VerificationDetail,
   VerificationSummary,
+  VerificationDocumentKind,
   EligibleApprover,
+  GstManualStatus,
+  GstRecheck,
+  GstRechecksResponse,
 } from '@/types/verification';
+
+/**
+ * A company account's identity request: the company's papers, by the form
+ * field the API reads each from.
+ */
+export interface CompanyDocumentFiles {
+  companyPan?: File;
+  registrationDocument?: File;
+  authorisationLetter?: File;
+}
+
+function appendCompanyFiles(formData: FormData, files?: CompanyDocumentFiles): void {
+  if (files?.companyPan) formData.append('companyPan', files.companyPan);
+  if (files?.registrationDocument) {
+    formData.append('registrationDocument', files.registrationDocument);
+  }
+  if (files?.authorisationLetter) formData.append('authorisationLetter', files.authorisationLetter);
+}
 
 export const verificationService = {
   async requestVerification(
     type: string,
     data?: Record<string, unknown>,
     document?: File,
+    companyFiles?: CompanyDocumentFiles,
   ): Promise<ApiResponse<VerificationRequest>> {
     const formData = new FormData();
     formData.append('type', type);
     if (data) formData.append('data', JSON.stringify(data));
     if (document) formData.append('document', document);
+    appendCompanyFiles(formData, companyFiles);
     const res = await api.post(API.VERIFICATIONS.REQUEST, formData, {
       headers: { 'Content-Type': 'multipart/form-data' },
     });
@@ -49,10 +73,12 @@ export const verificationService = {
     id: string,
     data?: Record<string, unknown>,
     document?: File,
+    companyFiles?: CompanyDocumentFiles,
   ): Promise<ApiResponse<VerificationRequest>> {
     const formData = new FormData();
     if (data) formData.append('data', JSON.stringify(data));
     if (document) formData.append('document', document);
+    appendCompanyFiles(formData, companyFiles);
     const res = await api.post(API.VERIFICATIONS.RESUBMIT(id), formData, {
       headers: { 'Content-Type': 'multipart/form-data' },
     });
@@ -67,10 +93,12 @@ export const verificationService = {
   },
 
   /** The attached document itself (the requester's own, or a reviewer's with access). */
-  async getDocumentBlob(id: string): Promise<Blob> {
+  /** The request's own document, or (`kind`) one of a company's papers. */
+  async getDocumentBlob(id: string, kind?: VerificationDocumentKind): Promise<Blob> {
     const res = await api.get(API.VERIFICATIONS.DOCUMENT(id), {
       responseType: 'blob',
       validateStatus: () => true,
+      ...(kind ? { params: { kind } } : {}),
     });
     return blobFromResponse(res);
   },
@@ -110,6 +138,29 @@ export const verificationService = {
   async registryLookup(id: string, force = false): Promise<RegistryRecord> {
     const res = await api.post(API.VERIFICATIONS.REGISTRY(id), { force });
     return res.data.data;
+  },
+
+  /** Super admins: verified companies due a GSTIN re-check (stored data only, no lookup). */
+  async getGstRechecks(): Promise<GstRechecksResponse> {
+    const res = await api.get(API.VERIFICATIONS.GST_RECHECKS);
+    return res.data.data;
+  },
+
+  /** Super admins: re-check a company's GSTIN with the registry, one paid lookup. */
+  async gstRecheckWithRegistry(
+    companyId: string,
+  ): Promise<{ record: RegistryRecord; recheck: GstRecheck }> {
+    const res = await api.post(API.VERIFICATIONS.GST_RECHECK_REGISTRY(companyId), {});
+    return res.data.data;
+  },
+
+  /** Super admins: record what a check by hand on the GST portal found. */
+  async gstRecheckManual(
+    companyId: string,
+    input: { status: GstManualStatus; note?: string },
+  ): Promise<GstRecheck> {
+    const res = await api.post(API.VERIFICATIONS.GST_RECHECK_MANUAL(companyId), input);
+    return res.data.data.recheck;
   },
 
   async reviewVerification(

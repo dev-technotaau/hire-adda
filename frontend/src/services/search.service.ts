@@ -13,7 +13,7 @@ import type {
 export const searchService = {
   async autocomplete(
     q: string,
-    type: 'jobs' | 'candidates' | 'all' = 'all',
+    type: 'jobs' | 'candidates' | 'companies' | 'all' = 'all',
     limit: number = 10,
   ): Promise<ApiResponse<{ suggestions: AutocompleteResult[] }>> {
     const res = await api.get(API.SEARCH.AUTOCOMPLETE, { params: { q, type, limit } });
@@ -25,6 +25,30 @@ export const searchService = {
     limit: number = 15,
   ): Promise<ApiResponse<{ suggestions: SuggestionItem[] }>> {
     const res = await api.get(API.SEARCH.SUGGEST_SKILLS, { params: { q, limit } });
+    return res.data;
+  },
+
+  /** The skills jobs with this title ask for most (job posting; a candidate's role). */
+  async skillsForTitle(
+    q: string,
+    limit: number = 20,
+  ): Promise<ApiResponse<{ suggestions: SuggestionItem[] }>> {
+    const res = await api.get(API.SEARCH.SUGGEST_SKILLS_FOR_TITLE, { params: { q, limit } });
+    return res.data;
+  },
+
+  /** The approved roles a job title names (the Roles list, as admins keep it). */
+  async rolesForTitle(
+    q: string,
+    limit: number = 8,
+  ): Promise<ApiResponse<{ suggestions: SuggestionItem[] }>> {
+    const res = await api.get(API.SEARCH.SUGGEST_ROLES_FOR_TITLE, { params: { q, limit } });
+    return res.data;
+  },
+
+  /** The contextual lists the forms show first, by key, as admins keep them. */
+  async suggestionGroups(): Promise<ApiResponse<{ groups: Record<string, string[]> }>> {
+    const res = await api.get(API.SEARCH.SUGGEST_GROUPS);
     return res.data;
   },
 
@@ -54,7 +78,7 @@ export const searchService = {
 
   async didYouMean(
     q: string,
-    index: 'jobs' | 'candidates' = 'jobs',
+    index: 'jobs' | 'candidates' | 'companies' = 'jobs',
   ): Promise<ApiResponse<{ suggestion: string | null }>> {
     const res = await api.get(API.SEARCH.DID_YOU_MEAN, { params: { q, index } });
     return res.data;

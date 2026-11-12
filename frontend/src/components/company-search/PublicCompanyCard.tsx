@@ -13,6 +13,7 @@ import Badge from '@/components/ui/Badge';
 import CompanyFollowButton from '@/components/company-search/CompanyFollowButton';
 import RatingBadge from '@/components/reviews/RatingBadge';
 import { isOptimisableImageHost } from '@/lib/image-host';
+import SearchHighlight, { SearchSnippet } from '@/components/ui/SearchHighlight';
 import type { PublicCompanyCardData } from '@/services/public-companies.service';
 
 interface Props {
@@ -25,7 +26,9 @@ function detailHref(company: PublicCompanyCardData): string {
 }
 
 export default function PublicCompanyCard({ company, searchKeyword }: Props) {
-  const _kw = searchKeyword;
+  // What the search matched: the name, tagline and industry marked, and a
+  // passage of the description when that's where the words were
+  const marks = company._highlight;
   return (
     // @container: laid out by the card's own width. In a narrow card (any
     // phone) the Follow / View column moves under the details: beside them it
@@ -57,7 +60,11 @@ export default function PublicCompanyCard({ company, searchKeyword }: Props) {
               href={detailHref(company)}
               className="hover:text-primary min-w-0 text-base font-semibold text-[var(--text)] transition-colors"
             >
-              {company.companyName}
+              <SearchHighlight
+                text={company.companyName}
+                marked={marks?.companyName}
+                query={searchKeyword}
+              />
             </Link>
             {company.isVerified && (
               <span className="inline-flex items-center gap-0.5 rounded-full bg-[var(--success-light)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--success-dark)]">
@@ -75,13 +82,27 @@ export default function PublicCompanyCard({ company, searchKeyword }: Props) {
           </div>
           {company.tagline && (
             <p className="mt-0.5 line-clamp-1 text-xs text-[var(--text-secondary)]">
-              {company.tagline}
+              <SearchHighlight
+                text={company.tagline}
+                marked={marks?.tagline}
+                query={searchKeyword}
+              />
+            </p>
+          )}
+          {marks?.descriptionText && (
+            <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-[var(--text-muted)]">
+              <SearchSnippet marked={marks.descriptionText} />
             </p>
           )}
           <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--text-muted)]">
             {company.industry && (
               <span className="flex items-center gap-1">
-                <Briefcase className="h-3 w-3" /> {company.industry}
+                <Briefcase className="h-3 w-3" />{' '}
+                <SearchHighlight
+                  text={company.industry}
+                  marked={marks?.['industry.text']}
+                  query={searchKeyword}
+                />
               </span>
             )}
             {company.companySize && (
@@ -91,7 +112,12 @@ export default function PublicCompanyCard({ company, searchKeyword }: Props) {
             )}
             {(company.city || company.headquarters) && (
               <span className="flex items-center gap-1">
-                <MapPin className="h-3 w-3" /> {company.city ?? company.headquarters}
+                <MapPin className="h-3 w-3" />{' '}
+                <SearchHighlight
+                  text={company.city ?? company.headquarters ?? ''}
+                  marked={company.city ? null : marks?.headquarters}
+                  query={searchKeyword}
+                />
               </span>
             )}
           </div>

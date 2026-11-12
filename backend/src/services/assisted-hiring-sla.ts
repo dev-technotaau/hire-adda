@@ -314,6 +314,7 @@ export async function runAssistedHiringSweep(): Promise<Record<string, number>> 
           );
         },
         method: 'assistedHiringCallReminder',
+        push: true,
       });
       const owner = await staffMember(req.assignedAdminId);
       if (owner) {
@@ -353,6 +354,13 @@ export async function runAssistedHiringSweep(): Promise<Record<string, number>> 
             expiresAt: req.expiresAt,
             requestUrl: requestUrl(req.id),
           }),
+        // The paid service waits on this: WhatsApp too (11 Nov 2026)
+        whatsapp: async () => {
+          const { assistedHiringBriefReminderWhatsapp } = await import('../templates/whatsapp');
+          return assistedHiringBriefReminderWhatsapp(reference, requestUrl(req.id));
+        },
+        method: 'assistedHiringBriefReminder',
+        push: true,
       });
       counts.briefNudges++;
     }
@@ -396,6 +404,7 @@ export async function runAssistedHiringSweep(): Promise<Record<string, number>> 
             automatic: true,
             requestUrl: requestUrl(req.id),
           }),
+        push: true,
       });
       counts.autoCompleted++;
     }

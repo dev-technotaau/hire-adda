@@ -37,6 +37,7 @@ import Avatar from '@/components/ui/Avatar';
 import { showToast } from '@/components/ui/Toast';
 import VerificationDocumentButton from '@/components/verification/VerificationDocumentButton';
 import VerificationDetailModal from '@/components/verification/VerificationDetailModal';
+import GstRecheckPanel from '@/components/verification/GstRecheckPanel';
 import EmployerTypeTags, { employerTypeText } from '@/components/employer/EmployerTypeTags';
 import IntegrityApprovalOptions, {
   type IntegrityApproval,
@@ -112,7 +113,7 @@ const avatarOf = (v: VerificationRequest) =>
   v.user?.avatar || v.user?.candidateProfile?.profileImage || v.user?.companyProfile?.logo || null;
 
 export default function AdminVerificationsPage() {
-  const { can } = usePermissions();
+  const { can, isSuperAdmin } = usePermissions();
   // Either subject's approve key enables the decision UI; the server then
   // resolves the exact subject from the request being reviewed.
   const canDecide =
@@ -759,6 +760,9 @@ export default function AdminVerificationsPage() {
           </p>
         </div>
 
+        {/* Super admins: verified companies whose GSTIN needs a look (shown while any do) */}
+        {isSuperAdmin && <GstRecheckPanel />}
+
         {/* Stats */}
         {stats && (
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 xl:grid-cols-6">
@@ -792,6 +796,7 @@ export default function AdminVerificationsPage() {
           <div className="flex flex-col gap-4 lg:flex-row lg:items-end">
             <div className="w-full lg:flex-1">
               <Input
+                type="search"
                 label="Search"
                 placeholder="Name, email, company or GSTIN"
                 value={searchInput}
@@ -1187,7 +1192,15 @@ export default function AdminVerificationsPage() {
           <div className="space-y-4">
             <p className="text-sm text-[var(--text-secondary)]">
               An email will be sent to the previous employer to confirm or deny the candidate&apos;s
-              employment history. The link in it works for 14 days.
+              employment history. The link in it works for 14 days. Their reply doesn&apos;t decide
+              the request: it comes back to you to approve or reject.
+            </p>
+            <p className="flex items-start gap-1.5 rounded-md bg-[var(--warning-light)] p-2.5 text-xs text-[var(--warning-dark)]">
+              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              The address below is the one the candidate gave, so it may be one they control. Prefer
+              the company&apos;s own HR address, on its website&apos;s domain; a personal mailbox
+              (gmail, yahoo…) is flagged in the checks, and the candidate&apos;s own or a throwaway
+              address is refused.
             </p>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <Input

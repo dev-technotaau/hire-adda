@@ -258,6 +258,14 @@ export default function HeroJobSearchBar({ destination = '/jobs', className }: P
     focusNextHeroField(0);
   }
 
+  // A place picked in the keyword box's suggestions ("pune"): where, not what.
+  // Focus moves past the location, which it filled.
+  function handleKeywordPlace(place: string) {
+    setKeyword('');
+    setLocation(place);
+    focusNextHeroField(1);
+  }
+
   function handleLocationChange(v: string | string[]) {
     const val = Array.isArray(v) ? (v[0] ?? '') : v;
     setLocation(val);
@@ -283,6 +291,7 @@ export default function HeroJobSearchBar({ destination = '/jobs', className }: P
           defaultValue={keyword}
           onSearch={handleKeywordSearch}
           onSelect={handleKeywordSelect}
+          onLocationSelect={handleKeywordPlace}
           size="lg"
           fullWidth
         />
@@ -297,6 +306,7 @@ export default function HeroJobSearchBar({ destination = '/jobs', className }: P
           value={location}
           onChange={handleLocationChange}
           suggestions={locationOptions}
+          serverMatched
           isLoading={isLoadingLocations}
           onInputChange={setLocationQuery}
           allowCreate

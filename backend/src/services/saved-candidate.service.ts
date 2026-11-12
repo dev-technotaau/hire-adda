@@ -56,6 +56,56 @@ class SavedCandidateService {
   }
 
   /**
+   * Save many candidates at once (Find Candidates' bulk bar). Only ever saves:
+   * one already saved stays saved, where toggling it would have removed it.
+   * The same checks as saving one: a candidate, open to this employer, and
+   * one it may keep (candidate-visibility.ts); the rest are skipped. With no
+   * plan and none of them its applicants, the plan refusal, as for one.
+   */
+  async saveCandidates(employerId: string, candidateUserIds: string[]) {
+    const unique = [...new Set(candidateUserIds)];
+    const { candidatesOpenTo, collectableCandidateIds, COLLECT_PLAN_MESSAGE } =
+      await import('./candidate-visibility');
+    const [users, open, collectable] = await Promise.all([
+      prisma.user.findMany({
+        where: { id: { in: unique }, role: 'CANDIDATE' },
+        select: { id: true },
+      }),
+      candidatesOpenTo(employerId, unique),
+      collectableCandidateIds(employerId, unique),
+    ]);
+    const openIds = users.map((u) => u.id).filter((id) => open.has(id));
+    const keep = openIds.filter((id) => collectable.has(id));
+    if (openIds.length > 0 && keep.length === 0) {
+      throw new AppError(COLLECT_PLAN_MESSAGE, 402, 'PLAN_REQUIRED');
+    }
+    const { count } =
+      keep.length > 0
+        ? await prisma.savedCandidate.createMany({
+            data: keep.map((candidateId) => ({ employerId, candidateId })),
+            skipDuplicates: true,
+          })
+        : { count: 0 };
+    return {
+      saved: count,
+      alreadySaved: keep.length - count,
+      skipped: unique.length - keep.length,
+    };
+  }
+
+  /**
+   * Remove many saved candidates at once (the saved list's bulk bar). Only
+   * ever removes: one already gone from the list (removed in another tab, say)
+   * is skipped, where toggling it would have saved it again.
+   */
+  async removeSavedCandidates(employerId: string, candidateUserIds: string[]) {
+    const { count } = await prisma.savedCandidate.deleteMany({
+      where: { employerId, candidateId: { in: candidateUserIds } },
+    });
+    return { removed: count };
+  }
+
+  /**
    * Get paginated list of saved/bookmarked candidates for an employer.
    */
   async getSavedCandidates(

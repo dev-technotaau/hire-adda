@@ -175,6 +175,13 @@ export const TEMPLATE_REGISTRY: Record<
     sampleArgs: () => ['Mike Johnson', 'TechCorp Solutions'],
     description: 'Employer onboarding welcome email',
   },
+  'onboarding.staleProfile': {
+    module: '../templates/email/onboarding',
+    export: 'staleProfileReminder',
+    sampleArgs: () => ['Rahul'],
+    description:
+      'A candidate who signs in but has not updated their profile in three months (at most every 90 days)',
+  },
 
   // Security templates
   'security.2faEnabled': {
@@ -699,11 +706,95 @@ export const TEMPLATE_REGISTRY: Record<
     ],
     description: 'Our team did not approve the job: the reason, and the job credit returned',
   },
+  'job.takenDown': {
+    module: '../templates/email/job-review',
+    export: 'jobTakenDownEmail',
+    sampleArgs: () => [
+      {
+        name: 'Priya',
+        jobTitle: 'Senior React Developer',
+        reason:
+          'The job asks candidates to pay a registration fee, which our terms do not allow. Remove the fee and reopen the job.',
+        link: 'https://hireadda.in/employer/jobs/job-123',
+      },
+    ],
+    description: 'Our team took a live job down: the reason, and how to put it back',
+  },
   'job.closedNotification': {
     module: '../templates/email/job',
     export: 'jobClosedNotification',
     sampleArgs: () => ['Rahul Sharma', 'Senior React Developer', 'Acme Corp'],
-    description: 'Tells applicants a job they applied to has closed',
+    description:
+      'Tells applicants still in the running that a job they applied to has closed (closed, expired, filled or taken down)',
+  },
+  'job.expiringSoon': {
+    module: '../templates/email/job',
+    export: 'jobExpiringSoon',
+    sampleArgs: () => [
+      {
+        name: 'Priya',
+        jobTitle: 'Senior React Developer',
+        daysLeft: 3,
+        endsOn: '14 Nov 2026',
+        link: 'https://hireadda.in/employer/jobs/job-123',
+      },
+    ],
+    description: "The employer's job stops showing in a few days (once, with the first warning)",
+  },
+  'job.expired': {
+    module: '../templates/email/job',
+    export: 'jobExpired',
+    sampleArgs: () => [
+      {
+        name: 'Priya',
+        jobTitle: 'Senior React Developer',
+        link: 'https://hireadda.in/employer/jobs/job-123',
+      },
+    ],
+    description: "The employer's job reached its end date: how to post it again",
+  },
+  'job.noApplicationsYet': {
+    module: '../templates/email/job',
+    export: 'jobNoApplicationsYet',
+    sampleArgs: () => [
+      {
+        name: 'Priya',
+        jobTitle: 'Senior React Developer',
+        daysLive: 7,
+        link: 'https://hireadda.in/employer/jobs/job-123',
+      },
+    ],
+    description: 'A job live for a week with no applications: what usually helps',
+  },
+  'job.employerJobsWaiting': {
+    module: '../templates/email/job',
+    export: 'employerJobsWaiting',
+    sampleArgs: () => [
+      {
+        name: 'Priya',
+        companyName: 'Acme Corp',
+        openJobs: 3,
+        pendingApplications: 12,
+        link: 'https://hireadda.in/employer/applications',
+      },
+    ],
+    description:
+      "An employer who hasn't signed in for two weeks: applicants waiting on their live jobs",
+  },
+  'job.employerJobsWaiting.noApplicants': {
+    module: '../templates/email/job',
+    export: 'employerJobsWaiting',
+    sampleArgs: () => [
+      {
+        name: 'Priya',
+        companyName: 'Acme Corp',
+        openJobs: 2,
+        pendingApplications: 0,
+        link: 'https://hireadda.in/employer/jobs',
+      },
+    ],
+    description:
+      "An employer who hasn't signed in for two weeks, with live jobs and no one waiting",
   },
   'job.matchFound': {
     module: '../templates/email/job',
@@ -1072,6 +1163,22 @@ export const TEMPLATE_REGISTRY: Record<
     ],
     description: 'Plan expires tomorrow reminder',
   },
+  'billing.expiryOneTime': {
+    module: '../templates/email/billing',
+    export: 'expiryReminderEmail',
+    sampleArgs: () => [
+      3,
+      {
+        name: 'Rahul',
+        planName: 'CV Pro',
+        expiresAt: new Date('2026-11-14T10:30:00Z'),
+        renewUrl: 'https://hireadda.in/billing/plans/employer_cv_database/CVDB_PRO',
+        oneTime: true,
+      },
+    ],
+    description:
+      "A one-time plan that doesn't renew by itself ends in a few days (7, 3 or 1 ahead; plan-expiry-notices)",
+  },
   'billing.planUpgraded': {
     module: '../templates/email/billing',
     export: 'planUpgradedEmail',
@@ -1161,6 +1268,81 @@ export const TEMPLATE_REGISTRY: Record<
       },
     ],
     description: 'Internal: new enterprise quote request',
+  },
+  'billing.subscriptionRenewalUpcoming': {
+    module: '../templates/email/billing',
+    export: 'subscriptionRenewalUpcomingEmail',
+    sampleArgs: () => [
+      {
+        name: 'Priya',
+        planName: 'Vendor Connect',
+        daysLeft: 3,
+        renewsOn: '2026-11-14T10:00:00.000Z',
+        manageUrl: 'https://hireadda.in/billing/subscriptions/sub_123',
+      },
+    ],
+    description:
+      'An auto-renewing plan charges again in 7, 3 or 1 days (not the "expires, renew now" reminder)',
+  },
+  'billing.disputeOpenedStaff': {
+    module: '../templates/email/billing',
+    export: 'disputeOpenedStaffEmail',
+    sampleArgs: () => [
+      {
+        disputeId: 'disp_00000000000001',
+        amountPaise: 499900,
+        reason: 'The customer says they did not authorise this payment',
+        respondBy: '18 Nov 2026',
+        reviewUrl: 'https://hireadda.in/super-admin/billing/disputes/disp_00000000000001',
+      },
+    ],
+    description: 'Internal: a customer disputed a payment (chargeback)',
+  },
+  'billing.refundRequestStaff': {
+    module: '../templates/email/billing',
+    export: 'refundRequestStaffEmail',
+    sampleArgs: () => [
+      {
+        customerName: 'Rahul Sharma',
+        planName: 'Employer Premium',
+        amountPaise: 499900,
+        receiptNumber: 'HA-2026-000123',
+        reason: 'Bought the wrong plan by mistake',
+        withinWindow: true,
+        reviewUrl: 'https://hireadda.in/super-admin/billing/refund-requests',
+      },
+    ],
+    description: 'Internal: a customer asked for a refund',
+  },
+  'billing.refundRequestStaff.outsideWindow': {
+    module: '../templates/email/billing',
+    export: 'refundRequestStaffEmail',
+    sampleArgs: () => [
+      {
+        customerName: 'Rahul Sharma',
+        planName: 'Employer Premium',
+        amountPaise: 499900,
+        receiptNumber: 'HA-2026-000123',
+        reason: 'We stopped hiring for this role',
+        withinWindow: false,
+        reviewUrl: 'https://hireadda.in/super-admin/billing/refund-requests',
+      },
+    ],
+    description: 'Internal: a refund request outside the refund window (a goodwill decision)',
+  },
+  'billing.refundFailedStaff': {
+    module: '../templates/email/billing',
+    export: 'refundFailedStaffEmail',
+    sampleArgs: () => [
+      {
+        planName: 'Employer Premium',
+        amountPaise: 499900,
+        receiptNumber: 'HA-2026-000123',
+        refundId: 'rfnd_00000000000001',
+        reviewUrl: 'https://hireadda.in/super-admin/billing/transactions/pay_00000000000001',
+      },
+    ],
+    description: "Internal: the payment provider didn't complete a refund",
   },
 
   // ── Team / vendor / assisted hiring ──
@@ -1384,6 +1566,77 @@ export const TEMPLATE_REGISTRY: Record<
     ],
     description:
       "To a former team member: Hire Adda's support team removed them and keeps them off the team",
+  },
+  'team.accessPaused': {
+    module: '../templates/email/team',
+    export: 'teamAccessPausedEmail',
+    sampleArgs: () => [
+      {
+        name: 'Priya',
+        companyName: 'Acme Corp',
+        canRenew: false,
+        renewUrl: 'https://hireadda.in/billing/quote',
+      },
+    ],
+    description:
+      "To a team member: the company's plan with team seats ended (or has fewer seats), so their access is paused",
+  },
+  'team.accessPausedCanRenew': {
+    module: '../templates/email/team',
+    export: 'teamAccessPausedEmail',
+    sampleArgs: () => [
+      {
+        name: 'Neha',
+        companyName: 'Acme Corp',
+        canRenew: true,
+        renewUrl: 'https://hireadda.in/billing/quote',
+      },
+    ],
+    description:
+      'To a team member who looks after billing: their access is paused, and they can renew the plan',
+  },
+  'team.accessRestored': {
+    module: '../templates/email/team',
+    export: 'teamAccessRestoredEmail',
+    sampleArgs: () => [
+      {
+        name: 'Priya',
+        companyName: 'Acme Corp',
+        dashboardUrl: 'https://hireadda.in/employer',
+      },
+    ],
+    description: "To a team member: the company's plan covers their seat again",
+  },
+  'team.seatsEnded': {
+    module: '../templates/email/team',
+    export: 'teamSeatsEndedEmail',
+    sampleArgs: () => [
+      {
+        name: 'Rahul',
+        companyName: 'Acme Corp',
+        planName: 'Enterprise — Acme Corp',
+        members: ['Priya Verma', 'Arjun Mehta', 'Sana Khan'],
+        renewUrl: 'https://hireadda.in/billing/quote',
+      },
+    ],
+    description:
+      'To the owner and billing members: the plan with team seats ended and these members lost access',
+  },
+  'team.seatsEnding': {
+    module: '../templates/email/team',
+    export: 'teamSeatsEndingEmail',
+    sampleArgs: () => [
+      {
+        name: 'Rahul',
+        companyName: 'Acme Corp',
+        planName: 'Enterprise — Acme Corp',
+        endsAt: new Date('2026-11-18T18:29:00.000Z'),
+        members: ['Priya Verma', 'Arjun Mehta', 'Sana Khan', 'Vikram Rao', 'Isha Gupta'],
+        renewUrl: 'https://hireadda.in/billing/quote',
+      },
+    ],
+    description:
+      'To the owner and billing members, 7 days and 1 day ahead: who loses access when the plan with team seats ends',
   },
   'vendor.newLead': {
     module: '../templates/email/vendor',
@@ -1801,6 +2054,18 @@ export const TEMPLATE_REGISTRY: Record<
     ],
     description: 'Verification revoked — the company badge is off',
   },
+  'verification.renewalDue': {
+    module: '../templates/email/verification',
+    export: 'verificationRenewalEmail',
+    sampleArgs: () => [
+      {
+        name: 'Priya',
+        expiresOn: '12 March 2028',
+        link: 'https://hireadda.in/employer/verification',
+      },
+    ],
+    description: 'Verified badge runs out in 30 days: renew (every two years)',
+  },
 
   // ── Company claims ──
   'companyClaim.received': {
@@ -2053,6 +2318,88 @@ export const TEMPLATE_REGISTRY: Record<
     ],
     description:
       'Held for review (a verified, unclaimed or protected look-alike): page hidden, open jobs paused',
+  },
+  'webhooks.switchedOff': {
+    module: '../templates/email/webhooks',
+    export: 'webhookSwitchedOffEmail',
+    sampleArgs: () => [
+      {
+        name: 'Vikram Mehta',
+        companyName: 'Acme Technologies',
+        url: 'https://hooks.acme.in/hireadda',
+        kind: 'FAILURES',
+        failures: 25,
+        lastError: 'HTTP 503',
+        settingsUrl: 'https://hireadda.in/employer/settings?tab=webhooks',
+      },
+    ],
+    description:
+      "To a company's owner and Integrations members: a webhook URL failed too often and was switched off",
+  },
+  'webhooks.switchedOffByStaff': {
+    module: '../templates/email/webhooks',
+    export: 'webhookSwitchedOffEmail',
+    sampleArgs: () => [
+      {
+        name: 'Vikram Mehta',
+        companyName: 'Acme Technologies',
+        url: 'https://hooks.acme.in/hireadda',
+        kind: 'STAFF',
+        staffReason: 'It sent thousands of requests a minute to a site that is not yours.',
+        settingsUrl: 'https://hireadda.in/employer/settings?tab=webhooks',
+      },
+    ],
+    description:
+      "To a company's owner and Integrations members: our team switched a webhook URL off",
+  },
+  'webhooks.apiKeyCreated': {
+    module: '../templates/email/webhooks',
+    export: 'apiKeyCreatedEmail',
+    sampleArgs: () => [
+      {
+        name: 'Vikram Mehta',
+        companyName: 'Acme Technologies',
+        keyName: 'ATS sync',
+        prefix: 'ha_live_Xk3q',
+        createdByName: 'Rahul Verma',
+        scopes: ['jobs:read', 'applications:read'],
+        settingsUrl: 'https://hireadda.in/employer/settings?tab=webhooks',
+      },
+    ],
+    description:
+      "To a company's owner and Integrations members: a new API key was made (security notice)",
+  },
+  'webhooks.heldBack': {
+    module: '../templates/email/webhooks',
+    export: 'integrationHeldBackEmail',
+    sampleArgs: () => [
+      {
+        name: 'Vikram Mehta',
+        companyName: 'Acme Technologies',
+        kind: 'WEBHOOK',
+        label: 'https://hooks.acme.in/hireadda',
+        problem: 'Rahul Verma, who set this URL up, is no longer on the team',
+        settingsUrl: 'https://hireadda.in/employer/settings?tab=webhooks',
+      },
+    ],
+    description:
+      "To a company's owner and Integrations members: a webhook URL holds events back because the person who set it up left or lost access",
+  },
+  'webhooks.apiKeyHeldBack': {
+    module: '../templates/email/webhooks',
+    export: 'integrationHeldBackEmail',
+    sampleArgs: () => [
+      {
+        name: 'Vikram Mehta',
+        companyName: 'Acme Technologies',
+        kind: 'API_KEY',
+        label: 'ATS sync',
+        problem: 'Rahul Verma, who made this key, doesn’t have "See applicants"',
+        settingsUrl: 'https://hireadda.in/employer/settings?tab=webhooks',
+      },
+    ],
+    description:
+      "To a company's owner and Integrations members: an API key's requests are refused because the person who made it left or lost access",
   },
   'companyIntegrity.restricted': {
     module: '../templates/email/company-integrity',
@@ -2403,6 +2750,20 @@ export const TEMPLATE_REGISTRY: Record<
       },
     ],
     description: 'Internal: an automated backup failed after its last retry',
+  },
+  'notice.platformNotice': {
+    module: '../templates/email/notice',
+    export: 'platformNoticeEmail',
+    sampleArgs: () => [
+      {
+        name: 'Rahul',
+        title: 'Scheduled maintenance on Sunday',
+        message:
+          'Hire Adda will be unavailable on Sunday, 16 Nov, from 2:00 am to 3:00 am IST while we upgrade our servers.\nYour data and applications are safe.',
+        type: 'WARNING',
+      },
+    ],
+    description: "A message staff sent from User Management's bulk Notify",
   },
 };
 

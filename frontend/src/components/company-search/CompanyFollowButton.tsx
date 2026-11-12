@@ -46,6 +46,12 @@ interface Props {
   /** Compact = icon-only button + count to the side. */
   compact?: boolean;
   className?: string;
+  /**
+   * Render it as a candidate sees it, whoever is looking: the employer's
+   * own "Preview as candidate" (not the owner's follower badge, not
+   * following, no status lookup).
+   */
+  viewAs?: 'candidate';
 }
 
 export default function CompanyFollowButton({
@@ -55,10 +61,12 @@ export default function CompanyFollowButton({
   variant = 'primary',
   compact = false,
   className,
+  viewAs,
 }: Props) {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const viewerId = useAuthStore((s) => s.user?.id);
-  const isOwner = !!companyOwnerUserId && companyOwnerUserId === viewerId;
+  const asCandidate = viewAs === 'candidate';
+  const isOwner = !asCandidate && !!companyOwnerUserId && companyOwnerUserId === viewerId;
   const { gatedAction } = useAuthGate();
   const qc = useQueryClient();
 
@@ -71,10 +79,10 @@ export default function CompanyFollowButton({
     queryFn: () => companyFollowService.getStatus(idOrSlug),
     initialData: initialStatus,
     staleTime: 30 * 1000,
-    enabled: !!idOrSlug,
+    enabled: !!idOrSlug && !asCandidate,
   });
 
-  const isFollowing = status?.isFollowing ?? false;
+  const isFollowing = asCandidate ? false : (status?.isFollowing ?? false);
   const followersCount = status?.followersCount ?? 0;
 
   const followMut = useMutation({

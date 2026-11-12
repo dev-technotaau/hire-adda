@@ -97,6 +97,122 @@ export const TWELFTH_STREAM_LABELS: Record<string, string> = {
   OTHER: 'Other',
 };
 
+/** 10th: the language the school taught in (12th takes a stream instead). */
+export const SCHOOL_MEDIUM_LABELS: Record<string, string> = {
+  ENGLISH: 'English',
+  HINDI: 'Hindi',
+  MARATHI: 'Marathi',
+  GUJARATI: 'Gujarati',
+  BENGALI: 'Bengali',
+  TAMIL: 'Tamil',
+  TELUGU: 'Telugu',
+  KANNADA: 'Kannada',
+  MALAYALAM: 'Malayalam',
+  PUNJABI: 'Punjabi',
+  ODIA: 'Odia',
+  ASSAMESE: 'Assamese',
+  URDU: 'Urdu',
+  OTHER: 'Other',
+};
+
+/**
+ * The boards a school level offers: ICSE is the 10th exam and ISC the 12th
+ * (CISCE), Cambridge is IGCSE at 10th and A Level at 12th. A value saved
+ * before (`current`) stays listed so the field never shows blank.
+ */
+export function getBoardsForLevel(
+  level: string | undefined,
+  current?: string,
+): { value: string; label: string }[] {
+  const options = Object.entries(EDUCATION_BOARD_LABELS)
+    .filter(
+      ([value]) =>
+        !(level === 'TENTH' && value === 'ISC') && !(level === 'TWELFTH' && value === 'ICSE'),
+    )
+    .map(([value, label]) => ({
+      value,
+      label:
+        value === 'CAMBRIDGE'
+          ? level === 'TWELFTH'
+            ? 'Cambridge (A Level)'
+            : 'Cambridge (IGCSE)'
+          : label,
+    }));
+  if (current && EDUCATION_BOARD_LABELS[current] && !options.some((o) => o.value === current)) {
+    options.push({ value: current, label: EDUCATION_BOARD_LABELS[current] });
+  }
+  return options;
+}
+
+/** 10th's medium choices, keeping a value saved before (old entries took a stream here). */
+export function getMediumsFor(current?: string): { value: string; label: string }[] {
+  const options = Object.entries(SCHOOL_MEDIUM_LABELS).map(([value, label]) => ({ value, label }));
+  if (current && !SCHOOL_MEDIUM_LABELS[current]) {
+    options.unshift({ value: current, label: TWELFTH_STREAM_LABELS[current] ?? current });
+  }
+  return options;
+}
+
+/** A job's "UG Required": the undergraduate levels. */
+export const UG_LEVEL_KEYS = ['DIPLOMA', 'BACHELORS'] as const;
+/** A job's "PG Required": the postgraduate levels. */
+export const PG_LEVEL_KEYS = ['MASTERS', 'PHD', 'POST_DOCTORAL'] as const;
+
+/** Level choices from these keys; a value saved before stays listed so the field never shows blank. */
+function levelOptions(keys: readonly string[], current?: string | null) {
+  const options = keys.map((value) => ({ value, label: EDUCATION_LEVEL_LABELS[value] ?? value }));
+  if (current && !keys.includes(current)) {
+    options.push({ value: current, label: EDUCATION_LEVEL_LABELS[current] ?? current });
+  }
+  return options;
+}
+
+export const getUgLevelOptions = (current?: string | null) => levelOptions(UG_LEVEL_KEYS, current);
+export const getPgLevelOptions = (current?: string | null) => levelOptions(PG_LEVEL_KEYS, current);
+
+/**
+ * The years each experience level usually means. A job's range is filled in
+ * from its level, and a candidate's level is suggested from their years.
+ */
+export const EXPERIENCE_LEVEL_YEARS: Record<string, { min: number; max: number }> = {
+  FRESHER: { min: 0, max: 1 },
+  ENTRY: { min: 0, max: 2 },
+  MID: { min: 2, max: 5 },
+  SENIOR: { min: 5, max: 10 },
+  LEAD: { min: 8, max: 15 },
+  EXECUTIVE: { min: 12, max: 25 },
+};
+
+/** The level these years of experience usually mean (an experienced candidate: never Fresher). */
+export function experienceLevelForYears(years: number): string {
+  if (years < 2) return 'ENTRY';
+  if (years < 5) return 'MID';
+  if (years < 8) return 'SENIOR';
+  if (years < 12) return 'LEAD';
+  return 'EXECUTIVE';
+}
+
+/** The levels a job type takes: an internship is for freshers and entry level only. */
+export function experienceLevelsForJobType(type?: string | null): string[] {
+  const all = Object.keys(EXPERIENCE_LEVEL_LABELS);
+  return type === 'INTERNSHIP' ? ['FRESHER', 'ENTRY'] : all;
+}
+
+/** "1-10" … "10000+": the size band an employee count falls in. */
+export function companySizeForCount(count: number | undefined | null): string | undefined {
+  if (count === undefined || count === null || !Number.isFinite(count) || count < 1) {
+    return undefined;
+  }
+  if (count <= 10) return '1-10';
+  if (count <= 50) return '11-50';
+  if (count <= 200) return '51-200';
+  if (count <= 500) return '201-500';
+  if (count <= 1000) return '501-1000';
+  if (count <= 5000) return '1001-5000';
+  if (count <= 10000) return '5001-10000';
+  return '10000+';
+}
+
 export const SALARY_TYPE_LABELS: Record<string, string> = {
   ANNUAL: 'Per Year',
   MONTHLY: 'Per Month',
@@ -496,6 +612,24 @@ export const FUNCTIONAL_AREA_LABELS: Record<string, string> = {
   OTHER: 'Other',
 };
 
+/**
+ * A functional area as people read it. Candidates now pick from the same
+ * list as jobs (the code is stored); one typed before that shows as written.
+ */
+export const functionalAreaLabel = (value?: string | null): string =>
+  value ? (FUNCTIONAL_AREA_LABELS[value] ?? value) : '';
+
+/** The functional areas jobs use; a candidate's older typed value stays listed. */
+export function getFunctionalAreaOptions(current?: string | null) {
+  const options = Object.entries(FUNCTIONAL_AREA_LABELS).map(([value, label]) => ({
+    value,
+    label,
+  }));
+  if (current && !FUNCTIONAL_AREA_LABELS[current])
+    options.unshift({ value: current, label: current });
+  return options;
+}
+
 export const SPECIFIC_DEGREE_LABELS: Record<string, string> = {
   BTECH_BE: 'B.Tech / B.E.',
   BCA: 'BCA',
@@ -606,11 +740,55 @@ export const DRIVING_LICENSE_TYPE_LABELS: Record<string, string> = {
   HEAVY_VEHICLE: 'Heavy Vehicle',
 };
 
+/** The same licence types as a candidate holds them: "None", not a job's "Not Required". */
+export const CANDIDATE_DRIVING_LICENSE_LABELS: Record<string, string> = {
+  ...DRIVING_LICENSE_TYPE_LABELS,
+  NONE: 'None',
+};
+
 export const VEHICLE_TYPE_LABELS: Record<string, string> = {
   BIKE: 'Motorcycle / Bike',
   CAR: 'Car',
   SCOOTER: 'Scooter / Moped',
 };
+
+/** A candidate's level in a skill (skillsWithProficiency, itSkills), as the profile form words it */
+export const SKILL_PROFICIENCY_LABELS: Record<string, string> = {
+  BEGINNER: 'Beginner',
+  INTERMEDIATE: 'Intermediate',
+  ADVANCED: 'Advanced',
+  EXPERT: 'Expert',
+};
+
+/** A candidate's level in a language (languageProficiency), as the profile form words it */
+export const LANGUAGE_PROFICIENCY_LABELS: Record<string, string> = {
+  BASIC: 'Basic',
+  INTERMEDIATE: 'Intermediate',
+  FLUENT: 'Fluent',
+  NATIVE: 'Native',
+};
+
+/** What a candidate can do in a language (languageProficiency `readWrite`) */
+export const LANGUAGE_ABILITY_LABELS: Record<string, string> = {
+  READ: 'Read',
+  WRITE: 'Write',
+  SPEAK: 'Speak',
+  READ_WRITE: 'Read & write',
+  READ_WRITE_SPEAK: 'Read, write & speak',
+};
+
+/**
+ * A stored code in words: its label when the map has one, else the code
+ * itself made readable ("FULL_TIME" → "Full time"); words typed by a person
+ * (or read from a resume) stay as they are.
+ */
+export function codeLabel(labels: Record<string, string>, value?: string | null): string {
+  if (!value) return '';
+  if (labels[value]) return labels[value];
+  if (!/^[A-Z0-9_]+$/.test(value)) return value;
+  const words = value.toLowerCase().replace(/_/g, ' ');
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
 
 export const POSTING_VISIBILITY_LABELS: Record<string, string> = {
   PUBLIC: 'Public',

@@ -25,6 +25,10 @@ export const ROUTES = {
     REFUND_POLICY: '/refund-policy',
     ACCESSIBILITY: '/accessibility',
     DISCLAIMER: '/disclaimer',
+    /** Security and the vulnerability disclosure policy */
+    SECURITY: '/security',
+    /** Legal & Docs: every policy and docs page in one place */
+    LEGAL: '/legal',
     COMPANY: (id: string) => `/company/${id}`,
     JOBS: '/jobs',
     JOB_DETAIL: (slug: string) => `/jobs/${slug}`,
@@ -135,9 +139,23 @@ export const ROUTES = {
     ADMIN_DETAIL: (id: string) => `/super-admin/admins/${id}`,
     USERS: '/super-admin/users',
     USER_DETAIL: (id: string) => `/super-admin/users/${id}`,
+    // Everything the person edits on their own profile page, edited for them
+    USER_CANDIDATE_PROFILE: (id: string) => `/super-admin/users/${id}/candidate-profile`,
+    USER_COMPANY_PROFILE: (id: string) => `/super-admin/users/${id}/company-profile`,
     RESUME_WATERMARK: '/super-admin/resume-watermark',
     CANDIDATE_DATA: '/super-admin/candidate-data',
     RESUME_INSIGHTS: '/super-admin/resume-insights',
+    SEARCH_INSIGHTS: '/super-admin/search-insights',
+    JOB_SHARES: '/super-admin/job-shares',
+    JOB_SHARE: (id: string) => `/super-admin/job-shares/${id}`,
+    // Conversions, funnels, forms, sources and tag settings (12 Nov 2026)
+    CONVERSIONS: '/super-admin/conversions',
+    // The suggestion lists behind every typed field (11 Nov 2026)
+    SUGGESTIONS: '/super-admin/suggestions',
+    SUGGESTION: (id: string) => `/super-admin/suggestions/${id}`,
+    // Every company's webhook URLs and API keys (11 Nov 2026)
+    WEBHOOKS: '/super-admin/webhooks',
+    WEBHOOK: (id: string) => `/super-admin/webhooks/${id}`,
     JOBS: '/super-admin/jobs',
     JOB_NEW: '/super-admin/jobs/new',
     JOB_DETAIL: (id: string) => `/super-admin/jobs/${id}`,
@@ -258,6 +276,8 @@ export const PUBLIC_ROUTES = [
   ROUTES.PUBLIC.REFUND_POLICY,
   ROUTES.PUBLIC.ACCESSIBILITY,
   ROUTES.PUBLIC.DISCLAIMER,
+  ROUTES.PUBLIC.SECURITY,
+  ROUTES.PUBLIC.LEGAL,
   ROUTES.VENDORS_PUBLIC.LIST,
   // Public job + company surfaces (Phase 21).
   ROUTES.PUBLIC.JOBS,

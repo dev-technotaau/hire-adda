@@ -939,6 +939,14 @@ class SuperAdminService {
     } catch (error) {
       logger.error('Failed to send admin email change notification', error);
     }
+    // And in the bell, pushed to their devices (since 11 Nov 2026)
+    void import('./notification.service').then(({ notificationService }) =>
+      notificationService.notifySecurityChange(targetUserId, {
+        title: 'Email address changed',
+        message:
+          "A super admin changed the email address on your account. If you didn't expect this, ask them about it.",
+      })
+    );
 
     await prisma.auditLog.create({
       data: sealAuditEntry({

@@ -29,6 +29,18 @@ interface EmailOptions {
   userId?: string;
   /** Bulk only: digest category, so unsubscribing turns off only that one. */
   digestCategory?: string;
+  /**
+   * Files to attach, already in memory. Through the email queue they travel
+   * as JSON, so binary content goes as a base64 string with
+   * `encoding: 'base64'`. Until 11 Nov 2026 these were dropped here, so the
+   * personal data export arrived without its file.
+   */
+  attachments?: Array<{
+    filename: string;
+    content: string;
+    contentType?: string;
+    encoding?: string;
+  }>;
 }
 
 // Create reusable transporter object using the default SMTP transport
@@ -116,6 +128,7 @@ export const sendEmail = async (options: EmailOptions): Promise<any> => {
       html: options.html, // html body
       ...(headers ? { headers } : {}),
       ...(envelopeFrom ? { envelope: { from: envelopeFrom, to: options.to } } : {}),
+      ...(options.attachments?.length ? { attachments: options.attachments } : {}),
     });
 
     logger.info(`Email sent: ${info.messageId}`);

@@ -5,6 +5,8 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { jobService } from '@/services/job.service';
 import { QUERY_KEYS } from '@/constants/config';
 import type { JobSearchFilters } from '@/types/job';
+import { analytics } from '@/lib/analytics/track';
+import { errorCodeOf, formFailed, formSucceeded } from '@/lib/analytics/funnel';
 
 export function useJobSearch(filters: JobSearchFilters) {
   return useQuery({
@@ -101,8 +103,26 @@ export function useApplyJob() {
       coverLetter?: string;
       screeningAnswers?: { questionId: string; answer: string }[];
     }) => jobService.applyToJob(jobId, { coverLetter, screeningAnswers }),
-    onSuccess: () => {
+    onSuccess: (res, { jobId, coverLetter, screeningAnswers }) => {
       queryClient.invalidateQueries({ queryKey: QUERY_KEYS.JOBS.APPLIED });
+      // Conversion: an application (the API records it too, same key, so
+      // the ad platforms count it once). Every apply button uses this hook.
+      const applicationId = res?.data?.id;
+      formSucceeded('job_apply');
+      analytics.track(
+        {
+          name: 'application_submitted',
+          props: {
+            jobId,
+            coverLetter: Boolean(coverLetter),
+            screening: screeningAnswers?.length ?? 0,
+          },
+        },
+        applicationId ? { dedupeKey: `application_submitted:${applicationId}` } : {},
+      );
+    },
+    onError: (err) => {
+      formFailed('job_apply', errorCodeOf(err));
     },
   });
 }

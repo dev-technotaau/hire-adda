@@ -64,6 +64,9 @@ import { upgradeService } from '@/services/upgrade.service';
 import { ROUTES } from '@/constants/routes';
 import { PLAN_BILLING_LABELS, formatPaise } from '@/types/billing';
 import type { ApiError } from '@/types/api';
+import BadgeFeatureNote from '@/components/billing/BadgeFeatureNote';
+import BadgeIdCheckNotice from '@/components/billing/BadgeIdCheckNotice';
+import { isBadgeFeature } from '@/lib/candidate-badge';
 import type { ResolvedEntitlement, ResourceUnit } from '@/types/entitlement';
 import type { OrderStatus } from '@/types/order';
 
@@ -287,6 +290,12 @@ export default function PlanDetailPage() {
           ]}
         />
 
+        {/* A plan with the Verified badge: it waits on the ID check (the
+            notice hides itself once the badge shows, or off Premium) */}
+        {[...(primary?.features ?? []), ...(plan?.features ?? [])].some((f) =>
+          isBadgeFeature(f.key),
+        ) && <BadgeIdCheckNotice showWhenLive />}
+
         {/* ---------------- Plan header ---------------- */}
         <Panel className="group">
           <div className="relative">
@@ -475,6 +484,7 @@ export default function PlanDetailPage() {
                       {f.kind === 'COUNTABLE' && f.countableLimit != null && (
                         <span className="text-[var(--text-muted)]"> — {f.countableLimit}</span>
                       )}
+                      <BadgeFeatureNote featureKey={f.key} />
                     </li>
                   ))}
                 </ul>

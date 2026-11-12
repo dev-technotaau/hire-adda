@@ -16,6 +16,7 @@ import {
   productSchema,
 } from '@/lib/json-ld';
 import { ArrowRight, Sparkles } from 'lucide-react';
+import FunnelStepMarker from '@/components/analytics/FunnelStepMarker';
 
 export const metadata: Metadata = buildMetadata({
   title: 'Pricing & Plans',
@@ -85,6 +86,8 @@ export default async function PricingPage({
 
   return (
     <PublicLayout>
+      {/* Conversion tracking: the checkout funnel's first step */}
+      <FunnelStepMarker funnel="checkout" step="plans" index={0} />
       <JsonLd id="jsonld-pricing" data={pricingJsonLd} />
       <div className="under-public-header bg-[var(--bg)]">
         {/* Post-onboarding banner — shown right after the employer wizard so

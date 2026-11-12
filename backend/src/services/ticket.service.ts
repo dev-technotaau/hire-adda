@@ -1616,7 +1616,9 @@ class TicketService {
       | { type: 'assign'; assignedToId: string | null }
       | { type: 'status'; status: TicketStatus }
       | { type: 'priority'; priority: TicketPriority }
-      | { type: 'spam' },
+      | { type: 'category'; category: TicketCategory }
+      | { type: 'spam' }
+      | { type: 'notSpam' },
     actor: StaffActor
   ) {
     const unique = Array.from(new Set(ids)).slice(0, 100);
@@ -1628,7 +1630,9 @@ class TicketService {
         else if (action.type === 'status') await this.updateStatus(id, action.status, actor);
         else if (action.type === 'priority') {
           await this.triageTicket(id, { priority: action.priority }, actor);
-        } else await this.setSpam(id, true, actor);
+        } else if (action.type === 'category') {
+          await this.triageTicket(id, { category: action.category }, actor);
+        } else await this.setSpam(id, action.type === 'spam', actor);
         updated++;
       } catch (err) {
         skipped.push({ id, reason: (err as Error).message });

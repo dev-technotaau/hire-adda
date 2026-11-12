@@ -46,6 +46,7 @@ import {
   ensureNotificationPermission,
 } from '@/components/super-admin/email/email-notify';
 import type { EmailMessage, EmailThreadStatus, OutboundAttachmentRef } from '@/types/email';
+import SearchField from '@/components/ui/SearchField';
 
 export default function SuperAdminEmailInboxPage() {
   const qc = useQueryClient();
@@ -245,7 +246,7 @@ export default function SuperAdminEmailInboxPage() {
               </h1>
               <div className="relative mb-2">
                 <Search className="absolute top-2.5 left-2.5 h-4 w-4 text-[var(--text-muted)]" />
-                <input
+                <SearchField
                   value={q}
                   onChange={(e) => setQ(e.target.value)}
                   placeholder="Search…"

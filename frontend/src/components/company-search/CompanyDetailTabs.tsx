@@ -7,7 +7,7 @@
  * Eight possible tabs (auto-hidden when no data):
  *   - overview        — company description, industry/size meta
  *   - why-work-with-us — `whyWorkForUs` editorial pitch
- *   - culture         — mission / vision / coreValues / diversity / culture / csr
+ *   - culture         — mission / vision / coreValues / diversity / culture / csr / ERGs
  *   - benefits        — benefits / structuredPerks / workplacePolicies
  *   - people          — leadershipTeam / employeeTestimonials
  *   - gallery         — officePhotos / companyVideoUrl
@@ -103,6 +103,8 @@ export default function CompanyDetailTabs({ openJobsCount, available }: Props) {
     <nav
       aria-label="Company sections"
       role="tablist"
+      // Tabs keep working inside an employer's look-only preview (PreviewSurface)
+      data-preview-allow
       // No horizontal negative-margin bleed — the previous version pulled
       // out to the section's gutter padding (-mx-4/-mx-6/-mx-8) which
       // was correct when the tab strip lived next to a full-width header

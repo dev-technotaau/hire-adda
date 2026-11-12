@@ -6,10 +6,18 @@ import { cache } from '../middleware/cache';
 import { etagCache } from '../middleware/etag';
 import { CURATED_TAG, SEARCH_TAGS, companySlugTag, jobSlugTag } from '../services/cache-tags';
 import { optionalAuth } from '../middleware/auth';
-import { publicLimiter } from '../middleware/rate-limit';
+import {
+  jobShareLimiter,
+  publicLimiter,
+  searchEventsLimiter,
+  trackingLimiter,
+} from '../middleware/rate-limit';
 import { getTrendingJobs, getTrendingSearches } from '../utils/trending';
 import * as publicCtrl from '../controllers/public.controller';
 import * as searchHistoryCtrl from '../controllers/search-history.controller';
+import * as searchEventsCtrl from '../controllers/search-events.controller';
+import * as jobSharesCtrl from '../controllers/job-shares.controller';
+import * as trackingCtrl from '../controllers/tracking.controller';
 import * as curatedCtrl from '../controllers/curated.controller';
 import * as publicStatsCtrl from '../controllers/public-stats.controller';
 import { protect } from '../middleware/auth';
@@ -101,6 +109,15 @@ router.get(
   etagCache({ ttl: 600, publicCdnCache: true }),
   cache({ ttl: 600 }),
   publicStatsCtrl.jobIndustries
+);
+
+// Companies hiring on the job search, for its Company filter. Above `/jobs/:slug` too.
+router.get(
+  '/jobs/companies',
+  publicLimiter,
+  etagCache({ ttl: 300, publicCdnCache: true }),
+  cache({ ttl: 300, tags: () => [SEARCH_TAGS.jobs] }),
+  publicCtrl.jobCompanies
 );
 
 // Trending jobs & searches — cached for 60s
@@ -257,6 +274,21 @@ router.get('/search-history', publicLimiter, optionalAuth, searchHistoryCtrl.lis
 router.post('/search-history', publicLimiter, optionalAuth, searchHistoryCtrl.record);
 router.delete('/search-history/:id', publicLimiter, optionalAuth, searchHistoryCtrl.remove);
 router.post('/search-history/migrate', protect, searchHistoryCtrl.migrate);
+// Search insights: a page of results shown, or a result opened from it
+// (services/search-events.service.ts). Always 202; the body is checked there.
+// Its own rate limit (searchEventsLimiter): reports never use up a person's
+// budget for real requests.
+router.post('/search-events', searchEventsLimiter, optionalAuth, searchEventsCtrl.record);
+// Job shares: a link shared, a shared link opened, or a sign-in after one
+// (services/job-share.service.ts). Always 202; its own rate limit, like the
+// search reports.
+router.post('/job-shares', jobShareLimiter, optionalAuth, jobSharesCtrl.record);
+
+// Conversion tracking (src/tracking): the pages' funnel steps, form events,
+// clicks and conversions, and the tag settings their tags read. Always 202;
+// the batch is checked there. Its own rate limit (trackingLimiter).
+router.post('/track', trackingLimiter, optionalAuth, trackingCtrl.record);
+router.get('/tracking-config', publicLimiter, trackingCtrl.publicConfig);
 
 // Aggregate popular searches across all owners — used by the sitemap
 // popular-aggregates shard. Cached for 24h since it's a heavy GROUP BY.

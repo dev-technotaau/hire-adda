@@ -6,6 +6,7 @@
 import api from '@/lib/api';
 import type { PublicJobCardData } from '@/components/job-search/PublicJobCard';
 import type { ExternalJobInfo, HiringTeamMember } from '@/types/job';
+import type { SearchCorrection } from '@/types/search';
 
 interface BackendEnvelope<T> {
   status?: string;
@@ -29,6 +30,25 @@ export interface PublicJobSearchResult {
     /** Set when a page beyond `maxPage` was asked for by number. */
     cursorRequired?: boolean;
   };
+  /** The words found nothing as typed: what was searched instead */
+  search?: SearchCorrection;
+  /** Titles that stand out among the results ("related searches") */
+  related?: string[];
+  /** The company the Company filter (`employer`) names; null when there's no such company */
+  employer?: JobSearchCompanyRef | null;
+}
+
+/** A company as the job search's Company filter names it */
+export interface JobSearchCompanyRef {
+  id: string;
+  name: string;
+  logo: string | null;
+}
+
+/** A company hiring on the job search: the Company filter's suggestions */
+export interface JobSearchCompany extends JobSearchCompanyRef {
+  /** Its open jobs */
+  jobs: number;
 }
 
 export interface PublicJobDetailResult {
@@ -48,11 +68,48 @@ export interface PublicJobDetailResult {
     places?: Array<{ city: string | null; state: string | null }>;
     industry?: string | null;
     numberOfOpenings?: number | null;
+    /** How many have applied, as a band's lower bound (0: fewer than 10); none for an external job */
+    applicantsBand?: number | null;
     educationRequired?: string | null;
     experienceLevel?: string | null;
     isRemote?: boolean;
     expiresAt?: string | null;
     applicationDeadline?: string | null;
+    // What the posting form asks, shown on the public page (12 Nov 2026)
+    department?: string | null;
+    roleCategory?: string | null;
+    shiftType?: string | null;
+    niceToHaveSkills?: string[];
+    certificationsRequired?: string[];
+    /** Bare names, or `{ language, proficiency }` from older postings */
+    languagesRequired?: Array<string | { language: string; proficiency?: string | null }>;
+    ugRequired?: string | null;
+    pgRequired?: string | null;
+    specificDegrees?: string[];
+    degreeSpecializations?: string[];
+    preferredEducationField?: string | null;
+    jobPerks?: string[];
+    interviewProcess?: string | null;
+    noticePeriodPreference?: string[];
+    diversityTags?: string[];
+    tags?: string[];
+    backgroundCheckRequired?: boolean | null;
+    passportRequired?: boolean | null;
+    drivingLicenseRequired?: string | null;
+    bondDetails?: string | null;
+    travelRequired?: boolean | null;
+    relocationAssistance?: boolean | null;
+    accommodationProvided?: boolean | null;
+    ageMin?: number | null;
+    ageMax?: number | null;
+    genderPreference?: string | null;
+    /** A walk-in: when and where (the contact stays off the public page) */
+    isWalkIn?: boolean | null;
+    walkInStartDate?: string | null;
+    walkInEndDate?: string | null;
+    walkInTime?: string | null;
+    walkInVenue?: string | null;
+    walkInInstructions?: string | null;
     /** A job from another source: its attribution and the /go/job apply route */
     external?: ExternalJobInfo | null;
     company?: PublicJobCardData['company'] & {
@@ -62,6 +119,11 @@ export interface PublicJobDetailResult {
       city?: string | null;
       headquarters?: string | null;
       website?: string | null;
+      /**
+       * false: the company's page is hidden (its owner's choice in Settings →
+       * Privacy, or a review): named, not linked
+       */
+      publicSearchable?: boolean;
     };
     screeningQuestions?: Array<{
       id: string;
@@ -101,6 +163,18 @@ export const publicJobsService = {
       params: cleaned,
     });
     return data?.data ?? { items: [], pagination: { page: 1, limit: 20, total: 0 } };
+  },
+
+  /**
+   * Companies hiring on the job search, for its Company filter: by the words
+   * of their name (two letters or more), else the most hiring.
+   */
+  async companies(q: string, limit = 8): Promise<JobSearchCompany[]> {
+    const { data } = await api.get<BackendEnvelope<{ companies: JobSearchCompany[] }>>(
+      '/public/jobs/companies',
+      { params: { ...(q.trim() ? { q: q.trim() } : {}), limit } },
+    );
+    return data?.data?.companies ?? [];
   },
 
   /** A job page that has ended: its title and city (404 when it never had a page). */

@@ -12,6 +12,7 @@ import {
 import { hashIp } from '../ingest/privacy';
 import { setTokenCookies } from '../utils/cookie-helpers';
 import { runSignInChecks } from '../utils/sign-in-checks';
+import { trackServerEvent } from '../tracking/ingest';
 
 /**
  * The claimant's endpoints (/api/v1/company-claims): the claim page's view
@@ -43,6 +44,12 @@ export const submit = wrap(async (req, res) => {
     ipHash: hashIp(req.ip),
     userAgent: req.headers['user-agent'] ?? null,
   });
+  // Conversion: a company page claimed, an employer lead (src/tracking)
+  void trackServerEvent(
+    req.user?.id ?? null,
+    { name: 'generate_lead', params: { kind: 'company_claim' } },
+    { subject: 'company_claim', dedupeKey: `generate_lead:company_claim:${result.id}` }
+  );
   res.status(201).json({ success: true, data: result });
 });
 

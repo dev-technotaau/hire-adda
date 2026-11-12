@@ -1,6 +1,7 @@
 import { prisma } from '../config/prisma';
 import logger from '../config/logger';
 import { findAccessibleCompany } from './employer-context.service';
+import { SHARED_COUNT } from './job-share.service';
 
 interface AnalyticsFilters {
   startDate?: string;
@@ -37,6 +38,8 @@ interface EmployerAnalytics {
     jobId: string;
     title: string;
     views: number;
+    /** Links people shared (job-share.service) */
+    shares: number;
     applications: number;
     hiredCount: number;
     conversionRate: number;
@@ -176,7 +179,8 @@ export const employerAnalyticsService = {
           skillsRequired: true,
           salaryMin: true,
           salaryMax: true,
-          _count: { select: { applications: true } },
+          // Links people shared (job-share.service), shown beside its views
+          _count: { select: { applications: true, shares: SHARED_COUNT } },
         },
       }),
       prisma.jobApplication.findMany({
@@ -335,6 +339,7 @@ export const employerAnalyticsService = {
           jobId: job.id,
           title: job.title,
           views: job.views,
+          shares: job._count.shares,
           applications: apps,
           hiredCount: jobHired,
           conversionRate: apps > 0 ? parseFloat(((jobHired / apps) * 100).toFixed(1)) : 0,
@@ -524,9 +529,12 @@ export const employerAnalyticsService = {
     }
     rows.push('');
 
-    rows.push('Job Title,Views,Applications,Hired,Conversion Rate');
+    rows.push('Job Title,Views,Shares,Applications,Hired,Conversion Rate');
     for (const j of analytics.jobPerformance) {
-      rows.push(`"${j.title}",${j.views},${j.applications},${j.hiredCount},${j.conversionRate}%`);
+      // A cached result from before shares were counted has none
+      rows.push(
+        `"${j.title}",${j.views},${j.shares ?? 0},${j.applications},${j.hiredCount},${j.conversionRate}%`
+      );
     }
     rows.push('');
 

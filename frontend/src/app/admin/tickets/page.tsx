@@ -18,6 +18,8 @@ import {
   Flag,
   Ban,
   ListChecks,
+  RotateCcw,
+  FolderInput,
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import { PERM } from '@/constants/permissions';
@@ -55,6 +57,7 @@ import { SUPPORT_SURFACE_LABELS, TICKET_CATEGORY_LABELS } from '@/constants/supp
 import { cn, formatDate, formatRelativeDate } from '@/lib/utils';
 import type {
   SupportTicket,
+  TicketCategory,
   TicketListFilters,
   TicketPriority,
   TicketStatus,
@@ -184,6 +187,7 @@ export default function AdminTicketsPage() {
   const [bulkAssignee, setBulkAssignee] = useState('');
   const [bulkStatus, setBulkStatus] = useState('');
   const [bulkPriority, setBulkPriority] = useState('');
+  const [bulkCategory, setBulkCategory] = useState('');
   const bulk = useBulkSelect();
 
   // ── Stats ──
@@ -481,6 +485,7 @@ export default function AdminTicketsPage() {
       setBulkAssignee('');
       setBulkStatus('');
       setBulkPriority('');
+      setBulkCategory('');
       refresh();
     },
     onError: (err) =>
@@ -632,6 +637,7 @@ export default function AdminTicketsPage() {
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <div className="sm:col-span-2">
               <Input
+                type="search"
                 placeholder="Search ticket #, subject, message, name, email or phone…"
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
@@ -805,6 +811,31 @@ export default function AdminTicketsPage() {
                 </BulkButton>
               </div>
             )}
+            {can(PERM.SUPPORT_TICKETS_TRIAGE) && (
+              <div className="flex items-center gap-1">
+                <div className="w-44">
+                  <Select
+                    options={categoryOptions.filter((o) => o.value)}
+                    value={bulkCategory}
+                    onChange={setBulkCategory}
+                    placeholder="Category…"
+                    size="sm"
+                  />
+                </div>
+                <BulkButton
+                  icon={FolderInput}
+                  disabled={!bulkCategory || bulkMutation.isPending}
+                  onClick={() =>
+                    bulkMutation.mutate({
+                      type: 'category',
+                      category: bulkCategory as TicketCategory,
+                    })
+                  }
+                >
+                  Set
+                </BulkButton>
+              </div>
+            )}
             {can(PERM.SUPPORT_TICKETS_SPAM) && view !== 'spam' && (
               <BulkButton
                 icon={Ban}
@@ -813,6 +844,16 @@ export default function AdminTicketsPage() {
                 onClick={() => bulkMutation.mutate({ type: 'spam' })}
               >
                 Spam
+              </BulkButton>
+            )}
+            {/* The spam view's undo: each is reopened, as its own "Not spam" does */}
+            {can(PERM.SUPPORT_TICKETS_SPAM) && view === 'spam' && (
+              <BulkButton
+                icon={RotateCcw}
+                disabled={bulkMutation.isPending}
+                onClick={() => bulkMutation.mutate({ type: 'notSpam' })}
+              >
+                Not spam
               </BulkButton>
             )}
           </BulkBar>

@@ -77,7 +77,7 @@ export default function JobNotFound() {
               <ul className="space-y-3">
                 {jobs.map((j) => (
                   <li key={j.id}>
-                    <PublicJobCard job={j} />
+                    <PublicJobCard job={j} shareSurface="SIMILAR_JOBS" />
                   </li>
                 ))}
               </ul>

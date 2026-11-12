@@ -21,6 +21,7 @@ import { companyClaimService } from '@/services/company-claim.service';
 import type { ApiError } from '@/types/api';
 import type { ClaimInfoRequest } from '@/types/company-claim';
 import { CLAIM_ACCEPT, PLAIN, fileProblem, formatMb } from './claim-utils';
+import { errorCodeOf, formFailed, formSucceeded } from '@/lib/analytics/funnel';
 
 const longDate = (iso: string) =>
   new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' });
@@ -110,8 +111,10 @@ function InfoForm({ token, request }: { token: string; request: ClaimInfoRequest
     try {
       await companyClaimService.submitInfo(token, form, turnstileToken || undefined);
       setDone(true);
+      formSucceeded('claim_info');
       if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err) {
+      formFailed('claim_info', errorCodeOf(err));
       const invalid = firstInvalidField(err);
       if (invalid?.field) {
         const id = invalid.field.replace(/^responses\./, '').replace(/^item_/, '');
@@ -178,6 +181,7 @@ function InfoForm({ token, request }: { token: string; request: ClaimInfoRequest
 
       <form
         noValidate
+        data-track-form="claim_info"
         className="space-y-5 rounded-2xl border border-[var(--border)] bg-white p-5 shadow-sm sm:p-8"
         onSubmit={(e) => {
           e.preventDefault();

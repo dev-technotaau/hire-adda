@@ -1,5 +1,6 @@
 'use client';
 
+import type { ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 import { X } from 'lucide-react';
 import Tooltip from './Tooltip';
@@ -13,6 +14,10 @@ interface TagProps {
   variant?: TagVariant;
   size?: TagSize;
   className?: string;
+  /** A small icon before the label (a preferred skill's star) */
+  icon?: ReactNode;
+  /** The hover text; the label by default */
+  title?: string;
 }
 
 const variantStyles: Record<TagVariant, string> = {
@@ -29,13 +34,21 @@ const sizeStyles: Record<TagSize, string> = {
   md: 'px-2.5 py-1 text-sm gap-1.5',
 };
 
-function Tag({ label, onRemove, variant = 'default', size = 'md', className }: TagProps) {
+function Tag({
+  label,
+  onRemove,
+  variant = 'default',
+  size = 'md',
+  className,
+  icon,
+  title,
+}: TagProps) {
   return (
     <span
       // Never wider than its row: a long skill ("Cross-functional
       // Collaboration") ends in an ellipsis on a narrow phone instead of
       // pushing the page sideways; the title keeps the full text
-      title={label}
+      title={title ?? label}
       className={cn(
         'inline-flex max-w-full items-center rounded-md font-medium whitespace-nowrap transition-colors duration-200',
         variantStyles[variant],
@@ -43,6 +56,11 @@ function Tag({ label, onRemove, variant = 'default', size = 'md', className }: T
         className,
       )}
     >
+      {icon && (
+        <span aria-hidden="true" className="inline-flex shrink-0">
+          {icon}
+        </span>
+      )}
       <span className="min-w-0 truncate">{label}</span>
       {onRemove && (
         <Tooltip content={`Remove ${label}`}>

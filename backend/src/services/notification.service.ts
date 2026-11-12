@@ -1,5 +1,5 @@
 import { prisma } from '../config/prisma';
-import { NotificationType } from '@prisma/client';
+import { ApplicationStatus, NotificationType } from '@prisma/client';
 import logger from '../config/logger';
 import { emailQueue } from '../jobs/email.queue';
 import { whatsappQueue } from '../jobs/whatsapp.queue';
@@ -20,6 +20,9 @@ import {
   jobMatchWhatsapp,
   jobMatchDigestWhatsapp,
   candidatesMatchedWhatsapp,
+  jobPostingWhatsapp,
+  companyVerificationRenewalWhatsapp,
+  type JobPostingUpdate,
 } from '../templates/whatsapp';
 import type { WhatsappTemplate } from '../types/notification-templates';
 import { fcmQueue } from '../jobs/fcm.queue';
@@ -29,7 +32,7 @@ import { trace, SpanStatusCode } from '@opentelemetry/api';
 import { DIGEST_CATEGORIES } from './digest-policy.service';
 import { workItem } from './staff-work-items';
 import { describeUserAgent } from '../utils/user-agent';
-import { istTime } from '../utils/ist-time';
+import { istDate, istTime } from '../utils/ist-time';
 import {
   applicationStatusUpdate as appStatusEmailTemplate,
   newApplicationForEmployer as newAppEmailTemplate,
@@ -56,6 +59,7 @@ import {
 } from '../templates/email/security';
 import {
   verificationDecisionEmail,
+  verificationRenewalEmail,
   verificationSubmittedEmail,
 } from '../templates/email/verification';
 import { applicationWithdrawn as appWithdrawnEmailTemplate } from '../templates/email/job';
@@ -96,6 +100,35 @@ const VERIFICATION_LABELS: Record<string, string> = {
 };
 const verificationLabel = (type: string) => VERIFICATION_LABELS[type] ?? type.toLowerCase();
 
+/**
+ * A candidate's decision: what employers now see, or no longer see, on their
+ * profile (candidate-trust.ts). An identity approval also says whether
+ * Premium's Verified badge now shows. Null for anything else.
+ */
+async function candidateVerificationNote(
+  userId: string,
+  type: string,
+  status: 'approved' | 'rejected' | 'changes_requested' | 'revoked'
+): Promise<string | null> {
+  if (status !== 'approved' && status !== 'revoked') return null;
+  if (type === 'EMPLOYMENT') {
+    return status === 'approved'
+      ? 'Employers now see this job marked as verified on your profile.'
+      : 'Employers no longer see this job marked as verified.';
+  }
+  if (type !== 'IDENTITY') return null;
+  const { hasBadgeFeature } = await import('./candidate-trust');
+  const premium = await hasBadgeFeature(userId).catch(() => false);
+  if (status === 'approved') {
+    return premium
+      ? 'Employers now see that your ID is verified, and your Verified badge is showing on your profile.'
+      : 'Employers now see that your ID is verified. With Candidate Premium, your profile also shows the Verified badge.';
+  }
+  return premium
+    ? 'Employers no longer see your ID as verified, and your Verified badge is hidden until a new ID check is approved.'
+    : 'Employers no longer see your ID as verified.';
+}
+
 const frontendBase = () => (process.env.FRONTEND_URL || 'https://hireadda.in').replace(/\/$/, '');
 
 /** Map user role to their dashboard settings path */
@@ -130,6 +163,24 @@ function securitySettingsLinkForRole(role: string): string {
  * one `channels.push('sms')` at a time.
  */
 export type NotificationChannel = 'email' | 'whatsapp' | 'fcm' | 'web_push' | 'in_app';
+
+/**
+ * `fcm` (a native app's devices) and `web_push` (browsers) are one channel to
+ * the person, push: a list that names either gets both. On 11 Nov 2026 ten
+ * billing kinds and three staff alerts named only `fcm`, which browsers don't
+ * use, so their push reached no one.
+ */
+function withBothPushChannels(channels: NotificationChannel[]): NotificationChannel[] {
+  if (!channels.includes('fcm') && !channels.includes('web_push')) return channels;
+  return [...new Set<NotificationChannel>([...channels, 'fcm', 'web_push'])];
+}
+
+/**
+ * How long a push service holds a push for a device that's offline (its
+ * default is four weeks, long after "expires tomorrow" means anything). The
+ * bell keeps every notification anyway.
+ */
+const WEB_PUSH_TTL_SECONDS = 24 * 60 * 60;
 
 interface SendNotificationParams {
   userId: string;
@@ -175,7 +226,8 @@ class NotificationService {
    */
   async send(params: SendNotificationParams): Promise<void> {
     return tracer.startActiveSpan('notification.dispatch', async (span) => {
-      span.setAttribute('notification.channels', params.channels.join(','));
+      const channels = withBothPushChannels(params.channels);
+      span.setAttribute('notification.channels', channels.join(','));
       span.setAttribute('notification.userId', params.userId);
       const {
         userId,
@@ -185,12 +237,13 @@ class NotificationService {
         category,
         link,
         metadata,
-        channels,
       } = params;
 
-      // 1. Always save to DB for in-app persistence
+      // 1. Always save to DB for in-app persistence (the bell). The `in_app`
+      // channel is only the live pop-up in an open tab.
+      let notificationId: string | undefined;
       try {
-        await prisma.notification.create({
+        const row = await prisma.notification.create({
           data: {
             userId,
             title,
@@ -200,7 +253,9 @@ class NotificationService {
             link,
             metadata: metadata || undefined,
           },
+          select: { id: true },
         });
+        notificationId = row.id;
       } catch (error) {
         logger.error('Failed to save notification to DB:', error);
       }
@@ -254,10 +309,18 @@ class NotificationService {
             }
             break;
           case 'fcm':
-            dispatches.push(this.dispatchFcm(userId, title, message, link, metadata, priority));
+            dispatches.push(
+              this.dispatchFcm(userId, title, message, link, metadata, priority, notificationId)
+            );
             break;
           case 'web_push':
-            dispatches.push(this.dispatchWebPush(userId, title, message, link, priority));
+            dispatches.push(
+              this.dispatchWebPush(userId, title, message, link, {
+                priority,
+                tag: notificationId,
+                essential: params.isEssential,
+              })
+            );
             break;
           case 'in_app':
             dispatches.push(this.dispatchInApp(userId, title, message, type, link));
@@ -1232,6 +1295,10 @@ class NotificationService {
     const label = verificationLabel(verificationType);
     const companyBadge =
       user.role === 'EMPLOYER' && ['GST', 'IDENTITY', 'COMPANY'].includes(verificationType);
+    const candidateNote =
+      user.role === 'CANDIDATE'
+        ? await candidateVerificationNote(userId, verificationType, status)
+        : null;
     const channels: NotificationChannel[] = ['in_app', 'fcm', 'web_push'];
     let emailOptions;
     let whatsappOptions;
@@ -1245,6 +1312,7 @@ class NotificationService {
         comments,
         link: `${frontendBase()}${link}`,
         companyBadge,
+        candidateNote,
       });
       emailOptions = { to: user.email, subject: tmpl.subject, html: tmpl.html, text: tmpl.text };
     }
@@ -1264,10 +1332,11 @@ class NotificationService {
     }
 
     const note = comments ? ` Note: ${comments}` : '';
+    const seen = candidateNote ? ` ${candidateNote}` : '';
     const copy = {
       approved: {
         title: 'Verification Approved',
-        message: `Your ${label} verification has been approved.${companyBadge ? ' Your company now shows the Verified badge.' : ''}${note}`,
+        message: `Your ${label} verification has been approved.${companyBadge ? ' Your company now shows the Verified badge.' : ''}${seen}${note}`,
         type: NotificationType.SUCCESS,
       },
       rejected: {
@@ -1282,7 +1351,7 @@ class NotificationService {
       },
       revoked: {
         title: 'Verification Revoked',
-        message: `Your ${label} verification was revoked.${companyBadge ? ' Your company no longer shows the Verified badge.' : ''}${note}`,
+        message: `Your ${label} verification was revoked.${companyBadge ? ' Your company no longer shows the Verified badge.' : ''}${seen}${note}`,
         type: NotificationType.ERROR,
       },
     }[status];
@@ -1397,6 +1466,189 @@ class NotificationService {
         channels,
         emailOptions,
         whatsappOptions,
+      });
+    }
+  }
+
+  /**
+   * A former employer replied to an employment check. The reply no longer
+   * decides it (its address came from the candidate): the reviewers who
+   * review candidates are told to weigh it and decide.
+   */
+  async notifyReviewersEmployerResponded(
+    candidateUserId: string,
+    requestId: string,
+    action: 'confirm' | 'deny',
+    companyName: string | null
+  ): Promise<void> {
+    const user = await prisma.user.findUnique({
+      where: { id: candidateUserId },
+      select: { firstName: true, lastName: true, email: true, role: true },
+    });
+    if (!user) return;
+    const name = `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.email;
+    const at = companyName ? ` at ${companyName}` : '';
+    const { verificationReviewers } = await import('./verification.service');
+    const admins = await verificationReviewers([user.role]);
+    for (const admin of admins) {
+      await this.send({
+        userId: admin.id,
+        title:
+          action === 'confirm'
+            ? 'Former employer confirmed an employment check'
+            : 'Former employer denied an employment check',
+        message:
+          action === 'confirm'
+            ? `The former employer confirmed ${name}'s employment${at}. Check where the reply came from and the documents, then decide the request.`
+            : `The former employer said ${name} did not work${at} as claimed. Check where the reply came from and the documents, then decide the request.`,
+        type: action === 'confirm' ? NotificationType.INFO : NotificationType.WARNING,
+        category: 'admin',
+        link: `/admin/verifications?request=${requestId}`,
+        metadata: {
+          requestId,
+          verificationType: 'EMPLOYMENT',
+          submitterId: candidateUserId,
+          ...workItem('verification', requestId),
+        },
+        channels: ['in_app', 'fcm', 'web_push'],
+      });
+    }
+  }
+
+  /**
+   * A verified company's badge runs out soon (verification-maintenance.ts):
+   * the owner renews by sending a new verification request.
+   */
+  async notifyVerificationRenewalDue(userId: string, expiresAt: Date): Promise<void> {
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        role: true,
+        email: true,
+        firstName: true,
+        isEmailVerified: true,
+        whatsappNumber: true,
+        mobileNumber: true,
+        isWhatsappVerified: true,
+        companyProfile: { select: { companyName: true } },
+      },
+    });
+    if (!user) return;
+    const link = verificationPageFor(user.role);
+    const expiresOn = expiresAt.toLocaleDateString('en-IN', {
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+      timeZone: 'Asia/Kolkata',
+    });
+    const channels: NotificationChannel[] = ['in_app', 'fcm', 'web_push'];
+    let emailOptions;
+    if (user.isEmailVerified) {
+      channels.push('email');
+      const tmpl = verificationRenewalEmail({
+        name: user.firstName,
+        expiresOn,
+        link: `${frontendBase()}${link}`,
+      });
+      emailOptions = { to: user.email, subject: tmpl.subject, html: tmpl.html, text: tmpl.text };
+    }
+    // WhatsApp company_verification_renewal (11 Nov 2026): the badge runs out on…
+    let whatsappOptions;
+    const waTo = user.companyProfile
+      ? this.getWhatsappTarget(user, userId, 'notifyVerificationRenewalDue')
+      : null;
+    if (waTo && user.companyProfile) {
+      const waTmpl = companyVerificationRenewalWhatsapp(
+        user.companyProfile.companyName,
+        expiresOn,
+        `${frontendBase()}${link}`
+      );
+      whatsappOptions = {
+        to: waTo,
+        templateName: waTmpl.templateName,
+        components: waTmpl.components,
+      };
+      channels.push('whatsapp');
+    }
+    await this.send({
+      userId,
+      title: 'Renew your company verification',
+      message: `Your company's Verified badge runs out on ${expiresOn}. Verified companies verify again every two years: send a new verification request before then to keep the badge.`,
+      type: NotificationType.WARNING,
+      category: 'verification',
+      link,
+      channels,
+      emailOptions,
+      whatsappOptions,
+    });
+  }
+
+  /**
+   * A candidate bought a plan with the Verified badge, and their ID isn't
+   * verified: the badge shows once it is (candidate-trust.ts). In-app and
+   * push; the order page says so too.
+   */
+  async notifyBadgeNeedsIdCheck(
+    userId: string,
+    state: 'in_review' | 'changes_requested' | 'none'
+  ): Promise<void> {
+    const copy = {
+      none: {
+        title: 'Verify your ID to show your Verified badge',
+        message:
+          'Candidate Premium is active. Your Verified badge shows to employers once your ID is verified: it is free and takes a few minutes. Upload a government photo ID on your verification page.',
+      },
+      in_review: {
+        title: 'Your Verified badge is waiting on your ID check',
+        message:
+          'Candidate Premium is active. Our team is checking your ID, and your Verified badge shows to employers as soon as it is approved.',
+      },
+      changes_requested: {
+        title: 'Update your ID check to show your Verified badge',
+        message:
+          'Candidate Premium is active. Our team asked for a change to your ID check: update it, and your Verified badge shows once it is approved.',
+      },
+    }[state];
+    await this.send({
+      userId,
+      title: copy.title,
+      message: copy.message,
+      type: NotificationType.INFO,
+      category: 'verification',
+      link: '/candidate/verification',
+      channels: ['in_app', 'fcm', 'web_push'],
+    });
+  }
+
+  /**
+   * Verified companies are due a GSTIN re-check (gst-recheck.service.ts): an
+   * alert for super admins, who decide per company how to check it (the paid
+   * registry API, or by hand). Nothing has been looked up.
+   */
+  async notifySuperAdminsGstRechecksDue(
+    dueCount: number,
+    newCount: number,
+    /** Of them: last found inactive (cancelled, suspended, not found) with the badge still on */
+    inactiveCount = 0
+  ): Promise<void> {
+    const admins = await prisma.user.findMany({
+      where: { role: 'SUPER_ADMIN', isActive: true, isSuspended: false },
+      select: { id: true },
+    });
+    const companies = `${dueCount} verified ${dueCount === 1 ? 'company needs' : 'companies need'}`;
+    const inactive =
+      inactiveCount > 0
+        ? ` ${inactiveCount} of them ${inactiveCount === 1 ? 'has' : 'have'} a GST registration last found inactive while still showing the Verified badge.`
+        : '';
+    for (const admin of admins) {
+      await this.send({
+        userId: admin.id,
+        title: inactiveCount > 0 ? 'GST registrations to act on' : 'GST re-checks due',
+        message: `${companies} a GST re-check${newCount > 0 && newCount < dueCount ? ` (${newCount} new)` : ''}.${inactive} Nothing was checked automatically: open the list and check each with the GST registry (a paid lookup) or by hand on the GST portal.`,
+        type: NotificationType.WARNING,
+        category: 'admin',
+        link: '/admin/verifications?panel=gst-rechecks',
+        channels: ['in_app', 'fcm', 'web_push'],
       });
     }
   }
@@ -1561,8 +1813,32 @@ class NotificationService {
   }
 
   /**
+   * The WhatsApp template for what happened to an employer's job posting
+   * (`jobPostingWhatsapp`: one template per event), when their number is
+   * verified (the person's WhatsApp setting and the inbox opt-outs apply in
+   * send()). Null when there's no number.
+   */
+  private jobPostingUpdateOptions(
+    user: {
+      whatsappNumber: string | null;
+      mobileNumber: string | null;
+      isWhatsappVerified: boolean;
+    },
+    userId: string,
+    jobTitle: string,
+    update: JobPostingUpdate,
+    link: string,
+    method: string
+  ) {
+    const to = this.getWhatsappTarget(user, userId, method);
+    if (!to) return undefined;
+    const waTmpl = jobPostingWhatsapp(update, jobTitle, `${frontendBase()}${link}`);
+    return { to, templateName: waTmpl.templateName, components: waTmpl.components };
+  }
+
+  /**
    * Our team didn't approve the employer's job: it's a draft again, with the
-   * reason (job-review.service.ts). In-app and email.
+   * reason (job-review.service.ts). In-app, push, email and WhatsApp.
    */
   async notifyJobNotApproved(
     employerUserId: string,
@@ -1573,12 +1849,20 @@ class NotificationService {
   ): Promise<void> {
     const user = await prisma.user.findUnique({
       where: { id: employerUserId },
-      select: { email: true, firstName: true, isEmailVerified: true },
+      select: {
+        email: true,
+        firstName: true,
+        isEmailVerified: true,
+        whatsappNumber: true,
+        mobileNumber: true,
+        isWhatsappVerified: true,
+      },
     });
     if (!user) return;
 
     const link = `/employer/jobs/${jobId}/edit`;
-    const channels: NotificationChannel[] = ['in_app'];
+    // Pushed too (11 Nov 2026): our team decided, and the employer has to act
+    const channels: NotificationChannel[] = ['in_app', 'fcm', 'web_push'];
     let emailOptions;
     if (user.isEmailVerified) {
       channels.push('email');
@@ -1592,6 +1876,15 @@ class NotificationService {
       });
       emailOptions = { to: user.email, subject: tmpl.subject, html: tmpl.html, text: tmpl.text };
     }
+    const whatsappOptions = this.jobPostingUpdateOptions(
+      user,
+      employerUserId,
+      jobTitle,
+      { kind: 'notApproved' },
+      link,
+      'notifyJobNotApproved'
+    );
+    if (whatsappOptions) channels.push('whatsapp');
 
     await this.send({
       userId: employerUserId,
@@ -1603,16 +1896,213 @@ class NotificationService {
       metadata: { jobId },
       channels,
       emailOptions,
+      whatsappOptions,
     });
   }
 
   /**
-   * Notify applicants that a job has been closed (email + in-app)
+   * Staff took a live job down (admin Jobs pages, 11 Nov 2026): the employer
+   * is told why, in the app, by push, email and WhatsApp; their job page shows
+   * it too.
+   */
+  async notifyJobTakenDown(
+    employerUserId: string,
+    jobTitle: string,
+    jobId: string,
+    reason: string
+  ): Promise<void> {
+    const user = await prisma.user.findUnique({
+      where: { id: employerUserId },
+      select: {
+        email: true,
+        firstName: true,
+        isEmailVerified: true,
+        whatsappNumber: true,
+        mobileNumber: true,
+        isWhatsappVerified: true,
+      },
+    });
+    if (!user) return;
+
+    const link = `/employer/jobs/${jobId}`;
+    // Pushed too (11 Nov 2026): a live job went down, and the employer has to act
+    const channels: NotificationChannel[] = ['in_app', 'fcm', 'web_push'];
+    let emailOptions;
+    if (user.isEmailVerified) {
+      channels.push('email');
+      const { jobTakenDownEmail } = await import('../templates/email/job-review');
+      const tmpl = jobTakenDownEmail({
+        name: user.firstName,
+        jobTitle,
+        reason,
+        link: `${frontendBase()}${link}`,
+      });
+      emailOptions = { to: user.email, subject: tmpl.subject, html: tmpl.html, text: tmpl.text };
+    }
+    const whatsappOptions = this.jobPostingUpdateOptions(
+      user,
+      employerUserId,
+      jobTitle,
+      { kind: 'takenDown' },
+      link,
+      'notifyJobTakenDown'
+    );
+    if (whatsappOptions) channels.push('whatsapp');
+
+    await this.send({
+      userId: employerUserId,
+      title: 'Job taken down',
+      message: `Our team took "${jobTitle}" down: ${reason}`,
+      type: NotificationType.WARNING,
+      category: 'job',
+      link,
+      metadata: { jobId },
+      channels,
+      emailOptions,
+      whatsappOptions,
+    });
+  }
+
+  /**
+   * The employer's job stops showing in a few days (jobs/expiration-warning
+   * .worker.ts). The warning repeats daily in-app; email and WhatsApp go with
+   * the first one only. Until 11 Nov 2026 it listed email and sent none.
+   */
+  async notifyJobExpiring(
+    employerUserId: string,
+    job: { id: string; title: string; expiresAt: Date },
+    daysLeft: number,
+    opts: { firstWarning: boolean }
+  ): Promise<void> {
+    const user = await prisma.user.findUnique({
+      where: { id: employerUserId },
+      select: {
+        email: true,
+        firstName: true,
+        isEmailVerified: true,
+        whatsappNumber: true,
+        mobileNumber: true,
+        isWhatsappVerified: true,
+      },
+    });
+    if (!user) return;
+
+    const link = `/employer/jobs/${job.id}`;
+    const channels: NotificationChannel[] = ['in_app', 'fcm', 'web_push'];
+    let emailOptions;
+    let whatsappOptions;
+    if (opts.firstWarning) {
+      if (user.isEmailVerified) {
+        channels.push('email');
+        const { jobExpiringSoon } = await import('../templates/email/job');
+        const tmpl = jobExpiringSoon({
+          name: user.firstName,
+          jobTitle: job.title,
+          daysLeft,
+          endsOn: istDate(job.expiresAt),
+          link: `${frontendBase()}${link}`,
+        });
+        emailOptions = { to: user.email, subject: tmpl.subject, html: tmpl.html, text: tmpl.text };
+      }
+      whatsappOptions = this.jobPostingUpdateOptions(
+        user,
+        employerUserId,
+        job.title,
+        { kind: 'expiring', endsOn: istDate(job.expiresAt) },
+        link,
+        'notifyJobExpiring'
+      );
+      if (whatsappOptions) channels.push('whatsapp');
+    }
+
+    await this.send({
+      userId: employerUserId,
+      title: 'Job Expiring Soon',
+      message: `Your job posting "${job.title}" expires in ${daysLeft} day${daysLeft !== 1 ? 's' : ''}. If its paid listing time runs longer, push its end date back on the edit page.`,
+      type: NotificationType.WARNING,
+      category: 'job',
+      link,
+      metadata: { jobId: job.id },
+      channels,
+      emailOptions,
+      whatsappOptions,
+    });
+  }
+
+  /**
+   * The employer's job reached its end date (jobs/job-expiration.worker.ts).
+   * In-app, push, email and WhatsApp; until 11 Nov 2026 it listed email and
+   * sent none.
+   */
+  async notifyJobExpired(
+    employerUserId: string,
+    job: { id: string; title: string }
+  ): Promise<void> {
+    const user = await prisma.user.findUnique({
+      where: { id: employerUserId },
+      select: {
+        email: true,
+        firstName: true,
+        isEmailVerified: true,
+        whatsappNumber: true,
+        mobileNumber: true,
+        isWhatsappVerified: true,
+      },
+    });
+    if (!user) return;
+
+    const link = `/employer/jobs/${job.id}`;
+    const channels: NotificationChannel[] = ['in_app', 'fcm', 'web_push'];
+    let emailOptions;
+    if (user.isEmailVerified) {
+      channels.push('email');
+      const { jobExpired } = await import('../templates/email/job');
+      const tmpl = jobExpired({
+        name: user.firstName,
+        jobTitle: job.title,
+        link: `${frontendBase()}${link}`,
+      });
+      emailOptions = { to: user.email, subject: tmpl.subject, html: tmpl.html, text: tmpl.text };
+    }
+    const whatsappOptions = this.jobPostingUpdateOptions(
+      user,
+      employerUserId,
+      job.title,
+      { kind: 'expired' },
+      link,
+      'notifyJobExpired'
+    );
+    if (whatsappOptions) channels.push('whatsapp');
+
+    await this.send({
+      userId: employerUserId,
+      title: 'Job Expired',
+      message: `Your job posting "${job.title}" has expired. Clone it from its page to post it again.`,
+      type: NotificationType.WARNING,
+      category: 'job',
+      link,
+      metadata: { jobId: job.id },
+      channels,
+      emailOptions,
+      whatsappOptions,
+    });
+  }
+
+  /**
+   * Notify applicants that a job has been closed (in-app, push, email, WhatsApp)
    */
   async notifyJobClosed(jobId: string, jobTitle: string, companyName: string): Promise<void> {
-    // Find all applicants for this job
+    // The applicants still in the running: someone hired, turned down or who
+    // withdrew has their answer already. Every path that ends a job calls
+    // this since 11 Nov 2026 (closed, expired, filled, taken down), not only
+    // the employer's Close.
     const applications = await prisma.jobApplication.findMany({
-      where: { jobId },
+      where: {
+        jobId,
+        status: {
+          notIn: [ApplicationStatus.HIRED, ApplicationStatus.REJECTED, ApplicationStatus.WITHDRAWN],
+        },
+      },
       select: { candidate: { select: { userId: true } } },
     });
 
@@ -1634,7 +2124,8 @@ class NotificationService {
       });
       if (!user) continue;
 
-      const channels: NotificationChannel[] = ['in_app'];
+      // Pushed like every other application update (11 Nov 2026): their application ended
+      const channels: NotificationChannel[] = ['in_app', 'fcm', 'web_push'];
       let emailOptions;
       let whatsappOptions;
 
@@ -2088,11 +2579,24 @@ class NotificationService {
     body: string,
     link?: string,
     data?: Record<string, any>,
-    priority?: number
+    priority?: number,
+    /** The notification's id: a device shows one notification per tag */
+    tag?: string
   ): Promise<void> {
     try {
+      // FCM is for a native app's devices; browsers get web push. A browser
+      // registered an FCM token only when its web push subscription failed,
+      // and that fallback never worked (its service worker never received
+      // Firebase's config, so Chrome showed a generic "updated in the
+      // background" notice), so those tokens are skipped (11 Nov 2026).
       const deviceTokens = await prisma.deviceToken.findMany({
-        where: { userId },
+        where: {
+          userId,
+          OR: [
+            { platform: { equals: 'android', mode: 'insensitive' } },
+            { platform: { equals: 'ios', mode: 'insensitive' } },
+          ],
+        },
         select: { token: true },
       });
 
@@ -2109,6 +2613,7 @@ class NotificationService {
               ? Object.fromEntries(Object.entries(data).map(([k, v]) => [k, String(v)]))
               : {}),
             ...(link ? { link } : {}),
+            ...(tag ? { tag } : {}),
           },
         },
         priority ? { priority } : {}
@@ -2122,13 +2627,36 @@ class NotificationService {
     userId: string,
     title: string,
     body: string,
-    link?: string,
-    priority?: number
+    link: string | undefined,
+    opts: {
+      priority?: number;
+      /** The notification's id: each gets its own tag, so a new one never replaces another */
+      tag?: string;
+      /** Security and account notices: delivered first */
+      essential?: boolean;
+    } = {}
   ): Promise<void> {
     try {
       const subscriptions = await prisma.pushSubscription.findMany({
         where: { userId },
       });
+      if (subscriptions.length === 0) return;
+
+      // The service worker (frontend public/sw.js) shows `title`/`body`, tags
+      // the notification with `tag` and opens `data.url` when it's clicked.
+      // Until 11 Nov 2026 the link went at the top level and no tag was sent:
+      // a click always opened the home page, and every push shared the
+      // service worker's 'default' tag, so each one replaced the last.
+      const payload = JSON.stringify({
+        title,
+        body,
+        ...(opts.tag ? { tag: opts.tag } : {}),
+        data: { url: link || '/' },
+      });
+      const options = {
+        TTL: WEB_PUSH_TTL_SECONDS,
+        urgency: opts.essential ? ('high' as const) : ('normal' as const),
+      };
 
       for (const sub of subscriptions) {
         await webPushQueue.add(
@@ -2138,9 +2666,10 @@ class NotificationService {
               endpoint: sub.endpoint,
               keys: { p256dh: sub.p256dh, auth: sub.auth },
             },
-            payload: JSON.stringify({ title, body, url: link }),
+            payload,
+            options,
           },
-          priority ? { priority } : {}
+          opts.priority ? { priority: opts.priority } : {}
         );
       }
     } catch (error) {
@@ -2189,6 +2718,42 @@ class NotificationService {
       logger.debug(`In-app queue fallback failed for user ${userId}:`, error);
     }
   }
+  /**
+   * A change to how the account signs in: two-factor turned on or off, new
+   * backup codes, a new email address, sessions signed out. Until 11 Nov 2026
+   * these went by email and WhatsApp only (their callers still send those);
+   * now they're in the bell and pushed to the account's devices too, like a
+   * password change. Essential: notification settings can't turn it off.
+   * Never throws.
+   */
+  async notifySecurityChange(
+    userId: string,
+    change: { title: string; message: string; type?: NotificationType }
+  ): Promise<void> {
+    try {
+      const user = await prisma.user.findUnique({
+        where: { id: userId },
+        select: { role: true },
+      });
+      if (!user) return;
+      await this.send({
+        userId,
+        title: change.title,
+        message: change.message,
+        type: change.type ?? NotificationType.WARNING,
+        category: 'security',
+        link: securitySettingsLinkForRole(user.role),
+        channels: ['in_app', 'fcm', 'web_push'],
+        isEssential: true,
+      });
+    } catch (err) {
+      logger.warn('Security change notification not sent', {
+        userId,
+        err: err instanceof Error ? err.message : err,
+      });
+    }
+  }
+
   /**
    * Tell the account's owner it was signed in to from a device it hasn't used
    * before (multi-channel). `location` is null when the IP couldn't be placed.

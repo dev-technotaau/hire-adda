@@ -1,30 +1,22 @@
 'use client';
 
-import { useState, useEffect } from 'react';
-import { usePathname } from 'next/navigation';
+/**
+ * Meta Pixel, with marketing consent. Its own page-change tracking is off
+ * (`fbq.disablePushState`): lib/analytics/track.ts sends one PageView per
+ * page, and none on the staff consoles or pages whose address carries a
+ * token. Conversions carry an event id the API's Conversions API copy
+ * shares, so Meta counts each once (backend tracking/meta-capi.ts).
+ */
+
 import Script from 'next/script';
-import Cookies from 'js-cookie';
-import { isNoTrackPath } from '@/lib/analytics/no-track-path';
+import { useTagAllowed } from './use-tag-allowed';
 
 const FB_PIXEL_ID = process.env.NEXT_PUBLIC_FB_PIXEL_ID;
 
 export default function FacebookPixel({ nonce }: { nonce?: string }) {
-  const [consent, setConsent] = useState(false);
-  const pathname = usePathname();
-
-  useEffect(() => {
-    const raw = Cookies.get('ha_cookie_consent');
-    if (raw) {
-      try {
-        const prefs = JSON.parse(raw);
-        queueMicrotask(() => setConsent(!!prefs.marketing));
-      } catch {
-        /* ignore */
-      }
-    }
-  }, []);
-
-  if (!FB_PIXEL_ID || !consent || isNoTrackPath(pathname)) return null;
+  // Consent, not a staff console or token page, and not switched off by staff
+  const allowed = useTagAllowed('meta', 'marketing');
+  if (!FB_PIXEL_ID || !allowed) return null;
 
   return (
     <>
@@ -38,8 +30,10 @@ export default function FacebookPixel({ nonce }: { nonce?: string }) {
                     t.src=v;s=b.getElementsByTagName(e)[0];
                     s.parentNode.insertBefore(t,s)}(window, document,'script',
                     'https://connect.facebook.net/en_US/fbevents.js');
+                    fbq.disablePushState = true;
                     fbq('init', '${FB_PIXEL_ID}');
                     fbq('track', 'PageView');
+                    window.__haFbFirstPath = window.location.pathname;
                 `}
       </Script>
       <noscript>

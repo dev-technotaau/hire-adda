@@ -23,7 +23,8 @@ import {
   PRONOUN_OPTIONS,
   RESERVATION_CATEGORY_LABELS,
 } from '@/constants/enums';
-import { INDIAN_STATES } from '@/constants/suggestions';
+import AddressRegionFields from '@/components/ui/AddressRegionFields';
+import { postalCodeProblem } from '@/utils/address';
 import type { ProfileSectionProps } from './types';
 import type { CandidateProfile, UpdateCandidateRequest } from '@/types/candidate';
 import type { ApiError } from '@/types/api';
@@ -32,12 +33,31 @@ function toSelectOptions(labels: Record<string, string>): SelectOption[] {
   return Object.entries(labels).map(([value, label]) => ({ value, label }));
 }
 
-interface PersonalSectionProps extends ProfileSectionProps {
-  profile?: CandidateProfile;
+/**
+ * Staff editing the profile for the candidate (super-admin candidate profile
+ * editor): the photo goes through these, not the candidate's own routes, and
+ * the signed-in account is left alone.
+ */
+export interface StaffPhotoActions {
+  upload: (file: File) => Promise<void>;
+  remove: () => Promise<void>;
 }
 
-function ProfileImageSection({ profile }: { profile: CandidateProfile | undefined }) {
+interface PersonalSectionProps extends ProfileSectionProps {
+  profile?: CandidateProfile;
+  photo?: StaffPhotoActions;
+}
+
+function ProfileImageSection({
+  profile,
+  photo,
+}: {
+  profile: CandidateProfile | undefined;
+  photo?: StaffPhotoActions;
+}) {
   const queryClient = useQueryClient();
+  // Staff see "the" photo, the candidate "your" photo
+  const whose = photo ? 'the' : 'your';
   const [cropperOpen, setCropperOpen] = useState(false);
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
   const [isUploading, setIsUploading] = useState(false);
@@ -71,14 +91,18 @@ function ProfileImageSection({ profile }: { profile: CandidateProfile | undefine
     setIsUploading(true);
     try {
       const file = new File([blob], 'avatar.jpg', { type: 'image/jpeg' });
-      const res = await candidateService.uploadAvatar(file);
-      const newUrl = res.data?.url;
-      if (newUrl) {
-        const { user, setUser } = useAuthStore.getState();
-        if (user) setUser({ ...user, avatar: newUrl });
+      if (photo) {
+        await photo.upload(file);
+      } else {
+        const res = await candidateService.uploadAvatar(file);
+        const newUrl = res.data?.url;
+        if (newUrl) {
+          const { user, setUser } = useAuthStore.getState();
+          if (user) setUser({ ...user, avatar: newUrl });
+        }
+        queryClient.invalidateQueries({ queryKey: QUERY_KEYS.CANDIDATES.PROFILE });
       }
       showToast.success('Profile photo updated');
-      queryClient.invalidateQueries({ queryKey: QUERY_KEYS.CANDIDATES.PROFILE });
     } catch (err) {
       const error = err as unknown as ApiError;
       showToast.error(error.message || 'Failed to upload photo');
@@ -108,7 +132,7 @@ function ProfileImageSection({ profile }: { profile: CandidateProfile | undefine
           )}
         </div>
         <div className="flex flex-col gap-2">
-          <Tooltip content={avatarUrl ? 'Change your profile photo' : 'Upload a profile photo'}>
+          <Tooltip content={avatarUrl ? `Change ${whose} profile photo` : 'Upload a profile photo'}>
             <label className="cursor-pointer">
               <input
                 type="file"
@@ -124,7 +148,7 @@ function ProfileImageSection({ profile }: { profile: CandidateProfile | undefine
             </label>
           </Tooltip>
           {avatarUrl && (
-            <Tooltip content="Remove your profile photo">
+            <Tooltip content={`Remove ${whose} profile photo`}>
               <button
                 onClick={() => setShowRemoveConfirm(true)}
                 disabled={isUploading}
@@ -162,11 +186,15 @@ function ProfileImageSection({ profile }: { profile: CandidateProfile | undefine
           try {
             setIsUploading(true);
             setShowRemoveConfirm(false);
-            await candidateService.removeAvatar();
-            const { user, setUser } = useAuthStore.getState();
-            if (user) setUser({ ...user, avatar: '' });
+            if (photo) {
+              await photo.remove();
+            } else {
+              await candidateService.removeAvatar();
+              const { user, setUser } = useAuthStore.getState();
+              if (user) setUser({ ...user, avatar: '' });
+              queryClient.invalidateQueries({ queryKey: QUERY_KEYS.CANDIDATES.PROFILE });
+            }
             showToast.success('Profile photo removed');
-            queryClient.invalidateQueries({ queryKey: QUERY_KEYS.CANDIDATES.PROFILE });
           } catch (err) {
             const error = err as unknown as ApiError;
             showToast.error(error?.message || 'Failed to remove photo');
@@ -175,7 +203,7 @@ function ProfileImageSection({ profile }: { profile: CandidateProfile | undefine
           }
         }}
         title="Remove Profile Photo"
-        message="Are you sure you want to remove your profile photo? This action cannot be undone."
+        message={`Are you sure you want to remove ${whose} profile photo? This action cannot be undone.`}
         confirmLabel="Remove"
         isLoading={isUploading}
       />
@@ -183,12 +211,17 @@ function ProfileImageSection({ profile }: { profile: CandidateProfile | undefine
   );
 }
 
-export default function PersonalSection({ form, updateField, profile }: PersonalSectionProps) {
+export default function PersonalSection({
+  form,
+  updateField,
+  profile,
+  photo,
+}: PersonalSectionProps) {
   const { user } = useAuthStore();
 
   return (
     <>
-      <ProfileImageSection profile={profile} />
+      <ProfileImageSection profile={profile} photo={photo} />
       <Card
         header={<h2 className="text-lg font-semibold text-[var(--text)]">Personal Information</h2>}
       >
@@ -314,34 +347,19 @@ export default function PersonalSection({ form, updateField, profile }: Personal
                 value={form.addressLine2 || ''}
                 onChange={(e) => updateField('addressLine2', e.target.value)}
               />
-              <div className="grid gap-4 sm:grid-cols-3">
-                <ServerSuggestionInput
-                  category="location"
-                  label="City"
-                  placeholder="e.g. Mumbai"
-                  value={form.city || ''}
-                  onChange={(val) => updateField('city', val)}
-                />
-                <Select
-                  label="State"
-                  options={INDIAN_STATES.map((s) => ({ value: s, label: s }))}
-                  value={form.state || ''}
-                  onChange={(v) => updateField('state', v)}
-                  placeholder="Select state"
-                />
-                <Input
-                  label="Pincode"
-                  placeholder="e.g. 400001"
-                  value={form.pincode || ''}
-                  onChange={(e) => updateField('pincode', e.target.value)}
-                />
-              </div>
-              <ServerSuggestionInput
-                category="country"
-                label="Country"
-                placeholder="e.g. India"
-                value={form.country || ''}
-                onChange={(val) => updateField('country', val)}
+              {/* Country first: it decides the state list and the pincode's format */}
+              <AddressRegionFields
+                country={form.country || ''}
+                city={form.city || ''}
+                state={form.state || ''}
+                pincode={form.pincode || ''}
+                onChange={(patch) => {
+                  if (patch.country !== undefined) updateField('country', patch.country);
+                  if (patch.city !== undefined) updateField('city', patch.city);
+                  if (patch.state !== undefined) updateField('state', patch.state);
+                  if (patch.pincode !== undefined) updateField('pincode', patch.pincode);
+                }}
+                pincodeError={postalCodeProblem(form.pincode || '', form.country) ?? undefined}
               />
             </div>
           </div>

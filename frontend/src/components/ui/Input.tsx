@@ -1,7 +1,16 @@
 'use client';
 
-import { forwardRef, type InputHTMLAttributes, type ReactNode } from 'react';
+import {
+  forwardRef,
+  useCallback,
+  useRef,
+  useState,
+  type InputHTMLAttributes,
+  type ReactNode,
+} from 'react';
+import { X } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { clearInput } from '@/lib/clear-input';
 
 interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
   label?: string;
@@ -10,6 +19,13 @@ interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
   leftIcon?: ReactNode;
   rightIcon?: ReactNode;
   inputSize?: 'sm' | 'md' | 'lg';
+  /**
+   * A clear (X) button while it holds text. On for `type="search"`; it
+   * empties the field through `onChange`, so the page's own handling runs.
+   */
+  clearable?: boolean;
+  /** After the X emptied it: e.g. re-run a search that only applies on Enter */
+  onClear?: () => void;
 }
 
 const sizeStyles = {
@@ -20,10 +36,38 @@ const sizeStyles = {
 
 const Input = forwardRef<HTMLInputElement, InputProps>(
   (
-    { className, label, error, helperText, leftIcon, rightIcon, inputSize = 'md', id, ...props },
+    {
+      className,
+      label,
+      error,
+      helperText,
+      leftIcon,
+      rightIcon,
+      inputSize = 'md',
+      id,
+      clearable,
+      onClear,
+      onInput,
+      ...props
+    },
     ref,
   ) => {
     const inputId = id || label?.toLowerCase().replace(/\s+/g, '-');
+    const inputRef = useRef<HTMLInputElement | null>(null);
+    const setRefs = useCallback(
+      (el: HTMLInputElement | null) => {
+        inputRef.current = el;
+        if (typeof ref === 'function') ref(el);
+        else if (ref) ref.current = el;
+      },
+      [ref],
+    );
+
+    // Whether there is text: the value when controlled, else what was typed
+    const [typed, setTyped] = useState(() => String(props.defaultValue ?? '') !== '');
+    const hasText = props.value !== undefined ? String(props.value ?? '') !== '' : typed;
+    const canClear = (clearable ?? props.type === 'search') && !props.disabled && !props.readOnly;
+    const showClear = canClear && hasText;
 
     return (
       <div className="w-full">
@@ -40,7 +84,7 @@ const Input = forwardRef<HTMLInputElement, InputProps>(
             </div>
           )}
           <input
-            ref={ref}
+            ref={setRefs}
             id={inputId}
             className={cn(
               'w-full rounded-lg border border-[var(--border)] bg-white text-[var(--text)] transition-colors duration-200 placeholder:text-[var(--text-muted)]',
@@ -49,11 +93,33 @@ const Input = forwardRef<HTMLInputElement, InputProps>(
               error && 'border-error focus:border-error focus:ring-error/20',
               sizeStyles[inputSize],
               leftIcon && 'pl-10',
-              rightIcon && 'pr-10',
+              (rightIcon || canClear) && 'pr-10',
+              rightIcon && canClear && 'pr-16',
               className,
             )}
+            onInput={(e) => {
+              setTyped(e.currentTarget.value !== '');
+              onInput?.(e);
+            }}
             {...props}
           />
+          {showClear && (
+            <button
+              type="button"
+              onClick={() => {
+                clearInput(inputRef.current);
+                onClear?.();
+              }}
+              aria-label="Clear"
+              title="Clear"
+              className={cn(
+                'absolute top-1/2 -translate-y-1/2 rounded p-1 text-[var(--text-muted)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text)] focus-visible:outline-2 focus-visible:outline-[var(--primary)]',
+                rightIcon ? 'right-9' : 'right-2',
+              )}
+            >
+              <X className="h-4 w-4" aria-hidden />
+            </button>
+          )}
           {rightIcon && (
             <div className="absolute top-1/2 right-3 -translate-y-1/2 text-[var(--text-muted)]">
               {rightIcon}

@@ -41,6 +41,7 @@ import { showToast } from '@/components/ui/Toast';
 import ReviewCard from '@/components/reviews/ReviewCard';
 import { companyReviewService } from '@/services/company-review.service';
 import type { AdminReview, ModerationAction, ReviewStatus } from '@/types/review';
+import SearchField from '@/components/ui/SearchField';
 
 const PAGE_SIZE = 20;
 
@@ -177,8 +178,7 @@ export default function SuperAdminReviewsPage() {
             className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]"
             aria-hidden="true"
           />
-          <input
-            type="search"
+          <SearchField
             value={q}
             onChange={(e) => {
               setQ(e.target.value);

@@ -75,10 +75,11 @@ const UPGRADE_PRESETS: Record<string, UpgradeMeta> = {
     pricePaise: 19_900,
     priceLabel: '₹199 / month',
     title: 'Get the Verified Badge',
+    // The badge needs a verified ID too (lib/candidate-badge.ts): say so up front
     subtitle:
-      'Stand out from the crowd. Verified candidates get up to 3× more recruiter views and faster shortlists.',
+      'Stand out to recruiters. The Verified badge shows on your profile once your ID is verified: verifying is free, and if your ID is already verified, the badge shows as soon as you upgrade.',
     bullets: [
-      'Trust badge shown to every recruiter',
+      'Verified badge shown to every recruiter, once your ID is verified',
       '5 premium resume templates',
       '7 days of Profile Boost',
       'Top visibility in candidate search',
@@ -185,6 +186,24 @@ const UPGRADE_PRESETS: Record<string, UpgradeMeta> = {
       '10 CV database unlocks',
       '250 applications per job',
       'Candidate contact details access',
+      'WhatsApp support',
+    ],
+  },
+  // The Free plan lists a job in one location (feature.job_locations: 1); the
+  // paid job plans set no limit
+  'feature.job_locations': {
+    planCode: 'EMP_STANDARD',
+    planName: 'Employer Standard',
+    pricePaise: 49_900,
+    priceLabel: '₹499 / 15 days',
+    title: 'Post your job in more locations',
+    subtitle:
+      'The Free plan lists a job in one location. A paid job plan lists it in every city you are hiring in.',
+    bullets: [
+      'A job in as many locations as you need',
+      '15 days live, up to 250 applications',
+      'Top Listing Boost included',
+      '10 CV database unlocks + candidate contact access',
       'WhatsApp support',
     ],
   },

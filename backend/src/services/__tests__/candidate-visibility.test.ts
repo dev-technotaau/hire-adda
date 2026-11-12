@@ -27,6 +27,7 @@ jest.mock('../cv-unlock.service', () => ({
 import {
   assertCandidateOpenTo,
   candidatesOpenTo,
+  isDiscoverable,
   toCandidateCard,
   withContactPaywall,
   withoutHiddenCandidates,
@@ -58,11 +59,19 @@ function clauseMatches(clause: Record<string, unknown> | null, keys: string[]): 
 
 const state = (
   userId: string,
-  opts: { blocked?: string[]; active?: boolean; suspended?: boolean } = {}
+  opts: {
+    blocked?: string[];
+    active?: boolean;
+    suspended?: boolean;
+    visibility?: 'EMPLOYERS' | 'PRIVATE';
+    searchable?: boolean;
+  } = {}
 ) => ({
   id: `profile-${userId}`,
   userId,
   blockedCompanies: opts.blocked ?? [],
+  profileVisibility: opts.visibility ?? 'EMPLOYERS',
+  resumeSearchable: opts.searchable ?? true,
   user: { isActive: opts.active ?? true, isSuspended: opts.suspended ?? false },
 });
 
@@ -114,6 +123,24 @@ describe('finding new people', () => {
     // Applicants aren't asked about: the company has them through their applications
     expect(prisma.jobApplication.findMany).not.toHaveBeenCalled();
   });
+
+  it('leaves out private profiles and those with the resume search off (Settings → Privacy)', async () => {
+    prisma.candidateProfile.findMany.mockResolvedValue([
+      state('ok'),
+      state('private', { visibility: 'PRIVATE' }),
+      state('unsearchable', { searchable: false }),
+    ]);
+    const rows = ['ok', 'private', 'unsearchable'].map((userId) => ({ userId }));
+    const shown = await withoutHiddenCandidates('employer', rows, (r) => r.userId);
+    expect(shown).toEqual([{ userId: 'ok' }]);
+  });
+
+  it('knows who employers may find', () => {
+    expect(isDiscoverable({})).toBe(true);
+    expect(isDiscoverable({ profileVisibility: 'EMPLOYERS', resumeSearchable: true })).toBe(true);
+    expect(isDiscoverable({ profileVisibility: 'PRIVATE', resumeSearchable: true })).toBe(false);
+    expect(isDiscoverable({ profileVisibility: 'EMPLOYERS', resumeSearchable: false })).toBe(false);
+  });
 });
 
 describe('opening a candidate by id', () => {
@@ -141,6 +168,18 @@ describe('opening a candidate by id', () => {
     await expect(assertCandidateOpenTo('employer', 'closed')).rejects.toThrow(
       'Candidate not found'
     );
+  });
+
+  it('opens a private profile only to a company it applied to; the resume search alone closes nothing', async () => {
+    prisma.candidateProfile.findMany.mockResolvedValue([
+      state('private', { visibility: 'PRIVATE' }),
+      state('private-applied', { visibility: 'PRIVATE' }),
+      state('unsearchable', { searchable: false }),
+    ]);
+    prisma.jobApplication.findMany.mockResolvedValue([{ candidateId: 'profile-private-applied' }]);
+
+    const open = await candidatesOpenTo('employer', ['private', 'private-applied', 'unsearchable']);
+    expect([...open].sort()).toEqual(['private-applied', 'unsearchable']);
   });
 });
 

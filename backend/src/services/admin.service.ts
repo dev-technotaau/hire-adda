@@ -1,8 +1,9 @@
 import { prisma } from '../config/prisma';
 import { checkSeal, sealAuditEntry } from './audit-seal';
-import type { Prisma } from '@prisma/client';
+import type { NotificationType, Prisma } from '@prisma/client';
 import { Role, JobOrigin, JobStatus, VerificationStatus } from '@prisma/client';
 import { candidateProfileUpdate } from './candidate-profile-update';
+import type { VerifiedEmployment } from './candidate-trust';
 import { AppError } from '../middleware/error';
 import { ACTION_NAME, ENTITY_NAME } from '../audit/registry';
 import { SENSITIVE_ACTIONS } from '../audit/query';
@@ -13,6 +14,11 @@ import { sessionService } from './session.service';
 import logger from '../config/logger';
 import { JobCloseReason, statusChangePatch } from '../utils/job-publish';
 import { listOrderBy, type ListSort } from '../utils/list-sort';
+import { SHARED_COUNT } from './job-share.service';
+import { canonicalizeForSave } from './suggestions/catalog';
+
+/** The longest reason kept for taking a live job down (JobPost.closedNote). */
+const TAKEDOWN_REASON_MAX = 1000;
 
 /**
  * Take a job out of Cloud Talent (a no-op when Talent is off), in the
@@ -335,6 +341,19 @@ export class AdminService {
       const { prepareAccountDeletion } = await import('./assisted-hiring.service');
       afterDelete = await prepareAccountDeletion(userId);
     }
+    // Its verification files (IDs, company papers) go with it: the requests
+    // cascade with the account and would take the storage keys along, leaving
+    // the files stored for good. After every check that can refuse the
+    // deletion; a file that can't be deleted now refuses it, to try again.
+    const { deleteVerificationFilesOf } = await import('./verification-maintenance');
+    const files = await deleteVerificationFilesOf(userId);
+    if (files.failed > 0) {
+      throw new AppError(
+        "Some of this account's verification files couldn't be deleted from storage, so the account was not deleted. Try again in a minute.",
+        503,
+        'FILES_NOT_DELETED'
+      );
+    }
     // Signed out everywhere first, so open tabs are told before the account goes.
     await sessionService.endAllForAccount(userId, 'account_deleted');
     await prisma.user.delete({ where: { id: userId } });
@@ -395,6 +414,21 @@ export class AdminService {
       return rejectJobReview(jobId, adminId, why);
     }
 
+    // Taking a live job down (the admin Jobs pages' "Take down", 11 Nov 2026)
+    // needs a reason: the employer is told it and sees it on their job page;
+    // an external job keeps it on its warehouse record.
+    const takingDown =
+      status === JobStatus.CLOSED &&
+      (current?.status === JobStatus.OPEN || current?.status === JobStatus.PAUSED);
+    const takedownReason = (reason ?? '').trim().slice(0, TAKEDOWN_REASON_MAX);
+    if (takingDown && takedownReason.length < 5) {
+      throw new AppError(
+        'Say why the job is taken down (at least 5 characters): the employer sees it.',
+        400,
+        'TAKEDOWN_REASON_REQUIRED'
+      );
+    }
+
     // An external job is moderated through the ingest engine (no job.closed
     // event, and a later sync never undoes the decision).
     const origin = await prisma.jobPost.findUnique({
@@ -402,15 +436,18 @@ export class AdminService {
       select: {
         origin: true,
         status: true,
+        title: true,
+        companyId: true,
+        createdById: true,
         jobCreditAt: true,
         paidUntil: true,
         expiresAt: true,
-        company: { select: { companyName: true, integrityStatus: true } },
+        company: { select: { companyName: true, integrityStatus: true, userId: true } },
       },
     });
     if (origin?.origin === JobOrigin.EXTERNAL) {
       const { moderateExternalJob } = await import('../ingest/admin/moderation');
-      return moderateExternalJob(jobId, status, adminId);
+      return moderateExternalJob(jobId, status, adminId, takingDown ? takedownReason : null);
     }
     if (origin) {
       // Company integrity: a native job is paused only by a hold or a
@@ -439,11 +476,34 @@ export class AdminService {
         : {};
     const result = await prisma.jobPost.update({
       where: { id: jobId },
-      data: { status, ...patch, ...grant },
+      data: { status, ...patch, ...grant, ...(takingDown ? { closedNote: takedownReason } : {}) },
     });
     if (patch.closedReason) {
       const { announceJobClosed } = await import('./job.service');
       announceJobClosed(result, JobCloseReason.BY_ADMIN);
+      // The applicants still in the running hear it closed (11 Nov 2026:
+      // only the employer's Close told them)
+      const { notificationService } = await import('./notification.service');
+      notificationService
+        .notifyJobClosed(jobId, result.title, origin?.company?.companyName ?? 'the company')
+        .catch(() => {});
+    }
+    // The company's owner and the team member who posted it are told why
+    if (takingDown && origin) {
+      const [{ employerRecipients }, { notificationService }] = await Promise.all([
+        import('./job-review.service'),
+        import('./notification.service'),
+      ]);
+      for (const userId of await employerRecipients(origin).catch(() => [])) {
+        notificationService
+          .notifyJobTakenDown(userId, origin.title, jobId, takedownReason)
+          .catch(() => {});
+      }
+    }
+    // job.posted, job.paused or job.reopened for the company's webhooks
+    if (origin) {
+      const { announceStatusWebhooks } = await import('./job.service');
+      announceStatusWebhooks(jobId, origin.status, result.status, Boolean(patch.publishedAt));
     }
 
     // Publish Kafka event for admin-moderated jobs (closed/draft)
@@ -1051,7 +1111,8 @@ export class AdminService {
           // An external job's source, and the posting at its source.
           source: { select: { id: true, key: true, displayName: true } },
           externalLink: { select: { id: true, sourceUrl: true, state: true } },
-          _count: { select: { applications: true } },
+          // Links people shared (job-share.service), shown beside its views
+          _count: { select: { applications: true, shares: SHARED_COUNT } },
         },
         orderBy: { createdAt: 'desc' },
         skip,
@@ -1064,6 +1125,7 @@ export class AdminService {
       items: jobs.map((j) => ({
         ...j,
         _applicationCount: j._count.applications,
+        shareCount: j._count.shares,
         _count: undefined,
       })),
       total,
@@ -1450,18 +1512,41 @@ export class AdminService {
       prisma.verificationRequest.count({ where: { userId } }),
     ]);
 
-    const { requestData } = await import('./verification.service');
+    // The employer contact's link token (or its hash) never leaves the
+    // server, as in the verification queue
+    const { reviewerData } = await import('./verification.service');
     const items = verifications.map(
       ({ documentUrl, documentKey, documentSha256: _sha, data, ...rest }) => ({
         ...rest,
-        data: requestData(data),
+        data: reviewerData(data),
         documentUrl: null,
         hasDocument: Boolean(documentKey || documentUrl),
       })
     );
 
+    // A candidate's: what employers see from their verifications
+    // (candidate-trust.ts), whatever page of requests this is
+    let candidate: {
+      idVerified: boolean;
+      verifiedEmployments: VerifiedEmployment[];
+      premium: boolean;
+      hasVerifiedBadge: boolean;
+    } | null = null;
+    const owner = await prisma.user.findUnique({ where: { id: userId }, select: { role: true } });
+    if (owner?.role === Role.CANDIDATE) {
+      const { candidateTrustFor, hasBadgeFeature } = await import('./candidate-trust');
+      const trust = (await candidateTrustFor([userId])).get(userId);
+      const premium = await hasBadgeFeature(userId).catch(() => false);
+      candidate = {
+        idVerified: Boolean(trust?.idVerified),
+        verifiedEmployments: trust?.verifiedEmployments ?? [],
+        premium,
+        hasVerifiedBadge: Boolean(trust?.idVerified) && premium,
+      };
+    }
+
     const totalPages = Math.ceil(total / limit) || 1;
-    return { items, total, page, limit, totalPages, hasMore: page < totalPages };
+    return { items, total, page, limit, totalPages, hasMore: page < totalPages, candidate };
   }
 
   /**
@@ -1505,6 +1590,8 @@ export class AdminService {
     // through as they were, Prisma refused names that aren't columns
     // (expectedSalary, noticePeriod in days...) and the edit failed.
     data = candidateProfileUpdate((data ?? {}) as Record<string, unknown>);
+    // Typed values in their lists' spelling, as the candidate's own save does
+    data = await canonicalizeForSave('CANDIDATE', data);
 
     await prisma.$transaction([
       prisma.candidateProfile.update({
@@ -1558,6 +1645,8 @@ export class AdminService {
       }
       update[key] = value;
     }
+    // Typed values in their lists' spelling, as the company's own save does
+    Object.assign(update, await canonicalizeForSave('COMPANY', update));
     if (Object.keys(socialLinks).length > 0) {
       const current = user.companyProfile.socialLinks;
       update.socialLinks = {
@@ -1606,34 +1695,44 @@ export class AdminService {
     return { role: { in: [Role.CANDIDATE, Role.EMPLOYER] } };
   }
 
+  /**
+   * The selected accounts as a CSV or Excel file, downloaded straight away
+   * (services/user-export.service.ts). Only accounts this staff member may
+   * act on are in it (`bulkTargetScope`), and the audit entry names exactly
+   * those. Until 11 Nov 2026 this wrote the audit entry and built nothing.
+   */
   async bulkExportUsers(
     userIds: string[],
     adminId: string,
     format: 'csv' | 'xlsx' = 'csv',
     actorRole?: Role
   ) {
-    // Validate user IDs
+    const { USER_EXPORT_SELECT, buildUsersExport } = await import('./user-export.service');
     const users = await prisma.user.findMany({
       where: { id: { in: userIds }, ...this.bulkTargetScope(actorRole) },
-      select: { id: true, email: true, role: true },
+      select: USER_EXPORT_SELECT,
+      orderBy: { createdAt: 'desc' },
     });
 
     if (users.length === 0) throw new AppError('No valid users found', 404);
 
-    // Queue data export job
+    const file = await buildUsersExport(users, format);
+
     await prisma.auditLog.create({
       data: sealAuditEntry({
         action: 'BULK_EXPORT_USERS',
         entity: 'User',
         performedBy: adminId,
-        details: { userIds, count: users.length, format },
+        details: {
+          userIds: users.map((u) => u.id),
+          count: users.length,
+          format,
+          delivery: 'download',
+        },
       }),
     });
 
-    // TODO: Implement actual export queue job that sends email with CSV/XLSX attachment
-    // For now, just create audit log - admin will be notified via audit system
-
-    return { success: true, count: users.length };
+    return { count: users.length, file };
   }
 
   /**
@@ -1647,7 +1746,7 @@ export class AdminService {
   ) {
     const users = await prisma.user.findMany({
       where: { id: { in: userIds }, ...this.bulkTargetScope(actorRole) },
-      select: { id: true },
+      select: { id: true, email: true, firstName: true, isEmailVerified: true },
     });
 
     if (users.length === 0) throw new AppError('No valid users found', 404);
@@ -1662,25 +1761,44 @@ export class AdminService {
       }),
     });
 
-    // Fire-and-forget: send notifications to all users
-    void import('./notification.service')
-      .then(({ notificationService }) => {
-        return Promise.all(
-          users.map((user) =>
-            notificationService
-              .send({
-                userId: user.id,
+    // Fire-and-forget: in-app, and by email to verified addresses. It listed
+    // email and sent none until 11 Nov 2026 (templates/email/notice.ts).
+    void (async () => {
+      const [{ notificationService }, { platformNoticeEmail }] = await Promise.all([
+        import('./notification.service'),
+        import('../templates/email/notice'),
+      ]);
+      await Promise.allSettled(
+        users.map((user) => {
+          const tmpl = user.isEmailVerified
+            ? platformNoticeEmail({
+                name: user.firstName || 'there',
                 title: notification.title,
                 message: notification.message,
-                type: (notification.type || 'INFO') as any,
-                category: 'admin',
-                channels: ['in_app', 'email'],
+                type: notification.type,
               })
-              .catch(() => {})
-          )
-        );
-      })
-      .catch(() => {});
+            : null;
+          return notificationService.send({
+            userId: user.id,
+            title: notification.title,
+            message: notification.message,
+            type: (notification.type || 'INFO') as NotificationType,
+            category: 'admin',
+            channels: tmpl ? ['in_app', 'email'] : ['in_app'],
+            ...(tmpl
+              ? {
+                  emailOptions: {
+                    to: user.email,
+                    subject: tmpl.subject,
+                    html: tmpl.html,
+                    text: tmpl.text,
+                  },
+                }
+              : {}),
+          });
+        })
+      );
+    })().catch(() => {});
 
     return { success: true, count: users.length };
   }
@@ -1736,21 +1854,29 @@ export class AdminService {
   }
 
   /**
-   * Bulk activate users
+   * Bulk activate users: what activating one does (activateUser), for each:
+   * off suspension AND active again, and told. Until 11 Nov 2026 it only
+   * lifted suspensions, so a deactivated account stayed deactivated.
    */
   async bulkActivateUsers(userIds: string[], adminId: string, actorRole?: Role) {
     const users = await prisma.user.findMany({
-      where: { id: { in: userIds }, isSuspended: true, ...this.bulkTargetScope(actorRole) },
+      where: {
+        id: { in: userIds },
+        OR: [{ isSuspended: true }, { isActive: false }],
+        ...this.bulkTargetScope(actorRole),
+      },
       select: { id: true, email: true },
     });
 
-    if (users.length === 0) throw new AppError('No suspended users found', 404);
+    if (users.length === 0) {
+      throw new AppError('None of the selected accounts is suspended or deactivated', 404);
+    }
 
     // Bulk update
     await prisma.$transaction([
       prisma.user.updateMany({
         where: { id: { in: users.map((u) => u.id) } },
-        data: { isSuspended: false, suspendedAt: null, suspendedBy: null },
+        data: { isSuspended: false, isActive: true, suspendedAt: null, suspendedBy: null },
       }),
       prisma.auditLog.create({
         data: sealAuditEntry({
@@ -1762,7 +1888,197 @@ export class AdminService {
       }),
     ]);
 
+    // Told, as one activation is (one failing doesn't stop the others)
+    void (async () => {
+      const { notificationService } = await import('./notification.service');
+      await Promise.allSettled(
+        users.map((user) => notificationService.notifyUserActivated(user.id))
+      );
+    })().catch(() => {});
+
     return { success: true, count: users.length };
+  }
+
+  /**
+   * Bulk deactivate users: what deactivating one does (super-admin.service
+   * deactivateUser), for each: inactive, signed out everywhere, told. Never
+   * yourself.
+   */
+  async bulkDeactivateUsers(userIds: string[], adminId: string, actorRole?: Role) {
+    const users = await prisma.user.findMany({
+      where: {
+        id: { in: userIds },
+        isActive: true,
+        ...this.bulkTargetScope(actorRole),
+        NOT: { id: adminId },
+      },
+      select: { id: true },
+    });
+
+    if (users.length === 0) {
+      throw new AppError('None of the selected accounts can be deactivated', 404);
+    }
+
+    await prisma.$transaction([
+      prisma.user.updateMany({
+        where: { id: { in: users.map((u) => u.id) } },
+        data: { isActive: false },
+      }),
+      prisma.auditLog.create({
+        data: sealAuditEntry({
+          action: 'BULK_DEACTIVATE_USERS',
+          entity: 'User',
+          performedBy: adminId,
+          details: { userIds: users.map((u) => u.id), count: users.length },
+        }),
+      }),
+    ]);
+
+    // Signed out everywhere at once, not on each device's next request
+    for (const user of users) {
+      await sessionService.endAllForAccount(user.id, 'account_deactivated');
+    }
+
+    // Told, as one deactivation is (one failing doesn't stop the others)
+    void (async () => {
+      const { notificationService } = await import('./notification.service');
+      await Promise.allSettled(
+        users.map((user) => notificationService.notifyUserDeactivated(user.id))
+      );
+    })().catch(() => {});
+
+    return { success: true, count: users.length };
+  }
+
+  /**
+   * Bulk sign-out: every session and token of each account ends, as "Sign
+   * out everywhere" does for one (super-admin.service revokeUserSessions).
+   * Never your own, mid-action.
+   */
+  async bulkSignOutUsers(userIds: string[], adminId: string, actorRole?: Role) {
+    const users = await prisma.user.findMany({
+      where: { id: { in: userIds }, ...this.bulkTargetScope(actorRole), NOT: { id: adminId } },
+      select: { id: true },
+    });
+
+    if (users.length === 0) {
+      throw new AppError('None of the selected accounts can be signed out', 404);
+    }
+
+    const { revokeAllUserTokens } = await import('./token.service');
+    for (const user of users) {
+      await revokeAllUserTokens(user.id);
+      await sessionService.revokeAllSessions(user.id);
+      void sessionService.announceEnded({ userId: user.id }, 'revoked');
+    }
+
+    await prisma.auditLog.create({
+      data: sealAuditEntry({
+        action: 'BULK_REVOKE_USER_SESSIONS',
+        entity: 'User',
+        performedBy: adminId,
+        details: { userIds: users.map((u) => u.id), count: users.length },
+      }),
+    });
+
+    return { success: true, count: users.length };
+  }
+
+  /**
+   * Bulk password reset links: the one-hour link each candidate or employer
+   * gets from "Email a reset link" (super-admin.service sendPasswordResetLink,
+   * which checks each account). Admin accounts change passwords another way,
+   * and a suspended or deactivated account is skipped.
+   */
+  async bulkSendPasswordResetLinks(userIds: string[], adminId: string) {
+    const users = await prisma.user.findMany({
+      where: {
+        id: { in: userIds },
+        role: { in: [Role.CANDIDATE, Role.EMPLOYER] },
+        isActive: true,
+        isSuspended: false,
+      },
+      select: { id: true },
+    });
+
+    if (users.length === 0) {
+      throw new AppError(
+        'None of the selected accounts can get a reset link: only active candidates and employers can',
+        404
+      );
+    }
+
+    const { superAdminService } = await import('./super-admin.service');
+    const sent: string[] = [];
+    for (const user of users) {
+      try {
+        await superAdminService.sendPasswordResetLink(user.id, adminId);
+        sent.push(user.id);
+      } catch (err) {
+        logger.warn('Bulk password reset link not sent', {
+          userId: user.id,
+          err: err instanceof Error ? err.message : err,
+        });
+      }
+    }
+
+    await prisma.auditLog.create({
+      data: sealAuditEntry({
+        action: 'BULK_SEND_PASSWORD_RESET_LINKS',
+        entity: 'User',
+        performedBy: adminId,
+        details: { userIds: sent, count: sent.length },
+      }),
+    });
+
+    return { success: true, count: sent.length, skipped: userIds.length - sent.length };
+  }
+
+  /**
+   * Bulk delete: deleteUser for each account, one at a time, so every one
+   * gets the same checks and clean-up (team seats, Assisted Hiring,
+   * verification files, sessions, audit pseudonymisation). An account it
+   * refuses (an employer who still owns a team, files storage didn't delete)
+   * is listed with the reason; the rest are deleted.
+   */
+  async bulkDeleteUsers(userIds: string[], adminId: string, actorRole?: Role) {
+    const users = await prisma.user.findMany({
+      where: { id: { in: userIds }, ...this.bulkTargetScope(actorRole), NOT: { id: adminId } },
+      select: { id: true, email: true },
+    });
+
+    if (users.length === 0) throw new AppError('None of the selected accounts can be deleted', 404);
+
+    const deleted: string[] = [];
+    const refused: Array<{ id: string; email: string; reason: string }> = [];
+    for (const user of users) {
+      try {
+        await this.deleteUser(user.id, adminId);
+        deleted.push(user.id);
+      } catch (err) {
+        refused.push({
+          id: user.id,
+          email: user.email,
+          reason: err instanceof AppError ? err.message : "It couldn't be deleted",
+        });
+      }
+    }
+
+    // Ids only: a deleted account's personal data leaves the audit trail
+    await prisma.auditLog.create({
+      data: sealAuditEntry({
+        action: 'BULK_DELETE_USERS',
+        entity: 'User',
+        performedBy: adminId,
+        details: {
+          userIds: deleted,
+          count: deleted.length,
+          refused: refused.map((r) => ({ id: r.id, reason: r.reason })),
+        },
+      }),
+    });
+
+    return { success: true, count: deleted.length, refused };
   }
 }
 

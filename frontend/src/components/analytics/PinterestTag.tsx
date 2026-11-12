@@ -12,13 +12,14 @@
  */
 
 import Script from 'next/script';
-import { useConsent } from '@/lib/analytics/consent';
+import { useTagAllowed } from './use-tag-allowed';
 
 const PINTEREST_TAG_ID = process.env.NEXT_PUBLIC_PINTEREST_TAG_ID;
 
 export default function PinterestTag({ nonce }: { nonce?: string }) {
-  const { marketing } = useConsent();
-  if (!PINTEREST_TAG_ID || !marketing) return null;
+  // Consent, not a staff console or token page, and not switched off by staff
+  const allowed = useTagAllowed('pinterest', 'marketing');
+  if (!PINTEREST_TAG_ID || !allowed) return null;
 
   return (
     <>

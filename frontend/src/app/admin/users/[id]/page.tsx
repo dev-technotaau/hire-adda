@@ -74,6 +74,7 @@ import { formatDate, formatSalaryRange, jobPostedAt, userPicture } from '@/lib/u
 import type { Role } from '@/types/auth';
 import type { ApiError } from '@/types/api';
 import type { CandidateProfile } from '@/types/candidate';
+import { educationTitle } from '@/utils/education';
 import type { CompanyProfile } from '@/types/employer';
 import type { AuditLog, JobApplication, JobPost } from '@/types/admin';
 import AuditHistoryLink from '@/components/audit/AuditHistoryLink';
@@ -1284,9 +1285,7 @@ function CandidateProfileViewer({ profile }: { profile: CandidateProfile }) {
                 <div key={i} className="relative">
                   <div className="border-primary absolute top-1.5 -left-[1.3rem] h-2.5 w-2.5 rounded-full border-2 bg-white" />
                   <p className="font-semibold text-[var(--text)]">{edu.institution}</p>
-                  <p className="text-sm text-[var(--text)]">
-                    {edu.degree} {edu.fieldOfStudy && `in ${edu.fieldOfStudy}`}
-                  </p>
+                  <p className="text-sm text-[var(--text)]">{educationTitle(edu)}</p>
                   {(edu.startDate || edu.endDate) && (
                     <p className="text-xs text-[var(--text-muted)]">
                       {edu.startDate} - {edu.endDate || 'Present'}

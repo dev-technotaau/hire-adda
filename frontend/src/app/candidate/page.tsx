@@ -69,6 +69,9 @@ import { useUpgradeModal } from '@/components/billing/UpgradeModal';
 import WhatsappSupportCard from '@/components/support/WhatsappSupportCard';
 import WelcomeScreen from '@/components/common/WelcomeScreen';
 import ProfileBoostCard from '@/components/candidate/ProfileBoostCard';
+import BadgeIdCheckNotice from '@/components/billing/BadgeIdCheckNotice';
+import JobShareButton from '@/components/jobs/JobShareButton';
+import { canShareJob } from '@/lib/job-share';
 
 // Maps backend completeness field names → candidate profile ?section= values
 const COMPLETENESS_SECTION_MAP: Record<string, string> = {
@@ -465,9 +468,9 @@ export default function CandidateDashboard() {
             <div className="flex-1">
               <p className="font-semibold text-white">Unlock Candidate Premium — ₹199/month</p>
               <p className="mt-0.5 text-sm text-white/90">
-                Verified Badge · AI Resume Premium (5 templates) · 7-day Profile Boost · Top
-                visibility in recruiter searches · Recruiter contact when shortlisted · Call or
-                WhatsApp HR · Priority WhatsApp support.
+                Verified Badge (with a verified ID) · AI Resume Premium (5 templates) · 7-day
+                Profile Boost · Top visibility in recruiter searches · Recruiter contact when
+                shortlisted · Call or WhatsApp HR · Priority WhatsApp support.
               </p>
             </div>
             {/* Action button inverts to white-on-white-bg vs the amber
@@ -478,6 +481,10 @@ export default function CandidateDashboard() {
           </button>
         )}
         {upgrade.modal}
+
+        {/* On Premium, but the Verified badge waits on their ID check:
+            what it waits on, and the way there (hides itself otherwise) */}
+        <BadgeIdCheckNotice />
 
         {/* Premium-fulfilment surface: Premium candidates see their actual
             Priority WhatsApp Support channel here (auto-hides for non-
@@ -1046,41 +1053,55 @@ export default function CandidateDashboard() {
           >
             <div className="grid gap-4 sm:grid-cols-2">
               {aiRecommendedJobs.slice(0, 4).map((job) => (
-                <Tooltip
-                  key={job.id}
-                  content={`View ${job.title} at ${job.company?.companyName || 'company'}`}
-                >
-                  <Link href={ROUTES.CANDIDATE.JOB_DETAIL(job.id)}>
-                    <div className="border-primary/20 bg-primary-50/20 hover:border-primary/40 cursor-pointer rounded-lg border p-4 transition-all hover:shadow-sm">
-                      <div className="flex items-start gap-3">
-                        <div className="bg-primary-light flex h-10 w-10 shrink-0 items-center justify-center rounded-lg">
-                          <WandSparkles className="text-primary h-5 w-5" />
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <p className="truncate font-medium text-[var(--text)]">{job.title}</p>
-                          <p className="text-sm text-[var(--text-muted)]">
-                            {job.company?.companyName}
-                          </p>
-                          <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-[var(--text-muted)]">
-                            {job.location ? <span>{job.location}</span> : null}
-                            {(job as Job & { matchScore?: number }).matchScore ? (
-                              <span className="bg-primary/10 text-primary rounded-full px-2 py-0.5 text-xs font-medium">
-                                {Math.round((job as Job & { matchScore?: number }).matchScore!)}%
-                                match
-                              </span>
-                            ) : null}
-                            {(appliedJobIds.has(job.id) || appliedElsewhere.has(job.id)) && (
-                              <span className="flex items-center gap-1 rounded-full bg-[var(--success)]/10 px-2 py-0.5 text-xs font-medium text-[var(--success)]">
-                                <CheckCircle className="h-3 w-3" />{' '}
-                                {appliedJobIds.has(job.id) ? 'Applied' : 'Applied on site'}
-                              </span>
-                            )}
+                // The share button sits beside the card's link, never in it
+                <div key={job.id} className="relative min-w-0">
+                  <Tooltip
+                    content={`View ${job.title} at ${job.company?.companyName || 'company'}`}
+                  >
+                    <Link href={ROUTES.CANDIDATE.JOB_DETAIL(job.id)}>
+                      <div
+                        className={`border-primary/20 bg-primary-50/20 hover:border-primary/40 cursor-pointer rounded-lg border p-4 transition-all hover:shadow-sm ${canShareJob(job) ? 'pr-11' : ''}`}
+                      >
+                        <div className="flex items-start gap-3">
+                          <div className="bg-primary-light flex h-10 w-10 shrink-0 items-center justify-center rounded-lg">
+                            <WandSparkles className="text-primary h-5 w-5" />
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate font-medium text-[var(--text)]">{job.title}</p>
+                            <p className="text-sm text-[var(--text-muted)]">
+                              {job.company?.companyName}
+                            </p>
+                            <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-[var(--text-muted)]">
+                              {job.location ? <span>{job.location}</span> : null}
+                              {(job as Job & { matchScore?: number }).matchScore ? (
+                                <span className="bg-primary/10 text-primary rounded-full px-2 py-0.5 text-xs font-medium">
+                                  {Math.round((job as Job & { matchScore?: number }).matchScore!)}%
+                                  match
+                                </span>
+                              ) : null}
+                              {(appliedJobIds.has(job.id) || appliedElsewhere.has(job.id)) && (
+                                <span className="flex items-center gap-1 rounded-full bg-[var(--success)]/10 px-2 py-0.5 text-xs font-medium text-[var(--success)]">
+                                  <CheckCircle className="h-3 w-3" />{' '}
+                                  {appliedJobIds.has(job.id) ? 'Applied' : 'Applied on site'}
+                                </span>
+                              )}
+                            </div>
                           </div>
                         </div>
                       </div>
+                    </Link>
+                  </Tooltip>
+                  {canShareJob(job) && (
+                    <div className="absolute top-2 right-2">
+                      <JobShareButton
+                        job={job}
+                        surface="DASHBOARD"
+                        iconClassName="h-4 w-4"
+                        className="p-1.5"
+                      />
                     </div>
-                  </Link>
-                </Tooltip>
+                  )}
+                </div>
               ))}
             </div>
           </Card>
@@ -1105,44 +1126,58 @@ export default function CandidateDashboard() {
           >
             <div className="grid gap-4 sm:grid-cols-2">
               {recommendedJobs.map((job) => (
-                <Tooltip
-                  key={job.id}
-                  content={`View ${job.title} at ${job.company?.companyName || 'company'}`}
-                >
-                  <Link href={ROUTES.CANDIDATE.JOB_DETAIL(job.id)}>
-                    <div className="hover:border-primary/30 cursor-pointer rounded-lg border border-[var(--border)] p-4 transition-all hover:shadow-sm">
-                      <div className="flex items-start gap-3">
-                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[var(--bg-tertiary)]">
-                          {job.company?.logo ? (
-                            <img
-                              src={job.company.logo}
-                              alt={job.company?.companyName || 'Company logo'}
-                              className="h-8 w-8 rounded-md object-contain"
-                            />
-                          ) : (
-                            <Building2 className="h-5 w-5 text-[var(--text-muted)]" />
-                          )}
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <p className="truncate font-medium text-[var(--text)]">{job.title}</p>
-                          <p className="text-sm text-[var(--text-muted)]">
-                            {job.company?.companyName}
-                          </p>
-                          <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-[var(--text-muted)]">
-                            {job.location && <span>{job.location}</span>}
-                            {job.workMode && <span>· {job.workMode}</span>}
-                            {(appliedJobIds.has(job.id) || appliedElsewhere.has(job.id)) && (
-                              <span className="flex items-center gap-1 rounded-full bg-[var(--success)]/10 px-2 py-0.5 text-xs font-medium text-[var(--success)]">
-                                <CheckCircle className="h-3 w-3" />{' '}
-                                {appliedJobIds.has(job.id) ? 'Applied' : 'Applied on site'}
-                              </span>
+                // The share button sits beside the card's link, never in it
+                <div key={job.id} className="relative min-w-0">
+                  <Tooltip
+                    content={`View ${job.title} at ${job.company?.companyName || 'company'}`}
+                  >
+                    <Link href={ROUTES.CANDIDATE.JOB_DETAIL(job.id)}>
+                      <div
+                        className={`hover:border-primary/30 cursor-pointer rounded-lg border border-[var(--border)] p-4 transition-all hover:shadow-sm ${canShareJob(job) ? 'pr-11' : ''}`}
+                      >
+                        <div className="flex items-start gap-3">
+                          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[var(--bg-tertiary)]">
+                            {job.company?.logo ? (
+                              <img
+                                src={job.company.logo}
+                                alt={job.company?.companyName || 'Company logo'}
+                                className="h-8 w-8 rounded-md object-contain"
+                              />
+                            ) : (
+                              <Building2 className="h-5 w-5 text-[var(--text-muted)]" />
                             )}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate font-medium text-[var(--text)]">{job.title}</p>
+                            <p className="text-sm text-[var(--text-muted)]">
+                              {job.company?.companyName}
+                            </p>
+                            <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-[var(--text-muted)]">
+                              {job.location && <span>{job.location}</span>}
+                              {job.workMode && <span>· {job.workMode}</span>}
+                              {(appliedJobIds.has(job.id) || appliedElsewhere.has(job.id)) && (
+                                <span className="flex items-center gap-1 rounded-full bg-[var(--success)]/10 px-2 py-0.5 text-xs font-medium text-[var(--success)]">
+                                  <CheckCircle className="h-3 w-3" />{' '}
+                                  {appliedJobIds.has(job.id) ? 'Applied' : 'Applied on site'}
+                                </span>
+                              )}
+                            </div>
                           </div>
                         </div>
                       </div>
+                    </Link>
+                  </Tooltip>
+                  {canShareJob(job) && (
+                    <div className="absolute top-2 right-2">
+                      <JobShareButton
+                        job={job}
+                        surface="DASHBOARD"
+                        iconClassName="h-4 w-4"
+                        className="p-1.5"
+                      />
                     </div>
-                  </Link>
-                </Tooltip>
+                  )}
+                </div>
               ))}
             </div>
           </Card>

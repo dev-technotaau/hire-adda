@@ -74,7 +74,7 @@ export async function queueEmail(
   }
 }
 
-/** An in-app note. Never throws. */
+/** An in-app note; with `push`, pushed to the person's browsers and devices too. Never throws. */
 async function inApp(args: {
   userId: string;
   title: string;
@@ -82,6 +82,7 @@ async function inApp(args: {
   link: string;
   type?: 'INFO' | 'SUCCESS' | 'WARNING' | 'ERROR';
   metadata?: Record<string, unknown>;
+  push?: boolean;
 }): Promise<void> {
   try {
     const { notificationService } = await import('./notification.service');
@@ -93,7 +94,7 @@ async function inApp(args: {
       category: ASSISTED_HIRING_CATEGORY,
       link: args.link,
       metadata: args.metadata,
-      channels: ['in_app'],
+      channels: args.push ? ['in_app', 'fcm', 'web_push'] : ['in_app'],
     });
   } catch (err) {
     logger.warn('Assisted hiring in-app note not sent', {
@@ -147,6 +148,12 @@ export async function tellEmployerTeam(
     whatsapp?: () => Promise<WhatsappTemplate>;
     method?: string;
     link?: string;
+    /**
+     * Also push it to their browsers and devices (since 11 Nov 2026): for
+     * what they wait on or have to act on (shortlist delivered, the call,
+     * the specialist's message, the request finished).
+     */
+    push?: boolean;
   }
 ): Promise<void> {
   const people = await employerRecipients(req);
@@ -159,6 +166,7 @@ export async function tellEmployerTeam(
       link,
       type: args.type,
       metadata: { assistedHiringRequestId: req.id },
+      push: args.push,
     });
     if (args.email) await queueEmail(person.email, args.email(person), { replyTo: args.replyTo });
     if (args.whatsapp) {

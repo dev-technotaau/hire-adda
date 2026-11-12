@@ -7,6 +7,7 @@ import Button from '@/components/ui/Button';
 import Switch from '@/components/ui/Switch';
 import Tooltip from '@/components/ui/Tooltip';
 import { useBottomBar } from '@/hooks/use-bottom-bar';
+import { analytics } from '@/lib/analytics/track';
 
 export const CONSENT_COOKIE = 'ha_cookie_consent';
 const OPEN_EVENT = 'ha:open-cookie-settings';
@@ -80,6 +81,11 @@ export default function CookieConsent() {
   const dismiss = useCallback((preferences: CookiePreferences) => {
     const prev = Cookies.get(CONSENT_COOKIE);
     Cookies.set(CONSENT_COOKIE, JSON.stringify(preferences), { expires: 365 });
+    // Google's tags hear the choice (Consent Mode), Hire Adda counts it, and
+    // the trackers that wait on consent load now, on this page: the campaign
+    // a visitor arrived from is in this page's address, not the next one's
+    analytics.consentChanged(preferences);
+    window.dispatchEvent(new CustomEvent('ha:consent-changed'));
     setDismissing(true);
     setTimeout(() => {
       setVisible(false);

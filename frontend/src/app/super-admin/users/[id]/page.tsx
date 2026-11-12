@@ -60,7 +60,9 @@ import { PERM } from '@/constants/permissions';
 import BrandIcon from '@/components/common/BrandIcon';
 import { SiWhatsapp } from 'react-icons/si';
 import Card from '@/components/ui/Card';
-import { promptDialog } from '@/components/ui/dialog-service';
+import { confirmDialog, promptDialog } from '@/components/ui/dialog-service';
+import VerificationDetailModal from '@/components/verification/VerificationDetailModal';
+import CandidateTrustChips from '@/components/verification/CandidateTrustChips';
 import Badge from '@/components/ui/Badge';
 import Breadcrumb from '@/components/ui/Breadcrumb';
 import Button from '@/components/ui/Button';
@@ -79,7 +81,12 @@ import { adminService } from '@/services/admin.service';
 import { DataTable, sortParams } from '@/components/ui/data-table';
 import { verificationService } from '@/services/verification.service';
 import { usePermissions } from '@/hooks/use-permissions';
-import { STATUS_META, VERIFICATION_TYPE_LABELS, displayStatus } from '@/lib/verification';
+import {
+  ID_DOCUMENT_OPTIONS,
+  STATUS_META,
+  VERIFICATION_TYPE_LABELS,
+  displayStatus,
+} from '@/lib/verification';
 import type { VerificationType } from '@/types/verification';
 import {
   ManagedEmailSection,
@@ -98,6 +105,7 @@ import type { LucideIcon } from 'lucide-react';
 import type { Role } from '@/types/auth';
 import type { ApiError } from '@/types/api';
 import type { CandidateProfile } from '@/types/candidate';
+import { educationTitle } from '@/utils/education';
 import type { CompanyProfile } from '@/types/employer';
 import RoleBadge from '@/components/team/RoleBadge';
 import type { AuditLog, JobApplication, JobPost, VerificationRequest } from '@/types/admin';
@@ -721,6 +729,45 @@ export default function SuperAdminUserDetailPage() {
   });
   const canRevokeCompany = can(PERM.VERIFICATIONS_EMPLOYER_REVOKE);
 
+  // One request's checks and documents (the verification queue's modal):
+  // a request is approved from there, after looking, never in one click
+  const [verificationDetailId, setVerificationDetailId] = useState<string | null>(null);
+  const canDecideVerifications =
+    can(PERM.VERIFICATIONS_CANDIDATE_APPROVE) || can(PERM.VERIFICATIONS_EMPLOYER_APPROVE);
+  const canRevokeVerification = (role: string | undefined) =>
+    role === 'EMPLOYER'
+      ? can(PERM.VERIFICATIONS_EMPLOYER_REVOKE)
+      : can(PERM.VERIFICATIONS_CANDIDATE_REVOKE);
+
+  // Withdraw one approval (a candidate's ID or job check, say)
+  const revokeVerificationMutation = useMutation({
+    mutationFn: ({ id, reason }: { id: string; reason: string }) =>
+      verificationService.revokeVerification(id, reason),
+    onSuccess: () => {
+      showToast.success('Verification revoked');
+      setVerificationDetailId(null);
+      queryClient.invalidateQueries({ queryKey: ['admin', 'user-verifications', userId] });
+      queryClient.invalidateQueries({ queryKey: QUERY_KEYS.ADMIN.USER_DETAIL(userId) });
+      queryClient.invalidateQueries({ queryKey: ['verifications'] });
+    },
+    onError: (err) => {
+      const error = err as unknown as ApiError;
+      showToast.error(error.message || 'Failed to revoke the verification');
+    },
+  });
+  const askRevokeVerification = async (id: string) => {
+    const reason = await promptDialog({
+      title: 'Revoke this verification',
+      label: 'Reason (sent to the user):',
+      required: true,
+    });
+    if (reason && reason.trim().length >= 5) {
+      revokeVerificationMutation.mutate({ id, reason: reason.trim() });
+    } else if (reason) {
+      showToast.error('Give a reason of at least 5 characters');
+    }
+  };
+
   const [revokingSessionId, setRevokingSessionId] = useState<string | null>(null);
 
   const handleRevokeSession = async (sessionId: string) => {
@@ -1072,9 +1119,7 @@ export default function SuperAdminUserDetailPage() {
                   <div key={i} className="relative">
                     <div className="border-primary absolute top-1.5 -left-[1.3rem] h-2.5 w-2.5 rounded-full border-2 bg-white" />
                     <p className="font-semibold text-[var(--text)]">{edu.institution}</p>
-                    <p className="text-sm text-[var(--text)]">
-                      {edu.degree} {edu.fieldOfStudy && `in ${edu.fieldOfStudy}`}
-                    </p>
+                    <p className="text-sm text-[var(--text)]">{educationTitle(edu)}</p>
                     {(edu.startDate || edu.endDate) && (
                       <p className="text-xs text-[var(--text-muted)]">
                         {edu.startDate} - {edu.endDate || 'Present'}
@@ -2590,6 +2635,31 @@ export default function SuperAdminUserDetailPage() {
 
                 {/* Action Buttons */}
                 <div className="flex flex-wrap gap-2">
+                  {/* Everything the person edits on their own profile page, for them */}
+                  {user.role === 'CANDIDATE' && can(PERM.USERS_CANDIDATES_PROFILE_EDIT) && (
+                    <Link href={ROUTES.SUPER_ADMIN.USER_CANDIDATE_PROFILE(userId)}>
+                      <Button
+                        size="sm"
+                        leftIcon={<Edit className="h-4 w-4" />}
+                        tooltip="Edit every section of this candidate's profile, as they can"
+                      >
+                        Edit Profile
+                      </Button>
+                    </Link>
+                  )}
+                  {user.role === 'EMPLOYER' &&
+                    user.companyProfile &&
+                    can(PERM.USERS_EMPLOYERS_COMPANY_EDIT) && (
+                      <Link href={ROUTES.SUPER_ADMIN.USER_COMPANY_PROFILE(userId)}>
+                        <Button
+                          size="sm"
+                          leftIcon={<Building2 className="h-4 w-4" />}
+                          tooltip="Edit every section of this company's profile, as the employer can"
+                        >
+                          Edit Company Profile
+                        </Button>
+                      </Link>
+                    )}
                   {user.isSuspended && (
                     <Button
                       variant="outline"
@@ -3348,7 +3418,15 @@ export default function SuperAdminUserDetailPage() {
                             headerClassName:
                               'pb-3 text-left text-sm font-medium text-[var(--text-muted)]',
                             cellClassName: 'py-3 text-sm font-medium text-[var(--text)]',
-                            cell: (job) => job.title,
+                            // The job's page (its moderation and edit live there)
+                            cell: (job) => (
+                              <Link
+                                href={ROUTES.SUPER_ADMIN.JOB_DETAIL(job.id)}
+                                className="hover:text-primary hover:underline"
+                              >
+                                {job.title}
+                              </Link>
+                            ),
                           },
                           {
                             id: 'status',
@@ -3396,6 +3474,29 @@ export default function SuperAdminUserDetailPage() {
                             cellClassName: 'py-3 text-right text-sm text-[var(--text)]',
                             cell: (job) => job._savedCount,
                           },
+                          // Every field the employer's own job form has (super-admin job editor)
+                          ...(can(PERM.JOBS_AUTHOR_EDIT)
+                            ? [
+                                {
+                                  id: 'edit',
+                                  header: '',
+                                  sortable: false,
+                                  value: () => '',
+                                  headerClassName: 'pb-3',
+                                  cellClassName: 'py-3 text-right',
+                                  cell: (job: { id: string; title: string }) => (
+                                    <Tooltip content={`Edit "${job.title}"`}>
+                                      <Link
+                                        href={ROUTES.SUPER_ADMIN.JOB_EDIT(job.id)}
+                                        className="text-primary inline-flex items-center gap-1 text-sm font-medium hover:underline"
+                                      >
+                                        <Edit className="h-3.5 w-3.5" /> Edit
+                                      </Link>
+                                    </Tooltip>
+                                  ),
+                                },
+                              ]
+                            : []),
                         ]}
                       />
                       <Pagination
@@ -3563,6 +3664,54 @@ export default function SuperAdminUserDetailPage() {
                       </div>
                     </Card>
                   )}
+                  {/* A candidate's: what employers see from their verifications */}
+                  {user.role === 'CANDIDATE' && verificationsData?.data?.candidate && (
+                    <Card>
+                      <div className="flex items-start gap-3">
+                        <ShieldCheck
+                          className={`mt-0.5 h-5 w-5 ${
+                            verificationsData.data.candidate.idVerified
+                              ? 'text-[var(--success)]'
+                              : 'text-[var(--text-muted)]'
+                          }`}
+                        />
+                        <div className="min-w-0 flex-1">
+                          <p className="font-semibold text-[var(--text)]">What employers see</p>
+                          <p className="text-sm text-[var(--text-muted)]">
+                            {verificationsData.data.candidate.hasVerifiedBadge
+                              ? 'The Verified badge (Candidate Premium on a verified ID), and each verified job.'
+                              : verificationsData.data.candidate.idVerified
+                                ? `"ID verified" and each verified job. ${
+                                    verificationsData.data.candidate.premium
+                                      ? ''
+                                      : 'With Candidate Premium they would also see the Verified badge.'
+                                  }`
+                                : verificationsData.data.candidate.premium
+                                  ? 'On Candidate Premium, but the ID is not verified, so no Verified badge yet.'
+                                  : 'No verified ID: no "ID verified" and no Verified badge.'}
+                          </p>
+                          <div className="mt-2 flex flex-wrap gap-1.5">
+                            {verificationsData.data.candidate.hasVerifiedBadge && (
+                              <Badge variant="info" size="sm">
+                                Verified badge
+                              </Badge>
+                            )}
+                            <CandidateTrustChips
+                              idVerified={verificationsData.data.candidate.idVerified}
+                              verifiedEmployments={
+                                verificationsData.data.candidate.verifiedEmployments
+                              }
+                              max={5}
+                            />
+                          </div>
+                          <p className="mt-2 text-xs text-[var(--text-muted)]">
+                            Revoke an approval below to take it off; a name change withdraws a
+                            verified ID by itself.
+                          </p>
+                        </div>
+                      </div>
+                    </Card>
+                  )}
                   {verificationsLoading ? (
                     <Card>
                       <div className="space-y-3">
@@ -3607,6 +3756,28 @@ export default function SuperAdminUserDetailPage() {
                                       GSTIN: {verification.data.gstNumber}
                                     </p>
                                   )}
+                                  {/* What the request is about: the ID, or the job */}
+                                  {verification.type === 'IDENTITY' &&
+                                    typeof verification.data?.documentType === 'string' && (
+                                      <p className="mt-1 text-sm text-[var(--text-muted)]">
+                                        {ID_DOCUMENT_OPTIONS.find(
+                                          (o) => o.value === verification.data?.documentType,
+                                        )?.label ?? verification.data.documentType}
+                                      </p>
+                                    )}
+                                  {verification.type === 'EMPLOYMENT' && (
+                                    <p className="mt-1 text-sm break-words text-[var(--text-muted)]">
+                                      {[
+                                        verification.data?.companyName,
+                                        verification.data?.designation,
+                                        [verification.data?.startDate, verification.data?.endDate]
+                                          .filter((d) => typeof d === 'string' && d)
+                                          .join(' – '),
+                                      ]
+                                        .filter((p) => typeof p === 'string' && p)
+                                        .join(' · ') || 'No company given'}
+                                    </p>
+                                  )}
                                   <p className="mt-1 text-sm text-[var(--text-muted)]">
                                     Submitted: {formatDate(verification.createdAt)}
                                   </p>
@@ -3627,31 +3798,39 @@ export default function SuperAdminUserDetailPage() {
                                   )}
                                 </div>
                                 <div className="flex flex-wrap gap-2">
-                                  <Link href={`/admin/verifications?request=${verification.id}`}>
+                                  <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    onClick={() => setVerificationDetailId(verification.id)}
+                                    tooltip="The checks, documents and history"
+                                  >
+                                    Details
+                                  </Button>
+                                  {status === 'APPROVED' && canRevokeVerification(user.role) && (
                                     <Button
                                       size="sm"
-                                      variant="ghost"
-                                      tooltip="Checks, documents and history in the review queue"
+                                      variant="outline"
+                                      onClick={() => void askRevokeVerification(verification.id)}
+                                      isLoading={revokeVerificationMutation.isPending}
+                                      tooltip="Withdraw this approval; the user is told why"
                                     >
-                                      Details
+                                      Revoke
                                     </Button>
-                                  </Link>
+                                  )}
                                   {open && (
                                     <>
-                                      <Button
-                                        size="sm"
-                                        variant="outline"
-                                        onClick={() => {
-                                          updateVerificationMutation.mutate({
-                                            verificationId: verification.id,
-                                            status: 'APPROVED',
-                                          });
-                                        }}
-                                        isLoading={updateVerificationMutation.isPending}
-                                        tooltip="Approve this verification request"
-                                      >
-                                        Approve
-                                      </Button>
+                                      {/* Approved only after looking: the checks and
+                                          documents first, then Review there */}
+                                      {canDecideVerifications && (
+                                        <Button
+                                          size="sm"
+                                          variant="outline"
+                                          onClick={() => setVerificationDetailId(verification.id)}
+                                          tooltip="Open the checks and documents, then approve"
+                                        >
+                                          Review to approve
+                                        </Button>
+                                      )}
                                       <Button
                                         size="sm"
                                         variant="outline"
@@ -3723,6 +3902,33 @@ export default function SuperAdminUserDetailPage() {
                       </div>
                     </Card>
                   )}
+
+                  {/* One request's checks and documents (the queue's modal).
+                      Review there approves, after a confirmation; to ask for
+                      changes or reject, use the request's own buttons. */}
+                  <VerificationDetailModal
+                    requestId={verificationDetailId}
+                    onClose={() => setVerificationDetailId(null)}
+                    onSelect={setVerificationDetailId}
+                    canDecide={canDecideVerifications}
+                    canRevoke={canRevokeVerification}
+                    onReview={async (request) => {
+                      const ok = await confirmDialog({
+                        title: 'Approve this request?',
+                        message:
+                          'Approve it only if the documents and the checks hold up. To ask for changes or reject it, close this and use the buttons on the request.',
+                        confirmLabel: 'Approve',
+                        variant: 'warning',
+                      });
+                      if (!ok) return;
+                      setVerificationDetailId(null);
+                      updateVerificationMutation.mutate({
+                        verificationId: request.id,
+                        status: 'APPROVED',
+                      });
+                    }}
+                    onRevoke={(request) => void askRevokeVerification(request.id)}
+                  />
                 </>
               )}
             </div>

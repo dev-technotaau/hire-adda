@@ -334,6 +334,7 @@ export default function SuperAdminTeamsPage() {
 
         <div className="flex flex-col gap-3 rounded-xl border border-[var(--border)] bg-white p-3 lg:flex-row lg:items-center">
           <Input
+            type="search"
             placeholder="Company name or owner email…"
             value={query}
             onChange={(e) => {

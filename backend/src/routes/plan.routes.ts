@@ -14,6 +14,7 @@ import {
   planCatalogQuerySchema,
 } from '../validators/billing.validator';
 import { audit } from '../middleware/audit';
+import { richText } from '../middleware/rich-text';
 
 const router = Router();
 
@@ -64,6 +65,8 @@ superAdminPlanRouter.get(
 superAdminPlanRouter.post(
   '/',
   requirePermission('billing.plans.create'),
+  // Shown on the pricing page as HTML
+  richText('page', ['descriptionHtml']),
   validate({ body: createPlanSchema }),
   audit('CREATE_PLAN', 'Plan'),
   PlanController.createPlan
@@ -71,6 +74,7 @@ superAdminPlanRouter.post(
 superAdminPlanRouter.patch(
   '/:id',
   requirePermission('billing.plans.edit'),
+  richText('page', ['descriptionHtml']),
   validate({ body: updatePlanSchema }),
   audit('UPDATE_PLAN', 'Plan'),
   PlanController.updatePlan

@@ -248,6 +248,20 @@ export async function analytics(f: AnalyticsFilter) {
   const prevTotals = sumRows(prevRows);
   const records = linkWhere(f, ids);
   const inPeriod = { gte: current.start, lt: current.end };
+  // Links people shared to these sources' jobs (job-share.service): not in
+  // the daily rollup, counted from the shares themselves
+  const sharesIn = (range: { start: Date; end: Date }) =>
+    prisma.jobShare.count({
+      where: {
+        status: 'SHARED',
+        createdAt: { gte: range.start, lt: range.end },
+        job: { origin: JobOrigin.EXTERNAL, sourceId: { in: ids } },
+      },
+    });
+  const [sharesNow, sharesBefore] = await Promise.all([
+    sharesIn(current),
+    f.compare === 'yes' ? sharesIn(previous) : Promise.resolve(0),
+  ]);
 
   // ── Engine overview ──
   const series = new Map<string, Record<string, number>>();
@@ -761,6 +775,7 @@ export async function analytics(f: AnalyticsFilter) {
       clickThroughPct: pct(totals.outboundClicks, totals.detailViews),
       uniqueClickers: change(totals.uniqueClickers, prevTotals.uniqueClickers),
       saves: change(totals.saves, prevTotals.saves),
+      shares: change(sharesNow, sharesBefore),
       appliedElsewhere: countsBy(appliedElsewhere, 'status'),
       appliedElsewhereYes:
         appliedElsewhere.find((a) => a.status === ExternalApplyStatus.APPLIED)?._count._all ?? 0,

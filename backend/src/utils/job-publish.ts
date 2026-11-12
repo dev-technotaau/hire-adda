@@ -52,9 +52,20 @@ export async function statusChangePatch(
   jobId: string,
   nextStatus: unknown,
   reason: JobCloseReason
-): Promise<{ publishedAt?: Date; closedAt?: Date | null; closedReason?: string | null }> {
+): Promise<{
+  publishedAt?: Date;
+  closedAt?: Date | null;
+  closedReason?: string | null;
+  closedNote?: string | null;
+}> {
   if (nextStatus === JobStatus.OPEN) {
-    return { ...(await firstPublishPatch(jobId, nextStatus)), closedAt: null, closedReason: null };
+    // Live again: a takedown's reason no longer applies
+    return {
+      ...(await firstPublishPatch(jobId, nextStatus)),
+      closedAt: null,
+      closedReason: null,
+      closedNote: null,
+    };
   }
   if (!ENDED.has(nextStatus)) return {};
   const job = await prisma.jobPost.findUnique({ where: { id: jobId }, select: { status: true } });

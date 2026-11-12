@@ -53,6 +53,8 @@ const PAGES_TO_VALIDATE = [
   '/refund-policy',
   '/accessibility',
   '/disclaimer',
+  '/security',
+  '/legal',
   '/auth/login',
   '/auth/register',
   '/auth/forgot-password',
@@ -132,8 +134,7 @@ function logWarn(page, msg) {
 }
 
 function extractJsonLd(html) {
-  const re =
-    /<script[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
+  const re = /<script[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
   const matches = [];
   let m;
   while ((m = re.exec(html)) !== null) {
@@ -174,7 +175,10 @@ function validateEntity(page, entity) {
   const s = JSON.stringify(entity);
   for (const marker of PLACEHOLDER_MARKERS) {
     if (s.includes(marker)) {
-      logWarn(page, `contains placeholder marker "${marker}" — replace with real value before production`);
+      logWarn(
+        page,
+        `contains placeholder marker "${marker}" — replace with real value before production`,
+      );
     }
   }
 }
@@ -280,7 +284,9 @@ async function scanSources() {
 
 async function main() {
   console.log(`\nValidating structured data against: ${BASE_URL}`);
-  console.log(`Strict mode: ${STRICT ? 'ON (placeholders fail build)' : 'OFF (placeholders warn only)'}\n`);
+  console.log(
+    `Strict mode: ${STRICT ? 'ON (placeholders fail build)' : 'OFF (placeholders warn only)'}\n`,
+  );
 
   // Pass 1 — rendered HTML.
   console.log('─── Pass 1: rendered JSON-LD ───────────────────────────');

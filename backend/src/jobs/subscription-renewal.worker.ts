@@ -136,6 +136,11 @@ export async function handleSubscriptionRenewal(
             planName: sub.plan?.name,
             planCode: sub.plan?.code,
             nextChargeAt: sub.nextChargeAt?.toISOString(),
+            // "Renews automatically on…", not the "expires… Renew now" of
+            // plans that don't renew by themselves (11 Nov 2026)
+            autoRenews: true,
+            renewsAt: sub.nextChargeAt?.toISOString(),
+            daysLeft: 1,
           },
         });
         if (result.sent) reminded += 1;

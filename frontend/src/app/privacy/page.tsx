@@ -18,7 +18,7 @@ const privacyJsonLd = graph(
     name: 'Privacy Policy',
     description:
       'How Hire Adda collects, uses, stores, and protects personal information, and your rights as a data subject.',
-    dateModified: '2026-02-01',
+    dateModified: '2026-11-12',
     speakableCssSelectors: ['h1'],
   }),
   breadcrumbSchema([
@@ -41,7 +41,7 @@ const sections = [
   {
     title: 'Information Sharing',
     content:
-      'When you apply for a job, your profile information and resume are shared with the employer who posted the listing. Employers who post jobs may have their company information visible to all platform users. We do not sell your personal information to third parties. We may share your information with trusted service providers who assist us in operating our platform, such as cloud hosting providers, email delivery services, payment processors, and analytics tools. These providers are bound by contractual obligations to keep your information confidential and use it only for the purposes we specify. We may also disclose your information if required by law, in response to legal process, or to protect the rights, property, or safety of Hire Adda, our users, or the public.',
+      'When you apply for a job, your profile information and resume are shared with the employer who posted the listing. Employers who post jobs may have their company information visible to all platform users. We do not sell your personal information to third parties. We may share your information with trusted service providers who assist us in operating our platform, such as cloud hosting providers, email delivery services, payment processors, and analytics tools. These providers are bound by contractual obligations to keep your information confidential and use it only for the purposes we specify. If you allow marketing cookies, we also tell our advertising partners (such as Google, Meta, LinkedIn and Microsoft) when you sign up, apply for a job, post a job, contact us or buy a plan, so that they can measure our advertising; we may include a one-way hashed (SHA-256) form of your email address and phone number, which they use only to match the event to their own users. You can withdraw this consent at any time from the cookie settings; our Cookie Policy explains how this works. We may also disclose your information if required by law, in response to legal process, or to protect the rights, property, or safety of Hire Adda, our users, or the public.',
   },
   {
     title: 'Data Security',
@@ -93,8 +93,8 @@ export default function PrivacyPage() {
             </h1>
             <p className="mt-4 text-[var(--text-secondary)]">
               Last updated:{' '}
-              <time dateTime="2026-02-01" className="font-medium">
-                February 2026
+              <time dateTime="2026-11-12" className="font-medium">
+                November 2026
               </time>
             </p>
             <p className="mt-2 text-sm text-[var(--text-muted)]">
@@ -132,9 +132,9 @@ export default function PrivacyPage() {
 
             <div className="mt-10 border-t border-[var(--border)] pt-6">
               <p className="text-sm text-[var(--text-muted)]">
-                This Privacy Policy is effective as of February 1, 2026. Opportunity Makers Group is
-                a sole proprietorship (proprietor: Harpreet Kaur) registered under the laws of India
-                with its registered office in Chandigarh.
+                This Privacy Policy is effective as of November 12, 2026. Opportunity Makers Group
+                is a sole proprietorship (proprietor: Harpreet Kaur) registered under the laws of
+                India with its registered office in Chandigarh.
               </p>
             </div>
           </div>

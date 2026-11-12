@@ -93,3 +93,27 @@ export const onboardingWelcomeEmployer = (name: string, companyName: string): Em
   ),
   text: `Hi ${name}, set up ${companyName} on Hire Adda to start attracting talent: ${BRAND.url}/employer/onboarding`,
 });
+
+const escName = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+/**
+ * A candidate who signs in but hasn't touched their profile in three months
+ * (jobs/stale-profile.worker.ts, at most once every 90 days; until 11 Nov
+ * 2026 it reached them in-app only).
+ */
+export const staleProfileReminder = (name: string): EmailTemplate => ({
+  subject: 'Is your Hire Adda profile still up to date?',
+  html: emailLayout(
+    `
+        ${iconCircle('&#128221;', BRAND.bgMuted)}
+        ${heading('Keep your profile up to date')}
+        ${greeting(escName(name))}
+        ${paragraph("Your profile hasn't changed in over three months. Employers searching for candidates see what's on it now, so a new job, skill or certificate you haven't added can cost you a match.")}
+        ${button('Update your profile', `${BRAND.url}/candidate/profile`)}
+        ${smallText('We send this at most once every three months.')}
+        ${signature()}
+    `,
+    "Your profile hasn't changed in over three months."
+  ),
+  text: `Hi ${name}, your Hire Adda profile hasn't changed in over three months. Employers see what's on it now, so add any new job, skill or certificate: ${BRAND.url}/candidate/profile`,
+});

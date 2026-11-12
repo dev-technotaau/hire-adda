@@ -40,11 +40,24 @@ import {
   SPECIFIC_DEGREE_LABELS,
   WORK_MODE_LABELS,
   WORK_STATUS_LABELS,
-  EDUCATION_BOARD_LABELS,
   TWELFTH_STREAM_LABELS,
+  experienceLevelForYears,
+  functionalAreaLabel,
+  getBoardsForLevel,
   getDegreesForLevel,
+  getFunctionalAreaOptions,
   getLevelsAtOrBelow,
+  getMediumsFor,
 } from '@/constants/enums';
+import {
+  branchPlaceholderFor,
+  branchSuggestionsFor,
+  degreePlaceholderFor,
+  degreeSuggestionsFor,
+  gradePlaceholderFor,
+  specializationPlaceholderFor,
+  specializationSuggestionsFor,
+} from '@/constants/education-suggestions';
 import { ROUTES } from '@/constants/routes';
 import { INDIAN_STATES, VISA_STATUS_OPTIONS } from '@/constants/suggestions';
 import { useAuth } from '@/hooks/use-auth';
@@ -58,16 +71,19 @@ import {
   cleanEmail,
   cleanEnum,
   cleanNumber,
-  cleanPincode,
   cleanShortText,
   cleanStrings,
   cleanText,
   cleanUrl,
   firstInvalidField,
   isValidDate,
-  isValidPincode,
   saveErrorMessage,
 } from '@/lib/form-fields';
+import { cleanPostalCode, postalCodeProblem } from '@/utils/address';
+import AddressRegionFields from '@/components/ui/AddressRegionFields';
+import { useSkillsForTitle } from '@/hooks/use-suggestions';
+import { issuerSuggestionsFor, testScoreHintFor } from '@/constants/profile-suggestions';
+import { useSuggestionGroups } from '@/hooks/use-suggestion-groups';
 import { isParseResultFresh, isResumeParseRefusal } from '@/lib/resume-parse';
 import { formatCurrency, formatFileSize } from '@/lib/utils';
 import { authService } from '@/services/auth.service';
@@ -127,7 +143,7 @@ import {
   cleanVolunteering,
 } from '@/utils/clean-candidate-lists';
 import { getFileTypeBadge } from '@/utils/format';
-import { resetEducationEntryForLevel } from '@/utils/education';
+import { educationTitle, resetEducationEntryForLevel } from '@/utils/education';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Award,
@@ -156,6 +172,14 @@ import {
 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
+import { analytics } from '@/lib/analytics/track';
+import {
+  errorCodeOf,
+  formFailed,
+  formSucceeded,
+  trackFunnelStep,
+  useFunnelStep,
+} from '@/lib/analytics/funnel';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -507,7 +531,6 @@ const SPECIFIC_DEGREE_OPTIONS = toSelectOptions(SPECIFIC_DEGREE_LABELS);
 const CAREER_BREAK_OPTIONS = toSelectOptions(CAREER_BREAK_TYPE_LABELS);
 const CATEGORY_OPTIONS = toSelectOptions(RESERVATION_CATEGORY_LABELS);
 const COURSE_TYPE_OPTIONS = toSelectOptions(COURSE_TYPE_LABELS);
-const BOARD_OPTIONS = toSelectOptions(EDUCATION_BOARD_LABELS);
 const STREAM_OPTIONS = toSelectOptions(TWELFTH_STREAM_LABELS);
 const OPEN_TO_WORK_OPTIONS = toSelectOptions(OPEN_TO_WORK_LABELS);
 const PATENT_STATUS_OPTIONS = toSelectOptions(PATENT_STATUS_LABELS);
@@ -646,6 +669,8 @@ export default function CandidateOnboardingPage() {
 }
 
 function CandidateOnboardingWizard({ userId }: { userId: string }) {
+  // Contextual lists as admins keep them (re-renders when they load)
+  useSuggestionGroups();
   const router = useRouter();
   const queryClient = useQueryClient();
   const { user } = useAuth();
@@ -692,6 +717,17 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
   // -----------------------------------------------------------------------
   const isFresher = data.candidateType === 'FRESHER';
 
+  // The level a candidate's years usually mean, until they pick one themselves
+  const [suggestedLevel, setSuggestedLevel] = useState<string | null>(null);
+  // Skills for their role (what jobs with that title ask for): their current
+  // role, else their latest one, else the first role they want
+  const roleSkills = useSkillsForTitle(
+    data.currentRole?.trim() ||
+      data.experience.find((e) => e.role?.trim())?.role ||
+      data.preferredRoleCategories[0] ||
+      '',
+  );
+
   // Validate a single step by key — extracted so we can validate intermediate
   // steps when the user jumps forward via the tab navigator. Besides the
   // required fields, it applies the API's format and range rules
@@ -709,8 +745,9 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
           return null;
         case 'personal': {
           if (data.dob && !isValidDate(data.dob)) return 'Please enter a valid date of birth';
-          const pincode = data.pincode.replace(/\s/g, '');
-          if (pincode && !isValidPincode(pincode)) return 'Pincode must be 6 digits';
+          // 6 digits in India; another country's postal code is its own format
+          const pincodeProblem = postalCodeProblem(data.pincode, data.country);
+          if (pincodeProblem) return pincodeProblem;
           return checkLengths([
             ['Nationality', data.nationality, 50],
             ['Hometown', data.hometown, 100],
@@ -770,7 +807,7 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
               edu.educationLevel !== 'TWELFTH' &&
               !edu.field.trim()
             ) {
-              return 'Please fill in field of study for diploma and above';
+              return 'Please fill in the branch / major for diploma and above';
             }
           }
           return null;
@@ -851,6 +888,8 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
     0,
     visibleSteps.findIndex((s) => s.key === STEPS[step]?.key),
   );
+  // Conversion tracking: each step shown, and where candidates leave (src/tracking)
+  useFunnelStep('onboarding_candidate', STEPS[step]?.key, { index: currentVisibleStep });
 
   // Wrap next/prev to skip hidden steps when transitioning
   const handleNextSmart = useCallback(() => {
@@ -1104,7 +1143,7 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
       addressLine2: cleanText(data.addressLine2, 200),
       city: cleanText(data.city, 100),
       state: cleanText(data.state, 100),
-      pincode: cleanPincode(data.pincode),
+      pincode: cleanPostalCode(data.pincode, data.country),
       country: cleanText(data.country, 100),
       bio: cleanText(data.bio, 2000),
       experienceYears: isFresher
@@ -1219,6 +1258,7 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
   const handleNext = useCallback(async () => {
     const error = validateStep();
     if (error) {
+      formFailed('onboarding_candidate', 'VALIDATION', { step: STEPS[step]?.key ?? 'unknown' });
       showToast.error(error);
       return;
     }
@@ -1251,9 +1291,17 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
 
         markOnboardingComplete(`ha_candidate_onboarding_${userId}`);
         clearSavedData();
+        // Conversion: onboarding finished
+        trackFunnelStep('onboarding_candidate', 'complete');
+        formSucceeded('onboarding_candidate');
+        analytics.track(
+          { name: 'onboarding_complete', props: { role: 'CANDIDATE', skipped: false } },
+          { dedupeKey: `onboarding_complete:${userId}` },
+        );
         showToast.success('Profile setup complete! Welcome to Hire Adda.');
         router.push(ROUTES.CANDIDATE.DASHBOARD);
       } catch (err) {
+        formFailed('onboarding_candidate', errorCodeOf(err), { step: 'review' });
         showToast.error(saveErrorMessage(err, 'Failed to save profile. Please try again.'));
         // If the API refused a field a step shows, open that step.
         const field = firstInvalidField(err)?.field.split('.')[0];
@@ -1283,6 +1331,7 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
     clearSavedData,
     router,
     userId,
+    step,
   ]);
 
   // Persist whatever the user has filled so far before leaving — otherwise
@@ -1296,8 +1345,14 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
       if (avatarFile) await avatarMutation.mutateAsync(avatarFile);
       markOnboardingComplete(`ha_candidate_onboarding_${userId}`);
       clearSavedData();
+      // Left for later: the step they stopped at is where the funnel shows them leave
+      trackFunnelStep('onboarding_candidate', 'skipped', {
+        props: { at: STEPS[step]?.key ?? 'unknown' },
+      });
+      formSucceeded('onboarding_candidate', { skipped: true });
       router.push(ROUTES.CANDIDATE.DASHBOARD);
     } catch (err) {
+      formFailed('onboarding_candidate', errorCodeOf(err), { step: 'skip' });
       showToast.error(saveErrorMessage(err, 'Failed to save progress. Please try again.'));
     }
   }, [
@@ -1311,6 +1366,7 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
     clearSavedData,
     router,
     userId,
+    step,
   ]);
 
   // -----------------------------------------------------------------------
@@ -2173,36 +2229,13 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
                 value={data.addressLine2}
                 onChange={(e) => updateData({ addressLine2: e.target.value })}
               />
-              <div className="grid gap-4 sm:grid-cols-3">
-                <ServerSuggestionInput
-                  label="City"
-                  placeholder="e.g. Bengaluru"
-                  value={data.city}
-                  onChange={(val) => updateData({ city: val })}
-                  category="location"
-                />
-                <Select
-                  label="State"
-                  options={STATE_OPTIONS}
-                  value={data.state}
-                  onChange={(val) => updateData({ state: val })}
-                  placeholder="Select state"
-                  searchable
-                />
-                <Input
-                  label="Pincode"
-                  placeholder="e.g. 560001"
-                  value={data.pincode}
-                  onChange={(e) => updateData({ pincode: e.target.value })}
-                  maxLength={6}
-                />
-              </div>
-              <ServerSuggestionInput
-                label="Country"
-                value={data.country}
-                onChange={(val) => updateData({ country: val })}
-                placeholder="e.g. India"
-                category="country"
+              {/* Country first: it decides the state list and the pincode's format */}
+              <AddressRegionFields
+                country={data.country}
+                city={data.city}
+                state={data.state}
+                pincode={data.pincode}
+                onChange={(patch) => updateData(patch)}
               />
             </div>
           </div>
@@ -2247,7 +2280,17 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
                 min={0}
                 max={50}
                 value={data.experienceYears || ''}
-                onChange={(e) => updateData({ experienceYears: Number(e.target.value) || 0 })}
+                onChange={(e) => {
+                  const years = Number(e.target.value) || 0;
+                  // The level these years usually mean, until one is picked
+                  if (!data.experienceLevel || data.experienceLevel === suggestedLevel) {
+                    const level = experienceLevelForYears(years);
+                    setSuggestedLevel(level);
+                    updateData({ experienceYears: years, experienceLevel: level });
+                  } else {
+                    updateData({ experienceYears: years });
+                  }
+                }}
                 placeholder="e.g. 5"
               />
               <Input
@@ -2266,6 +2309,11 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
                 value={data.experienceLevel}
                 onChange={(val) => updateData({ experienceLevel: val })}
                 placeholder="Select level"
+                helperText={
+                  data.experienceYears > 0 && data.experienceLevel === suggestedLevel
+                    ? `Suggested for ${data.experienceYears} years: change it if another fits better`
+                    : undefined
+                }
               />
             </div>
           )}
@@ -2408,15 +2456,24 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
             />
           </div>
 
-          <ServerSuggestionInput
+          {/* The jobs' own list, so a candidate's area matches jobs in it */}
+          <Select
             label="Functional Area"
-            placeholder="e.g. Backend Development"
+            options={getFunctionalAreaOptions(data.functionalArea)}
             value={data.functionalArea}
             onChange={(val) => updateData({ functionalArea: val })}
-            category="department"
+            placeholder="Select functional area"
+            searchable
           />
 
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid gap-4 sm:grid-cols-3">
+            {/* One currency for current and expected salary, as on the profile */}
+            <CurrencySelect
+              label="Currency"
+              value={data.salaryCurrency}
+              onChange={(val) => updateData({ salaryCurrency: val })}
+              placeholder="Select currency"
+            />
             <Input
               label="Current Salary (Annual)"
               type="number"
@@ -2426,7 +2483,7 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
                 updateData({ currSalary: e.target.value ? Number(e.target.value) : undefined })
               }
               placeholder="e.g. 1200000"
-              helperText="In \u20B9 (INR) per annum"
+              helperText={`Per year, in ${data.salaryCurrency || 'INR'}`}
             />
             <Select
               label="Notice Period"
@@ -2768,7 +2825,7 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
                 {edu.educationLevel === 'TENTH' || edu.educationLevel === 'TWELFTH' ? (
                   <Select
                     label="Board"
-                    options={BOARD_OPTIONS}
+                    options={getBoardsForLevel(edu.educationLevel, edu.degree)}
                     value={edu.degree}
                     onChange={(val) =>
                       updateEducation(i, {
@@ -2780,9 +2837,11 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
                     required
                   />
                 ) : (
+                  // The degrees this level offers come first
                   <ServerSuggestionInput
                     label="Degree"
-                    placeholder="e.g. B.Tech"
+                    placeholder={degreePlaceholderFor(edu.educationLevel)}
+                    contextual={degreeSuggestionsFor(edu.educationLevel)}
                     value={edu.degree}
                     onChange={(val) => updateEducation(i, { degree: val })}
                     category="degree"
@@ -2790,9 +2849,10 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
                   />
                 )}
                 {edu.educationLevel === 'TENTH' ? (
+                  // The language the school taught in (12th takes a stream)
                   <Select
                     label="Medium"
-                    options={STREAM_OPTIONS}
+                    options={getMediumsFor(edu.field)}
                     value={edu.field}
                     onChange={(val) => updateEducation(i, { field: val as string })}
                     placeholder="Select medium (optional)"
@@ -2807,9 +2867,11 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
                     required
                   />
                 ) : (
+                  // The branches the degree offers come first
                   <ServerSuggestionInput
-                    label="Field of Study"
-                    placeholder="e.g. Computer Science"
+                    label="Branch / Major"
+                    placeholder={branchPlaceholderFor(edu.degree)}
+                    contextual={branchSuggestionsFor(edu.degree)}
                     value={edu.field}
                     onChange={(val) => updateEducation(i, { field: val })}
                     category="field_of_study"
@@ -2840,10 +2902,12 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
                     }
                     placeholder="Select course type"
                   />
+                  {/* The branch's specializations come first */}
                   <ServerSuggestionInput
                     category="field_of_study"
                     label="Specialization"
-                    placeholder="e.g. Data Science"
+                    placeholder={specializationPlaceholderFor(edu.field)}
+                    contextual={specializationSuggestionsFor(edu.field)}
                     value={edu.specialization || ''}
                     onChange={(val) => updateEducation(i, { specialization: val })}
                   />
@@ -2865,7 +2929,7 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
                 />
                 <Input
                   label="Grade / CGPA"
-                  placeholder="e.g. 8.5 / 10"
+                  placeholder={gradePlaceholderFor(edu.gradeType)}
                   value={edu.grade || ''}
                   onChange={(e) => updateEducation(i, { grade: e.target.value })}
                 />
@@ -2923,12 +2987,16 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
 
           {/* Quick-add skill tags */}
           <div>
+            {/* The skills jobs for their role ask for most come first */}
             <ServerSuggestionInput
               label="Add Skills"
               placeholder="Type a skill and press Enter..."
               value={skillInput}
               onChange={setSkillInput}
               category="skill"
+              contextual={roleSkills.skills.filter(
+                (s) => !data.skills.some((added) => added.toLowerCase() === s.toLowerCase()),
+              )}
               onSelect={(val) => addSkill(val)}
               required
               helperText="Select from suggestions or type and press Enter"
@@ -3162,10 +3230,12 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
                     category="certification"
                     required
                   />
+                  {/* The body that issues this certification comes first */}
                   <ServerSuggestionInput
                     category="company"
                     label="Issuing Organization"
-                    placeholder="e.g. Amazon Web Services"
+                    placeholder={`e.g. ${issuerSuggestionsFor(cert.name)[0] ?? 'Amazon Web Services'}`}
+                    contextual={issuerSuggestionsFor(cert.name)}
                     value={cert.issuer}
                     onChange={(val) => updateCertification(i, { issuer: val })}
                     required
@@ -3344,9 +3414,10 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
                     category="test_score"
                     required
                   />
+                  {/* In the test's own format: GRE out of 340, CAT as a percentile… */}
                   <Input
                     label="Score"
-                    placeholder="e.g. 320/340"
+                    placeholder={testScoreHintFor(ts.testName)}
                     value={ts.score}
                     onChange={(e) => updateTestScore(i, { score: e.target.value })}
                     required
@@ -4772,7 +4843,7 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
                 </div>
                 <div>
                   <p className={fieldLabel}>Functional Area</p>
-                  <p className={fieldValue}>{data.functionalArea || '--'}</p>
+                  <p className={fieldValue}>{functionalAreaLabel(data.functionalArea) || '--'}</p>
                 </div>
                 <div>
                   <p className={fieldLabel}>Current Salary</p>
@@ -4858,13 +4929,19 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
             </p>
             {data.education.length > 0 && (
               <div className="mt-2 space-y-1">
-                {data.education.map((edu, i) => (
-                  <p key={i} className="text-xs text-[var(--text-secondary)]">
-                    {edu.educationLevel ? EDUCATION_LEVEL_LABELS[edu.educationLevel] + ': ' : ''}
-                    {edu.degree}
-                    {edu.field ? ` in ${edu.field}` : ''} from {edu.institution}
-                  </p>
-                ))}
+                {data.education.map((edu, i) => {
+                  const title = educationTitle(edu);
+                  // "12th (CBSE) in Science" names its level already
+                  const level = edu.educationLevel
+                    ? EDUCATION_LEVEL_LABELS[edu.educationLevel]
+                    : '';
+                  return (
+                    <p key={i} className="text-xs text-[var(--text-secondary)]">
+                      {level && !title.startsWith(level) ? `${level}: ` : ''}
+                      {title} from {edu.institution}
+                    </p>
+                  );
+                })}
               </div>
             )}
           </div>
@@ -5062,7 +5139,10 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
       // the step card and nav buttons — instead of inside every step form.
       footer={<AuthSupportFooter pageContext="onboarding-candidate" audience="candidate" />}
     >
-      {renderStepContent()}
+      {/* data-track-form: the auto-tracker counts this wizard as one form */}
+      <div data-track-form="onboarding_candidate" className="contents">
+        {renderStepContent()}
+      </div>
     </OnboardingShell>
   );
 }

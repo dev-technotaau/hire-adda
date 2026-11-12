@@ -26,7 +26,8 @@ import {
   Globe,
 } from 'lucide-react';
 import Tooltip from '@/components/ui/Tooltip';
-import HighlightText from '@/components/ui/HighlightText';
+import SearchHighlight from '@/components/ui/SearchHighlight';
+import { markedValues, valueMatches } from '@/lib/search-highlight';
 import RatingBadge from '@/components/reviews/RatingBadge';
 import { isOptimisableImageHost } from '@/lib/image-host';
 import {
@@ -36,12 +37,21 @@ import {
   isPostedWithin,
   jobPostedAt,
 } from '@/lib/utils';
-import { formatSalaryAsLPA, haversineKm } from '@/utils/format';
+import { distanceLabel, distanceTitle, formatSalaryAsLPA, haversineKm } from '@/utils/format';
 import { ROUTES } from '@/constants/routes';
 import { isExternalJob, sourceLogoOf, type ApplySurface } from '@/lib/external-jobs';
 import SourceLogo from '@/components/jobs/SourceLogo';
 import type { Job } from '@/types/job';
+import { salaryHidden } from '@/lib/job-stats';
 import ExternalApplyLink from '@/components/jobs/ExternalApplyLink';
+import JobShareButton from '@/components/jobs/JobShareButton';
+import type { JobShareSurface } from '@/lib/job-share';
+import {
+  CompanyLogoFilter,
+  CompanyNameFilter,
+  jobCompanyRef,
+} from '@/components/jobs/CompanyFilterTrigger';
+import type { JobSearchCompanyRef } from '@/services/public-jobs.service';
 
 export interface CandidateCompactJobCardProps {
   job: Job;
@@ -52,6 +62,8 @@ export interface CandidateCompactJobCardProps {
   appliedOnSite?: boolean;
   /** Where an external job's apply click comes from (the /go/job surface) */
   applySurface?: ApplySurface;
+  /** Where its share button is, for job shares (by default from `applySurface`) */
+  shareSurface?: JobShareSurface;
   onSave: () => void;
   isSaving: boolean;
   candidateSkills?: Set<string>;
@@ -59,6 +71,11 @@ export interface CandidateCompactJobCardProps {
   userLng?: number;
   isComparing?: boolean;
   onToggleCompare?: () => void;
+  /**
+   * The job listing's Company filter: the company's logo and name show only
+   * its jobs. Left out elsewhere, where they are plain.
+   */
+  onCompanyFilter?: (company: JobSearchCompanyRef) => void;
 }
 
 export default function CandidateCompactJobCard({
@@ -68,6 +85,7 @@ export default function CandidateCompactJobCard({
   isApplied,
   appliedOnSite,
   applySurface = 'card',
+  shareSurface,
   onSave,
   isSaving,
   candidateSkills,
@@ -75,7 +93,15 @@ export default function CandidateCompactJobCard({
   userLng,
   isComparing,
   onToggleCompare,
+  onCompanyFilter,
 }: CandidateCompactJobCardProps) {
+  // The company its logo and name can filter the listing to
+  const companyRef = onCompanyFilter ? jobCompanyRef(job) : null;
+  const companyText = job.isConfidential
+    ? 'Confidential'
+    : job.clientCompanyName
+      ? `${job.clientCompanyName} via ${job.company?.companyName}`
+      : job.company?.companyName;
   const showLPA = (job.currency || 'INR').toUpperCase() === 'INR' && job.salaryType === 'ANNUAL';
   const isNew = isPostedWithin(jobPostedAt(job), 24);
   // A job from another source is applied to on the employer's site.
@@ -93,10 +119,25 @@ export default function CandidateCompactJobCard({
     ? Math.round((skillMatchCount / job.skillsRequired.length) * 100)
     : 0;
 
+  // Skills the profile has or the search matched, first (not hidden in "+3")
+  const markedSkills = markedValues(job._highlight?.['skills.text']);
+  const skillMatches = (skill: string) =>
+    Boolean(candidateSkills?.has(skill.toLowerCase())) ||
+    valueMatches(skill, markedSkills, searchKeyword);
+  const shownSkills = [
+    ...(job.skillsRequired ?? []).filter(skillMatches),
+    ...(job.skillsRequired ?? []).filter((s) => !skillMatches(s)),
+  ];
+
   return (
     <div className="group hover:border-primary/20 flex items-center gap-3 rounded-xl border border-[var(--border)] bg-white px-4 py-3 transition-all hover:shadow-sm">
       {/* Logo */}
-      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[var(--bg-tertiary)]">
+      <CompanyLogoFilter
+        company={companyRef}
+        onFilter={onCompanyFilter}
+        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[var(--bg-tertiary)]"
+        wrapperClassName="shrink-0"
+      >
         {job.isConfidential ? (
           <Briefcase className="h-5 w-5 text-[var(--text-muted)]" />
         ) : job.company?.logo ? (
@@ -113,7 +154,7 @@ export default function CandidateCompactJobCard({
         ) : (
           <Building2 className="h-5 w-5 text-[var(--text-muted)]" />
         )}
-      </div>
+      </CompanyLogoFilter>
 
       {/* Main info */}
       <div className="min-w-0 flex-1">
@@ -123,7 +164,11 @@ export default function CandidateCompactJobCard({
               href={ROUTES.CANDIDATE.JOB_DETAIL(job.id)}
               className="hover:text-primary truncate text-sm font-semibold text-[var(--text)] transition-colors"
             >
-              <HighlightText text={job.title} highlight={searchKeyword} />
+              <SearchHighlight
+                text={job.title}
+                marked={job._highlight?.title}
+                query={searchKeyword}
+              />
             </Link>
           </Tooltip>
           {isNew && (
@@ -133,13 +178,14 @@ export default function CandidateCompactJobCard({
           )}
         </div>
         <div className="flex items-center gap-2 text-xs text-[var(--text-muted)]">
-          <span className="truncate">
-            {job.isConfidential
-              ? 'Confidential'
-              : job.clientCompanyName
-                ? `${job.clientCompanyName} via ${job.company?.companyName}`
-                : job.company?.companyName}
-          </span>
+          {companyRef ? (
+            // One line: the button itself truncates (it shows the company posting the job)
+            <CompanyNameFilter company={companyRef} onFilter={onCompanyFilter} className="truncate">
+              {companyText}
+            </CompanyNameFilter>
+          ) : (
+            <span className="truncate">{companyText}</span>
+          )}
           {external && (
             <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-[var(--bg-tertiary)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-secondary)]">
               <Globe className="h-2.5 w-2.5" />
@@ -163,13 +209,19 @@ export default function CandidateCompactJobCard({
           <span className="shrink-0">|</span>
           <span className="flex shrink-0 items-center gap-0.5">
             <MapPin className="h-3 w-3" />
-            {job.location}
+            <SearchHighlight
+              text={job.location}
+              marked={job._highlight?.location}
+              query={searchKeyword}
+            />
           </span>
           <span className="shrink-0">|</span>
           <span className="shrink-0">
-            {showLPA
-              ? formatSalaryAsLPA(job.salaryMin, job.salaryMax)
-              : formatSalaryRange(job.salaryMin, job.salaryMax, job.currency)}
+            {salaryHidden(job)
+              ? 'Not Disclosed'
+              : showLPA
+                ? formatSalaryAsLPA(job.salaryMin, job.salaryMax)
+                : formatSalaryRange(job.salaryMin, job.salaryMax, job.currency)}
           </span>
           <span className="shrink-0">|</span>
           <span className="shrink-0">{formatRelativeDate(jobPostedAt(job))}</span>
@@ -181,9 +233,10 @@ export default function CandidateCompactJobCard({
                   'flex shrink-0 items-center gap-0.5',
                   distanceKm < 10 ? 'text-emerald-600' : distanceKm < 30 ? 'text-amber-600' : '',
                 )}
+                title={distanceTitle(job.locationApproximate)}
               >
                 <Navigation className="h-3 w-3" />
-                {distanceKm < 1 ? '<1 km' : `${distanceKm.toFixed(1)} km`}
+                {distanceLabel(distanceKm, job.locationApproximate)}
               </span>
             </>
           )}
@@ -205,8 +258,8 @@ export default function CandidateCompactJobCard({
                 {skillMatchPct}%
               </span>
             )}
-            {job.skillsRequired.slice(0, 4).map((skill) => {
-              const isMatch = candidateSkills?.has(skill.toLowerCase());
+            {shownSkills.slice(0, 4).map((skill) => {
+              const isMatch = skillMatches(skill);
               return (
                 <span
                   key={skill}
@@ -275,6 +328,15 @@ export default function CandidateCompactJobCard({
             </button>
           </Tooltip>
         )}
+        <JobShareButton
+          job={job}
+          surface={
+            shareSurface ??
+            (applySurface === 'recommendation' ? 'RECOMMENDATIONS' : 'CANDIDATE_JOB_CARD')
+          }
+          iconClassName="h-4 w-4"
+          className="p-1.5"
+        />
         <Tooltip content={isSaved ? 'Unsave' : 'Save'}>
           <button
             onClick={onSave}

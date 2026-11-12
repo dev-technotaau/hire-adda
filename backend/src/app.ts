@@ -206,6 +206,16 @@ app.post(
 import partnerJobsRoutes from './routes/partner-jobs.routes';
 app.use('/api/v1/partner', partnerJobsRoutes);
 
+// ----------------------------------------------------------
+// Integrations API (11 Nov 2026, services/webhooks): a company's systems read
+// its jobs and applications with an API key, and fetch CVs through the signed
+// links in webhook messages. Read-only; mounted, like the partner API, before
+// the per-IP API limiter and CSRF: callers carry a key, not a session. The
+// router authenticates the key and applies its own rate limits.
+// ----------------------------------------------------------
+import integrationsRoutes from './routes/integrations.routes';
+app.use('/api/v1/integrations', integrationsRoutes);
+
 // Apply rate limits
 // authLimiter is applied inside auth.routes.ts via router.use(authLimiter)
 app.use('/api', apiLimiter);
@@ -238,6 +248,23 @@ app.post('/api/v1/internal/alertmanager', (req, res, next) => {
   if (fromCluster(req.ip)) alertmanagerJson(req, res, next);
   else next();
 });
+
+// Rich text outgrows the 10 KB limit below: a job's four editor fields, its
+// drafts and templates, an email template or reply. These paths get a bigger
+// JSON parser (the global one then skips the parsed body); their routes keep
+// the rich fields as allow-listed HTML (middleware/rich-text.ts).
+app.use(
+  [
+    '/api/v1/jobs',
+    '/api/v1/super-admin/jobs',
+    '/api/v1/drafts',
+    '/api/v1/employers/job-templates',
+    '/api/v1/super-admin/plans',
+    '/api/v1/super-admin/coupons',
+  ],
+  express.json({ limit: '256kb' })
+);
+app.use('/api/v1/super-admin/email', express.json({ limit: '1mb' }));
 
 // Body parsing
 app.use(express.json({ limit: '10kb' }));
@@ -463,6 +490,12 @@ import superAdminCuratedRoutes from './routes/super-admin-curated.routes';
 import superAdminResumeWatermarkRoutes from './routes/super-admin-resume-watermark.routes';
 import superAdminCandidateDataRoutes from './routes/super-admin-candidate-data.routes';
 import superAdminResumeInsightsRoutes from './routes/super-admin-resume-insights.routes';
+import superAdminSearchInsightsRoutes from './routes/super-admin-search-insights.routes';
+import superAdminJobSharesRoutes from './routes/super-admin-job-shares.routes';
+import superAdminConversionsRoutes from './routes/super-admin-conversions.routes';
+import superAdminSuggestionsRoutes from './routes/super-admin-suggestions.routes';
+import superAdminWebhooksRoutes from './routes/super-admin-webhooks.routes';
+import apiKeyRoutes from './routes/api-key.routes';
 import widgetRoutes from './routes/widget.routes';
 import companyFollowRoutes from './routes/company-follow.routes';
 import superAdminFollowsRoutes from './routes/super-admin-follows.routes';
@@ -511,6 +544,7 @@ apiV1Router.use('/reports', reportRoutes);
 apiV1Router.use('/feature-flags', featureFlagRoutes);
 apiV1Router.use('/webauthn', webauthnRoutes);
 apiV1Router.use('/webhooks', webhookRoutes);
+apiV1Router.use('/api-keys', apiKeyRoutes);
 apiV1Router.use('/recommendations', recommendationRoutes);
 apiV1Router.use('/analytics', analyticsRoutes);
 apiV1Router.use('/contact', contactRoutes);
@@ -564,6 +598,12 @@ apiV1Router.use('/super-admin/curated-listings', superAdminCuratedRoutes);
 apiV1Router.use('/super-admin/resume-watermark', superAdminResumeWatermarkRoutes);
 apiV1Router.use('/super-admin/candidate-data', superAdminCandidateDataRoutes);
 apiV1Router.use('/super-admin/resume-insights', superAdminResumeInsightsRoutes);
+apiV1Router.use('/super-admin/search-insights', superAdminSearchInsightsRoutes);
+apiV1Router.use('/super-admin/job-shares', superAdminJobSharesRoutes);
+apiV1Router.use('/super-admin/conversions', superAdminConversionsRoutes);
+// The suggestion lists behind every typed field: review, merge, edit (11 Nov 2026)
+apiV1Router.use('/super-admin/suggestions', superAdminSuggestionsRoutes);
+apiV1Router.use('/super-admin/webhooks', superAdminWebhooksRoutes);
 apiV1Router.use('/widgets', widgetRoutes);
 // Company follow routes (mix of /companies/:slug/follow,
 // /candidate/following/*, /employer/followers — kept in one file

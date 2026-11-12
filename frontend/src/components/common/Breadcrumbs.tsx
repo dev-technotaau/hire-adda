@@ -1,5 +1,5 @@
-import Link from 'next/link';
 import { ChevronRight, Home } from 'lucide-react';
+import InAppAwareLink from '@/components/layout/InAppAwareLink';
 import JsonLd from '@/components/seo/JsonLd';
 import { breadcrumbSchema } from '@/lib/json-ld';
 import { cn } from '@/lib/utils';
@@ -80,13 +80,16 @@ export default function Breadcrumbs({
                     {item.name}
                   </span>
                 ) : item.href ? (
-                  <Link
+                  // Inside the dashboard look (a signed-in candidate or employer
+                  // on a company or job page), Home and the lists are the
+                  // dashboard's own; the schema above keeps the public URLs
+                  <InAppAwareLink
                     href={item.href}
                     className="hover:text-primary inline-flex items-center gap-1 transition-colors"
                   >
                     {isHome && <Home className="h-3.5 w-3.5" aria-hidden="true" />}
                     {item.name}
-                  </Link>
+                  </InAppAwareLink>
                 ) : (
                   <span className="inline-flex items-center gap-1">
                     {isHome && <Home className="h-3.5 w-3.5" aria-hidden="true" />}

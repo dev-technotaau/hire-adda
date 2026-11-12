@@ -163,7 +163,7 @@ the platform.
 net banking, wallets and instalments.
 
 **Messaging** reaches users through Meta's official WhatsApp Business platform, Twilio for
-SMS, Firebase for mobile and browser notifications, and a mail server operated entirely
+SMS, the browser's own notifications for alerts on computers and phones, and a mail server operated entirely
 in-house — so email deliverability and sender reputation are under your control rather than
 a third party's.
 
@@ -761,6 +761,8 @@ visibility, and the engineering standards behind the build.
 - [30.16 The controls that surround the sign-in surface](#3016-the-controls-that-surround-the-sign-in-surface)
 - [30.17 What the platform can and cannot see about a user](#3017-what-the-platform-can-and-cannot-see-about-a-user)
 - [30.18 A note on how these rules are configured](#3018-a-note-on-how-these-rules-are-configured)
+- [30.19 The public security page and vulnerability disclosure](#3019-the-public-security-page-and-vulnerability-disclosure)
+- [30.20 Legal & Docs: every policy and document in one place](#3020-legal--docs-every-policy-and-document-in-one-place)
 
 **[31. Fraud Prevention and Abuse Control](#31-fraud-prevention-and-abuse-control)**
 
@@ -907,6 +909,7 @@ visibility, and the engineering standards behind the build.
 - [38.15 Other partner services in brief](#3815-other-partner-services-in-brief)
 - [38.16 Every partner reports in at startup](#3816-every-partner-reports-in-at-startup)
 - [38.17 What is lost when a partner is down](#3817-what-is-lost-when-a-partner-is-down)
+- [38.18 Conversion tracking, analytics and advertising tags](#3818-conversion-tracking-analytics-and-advertising-tags)
 
 **[39. Automated Background Work](#39-automated-background-work)**
 
@@ -1517,7 +1520,7 @@ Job seekers are the largest audience and the one that pays nothing. Their entire
 | Recommendations    | Personalised job suggestions, with the ability to dismiss ones that miss                                          |
 | Company follows    | Follow a company and be notified when it posts                                                                    |
 | Company reviews    | Write a review of a company, vote on other reviews, and report ones that break the rules                          |
-| Notifications      | In-app, email, browser push, mobile push, SMS and WhatsApp, each controllable                                     |
+| Notifications      | In-app, email, browser notifications, SMS and WhatsApp, each controllable                                         |
 | Verification       | Submit identity documents, or nominate a previous employer to confirm an employment claim                         |
 | Account security   | Passkeys, an authenticator app, a list of active sessions, alerts on new devices                                  |
 | Support            | Raise a help-desk ticket and track it through to resolution                                                       |
@@ -1723,25 +1726,26 @@ A handful of further operations are role-locked for the same reason, even though
 
 #### The super-administrator surface
 
-| Area                               | What it does                                                                                                                                                                                                                      |
-| :--------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Administrator accounts             | Create staff accounts under the same password policy self-registration uses, list them with their two-factor status and last sign-in, and remove them                                                                             |
-| System configuration               | A searchable key-and-value editor covering platform switches, including maintenance mode and the resume watermarking defaults                                                                                                     |
-| User management                    | Look up, edit, suspend, activate, deactivate and delete candidate and employer accounts; change avatars and company logos; read and revoke another person's sessions; view their applications, job posts and verification history |
-| Managed credential changes         | Change any user's email, mobile number, WhatsApp number or password on their behalf, each confirmed by a one-time code and each written to the audit trail                                                                        |
-| Bulk operations                    | Export, notify, suspend or activate many accounts at once                                                                                                                                                                         |
-| Posting on behalf of a company     | Create and edit job posts for any company, bypassing plan limits, using the same publishing logic employers use so moderation, search indexing and notifications all still fire                                                   |
-| Employer teams                     | Every company's seat roster, pending invitations, thirty-day per-seat consumption, and a forced seat revocation                                                                                                                   |
-| Vendors                            | The partner roster, verification, directory visibility, lead history and review moderation                                                                                                                                        |
-| Follow graph                       | Read-only views of who follows a company and who a person follows — super-administrators deliberately cannot follow or unfollow on anyone's behalf                                                                                |
-| Curated listings                   | The editorial system behind the site's mega-menu, footer sections and category and city landing pages, including their search-engine metadata and display order                                                                   |
-| Assisted hiring                    | The request queue: claim a request, schedule the call, start work, add and remove matched profiles, deliver, complete or cancel                                                                                                   |
-| Resume watermarking                | Watermark configuration and both the on-platform and off-platform resume libraries, including bulk download                                                                                                                       |
-| WhatsApp suite                     | The full WhatsApp Business platform                                                                                                                                                                                               |
-| Email suite                        | The full bulk email and one-to-one webmail platform                                                                                                                                                                               |
-| Billing operations                 | Plans and pricing, coupons, quotes, invoices, entitlements, refunds, settlements and disputes                                                                                                                                     |
-| Reports                            | The report builder across every dataset on the platform                                                                                                                                                                           |
-| Feature flags and maintenance mode | Read the live flag inventory; switch the platform into maintenance mode                                                                                                                                                           |
+| Area                               | What it does                                                                                                                                                                                                                                                                                                                                                                   |
+| :--------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Administrator accounts             | Create staff accounts under the same password policy self-registration uses, list them with their two-factor status and last sign-in, and remove them                                                                                                                                                                                                                          |
+| System configuration               | A searchable key-and-value editor covering platform switches, including maintenance mode and the resume watermarking defaults                                                                                                                                                                                                                                                  |
+| User management                    | Look up, edit, suspend, activate, deactivate and delete candidate and employer accounts; change avatars and company logos; read and revoke another person's sessions; view their applications, job posts and verification history                                                                                                                                              |
+| Managed credential changes         | Change any user's email, mobile number, WhatsApp number or password on their behalf, each confirmed by a one-time code and each written to the audit trail                                                                                                                                                                                                                     |
+| Bulk operations                    | Export, notify, suspend, activate, deactivate, sign out, send reset links to, or delete many accounts at once                                                                                                                                                                                                                                                                  |
+| Editing profiles for people        | Edit everything a candidate edits on their own profile page (every section, photo, resumes, visibility and notification settings) and everything an employer edits on their company profile page (every section, logo, cover image, the owner's name, visibility and notification settings), under the same rules their own pages follow, with every change in the audit trail |
+| Posting on behalf of a company     | Create and edit job posts for any company, bypassing plan limits, using the same publishing logic employers use so moderation, search indexing and notifications all still fire                                                                                                                                                                                                |
+| Employer teams                     | Every company's seat roster, pending invitations, thirty-day per-seat consumption, and a forced seat revocation                                                                                                                                                                                                                                                                |
+| Vendors                            | The partner roster, verification, directory visibility, lead history and review moderation                                                                                                                                                                                                                                                                                     |
+| Follow graph                       | Read-only views of who follows a company and who a person follows — super-administrators deliberately cannot follow or unfollow on anyone's behalf                                                                                                                                                                                                                             |
+| Curated listings                   | The editorial system behind the site's mega-menu, footer sections and category and city landing pages, including their search-engine metadata and display order                                                                                                                                                                                                                |
+| Assisted hiring                    | The request queue: claim a request, schedule the call, start work, add and remove matched profiles, deliver, complete or cancel                                                                                                                                                                                                                                                |
+| Resume watermarking                | Watermark configuration and both the on-platform and off-platform resume libraries, including bulk download                                                                                                                                                                                                                                                                    |
+| WhatsApp suite                     | The full WhatsApp Business platform                                                                                                                                                                                                                                                                                                                                            |
+| Email suite                        | The full bulk email and one-to-one webmail platform                                                                                                                                                                                                                                                                                                                            |
+| Billing operations                 | Plans and pricing, coupons, quotes, invoices, entitlements, refunds, settlements and disputes                                                                                                                                                                                                                                                                                  |
+| Reports                            | The report builder across every dataset on the platform                                                                                                                                                                                                                                                                                                                        |
+| Feature flags and maintenance mode | Read the live flag inventory; switch the platform into maintenance mode                                                                                                                                                                                                                                                                                                        |
 
 #### Reporting is treated as its own privilege
 
@@ -1828,25 +1832,25 @@ One person routinely has more than one relationship with Hire Adda. The platform
 
 Some capabilities are not audience-specific. Every account on the platform, from a first-day job seeker to the platform owner, gets the same security and account-management toolkit.
 
-| Capability                                | What it does                                                                                                                                                                                                                                                     |
-| :---------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Passkeys                                  | Sign in with a fingerprint, face or hardware key instead of a password. Multiple passkeys per account, each named, each removable. A passkey never bypasses two-factor: an account with two-factor enabled is asked for the code even after a successful passkey |
-| Authenticator app                         | Six-digit codes from any standard authenticator, with a ±30-second tolerance. The secret is encrypted at rest                                                                                                                                                    |
-| Backup codes                              | Ten single-use codes issued at set-up, regenerable at any time. Each is consumed the moment it is used, and the remaining count is shown so people can regenerate before running out                                                                             |
-| Trusted devices                           | Optionally skip the second factor on a device for thirty days. Turning two-factor off deletes every trusted device on the account, so no bypass is left behind                                                                                                   |
-| Recovery                                  | Those who lose both their authenticator and their backup codes can recover with their password and a code sent to email and WhatsApp, which signs them in with two-factor off and an explicit security email saying so. Not for administrators                   |
-| Active sessions                           | See every device signed into the account with its browser, network address and last-seen time, with the current one marked. Revoke any one, or all of the others in a single action                                                                              |
-| Sign out everywhere                       | Revoke every session and every stored credential in one action, with a confirmation sent by email and by WhatsApp                                                                                                                                                |
-| New device alerts                         | An email naming the browser, operating system and approximate location the first time an account is used from an unfamiliar device                                                                                                                               |
-| Impossible travel detection               | A sign-in from a location too far from the previous one to have travelled between is flagged and produces a security email. It never blocks the sign-in — a false positive that locks a travelling customer out is worse than an alert they can ignore           |
-| Account lockout                           | Five failed sign-in attempts lock the account for fifteen minutes. A failed two-factor code counts the same as a failed password                                                                                                                                 |
-| Session limits                            | Five concurrent sessions per account; the oldest is retired when a sixth is created. Sessions idle for twenty-four hours expire, with the browser warning five minutes ahead                                                                                     |
-| Changing email, mobile or WhatsApp number | Two-step, password-confirmed, with a one-time code sent to the new destination and a security notice sent to the old one. The old number keeps receiving notifications until the change is confirmed                                                             |
-| Push and messaging registration           | Register a browser or a mobile device for push notifications, and remove either                                                                                                                                                                                  |
-| Consent records                           | Grant and withdraw consent for terms, privacy, marketing, cookies and data processing. The record is append-only history, never an overwrite, and carries the version consented to and the network address                                                       |
-| Data export                               | Request a complete copy of the account's data, delivered by email                                                                                                                                                                                                |
-| Account deletion                          | Request deletion; the account is retained for thirty days so the person can cancel by signing in, then removed along with every session, credential, passkey, device, location record and consent                                                                |
-| Form drafts                               | Long forms auto-save as drafts so a dropped connection does not cost the work                                                                                                                                                                                    |
+| Capability                                | What it does                                                                                                                                                                                                                                                                               |
+| :---------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Passkeys                                  | Sign in with a fingerprint, face or hardware key instead of a password. Multiple passkeys per account, each named, each removable. A passkey never bypasses two-factor: an account with two-factor enabled is asked for the code even after a successful passkey                           |
+| Authenticator app                         | Six-digit codes from any standard authenticator, with a ±30-second tolerance. The secret is encrypted at rest                                                                                                                                                                              |
+| Backup codes                              | Ten single-use codes issued at set-up, regenerable at any time. Each is consumed the moment it is used, and the remaining count is shown so people can regenerate before running out                                                                                                       |
+| Trusted devices                           | Optionally skip the second factor on a device for thirty days. Turning two-factor off deletes every trusted device on the account, so no bypass is left behind                                                                                                                             |
+| Recovery                                  | Those who lose both their authenticator and their backup codes can recover with their password and a code sent to email and WhatsApp, which signs them in with two-factor off, with an explicit security email saying so and a WhatsApp alert to a verified number. Not for administrators |
+| Active sessions                           | See every device signed into the account with its browser, network address and last-seen time, with the current one marked. Revoke any one, or all of the others in a single action                                                                                                        |
+| Sign out everywhere                       | Revoke every session and every stored credential in one action, with a confirmation sent by email and by WhatsApp                                                                                                                                                                          |
+| New device alerts                         | An email naming the browser, operating system and approximate location the first time an account is used from an unfamiliar device                                                                                                                                                         |
+| Impossible travel detection               | A sign-in from a location too far from the previous one to have travelled between is flagged and produces a security email. It never blocks the sign-in — a false positive that locks a travelling customer out is worse than an alert they can ignore                                     |
+| Account lockout                           | Five failed sign-in attempts lock the account for fifteen minutes. A failed two-factor code counts the same as a failed password                                                                                                                                                           |
+| Session limits                            | Five concurrent sessions per account; the oldest is retired when a sixth is created. Sessions idle for twenty-four hours expire, with the browser warning five minutes ahead                                                                                                               |
+| Changing email, mobile or WhatsApp number | Two-step, password-confirmed, with a one-time code sent to the new destination and a security notice sent to the old one. The old number keeps receiving notifications until the change is confirmed                                                                                       |
+| Push and messaging registration           | Register a browser or a mobile device for push notifications, and remove either                                                                                                                                                                                                            |
+| Consent records                           | Grant and withdraw consent for terms, privacy, marketing, cookies and data processing. The record is append-only history, never an overwrite, and carries the version consented to and the network address                                                                                 |
+| Data export                               | Request a complete copy of the account's data, delivered by email                                                                                                                                                                                                                          |
+| Account deletion                          | Request deletion; the account is retained for thirty days so the person can cancel by signing in, then removed along with every session, credential, passkey, device, location record and consent                                                                                          |
+| Form drafts                               | Long forms auto-save as drafts so a dropped connection does not cost the work                                                                                                                                                                                                              |
 
 Sitting under all of it, the sign-in credentials themselves are short-lived and rotate. Each credential is single-use — presenting one immediately retires it and issues a replacement — so a stolen credential is worth minutes rather than weeks. Revoking a session invalidates its credentials within a minute even if the direct invalidation is missed, and expired credentials are cleared out automatically every night at 3am.
 
@@ -2145,7 +2149,7 @@ supporting signal. Any overall score below 70 per cent attaches an explicit warn
 review is recommended.
 
 Nothing at this point is written into the profile. The parse is stored as a **proposal**. The
-candidate is notified in the app, by mobile push and by browser push, with the confidence figure
+candidate is notified in the app and by browser notification, with the confidence figure
 in the message and a different title depending on whether warnings were raised.
 
 #### Reviewing what the parser found
@@ -2415,7 +2419,7 @@ be genuinely protected. Several independent controls do that work.
 | Resume access             | The platform                         | Enforced separately from contact access, through short-lived signed links only                                                                                                                                                                                       |
 | Administrator permissions | The business owner                   | Viewing candidate records, seeing candidate contact details and downloading candidate resumes are three separately granted permissions. An administrator with none of them cannot page through the candidate database at all                                         |
 | Search-engine exclusion   | The platform                         | The entire signed-in candidate area is marked as not to be indexed by search engines                                                                                                                                                                                 |
-| Notification channels     | The candidate                        | Six independent channel switches — email, SMS, WhatsApp, in-app, mobile push and browser push                                                                                                                                                                        |
+| Notification channels     | The candidate                        | Five independent channel switches — email, SMS, WhatsApp, in-app pop-ups and browser notifications, with this browser's own status underneath                                                                                                                        |
 | Quiet hours               | The candidate                        | A do-not-disturb window, on by default from 9pm to 8am in the candidate's own timezone. Security and account alerts always come through                                                                                                                              |
 | Digest cadence            | The candidate                        | Four digest categories — job recommendations, saved jobs closing soon, jobs at followed companies, and profile views — each independently set to daily, weekly or off                                                                                                |
 
@@ -2555,7 +2559,7 @@ takes 10-30 seconds". Behind it, the page checks for a result every **three seco
 parser card, where the finished result will be waiting. When the result arrives, the review screen
 opens. Nothing has touched the profile yet.
 
-The candidate is also notified independently — in the app, by mobile push and by browser push — so
+The candidate is also notified independently — in the app and by browser notification — so
 they can close the tab and come back. The notification names the confidence percentage, and it is
 titled "Resume Parsed - Review Needed" rather than "Resume Parsed Successfully" whenever the platform
 had reservations about anything it read.
@@ -3241,38 +3245,39 @@ company names. If nothing looks wrong, nothing is shown.
 
 #### Core filters
 
-| Filter                     | What it does                                                                                              |
-| -------------------------- | --------------------------------------------------------------------------------------------------------- |
-| Keyword                    | Free-text search across title, description, requirements, responsibilities, company name, skills and tags |
-| Location                   | Matches a city or place name, exactly or as a leading phrase                                              |
-| Multiple cities            | Several cities at once, with individual cities excludable                                                 |
-| Job type                   | Full-time, part-time, contract, internship, freelance                                                     |
-| Work mode                  | On-site, remote, hybrid                                                                                   |
-| Remote only                | The standalone remote toggle                                                                              |
-| Shift type                 | Day, night, rotational, flexible                                                                          |
-| Experience range           | Understands "3-5", "5+" and a plain number, matched against the job's own band                            |
-| Experience level           | Fresher, entry, mid, senior, lead, executive                                                              |
-| Education required         | Tenth, twelfth, diploma, bachelor's, master's, doctorate, post-doctoral                                   |
-| Salary minimum and maximum | Matches jobs whose advertised band overlaps the requested one                                             |
-| Salary band                | Seven ready-made brackets: under ₹3L, ₹3–6L, ₹6–10L, ₹10–15L, ₹15–25L, ₹25–50L, and ₹50L and above        |
-| Salary type                | Annual, monthly, hourly                                                                                   |
-| Skills                     | All-of, any-of and not-this, in one field                                                                 |
-| Designation                | Matches the role title specifically                                                                       |
-| Industry                   | Exact or leading-text match                                                                               |
-| Department                 | Exact or leading-text match                                                                               |
-| Role category              | The narrower role grouping beneath a department                                                           |
-| Functional area            | Twenty business functions, from IT and software through to real estate                                    |
-| Qualification              | The education requirement, exposed under a plainer name on public pages                                   |
-| Company type               | Startup, MNC, and the rest of the employer classification                                                 |
-| Company size               | Headcount band                                                                                            |
-| Date posted                | Any time, last 24 hours, 3 days, 7 days, 14 days or 30 days                                               |
-| Posted before              | An explicit upper bound on posting date, for archive-style queries                                        |
-| Expiring within            | Jobs whose validity ends inside a chosen number of days                                                   |
-| Urgency                    | Normal, urgent, immediate                                                                                 |
-| Featured only              | Only promoted listings                                                                                    |
-| Walk-in only               | Only listings with a walk-in drive                                                                        |
-| Tags                       | Employer-authored keywords on the posting                                                                 |
-| Distance                   | Coordinates plus a radius in kilometres                                                                   |
+| Filter                     | What it does                                                                                                                                           |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Keyword                    | Free-text search across title, description, requirements, responsibilities, company name, skills and tags                                              |
+| Location                   | Matches a city or place name, exactly or as a leading phrase                                                                                           |
+| Multiple cities            | Several cities at once, with individual cities excludable                                                                                              |
+| Job type                   | Full-time, part-time, contract, internship, freelance                                                                                                  |
+| Work mode                  | On-site, remote, hybrid                                                                                                                                |
+| Remote only                | The standalone remote toggle                                                                                                                           |
+| Shift type                 | Day, night, rotational, flexible                                                                                                                       |
+| Experience range           | Understands "3-5", "5+" and a plain number, matched against the job's own band                                                                         |
+| Experience level           | Fresher, entry, mid, senior, lead, executive                                                                                                           |
+| Education required         | Tenth, twelfth, diploma, bachelor's, master's, doctorate, post-doctoral                                                                                |
+| Salary minimum and maximum | Matches jobs whose advertised band overlaps the requested one                                                                                          |
+| Salary band                | Seven ready-made brackets: under ₹3L, ₹3–6L, ₹6–10L, ₹10–15L, ₹15–25L, ₹25–50L, and ₹50L and above                                                     |
+| Salary type                | Annual, monthly, hourly                                                                                                                                |
+| Skills                     | All-of, any-of and not-this, in one field                                                                                                              |
+| Designation                | Matches the role title specifically                                                                                                                    |
+| Industry                   | Exact or leading-text match                                                                                                                            |
+| Department                 | Exact or leading-text match                                                                                                                            |
+| Role category              | The narrower role grouping beneath a department                                                                                                        |
+| Functional area            | Twenty business functions, from IT and software through to real estate                                                                                 |
+| Qualification              | The education requirement, exposed under a plainer name on public pages                                                                                |
+| Company                    | One employer's jobs: found by name in the filter panel, or one of the companies hiring the most, or by clicking a company's logo or name on a job card |
+| Company type               | Startup, MNC, and the rest of the employer classification                                                                                              |
+| Company size               | Headcount band                                                                                                                                         |
+| Date posted                | Any time, last 24 hours, 3 days, 7 days, 14 days or 30 days                                                                                            |
+| Posted before              | An explicit upper bound on posting date, for archive-style queries                                                                                     |
+| Expiring within            | Jobs whose validity ends inside a chosen number of days                                                                                                |
+| Urgency                    | Normal, urgent, immediate                                                                                                                              |
+| Featured only              | Only promoted listings                                                                                                                                 |
+| Walk-in only               | Only listings with a walk-in drive                                                                                                                     |
+| Tags                       | Employer-authored keywords on the posting                                                                                                              |
+| Distance                   | Coordinates plus a radius in kilometres                                                                                                                |
 
 #### Indian-market and compliance filters
 
@@ -3298,11 +3303,13 @@ candidate-facing result set.
 
 #### The filter sidebar
 
-The job search sidebar assembles twenty sections. Some are fixed lists — work mode, job
+The job search sidebar assembles twenty-one sections. Some are fixed lists — work mode, job
 type, experience level, education, shift, urgency, company type, functional area, PwD
 friendly, walk-in, visa sponsorship, gender preference and notice period. Others are built
 live from the current result set: industry, top locations, diversity tags, the salary band
-list and the experience band list.
+list and the experience band list. The first, Company, finds an employer by name among those
+hiring, or offers the five hiring the most, each with its number of open jobs; clicking a company's
+logo or name on any job card applies the same filter, on the public job listings too.
 
 Work Mode, Job Type, Experience Level and Salary are open by default; the rest are
 collapsed, so the panel stays short until the candidate goes looking. Every option carries a
@@ -3310,7 +3317,7 @@ count — "Remote (1,284)" — so a jobseeker can see how many results a filter 
 before clicking it. Active filters also appear above the results as removable chips with a
 clear-all control.
 
-Twenty-eight filter keys round-trip through the web address. A filtered search can be
+Twenty-nine filter keys round-trip through the web address. A filtered search can be
 bookmarked, shared or reopened and comes back identical. Two values are deliberately left
 out of the address when they are at their defaults — the first page, and relevance sort —
 so links stay clean and a shared search does not look like page one of something else.
@@ -3610,7 +3617,7 @@ is required before it can be saved.
 
 Alerts are processed hourly. Every active alert that is due is re-run against jobs posted
 since it last fired, so a candidate is never told about a job twice. When there are matches,
-one notification goes out across in-app, mobile push and web push, adding email for
+one notification goes out in the app and as a browser notification, adding email for
 email-verified users and WhatsApp for WhatsApp-verified users. The email lists up to five
 jobs with title, company and location; the WhatsApp message names the top job and links back
 to the alerts page. The alert's last-checked timestamp is updated whether or not anything was
@@ -3753,6 +3760,10 @@ This is a soft wall by design. It exists to convert, not to obstruct: the visito
 already seen that the platform has what they are looking for before they are asked to
 register. Signed-in users pass through untouched.
 
+The prompts themselves were redesigned in November 2026. Between the results sits a soft gradient card with an animated illustration and three short benefits. After the thirtieth result comes a bold banner with a padlock opening over the waiting jobs, and the sidebar has a card with a ringing bell. Under that sidebar card sits a Premium card that always shows the candidate plan on sale at that moment, with its price, validity and main benefits. It appears for guests and for candidates who don't have the plan yet.
+
+The public job listing and a signed-in candidate's Find Jobs page also suggest filters between the results: a minimum salary (₹3 lakh a year and up, through ₹25 lakh) after the fourth job, and a way of working (remote, hybrid or on site) further down. Each is applied with one tap, and either can be hidden. After the twelfth job it asks, once a visit, "How relevant do you find these jobs?", with three answers: not useful, neutral and very useful. Every answer is tied to the exact search on screen and counted on the super-admin Search insights page, under Relevance feedback. That page shows how the answers split, a net score, a daily chart, and the searches people found least useful, which are the ones whose results need work first.
+
 Response caches are fragmented by sign-in state, so a guest can never be served a signed-in
 user's uncapped response, and a signed-in user can never be served a capped one.
 
@@ -3840,6 +3851,12 @@ page already knows two things about them — whether they have applied before, a
 have saved the job. Both are drawn from a single background lookup of their own applications, so
 every card and every button on the screen shows the right state without the page having to ask
 the server repeatedly.
+
+The job page's header, both public and signed in, also says how many openings the role has and how many people have already applied. The applicant figure is shown as a rounded band rather than an exact number: less than 10, then 10+, 20+, 30+ and so on, 100+ and 200+ beyond that, then thousands. It counts applications made on Hire Adda, leaving out any that were withdrawn. Jobs listed from other sites show no applicant figure, because their applicants apply on the employer's own site.
+
+Since 12 November 2026 the public job page shows everything the employer's posting form asks, as the signed-in page already did. That includes the client an agency is hiring for, the other cities, the shift, and PwD-friendly, visa-sponsorship and diversity badges. It also shows whether the salary is negotiable, preferred skills, certifications and languages, and the job's facts: department, role category, experience level, education, notice period, the application deadline, when the listing closes, age, gender, licence and the other requirements. Perks, the interview process and a walk-in's dates, time, venue and instructions are there as well. On both pages, preferred skills carry a star so they read apart from the must-have skills. A walk-in job's button now takes the visitor to those walk-in details on the page. Who to ask for at the venue stays with signed-in job seekers, like every other contact detail. The signed-in page also says when the listing closes, and lists the perks once, in its Benefits tab.
+
+When an employer chooses not to disclose the salary, no candidate sees the figures anywhere. That covers the job page, search results, saved and applied jobs, recommendations and the feed of followed companies; each says "Not Disclosed" instead.
 
 Two of these routes deserve a note here because they close the loop after an application.
 Twenty-four hours after a candidate applies, the platform sends a single "more roles like that
@@ -4021,8 +4038,7 @@ reached on:
 | Channel                                       | When it is used                                                                                                        |
 | --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
 | In-app notification                           | Always                                                                                                                 |
-| Mobile push, delivered through Firebase       | Always, on devices that registered for it                                                                              |
-| Browser push                                  | Always, where the candidate allowed it                                                                                 |
+| Browser notification                          | Always, in every browser where the candidate turned notifications on                                                   |
 | Email                                         | When the candidate's email address is verified                                                                         |
 | WhatsApp, through the Meta WhatsApp Cloud API | When the candidate has a verified WhatsApp number, with purpose-built messages for interview scheduling and for offers |
 
@@ -4242,7 +4258,7 @@ timeline.
 | New-application alert                      | Employer            | Immediate notification naming the candidate and the role                                                                        |
 | Nine-status pipeline                       | Both                | Applied, viewed, shortlisted, selected, interview scheduled, offered, hired, rejected, withdrawn                                |
 | Per-status date stamps                     | Both                | Viewed, selected, offered and hired each keep their own date; rejection keeps its reason                                        |
-| Multi-channel status announcements         | Candidate           | In-app, mobile push, browser push, email when verified, WhatsApp when verified                                                  |
+| Multi-channel status announcements         | Candidate           | In-app, browser notification, email when verified, WhatsApp when verified                                                       |
 | WhatsApp interview and offer messages      | Candidate           | Purpose-built messages for the two moments that matter most                                                                     |
 | Status-change locking                      | Employer            | Thirty-second exclusive lock per application; the second writer is told, not silently overruled                                 |
 | Employer-initiated shortlist               | Employer            | Pulls a candidate from CV search straight into a job at the shortlisted stage                                                   |
@@ -4286,15 +4302,16 @@ who receives it, when, and what the recipient can do about it.
 Every notification the platform produces is written to the database first, then delivered over
 whichever channels the recipient still permits. Writing first means the in-app notification
 centre is a complete record even when an email bounces, a phone is switched off, or the person
-was not logged in at the time.
+was not logged in at the time. Turning off in-app pop-ups stops only the live pop-up: the bell
+keeps every notification either way.
 
 | Channel      | What it is                                                                                       | Typical use                                                                             |
 | ------------ | ------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------- |
 | In-app       | A live message pushed to the open browser tab, plus a permanent entry in the notification centre | Everything — this is the channel of record                                              |
 | Email        | Transactional and digest mail over the platform's own mail infrastructure                        | Alerts, digests, confirmations, security notices                                        |
 | WhatsApp     | Messages through the Meta WhatsApp Cloud API, using templates Meta has approved in advance       | Time-critical, personally relevant news: interview scheduled, offer received, job match |
-| Mobile push  | Firebase Cloud Messaging, delivered to registered phones and installed browsers                  | Application status changes, matches, security alerts                                    |
-| Browser push | Standards-based web push, delivered by the browser even when Hire Adda is closed                 | The same class of message as mobile push, for desktop users                             |
+| Browser push | Standards-based web push on computers and phones, delivered even when Hire Adda is closed        | Application status changes, matches, security and account changes, money and team news  |
+| Mobile push  | Firebase Cloud Messaging, kept ready for a Hire Adda phone app (there is none yet)               | The same messages as browser push, once an app exists                                   |
 
 SMS is deliberately **not** a notification channel. Text messages are reserved exclusively for
 one-time passwords and mobile-number verification, delivered through Twilio. That is an identity
@@ -4356,7 +4373,7 @@ rather than a repeated search result. If there is nothing new, nothing is sent, 
 
 When there are matches, the candidate receives one message headed with the count and the alert's
 own name — for example, "3 new jobs matching 'Remote React jobs in Bangalore'". It goes to the
-notification centre, mobile push and browser push; it adds email when the candidate's address is
+notification centre and as a browser notification; it adds email when the candidate's address is
 verified, and WhatsApp when their number is verified. The email lists up to five roles with
 title, company and location, each linking straight to the job. The WhatsApp message names the
 strongest match and links back to the alerts page.
@@ -4706,7 +4723,7 @@ posting never fans out.
 New users receive a short, finite sequence rather than an open-ended drip.
 
 **The welcome.** Sent in two passes, because at the moment of signup almost nothing is verified.
-The first pass fires on registration to the notification centre, mobile push and browser push
+The first pass fires on registration to the notification centre and browser notifications
 unconditionally, adding email if the address is already verified and WhatsApp if that number is
 already verified. The second pass re-sends the appropriate welcome the moment a channel becomes
 verified — so a candidate who signs up with an email and password, then verifies their address
@@ -4716,8 +4733,11 @@ fires on first verification only, not on a later number change.
 There is deliberately no welcome SMS. The welcome already goes out over email, WhatsApp and
 in-app, none of which cost money per message.
 
-**The onboarding sequence.** Three messages at day one, day three and day seven, on the
-notification centre, email, mobile push and browser push.
+**The onboarding sequence.** Three messages at day one, day three and day seven, in the
+notification centre and by email. They are not pushed: tips are no reason to interrupt
+someone, and since push can only be switched off as a whole, a person annoyed by them would
+lose the alerts that matter too. The same goes for the promotional digests; only "saved jobs
+closing" and "applications awaiting review", which are time-bound and ask for action, push.
 
 | Track          | Day 1                               | Day 3                            | Day 7                                    |
 | -------------- | ----------------------------------- | -------------------------------- | ---------------------------------------- |
@@ -4748,12 +4768,19 @@ quietly polling all day.
 
 **The dropdown.** The eight most recent notifications, each with an icon and colour keyed to its
 type (information, success, warning, error), unread rows tinted and marked with a dot, a "Mark
-all read" action, and each row linking to whatever it is about.
+all read" action, and each row linking to whatever it is about. Until the browser has been
+asked, the top of the dropdown offers "Turn on notifications" (with "Not now" to hide it).
 
 **The full history.** A paginated page, twenty per page, with filter tabs for all, unread, and
 each of the four types, plus role-specific category tabs — candidates can filter to new jobs at
 followed companies and company updates, employers to new followers and new company reviews,
-super-admins to auto-flagged reviews.
+super-admins to auto-flagged reviews. Notifications sit in one panel under day headings
+(Today, Yesterday, Last 7 days, then by month). Each shows an icon for what it is about (a
+job, an application, billing, security, the team…) tinted by how serious it is, its title and
+message, a plain-language category label and when it arrived (the exact time on hover).
+Unread ones stand out with a soft tint, a dot and a bold title. Opening one marks it read,
+and a single click marks it read without opening it. The page header shows how many are
+unread. It works the same from a small phone to a wide screen.
 
 **Live delivery.** When a message is generated while the user has a tab open, it appears
 instantly — the platform pushes it over a persistent connection and the tab shows a toast and
@@ -4812,7 +4839,7 @@ added where the address is verified, WhatsApp where the number is verified.
 | All openings on your job are filled         | Employer            | In-app, push                  |
 | Matching candidates were found for your job | Employer            | In-app, push, email, WhatsApp |
 | A company you follow posted a job           | Candidate           | In-app                        |
-| Your job expires in N days                  | Employer            | In-app, push, email           |
+| Your job expires in N days                  | Employer            | In-app, push, email, WhatsApp |
 | Your job has had no applications            | Employer            | In-app, email                 |
 | A new job alert match                       | Candidate           | In-app, push, email, WhatsApp |
 
@@ -4831,32 +4858,31 @@ because "we found 1 new job for you" reads badly and a template cannot be rephra
 
 ### 7.10 Mobile and browser push
 
-Push is the channel that reaches someone when Hire Adda is closed. The platform supports both
-mechanisms, because they cover different devices.
+Push is the channel that reaches someone when Hire Adda is closed.
 
-**Mobile push** runs through Firebase Cloud Messaging. When a signed-in user grants permission,
-their device registers a token against their account, recording the platform (Android, iOS or
-web) and a device name. A single message is then delivered to every one of that user's registered
-devices at once.
+**Browser notifications** run on the open web-push standard with the platform's own signing
+keys, in every modern browser on computers and phones (on iPhone and iPad, once Hire Adda is
+added to the Home Screen). The browser asks for permission only when the person clicks "Turn on
+notifications", in the bell's dropdown or in settings; browsers ignore a request that a click
+didn't start, and a refusal is hard to undo, so the platform never asks on page load. Settings
+show whether this browser has them on, has blocked them (with where to allow them again), or
+hasn't been asked yet.
 
-**Browser push** runs on the open web-push standard with the platform's own signing keys, so it
-works without Firebase in browsers that support it. If browser push cannot be established for any
-reason, registration falls back to the Firebase token instead, so the user still gets push.
+**They belong to the sign-in.** A browser's subscription is tied to the session it was made
+under. Signing out, being signed out elsewhere, a session expiring or an account being
+suspended removes it, and the browser itself unsubscribes on sign-out, so a shared or café
+computer never shows the previous person's notifications.
 
-Both are self-cleaning, which matters because token lists otherwise rot. When a mobile push comes
-back reporting that a token is no longer registered or is invalid, that token is deleted
-immediately. When a browser push subscription returns "gone" or "not found" — the browser was
-uninstalled, the permission revoked, the profile wiped — that subscription is removed rather than
-retried three times. Registering a device that already belongs to another account reassigns it, so
-a shared handset does not keep pushing to the previous user.
+Each notification carries a title, a body and the page it is about. Every one is shown
+separately, never replacing the one before, and tapping it opens that page, or focuses a tab
+already on it. While someone is looking at Hire Adda, the page shows it as a pop-up instead of
+a second, system notification (Safari and iPhones always show the system one). A push waits up
+to a day for a device that is offline; after that the bell still has it.
 
-A push notification carries a title, a body and a destination. Tapping it focuses an already-open
-Hire Adda tab on that page if one exists, and otherwise opens a new one. Notifications received
-while the tab is in the foreground appear as an in-page toast instead, so the user is not
-double-notified.
-
-Both channels can be switched off by the user individually, and both have a platform-wide runtime
-switch for operational use.
+**Mobile push** through Firebase Cloud Messaging is kept ready for a Hire Adda phone app; there
+is none yet, so browsers no longer use it. Both kinds are self-cleaning: a token or subscription
+the push service reports as gone is deleted rather than retried. Browser notifications can be
+switched off by the user, and push has a platform-wide runtime switch for operational use.
 
 ---
 
@@ -5390,12 +5416,12 @@ This is the part clients most often ask about, so it is specified exactly.
 
 #### 8.9.1 Before it ends
 
-| When                         | What happens                                                                                                                                                                    |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Seven days out               | The credits page and the dashboard strip switch to a warning tone showing the days remaining                                                                                    |
-| Three days out               | The header alert dot turns to a warning: "Plan expires in N days", linking into the billing area                                                                                |
-| Seven, three and one day out | For plans where the holder has switched auto-renew on, a renewal reminder goes out across in-app, email, WhatsApp and push, dispatched at 9am India time                        |
-| One day out                  | For one-time plans set to auto-renew, a separate daily nudge at 6am India time says the plan expires tomorrow — skipped automatically when a follow-up plan is already in place |
+| When                         | What happens                                                                                                                                                                         |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Seven days out               | The credits page and the dashboard strip switch to a warning tone showing the days remaining                                                                                         |
+| Three days out               | The header alert dot turns to a warning: "Plan expires in N days", linking into the billing area                                                                                     |
+| Seven, three and one day out | For plans where the holder has switched auto-renew on, a reminder that the plan renews automatically on its date goes out across in-app, email, WhatsApp and push, at 9am India time |
+| One day out                  | For one-time plans set to auto-renew, a separate daily nudge at 6am India time says the plan expires tomorrow — skipped automatically when a follow-up plan is already in place      |
 
 Every reminder is written to a deduplication record before it is sent, so a re-run of the daily sweep produces nothing. The sweep handles up to 500 plans per reminder window and up to 200 auto-renew nudges per run.
 
@@ -6356,13 +6382,15 @@ Every posting has an end. Three scheduled processes manage it.
 
 **Expiry.** The sweep runs under an exclusive lock so overlapping instances cannot double-process
 the same batch. It flips the whole batch in a single write, removes each posting from search, and
-sends the company owner a warning-level notification titled "Job Expired" across in-app, email,
-mobile push and browser push, linking directly to the posting.
+sends the company owner a warning-level notification titled "Job Expired" in-app, by mobile and
+browser push, by email and on WhatsApp, linking directly to the posting and saying how to post it
+again. The candidates still waiting on it are told it closed. (Until 11 November 2026 the email
+was named but never sent, and applicants heard nothing.)
 
 **Warning.** Each morning Hire Adda finds up to 200 open postings expiring within three days that
 have either never been warned or were last warned more than twenty-four hours ago, works out the
-exact days remaining, and sends: "Job Expiring Soon — expires in N day(s). Renew it to keep it
-visible."
+exact days remaining, and sends "Job Expiring Soon" in-app and by push. The first warning for a
+posting also goes by email and on WhatsApp; the daily repeats stay in the app.
 
 **Renewal** is the employer acting on that warning. There are two routes: extend the expiry date
 through the edit form, subject to the plan's validity cap, or clone the posting into a fresh
@@ -6382,7 +6410,9 @@ location usually helps." Up to a hundred of these are sent per run, in-app and b
 **Dormant employer.** A company whose owner has not been active for fourteen days while jobs are
 still open triggers a different message. If applications are sitting unread it leads with them —
 "N applicant(s) waiting for you" — and otherwise says "Your jobs are still live". Up to fifty of
-these go out per run.
+these go out per run, in-app and by email, and one company hears this at most once a week. (Until
+11 November 2026 neither nudge's email was actually sent, and a dormant company was nudged every
+day.)
 
 Because this is unsolicited mail, three restraints apply. No posting can generate two nudges of
 any kind within seven days. Postings expiring within three days are skipped entirely and left to
@@ -7040,14 +7070,15 @@ Shortlisted or Selected state without waiting for a refresh.
 Selecting rows in the CV database or the saved-candidates list — a checkbox per card, plus
 select-and-deselect-all-on-page — reveals a bulk bar.
 
-| Bulk action    | What it does                                                                    |
-| -------------- | ------------------------------------------------------------------------------- |
-| Save All       | Saves every selected candidate to the saved list in one pass                    |
-| Shortlist      | Opens the job picker once and applies the choice to the whole selection         |
-| Unlock         | Spends CV unlocks across the selection, skipping anyone already unlocked        |
-| Export         | Queues a spreadsheet export of the selected candidates and emails it when ready |
-| Export Resumes | Queues a bundled resume download and emails a link when ready                   |
-| Clear          | Drops the selection                                                             |
+| Bulk action        | What it does                                                                                       |
+| ------------------ | -------------------------------------------------------------------------------------------------- |
+| Save All           | Saves the selected candidates to the saved list; anyone already saved stays saved                  |
+| Shortlist to a job | Opens the job picker once and shortlists the selected candidates shown for that job, one at a time |
+| Unlock             | Spends CV unlocks across the selection, skipping anyone already unlocked                           |
+| Export             | Queues a spreadsheet export of the selected candidates and emails it when ready                    |
+| Export Resumes     | Queues a bundled resume download and emails a link when ready                                      |
+| Remove from saved  | On the saved-candidates screen: takes the selection off the saved list, after a confirm            |
+| Clear              | Drops the selection                                                                                |
 
 Bulk unlock is careful with the employer's money. It first filters the selection down to
 rows that are genuinely still locked, then unlocks them one at a time, tallying the result,
@@ -7055,6 +7086,13 @@ and reports back precisely: "3 unlocked (3 CV unlocks used) · 2 already unlocke
 failed." Freshly unlocked contacts are held in the page's own session state, because the
 search results are cached for sixty seconds and would otherwise keep showing the locked
 version for a minute after the employer paid.
+
+Bulk shortlisting follows the rule for shortlisting one candidate: adding someone whose contact
+is still locked uses a CV unlock, so the job picker says how many of the selection are locked and
+how many unlocks are left, and one candidate it can't add (no unlocks left, say) doesn't stop the
+rest. Saving and removing in bulk only ever save, or only ever remove. Before 11 November 2026 the
+bar's Shortlist button did nothing, and Save All toggled each candidate, so anyone already saved
+was removed instead.
 
 Both exports run as background work rather than blocking the browser, which is what makes
 them safe on a thousand-row selection. On the saved-candidates screen the two export
@@ -7529,7 +7567,10 @@ It reuses the entire vocabulary of the search screen — selection checkboxes, t
 shortlist and select, per-session unlock state, the comparison tray, and the unlock button on locked
 rows. The one difference is in the bulk bar: the two export actions are premium-gated to CV
 Enterprise, while unlock is always available, because unlocking spends credits rather than requiring
-a plan feature.
+a plan feature. The bar also shortlists the selection to a job and removes it from the saved list
+(after a confirm). Shortlist and Select on this screen found no one before 11 November 2026: the
+list names each candidate by their account, and the shortlist step only understood the search's
+profile identifiers. It now takes either.
 
 Because saving is free, the saved list applies exactly the same contact paywall as search. A saved
 candidate is not an unlocked candidate, and their resume stays behind the same gate.
@@ -8785,7 +8826,10 @@ The scheduling rules are tight, because a loose downgrade would be a way to mint
 
 Expiry is swept **every hour, at quarter past the hour** — not nightly. That choice is deliberate: an hourly sweep means an employer whose plan lapses at midday is not left in an ambiguous state for the rest of the day. The sweep flips lapsed plans to expired in one pass, applies any scheduled downgrade that has now matured, and then runs a catch-up pass over pending changes whose source plan already left the active state, so a worker restart mid-sweep cannot strand a scheduled change.
 
-Two other schedules protect employers from surprise. **Renewal reminders** go out at 09:00 IST daily, covering plans expiring in seven days, three days and one day, delivered in-app, by email, over WhatsApp and as a push notification, with each channel recorded so a re-run never double-messages. Up to 500 plans and 500 subscriptions are covered per reminder window. A separate **auto-renew nudge** runs at 06:00 IST, looking 24 hours ahead for one-time plans marked to auto-renew that have no successor yet, telling the employer their plan expires tomorrow; it covers up to 200 accounts per run.
+Two other schedules protect employers from surprise. **Renewal reminders** go out at 09:00 IST daily, covering plans expiring in seven days, three days and one day, delivered in-app, by email, over WhatsApp and as a push notification, with each channel recorded so a re-run never double-messages. For a plan that renews by itself the
+message says it renews automatically on its date. Until 11 November 2026 these reached holders
+in-app and by push only, and the day-before one could arrive as "expires… renew now", an
+invitation to buy the plan a second time. Up to 500 plans and 500 subscriptions are covered per reminder window. A separate **auto-renew nudge** runs at 06:00 IST, looking 24 hours ahead for one-time plans marked to auto-renew that have no successor yet, telling the employer their plan expires tomorrow; it covers up to 200 accounts per run.
 
 Unpaid orders are swept hourly too. Separately, every order created is polled against Razorpay after 30 seconds and then every 30 seconds for up to 30 minutes, and a sweep every five minutes catches any order older than a minute that is still inside its payment window. Between the payment notification from Razorpay, the browser's own confirmation and these two safety nets, a payment that succeeded at the bank but failed to reach the platform still activates the plan.
 
@@ -9643,15 +9687,19 @@ is an ordinary help-desk capability, and offering "administrator" here would let
 mint a peer. The service refuses it independently; the screen simply stops advertising an action
 that would be rejected.
 
-**Bulk operations.** Selecting rows raises a bar showing the count, with five actions:
+**Bulk operations.** Selecting rows raises a bar showing the count, with nine actions:
 
-| Bulk action           | Behaviour                                                                                                 |
-| --------------------- | --------------------------------------------------------------------------------------------------------- |
-| Export to spreadsheet | Queued in the background; the operator is told the file will arrive by email                              |
-| Export to Excel       | The same, in Excel format                                                                                 |
-| Notify                | A modal for title, message and type (information, success, warning, error), delivered in-app and by email |
-| Suspend               | Optional reason; warns that the selected people cannot log in until reactivated                           |
-| Activate              | Applies only to accounts currently suspended                                                              |
+| Bulk action           | Behaviour                                                                                                                                                                                                                                                                                                            |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Export to spreadsheet | Downloads straight away: name, email, phone numbers, role, status, verifications, company, location, profile completeness, when they joined and were last active. Only accounts the operator may act on are included, and the export is audited. (Until 11 November 2026 it promised an email and produced nothing.) |
+| Export to Excel       | The same, as an Excel sheet                                                                                                                                                                                                                                                                                          |
+| Notify                | A modal for title, message and type (information, success, warning, error), delivered in-app and by email                                                                                                                                                                                                            |
+| Suspend               | Optional reason; warns that the selected people cannot log in until reactivated                                                                                                                                                                                                                                      |
+| Activate              | Lifts a suspension or a deactivation (until 11 November 2026 it skipped deactivated accounts)                                                                                                                                                                                                                        |
+| Deactivate            | Each account is deactivated, signed out of every device and told; never the operator's own                                                                                                                                                                                                                           |
+| Sign out everywhere   | Every session of each account ends; they can sign in again straight away                                                                                                                                                                                                                                             |
+| Password reset links  | Emails each active candidate and employer a one-hour link; staff, suspended and deactivated accounts are skipped and counted                                                                                                                                                                                         |
+| Delete                | The operator types DELETE; each account gets the same checks and clean-up as deleting one, and any refused (an employer who still owns a team, say) are listed with the reason                                                                                                                                       |
 
 Every bulk operation is scoped before it runs. A bulk action carries its targets in the body
 rather than the address, so the platform independently narrows the target set: an administrator
@@ -9785,9 +9833,12 @@ count. Six actions sit alongside:
 | Flag    | Requires a written reason and moves the post back to draft            |
 | Delete  | Behind a confirmation; the post is also removed from the search index |
 
-**Bulk approve** and **bulk delete** are available on a selection, each behind its own
-confirmation. Both run one job at a time rather than as a single sweep, so a partial failure
-stops at a known point instead of leaving an unknown subset applied.
+**Bulk actions** match the per-post ones, each counted by the selected posts it fits and each
+behind its own confirmation: approve or reject posts waiting for review, take down or flag live
+posts, reopen closed or expired ones, and delete. Rejecting and taking down ask for one reason,
+which every employer concerned is shown. Each runs one job at a time rather than as a single
+sweep. A moderation refused for one post doesn't stop the rest, and the operator is told how
+many weren't done and why; bulk delete stops at the first failure, at a known point.
 
 Approving a post and killing one are treated as different trust decisions, so rejecting or
 closing requires a capability that approving does not.
@@ -10685,9 +10736,10 @@ the search document is removed afterwards so the listing disappears from results
 onto the platform's Kafka stream, which feeds the analytics warehouse; the volume and reasons
 for rejections are therefore reportable rather than anecdotal.
 
-**Bulk actions.** Selecting several postings raises a bar offering bulk approve and bulk delete,
-each behind its own confirmation. Both run **one posting at a time** rather than as a single
-sweeping operation. That is slower by design: if the seventh of twenty fails, the operator knows
+**Bulk actions.** Selecting several postings raises a bar offering, for the postings in a fitting
+state, approve or reject (waiting for review), take down or flag (live), reopen (closed or
+expired) and delete, each behind its own confirmation. All run **one posting at a time** rather
+than as a single sweeping operation. That is slower by design: if the seventh of twenty fails, the operator knows
 exactly where it stopped and what state the estate is in, instead of holding an unknown partial
 result.
 
@@ -12311,29 +12363,36 @@ delivery rate and read rate as percentages, alongside its current approval statu
 and any rejection reason. These figures are computed from Hire Adda's own delivery records, so they
 are available immediately and do not depend on Meta's reporting lag.
 
-#### The 45 transactional templates
+#### The 66 transactional templates
 
 Separately from templates staff author for campaigns, the platform's own automated messages use a
-fixed, documented library of **45 templates — 5 marketing, 3 authentication and 37 utility**. Of
-these, 22 carry a dynamic link button and 3 carry a copy-code button; the rest are text only. All
+fixed, documented library of **66 templates — 5 marketing, 3 authentication and 58 utility**. Of
+these, 43 carry a dynamic link button and 3 carry a copy-code button; the rest are text only. All
 are in English, and none uses a header, header media or footer. Every one must be created and
 approved in Meta's WhatsApp Manager before it will deliver.
 
-| Group                         | Messages                                                                                                                                                                                                                                                                               |
-| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Authentication and onboarding | Welcome message, one-time password, profile completion reminder                                                                                                                                                                                                                        |
-| Jobs and applications         | Job alert, interview invitation, application status update, job offer, job match, new application received, application submitted, application withdrawn, job posted, job match digest                                                                                                 |
-| Support and account           | Support ticket reply, ticket status update, administrator alert, document request, account status changed, verification result, data export ready                                                                                                                                      |
-| Billing and payments          | Order placed, payment successful, payment failed, subscription renewed, subscription renewal failed, subscription activated, subscription cancelled, renewal reminder, plan expired, refund processed, custom quote ready, fraud alert, quote received, plan upgraded, plan downgraded |
-| Security                      | Security alert, password reset, recovery code for two-factor sign-in, two-factor settings changed, email address changed, sessions revoked                                                                                                                                             |
-| Engagement and workflow       | Team invitation, team ownership transferred, new vendor lead, assisted hiring delivered                                                                                                                                                                                                |
+Each event has its own template, with the event stated in the template's fixed wording. Meta
+decides whether a template is a utility or a marketing message from that wording, and when a
+blank to be filled in carries the event itself it cannot tell what the message is for and files
+it as marketing. That happened on 11 November 2026 to an early combined template for every
+change to a job posting; it, and a matching one for every change to a company, were split
+into a template per event (four and five) the same day, before either was ever sent.
+
+| Group                         | Messages                                                                                                                                                                                                                                                                                                                                                                                         |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Authentication and onboarding | Welcome message, one-time password, profile completion reminder                                                                                                                                                                                                                                                                                                                                  |
+| Jobs and applications         | Job alert, interview invitation, application status update, job offer, job match, new application received, application submitted, application withdrawn, job posted, job match digest, candidates matched to a job, job posting not approved, job posting taken down, job posting about to expire, job posting expired                                                                          |
+| Support and account           | Support ticket reply, ticket status update, ticket awaiting your reply, ticket feedback request, hiring enquiry received, administrator alert, document request, account status changed, verification result, data export ready, company held for a check, company restricted, company cleared (check passed or restriction lifted), look-alike account alert, company verification due again    |
+| Billing and payments          | Order placed, payment successful, payment failed, subscription renewed, subscription renewal failed, subscription activated, subscription cancelled, renewal reminder (plans that don't renew by themselves), upcoming automatic renewal, plan expired, refund requested, refund not approved, refund processed, custom quote ready, fraud alert, quote received, plan upgraded, plan downgraded |
+| Security                      | Security alert, password reset, recovery code for two-factor sign-in, two-factor settings changed, email address changed, sessions revoked                                                                                                                                                                                                                                                       |
+| Engagement and workflow       | Team invitation, team ownership transferred, a request to join the team, new vendor lead, vendor response, assisted hiring delivered, requirement call booked, requirement call reminder, assisted hiring brief reminder                                                                                                                                                                         |
 
 The three authentication templates use Meta's fixed one-time-password format with a copy-code
 button and a stated expiry — ten minutes for the sign-in code, sixty minutes for password reset and
 ten minutes for the two-factor recovery code.
 
 Two operational conventions in this library prevent real failures. Link buttons carry only the page
-path, with the domain configured once inside Meta, so a domain change never requires 22 template
+path, with the domain configured once inside Meta, so a domain change never requires 43 template
 resubmissions. And every value inserted into a template — a job title pasted from a job
 description, for instance — is stripped of line breaks, tabs and runs of spaces before it is sent,
 because Meta rejects an entire message when a parameter contains any of them.
@@ -13249,7 +13308,7 @@ On top of those, every custom field on the contact is available by name — so a
 
 The rendering engine then does five more things to every message:
 
-1. Detects whether the body is a complete HTML document or a fragment, and wraps a fragment in the branded layout.
+1. Detects whether the body is a complete HTML document or a fragment, and wraps a fragment in the branded layout. That layout, the same one every system email uses, opens its footer with round LinkedIn, X, Facebook and Instagram icons linking to Hire Adda's own pages; a complete document gets the same icons with its footer. A message that already links to those pages, through a footer of its own for instance, doesn't get a second row.
 2. Appends the template's footer snippet, then — for marketing mail only — the compliance footer with a visible unsubscribe link, a manage-preferences link and the configured physical mailing address.
 3. Rewrites every trackable link to carry the campaign's five campaign-tracking parameters (source, medium, campaign, term and content), without overwriting parameters already present, and wraps each one through the signed click tracker. A link can be excluded from tracking by marking it up as such.
 4. Adds a one-pixel invisible open tracker, when open tracking is on.
@@ -15050,21 +15109,21 @@ The sections below enumerate what each area actually contains, in the language t
 
 The largest people-facing area, and the one that is split most carefully. Candidates and employers are separate subjects throughout, because "give them candidates but not employers" is the single most common scoping request on a job platform.
 
-| Group                 | Actions that can be granted independently                           |
-| --------------------- | ------------------------------------------------------------------- |
-| Candidate account     | View, Suspend, Activate, Deactivate, Delete                         |
-| Candidate credentials | Reset password, Change email, Change mobile, Change WhatsApp number |
-| Candidate sessions    | View active sessions, Revoke sessions                               |
-| Candidate profile     | View, Edit, Manage avatar, Access resume, View contact fields       |
-| Candidate activity    | View applications, View verifications, View audit trail             |
-| Employer account      | View, Suspend, Activate, Deactivate, Delete                         |
-| Employer credentials  | Reset password, Change email, Change mobile, Change WhatsApp number |
-| Employer sessions     | View active sessions, Revoke sessions                               |
-| Company profile       | View, Edit, Manage branding, View contact fields                    |
-| Employer activity     | View posted jobs, View verifications, View audit trail              |
-| Provisioning          | Create a candidate or employer account                              |
-| Bulk operations       | Bulk export, Bulk notify, Bulk suspend, Bulk activate               |
-| Staff accounts        | View, Create, Edit, Delete — all four reserved to Super Admins      |
+| Group                 | Actions that can be granted independently                                                                                     |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Candidate account     | View, Suspend, Activate, Deactivate, Delete                                                                                   |
+| Candidate credentials | Reset password, Change email, Change mobile, Change WhatsApp number                                                           |
+| Candidate sessions    | View active sessions, Revoke sessions                                                                                         |
+| Candidate profile     | View, Edit, Manage avatar, Access resume, View contact fields                                                                 |
+| Candidate activity    | View applications, View verifications, View audit trail                                                                       |
+| Employer account      | View, Suspend, Activate, Deactivate, Delete                                                                                   |
+| Employer credentials  | Reset password, Change email, Change mobile, Change WhatsApp number                                                           |
+| Employer sessions     | View active sessions, Revoke sessions                                                                                         |
+| Company profile       | View, Edit, Manage branding, View contact fields                                                                              |
+| Employer activity     | View posted jobs, View verifications, View audit trail                                                                        |
+| Provisioning          | Create a candidate or employer account                                                                                        |
+| Bulk operations       | Bulk export, Bulk notify, Bulk suspend, Bulk activate, Bulk deactivate, Bulk sign out, Bulk password reset links, Bulk delete |
+| Staff accounts        | View, Create, Edit, Delete — all four reserved to Super Admins                                                                |
 
 Three of those groupings deserve a note, because the split is the point:
 
@@ -15199,9 +15258,9 @@ View follow relationships and per-company follower lists; view statistics.
 
 View employer team membership; revoke a member's seat.
 
-#### Analytics (7)
+#### Analytics (8)
 
-Overview dashboard, user analytics, job analytics, application analytics, live counters, trending.
+Overview dashboard, user analytics, job analytics, application analytics, live counters, trending, and conversions and tracking (conversions, funnels and where people leave them, forms, traffic sources and campaigns, which tags load).
 
 #### Reports and exports (11)
 
@@ -15214,6 +15273,7 @@ View available report datasets, preview a report, generate a report, and the can
 | Audit logs                    | View                                                                         |
 | Feature flags                 | View                                                                         |
 | System configuration          | View, Edit                                                                   |
+| Tags and conversion settings  | View, Edit                                                                   |
 | Transactional email templates | View, Preview, Test send                                                     |
 | Job queues                    | Reserved to Super Admins                                                     |
 | Event stream                  | View recent events, Dead-letter queue, Replay — all reserved to Super Admins |
@@ -15349,7 +15409,7 @@ Permissions decide _what_ you may do. This decides _who_ you may do it to. The s
 
 The platform loads the target's role before acting and refuses with "Only a super-admin can manage admin accounts" whenever the target is staff. Super Admins pass. An unrecognised identifier is allowed through to produce an ordinary "not found", rather than a refusal that would confirm the account exists.
 
-Bulk operations carry their targets differently, so they are protected separately: bulk export, bulk notify, bulk suspend and bulk activate all restrict themselves to candidate and employer accounts before doing anything. Without that, an Admin holding bulk suspend could submit a colleague's identifier and lock them out of the console, and a bulk export would export the staff roster itself.
+Bulk operations carry their targets differently, so they are protected separately: bulk export, notify, suspend, activate, deactivate, sign out, password reset links and delete all restrict themselves to candidate and employer accounts before doing anything. Without that, an Admin holding bulk suspend could submit a colleague's identifier and lock them out of the console, and a bulk export would export the staff roster itself.
 
 #### Subject-aware checks
 
@@ -17261,7 +17321,7 @@ This is the practical answer to "what control does a user actually have over the
 
 When an account is finally erased, everything attached to it goes with it — its sessions, its renewal credentials, its passkeys, its known devices, its login-location history, its notification registrations and its consent records. There is no orphaned residue.
 
-**Data export.** A user can request an export of their data from account settings. The platform accepts the request immediately, assembles the file in the background, and emails it as an attachment — deliberately as an attachment rather than a download link, so no copy of a person's complete data sits in cloud storage waiting to be found. The export contains the account record, the profile, saved jobs, verification requests, the most recent 500 notifications, the consent ledger, known devices, the last 100 sign-in locations and the last 500 audited actions. It contains **no password hash, no two-factor secret and no session credentials** — a data export is not an account takeover kit. Compliance exports are queued ahead of commercial bulk exports, so a personal data request never waits behind an employer's candidate download.
+**Data export.** A user can request an export of their data from account settings. The platform accepts the request immediately, assembles the file in the background, and emails it as an attachment — deliberately as an attachment rather than a download link, so no copy of a person's complete data sits in cloud storage waiting to be found. (Until 11 November 2026 the email went out without the file; it now carries it.) The export contains the account record, the profile, saved jobs, verification requests, the most recent 500 notifications, the consent ledger, known devices, the last 100 sign-in locations and the last 500 audited actions. It contains **no password hash, no two-factor secret and no session credentials** — a data export is not an account takeover kit. Compliance exports are queued ahead of commercial bulk exports, so a personal data request never waits behind an employer's candidate download.
 
 ---
 
@@ -17316,6 +17376,26 @@ Every value quoted in this chapter — the password length, the composition rule
 Two of those configurations are published for the browser to read, so the sign-up form, the strength meter, the resend countdown and the inactivity warning all show exactly the rules the server will enforce. When the business decides to tighten a rule, it is changed once and it takes effect everywhere.
 
 ---
+
+### 30.19 The public security page and vulnerability disclosure
+
+Hire Adda publishes a Security page (`/security`) that explains, in plain terms, how accounts, data and the platform are protected, and sets out its vulnerability disclosure policy: how to report a security problem (to security@hireadda.in), what is in scope and what is not, the rules a researcher must follow, how quickly the team responds (an acknowledgement within 3 business days, a first assessment within 7, updates every 14 days, and fix targets by severity), a safe harbour for good-faith research, and a hall of thanks for those who report valid issues (there is no paid bug bounty). It also tells users how to stay safe: two-step verification and passkeys, that Hire Adda never asks for passwords or codes, and that payments happen only through the account's checkout.
+
+The machine-readable `security.txt` file points researchers to this policy and to the acknowledgements, and the page is listed in the robots rules, the XML sitemap, the human site map and the AI-assistant guides (`llms.txt`). Everything it claims is a protection the platform actually has, so it is reviewed whenever those protections change, and at least once a year.
+
+### 30.20 Legal & Docs: every policy and document in one place
+
+Hire Adda gathers every policy and reference document on one page, Legal & Docs (`/legal`). It is reachable from the Resources menu in the site header (on phones too) and from the human site map. The page is organised in five groups, each with a jump link at the top:
+
+| Group                     | What it lists                                                                                          |
+| ------------------------- | ------------------------------------------------------------------------------------------------------ |
+| Legal policies            | Terms of Service, Privacy Policy, Cookie Policy, Refund Policy, Disclaimer and Accessibility Statement |
+| Security                  | The security page and the machine-readable security.txt                                                |
+| Developer documentation   | The developers overview, webhooks and the integrations API                                             |
+| Job feeds and the crawler | Job feeds and the push API for employers, and HireAddaBot for careers-site owners                      |
+| Machine-readable files    | robots.txt, the sitemap index, llms.txt, ai.txt, and the RSS, Atom and JSON job feeds                  |
+
+Each entry carries a one-line summary and who it is mainly for. A closing panel gives the addresses for privacy and security questions, with one-tap routes to the contact page, the Help Centre, the cookie settings and the site map. The page works from the narrowest phones to wide desktops. It is listed in the robots rules, the XML sitemap, the human site map and the AI-assistant guides, and it describes itself to search engines as a collection of the documents it lists.
 
 ## 31. Fraud Prevention and Abuse Control
 
@@ -17713,7 +17793,11 @@ The choice is stored for one year. It can be reopened at any time from the "Mana
 
 #### Enforcement, not decoration
 
-The analytics and advertising integrations do not load and then check consent. They check consent first and only then inject themselves. Google Analytics 4, Google Tag Manager and the Meta advertising pixel each read the stored preference before any script is added to the page. A visitor who rejects analytics is not counted; a visitor who rejects marketing is not retargeted.
+The analytics and advertising integrations do not load and then check consent. They check consent first and only then inject themselves: every one of the seventeen tags reads the stored preference before any script is added to the page. A visitor who rejects analytics is not counted by them; a visitor who rejects marketing is not retargeted. Google's tags also receive the choice in Google's own consent format (Consent Mode v2), so they behave correctly however they are configured.
+
+A first choice takes effect on the same page, without a reload, so the campaign a visitor arrived from is not lost. No tag loads on the staff consoles, or on pages whose address carries a private link or an email address (password reset, email verification, company claim, employer notices, employment verification, the help desk's ticket links), and the sign-in page no longer puts an email address into the page address when it sends someone to reset a password or verify an email.
+
+Hire Adda's own measurement (section 38.18) works within the same choice: with analytics consent it remembers the visit (a first-party `ha_trk` cookie for the session and its source, and a visitor id in local storage); without it, nothing is stored, and a visit is counted without anything that identifies it.
 
 #### The four categories, as published
 
@@ -18967,7 +19051,7 @@ Each result carries highlighted match fragments: the full title and skill list w
 
 Every job search returns not just results but a live count for every filter option, computed against the current result set. That is what makes the filter sidebar useful rather than decorative — a visitor can see there are 42 remote roles before clicking "remote".
 
-**Filters available on job search:** location, multiple cities at once (including excluded cities), job type, remote flag, work mode, shift type, industry, department, experience level, education required, experience range (expressed as a band, an open-ended minimum, or a single number), minimum salary, maximum salary, skills (all-of, any-of, or excluded), company type, company size, posted-after and posted-before dates, tags, urgency level, featured only, walk-in only, role category, salary type, expiring within a chosen number of days, distance from a point, functional area, notice-period preference, accessibility-friendly roles, visa sponsorship available, gender preference, and diversity tags.
+**Filters available on job search:** location, multiple cities at once (including excluded cities), job type, remote flag, work mode, shift type, industry, department, experience level, education required, experience range (expressed as a band, an open-ended minimum, or a single number), minimum salary, maximum salary, skills (all-of, any-of, or excluded), a single company, company type, company size, posted-after and posted-before dates, tags, urgency level, featured only, walk-in only, role category, salary type, expiring within a chosen number of days, distance from a point, functional area, notice-period preference, accessibility-friendly roles, visa sponsorship available, gender preference, and diversity tags.
 
 Two rules are always applied whether the visitor asks for them or not: only open roles are returned, and postings an employer marked internal-only are never shown to candidates.
 
@@ -19140,7 +19224,7 @@ Every recommendation surface is cached for five minutes per user. An employer wi
 
 A job alert is a saved search plus a cadence: the candidate saves the filters and chooses instant, daily, weekly, or off. Daily is the default. A candidate may hold up to ten alerts.
 
-An hourly job checks every active alert and decides whether it is due — at least an hour since the last send for instant, 24 hours for daily, 168 hours for weekly — and an alert that has never fired is always due. A due alert re-runs its saved filters restricted to postings created since the last notification, so only genuinely new roles count. When there are matches, one notification goes out across in-app, mobile push and web push, adding email for email-verified users and WhatsApp for WhatsApp-verified users. The email lists up to five roles with title, company and location; the WhatsApp message names the top role. The alert's timestamp and new-match counter are updated whether or not anything was sent.
+An hourly job checks every active alert and decides whether it is due — at least an hour since the last send for instant, 24 hours for daily, 168 hours for weekly — and an alert that has never fired is always due. A due alert re-runs its saved filters restricted to postings created since the last notification, so only genuinely new roles count. When there are matches, one notification goes out in the app and as a browser notification, adding email for email-verified users and WhatsApp for WhatsApp-verified users. The email lists up to five roles with title, company and location; the WhatsApp message names the top role. The alert's timestamp and new-match counter are updated whether or not anything was sent.
 
 ### 35.15 Speed, cost and graceful degradation
 
@@ -19709,25 +19793,23 @@ Only six places in the entire platform are permitted to send an SMS, all of them
 
 ### 36.13 Push notifications and browser notifications
 
-Two independent push systems run side by side, so a failure in one does not silence the other.
+Two push systems exist: Web Push for every browser, on computers and phones, and Firebase Cloud Messaging, kept ready for a Hire Adda phone app. Browsers stopped using Firebase on 11 November 2026: its browser fallback never worked properly, and Web Push reaches every browser it could.
 
 #### Firebase Cloud Messaging
 
-Firebase carries push to installed apps and to browsers that registered through it. A device registers its token with the platform, tagged with its platform and a device name, and one send reaches every device a person has registered at once. If that same token later appears under a different account — the usual case being a shared handset — it is reassigned, so the previous account stops receiving pushes on a phone that is no longer theirs. A person can also remove a device explicitly, and ownership is checked when they do.
+Firebase carries push to installed apps (there is none yet; tokens a browser registered in the past are skipped). A device registers its token with the platform, tagged with its platform and a device name, and one send reaches every device a person has registered at once. If that same token later appears under a different account — the usual case being a shared handset — it is reassigned, so the previous account stops receiving pushes on a phone that is no longer theirs. A person can also remove a device explicitly, and ownership is checked when they do.
 
 The platform owns token hygiene: after every send it inspects each device's individual result and **permanently deletes any token the provider reports as unregistered or invalid**, so a stale device list never accumulates or wastes send attempts.
-
-Foreground messages surface as an in-page toast. Background messages are rendered by a service worker with the Hire Adda icon and badge.
 
 The whole integration degrades cleanly. If Firebase credentials are absent, or the feature switch is off, sends return a recorded no-op rather than throwing or retrying against a disabled service.
 
 #### Web Push in the browser
 
-Web Push is the standards-based browser channel, requiring no app and no Firebase account on the user's side, and using Hire Adda's own signing keys rather than any vendor's infrastructure. A browser is asked for permission, subscribes through its service worker, and registers the resulting subscription with the platform.
+Web Push is the standards-based browser channel, requiring no app and no Firebase account on the user's side, and using Hire Adda's own signing keys rather than any vendor's infrastructure. A browser is asked for permission only when the person clicks "Turn on notifications" (in the bell's dropdown or in settings), because browsers ignore a request that a click didn't start; it then subscribes through its service worker and registers the subscription with the platform. The subscription belongs to the sign-in it was made under: signing out, a session ending elsewhere or an account being suspended removes it, and the browser unsubscribes itself on sign-out, so a shared computer never shows the previous person's notifications.
 
-Expired subscriptions are handled properly: when a browser reports a subscription as gone, the platform deletes it immediately rather than retrying three times against a dead endpoint. If Web Push registration fails for any reason, the browser falls back to registering a Firebase token instead, so the person still receives notifications.
+Expired subscriptions are handled properly: when a browser reports a subscription as gone, the platform deletes it immediately rather than retrying three times against a dead endpoint. A push waits up to a day for a device that is offline, and important security notices go first.
 
-Notifications carry an icon, a badge, an optional grouping tag, a persistence flag and action buttons, and clicking one focuses an already-open Hire Adda tab on the right page rather than opening a duplicate.
+Notifications carry an icon, a badge, their own tag (so each is shown separately, never replacing the one before), a persistence flag and action buttons, and clicking one opens the page it is about, or focuses a Hire Adda tab already on it rather than opening a duplicate. While someone is looking at Hire Adda, the page shows it as an in-page pop-up instead of a second, system notification (Safari and iPhones always show the system one).
 
 Both push channels run on their own queues with three attempts, increasing delays and a thirty-second send timeout — Firebase at fifty jobs per second, Web Push at twenty — and both degrade to silence rather than error if their credentials are absent, so a deployment without push configured still functions completely. Delivery is entirely dependent on the user having granted browser or device permission, which the platform requests once, after sign-in, and never nags about again.
 
@@ -21189,6 +21271,64 @@ This is the single table that answers the question a business owner actually ask
 The pattern across that table is the point. **No single partner failure takes Hire Adda down.** Each one removes a specific enhancement, the platform states plainly on the dashboard which one is missing, and the core hiring workflow — post a job, find it, apply to it, review the applicant, hire — keeps running throughout.
 
 ---
+
+### 38.18 Conversion tracking, analytics and advertising tags
+
+Every step that matters to the business is measured, from the first visit to the purchase, and every analytics and advertising tool receives it in its own terms. Staff read it all on one page, Conversions (super admin, Analytics).
+
+#### What counts as a conversion
+
+| Conversion                 | When it counts                                                                                                                                                                                                                                                                                         |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Sign-up                    | An account is made: by email, Google, LinkedIn, Firebase, or claiming a company                                                                                                                                                                                                                        |
+| Email verified             | The sign-up's email is confirmed                                                                                                                                                                                                                                                                       |
+| Onboarding completed       | A candidate or employer finishes the setup wizard                                                                                                                                                                                                                                                      |
+| Profile 100% complete      | A candidate's profile is complete (counted once)                                                                                                                                                                                                                                                       |
+| Resume uploaded            | A candidate uploads a resume                                                                                                                                                                                                                                                                           |
+| Job posted                 | An employer posts a job (once per job)                                                                                                                                                                                                                                                                 |
+| Job application            | A candidate applies (once per application); applying on an employer's own site is counted separately                                                                                                                                                                                                   |
+| Lead                       | A contact form, hiring enquiry, custom quote request or a guest's support request (a call-back request included) is sent                                                                                                                                                                               |
+| Checkout started, Purchase | A plan's checkout opens; a payment goes through (subscription renewals included), with the amount paid                                                                                                                                                                                                 |
+| Call, WhatsApp, email      | Anyone taps one of Hire Adda's phone numbers, its WhatsApp or one of its email addresses anywhere on the site, or a candidate calls or WhatsApps a recruiter from a job. An employer contacting a candidate, or anyone contacting a vendor, is counted separately and is not an advertising conversion |
+| WhatsApp channel           | Someone opens Hire Adda's WhatsApp channel                                                                                                                                                                                                                                                             |
+| Lead to a vendor           | An employer sends a requirement to a vendor, or to the vendors that match it, from the vendor marketplace                                                                                                                                                                                              |
+| Calls from ads             | With Google Ads call conversions set up, visitors who came from an ad see a Google forwarding number in place of the helpline, and Google counts their calls                                                                                                                                           |
+| Job alert created, Sign-in | A job alert is set up; someone signs in, by any method                                                                                                                                                                                                                                                 |
+
+The conversions the platform itself is certain of (sign-ups, applications, jobs posted, leads, payments) are counted by the platform, not only by the visitor's browser, so an ad blocker or a closed tab does not hide them. The report shows, for each, how many the browser's tags also saw.
+
+#### Where people leave
+
+Ten journeys are followed step by step: the sign-up page where people choose candidate or employer, candidate sign-up, employer sign-up, sign-in, candidate onboarding, employer onboarding, posting a job, claiming a company, checkout (from the plans pages, the checkout and upgrade pages to the payment) and applying for a job. For each, the page shows how many people reached every step, how many left at it, how long the steps took, and how this differs by device and by traffic source, so a step where many people give up stands out. Every form on the site is measured the same way: how often it is started, sent, accepted, refused (and why, by error type) and left unfinished (and at which field). What people type is never recorded, only the name of the field.
+
+#### What new accounts go on to do
+
+The New accounts view follows every account made in a period, candidates and employers apart: how many confirmed their email, set up their profile or company, applied for a job or posted one, paid for a plan, and came back on a later day. It is counted from the accounts themselves, so every new account is included whatever it chose on the cookie banner.
+
+#### Where visitors come from
+
+Each visit's campaign (the `utm_` tags of a campaign link), referring site, landing page and, for ad clicks, which ad platform sent it, are kept with the visit, so the Sources tab shows visits, conversions and revenue by source, campaign and landing page.
+
+#### The tags, and what staff can change
+
+Google Analytics 4, Google Tag Manager, Google Ads, Microsoft Clarity, Contentsquare, PostHog, Adobe Analytics, Cloudflare Web Analytics, the Meta pixel, LinkedIn, Pinterest, Reddit, X, TikTok, Quora, Microsoft Advertising and Snapchat. Staff with the tag settings permission can, without a release:
+
+- switch any tag off (it then does not load at all);
+- connect Google Ads conversions (the account and a label for each conversion), with enhanced conversions;
+- set the LinkedIn and X conversion ids;
+- send conversions to Meta from the server too (Meta's Conversions API), counted once with the pixel's;
+- choose whether the platform sends its conversions to Google Analytics itself;
+- set Google Ads call conversions for the number shown on the site;
+- give each conversion a value in rupees, so the ad platforms can bid for the most valuable ones (a purchase always reports what was paid);
+- set how long the platform keeps its own measurement (180 days unless changed).
+
+Whoever sets the tags up can add `?ha_debug=1` to any page address to see, in the browser's console, every event that page sends and where it goes.
+
+Every change is recorded in the audit trail; the Meta access token is stored encrypted and never shown again. The page also shows which tags actually load for visitors (ad blockers show up here), how visitors answer the cookie banner, and a reference of exactly which event each tag receives for each conversion, for whoever sets up the advertising accounts.
+
+#### Privacy
+
+The reports are counts only: no list shows who did what. Names, email addresses and phone numbers are never part of the measurement, private links are taken out of page addresses, and nothing is sent to advertising platforms without marketing consent. Staff's own actions, and staff signing in, are not counted as conversions. Session recordings and heatmaps (Microsoft Clarity, Contentsquare, PostHog) show placeholders instead of personal data: everything in the signed-in dashboards, names and emails in the account menu, what people enter during onboarding, and recruiters' and vendors' contact details; clicks, scrolling and layout stay visible, so the recordings still show where people struggle. The cookie policy and the privacy policy describe all of this, including the advertising services and the hashed email and phone number the advertising platforms may receive with marketing consent.
 
 ## 39. Automated Background Work
 
@@ -24936,6 +25076,7 @@ not belong to any one feature area and are mounted once for the whole applicatio
 | Testimonial carousel             | Public visitors                 | The auto-advancing quote slider on the homepage and both auth pages. It pages three-up on desktop and one-up on mobile, advances on drag as well as arrows, pauses on hover and focus, and carries an explicit pause control                                                                                                                                                                                                                                                                                                                            |
 | Payment methods bar              | Public visitors                 | The "payments we accept" row: card rails (Visa, Mastercard, American Express, RuPay, Diners Club), UPI and BHIM, wallets (Paytm, PhonePe, Google Pay, Amazon Pay) and net banking                                                                                                                                                                                                                                                                                                                                                                       |
 | Trust badges                     | Public visitors                 | Seven credibility marks with explanatory tooltips: Razorpay as the RBI-licensed payment aggregator, PCI-DSS Level 1, 256-bit encryption, GST registration, MSME/Udyam registration, Startup India and Make in India                                                                                                                                                                                                                                                                                                                                     |
+| Footer social profiles           | Public visitors                 | Hire Adda's own LinkedIn, X, Facebook and Instagram pages as round buttons in each network's brand colour, in the footer's bottom bar between the logo and the copyright line. Each fills with its colour on hover and opens in a new tab; the same list tells search engines which profiles belong to Hire Adda                                                                                                                                                                                                                                        |
 | Statistics strip                 | Public visitors                 | The live "by the numbers" band: active jobs, companies, candidates and applications submitted                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | Social links grid                | Candidates, employers           | An asymmetric tile grid of profile links — ten platforms for candidates, six for companies — where each tile takes its accent from the platform's own brand colour                                                                                                                                                                                                                                                                                                                                                                                      |
 | Résumé review panel              | Candidates                      | The largest single component on the platform: the review-and-apply screen for automated résumé extraction, covering roughly eighty profile fields across twenty-three sections, with four levels of selection granularity                                                                                                                                                                                                                                                                                                                               |
@@ -24988,8 +25129,9 @@ disagree again.
 
 The navigation trees themselves: candidates get two always-visible tabs and four collapsible
 sections; employers get two tabs and five sections; and administrators and super-admins share
-**one** tree of eight sections — People & Access, Content & Moderation, Vendors & Hiring,
-Support, WhatsApp, Email, Billing and Platform — where each entry declares its own permission
+**one** tree of ten sections — Analytics & Insights, People & Access, Content & Moderation,
+Vendors & Hiring, Support, WhatsApp, Email, External Jobs, Billing and Platform — where each
+entry declares its own permission
 and each administrator therefore sees precisely what they hold. A handful of destinations are
 marked as never delegable: administrator management, the permission system itself, and
 break-glass infrastructure.
@@ -25258,25 +25400,25 @@ Search engines rank pages, not databases. A job platform whose only public page 
 
 #### The public inventory
 
-| Surface                                    | Roughly how many                                             | What a searcher sees                                                               |
-| ------------------------------------------ | ------------------------------------------------------------ | ---------------------------------------------------------------------------------- |
-| The main job board                         | 1                                                            | Every live job, filterable, paginated                                              |
-| Individual job pages                       | One per live public job                                      | The full posting, the hiring company, salary, location, how to apply               |
-| City pages                                 | One per curated city                                         | Every job in that city                                                             |
-| Role-and-city pages                        | Hundreds                                                     | "React Developer jobs in Noida" as a page in its own right                         |
-| Role-and-experience pages                  | Hundreds                                                     | "Data Analyst jobs for 5 years experience"                                         |
-| Category pages                             | One per curated category                                     | IT, sales, marketing, finance and the remaining curated categories                 |
-| Department pages                           | One per curated department                                   | Engineering, HR, operations                                                        |
-| Qualification pages                        | One per qualification                                        | MBA, B.Tech, diploma                                                               |
-| Collection pages                           | Editorially defined                                          | Curated groupings such as top startups                                             |
-| Themed landing pages                       | 13                                                           | The thirteen curated presets                                                       |
-| Company directory                          | 1                                                            | Every public employer, filterable                                                  |
-| Company profiles                           | One per public employer                                      | The full profile, open jobs, rating                                                |
-| Company review pages                       | One per company with at least one approved review            | Ratings, category averages, individual reviews                                     |
-| Curated company landings                   | Four families                                                | By category, by editorial collection, by city, by industry                         |
-| Recruitment-partner directory and profiles | One directory, one per public partner                        | Services, industries, locations, reviews, contact routes                           |
-| Pricing pages                              | 12                                                           | A catch-all hub, an employer page, a candidate page and nine per-plan detail pages |
-| Marketing, legal and help pages            | About, contact, help centre, six legal pages, human site map | Company and policy information                                                     |
+| Surface                                    | Roughly how many                                                                     | What a searcher sees                                                               |
+| ------------------------------------------ | ------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------- |
+| The main job board                         | 1                                                                                    | Every live job, filterable, paginated                                              |
+| Individual job pages                       | One per live public job                                                              | The full posting, the hiring company, salary, location, how to apply               |
+| City pages                                 | One per curated city                                                                 | Every job in that city                                                             |
+| Role-and-city pages                        | Hundreds                                                                             | "React Developer jobs in Noida" as a page in its own right                         |
+| Role-and-experience pages                  | Hundreds                                                                             | "Data Analyst jobs for 5 years experience"                                         |
+| Category pages                             | One per curated category                                                             | IT, sales, marketing, finance and the remaining curated categories                 |
+| Department pages                           | One per curated department                                                           | Engineering, HR, operations                                                        |
+| Qualification pages                        | One per qualification                                                                | MBA, B.Tech, diploma                                                               |
+| Collection pages                           | Editorially defined                                                                  | Curated groupings such as top startups                                             |
+| Themed landing pages                       | 13                                                                                   | The thirteen curated presets                                                       |
+| Company directory                          | 1                                                                                    | Every public employer, filterable                                                  |
+| Company profiles                           | One per public employer                                                              | The full profile, open jobs, rating                                                |
+| Company review pages                       | One per company with at least one approved review                                    | Ratings, category averages, individual reviews                                     |
+| Curated company landings                   | Four families                                                                        | By category, by editorial collection, by city, by industry                         |
+| Recruitment-partner directory and profiles | One directory, one per public partner                                                | Services, industries, locations, reviews, contact routes                           |
+| Pricing pages                              | 12                                                                                   | A catch-all hub, an employer page, a candidate page and nine per-plan detail pages |
+| Marketing, legal and help pages            | About, contact, help centre, seven policy pages (including Security), human site map | Company and policy information                                                     |
 
 Around 650 discoverable landing pages exist beyond the individual job and company pages. They are not hand-built one at a time — they are generated from three sources.
 
@@ -25573,7 +25715,7 @@ Google News uses its own format and accepts only items published in the last 48 
 
 The instructions file that every crawler reads first is generated rather than hand-maintained, because it needs directives beyond what the standard tooling can express — Yandex's tracking-parameter cleanup, and wildcard query-string rules.
 
-Around 30 public address groups are explicitly permitted: the homepage, about, contact, help, the site map, jobs, companies, the legacy company path, the pricing family, the public quote request, the partner directory, the six legal pages, and the six sign-in and registration entry points. Roughly twenty private address groups are explicitly forbidden, covering the candidate, employer, admin, super-admin, portal and legacy vendor trees, billing, team management, notifications, token-bearing auth links, the employment-verification flow, the API, internal build assets, the share handler, the offline page and the error pages. The one carve-out is the public quote-request page, which sits under the otherwise-blocked billing prefix and is permitted by name.
+Around 30 public address groups are explicitly permitted: the homepage, about, contact, help, the site map, jobs, companies, the legacy company path, the pricing family, the public quote request, the partner directory, the seven policy pages (including Security), and the six sign-in and registration entry points. Roughly twenty private address groups are explicitly forbidden, covering the candidate, employer, admin, super-admin, portal and legacy vendor trees, billing, team management, notifications, token-bearing auth links, the employment-verification flow, the API, internal build assets, the share handler, the offline page and the error pages. The one carve-out is the public quote-request page, which sits under the otherwise-blocked billing prefix and is permitted by name.
 
 Eleven tracking-parameter variants are blocked as wildcard patterns — the five standard campaign parameters plus the Facebook, Google, Google source, Microsoft, Mailchimp and referral click identifiers — and the same eleven are declared to Yandex for automatic cleanup. This is defence in depth on top of canonical declarations: it stops a shared campaign link from being crawled as a separate copy of the page.
 

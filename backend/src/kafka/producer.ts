@@ -66,8 +66,19 @@ const EVENT_TO_TOPIC: Record<KafkaTopics, string> = {
 export const publishEvent = async (
   eventType: KafkaTopics,
   key: string,
-  data: any
+  data: any,
+  /** skipWebhooks: a replay re-publishes an event its webhooks already announced */
+  opts: { skipWebhooks?: boolean } = {}
 ): Promise<void> => {
+  // Webhooks (services/webhooks/emit.ts, 11 Nov 2026) go from here, whether or
+  // not Kafka takes the event: before, the Kafka consumer sent them, and an
+  // event Kafka didn't take was never announced. Loaded on first use.
+  if (!opts.skipWebhooks) {
+    void import('../services/webhooks/emit')
+      .then(({ emitFromDomainEvent }) => emitFromDomainEvent(eventType, data))
+      .catch(() => {});
+  }
+
   if (!producer) {
     logger.debug(`Kafka producer not available - skipping event: ${eventType}`);
     return;

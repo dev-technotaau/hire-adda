@@ -121,6 +121,7 @@ export default function OnPlatformTab() {
       <div className="flex flex-wrap items-center gap-2">
         <div className="w-full sm:w-64">
           <Input
+            type="search"
             value={q}
             onChange={(e) => {
               setQ(e.target.value);

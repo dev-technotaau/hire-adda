@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import Link from 'next/link';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
@@ -8,9 +8,9 @@ import {
   Search,
   Building2,
   Eye,
+  Share2,
   Calendar,
   CheckCircle,
-  XCircle,
   Flag,
   AlertCircle,
   Users,
@@ -21,6 +21,8 @@ import {
   Pencil,
   Globe,
   ExternalLink,
+  RotateCcw,
+  XCircle,
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import Card from '@/components/ui/Card';
@@ -33,6 +35,9 @@ import Pagination from '@/components/ui/Pagination';
 import Skeleton from '@/components/ui/Skeleton';
 import EmptyState from '@/components/ui/EmptyState';
 import Modal from '@/components/ui/Modal';
+import Textarea from '@/components/ui/Textarea';
+import JobModerationActions from '@/components/admin/JobModerationActions';
+import { MODERATION_REASON_MAX, MODERATION_REASON_MIN } from '@/lib/job-moderation';
 import Tooltip from '@/components/ui/Tooltip';
 import Tabs from '@/components/ui/Tabs';
 import { showToast } from '@/components/ui/Toast';
@@ -158,16 +163,22 @@ export default function SuperAdminJobsPage() {
 
   // Bulk operations
   const [selectedJobs, setSelectedJobs] = useState<Set<string>>(new Set());
+  // Each selected job's status when it was ticked (selection carries across
+  // pages): Bulk Approve acts only on jobs waiting for review
+  const selectedStatus = useRef(new Map<string, string>());
   const [showBulkActions, setShowBulkActions] = useState(false);
 
   // Modals
-  const [rejectTarget, setRejectTarget] = useState<any>(null);
-  const [rejectReason, setRejectReason] = useState('');
   const [flagTarget, setFlagTarget] = useState<any>(null);
   const [flagReason, setFlagReason] = useState('');
   const [deleteTarget, setDeleteTarget] = useState<any>(null);
   const [showBulkDeleteModal, setShowBulkDeleteModal] = useState(false);
   const [showBulkApproveModal, setShowBulkApproveModal] = useState(false);
+  // Bulk reject, take down, reopen and flag (one reason for all where asked)
+  const [bulkJobAction, setBulkJobAction] = useState<
+    null | 'reject' | 'takeDown' | 'reopen' | 'flag'
+  >(null);
+  const [bulkJobReason, setBulkJobReason] = useState('');
 
   const filters: Record<string, string | number | undefined> = {
     keyword: keyword || undefined,
@@ -191,20 +202,7 @@ export default function SuperAdminJobsPage() {
   const jobs = data?.data?.items || [];
   const pagination = data?.data;
 
-  const moderateMutation = useMutation({
-    mutationFn: ({ id, status, reason }: { id: string; status: string; reason?: string }) =>
-      adminService.moderateJob(id, { status, reason }),
-    onSuccess: () => {
-      showToast.success('Job moderated successfully');
-      queryClient.invalidateQueries({ queryKey: ['admin', 'jobs'] as const });
-      setRejectTarget(null);
-      setRejectReason('');
-    },
-    onError: (err) => {
-      const error = err as unknown as ApiError;
-      showToast.error(error.message || 'Failed to moderate job');
-    },
-  });
+  const refreshJobs = () => queryClient.invalidateQueries({ queryKey: ['admin', 'jobs'] as const });
 
   const flagMutation = useMutation({
     mutationFn: ({ id, reason }: { id: string; reason: string }) =>
@@ -267,6 +265,50 @@ export default function SuperAdminJobsPage() {
     },
   });
 
+  // One job at a time, as the row's button would; one refused doesn't stop the rest
+  const bulkJobMutation = useMutation({
+    mutationFn: async ({
+      action,
+      ids,
+      reason,
+    }: {
+      action: 'reject' | 'takeDown' | 'reopen' | 'flag';
+      ids: string[];
+      reason: string;
+    }) => {
+      const refused: string[] = [];
+      for (const id of ids) {
+        try {
+          if (action === 'flag') await adminService.flagJob(id, { reason });
+          else if (action === 'reopen') await adminService.moderateJob(id, { status: 'OPEN' });
+          // Rejecting a review and taking a live job down both close it with the reason
+          else await adminService.moderateJob(id, { status: 'CLOSED', reason });
+        } catch (err) {
+          refused.push((err as unknown as ApiError).message || 'Refused');
+        }
+      }
+      return { action, done: ids.length - refused.length, refused };
+    },
+    onSuccess: ({ action, done, refused }) => {
+      const verb = {
+        reject: 'sent back to their employers',
+        takeDown: 'taken down',
+        reopen: 'reopened',
+        flag: 'flagged',
+      }[action];
+      if (done > 0) showToast.success(`${done} job${done !== 1 ? 's' : ''} ${verb}`);
+      if (refused.length > 0) {
+        showToast.error(
+          `${refused.length} job${refused.length !== 1 ? 's' : ''} not done: ${refused[0]}`,
+        );
+      }
+      refreshJobs();
+      setBulkJobAction(null);
+      setBulkJobReason('');
+      setSelectedJobs(new Set());
+    },
+  });
+
   const bulkDeleteMutation = useMutation({
     mutationFn: async (jobIds: string[]) => {
       // Delete jobs sequentially to ensure proper tracking
@@ -288,27 +330,19 @@ export default function SuperAdminJobsPage() {
     },
   });
 
-  const handleApprove = (job: any) => {
-    moderateMutation.mutate({ id: job.id, status: 'OPEN' });
-  };
-
-  const handleReject = () => {
-    if (!rejectTarget || !rejectReason.trim()) return;
-    moderateMutation.mutate({ id: rejectTarget.id, status: 'CLOSED', reason: rejectReason.trim() });
-  };
-
   const handleFlag = () => {
     if (!flagTarget || !flagReason.trim()) return;
     flagMutation.mutate({ id: flagTarget.id, reason: flagReason });
   };
 
-  const toggleJobSelection = (jobId: string) => {
+  const toggleJobSelection = (job: { id: string; status: string }) => {
+    selectedStatus.current.set(job.id, job.status);
     setSelectedJobs((prev) => {
       const newSet = new Set(prev);
-      if (newSet.has(jobId)) {
-        newSet.delete(jobId);
+      if (newSet.has(job.id)) {
+        newSet.delete(job.id);
       } else {
-        newSet.add(jobId);
+        newSet.add(job.id);
       }
       return newSet;
     });
@@ -318,13 +352,42 @@ export default function SuperAdminJobsPage() {
     if (selectedJobs.size === jobs.length && jobs.length > 0) {
       setSelectedJobs(new Set());
     } else {
+      for (const j of jobs) selectedStatus.current.set(j.id, j.status);
       setSelectedJobs(new Set(jobs.map((j: any) => j.id)));
     }
   };
 
+  // Each bulk action acts on the selected jobs in its state, as the row's
+  // buttons do (lib/job-moderation): approve or reject the review queue, take
+  // down or flag live jobs, reopen ended ones. The rest are left as they are.
+  const selectedWhere = (statuses: readonly string[]) =>
+    Array.from(selectedJobs).filter((id) =>
+      statuses.includes(selectedStatus.current.get(id) ?? ''),
+    );
+  const selectedInReview = selectedWhere(['PENDING_REVIEW']);
+  const selectedLive = selectedWhere(['OPEN', 'PAUSED']);
+  const selectedEnded = selectedWhere(['CLOSED', 'EXPIRED']);
+  const bulkJobIds = {
+    reject: selectedInReview,
+    takeDown: selectedLive,
+    flag: selectedLive,
+    reopen: selectedEnded,
+  } as const;
+  const bulkJobTarget = bulkJobAction ? bulkJobIds[bulkJobAction] : [];
+  // Reject and take down: the employer reads the reason (the API wants 5 or
+  // more). A flag's reason is for staff and needs only something.
+  const bulkJobReasonMin =
+    bulkJobAction === 'flag' ? 1 : bulkJobAction === 'reopen' ? 0 : MODERATION_REASON_MIN;
+  const bulkJobReady = bulkJobTarget.length > 0 && bulkJobReason.trim().length >= bulkJobReasonMin;
+  const closeBulkJob = () => {
+    setBulkJobAction(null);
+    setBulkJobReason('');
+  };
+  const jobsWord = (n: number) => `${n} job${n !== 1 ? 's' : ''}`;
+
   const handleBulkApprove = () => {
-    if (selectedJobs.size === 0) return;
-    bulkApproveMutation.mutate(Array.from(selectedJobs));
+    if (selectedInReview.length === 0) return;
+    bulkApproveMutation.mutate(selectedInReview);
   };
 
   const handleBulkDelete = () => {
@@ -378,9 +441,70 @@ export default function SuperAdminJobsPage() {
                       variant="outline"
                       size="sm"
                       onClick={() => setShowBulkApproveModal(true)}
-                      tooltip="Approve all selected jobs"
+                      disabled={selectedInReview.length === 0}
+                      tooltip={
+                        selectedInReview.length === 0
+                          ? 'None of the selected jobs is waiting for review'
+                          : 'Approve the selected jobs waiting for review'
+                      }
                     >
-                      Bulk Approve
+                      Approve in review ({selectedInReview.length})
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      leftIcon={<XCircle className="h-3.5 w-3.5" />}
+                      onClick={() => setBulkJobAction('reject')}
+                      disabled={selectedInReview.length === 0}
+                      tooltip={
+                        selectedInReview.length === 0
+                          ? 'None of the selected jobs is waiting for review'
+                          : 'Send the selected jobs waiting for review back to their employers, with your reason'
+                      }
+                    >
+                      Reject in review ({selectedInReview.length})
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      leftIcon={<XCircle className="h-3.5 w-3.5" />}
+                      onClick={() => setBulkJobAction('takeDown')}
+                      disabled={selectedLive.length === 0}
+                      tooltip={
+                        selectedLive.length === 0
+                          ? 'None of the selected jobs is live'
+                          : 'Take the selected live jobs down: employers are told your reason'
+                      }
+                    >
+                      Take down live ({selectedLive.length})
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      leftIcon={<Flag className="h-3.5 w-3.5" />}
+                      onClick={() => setBulkJobAction('flag')}
+                      disabled={selectedLive.length === 0}
+                      tooltip={
+                        selectedLive.length === 0
+                          ? 'None of the selected jobs is live'
+                          : 'Flag the selected live jobs for review: they are hidden until staff act'
+                      }
+                    >
+                      Flag live ({selectedLive.length})
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      leftIcon={<RotateCcw className="h-3.5 w-3.5" />}
+                      onClick={() => setBulkJobAction('reopen')}
+                      disabled={selectedEnded.length === 0}
+                      tooltip={
+                        selectedEnded.length === 0
+                          ? 'None of the selected jobs is closed or expired'
+                          : 'Put the selected closed or expired jobs live again'
+                      }
+                    >
+                      Reopen ended ({selectedEnded.length})
                     </Button>
                     <Button
                       variant="destructive"
@@ -490,6 +614,7 @@ export default function SuperAdminJobsPage() {
                 <div className="flex flex-col gap-4 sm:flex-row sm:items-end">
                   <div className="flex-1">
                     <Input
+                      type="search"
                       placeholder="Search jobs by title or company..."
                       value={keyword}
                       onChange={(e) => {
@@ -633,7 +758,7 @@ export default function SuperAdminJobsPage() {
                         <input
                           type="checkbox"
                           checked={selectedJobs.has(job.id)}
-                          onChange={() => toggleJobSelection(job.id)}
+                          onChange={() => toggleJobSelection(job)}
                           className="text-primary focus:ring-primary mt-1 h-4 w-4 rounded border-[var(--border)] focus:ring-2"
                         />
                       </div>
@@ -690,6 +815,11 @@ export default function SuperAdminJobsPage() {
                             <span className="flex items-center gap-1">
                               <Eye className="h-3 w-3" />
                               {job.views ?? 0} views
+                            </span>
+                            <span className="flex items-center gap-1">
+                              <Share2 className="h-3 w-3" />
+                              {job.shareCount ?? 0}{' '}
+                              {(job.shareCount ?? 0) === 1 ? 'share' : 'shares'}
                             </span>
                             {job.origin === 'EXTERNAL' ? (
                               <>
@@ -764,26 +894,9 @@ export default function SuperAdminJobsPage() {
                               </Button>
                             </Link>
                           </Tooltip>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            leftIcon={<CheckCircle className="h-3.5 w-3.5" />}
-                            onClick={() => handleApprove(job)}
-                            disabled={moderateMutation.isPending}
-                            tooltip="Approve and publish this job"
-                          >
-                            Approve
-                          </Button>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            leftIcon={<XCircle className="h-3.5 w-3.5" />}
-                            onClick={() => setRejectTarget(job)}
-                            className="text-error border-error/30 hover:bg-[var(--error-light)]"
-                            tooltip="Reject this job posting"
-                          >
-                            Reject
-                          </Button>
+                          {/* The moderation that fits its state: approve or
+                              reject in review, take down live, reopen ended */}
+                          <JobModerationActions job={job} compact onChanged={refreshJobs} />
                           <Button
                             variant="ghost"
                             size="sm"
@@ -834,58 +947,6 @@ export default function SuperAdminJobsPage() {
             )}
           </>
         )}
-
-        {/* Reject Modal */}
-        <Modal
-          isOpen={!!rejectTarget}
-          onClose={() => {
-            setRejectTarget(null);
-            setRejectReason('');
-          }}
-          title="Reject Job"
-          size="sm"
-          footer={
-            <div className="flex justify-end gap-3">
-              <Button
-                variant="outline"
-                onClick={() => {
-                  setRejectTarget(null);
-                  setRejectReason('');
-                }}
-                tooltip="Cancel rejection"
-              >
-                Cancel
-              </Button>
-              <Button
-                variant="destructive"
-                onClick={handleReject}
-                isLoading={moderateMutation.isPending}
-                disabled={!rejectReason.trim()}
-                tooltip="Confirm job rejection"
-              >
-                Reject
-              </Button>
-            </div>
-          }
-        >
-          <div className="space-y-4">
-            <div className="flex items-start gap-3">
-              <AlertCircle className="text-error h-5 w-5 shrink-0" />
-              <p className="text-sm text-[var(--text-secondary)]">
-                You are about to reject{' '}
-                <span className="font-medium text-[var(--text)]">{rejectTarget?.title}</span>. The
-                employer will be notified.
-              </p>
-            </div>
-            <Input
-              label="Reason"
-              placeholder="Enter reason for rejection..."
-              value={rejectReason}
-              onChange={(e) => setRejectReason(e.target.value)}
-              required
-            />
-          </div>
-        </Modal>
 
         {/* Flag Modal */}
         <Modal
@@ -991,9 +1052,10 @@ export default function SuperAdminJobsPage() {
               <Button
                 onClick={handleBulkApprove}
                 isLoading={bulkApproveMutation.isPending}
-                tooltip="Confirm approving selected jobs"
+                disabled={selectedInReview.length === 0}
+                tooltip="Confirm approving the jobs waiting for review"
               >
-                Approve {selectedJobs.size} Job{selectedJobs.size !== 1 ? 's' : ''}
+                Approve {selectedInReview.length} Job{selectedInReview.length !== 1 ? 's' : ''}
               </Button>
             </div>
           }
@@ -1001,10 +1063,107 @@ export default function SuperAdminJobsPage() {
           <div className="flex items-start gap-3">
             <CheckCircle className="h-5 w-5 shrink-0 text-[var(--success)]" />
             <p className="text-sm text-[var(--text-secondary)]">
-              Are you sure you want to approve {selectedJobs.size} selected job
-              {selectedJobs.size !== 1 ? 's' : ''}? They will be published and visible to
-              candidates.
+              Approve {selectedInReview.length} selected job
+              {selectedInReview.length !== 1 ? 's' : ''} waiting for review? They go live and their
+              employers are told.
+              {selectedJobs.size > selectedInReview.length &&
+                ` The other ${selectedJobs.size - selectedInReview.length} selected aren't waiting for review and are left as they are.`}
             </p>
+          </div>
+        </Modal>
+
+        {/* Bulk Reject / Take down / Flag / Reopen Modal */}
+        <Modal
+          isOpen={bulkJobAction !== null}
+          onClose={closeBulkJob}
+          title={
+            bulkJobAction === 'reject'
+              ? 'Reject jobs waiting for review'
+              : bulkJobAction === 'takeDown'
+                ? 'Take down live jobs'
+                : bulkJobAction === 'flag'
+                  ? 'Flag live jobs'
+                  : 'Reopen ended jobs'
+          }
+          size="sm"
+          footer={
+            <div className="flex justify-end gap-3">
+              <Button variant="outline" onClick={closeBulkJob}>
+                Cancel
+              </Button>
+              <Button
+                variant={
+                  bulkJobAction === 'reject' || bulkJobAction === 'takeDown'
+                    ? 'destructive'
+                    : 'primary'
+                }
+                onClick={() =>
+                  bulkJobAction &&
+                  bulkJobMutation.mutate({
+                    action: bulkJobAction,
+                    ids: bulkJobTarget,
+                    reason: bulkJobReason.trim(),
+                  })
+                }
+                isLoading={bulkJobMutation.isPending}
+                disabled={!bulkJobReady}
+              >
+                {bulkJobAction === 'reject'
+                  ? 'Reject'
+                  : bulkJobAction === 'takeDown'
+                    ? 'Take down'
+                    : bulkJobAction === 'flag'
+                      ? 'Flag'
+                      : 'Reopen'}{' '}
+                {jobsWord(bulkJobTarget.length)}
+              </Button>
+            </div>
+          }
+        >
+          <div className="space-y-4">
+            <div className="flex items-start gap-3">
+              {bulkJobAction === 'reopen' ? (
+                <RotateCcw className="h-5 w-5 shrink-0 text-[var(--success)]" />
+              ) : bulkJobAction === 'flag' ? (
+                <Flag className="h-5 w-5 shrink-0 text-[var(--warning)]" />
+              ) : (
+                <AlertCircle className="text-error h-5 w-5 shrink-0" />
+              )}
+              <p className="text-sm text-[var(--text-secondary)]">
+                {bulkJobAction === 'reject'
+                  ? `${jobsWord(bulkJobTarget.length)} waiting for review go back to their employers as drafts. Each employer sees your reason, and can edit the job and send it again.`
+                  : bulkJobAction === 'takeDown'
+                    ? `${jobsWord(bulkJobTarget.length)} live come down. A native job is closed and its employer is told your reason by email and on their job page; an external job is hidden for good, the reason saved on its warehouse record.`
+                    : bulkJobAction === 'flag'
+                      ? `${jobsWord(bulkJobTarget.length)} live are flagged for review: a native job goes back to draft, an external one is hidden. Employers aren't sent the reason; use Take down when they should be told.`
+                      : `${jobsWord(bulkJobTarget.length)} closed or expired go live again. A native job whose paid time has ended gets new listing time without a job credit; an external job's warehouse record is published again.`}
+                {selectedJobs.size > bulkJobTarget.length &&
+                  ` The other ${selectedJobs.size - bulkJobTarget.length} selected aren't in that state and are left as they are.`}
+              </p>
+            </div>
+            {bulkJobAction && bulkJobAction !== 'reopen' && (
+              <Textarea
+                label="Reason"
+                rows={3}
+                placeholder={
+                  bulkJobAction === 'reject'
+                    ? 'What should the employers change?'
+                    : bulkJobAction === 'takeDown'
+                      ? 'Why are these jobs coming down?'
+                      : 'Why are you flagging these jobs?'
+                }
+                value={bulkJobReason}
+                onChange={(e) => setBulkJobReason(e.target.value)}
+                maxLength={MODERATION_REASON_MAX}
+                showCount
+                helperText={
+                  bulkJobAction === 'flag'
+                    ? 'Kept in the audit log, the same for every job.'
+                    : `Every employer sees this same reason. At least ${MODERATION_REASON_MIN} characters.`
+                }
+                required
+              />
+            )}
           </div>
         </Modal>
 

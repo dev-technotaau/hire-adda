@@ -65,6 +65,9 @@ jest.mock('../../middleware/team-permission', () => ({
   loadEmployerContext: (...args: unknown[]) => loadEmployerContext(...args),
 }));
 jest.mock('../admin-insights.service', () => ({ NEEDS_ATTENTION_QUEUES }));
+jest.mock('../gst-recheck.service', () => ({
+  dueGstRechecks: jest.fn().mockResolvedValue([{ companyId: 'c1' }]),
+}));
 jest.mock('../../ingest/admin/overview', () => ({
   healthBoard: jest
     .fn()
@@ -79,7 +82,9 @@ const asUser = (role: string, id = 'u1') => ({ user: { id, role } }) as unknown 
 
 const STAFF_KEYS = [
   'verifications',
+  'gstRechecksDue',
   'jobsToReview',
+  'suggestionsToReview',
   'assistedHiring',
   'supportTickets',
   'hiringEnquiries',
@@ -117,6 +122,15 @@ describe('staff', () => {
     expect(Object.keys(counts).sort()).toEqual([...STAFF_KEYS].sort());
     expect(counts.disputes).toBe(2);
     expect(counts.xjSourcesFailing).toBe(1);
+    expect(counts.gstRechecksDue).toBe(1);
+  });
+
+  it('GSTIN re-checks are counted for super admins only, whatever an admin holds', async () => {
+    granted.add('verifications.employer.view');
+    granted.add('verifications.candidate.view');
+    const counts = await navCountersFor(asUser('ADMIN'));
+    expect(counts).toHaveProperty('verifications');
+    expect(counts).not.toHaveProperty('gstRechecksDue');
   });
 
   it('an admin gets only the queues their permissions open', async () => {

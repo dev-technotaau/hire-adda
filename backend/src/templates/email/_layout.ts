@@ -32,9 +32,56 @@ const BRAND = {
   year: new Date().getFullYear(),
 };
 
+// ---- Social Profiles ----
+
+/**
+ * Hire Adda's own social profiles, shown as round brand icons in the footer
+ * of every email. The site footer has the same list (frontend
+ * constants/seo.ts `SOCIAL_LINKS`): change both together.
+ *
+ * The icons are PNGs on the site (frontend public/icons/social, drawn by
+ * frontend scripts/generate-email-social-icons.mjs), because Gmail and
+ * Outlook don't show SVG. Each is 96 px, shown at 32 px.
+ */
+export const SOCIAL_PROFILES = [
+  { name: 'LinkedIn', icon: 'linkedin', href: 'https://www.linkedin.com/company/hire-adda' },
+  { name: 'X', icon: 'x', href: 'https://x.com/HireAdda' },
+  { name: 'Facebook', icon: 'facebook', href: 'https://www.facebook.com/HireAdda' },
+  { name: 'Instagram', icon: 'instagram', href: 'https://www.instagram.com/hireadda' },
+] as const;
+
+/**
+ * The social profile icons in one centred row. When images are blocked, each
+ * shows its network's name instead.
+ */
+export const socialLinks = (): string => `
+<table role="presentation" align="center" cellpadding="0" cellspacing="0" border="0" style="margin:0 auto;">
+  <tr>
+    ${SOCIAL_PROFILES.map(
+      (profile) => `<td style="padding:0 6px;">
+      <a href="${profile.href}" target="_blank" title="Follow ${BRAND.name} on ${profile.name}" style="display:inline-block;text-decoration:none;">
+        <img src="${BRAND.url}/icons/social/${profile.icon}.png" alt="${profile.name}" width="32" height="32" style="display:block;width:32px;height:32px;border:0;outline:none;text-decoration:none;font-size:11px;line-height:32px;color:${BRAND.textSecondary};" />
+      </a>
+    </td>`
+    ).join('\n    ')}
+  </tr>
+</table>`;
+
 // ---- Core Layout ----
 
-export const emailLayout = (content: string, preheader?: string): string => `<!DOCTYPE html>
+export interface EmailLayoutOptions {
+  /**
+   * The social profile icons at the top of the footer (default on). Off only
+   * for an email whose own content already links to the profiles.
+   */
+  social?: boolean;
+}
+
+export const emailLayout = (
+  content: string,
+  preheader?: string,
+  options: EmailLayoutOptions = {}
+): string => `<!DOCTYPE html>
 <html lang="en" xmlns="http://www.w3.org/1999/xhtml" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office">
 <head>
   <meta charset="utf-8">
@@ -84,8 +131,17 @@ export const emailLayout = (content: string, preheader?: string): string => `<!D
         </table>
         <!-- Footer -->
         <table role="presentation" class="email-container" width="600" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;width:100%;">
+          ${
+            options.social === false
+              ? ''
+              : `<tr>
+            <td align="center" style="padding:28px 48px 0 48px;text-align:center;">
+              ${socialLinks()}
+            </td>
+          </tr>`
+          }
           <tr>
-            <td style="padding:28px 48px;text-align:center;">
+            <td style="padding:${options.social === false ? '28px' : '20px'} 48px 28px 48px;text-align:center;">
               <p style="margin:0 0 12px 0;font-size:13px;line-height:1.5;color:${BRAND.textMuted};">
                 &copy; ${BRAND.year} ${BRAND.name}. All rights reserved.
               </p>

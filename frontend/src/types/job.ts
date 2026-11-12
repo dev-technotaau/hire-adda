@@ -1,3 +1,5 @@
+import type { VerifiedEmployment } from '@/types/candidate';
+
 export type JobType = 'FULL_TIME' | 'PART_TIME' | 'CONTRACT' | 'INTERNSHIP' | 'FREELANCE';
 /** PAUSED: an external job soft-hidden while its source is paused or silent. */
 /**
@@ -216,12 +218,19 @@ export interface Job {
   location: string;
   latitude: number | null;
   longitude: number | null;
+  /**
+   * From the job search: the point is its city's centre, not the job's own
+   * address (a job posted without coordinates). Distances then read "~8 km".
+   */
+  locationApproximate?: boolean;
   isRemote: boolean;
   salaryMin: number | null;
   salaryMax: number | null;
   currency: string;
   salaryType: SalaryType | null;
   salaryDisclosed: boolean;
+  /** The API dropped the pay the employer didn't disclose */
+  salaryNotDisclosed?: boolean;
   skillsRequired: string[];
   niceToHaveSkills: string[];
   certificationsRequired: string[];
@@ -252,6 +261,11 @@ export interface Job {
   /** Whether "Call HR / WhatsApp HR" is offered; the number needs a reveal. */
   directHrContact?: boolean;
   views: number;
+  /**
+   * How many times the job was shared (job shares): the hiring team's and
+   * staff's views of it only, never the public payload.
+   */
+  shareCount?: number;
   expiresAt: string | null;
   /** When the job first went live; null while it's a draft or scheduled. */
   publishedAt?: string | null;
@@ -277,6 +291,8 @@ export interface Job {
   /** Search results: posted at the source for an external job, else when it went live. */
   postedAt?: string | null;
   closedReason?: string | null;
+  /** Why our team took it down while live (closedReason CLOSED_BY_ADMIN): the employer's and staff views only. */
+  closedNote?: string | null;
   /** When it was closed (staff and employer views). */
   closedAt?: string | null;
   /** When the "expires soon" reminder last went to the employer. */
@@ -299,6 +315,8 @@ export interface Job {
   company?: JobCompany;
   _applicationCount?: number;
   _hiredCount?: number;
+  /** How many have applied, as a band's lower bound (0: fewer than 10); none for an external job */
+  applicantsBand?: number | null;
   isSaved?: boolean;
   // Enterprise fields
   functionalArea: FunctionalArea | null;
@@ -334,6 +352,20 @@ export interface Job {
   externalApplyUrl: string | null;
   scheduledPublishAt: string | null;
   screeningQuestions?: ScreeningQuestion[];
+  /**
+   * A search result's matches: each field's text with <mark> around the
+   * matched words (lib/search-highlight.ts). Only on search results.
+   */
+  _highlight?: Record<string, string[] | undefined>;
+  /**
+   * Search results only: other cities where the same company posts the same
+   * role (each still its own result).
+   */
+  otherLocations?: {
+    count: number;
+    more: boolean;
+    items: Array<{ id: string; slug: string | null; location: string }>;
+  } | null;
 }
 
 export interface JobCompany {
@@ -344,6 +376,12 @@ export interface JobCompany {
   claimStatus?: CompanyClaimStatus;
   /** Public SEO slug — present when the company has been backfilled. */
   slug?: string | null;
+  /**
+   * false: the company's page is hidden (its owner's choice in Settings →
+   * Privacy, or a review), so job pages name it without linking it. Absent on
+   * payloads that don't say: linked as before.
+   */
+  publicSearchable?: boolean;
   companyName: string;
   logo: string | null;
   coverImage?: string | null;
@@ -449,6 +487,10 @@ export interface JobApplication {
     currentCompany: string | null;
     currentRole: string | null;
     skills: string[];
+    /** Employer lists: an identity check that stands ("ID verified") */
+    idVerified?: boolean;
+    /** Employer lists: the past jobs whose employment was verified */
+    verifiedEmployments?: VerifiedEmployment[];
     user: {
       id: string;
       firstName: string | null;
@@ -644,6 +686,8 @@ export interface JobSearchFilters {
   longitude?: string;
   radiusKm?: string;
   sortBy?: 'relevance' | 'date' | 'salary' | 'salary_asc' | 'distance';
+  /** "false": a signed-in candidate's best matches without personal ranking */
+  personalized?: string;
   page?: string;
   limit?: string;
   // Enterprise filters
@@ -654,4 +698,6 @@ export interface JobSearchFilters {
   genderPreference?: GenderPreference;
   diversityTags?: string;
   postingVisibility?: PostingVisibility;
+  /** The Company filter: one company's jobs, by its id */
+  employer?: string;
 }

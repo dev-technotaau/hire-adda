@@ -15,6 +15,7 @@ import logger from '../../config/logger';
 import { env } from '../../config/env';
 import type { RazorpayWebhookPayload } from '../razorpay-webhook.service';
 import { billingBreadcrumb } from '../../utils/sentry-billing';
+import { trackServerEvent } from '../../tracking/ingest';
 
 interface RazorpaySubscriptionEntity {
   id: string;
@@ -193,6 +194,28 @@ export async function handleSubscriptionEvent(
       (sub.planSnapshot as { basePricePaise?: number } | null)?.basePricePaise ??
       0;
     if (cycleAmount > 0) {
+      // Conversion: a subscription payment (the first, or a renewal), once
+      // per payment, with what was paid (src/tracking)
+      const planCode = (sub.planSnapshot as { code?: string } | null)?.code ?? 'subscription';
+      void trackServerEvent(
+        sub.userId,
+        {
+          name: 'purchase',
+          params: {
+            plan: planCode,
+            kind: (entity.paid_count ?? 1) <= 1 ? 'subscription' : 'renewal',
+          },
+        },
+        {
+          subject: planCode,
+          value: Math.round(cycleAmount) / 100,
+          currency: 'INR',
+          dedupeKey: `purchase:${paymentEntityForInvoice?.id ?? `${sub.id}:${cycleStart.toISOString()}`}`,
+          items: [
+            { id: planCode, name: planCode, price: Math.round(cycleAmount) / 100, quantity: 1 },
+          ],
+        }
+      );
       const gstRate =
         (sub.planSnapshot as { gstRatePercent?: number } | null)?.gstRatePercent ?? 18;
       const inclusive =

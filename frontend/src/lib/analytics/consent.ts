@@ -129,3 +129,16 @@ export function hasMarketingConsent(): boolean {
   if (dntEnabled()) return false;
   return readConsent().marketing;
 }
+
+/**
+ * How much Hire Adda's own measurement (job share links, lib/job-share.ts)
+ * may know about this visitor: FULL with analytics consent; ANONYMOUS when
+ * they declined it or send Do Not Track (counted, never identified); BASIC
+ * before they have chosen (identified on the server only, nothing kept in
+ * the browser).
+ */
+export function trackingLevel(): 'FULL' | 'BASIC' | 'ANONYMOUS' {
+  if (typeof window === 'undefined' || dntEnabled()) return 'ANONYMOUS';
+  if (!Cookies.get(CONSENT_COOKIE)) return 'BASIC';
+  return readConsent().analytics ? 'FULL' : 'ANONYMOUS';
+}

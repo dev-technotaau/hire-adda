@@ -8,6 +8,7 @@ import { formatRelativeDate } from '@/lib/utils';
 import { cn } from '@/lib/utils';
 import Tooltip from '@/components/ui/Tooltip';
 import HandledNote from '@/components/notifications/HandledNote';
+import BrowserNotificationsPrompt from '@/components/notifications/BrowserNotificationsPrompt';
 import type { Notification, NotificationType } from '@/types/notification';
 
 const typeIcons: Record<NotificationType, typeof Info> = {
@@ -70,6 +71,8 @@ export default function NotificationDropdown({
           </Tooltip>
         )}
       </div>
+
+      <BrowserNotificationsPrompt />
 
       <div data-lenis-prevent className="max-h-96 min-h-0 overflow-y-auto overscroll-contain">
         {isLoading ? (

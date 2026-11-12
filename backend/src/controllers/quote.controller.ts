@@ -3,6 +3,7 @@ import * as QuoteService from '../services/quote.service';
 import { success, created, noContent } from '../utils/response';
 import { commitIdempotency } from '../middleware/idempotency-key';
 import { billingUserIdOf } from '../middleware/billing-account';
+import { trackServerEvent } from '../tracking/ingest';
 
 interface SubmitBody {
   companyName: string;
@@ -70,6 +71,12 @@ export const submitQuote = async (
       ipAddress: req.ip,
       userAgent: req.get('user-agent') ?? undefined,
     });
+    // Conversion: a lead from the custom quote form (src/tracking)
+    void trackServerEvent(
+      req.user?.id ?? null,
+      { name: 'generate_lead', params: { kind: 'quote' } },
+      { subject: 'quote', dedupeKey: `generate_lead:quote:${quote.id}` }
+    );
     const body = {
       success: true as const,
       data: { id: quote.id, status: quote.status },

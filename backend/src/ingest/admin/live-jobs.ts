@@ -5,10 +5,11 @@ import { AppError } from '../../middleware/error';
 import { ExternalCloseReason, closeRecord } from '../persist/lifecycle';
 import { applyBlocklistEntry } from './rules';
 import { listRecords, warehouseListSchema } from './warehouse';
+import { SHARED_COUNT } from '../../services/job-share.service';
 
 /**
  * Live jobs (master §9.12): the published external jobs, with their reach
- * (views, apply clicks, saves, reports). Hide, pin, lock and override,
+ * (views, apply clicks, saves, shares, reports). Hide, pin, lock and override,
  * re-check and bulk work through the warehouse's record actions; blocklist
  * is here (it blocks the employer or host for every source, then hides).
  */
@@ -33,7 +34,8 @@ export async function listLiveJobs(f: z.infer<typeof liveJobsFilterSchema>) {
         status: true,
         seoMode: true,
         views: true,
-        _count: { select: { savedBy: true, reports: true } },
+        // Links people shared (job-share.service), beside its views
+        _count: { select: { savedBy: true, reports: true, shares: SHARED_COUNT } },
       },
     }),
     prisma.jobOutboundClick.groupBy({
@@ -58,6 +60,7 @@ export async function listLiveJobs(f: z.infer<typeof liveJobsFilterSchema>) {
               views: job.views,
               saves: job._count.savedBy,
               reports: job._count.reports,
+              shares: job._count.shares,
               clicks7d: clicksById.get(job.id) ?? 0,
             }
           : null,

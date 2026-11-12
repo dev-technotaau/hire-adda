@@ -38,7 +38,38 @@ export interface EmployeeTestimonialEntry {
 }
 
 export interface OfficePhotoEntry {
+  /** Set on every photo uploaded since 12 Nov 2026 (the API gives older ones one) */
+  id?: string;
   url: string;
+  caption?: string;
+  location?: string;
+  uploadedAt?: string;
+}
+
+/** An office photo as GET/POST/PATCH/DELETE …/office-photos return it */
+export interface OfficePhoto extends OfficePhotoEntry {
+  id: string;
+}
+
+/** What an office photo upload may be (backend company-office-photos.service) */
+export interface OfficePhotoLimits {
+  maxPhotos: number;
+  maxBytes: number;
+  mimeTypes: readonly string[];
+  minDimension: number;
+  maxDimension: number;
+  captionMax: number;
+  locationMax: number;
+}
+
+/** The company's office photos, in page order, and the upload limits */
+export interface OfficePhotoList {
+  photos: OfficePhoto[];
+  limits: OfficePhotoLimits;
+}
+
+/** A photo's caption and place; an empty one clears it */
+export interface OfficePhotoText {
   caption?: string;
   location?: string;
 }
@@ -92,6 +123,8 @@ export interface CompanyProfile {
   isVerified: boolean;
   /** Company integrity: CLEAR, UNDER_REVIEW (held: jobs paused, page hidden) or RESTRICTED */
   integrityStatus?: 'CLEAR' | 'UNDER_REVIEW' | 'RESTRICTED';
+  /** While a hold or restriction hides the company: whether its page comes back when it ends */
+  integrityPrevPublic?: boolean | null;
   integrityReason?: string | null;
   /** When the integrity status last changed, and the staff member who changed it */
   integrityUpdatedAt?: string | null;
@@ -271,8 +304,12 @@ export interface UpdateCompanyRequest {
     webPushNotifications?: boolean;
     weeklyDigest?: boolean;
   };
-  showCompany?: boolean;
-  showContact?: boolean;
+  /**
+   * Settings → Privacy, "Show company profile": the company's page, its place
+   * in the directory and company search (saved as `publicSearchable`; while a
+   * review hides the company, kept for when it ends)
+   */
+  showCompanyProfile?: boolean;
 }
 
 export interface EmployerDashboard {
@@ -291,6 +328,8 @@ export interface EmployerDashboard {
     jobId: string;
     jobTitle: string;
     views: number;
+    /** Times shared (job shares) */
+    shares?: number;
     applications: number;
   }>;
 }
@@ -353,6 +392,8 @@ export interface EmployerAnalytics {
     jobId: string;
     title: string;
     views: number;
+    /** Times shared (job shares); missing from a result cached before shares were counted */
+    shares?: number;
     applications: number;
     hiredCount: number;
     conversionRate: number;

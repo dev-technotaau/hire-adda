@@ -23,6 +23,8 @@ import { employerService } from '@/services/employer.service';
 import { useAuth } from '@/hooks/use-auth';
 import { usePricingHref } from '@/lib/pricing-href';
 import type { ApiError } from '@/types/api';
+import { analytics } from '@/lib/analytics/track';
+import { errorCodeOf, formFailed, formSucceeded } from '@/lib/analytics/funnel';
 
 const schema = z.object({
   companyName: z.string().min(2, 'Required').max(160),
@@ -160,6 +162,22 @@ export default function QuoteRequestForm() {
     setError(null);
     try {
       const result = await quoteService.submit(values, turnstileToken || undefined);
+      // Conversion: a custom-quote lead (the API records it too, same key)
+      formSucceeded('quote');
+      analytics.track(
+        {
+          name: 'generate_lead',
+          props: {
+            kind: 'quote',
+            ...(values.employeeRange ? { employeeRange: String(values.employeeRange) } : {}),
+          },
+        },
+        {
+          subject: 'quote',
+          ...(result?.id ? { dedupeKey: `generate_lead:quote:${result.id}` } : {}),
+          userData: { email: values.email, phone: values.phone },
+        },
+      );
       if (isAuthenticated) {
         router.replace(`/billing/quote/${result.id}`);
       } else {
@@ -167,6 +185,7 @@ export default function QuoteRequestForm() {
         setGuestThankYou(true);
       }
     } catch (err) {
+      formFailed('quote', errorCodeOf(err));
       setError((err as unknown as ApiError)?.message ?? 'Submission failed');
       // Tokens are single-use — clear so the widget re-challenges before
       // the user retries. Without this they'd send the consumed token
@@ -329,7 +348,11 @@ function QuoteFormBody({
       )}
 
       <Card padding="lg" className="mt-6">
-        <form onSubmit={(e) => void handleSubmit(onSubmit)(e)} className="space-y-4">
+        <form
+          onSubmit={(e) => void handleSubmit(onSubmit)(e)}
+          className="space-y-4"
+          data-track-form="quote"
+        >
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <Input
               label="Company name"

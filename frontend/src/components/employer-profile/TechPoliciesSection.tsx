@@ -1,9 +1,15 @@
 import { useState } from 'react';
+import { useSuggestionGroups } from '@/hooks/use-suggestion-groups';
 import { Plus } from 'lucide-react';
 import Input from '@/components/ui/Input';
 import Button from '@/components/ui/Button';
 import Tag from '@/components/ui/Tag';
 import ServerSuggestionInput from '@/components/ui/ServerSuggestionInput';
+import {
+  notYetAdded,
+  productSuggestionsFor,
+  techStackSuggestionsFor,
+} from '@/constants/company-suggestions';
 import type { EmployerProfileSectionProps } from './types';
 
 const WORKPLACE_POLICY_KEYS = ['Remote Work Policy', 'Leave Policy', 'Work Hours', 'Dress Code'];
@@ -14,6 +20,8 @@ export default function TechPoliciesSection({
   addToArray,
   removeFromArray,
 }: EmployerProfileSectionProps) {
+  // Contextual lists as admins keep them (re-renders when they load)
+  useSuggestionGroups();
   const [techInput, setTechInput] = useState('');
   const [productInput, setProductInput] = useState('');
 
@@ -31,9 +39,11 @@ export default function TechPoliciesSection({
         </p>
         <div className="flex gap-2">
           <div className="flex-1">
+            {/* What companies in this industry usually work with comes first */}
             <ServerSuggestionInput
               category="skill"
               placeholder="e.g. React, Node.js, AWS"
+              contextual={notYetAdded(techStackSuggestionsFor(form.industry), form.techStack)}
               value={techInput}
               onChange={setTechInput}
               onSelect={(v) => addToArray('techStack', v, setTechInput)}
@@ -73,9 +83,11 @@ export default function TechPoliciesSection({
         </p>
         <div className="flex gap-2">
           <div className="flex-1">
+            {/* What companies in this industry usually offer comes first */}
             <ServerSuggestionInput
               category="product_service"
               placeholder="e.g. Enterprise Software, API Services"
+              contextual={notYetAdded(productSuggestionsFor(form.industry), form.productsServices)}
               value={productInput}
               onChange={setProductInput}
               onSelect={(v) => addToArray('productsServices', v, setProductInput)}

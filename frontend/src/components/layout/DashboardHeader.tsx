@@ -47,6 +47,7 @@ import {
 } from '@/hooks/use-field-history';
 import type { Role } from '@/types/auth';
 import type { AutocompleteResult } from '@/types/search';
+import { PRIVATE } from '@/lib/analytics/privacy';
 
 const ROLE_BADGE_VARIANT: Record<
   string,
@@ -219,6 +220,7 @@ export default function DashboardHeader() {
           defaultValue={keyword}
           onSearch={handleSearch}
           onSelect={handleSelect}
+          onLocationSelect={handleKeywordPlace}
           size="lg"
           fullWidth
         />
@@ -236,6 +238,7 @@ export default function DashboardHeader() {
           value={location}
           onChange={handleLocationChange}
           suggestions={locationOptions}
+          serverMatched
           isLoading={isLoadingLocations}
           onInputChange={setLocationInput}
           allowCreate
@@ -355,6 +358,17 @@ export default function DashboardHeader() {
       focusNextSearchField(0);
     },
     [focusNextSearchField],
+  );
+
+  // A place picked in the keyword box's suggestions ("pune"): where, not what
+  const handleKeywordPlace = useCallback(
+    (place: string) => {
+      setKeyword('');
+      setLocation(place);
+      addLocationHistory.mutate(place);
+      focusNextSearchField(1);
+    },
+    [addLocationHistory, focusNextSearchField],
   );
 
   const handleLocationChange = useCallback(
@@ -556,7 +570,9 @@ export default function DashboardHeader() {
                   />
                 </AvatarWithVerified>
                 <div className="hidden items-center gap-2 xl:flex">
-                  <span className="text-sm font-medium text-[var(--text)]">{user.firstName}</span>
+                  <span className="text-sm font-medium text-[var(--text)]" {...PRIVATE}>
+                    {user.firstName}
+                  </span>
                   {teamContext ? (
                     <RoleBadge
                       role={teamContext.role}
@@ -581,10 +597,12 @@ export default function DashboardHeader() {
               <div className="animate-scale-in absolute right-0 z-50 mt-2 w-64 max-w-[calc(100vw-1.5rem)] overflow-hidden rounded-xl border border-[var(--border)] bg-white shadow-lg">
                 {/* User info */}
                 <div className="border-b border-[var(--border)] px-4 py-3">
-                  <p className="text-sm font-medium text-[var(--text)]">
+                  <p className="text-sm font-medium text-[var(--text)]" {...PRIVATE}>
                     {user.firstName} {user.lastName}
                   </p>
-                  <p className="text-xs text-[var(--text-muted)]">{user.email}</p>
+                  <p className="text-xs text-[var(--text-muted)]" {...PRIVATE}>
+                    {user.email}
+                  </p>
                   {teamContext ? (
                     <div className="mt-2 rounded-lg bg-[var(--bg-secondary)] px-2.5 py-2">
                       <p className="truncate text-xs font-medium text-[var(--text)]">

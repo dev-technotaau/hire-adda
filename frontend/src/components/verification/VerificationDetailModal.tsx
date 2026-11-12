@@ -31,6 +31,7 @@ import { QUERY_KEYS } from '@/constants/config';
 import { ROUTES } from '@/constants/routes';
 import { formatDate } from '@/lib/utils';
 import {
+  COMPANY_DOCUMENT_LABEL,
   ID_DOCUMENT_OPTIONS,
   STATUS_META,
   VERIFICATION_TYPE_LABELS,
@@ -38,6 +39,7 @@ import {
   isOpen,
   slaState,
 } from '@/lib/verification';
+import { CLAIM_RELATIONSHIP_LABEL, type ClaimRelationship } from '@/types/company-claim';
 import type { VerificationDetail, VerificationRequest } from '@/types/verification';
 import type { ApiError } from '@/types/api';
 
@@ -49,6 +51,7 @@ const DATA_LABELS: Record<string, string> = {
   legalName: 'Legal name (as entered)',
   documentType: 'ID document',
   fullName: 'Name on the document',
+  role: 'Their role at the company',
   companyName: 'Company',
   designation: 'Designation',
   startDate: 'From',
@@ -177,6 +180,18 @@ function Signals({ detail }: { detail: VerificationDetail }) {
           ? `The same file was sent with ${signals.sameDocumentElsewhere} request(s) from other accounts`
           : 'The document was not sent from any other account'}
       </Check>
+      {detail.request.type === 'IDENTITY' && detail.request.data?.documentType === 'AADHAAR' && (
+        // We ask for the masked Aadhaar: the full number isn't ours to keep
+        <Check state="na">
+          Aadhaar: check by eye that it is masked, with only the last 4 digits of the number
+          showing. If the whole number shows, ask for changes and a masked copy (the new file
+          replaces this one).
+        </Check>
+      )}
+      {signals.candidateIdentity && <CandidateIdentityCheck info={signals.candidateIdentity} />}
+      {signals.employment && <EmploymentChecks e={signals.employment} />}
+      {signals.identityProof && <IdentityProofChecks detail={detail} />}
+      {signals.workEmail && <WorkEmailCheck workEmail={signals.workEmail} />}
       <Check state={signals.account.emailVerified ? 'ok' : 'warn'}>
         Email {signals.account.emailVerified ? 'verified' : 'not verified'}; mobile{' '}
         {signals.account.mobileVerified ? 'verified' : 'not verified'}
@@ -186,6 +201,238 @@ function Signals({ detail }: { detail: VerificationDetail }) {
         {signals.account.ageDays === 0 ? 'today' : `${signals.account.ageDays} day(s) ago`}
       </Check>
     </ul>
+  );
+}
+
+/**
+ * A candidate's identity request: the ID has to carry the account's name,
+ * the one employers see beside "ID verified" (a later name change withdraws
+ * the approval).
+ */
+function CandidateIdentityCheck({
+  info,
+}: {
+  info: NonNullable<VerificationDetail['signals']['candidateIdentity']>;
+}) {
+  return (
+    <>
+      <Check state="na">
+        Check by eye that the ID shows the account&apos;s name, <strong>{info.accountName}</strong>,
+        and that its photo fits the person. Employers see &ldquo;ID verified&rdquo; beside this
+        name; a name change later withdraws it.
+      </Check>
+      {info.nameOnDocument && (
+        <Check state={info.nameDiffers ? 'warn' : 'ok'}>
+          {info.nameDiffers
+            ? `They typed "${info.nameOnDocument}" as the name on the ID, which isn't the account's name. Ask them to correct the account name first, or reject.`
+            : 'The name they typed as on the ID matches the account’s name'}
+        </Check>
+      )}
+    </>
+  );
+}
+
+/**
+ * A candidate's employment request: what proves the job. The former
+ * employer's reply is evidence, never the decision: the address it went to
+ * came from the candidate.
+ */
+function EmploymentChecks({ e }: { e: NonNullable<VerificationDetail['signals']['employment']> }) {
+  const c = e.contact;
+  const site = e.companyOnSite;
+  const shown = e.companyName
+    ? `“Employment verified at ${e.companyName}”`
+    : '“Employment verified”';
+  return (
+    <>
+      {!e.hasDocument && c?.response !== 'confirm' ? (
+        <Check state="bad">
+          Nothing proves this job yet: no document, and the company hasn&apos;t confirmed it. Ask
+          for a document, or write to the company.
+        </Check>
+      ) : e.hasDocument ? (
+        <Check state="na">
+          Check by eye that the document is in the candidate&apos;s name and from{' '}
+          {e.companyName ?? 'the company they named'}
+          {e.designation ? `, for ${e.designation}` : ''}. Employers will see {shown}.
+        </Check>
+      ) : null}
+      {c && (
+        <>
+          {c.candidatesOwn || c.disposable ? (
+            <Check state="bad">
+              We wrote to {c.email},{' '}
+              {c.candidatesOwn ? 'the candidate’s own address' : 'a throwaway address'}: its reply
+              proves nothing.
+            </Check>
+          ) : (
+            <Check
+              state={
+                c.freeMail || e.contactMatchesCompany === false
+                  ? 'warn'
+                  : e.contactMatchesCompany
+                    ? 'ok'
+                    : 'na'
+              }
+            >
+              {c.freeMail
+                ? `We wrote to a personal mailbox (${c.email}): anyone could hold it, so its reply is weak evidence.`
+                : e.contactMatchesCompany && site
+                  ? `We wrote to ${c.email}, on ${site.companyName}'s website domain`
+                  : e.contactMatchesCompany === false && site
+                    ? `We wrote to ${c.email}, which isn't on ${site.companyName}'s website domain (${site.websiteDomain})`
+                    : `We wrote to ${c.email} (no company website on Hire Adda to compare its domain with)`}
+            </Check>
+          )}
+          <Check state={c.response === 'confirm' ? 'ok' : c.response === 'deny' ? 'bad' : 'na'}>
+            {c.response === 'confirm'
+              ? `They confirmed the employment${c.respondedAt ? ` on ${formatDate(c.respondedAt)}` : ''}${c.comments ? `: "${c.comments}"` : ''}. The reply doesn't approve it: you decide.`
+              : c.response === 'deny'
+                ? `They said the candidate didn't work there as claimed${c.respondedAt ? ` (${formatDate(c.respondedAt)})` : ''}${c.comments ? `: "${c.comments}"` : ''}`
+                : `No reply yet${c.sentAt ? ` (written to on ${formatDate(c.sentAt)})` : ''}`}
+          </Check>
+        </>
+      )}
+      {e.onProfile !== null && (
+        <Check state={e.onProfile ? 'ok' : 'warn'}>
+          {e.onProfile
+            ? `Their profile lists ${e.companyName} among their jobs`
+            : `Their profile doesn't list ${e.companyName} among their jobs`}
+        </Check>
+      )}
+      {e.profileExperience.length > 0 && (
+        <li className="pl-6 text-xs break-words text-[var(--text-muted)]">
+          Their profile lists:{' '}
+          {e.profileExperience
+            .slice(0, 6)
+            .map((x) =>
+              [x.company, x.role, [x.from, x.to].filter(Boolean).join(' – ')]
+                .filter(Boolean)
+                .join(', '),
+            )
+            .join(' · ')}
+        </li>
+      )}
+    </>
+  );
+}
+
+/**
+ * A company request: whether a verified work email ties the account to the
+ * company's website domain (its owner's or a teammate's counts too). Only
+ * someone inside the company holds a mailbox on its own domain. A signal to
+ * weigh, not a rule: plenty of small businesses use a personal mailbox.
+ */
+function WorkEmailCheck({
+  workEmail: w,
+}: {
+  workEmail: NonNullable<VerificationDetail['signals']['workEmail']>;
+}) {
+  const theirs = w.domain ? `@${w.domain}` : 'their address';
+  if (!w.websiteDomain) {
+    return (
+      <Check state="na">
+        No website on the company profile to compare their email domain ({theirs}) with
+      </Check>
+    );
+  }
+  if (w.matchesWebsite) {
+    return w.verified ? (
+      <Check state="ok">
+        Their verified email is on the company website&apos;s domain ({w.websiteDomain}): only
+        someone inside the company has a mailbox there
+      </Check>
+    ) : (
+      <Check state="warn">
+        Their email is on the company website&apos;s domain ({w.websiteDomain}) but isn&apos;t
+        verified yet, so it proves nothing until it is
+      </Check>
+    );
+  }
+  if (w.teamMatch) {
+    return (
+      <Check state="ok">
+        A verified address of the company&apos;s owner or a teammate is on its website&apos;s domain
+        ({w.websiteDomain}); theirs is {theirs}
+      </Check>
+    );
+  }
+  if (w.disposable) {
+    return (
+      <Check state="bad">
+        A disposable email address ({theirs}), and nobody at the company has a verified address on{' '}
+        {w.websiteDomain}
+      </Check>
+    );
+  }
+  return (
+    <Check state="warn">
+      {w.freeMail
+        ? `A personal mailbox (${theirs}), and nobody at the company has a verified address on ${w.websiteDomain}. Common for small businesses: weigh it with the documents.`
+        : `Their email domain (${theirs}) isn't the website's (${w.websiteDomain}), and nobody at the company has a verified address there. Check the website really is this company's.`}
+    </Check>
+  );
+}
+
+/**
+ * An employer's identity request: what it has to prove (the API's
+ * companyProofRules, enforced on approval). A company with a GSTIN is
+ * verified with GST; one without sends its papers; the PAN on the profile
+ * has to be there and fit the account.
+ */
+function IdentityProofChecks({ detail }: { detail: VerificationDetail }) {
+  const proof = detail.signals.identityProof;
+  if (!proof) return null;
+  const papers = detail.signals.documents ?? [];
+  const company = detail.user?.companyProfile ?? null;
+  const panCardAttached = (detail.request.documents ?? []).some((d) => d.kind === 'COMPANY_PAN');
+  return (
+    <>
+      {proof.gstRequired ? (
+        <Check state="bad">
+          This company has a GSTIN on its profile, so it is verified with GST, not identity. Reject
+          this request: the employer can then ask for GST verification.
+        </Check>
+      ) : proof.documentsRequired ? (
+        <Check state={proof.missing.length > 0 ? 'bad' : 'ok'}>
+          {proof.missing.length > 0
+            ? `A company account: identity also proves the company, and this request lacks ${proof.missing.join(' and ')}. Ask for changes.`
+            : 'A company account: the company’s PAN card and registration certificate are attached, and the authorisation letter where their role needs one'}
+        </Check>
+      ) : proof.registeredName ? (
+        // Identity for an individual checks only a personal ID: a company
+        // that called itself an individual would pass on that alone
+        <Check state="warn">
+          An individual or proprietor account, but its name
+          {company?.companyName ? ` “${company.companyName}”` : ''} ends in “{proof.registeredName}
+          ”, which only a registered company or LLP may use. Identity for an individual checks only
+          a personal ID: unless this is a proprietor&apos;s trade name, ask them to make it a
+          Company / Business account (which then needs the company&apos;s papers), or reject.
+        </Check>
+      ) : (
+        <Check state="ok">
+          An individual or proprietor account: a personal ID is what it needs
+        </Check>
+      )}
+      {panCardAttached && (
+        <Check state="na">
+          Check by eye that the company PAN card shows the PAN on the profile
+          {company?.panLast4 ? ` (ending ${company.panLast4})` : ''} and the company&apos;s name
+        </Check>
+      )}
+      <Check state={proof.panProblem ? 'bad' : 'ok'}>
+        {proof.panProblem
+          ? `${proof.panProblem} Ask for changes: they can correct their company profile.`
+          : 'The PAN on the profile fits the account'}
+      </Check>
+      {papers.map((p) => (
+        <Check key={p.kind} state={p.sameFileElsewhere > 0 ? 'warn' : 'ok'}>
+          {p.sameFileElsewhere > 0
+            ? `The same ${COMPANY_DOCUMENT_LABEL[p.kind].toLowerCase()} was sent from ${p.sameFileElsewhere} other account(s)`
+            : `The ${COMPANY_DOCUMENT_LABEL[p.kind].toLowerCase()} was not sent from any other account`}
+        </Check>
+      ))}
+    </>
   );
 }
 
@@ -488,7 +735,9 @@ export default function VerificationDetailModal({
                       <dd className="break-words whitespace-pre-line text-[var(--text)]">
                         {key === 'documentType'
                           ? (ID_DOCUMENT_OPTIONS.find((o) => o.value === value)?.label ?? value)
-                          : value}
+                          : key === 'role'
+                            ? (CLAIM_RELATIONSHIP_LABEL[value as ClaimRelationship] ?? value)
+                            : value}
                       </dd>
                     </div>
                   ))}
@@ -511,11 +760,46 @@ export default function VerificationDetailModal({
                       }
                     />
                   )
+                ) : request.documentsPurgedAt ? (
+                  <p className="inline-flex items-start gap-1 text-sm text-[var(--text-muted)]">
+                    <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                    The files were deleted on {formatDate(request.documentsPurgedAt)} under the
+                    retention rule. What the checks recorded about them (hashes, forensics) stays.
+                  </p>
                 ) : (
                   <p className="text-sm text-[var(--text-muted)]">No document attached.</p>
                 )}
-                {request.hasDocument && <ForensicsSummary forensics={detail.signals.forensics} />}
+                {(request.hasDocument || request.documentsPurgedAt) && (
+                  <ForensicsSummary forensics={detail.signals.forensics} />
+                )}
               </div>
+              {/* A company account's identity request: the company's papers */}
+              {(request.documents ?? []).map((d) => (
+                <div key={d.kind} className="pt-1">
+                  <p className="text-xs text-[var(--text-muted)]">
+                    {COMPANY_DOCUMENT_LABEL[d.kind]}
+                  </p>
+                  {d.available === false ? (
+                    <p className="text-sm text-[var(--text-muted)]">Deleted (retention rule).</p>
+                  ) : d.redacted ? (
+                    <p className="inline-flex items-center gap-1 text-sm text-[var(--text-muted)]">
+                      <Lock className="h-3.5 w-3.5" /> Attached; opening it needs the Documents
+                      permission.
+                    </p>
+                  ) : (
+                    <VerificationDocumentButton
+                      requestId={request.id}
+                      kind={d.kind}
+                      label={d.fileName ? `Open ${d.fileName}` : 'Open document'}
+                    />
+                  )}
+                  <ForensicsSummary
+                    forensics={
+                      detail.signals.documents?.find((s) => s.kind === d.kind)?.forensics ?? null
+                    }
+                  />
+                </div>
+              ))}
               {contact?.contactEmail && (
                 <p className="text-sm text-[var(--text-secondary)]">
                   <span className="font-medium">Previous employer contacted: </span>

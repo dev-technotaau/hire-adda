@@ -12,6 +12,7 @@ import PageFaqSection from '@/components/support/PageFaqSection';
 import { fetchPublicPlans } from '@/lib/pricing.server';
 import { generateMetadata as buildMetadata } from '@/components/common/SEO';
 import { GraduationCap } from 'lucide-react';
+import FunnelStepMarker from '@/components/analytics/FunnelStepMarker';
 
 export const metadata: Metadata = buildMetadata({
   title: 'Candidate Premium — Verified Badge, Profile Boost & Top Visibility',
@@ -37,6 +38,8 @@ export default async function CandidatePricingPage({
 
   return (
     <PublicLayout>
+      {/* Conversion tracking: the checkout funnel's first step */}
+      <FunnelStepMarker funnel="checkout" step="plans" index={0} />
       <div className="bg-[var(--bg)]">
         {/* Hero */}
         <section className="under-public-header bg-gradient-to-b from-[var(--bg-secondary)] to-[var(--bg)] px-4 py-16 sm:px-6 lg:px-8">

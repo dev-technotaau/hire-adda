@@ -41,6 +41,7 @@ import type {
   ReviewWorkPolicy,
   SubmitReviewInput,
 } from '@/types/review';
+import { errorCodeOf, formFailed, formSucceeded } from '@/lib/analytics/funnel';
 
 interface Props {
   initialCompany: CompanyAutocompleteItem | null;
@@ -329,6 +330,7 @@ export default function ReviewForm({ initialCompany }: Props) {
     try {
       const idOrSlug = company.slug || company.id;
       const result = await companyReviewService.submit(idOrSlug, payload);
+      formSucceeded('review', { rating: overallRating });
       try {
         localStorage.removeItem(draftKey);
       } catch {
@@ -339,6 +341,7 @@ export default function ReviewForm({ initialCompany }: Props) {
         : `/companies/${company.id}/reviews?focus=${result.id}&new=1`;
       router.push(target);
     } catch (err) {
+      formFailed('review', errorCodeOf(err));
       const message =
         (err as { response?: { data?: { error?: { message?: string } } } }).response?.data?.error
           ?.message ?? 'Failed to submit review. Please try again.';
@@ -355,7 +358,7 @@ export default function ReviewForm({ initialCompany }: Props) {
       : null;
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-8">
+    <form onSubmit={handleSubmit} className="space-y-8" data-track-form="review">
       {/* 1. Company name */}
       <section data-error={!!errors.company}>
         <SectionHeader n={1} title="Which company are you reviewing?" required />

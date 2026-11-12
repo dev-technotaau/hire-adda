@@ -178,7 +178,7 @@ export default async function GoJobStatusPage({
               <ul className="space-y-3">
                 {similar.map((j) => (
                   <li key={j.id}>
-                    <PublicJobCard job={j} />
+                    <PublicJobCard job={j} shareSurface="SIMILAR_JOBS" />
                   </li>
                 ))}
               </ul>

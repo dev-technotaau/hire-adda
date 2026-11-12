@@ -22,6 +22,7 @@ import {
   Filter,
   BadgeCheck,
   Mail,
+  LogOut,
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import { PERM } from '@/constants/permissions';
@@ -129,6 +130,20 @@ export default function SuperAdminUsersPage() {
   // Bulk selection
   const [selectedUserIds, setSelectedUserIds] = useState<Set<string>>(new Set());
   const [showBulkActions, setShowBulkActions] = useState(false);
+  // Bulk actions that ask first; delete also wants DELETE typed, works in
+  // parts of 25 (the API's limit) and lists the accounts it refused
+  const [bulkConfirm, setBulkConfirm] = useState<
+    null | 'deactivate' | 'signOut' | 'resetLinks' | 'delete'
+  >(null);
+  const [bulkDeleteTyped, setBulkDeleteTyped] = useState('');
+  const [bulkDeleteProgress, setBulkDeleteProgress] = useState<{
+    done: number;
+    total: number;
+  } | null>(null);
+  const [bulkDeleteResult, setBulkDeleteResult] = useState<{
+    deleted: number;
+    refused: Array<{ id: string; email: string; reason: string }>;
+  } | null>(null);
 
   // Enhanced filters
   const [showFilters, setShowFilters] = useState(false);
@@ -365,17 +380,28 @@ export default function SuperAdminUsersPage() {
   });
 
   // Bulk operations mutations
+  // The file downloads straight away (it used to say an email was coming and
+  // send nothing). The selection stays, so the other format is one click.
   const bulkExportMutation = useMutation({
     mutationFn: ({ format }: { format: 'csv' | 'xlsx' }) =>
       adminService.bulkExportUsers(Array.from(selectedUserIds), format),
-    onSuccess: () => {
-      showToast.success('Export queued. You will receive an email.');
-      setSelectedUserIds(new Set());
-      setShowBulkActions(false);
+    onSuccess: (count, { format }) => {
+      showToast.success(
+        `Downloaded ${count} user${count === 1 ? '' : 's'} as ${format === 'csv' ? 'CSV' : 'Excel'}`,
+      );
     },
     onError: (err) => {
+      // A file request's error body is a blob the API client can't read: the status says why
       const error = err as unknown as ApiError;
-      showToast.error(error.message || 'Failed to export users');
+      showToast.error(
+        error.statusCode === 403
+          ? "You don't have permission to export users."
+          : error.statusCode === 404
+            ? 'None of the selected users can be exported.'
+            : error.message && error.message !== 'An unexpected error occurred'
+              ? error.message
+              : 'The export failed. Please try again.',
+      );
     },
   });
 
@@ -430,6 +456,95 @@ export default function SuperAdminUsersPage() {
       showToast.error(error.message || 'Failed to activate users');
     },
   });
+
+  const closeBulkConfirm = () => {
+    setBulkConfirm(null);
+    setBulkDeleteTyped('');
+    setBulkDeleteResult(null);
+  };
+
+  const bulkDoneWith = (message: string) => {
+    showToast.success(message);
+    invalidateUsers();
+    setSelectedUserIds(new Set());
+    closeBulkConfirm();
+  };
+
+  const bulkFailed = (fallback: string) => (err: unknown) => {
+    showToast.error((err as ApiError)?.message || fallback);
+  };
+
+  const bulkDeactivateMutation = useMutation({
+    mutationFn: () => adminService.bulkDeactivateUsers(Array.from(selectedUserIds)),
+    onSuccess: (data) => bulkDoneWith(`${data.data.count} users deactivated and signed out`),
+    onError: bulkFailed('Failed to deactivate users'),
+  });
+
+  const bulkSignOutMutation = useMutation({
+    mutationFn: () => adminService.bulkSignOutUsers(Array.from(selectedUserIds)),
+    onSuccess: (data) => bulkDoneWith(`${data.data.count} users signed out of every device`),
+    onError: bulkFailed('Failed to sign users out'),
+  });
+
+  const bulkResetLinksMutation = useMutation({
+    mutationFn: () => adminService.bulkSendPasswordResetLinks(Array.from(selectedUserIds)),
+    onSuccess: (data) =>
+      bulkDoneWith(
+        `Reset links sent to ${data.data.count} users${
+          data.data.skipped > 0
+            ? `; ${data.data.skipped} skipped (admins, suspended or deactivated)`
+            : ''
+        }`,
+      ),
+    onError: bulkFailed('Failed to send reset links'),
+  });
+
+  const bulkDeleteMutation = useMutation({
+    mutationFn: async () => {
+      const ids = Array.from(selectedUserIds);
+      const emailOf = (id: string) => users.find((u) => u.id === id)?.email ?? id;
+      let deleted = 0;
+      const refused: Array<{ id: string; email: string; reason: string }> = [];
+      setBulkDeleteProgress({ done: 0, total: ids.length });
+      for (let i = 0; i < ids.length; i += 25) {
+        const part = ids.slice(i, i + 25);
+        try {
+          const res = await adminService.bulkDeleteUsers(part);
+          deleted += res.data.count;
+          refused.push(...res.data.refused);
+        } catch (err) {
+          // The whole part refused (none of it could be deleted, or the request failed)
+          const reason = (err as ApiError)?.message || "Couldn't be deleted";
+          refused.push(...part.map((id) => ({ id, email: emailOf(id), reason })));
+        }
+        setBulkDeleteProgress({ done: Math.min(i + 25, ids.length), total: ids.length });
+      }
+      return { deleted, refused };
+    },
+    onSuccess: (result) => {
+      setBulkDeleteProgress(null);
+      setBulkDeleteTyped('');
+      invalidateUsers();
+      setSelectedUserIds(new Set());
+      if (result.refused.length === 0) {
+        showToast.success(`${result.deleted} users deleted`);
+        closeBulkConfirm();
+      } else {
+        // Stays open with the accounts it couldn't delete, and why
+        setBulkDeleteResult(result);
+      }
+    },
+    onError: (err) => {
+      setBulkDeleteProgress(null);
+      bulkFailed('Failed to delete users')(err);
+    },
+  });
+
+  const bulkConfirmPending =
+    bulkDeactivateMutation.isPending ||
+    bulkSignOutMutation.isPending ||
+    bulkResetLinksMutation.isPending ||
+    bulkDeleteMutation.isPending;
 
   const getUserActions = (user: UserListItem) => [
     {
@@ -715,6 +830,7 @@ export default function SuperAdminUsersPage() {
           <div className="flex flex-col gap-4 sm:flex-row sm:items-end">
             <div className="flex-1">
               <Input
+                type="search"
                 placeholder="Search by name or email..."
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
@@ -961,8 +1077,11 @@ export default function SuperAdminUsersPage() {
                   variant="outline"
                   onClick={() => bulkExportMutation.mutate({ format: 'csv' })}
                   disabled={bulkExportMutation.isPending}
+                  isLoading={
+                    bulkExportMutation.isPending && bulkExportMutation.variables?.format === 'csv'
+                  }
                   leftIcon={<Download className="h-4 w-4" />}
-                  tooltip="Export selected users as CSV"
+                  tooltip="Download the selected users as a CSV file"
                 >
                   Export CSV
                 </Button>
@@ -971,8 +1090,11 @@ export default function SuperAdminUsersPage() {
                   variant="outline"
                   onClick={() => bulkExportMutation.mutate({ format: 'xlsx' })}
                   disabled={bulkExportMutation.isPending}
+                  isLoading={
+                    bulkExportMutation.isPending && bulkExportMutation.variables?.format === 'xlsx'
+                  }
                   leftIcon={<Download className="h-4 w-4" />}
-                  tooltip="Export selected users as XLSX"
+                  tooltip="Download the selected users as an Excel file"
                 >
                   Export XLSX
                 </Button>
@@ -1000,9 +1122,45 @@ export default function SuperAdminUsersPage() {
                   onClick={() => bulkActivateMutation.mutate()}
                   disabled={bulkActivateMutation.isPending}
                   leftIcon={<CheckCircle className="h-4 w-4" />}
-                  tooltip="Activate selected users"
+                  tooltip="Lift the suspension or deactivation of the selected users"
                 >
                   Activate
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setBulkConfirm('deactivate')}
+                  leftIcon={<Power className="h-4 w-4" />}
+                  tooltip="Deactivate the selected users: each is signed out and told"
+                >
+                  Deactivate
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setBulkConfirm('signOut')}
+                  leftIcon={<LogOut className="h-4 w-4" />}
+                  tooltip="Sign the selected users out of every device"
+                >
+                  Sign out
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setBulkConfirm('resetLinks')}
+                  leftIcon={<Key className="h-4 w-4" />}
+                  tooltip="Email the selected candidates and employers a one-hour password reset link"
+                >
+                  Reset links
+                </Button>
+                <Button
+                  size="sm"
+                  variant="destructive"
+                  onClick={() => setBulkConfirm('delete')}
+                  leftIcon={<Trash2 className="h-4 w-4" />}
+                  tooltip="Permanently delete the selected users"
+                >
+                  Delete
                 </Button>
               </div>
             </div>
@@ -1517,6 +1675,111 @@ export default function SuperAdminUsersPage() {
               </Button>
             </div>
           </div>
+        </Modal>
+
+        {/* Bulk deactivate, sign out, reset links and delete: they ask first */}
+        <Modal
+          isOpen={bulkConfirm !== null}
+          onClose={() => {
+            if (!bulkDeleteMutation.isPending) closeBulkConfirm();
+          }}
+          title={
+            bulkDeleteResult
+              ? 'Some users were not deleted'
+              : bulkConfirm === 'deactivate'
+                ? `Deactivate ${selectedUserIds.size} user${selectedUserIds.size !== 1 ? 's' : ''}`
+                : bulkConfirm === 'signOut'
+                  ? `Sign out ${selectedUserIds.size} user${selectedUserIds.size !== 1 ? 's' : ''}`
+                  : bulkConfirm === 'resetLinks'
+                    ? 'Send password reset links'
+                    : `Delete ${selectedUserIds.size} user${selectedUserIds.size !== 1 ? 's' : ''}`
+          }
+        >
+          {bulkDeleteResult ? (
+            <div className="space-y-4">
+              <p className="text-sm text-[var(--text-secondary)]">
+                {bulkDeleteResult.deleted} deleted. These weren&apos;t, so nothing of theirs
+                changed:
+              </p>
+              <ul className="max-h-64 space-y-2 overflow-y-auto" data-lenis-prevent>
+                {bulkDeleteResult.refused.map((r) => (
+                  <li
+                    key={r.id}
+                    className="rounded-lg border border-[var(--border)] p-2.5 text-sm break-words"
+                  >
+                    <span className="font-medium text-[var(--text)]">{r.email}</span>
+                    <span className="block text-[var(--text-secondary)]">{r.reason}</span>
+                  </li>
+                ))}
+              </ul>
+              <div className="flex justify-end pt-2">
+                <Button onClick={closeBulkConfirm}>Close</Button>
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              <div className="rounded-lg bg-[var(--bg-secondary)] p-4">
+                <div className="flex items-start gap-3">
+                  <AlertCircle className="text-warning mt-0.5 h-5 w-5 shrink-0" />
+                  <p className="text-sm text-[var(--text-secondary)]">
+                    {bulkConfirm === 'deactivate'
+                      ? 'Each one is deactivated, signed out of every device and told. They can’t sign in until activated again. Your own account is skipped.'
+                      : bulkConfirm === 'signOut'
+                        ? 'Every session of each one ends, on every device. They can sign in again straight away. Your own account is skipped.'
+                        : bulkConfirm === 'resetLinks'
+                          ? 'Each active candidate and employer gets an email with a one-hour link to set a new password. Admin accounts, and suspended or deactivated ones, are skipped.'
+                          : 'This can’t be undone. Each account gets the same checks and clean-up as deleting one: its sessions end and its verification files are deleted. An employer who still owns a team is refused (move the company to a member first), and is listed afterwards with the reason.'}
+                  </p>
+                </div>
+              </div>
+              {bulkConfirm === 'delete' && (
+                <Input
+                  label="Type DELETE to confirm"
+                  value={bulkDeleteTyped}
+                  onChange={(e) => setBulkDeleteTyped(e.target.value)}
+                  autoComplete="off"
+                  disabled={bulkDeleteMutation.isPending}
+                />
+              )}
+              {bulkDeleteProgress && (
+                <p className="text-sm text-[var(--text-secondary)]" aria-live="polite">
+                  Deleting… {bulkDeleteProgress.done} of {bulkDeleteProgress.total}
+                </p>
+              )}
+              <div className="flex justify-end gap-2 pt-2">
+                <Button
+                  variant="outline"
+                  onClick={closeBulkConfirm}
+                  disabled={bulkDeleteMutation.isPending}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  variant={
+                    bulkConfirm === 'resetLinks' || bulkConfirm === 'signOut'
+                      ? 'primary'
+                      : 'destructive'
+                  }
+                  isLoading={bulkConfirmPending}
+                  disabled={bulkConfirm === 'delete' && bulkDeleteTyped.trim() !== 'DELETE'}
+                  onClick={() => {
+                    if (bulkConfirm === 'deactivate') bulkDeactivateMutation.mutate();
+                    else if (bulkConfirm === 'signOut') bulkSignOutMutation.mutate();
+                    else if (bulkConfirm === 'resetLinks') bulkResetLinksMutation.mutate();
+                    else if (bulkConfirm === 'delete') bulkDeleteMutation.mutate();
+                  }}
+                >
+                  {bulkConfirm === 'deactivate'
+                    ? 'Deactivate'
+                    : bulkConfirm === 'signOut'
+                      ? 'Sign out'
+                      : bulkConfirm === 'resetLinks'
+                        ? 'Send links'
+                        : 'Delete permanently'}
+                </Button>
+              </div>
+            </div>
+          )}
         </Modal>
       </div>
     </DashboardLayout>

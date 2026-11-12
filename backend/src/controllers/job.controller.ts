@@ -1,5 +1,6 @@
 import type { Request, Response, NextFunction } from 'express';
 import { jobService } from '../services/job.service';
+import { employerSummary } from '../services/public-jobs.service';
 import { revealHrContact as revealHrContactForJob } from '../services/recruiter-contact.service';
 import { AppError } from '../middleware/error';
 import { picksOf } from '../lib/filter-picks';
@@ -109,15 +110,27 @@ export const searchJobs = async (req: Request, res: Response, next: NextFunction
         q.origin === 'NATIVE' || q.origin === 'EXTERNAL'
           ? (q.origin as 'NATIVE' | 'EXTERNAL')
           : undefined,
+      // The Company filter: a company's id (the service checks its shape)
+      employer: typeof q.employer === 'string' ? q.employer.slice(0, 64) : undefined,
     };
 
-    const result = await jobService.searchJobs(filters);
+    // A signed-in candidate's best-match order fits their profile, unless
+    // they turned it off (?personalized=false)
+    const personalizeFor =
+      req.user?.role === 'CANDIDATE' && q.personalized !== 'false' ? req.user.id : undefined;
+    const result = await jobService.searchJobs(filters, { correct: true, personalizeFor });
 
     res.status(200).json({
       status: 'success',
       data: {
         ...toPaginatedData(result.jobs, result.pagination),
+        // "Showing results for…": the words as corrected or loosened
+        ...(result.search ? { search: result.search } : {}),
+        ...(result.related ? { related: result.related } : {}),
+        ...(result.personalized ? { personalized: true } : {}),
         facets: result.facets || {},
+        // The Company filter's chip names the company, also on a link opened afresh
+        ...(filters.employer ? { employer: await employerSummary(filters.employer) } : {}),
       },
     });
   } catch (error) {

@@ -45,6 +45,7 @@ import {
 } from '@/constants/support';
 import TollFreeBadge from '@/components/support/TollFreeBadge';
 import BrandIcon, { type BrandIconName } from '@/components/common/BrandIcon';
+import SearchField from '@/components/ui/SearchField';
 
 type CategoryTab = 'all' | FaqCategory;
 
@@ -310,18 +311,20 @@ export default function HelpPage() {
                 <div className="pointer-events-none absolute top-1/2 left-4 -translate-y-1/2 text-[var(--text-muted)]">
                   <Search className="h-5 w-5" />
                 </div>
-                <input
-                  type="search"
+                <SearchField
                   placeholder='Try "forgot password", "GST invoice", "post a job"...'
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   className="focus:border-primary focus:ring-primary/20 h-12 w-full rounded-xl border border-[var(--border)] bg-white pr-4 pl-12 text-[var(--text)] shadow-sm transition-colors duration-200 placeholder:text-[var(--text-muted)] focus:ring-2 focus:outline-none"
                   aria-label="Search FAQs"
                 />
-                <span className="text-primary pointer-events-none absolute top-1/2 right-3 inline-flex -translate-y-1/2 items-center gap-1 text-xs font-medium">
-                  <WandSparkles className="h-3.5 w-3.5" />
-                  AI search
-                </span>
+                {/* Gives way to the clear (X) button once there's text */}
+                {!searchQuery && (
+                  <span className="text-primary pointer-events-none absolute top-1/2 right-3 inline-flex -translate-y-1/2 items-center gap-1 text-xs font-medium">
+                    <WandSparkles className="h-3.5 w-3.5" />
+                    AI search
+                  </span>
+                )}
               </div>
               {/* Language switcher — uses the shared custom Select
                   instead of the native dropdown so styling /

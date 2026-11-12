@@ -18,7 +18,7 @@ const cookieJsonLd = graph(
     name: 'Cookie Policy',
     description:
       'How Hire Adda uses cookies — essential, functional, analytical, and marketing categories — and how you can manage them.',
-    dateModified: '2026-02-01',
+    dateModified: '2026-11-12',
     speakableCssSelectors: ['h1'],
   }),
   breadcrumbSchema([
@@ -41,7 +41,7 @@ const sections = [
   {
     title: 'Types of Cookies We Use',
     content:
-      'We use the following categories of cookies: (a) Strictly Necessary Cookies — essential for you to navigate our platform and use its features, such as accessing secure areas and maintaining your session. These cannot be disabled. (b) Functional Cookies — remember your preferences (such as language, location, and display settings) to provide a personalized experience. (c) Analytics Cookies — help us understand how visitors interact with our platform by collecting and reporting information anonymously using tools such as Google Analytics 4. (d) Marketing Cookies — used to deliver advertisements relevant to you and measure the effectiveness of our advertising campaigns. These may be set by our advertising partners.',
+      'We use the following categories of cookies: (a) Strictly Necessary Cookies — essential for you to navigate our platform and use its features, such as accessing secure areas and maintaining your session. These cannot be disabled. (b) Functional Cookies — remember your preferences (such as language, location, and display settings) to provide a personalized experience. (c) Analytics Cookies — help us understand how visitors interact with our platform by collecting and reporting information anonymously using tools such as Google Analytics 4, Google Tag Manager, Microsoft Clarity, Contentsquare, PostHog, Adobe Analytics and Cloudflare Web Analytics, and our own measurement of sign-ups, forms and other conversions. (d) Marketing Cookies — used to deliver advertisements relevant to you and measure the effectiveness of our advertising campaigns. These may be set by our advertising partners: Google Ads, Meta (Facebook and Instagram), LinkedIn, Microsoft Advertising, X, TikTok, Pinterest, Reddit, Quora and Snapchat.',
   },
   {
     title: 'Cookie Consent and Management',
@@ -51,12 +51,17 @@ const sections = [
   {
     title: 'Third-Party Cookies',
     content:
-      'Some cookies on our platform are set by third-party services that appear on our pages. We use services from Google (Analytics, reCAPTCHA), Cloudflare (security and performance), Firebase (authentication and push notifications), and social media platforms (for login and sharing features). These third parties may use cookies to collect information about your online activities across different websites. We do not control these third-party cookies. Please refer to the respective privacy policies of these third parties for more information about their cookie practices.',
+      'Some cookies on our platform are set by third-party services that appear on our pages. We use services from Google (Analytics, Tag Manager, Ads, reCAPTCHA), Microsoft (Clarity and Advertising), Contentsquare, PostHog, Adobe, Cloudflare (security, performance and web analytics), Firebase (authentication and push notifications), the advertising platforms named above, and social media platforms (for login and sharing features). Analytics services load only if you allow analytics cookies, and advertising services only if you allow marketing cookies. These third parties may use cookies to collect information about your online activities across different websites. We do not control these third-party cookies. Please refer to the respective privacy policies of these third parties for more information about their cookie practices.',
   },
   {
     title: 'Local Storage and Similar Technologies',
     content:
-      'In addition to cookies, we use similar technologies such as local storage, session storage, and IndexedDB to store data on your device. These technologies are used to save your authentication tokens, cache application data for faster loading, store your theme preferences, and maintain your feature flag configurations. Like cookies, you can clear this data through your browser settings, but doing so will require you to log in again and may reset your preferences.',
+      'In addition to cookies, we use similar technologies such as local storage, session storage, and IndexedDB to store data on your device. These technologies are used to save your authentication tokens, cache application data for faster loading, store your theme preferences, maintain your feature flag configurations and, if you allow analytics cookies, keep a random visitor identifier for our own measurement. Like cookies, you can clear this data through your browser settings, but doing so will require you to log in again and may reset your preferences.',
+  },
+  {
+    title: 'How We Measure Sign-ups and Other Conversions',
+    content:
+      'To understand which pages, campaigns and advertisements bring people who sign up, apply, post jobs, contact us or buy a plan, and where people give up along the way, we keep our own record of these steps. If you allow analytics or marketing cookies, our first-party cookie "ha_trk" keeps, for up to 30 minutes of inactivity, a random session identifier and where your visit came from (the campaign tags in the link you followed, the referring website, the type of advertising click, and the landing page), never your name, email address, phone number or what you type into forms. If you do not choose, or you decline, or your browser sends Do Not Track or Global Privacy Control, we only count these steps without anything that identifies you or your visit beyond the page you are on. If you allow marketing cookies, when you sign up, apply for a job, post a job, send us a form or buy a plan we tell the advertising platforms that showed you our advertisement, so that they can measure it; for this we may share, directly from our servers as well as from your browser, an identifier of the event and a one-way hashed (SHA-256) form of your email address and phone number, which those platforms use only to match the event to their own users. You can change your choice at any time from Manage Cookies in the footer.',
   },
   {
     title: 'Data Collected Through Cookies',
@@ -88,8 +93,8 @@ export default function CookiePolicyPage() {
             </h1>
             <p className="mt-4 text-[var(--text-secondary)]">
               Last updated:{' '}
-              <time dateTime="2026-02-01" className="font-medium">
-                February 2026
+              <time dateTime="2026-11-12" className="font-medium">
+                November 2026
               </time>
             </p>
             <p className="mt-2 text-sm text-[var(--text-muted)]">

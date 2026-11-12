@@ -1185,3 +1185,349 @@ export const verificationResultWhatsapp = (
   ],
   text: `Your ${verificationType} verification has been ${result}. Open Hire Adda for details.`,
 });
+
+// ===============================
+// Added 11 Nov 2026: events that went by email only. One template per
+// event, the event in the fixed wording: Meta filed job_posting_update, whose
+// variable carried the event, as MARKETING, so it and company_status_update
+// (built the same way) were withdrawn the same day.
+// ===============================
+
+/** The employer's job wasn't approved in review: a draft again, with the reason (UTILITY). */
+export const jobPostingNotApprovedWhatsapp = (
+  jobTitle: string,
+  jobUrl: string
+): WhatsappTemplate => ({
+  templateName: 'job_posting_not_approved',
+  languageCode: 'en',
+  components: [
+    {
+      type: 'body',
+      parameters: [{ type: 'text', text: oneLine(jobTitle) }],
+    },
+    {
+      type: 'button',
+      sub_type: 'url',
+      index: '0',
+      parameters: [{ type: 'text', text: urlPath(jobUrl) }],
+    },
+  ],
+  text: `Your job posting "${jobTitle}" on Hire Adda was not approved in review. See the reason and edit it: ${jobUrl}`,
+});
+
+/** Our team closed the employer's live job (UTILITY): the reason is on the job's page. */
+export const jobPostingTakenDownWhatsapp = (
+  jobTitle: string,
+  jobUrl: string
+): WhatsappTemplate => ({
+  templateName: 'job_posting_taken_down',
+  languageCode: 'en',
+  components: [
+    {
+      type: 'body',
+      parameters: [{ type: 'text', text: oneLine(jobTitle) }],
+    },
+    {
+      type: 'button',
+      sub_type: 'url',
+      index: '0',
+      parameters: [{ type: 'text', text: urlPath(jobUrl) }],
+    },
+  ],
+  text: `Your job posting "${jobTitle}" on Hire Adda has been closed by our review team. See the reason: ${jobUrl}`,
+});
+
+/** The employer's job stops taking applications on a date soon (UTILITY). */
+export const jobPostingExpiringWhatsapp = (
+  jobTitle: string,
+  endsOn: string,
+  jobUrl: string
+): WhatsappTemplate => ({
+  templateName: 'job_posting_expiring',
+  languageCode: 'en',
+  components: [
+    {
+      type: 'body',
+      parameters: [
+        { type: 'text', text: oneLine(jobTitle) },
+        { type: 'text', text: oneLine(endsOn) },
+      ],
+    },
+    {
+      type: 'button',
+      sub_type: 'url',
+      index: '0',
+      parameters: [{ type: 'text', text: urlPath(jobUrl) }],
+    },
+  ],
+  text: `Your job posting "${jobTitle}" on Hire Adda will stop accepting applications on ${endsOn}. View it: ${jobUrl}`,
+});
+
+/** The employer's job reached its end date (UTILITY). */
+export const jobPostingExpiredWhatsapp = (jobTitle: string, jobUrl: string): WhatsappTemplate => ({
+  templateName: 'job_posting_expired',
+  languageCode: 'en',
+  components: [
+    {
+      type: 'body',
+      parameters: [{ type: 'text', text: oneLine(jobTitle) }],
+    },
+    {
+      type: 'button',
+      sub_type: 'url',
+      index: '0',
+      parameters: [{ type: 'text', text: urlPath(jobUrl) }],
+    },
+  ],
+  text: `Your job posting "${jobTitle}" on Hire Adda has expired and is no longer accepting applications. View it: ${jobUrl}`,
+});
+
+/** What happened to an employer's job posting, for `jobPostingWhatsapp`. */
+export type JobPostingUpdate =
+  | { kind: 'notApproved' }
+  | { kind: 'takenDown' }
+  | { kind: 'expiring'; endsOn: string }
+  | { kind: 'expired' };
+
+/** The template that tells an employer this about their job posting. */
+export function jobPostingWhatsapp(
+  update: JobPostingUpdate,
+  jobTitle: string,
+  jobUrl: string
+): WhatsappTemplate {
+  switch (update.kind) {
+    case 'notApproved':
+      return jobPostingNotApprovedWhatsapp(jobTitle, jobUrl);
+    case 'takenDown':
+      return jobPostingTakenDownWhatsapp(jobTitle, jobUrl);
+    case 'expiring':
+      return jobPostingExpiringWhatsapp(jobTitle, update.endsOn, jobUrl);
+    case 'expired':
+      return jobPostingExpiredWhatsapp(jobTitle, jobUrl);
+  }
+}
+
+/**
+ * An auto-renewing plan charges again soon (UTILITY): the date, and where to
+ * manage it or turn auto-renew off. Subscribers used to get the "expires…
+ * Renew now" reminder, which invites buying the plan a second time.
+ */
+export const subscriptionRenewalUpcomingWhatsapp = (
+  planName: string,
+  renewsOn: string,
+  manageUrl: string
+): WhatsappTemplate => ({
+  templateName: 'subscription_renewal_upcoming',
+  languageCode: 'en',
+  components: [
+    {
+      type: 'body',
+      parameters: [
+        { type: 'text', text: oneLine(planName) },
+        { type: 'text', text: oneLine(renewsOn) },
+      ],
+    },
+    {
+      type: 'button',
+      sub_type: 'url',
+      index: '0',
+      parameters: [{ type: 'text', text: urlPath(manageUrl) }],
+    },
+  ],
+  text: `Your ${planName} subscription renews automatically on ${renewsOn}. Manage it: ${manageUrl}`,
+});
+
+/** The company is held for an identity check before its jobs go live (UTILITY). */
+export const companyUnderReviewWhatsapp = (
+  companyName: string,
+  pageUrl: string
+): WhatsappTemplate => ({
+  templateName: 'company_under_review',
+  languageCode: 'en',
+  components: [
+    {
+      type: 'body',
+      parameters: [{ type: 'text', text: oneLine(companyName) }],
+    },
+    {
+      type: 'button',
+      sub_type: 'url',
+      index: '0',
+      parameters: [{ type: 'text', text: urlPath(pageUrl) }],
+    },
+  ],
+  text: `Your company ${companyName} is being reviewed by Hire Adda before its jobs can go live. Verify your company: ${pageUrl}`,
+});
+
+/** The company is restricted: hidden, its jobs paused (UTILITY). */
+export const companyRestrictedWhatsapp = (
+  companyName: string,
+  pageUrl: string
+): WhatsappTemplate => ({
+  templateName: 'company_restricted',
+  languageCode: 'en',
+  components: [
+    {
+      type: 'body',
+      parameters: [{ type: 'text', text: oneLine(companyName) }],
+    },
+    {
+      type: 'button',
+      sub_type: 'url',
+      index: '0',
+      parameters: [{ type: 'text', text: urlPath(pageUrl) }],
+    },
+  ],
+  text: `Your company ${companyName} has been restricted on Hire Adda: it is hidden from search and its jobs are paused. See the reason: ${pageUrl}`,
+});
+
+/** The review ended in the company's favour: its check passed or its restriction lifted (UTILITY). */
+export const companyClearedWhatsapp = (companyName: string, pageUrl: string): WhatsappTemplate => ({
+  templateName: 'company_cleared',
+  languageCode: 'en',
+  components: [
+    {
+      type: 'body',
+      parameters: [{ type: 'text', text: oneLine(companyName) }],
+    },
+    {
+      type: 'button',
+      sub_type: 'url',
+      index: '0',
+      parameters: [{ type: 'text', text: urlPath(pageUrl) }],
+    },
+  ],
+  text: `The Hire Adda review of your company ${companyName} is complete and its jobs can go live. View your jobs: ${pageUrl}`,
+});
+
+/** A new account looks like the verified company (UTILITY, to its owner). */
+export const companyLookalikeAlertWhatsapp = (
+  companyName: string,
+  pageUrl: string
+): WhatsappTemplate => ({
+  templateName: 'company_lookalike_alert',
+  languageCode: 'en',
+  components: [
+    {
+      type: 'body',
+      parameters: [{ type: 'text', text: oneLine(companyName) }],
+    },
+    {
+      type: 'button',
+      sub_type: 'url',
+      index: '0',
+      parameters: [{ type: 'text', text: urlPath(pageUrl) }],
+    },
+  ],
+  text: `A new account on Hire Adda is using a name similar to your company ${companyName}. Tell us whether you know it: ${pageUrl}`,
+});
+
+/** The company's Verified badge runs out on a date: verify again (UTILITY). */
+export const companyVerificationRenewalWhatsapp = (
+  companyName: string,
+  expiresOn: string,
+  pageUrl: string
+): WhatsappTemplate => ({
+  templateName: 'company_verification_renewal',
+  languageCode: 'en',
+  components: [
+    {
+      type: 'body',
+      parameters: [
+        { type: 'text', text: oneLine(companyName) },
+        { type: 'text', text: oneLine(expiresOn) },
+      ],
+    },
+    {
+      type: 'button',
+      sub_type: 'url',
+      index: '0',
+      parameters: [{ type: 'text', text: urlPath(pageUrl) }],
+    },
+  ],
+  text: `The Verified badge of your company ${companyName} on Hire Adda expires on ${expiresOn}. Send a new verification request: ${pageUrl}`,
+});
+
+/** What changed for an employer's company, for `companyStatusWhatsapp`. */
+export type CompanyStatusUpdate =
+  | { kind: 'underReview' }
+  | { kind: 'checkPassed' }
+  | { kind: 'restricted' }
+  | { kind: 'restrictionLifted' }
+  | { kind: 'similarNameAccount' }
+  | { kind: 'verificationRenewalDue'; expiresOn: string };
+
+/** The template that tells an employer this about their company. */
+export function companyStatusWhatsapp(
+  update: CompanyStatusUpdate,
+  companyName: string,
+  pageUrl: string
+): WhatsappTemplate {
+  switch (update.kind) {
+    case 'underReview':
+      return companyUnderReviewWhatsapp(companyName, pageUrl);
+    case 'restricted':
+      return companyRestrictedWhatsapp(companyName, pageUrl);
+    case 'checkPassed':
+    case 'restrictionLifted':
+      return companyClearedWhatsapp(companyName, pageUrl);
+    case 'similarNameAccount':
+      return companyLookalikeAlertWhatsapp(companyName, pageUrl);
+    case 'verificationRenewalDue':
+      return companyVerificationRenewalWhatsapp(companyName, update.expiresOn, pageUrl);
+  }
+}
+
+/**
+ * The Assisted Hiring request has no brief yet (UTILITY): the specialist
+ * can't start sourcing until the employer describes the role.
+ */
+export const assistedHiringBriefReminderWhatsapp = (
+  reference: string,
+  requestUrl: string
+): WhatsappTemplate => ({
+  templateName: 'assisted_hiring_brief_reminder',
+  languageCode: 'en',
+  components: [
+    {
+      type: 'body',
+      parameters: [{ type: 'text', text: oneLine(reference) }],
+    },
+    {
+      type: 'button',
+      sub_type: 'url',
+      index: '0',
+      parameters: [{ type: 'text', text: urlPath(requestUrl) }],
+    },
+  ],
+  text: `Your Assisted Hiring request ${reference} is waiting for the role details. Share them: ${requestUrl}`,
+});
+
+/**
+ * Someone asked to join the employer's team (UTILITY), to the owner and the
+ * members who may invite: approve or decline it.
+ */
+export const teamJoinRequestWhatsapp = (
+  companyName: string,
+  requesterName: string,
+  requestsUrl: string
+): WhatsappTemplate => ({
+  templateName: 'team_join_request',
+  languageCode: 'en',
+  components: [
+    {
+      type: 'body',
+      parameters: [
+        { type: 'text', text: oneLine(companyName) },
+        { type: 'text', text: oneLine(requesterName) },
+      ],
+    },
+    {
+      type: 'button',
+      sub_type: 'url',
+      index: '0',
+      parameters: [{ type: 'text', text: urlPath(requestsUrl) }],
+    },
+  ],
+  text: `New request to join ${companyName} on Hire Adda from ${requesterName}. Answer it: ${requestsUrl}`,
+});

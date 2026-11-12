@@ -329,4 +329,22 @@ export const bulkActivateUsersSchema = z.object({
   }),
 });
 
+/** Bulk deactivate, sign out and password reset links: the accounts. */
+export const bulkUserIdsSchema = z.object({
+  body: z.object({
+    userIds: z.array(z.string().uuid()).min(1).max(1000),
+  }),
+});
+
+/**
+ * Bulk delete: each account takes the whole clean-up (storage, sessions), so a
+ * request takes 25 and the page sends a larger selection in parts, inside the
+ * 30-second request limit.
+ */
+export const bulkDeleteUsersSchema = z.object({
+  body: z.object({
+    userIds: z.array(z.string().uuid()).min(1).max(25),
+  }),
+});
+
 export type CreateAdminInput = z.infer<typeof createAdminSchema>['body'];

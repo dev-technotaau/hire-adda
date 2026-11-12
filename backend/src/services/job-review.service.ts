@@ -41,7 +41,7 @@ import { changed, recordSystemChanges } from '../audit/system-changes';
 import { JobCloseReason, statusChangePatch } from '../utils/job-publish';
 import { consumeResource, returnConsumption } from './entitlement.service';
 import { staffGrantPatch, withinPaidPeriod, type JobPlanRules } from './job-credit';
-import { companyAccessWhere, worksInCompany } from './employer-context.service';
+import { canWorkIn, companyAccessWhere } from './employer-context.service';
 import { notificationService } from './notification.service';
 import { settleWorkItem, workItem } from './staff-work-items';
 import { talentMatchingService } from './talent-matching.service';
@@ -292,8 +292,12 @@ async function giveCreditBack(
 
 // ── Who hears about it ───────────────────────────────────────────────────
 
-/** The company's owner, and the team member who posted it while they still work there. */
-async function employerRecipients(job: {
+/**
+ * The company's owner, and the team member who posted it while they can work
+ * in the company and see its jobs (a seat the plan no longer covers, or a
+ * suspended one, isn't told).
+ */
+export async function employerRecipients(job: {
   companyId: string;
   createdById: string | null;
   company: { userId: string | null };
@@ -303,7 +307,7 @@ async function employerRecipients(job: {
   if (
     job.createdById &&
     !out.has(job.createdById) &&
-    (await worksInCompany(job.createdById, job.companyId))
+    (await canWorkIn(job.createdById, job.companyId, 'jobs.view'))
   ) {
     out.add(job.createdById);
   }
@@ -705,6 +709,18 @@ export async function approveJobReview(
     notificationService.notifyJobPosted(userId, job.title, job.id).catch(() => {});
   }
   if (review) settleWorkItem('job-review', review.id);
+  // The company's webhooks (job.posted goes with announceLive)
+  void import('./webhooks/emit')
+    .then(({ emitJobEvent }) =>
+      emitJobEvent('job.review_approved', jobId, {
+        review: {
+          decision: 'APPROVED',
+          note: actor.note?.trim() || null,
+          auto: Boolean(actor.auto),
+        },
+      })
+    )
+    .catch(() => {});
   return updated;
 }
 
@@ -753,6 +769,13 @@ export async function rejectJobReview(jobId: string, actorId: string, reason: st
       .catch(() => {});
   }
   if (review) settleWorkItem('job-review', review.id);
+  void import('./webhooks/emit')
+    .then(({ emitJobEvent }) =>
+      emitJobEvent('job.review_rejected', jobId, {
+        review: { decision: 'REJECTED', reason: note, creditReturned },
+      })
+    )
+    .catch(() => {});
   return updated;
 }
 

@@ -127,6 +127,7 @@ async function applyNotes(kind: SyncedKind, ids: string[]): Promise<void> {
   if ((written.retryable ?? 0) + (removed.retryable ?? 0) > 0) {
     throw new Error(`${kind.alias}: OpenSearch turned writes away — changes stay queued`);
   }
+  if (gone.length > 0 && kind.sync.forget) await kind.sync.forget(gone);
   searchSyncApplied.inc({ index: kind.alias, action: 'write' }, written.written);
   searchSyncApplied.inc({ index: kind.alias, action: 'remove' }, removed.written);
 }

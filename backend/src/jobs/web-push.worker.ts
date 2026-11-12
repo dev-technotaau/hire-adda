@@ -4,7 +4,7 @@ import { redis } from '../config/redis';
 import { env } from '../config/env';
 import logger from '../config/logger';
 import { WEB_PUSH_QUEUE_NAME } from './web-push.queue';
-import { sendWebPushNotification } from '../services/web-push.service';
+import { sendWebPushNotification, type WebPushSendOptions } from '../services/web-push.service';
 import { deviceService } from '../services/device.service';
 import { withExtractedContext, SpanKind } from '../utils/trace-propagation';
 
@@ -14,6 +14,8 @@ interface WebPushJobData {
     keys: { p256dh: string; auth: string };
   };
   payload: string | Buffer | null;
+  /** TTL (seconds a push service keeps it for an offline device) and urgency */
+  options?: WebPushSendOptions;
 }
 
 export function createWebPushWorker(): Worker<WebPushJobData> {
@@ -34,7 +36,7 @@ export function createWebPushWorker(): Worker<WebPushJobData> {
             logger.info(`Processing Web Push job ${job.id}`);
 
             await Promise.race([
-              sendWebPushNotification(job.data.subscription, job.data.payload),
+              sendWebPushNotification(job.data.subscription, job.data.payload, job.data.options),
               new Promise<never>((_resolve, reject) =>
                 setTimeout(() => reject(new Error('Web Push worker timeout after 30s')), TIMEOUT_MS)
               ),

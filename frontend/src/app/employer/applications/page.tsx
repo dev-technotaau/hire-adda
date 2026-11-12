@@ -34,8 +34,10 @@ import { ROUTES } from '@/constants/routes';
 import { QUERY_KEYS, PAGINATION } from '@/constants/config';
 import { APPLICATION_STATUS_LABELS, APPLICATION_STATUS_COLORS } from '@/constants/enums';
 import { formatRelativeDate } from '@/lib/utils';
+import CandidateTrustChips from '@/components/verification/CandidateTrustChips';
 import type { JobApplication, ApplicationStatus } from '@/types/job';
 import type { ApiError } from '@/types/api';
+import SearchField from '@/components/ui/SearchField';
 
 type BadgeVariant = 'success' | 'warning' | 'error' | 'info' | 'neutral';
 
@@ -171,8 +173,11 @@ export default function EmployerApplicationsDashboard() {
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <form onSubmit={handleSearch} className="relative max-w-md flex-1">
             <Search className="absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />
-            <input
-              type="text"
+            <SearchField
+              onClear={() => {
+                setSearchQuery('');
+                setPage(1);
+              }}
               placeholder="Search by candidate name..."
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
@@ -252,6 +257,16 @@ export default function EmployerApplicationsDashboard() {
                             </Link>
                           </Tooltip>
                         </p>
+                        {/* What their verifications show: ID verified, verified jobs */}
+                        {(candidate?.idVerified ||
+                          (candidate?.verifiedEmployments?.length ?? 0) > 0) && (
+                          <div className="mt-1 flex flex-wrap gap-1.5">
+                            <CandidateTrustChips
+                              idVerified={candidate?.idVerified}
+                              verifiedEmployments={candidate?.verifiedEmployments}
+                            />
+                          </div>
+                        )}
                         {candidate?.headline && (
                           <p className="line-clamp-1 text-sm text-[var(--text-secondary)]">
                             {candidate.headline}

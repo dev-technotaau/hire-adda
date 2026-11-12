@@ -62,3 +62,19 @@ export function haversineKm(lat1: number, lon1: number, lat2: number, lon2: numb
     Math.cos((lat1 * Math.PI) / 180) * Math.cos((lat2 * Math.PI) / 180) * Math.sin(dLon / 2) ** 2;
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
+
+/**
+ * A job's distance as a card shows it: "3.2 km" (or "<1 km") to its own
+ * point; "~8 km" in whole kilometres to its city's centre when that's all
+ * the map knows (`locationApproximate`).
+ */
+export function distanceLabel(km: number, approximate = false): string {
+  if (approximate) return `~${Math.max(1, Math.round(km))} km`;
+  return km < 1 ? '<1 km' : `${km.toFixed(1)} km`;
+}
+
+/** The hover text for a job's distance */
+export const distanceTitle = (approximate = false) =>
+  approximate
+    ? 'Distance to the city’s centre: the job’s exact address isn’t on the map'
+    : 'Distance from where you searched';

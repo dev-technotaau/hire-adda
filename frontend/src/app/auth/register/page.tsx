@@ -22,6 +22,7 @@ import JsonLd from '@/components/seo/JsonLd';
 import Tooltip from '@/components/ui/Tooltip';
 import { breadcrumbSchema, graph, webPageSchema } from '@/lib/json-ld';
 import { ROUTES } from '@/constants/routes';
+import { trackFunnelStep, useFunnelStep } from '@/lib/analytics/funnel';
 
 const registerJsonLd = graph(
   webPageSchema({
@@ -83,6 +84,10 @@ function RegisterChooserContent() {
   const buildHref = (href: string) =>
     redirect ? `${href}?redirect=${encodeURIComponent(redirect)}` : href;
 
+  // Conversion tracking: the very first sign-up step, and who leaves it
+  // (an old ?role= link skips the chooser, so it isn't counted)
+  useFunnelStep('register', 'choose', { index: 0, enabled: !searchParams.get('role') });
+
   return (
     <div className="rounded-2xl border border-[var(--border)] bg-white p-4 shadow-sm min-[360px]:p-6 sm:p-8">
       <div className="mb-6 text-center">
@@ -97,6 +102,12 @@ function RegisterChooserContent() {
             <Link
               key={card.href}
               href={buildHref(card.href)}
+              onClick={() =>
+                trackFunnelStep('register', 'chosen', {
+                  index: 1,
+                  props: { role: card.title.toLowerCase() },
+                })
+              }
               className="hover:border-primary/40 group flex items-center gap-3 rounded-xl border border-[var(--border)] bg-white p-4 transition-all hover:shadow-sm min-[360px]:gap-4"
             >
               <div className="bg-primary/10 text-primary flex h-10 w-10 flex-none items-center justify-center rounded-xl min-[360px]:h-12 min-[360px]:w-12">

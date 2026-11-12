@@ -21,6 +21,19 @@ export interface PaginatedData<T> {
   totalPages: number;
   hasMore: boolean;
   facets?: SearchFacets;
+  /**
+   * Searches only: the words found nothing as typed, so they were searched
+   * corrected ("Showing results for…") or loosened (types/search.ts).
+   */
+  search?: {
+    correctedQuery?: string;
+    originalQuery?: string;
+    relaxed: boolean;
+  };
+  /** Job searches with words: titles that stand out among the results ("related searches") */
+  related?: string[];
+  /** A signed-in candidate's job search: the best matches are ranked for their profile */
+  personalized?: boolean;
 }
 
 export type PaginatedResponse<T> = ApiResponse<PaginatedData<T>>;

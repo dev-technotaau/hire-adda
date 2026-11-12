@@ -1,6 +1,5 @@
 import { initializeApp, getApps, type FirebaseApp } from 'firebase/app';
 import { getAuth, signInWithCustomToken, signOut, type Auth } from 'firebase/auth';
-import { getMessaging, getToken, onMessage, type Messaging } from 'firebase/messaging';
 import { getDatabase, type Database } from 'firebase/database';
 import { getFirestore, type Firestore } from 'firebase/firestore';
 
@@ -15,7 +14,6 @@ const firebaseConfig = {
 };
 
 let app: FirebaseApp | null = null;
-let messaging: Messaging | null = null;
 let database: Database | null = null;
 let firestoreInstance: Firestore | null = null;
 
@@ -26,46 +24,9 @@ export function getFirebaseApp(): FirebaseApp {
   return app;
 }
 
-export function getFirebaseMessaging(): Messaging | null {
-  if (typeof window === 'undefined') return null;
-  if (!messaging) {
-    try {
-      messaging = getMessaging(getFirebaseApp());
-    } catch {
-      console.warn('[Firebase] Messaging not supported');
-      return null;
-    }
-  }
-  return messaging;
-}
-
-export async function requestFCMToken(): Promise<string | null> {
-  try {
-    const msg = getFirebaseMessaging();
-    if (!msg) return null;
-
-    const vapidKey = process.env.NEXT_PUBLIC_FIREBASE_VAPID_KEY || '';
-    const token = await getToken(msg, { vapidKey });
-    return token;
-  } catch (error) {
-    console.warn('[Firebase] Failed to get FCM token:', error);
-    return null;
-  }
-}
-
-export function onFCMMessage(
-  callback: (payload: { title?: string; body?: string }) => void,
-): (() => void) | null {
-  const msg = getFirebaseMessaging();
-  if (!msg) return null;
-
-  return onMessage(msg, (payload) => {
-    callback({
-      title: payload.notification?.title,
-      body: payload.notification?.body,
-    });
-  });
-}
+// No Firebase Cloud Messaging in the browser (since 11 Nov 2026): browsers
+// get notifications by standard Web Push (services/push.service.ts). The
+// FCM fallback never worked: its service worker never received this config.
 
 export function getFirebaseDatabase(): Database | null {
   if (typeof window === 'undefined') return null;

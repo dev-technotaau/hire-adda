@@ -1,5 +1,6 @@
 export { default as DataTable, TableSearch } from './DataTable';
 export { useTablePrefs, type TablePrefs } from './use-table-prefs';
+export { STANDARD_TABLE, TD, TH, standardColumns } from './look';
 export type {
   CellValue,
   ColumnSort,

@@ -33,6 +33,7 @@ import { handleKafkaEventRetention } from './kafka-event-retention.worker';
 import { handleJobMatchRetention } from './job-match-retention.worker';
 import { handleCompanyClaimMaintenance } from './company-claim-maintenance.worker';
 import { handleCompanyIntegritySweep } from './company-integrity.worker';
+import { handleVerificationMaintenance } from './verification-maintenance.worker';
 import { handleAuditSealCheck, handleAuditSealPending } from './audit-seal.worker';
 import {
   handleAuditAlerts,
@@ -74,6 +75,7 @@ import {
   handleJobLandingsRebuild,
   handleSearchIntegrityCheck,
   handleSearchSuggestionsRebuild,
+  handleSuggestionRecordsRewrite,
 } from './search-upkeep.worker';
 import { handleReviewIndustryAverages, handleReviewAggregateSweep } from './review-cron.worker';
 import {
@@ -170,6 +172,8 @@ export function createSchedulerWorker(): Worker {
               return handleCompanyClaimMaintenance(job);
             case 'company-integrity-sweep':
               return handleCompanyIntegritySweep(job);
+            case 'verification-maintenance':
+              return handleVerificationMaintenance(job);
             case 'audit-seal-pending':
               return handleAuditSealPending(job);
             case 'audit-seal-check':
@@ -228,6 +232,15 @@ export function createSchedulerWorker(): Worker {
               return handleAutoRenewOneTimePlans(job);
             case 'webhook-retry-sweep':
               return handleWebhookRetrySweep(job);
+            // Webhooks v2 (services/webhooks/deliver.ts)
+            case 'webhook-delivery-sweep': {
+              const { sweepDueDeliveries } = await import('../services/webhooks/deliver');
+              return sweepDueDeliveries();
+            }
+            case 'webhook-delivery-cleanup': {
+              const { cleanupDeliveries } = await import('../services/webhooks/deliver');
+              return cleanupDeliveries();
+            }
             case 'vendor-lead-expiry-sweep':
               return handleVendorLeadExpiry(job);
             case 'vendor-hire-followup':
@@ -237,7 +250,9 @@ export function createSchedulerWorker(): Worker {
             case 'search-integrity-check':
               return handleSearchIntegrityCheck();
             case 'search-suggestions-rebuild':
-              return handleSearchSuggestionsRebuild();
+              return handleSearchSuggestionsRebuild(job);
+            case 'suggestion-records-rewrite':
+              return handleSuggestionRecordsRewrite(job);
             case 'job-landings-rebuild':
               return handleJobLandingsRebuild();
             case 'refresh-industry-averages':

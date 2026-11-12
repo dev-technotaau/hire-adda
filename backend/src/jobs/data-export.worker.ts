@@ -84,7 +84,8 @@ export async function handleDataExport(job: Job<DataExportJob>) {
               category: 'export',
               // Role-less: proxy.ts sends each role to its own settings page
               link: '/settings',
-              channels: ['in_app'],
+              // Pushed too (11 Nov 2026): they asked for it and may have left the page
+              channels: ['in_app', 'fcm', 'web_push'],
             })
             .catch(() => {});
 
@@ -100,8 +101,11 @@ export async function handleDataExport(job: Job<DataExportJob>) {
             throw new Error('candidateIds required for CANDIDATE_EXPORT');
           }
 
+          // The ids are user ids (the saved list) or profile ids (search
+          // results): either finds the candidate. Only user ids did before,
+          // so an export from Find Candidates came out empty.
           const candidates = await prisma.candidateProfile.findMany({
-            where: { userId: { in: candidateIds } },
+            where: { OR: [{ userId: { in: candidateIds } }, { id: { in: candidateIds } }] },
             include: {
               user: {
                 select: {
@@ -230,7 +234,8 @@ export async function handleDataExport(job: Job<DataExportJob>) {
               type: NotificationType.SUCCESS,
               category: 'export',
               link: '/employer/candidates',
-              channels: ['in_app'],
+              // Pushed too (11 Nov 2026): they asked for it and may have left the page
+              channels: ['in_app', 'fcm', 'web_push'],
             })
             .catch(() => {});
           notifyExportReady(userId, 'candidate list', `${APP_URL}/employer/candidates`);
@@ -246,8 +251,9 @@ export async function handleDataExport(job: Job<DataExportJob>) {
             throw new Error('candidateIds required for RESUME_EXPORT');
           }
 
+          // User ids or profile ids, as for CANDIDATE_EXPORT
           const resumeCandidates = await prisma.candidateProfile.findMany({
-            where: { userId: { in: candidateIds } },
+            where: { OR: [{ userId: { in: candidateIds } }, { id: { in: candidateIds } }] },
             select: {
               resume: true,
               resumeOriginalName: true,
@@ -364,7 +370,8 @@ export async function handleDataExport(job: Job<DataExportJob>) {
               type: NotificationType.SUCCESS,
               category: 'export',
               link: '/employer/candidates',
-              channels: ['in_app'],
+              // Pushed too (11 Nov 2026): they asked for it and may have left the page
+              channels: ['in_app', 'fcm', 'web_push'],
             })
             .catch(() => {});
           notifyExportReady(userId, 'resume', `${APP_URL}/employer/candidates`);

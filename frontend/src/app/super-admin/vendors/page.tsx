@@ -219,6 +219,7 @@ export default function SuperAdminVendorsPage() {
         <Card padding="md">
           <div className="grid gap-3 md:grid-cols-[1fr_140px_140px_140px_140px]">
             <Input
+              type="search"
               placeholder="Search by name, email or slug…"
               value={query}
               onChange={(e) => {

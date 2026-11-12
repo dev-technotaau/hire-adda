@@ -27,18 +27,22 @@ export default function CompanyPageIntegrityActions({
   companyId,
   companyName,
   companyOwnerUserId,
+  viewAs,
 }: {
   companyId: string;
   companyName: string;
   companyOwnerUserId: string | null;
+  /** Render it as a candidate sees it: the employer's own "Preview as candidate" */
+  viewAs?: 'candidate';
 }) {
   const user = useAuthStore((s) => s.user);
   const isHydrated = useAuthStore((s) => s.isHydrated);
   const isEmployer = user?.role === 'EMPLOYER';
+  const asCandidate = viewAs === 'candidate';
   const { data: status } = useQuery({
     queryKey: INTEGRITY_STATUS_KEY,
     queryFn: () => companyIdentityService.me(),
-    enabled: isHydrated && isEmployer,
+    enabled: isHydrated && isEmployer && !asCandidate,
     staleTime: 60_000,
     retry: false,
   });
@@ -46,6 +50,14 @@ export default function CompanyPageIntegrityActions({
   // Already on a team (even suspended, or waiting for a seat): one company per account
   const team = useTeamContext();
 
+  // A candidate sees only "Report this company"
+  if (asCandidate) {
+    return (
+      <div className="mt-2 flex flex-col items-center gap-2 sm:items-end">
+        <ReportCompanyButton companyId={companyId} companyName={companyName} />
+      </div>
+    );
+  }
   if (!isHydrated) return null;
   const isOwner = Boolean(user && companyOwnerUserId && user.id === companyOwnerUserId);
   const canAskToJoin =

@@ -25,6 +25,7 @@ import {
   BookOpen,
   Search,
   Headphones,
+  Scale,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/hooks/use-auth';
@@ -39,6 +40,7 @@ import Logo from '@/components/common/Logo';
 import BillingAlertBadge from '@/components/billing/BillingAlertBadge';
 import NavMegaMenu, { MobileNavMegaMenu } from '@/components/layout/NavMegaMenu';
 import type { Role } from '@/types/auth';
+import { PRIVATE } from '@/lib/analytics/privacy';
 
 // Home stays as the only top-level public link. About / Contact /
 // Help collapsed into the Resources dropdown below to stop the
@@ -79,6 +81,12 @@ const resourcesMenuItems: ResourcesMenuChild[] = [
     sublabel: 'FAQs, guides and troubleshooting for every workflow',
     href: ROUTES.PUBLIC.HELP,
     icon: HelpCircle,
+  },
+  {
+    label: 'Legal & Docs',
+    sublabel: 'Policies, security and developer documentation',
+    href: ROUTES.PUBLIC.LEGAL,
+    icon: Scale,
   },
 ];
 
@@ -482,8 +490,8 @@ export default function Header() {
             )}
           </div>
 
-          {/* Resources dropdown — collapses About / Contact / Help into
-              one trigger so the header doesn't feel cluttered next to
+          {/* Resources dropdown — collapses About / Contact / Help /
+              Legal & Docs into one trigger so the header doesn't feel cluttered next to
               Jobs / Companies / Pricing. Mirrors the Pricing dropdown's
               hover-with-grace + click-outside-to-close + ChevronDown
               rotation + role="menu" semantics so the three behave
@@ -595,7 +603,10 @@ export default function Header() {
                         size="md"
                       />
                     </AvatarWithVerified>
-                    <span className="hidden text-sm font-medium text-[var(--text)] lg:block">
+                    <span
+                      className="hidden text-sm font-medium text-[var(--text)] lg:block"
+                      {...PRIVATE}
+                    >
                       {user.firstName}
                     </span>
                     <ChevronDown
@@ -611,7 +622,7 @@ export default function Header() {
                   // Below lg the menu button beside it (about 3.5rem) is to
                   // the right; the cap keeps a 280px phone's menu on screen
                   <div className="animate-scale-in absolute right-0 z-50 mt-2 w-56 max-w-[calc(100vw-4.5rem)] overflow-hidden rounded-xl border border-[var(--border)] bg-white shadow-lg">
-                    <div className="border-b border-[var(--border)] px-4 py-3">
+                    <div className="border-b border-[var(--border)] px-4 py-3" {...PRIVATE}>
                       <p className="text-sm font-medium text-[var(--text)]">
                         {user.firstName} {user.lastName}
                       </p>
@@ -801,8 +812,8 @@ export default function Header() {
               </div>
             )}
 
-            {/* Resources section — same trio (About / Contact / Help)
-                that the desktop Resources dropdown renders, flattened
+            {/* Resources section — the same items (About / Contact / Help /
+                Legal & Docs) that the desktop Resources dropdown renders, flattened
                 into a labelled group so all routes remain reachable
                 without a second tap on mobile. Matches the Pricing
                 section's "header + indented links" shape just above. */}

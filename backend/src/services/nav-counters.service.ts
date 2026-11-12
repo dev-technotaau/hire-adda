@@ -39,7 +39,9 @@ import type { EmployerContext } from './employer-context.service';
 export const NAV_COUNTER_KEYS = [
   // Staff
   'verifications',
+  'gstRechecksDue',
   'jobsToReview',
+  'suggestionsToReview',
   'assistedHiring',
   'supportTickets',
   'hiringEnquiries',
@@ -155,6 +157,24 @@ const verifications: CounterDef = async (v) => {
 };
 
 /**
+ * Verified companies whose GSTIN needs a super admin (gst-recheck.service.ts):
+ * due a re-check, or last found inactive with the badge still on. They decide
+ * how each is checked (the paid registry, or by hand). Counting reads only
+ * stored data; a minute's cache, so the badge follows their actions soon.
+ */
+const gstRechecksDue: CounterDef = async (v) =>
+  v.role === Role.SUPER_ADMIN
+    ? {
+        scope: 'all',
+        ttlSeconds: 60,
+        count: async () => {
+          const { dueGstRechecks } = await import('./gst-recheck.service');
+          return (await dueGstRechecks()).length;
+        },
+      }
+    : null;
+
+/**
  * Jobs from companies that aren't verified, waiting for review before going
  * live (job-review.service.ts; Jobs → Waiting for review): for staff who can
  * open the page and decide them.
@@ -167,6 +187,24 @@ const jobsToReview: CounterDef = async (v) =>
         count: () =>
           prisma.jobReview.count({
             where: { decision: null, job: { status: 'PENDING_REVIEW' } },
+            take: CAP,
+          }),
+      }
+    : null;
+
+/**
+ * Values people added to the suggestion lists, waiting for review
+ * (services/suggestions; Suggestion lists → Review): for staff who can
+ * approve or reject them.
+ */
+const suggestionsToReview: CounterDef = async (v) =>
+  v.isStaff && (await v.can('suggestions.view')) && (await v.can('suggestions.review'))
+    ? {
+        scope: 'all',
+        ttlSeconds: QUEUE_TTL,
+        count: () =>
+          prisma.suggestionEntry.count({
+            where: { status: 'PENDING', source: 'USER' },
             take: CAP,
           }),
       }
@@ -268,17 +306,19 @@ async function plansExpiring(userId: string): Promise<number> {
     take: 20,
   });
   if (ending.length === 0) return 0;
+  // Bought again: a purchase starts at once beside the old plan (validFrom is
+  // when it was paid), so what counts is that it runs on past it
   const successors = await prisma.entitlement.findMany({
     where: {
       userId,
       status: 'ACTIVE',
       planId: { in: [...new Set(ending.map((e) => e.planId))] },
-      validUntil: { gt: inDays(7) },
+      validUntil: { gt: now },
     },
-    select: { planId: true, validFrom: true },
+    select: { planId: true, validUntil: true },
   });
   return ending.filter(
-    (e) => !successors.some((s) => s.planId === e.planId && s.validFrom >= e.validUntil)
+    (e) => !successors.some((s) => s.planId === e.planId && s.validUntil > e.validUntil)
   ).length;
 }
 
@@ -299,7 +339,9 @@ async function applicationUpdates(userId: string): Promise<number> {
 const COUNTERS: Record<NavCounterKey, CounterDef> = {
   // Staff queues
   verifications,
+  gstRechecksDue,
   jobsToReview,
+  suggestionsToReview,
   assistedHiring: needsAttention('assistedHiring'),
   supportTickets,
   hiringEnquiries: staffQueue('support.enquiries.view', () =>

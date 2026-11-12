@@ -8,12 +8,11 @@ import {
   Briefcase,
   MapPin,
   Eye,
+  Share2,
   Users,
   Clock,
-  AlertCircle,
   Calendar,
   CheckCircle,
-  XCircle,
   Flag,
   Trash2,
   Building2,
@@ -31,6 +30,7 @@ import Button from '@/components/ui/Button';
 import Badge from '@/components/ui/Badge';
 import Skeleton from '@/components/ui/Skeleton';
 import Modal from '@/components/ui/Modal';
+import JobModerationActions from '@/components/admin/JobModerationActions';
 import Tag from '@/components/ui/Tag';
 import Tooltip from '@/components/ui/Tooltip';
 import JobContactVisibility from '@/components/jobs/JobContactVisibility';
@@ -137,9 +137,6 @@ export default function AdminJobDetailPage() {
   const [activityPageSize, setActivityPageSize] = useUrlPageSize('activity.size', 20);
 
   // Modals
-  const [showApproveModal, setShowApproveModal] = useState(false);
-  const [showRejectModal, setShowRejectModal] = useState(false);
-  const [rejectReason, setRejectReason] = useState('');
   const [showFlagModal, setShowFlagModal] = useState(false);
   const [flagReason, setFlagReason] = useState('');
   const [showDeleteModal, setShowDeleteModal] = useState(false);
@@ -186,22 +183,11 @@ export default function AdminJobDetailPage() {
     enabled: !!id && activeTab === 'activity',
   });
 
-  const moderateMutation = useMutation({
-    mutationFn: ({ status, reason }: { status: string; reason?: string }) =>
-      adminService.moderateJob(id, { status, reason }),
-    onSuccess: () => {
-      showToast.success('Job moderated successfully');
-      queryClient.invalidateQueries({ queryKey: ['admin', 'job-detail', id] });
-      queryClient.invalidateQueries({ queryKey: ['admin', 'jobs'] });
-      setShowApproveModal(false);
-      setShowRejectModal(false);
-      setRejectReason('');
-    },
-    onError: (err) => {
-      const error = err as unknown as ApiError;
-      showToast.error(error.message || 'Failed to moderate job');
-    },
-  });
+  // After a moderation change (JobModerationActions): this job and the lists
+  const refreshAfterModeration = () => {
+    queryClient.invalidateQueries({ queryKey: ['admin', 'job-detail', id] });
+    queryClient.invalidateQueries({ queryKey: ['admin', 'jobs'] });
+  };
 
   const flagMutation = useMutation({
     mutationFn: (reason: string) => adminService.flagJob(id, { reason }),
@@ -364,6 +350,10 @@ export default function AdminJobDetailPage() {
                 <Eye className="h-4 w-4" /> {job.views} views
               </span>
               <span className="flex items-center gap-1.5">
+                <Share2 className="h-4 w-4" /> {job.shareCount ?? 0}{' '}
+                {(job.shareCount ?? 0) === 1 ? 'share' : 'shares'}
+              </span>
+              <span className="flex items-center gap-1.5">
                 <Users className="h-4 w-4" /> {job._applicationCount ?? 0} applications
               </span>
               <span className="flex items-center gap-1.5">
@@ -395,26 +385,8 @@ export default function AdminJobDetailPage() {
 
             {/* Moderation Actions */}
             <div className="flex flex-wrap gap-2 border-t border-[var(--border)] pt-4">
-              <Button
-                variant="outline"
-                size="sm"
-                tooltip="Approve this job listing"
-                leftIcon={<CheckCircle className="h-4 w-4" />}
-                onClick={() => setShowApproveModal(true)}
-                className="border-[var(--success)]/30 text-[var(--success)]"
-              >
-                Approve
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                tooltip="Reject this job listing"
-                leftIcon={<XCircle className="h-4 w-4" />}
-                onClick={() => setShowRejectModal(true)}
-                className="text-error border-error/30"
-              >
-                Reject
-              </Button>
+              {/* The moderation that fits its state (lib/job-moderation) */}
+              <JobModerationActions job={job} onChanged={refreshAfterModeration} />
               <Button
                 variant="ghost"
                 size="sm"
@@ -499,93 +471,6 @@ export default function AdminJobDetailPage() {
             />
           )}
         </div>
-
-        {/* Approve Modal */}
-        <Modal
-          isOpen={showApproveModal}
-          onClose={() => setShowApproveModal(false)}
-          title="Approve Job"
-          size="sm"
-          footer={
-            <div className="flex justify-end gap-3">
-              <Button
-                variant="outline"
-                tooltip="Cancel approval"
-                onClick={() => setShowApproveModal(false)}
-              >
-                Cancel
-              </Button>
-              <Button
-                tooltip="Confirm job approval"
-                onClick={() => moderateMutation.mutate({ status: 'OPEN' })}
-                isLoading={moderateMutation.isPending}
-              >
-                Approve
-              </Button>
-            </div>
-          }
-        >
-          <div className="flex items-start gap-3">
-            <CheckCircle className="h-5 w-5 shrink-0 text-[var(--success)]" />
-            <p className="text-sm text-[var(--text-secondary)]">
-              Are you sure you want to approve{' '}
-              <span className="font-medium text-[var(--text)]">{job.title}</span>? The job will be
-              published and visible to candidates.
-            </p>
-          </div>
-        </Modal>
-
-        {/* Reject Modal */}
-        <Modal
-          isOpen={showRejectModal}
-          onClose={() => {
-            setShowRejectModal(false);
-            setRejectReason('');
-          }}
-          title="Reject Job"
-          size="sm"
-          footer={
-            <div className="flex justify-end gap-3">
-              <Button
-                variant="outline"
-                tooltip="Cancel rejection"
-                onClick={() => {
-                  setShowRejectModal(false);
-                  setRejectReason('');
-                }}
-              >
-                Cancel
-              </Button>
-              <Button
-                variant="destructive"
-                tooltip="Confirm job rejection"
-                onClick={() => moderateMutation.mutate({ status: 'CLOSED', reason: rejectReason })}
-                isLoading={moderateMutation.isPending}
-                disabled={!rejectReason.trim()}
-              >
-                Reject
-              </Button>
-            </div>
-          }
-        >
-          <div className="space-y-4">
-            <div className="flex items-start gap-3">
-              <AlertCircle className="text-error h-5 w-5 shrink-0" />
-              <p className="text-sm text-[var(--text-secondary)]">
-                You are about to reject{' '}
-                <span className="font-medium text-[var(--text)]">{job.title}</span>. The employer
-                will be notified.
-              </p>
-            </div>
-            <Input
-              label="Reason"
-              placeholder="Enter reason for rejection..."
-              value={rejectReason}
-              onChange={(e) => setRejectReason(e.target.value)}
-              required
-            />
-          </div>
-        </Modal>
 
         {/* Flag Modal */}
         <Modal

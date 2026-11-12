@@ -5,8 +5,15 @@ import Link from 'next/link';
 import { AlertTriangle, FileText, Loader2, Mail, Phone, Users } from 'lucide-react';
 import Avatar from '@/components/ui/Avatar';
 import Badge from '@/components/ui/Badge';
+import Card from '@/components/ui/Card';
 import Pagination from '@/components/ui/Pagination';
-import { DataTable, type DataTableColumn } from '@/components/ui/data-table';
+import {
+  DataTable,
+  STANDARD_TABLE,
+  standardColumns,
+  type DataTableColumn,
+} from '@/components/ui/data-table';
+import { cn } from '@/lib/utils';
 import { ROUTES } from '@/constants/routes';
 import type { DeskPage, DeskRow } from '@/types/candidate-data';
 
@@ -253,48 +260,49 @@ export default function Results({
 
   return (
     <div className="space-y-3">
-      <DataTable
-        id="candidate-data-desk"
-        mode="server"
-        data={rows}
-        columns={columns}
-        rowKey={(r) => r.userId}
-        // Every export goes through the desk's own (audited) export
-        exportCsv={false}
-        className="overflow-x-auto rounded-xl border border-[var(--border)] bg-white"
-        tableClassName="w-full min-w-[1100px] text-sm"
-        headClassName="border-b border-[var(--border)] bg-[var(--bg-secondary)] text-left text-xs text-[var(--text-secondary)] uppercase"
-        rowClassName={(r) =>
-          `border-b border-[var(--border)] last:border-0 ${
-            selected.has(r.userId) ? 'bg-blue-50/70' : 'hover:bg-[var(--bg-secondary)]'
-          }`
-        }
-        renderBodyState={(colSpan) =>
-          loading || failed || rows.length === 0 ? (
-            <tr>
-              <td
-                colSpan={colSpan}
-                className="px-4 py-12 text-center text-sm text-[var(--text-muted)]"
-              >
-                {loading ? (
-                  <span className="inline-flex items-center gap-2">
-                    <Loader2 className="h-4 w-4 animate-spin" /> Finding candidates…
-                  </span>
-                ) : failed ? (
-                  <span className="inline-flex items-center gap-2 text-[var(--error)]">
-                    <AlertTriangle className="h-4 w-4" /> The candidates couldn’t be loaded. Try
-                    again.
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center gap-2">
-                    <Users className="h-4 w-4" /> No candidates match these filters.
-                  </span>
-                )}
-              </td>
-            </tr>
-          ) : null
-        }
-      />
+      {/* The site's usual admin table (Super Admin → Users): padded cells,
+          lines between rows, in a card */}
+      <Card padding="sm">
+        <DataTable
+          id="candidate-data-desk"
+          mode="server"
+          data={rows}
+          columns={standardColumns(columns)}
+          rowKey={(r) => r.userId}
+          // Every export goes through the desk's own (audited) export
+          exportCsv={false}
+          tableClassName="w-full min-w-[1100px] text-sm"
+          {...STANDARD_TABLE}
+          rowClassName={(r) =>
+            cn(STANDARD_TABLE.rowClassName, selected.has(r.userId) && 'bg-[var(--primary)]/5')
+          }
+          renderBodyState={(colSpan) =>
+            loading || failed || rows.length === 0 ? (
+              <tr>
+                <td
+                  colSpan={colSpan}
+                  className="px-4 py-12 text-center text-sm text-[var(--text-muted)]"
+                >
+                  {loading ? (
+                    <span className="inline-flex items-center gap-2">
+                      <Loader2 className="h-4 w-4 animate-spin" /> Finding candidates…
+                    </span>
+                  ) : failed ? (
+                    <span className="inline-flex items-center gap-2 text-[var(--error)]">
+                      <AlertTriangle className="h-4 w-4" /> The candidates couldn’t be loaded. Try
+                      again.
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-2">
+                      <Users className="h-4 w-4" /> No candidates match these filters.
+                    </span>
+                  )}
+                </td>
+              </tr>
+            ) : null
+          }
+        />
+      </Card>
       {data && data.total > 0 && (
         <Pagination
           currentPage={page}

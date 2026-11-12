@@ -11,6 +11,7 @@ import type { RazorpayWebhookPayload } from './razorpay-webhook.service';
 import { workItem } from './staff-work-items';
 import { getRazorpayClient, withRazorpaySpan } from '../config/razorpay';
 import { istDate } from '../utils/ist-time';
+import { env } from '../config/env';
 
 interface RazorpayDisputeEntity {
   id: string;
@@ -106,20 +107,72 @@ async function notifySuperAdminsOfDispute(
 ): Promise<void> {
   const admins = await prisma.user.findMany({
     where: { role: 'SUPER_ADMIN', isActive: true, isSuspended: false },
-    select: { id: true },
+    select: {
+      id: true,
+      email: true,
+      isEmailVerified: true,
+      whatsappNumber: true,
+      mobileNumber: true,
+      isWhatsappVerified: true,
+    },
   });
-  const { notificationService } = await import('./notification.service');
+  const [{ notificationService }, { disputeOpenedStaffEmail }, { adminAlertWhatsapp }] =
+    await Promise.all([
+      import('./notification.service'),
+      import('../templates/email/billing'),
+      import('../templates/whatsapp'),
+    ]);
+  const reason = entity.reason_description ?? entity.reason_code ?? 'unknown';
+  const respondBy = entity.respond_by ? istDate(entity.respond_by * 1000) : 'soon';
+  const link = `/super-admin/billing/disputes/${entity.id}`;
+  // The email and the WhatsApp admin_alert it listed and never sent (11 Nov 2026)
+  const email = disputeOpenedStaffEmail({
+    disputeId: entity.id,
+    amountPaise: entity.amount,
+    reason,
+    respondBy,
+    reviewUrl: `${env.FRONTEND_URL.replace(/\/+$/, '')}${link}`,
+  });
+  const wa = adminAlertWhatsapp(
+    `New chargeback of Rs.${(entity.amount / 100).toFixed(2)}, respond by ${respondBy}`
+  );
   for (const a of admins) {
+    const waTo = a.isWhatsappVerified ? a.whatsappNumber || a.mobileNumber : null;
     await notificationService
       .send({
         userId: a.id,
         title: 'New chargeback / dispute',
-        message: `Dispute ${entity.id} — ₹${entity.amount / 100}. Reason: ${entity.reason_description ?? entity.reason_code ?? 'unknown'}. Respond by ${entity.respond_by ? istDate(entity.respond_by * 1000) : 'soon'}.`,
+        message: `Dispute ${entity.id} — ₹${entity.amount / 100}. Reason: ${reason}. Respond by ${respondBy}.`,
         type: 'WARNING',
         category: 'billing',
-        link: `/super-admin/billing/disputes/${entity.id}`,
+        link,
         metadata: workItem('dispute', entity.id),
-        channels: ['in_app', 'email', 'fcm', 'whatsapp'],
+        channels: [
+          'in_app',
+          'fcm',
+          'web_push',
+          ...(a.isEmailVerified ? (['email'] as const) : []),
+          ...(waTo ? (['whatsapp'] as const) : []),
+        ],
+        ...(a.isEmailVerified
+          ? {
+              emailOptions: {
+                to: a.email,
+                subject: email.subject,
+                html: email.html,
+                text: email.text,
+              },
+            }
+          : {}),
+        ...(waTo
+          ? {
+              whatsappOptions: {
+                to: waTo,
+                templateName: wa.templateName,
+                components: wa.components,
+              },
+            }
+          : {}),
       })
       .catch(() => {});
     void paymentId;

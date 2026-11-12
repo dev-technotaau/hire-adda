@@ -33,6 +33,7 @@ import { experienceText, isExternalJob, jobTypeKnown, sourceLogoOf } from '@/lib
 import SourceLogo from '@/components/jobs/SourceLogo';
 import { PAGINATION } from '@/constants/config';
 import ExternalApplyLink from '@/components/jobs/ExternalApplyLink';
+import JobShareButton from '@/components/jobs/JobShareButton';
 
 export default function SavedJobsPage() {
   // The page lives in the address (?page=, ?size=), so coming back from a job keeps it
@@ -240,6 +241,8 @@ export default function SavedJobsPage() {
                           View
                         </Button>
                       </Link>
+                      {/* A job that has closed has no page to share */}
+                      <JobShareButton job={job} surface="SAVED_JOBS" iconClassName="h-4 w-4" />
                       <Button
                         variant="ghost"
                         size="sm"

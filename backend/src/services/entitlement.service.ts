@@ -569,6 +569,16 @@ export async function grantEntitlementForOrder(orderId: string): Promise<Entitle
 
   // Real-time sync (fire-and-forget)
   void emitEntitlementChange(order.userId, 'granted');
+  announceTeamSeats(order.userId, {
+    // Only plans still running stopped covering anyone just now
+    endedIds: toSupersede.filter((e) => e.validUntil > new Date()).map((e) => e.id),
+    grantedIds: [created.id],
+  });
+  // Candidate Premium's Verified badge waits on a verified ID: a buyer whose
+  // ID isn't verified is told so (candidate-trust.ts; never fails the grant)
+  void import('./candidate-trust')
+    .then(({ promptIdCheckForBadge }) => promptIdCheckForBadge(order.userId, order.planId))
+    .catch(() => {});
   return created;
 }
 
@@ -612,6 +622,10 @@ export async function grantEntitlementForSubscriptionCycle(args: {
   if (existing) return existing;
 
   const carryForwardMap = new Map<ResourceUnit, number>();
+  // The last cycle still running when this one starts (team-seat-notices)
+  const prevStillRunning = Boolean(
+    prevCycle && prevCycle.status === EntitlementStatus.ACTIVE && prevCycle.validUntil > new Date()
+  );
   if (prevCycle) {
     for (const oldRes of prevCycle.resources) {
       const newPlanRes = sub.plan.resources.find((r) => r.unit === oldRes.unit);
@@ -678,6 +692,10 @@ export async function grantEntitlementForSubscriptionCycle(args: {
   }
 
   void emitEntitlementChange(sub.userId, 'granted');
+  announceTeamSeats(sub.userId, {
+    endedIds: prevCycle && prevStillRunning ? [prevCycle.id] : [],
+    grantedIds: [created.id],
+  });
   return created;
 }
 
@@ -1172,13 +1190,18 @@ export async function expireOverdueEntitlements(): Promise<{
   // notification (one-time plans can't be auto-charged, so nothing is
   // granted here — see downgrade.service).
   let downgrades = 0;
+  // Plans whose scheduled switch matured: that sends its own notice
+  const switched = new Set<string>();
   const { applyPendingDowngradeOnExpiry, sweepOrphanedPendingDowngrades } =
     await import('./downgrade.service');
   if (expiring.length > 0) {
     for (const ent of expiring) {
       try {
         const toPlanCode = await applyPendingDowngradeOnExpiry(ent.id);
-        if (toPlanCode) downgrades += 1;
+        if (toPlanCode) {
+          downgrades += 1;
+          switched.add(ent.id);
+        }
         void emitEntitlementChange(ent.userId, 'expired');
       } catch (err) {
         logger.error('applyPendingDowngradeOnExpiry failed', {
@@ -1187,6 +1210,25 @@ export async function expireOverdueEntitlements(): Promise<{
         });
       }
     }
+  }
+
+  // Members whose seats the expired plans covered hear their access is
+  // paused, and the owner who (team-seat-notices; only plans with team seats)
+  if (expiring.length > 0) {
+    const byOwner = new Map<string, string[]>();
+    for (const ent of expiring) {
+      byOwner.set(ent.userId, [...(byOwner.get(ent.userId) ?? []), ent.id]);
+    }
+    const { announceSeatChange } = await import('./team-seat-notices');
+    for (const [ownerUserId, endedIds] of byOwner) {
+      await announceSeatChange(ownerUserId, { endedIds });
+    }
+    // One-time plans that ended without being bought again: "it has ended"
+    const { announcePlansEnded } = await import('./plan-expiry-notices');
+    await announcePlansEnded(
+      expiring.map((e) => e.id),
+      { skip: switched }
+    );
   }
 
   // Catch-up: pending changes whose source entitlement already left ACTIVE
@@ -1229,6 +1271,10 @@ export async function revokeEntitlement(args: {
     /* best-effort cleanup */
   }
   void emitEntitlementChange(ent.userId, 'revoked');
+  // A plan that had already run out covered nobody: nothing changes for the team
+  if (ent.status === EntitlementStatus.ACTIVE && ent.validUntil > new Date()) {
+    announceTeamSeats(ent.userId, { endedIds: [ent.id] });
+  }
   return updated;
 }
 
@@ -1283,6 +1329,7 @@ export async function manuallyGrantEntitlement(args: {
     return ent;
   });
   void emitEntitlementChange(args.userId, 'granted');
+  announceTeamSeats(args.userId, { grantedIds: [created.id] });
   void (async () => {
     const { AuditService } = await import('./audit.service');
     await AuditService.log({
@@ -1341,6 +1388,19 @@ async function getAllSeatUserIds(billingUserId: string): Promise<string[]> {
     /* non-critical — fall through with just the owner id */
   }
   return Array.from(ids);
+}
+
+/**
+ * When a plan with team seats starts or stops covering a company's members,
+ * tell them (team-seat-notices.ts). Fire-and-forget; never throws.
+ */
+function announceTeamSeats(
+  ownerUserId: string,
+  change: { endedIds?: string[]; grantedIds?: string[] }
+): void {
+  void import('./team-seat-notices')
+    .then(({ announceSeatChange }) => announceSeatChange(ownerUserId, change))
+    .catch(() => {});
 }
 
 async function emitEntitlementChange(

@@ -6,10 +6,15 @@
  * added in Phase 4). For detail, we hit Prisma + Cloudinary URLs and
  * include up to 6 active jobs from the same company.
  */
-import { CompanyType, type CompanyClaimStatus, type Prisma } from '@prisma/client';
+import {
+  CompanyType,
+  type CompanyClaimStatus,
+  type CompanyProfile,
+  type Prisma,
+} from '@prisma/client';
 import { prisma } from '../config/prisma';
 import { sanitiseCompanyForPublic, applyGuestResultCap } from './public-sanitiser';
-import { sanitiseJobForPublic } from './public-sanitiser';
+import { maskUndisclosedSalary, sanitiseJobForPublic } from './public-sanitiser';
 import { NotFoundError } from '../exceptions';
 import { searchService } from './search.service';
 import logger from '../config/logger';
@@ -65,11 +70,13 @@ export function companyJobCard<T extends CompanyJobRow>(
     seoMode: _seoMode,
     ...card
   } = row;
-  return {
+  // Pay the employer didn't disclose stays hidden wherever a card goes (the
+  // followed companies' jobs too, which don't pass the public sanitiser)
+  return maskUndisclosedSalary({
     ...card,
     sourceLabel: block?.attribution?.cardLabel ?? null,
     postedAt: block?.postedAt ?? card.publishedAt ?? card.createdAt,
-  };
+  });
 }
 
 export interface PublicCompanySearchInput {
@@ -95,6 +102,8 @@ export interface PublicCompanySearchInput {
   sortBy?: 'relevance' | 'recency' | 'openJobsCount' | 'alphabetical';
   page?: number;
   limit?: number;
+  /** A search that finds nothing is retried, corrected or loosened (the companies page). */
+  correct?: boolean;
   authenticated?: boolean;
   /**
    * A server-side render (feeds, sitemaps, landing pages; see
@@ -159,12 +168,19 @@ export async function searchPublicCompanies(input: PublicCompanySearchInput) {
   // back to a Prisma query so the public surface still works on day 1.
   // Phase 4 swaps the body of this branch for the ES path.
   let result: { items: any[]; total: number };
+  // The words found nothing as typed: what was searched instead
+  let search: { correctedQuery?: string; originalQuery?: string; relaxed: boolean } | null = null;
   try {
-    if (typeof (searchService as any).searchCompanies === 'function') {
-      const es = await (searchService as any).searchCompanies(input.query || '', filters);
-      result = { items: es.hits as any[], total: es.total as number };
-    } else {
-      result = await prismaCompanyFallback(input, page, limit);
+    const es = await searchService.searchCompanies(input.query || '', filters, {
+      correct: input.correct,
+    });
+    result = { items: es.hits, total: es.total };
+    if (es.correctedQuery || es.relaxed) {
+      search = {
+        correctedQuery: es.correctedQuery,
+        originalQuery: es.originalQuery,
+        relaxed: es.relaxed === true,
+      };
     }
   } catch (err) {
     logger.warn('public-companies search — ES failed, falling back to Prisma', err);
@@ -198,7 +214,8 @@ export async function searchPublicCompanies(input: PublicCompanySearchInput) {
     }
   }
 
-  return finishCompanyList(result, { page, limit, capExempt });
+  const list = await finishCompanyList(result, { page, limit, capExempt });
+  return search ? { ...list, search } : list;
 }
 
 /** Sanitise a company list, attach ratings and apply the guest cap. */
@@ -369,15 +386,20 @@ async function prismaCompanyFallback(input: PublicCompanySearchInput, page: numb
     publicSearchable: true,
     OR: [{ claimStatus: { not: 'UNCLAIMED' } }, { seoIndexable: true }],
   };
+  const conditions = pickedCompanyConditions(input);
+  // Beside the listing rule above, not in its place: an opted-out unclaimed
+  // profile came back whenever words were typed
   if (input.query) {
-    where.OR = [
-      { companyName: { contains: input.query, mode: 'insensitive' } },
-      { description: { contains: input.query, mode: 'insensitive' } },
-      { industry: { contains: input.query, mode: 'insensitive' } },
-    ];
+    conditions.push({
+      OR: [
+        { companyName: { contains: input.query, mode: 'insensitive' } },
+        { description: { contains: input.query, mode: 'insensitive' } },
+        { industry: { contains: input.query, mode: 'insensitive' } },
+      ],
+    });
   }
   if (input.city) where.city = input.city;
-  where.AND = pickedCompanyConditions(input);
+  where.AND = conditions;
 
   const [items, total] = await Promise.all([
     prisma.companyProfile.findMany({
@@ -424,6 +446,23 @@ export async function getPublicCompanyBySlug(
     }
     throw new NotFoundError('Company not found');
   }
+  // Suppress lint for unused viewerUserId — kept on the function
+  // signature for callers that want it; intentionally unused here.
+  void viewerUserId;
+  return buildPublicCompanyDetail(company, { authenticated });
+}
+
+/**
+ * What the company page (`/companies/{slug}`) shows of a company: the
+ * company as the public sees it, up to 6 of its open jobs, the counts, its
+ * follower count and its review aggregate. The public page and the
+ * employer's own preview (`getCompanyPreview`) both use it, so the preview
+ * is the page.
+ */
+async function buildPublicCompanyDetail(
+  company: CompanyProfile,
+  { authenticated }: { authenticated: boolean }
+) {
   // An unclaimed profile the external jobs engine created: shown with a
   // "hasn't joined Hire Adda" note, indexed and reviewed like any company
   // page until the employer opts out, unless a super-admin turned its
@@ -476,9 +515,6 @@ export async function getPublicCompanyBySlug(
   // which uses a per-user cache key.
   const { getStatus } = await import('./company-follow.service');
   const followStatus = await getStatus(null, company.id);
-  // Suppress lint for unused viewerUserId — kept on the function
-  // signature for callers that want it; intentionally unused here.
-  void viewerUserId;
 
   // Review aggregate — populated by the BullMQ aggregate worker. Falls
   // back to zero when no reviews exist; same row is shared across all
@@ -537,6 +573,47 @@ export async function getPublicCompanyBySlug(
 }
 
 /**
+ * The employer's own company page as candidates see it (Company profile →
+ * Preview as candidate, 11 Nov 2026): the same data the public page gets,
+ * as a signed-in candidate gets it, fresh (no page cache) and whether or not
+ * the page is public just now. `preview` says if candidates can open it, and
+ * why not: the company's "Show company profile" setting is off, or a review
+ * holds the company.
+ */
+export async function getCompanyPreview(userId: string) {
+  const { companyAccessWhere } = await import('./employer-context.service');
+  const company = await prisma.companyProfile.findFirst({ where: companyAccessWhere(userId) });
+  if (!company) throw new NotFoundError('Set up your company profile first');
+  const detail = await buildPublicCompanyDetail(company, { authenticated: true });
+  return {
+    ...detail,
+    preview: {
+      slug: company.slug,
+      visible: company.publicSearchable,
+      hiddenReason: company.publicSearchable
+        ? null
+        : company.integrityStatus !== 'CLEAR'
+          ? ('REVIEW' as const)
+          : ('SETTING' as const),
+    },
+  };
+}
+
+/** The Jobs tab of the employer's own preview: the same feed, by company, public or not. */
+export async function getCompanyPreviewJobs(
+  userId: string,
+  input: Omit<CompanyJobsFilterInput, 'slug'>
+) {
+  const { companyAccessWhere } = await import('./employer-context.service');
+  const company = await prisma.companyProfile.findFirst({
+    where: companyAccessWhere(userId),
+    select: { id: true },
+  });
+  if (!company) throw new NotFoundError('Set up your company profile first');
+  return getCompanyJobs({ ...input, slug: '', companyId: company.id, authenticated: true });
+}
+
+/**
  * Filterable, paginated company-jobs feed — used by the Jobs tab on
  * the public company-detail page (and the employer's own preview).
  *
@@ -551,6 +628,8 @@ export async function getPublicCompanyBySlug(
 
 export interface CompanyJobsFilterInput {
   slug: string;
+  /** The employer's own preview: the company by id, public or not (slug unused) */
+  companyId?: string;
   jobType?: string | string[];
   workMode?: string | string[];
   location?: string | string[];
@@ -571,11 +650,13 @@ export async function getCompanyJobs(input: CompanyJobsFilterInput) {
   const page = Math.max(input.page ?? 1, 1);
 
   const company = await prisma.companyProfile.findFirst({
-    where: { slug: input.slug, publicSearchable: true },
+    where: input.companyId ? { id: input.companyId } : { slug: input.slug, publicSearchable: true },
     select: { id: true, companyName: true, claimStatus: true },
   });
   if (!company) throw new NotFoundError('Company not found');
 
+  // Codes (job type, work mode, experience) never hold a comma, so several can
+  // come comma-separated
   const toArray = (v: string | string[] | undefined): string[] | undefined => {
     if (!v) return undefined;
     const arr = Array.isArray(v)
@@ -586,12 +667,20 @@ export async function getCompanyJobs(input: CompanyJobsFilterInput) {
           .filter(Boolean);
     return arr.length > 0 ? arr : undefined;
   };
+  // A location or a department is a name that can hold a comma ("Jaipur,
+  // Rajasthan", "Sales, Marketing"): each is one value, exactly as its pill
+  // sends it (the facet below). Until 11 Nov 2026 they were split too, so the
+  // "Jaipur, Rajasthan" pill asked for "Jaipur" or "Rajasthan" and found none.
+  const wholeValues = (v: string | string[] | undefined): string[] | undefined => {
+    const arr = (Array.isArray(v) ? v : v ? [v] : []).filter((s) => s.trim() !== '');
+    return arr.length > 0 ? arr : undefined;
+  };
 
   const jobTypes = toArray(input.jobType);
   const workModes = toArray(input.workMode);
-  const locations = toArray(input.location);
+  const locations = wholeValues(input.location);
   const expLevels = toArray(input.experienceLevel);
-  const departments = toArray(input.department);
+  const departments = wholeValues(input.department);
 
   const baseWhere = {
     companyId: company.id,

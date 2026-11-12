@@ -17,6 +17,12 @@ interface ModalProps {
   footer?: ReactNode;
   size?: ModalSize;
   className?: string;
+  /**
+   * The form's id in the conversion reports (/super-admin/conversions →
+   * Forms) when the dialog is a form: its starts and abandons are then
+   * counted (components/analytics/AutoTracker.tsx).
+   */
+  trackForm?: string;
 }
 
 const sizeStyles: Record<ModalSize, string> = {
@@ -28,7 +34,16 @@ const sizeStyles: Record<ModalSize, string> = {
   full: 'max-w-none',
 };
 
-function Modal({ isOpen, onClose, title, children, footer, size = 'md', className }: ModalProps) {
+function Modal({
+  isOpen,
+  onClose,
+  title,
+  children,
+  footer,
+  size = 'md',
+  className,
+  trackForm,
+}: ModalProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const titleId = title ? 'modal-title' : undefined;
@@ -119,6 +134,7 @@ function Modal({ isOpen, onClose, title, children, footer, size = 'md', classNam
             role="dialog"
             aria-modal="true"
             aria-labelledby={titleId}
+            data-track-form={trackForm}
             tabIndex={-1}
             initial={{ opacity: 0, scale: 0.95 }}
             animate={{ opacity: 1, scale: 1 }}

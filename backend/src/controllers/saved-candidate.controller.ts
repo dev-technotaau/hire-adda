@@ -31,6 +31,54 @@ export const toggleSave = async (
 };
 
 // ===============================
+// Save Many Candidates
+// ===============================
+export const bulkSave = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    if (!req.user) {
+      throw new AppError('Not authorized', 401);
+    }
+
+    const { candidateIds } = req.body as { candidateIds: string[] };
+    const result = await savedCandidateService.saveCandidates(req.user.id, candidateIds);
+
+    res.status(200).json({
+      status: 'success',
+      message: `${result.saved} candidate${result.saved === 1 ? '' : 's'} saved`,
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// ===============================
+// Remove Many Saved Candidates
+// ===============================
+export const bulkRemove = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    if (!req.user) {
+      throw new AppError('Not authorized', 401);
+    }
+
+    const { candidateIds } = req.body as { candidateIds: string[] };
+    const result = await savedCandidateService.removeSavedCandidates(req.user.id, candidateIds);
+
+    res.status(200).json({
+      status: 'success',
+      message: `${result.removed} candidate${result.removed === 1 ? '' : 's'} removed from saved`,
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// ===============================
 // List Saved Candidates
 // ===============================
 export const listSaved = async (req: Request, res: Response, next: NextFunction): Promise<void> => {

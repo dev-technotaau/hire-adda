@@ -1,6 +1,11 @@
 @import 'tailwindcss';
 @import 'leaflet/dist/leaflet.css';
 @plugin 'tailwindcss-animate';
+/* `prose`: rich text (the editor, job descriptions, company profiles, plan
+   details). Without it the base reset left lists without bullets or numbers,
+   headings at body size and quotes unmarked, in the editor and wherever the
+   text shows. Every `prose` block sets `max-w-none`, so none takes its 65ch. */
+@plugin '@tailwindcss/typography';
 
 /* The site has one theme, the light one. Tailwind v4's `dark:` follows the
    OS colour scheme by default, so on a computer in dark mode every `dark:`
@@ -205,6 +210,15 @@ html.lenis body {
   --animate-aurora: aurora 16s ease-in-out infinite;
   --animate-aurora-slow: aurora 22s ease-in-out infinite reverse;
   --animate-halo-spin: haloSpin 26s linear infinite;
+  /* Guest CTAs on the public job and company listings (12 Nov 2026): the
+     illustrations' gentle motion. Transform/opacity only, so they stay on the
+     compositor; always paired with `motion-reduce:animate-none` at the call
+     site, and SVG parts take `transform-fill` + an origin so they move about
+     themselves. */
+  --animate-cta-float: ctaFloat 5s ease-in-out infinite;
+  --animate-cta-swing: ctaSwing 3.6s ease-in-out infinite;
+  --animate-cta-ping: ctaPing 2.6s cubic-bezier(0, 0, 0.2, 1) infinite;
+  --animate-cta-shine: ctaShine 5.5s ease-in-out infinite;
 
   /* Custom Breakpoint */
   --breakpoint-xs: 475px;
@@ -293,6 +307,15 @@ html.lenis body {
    =================================== */
 
 @layer base {
+  /* Search boxes bring their own clear (X) button (Input type="search",
+     SearchField, the data tables' search). The browser's own one made two
+     of them in Chrome, Edge and Safari, and Firefox has none at all. */
+  input[type='search']::-webkit-search-cancel-button {
+    -webkit-appearance: none;
+    appearance: none;
+    display: none;
+  }
+
   html {
     scroll-behavior: smooth;
     -webkit-font-smoothing: antialiased;
@@ -483,6 +506,61 @@ html.lenis body {
   }
 }
 
+@keyframes ctaFloat {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-5px);
+  }
+}
+
+@keyframes ctaSwing {
+  0%,
+  55%,
+  100% {
+    transform: rotate(0deg);
+  }
+  8% {
+    transform: rotate(14deg);
+  }
+  18% {
+    transform: rotate(-11deg);
+  }
+  28% {
+    transform: rotate(7deg);
+  }
+  38% {
+    transform: rotate(-4deg);
+  }
+  47% {
+    transform: rotate(2deg);
+  }
+}
+
+@keyframes ctaPing {
+  0% {
+    transform: scale(1);
+    opacity: 0.6;
+  }
+  75%,
+  100% {
+    transform: scale(2.3);
+    opacity: 0;
+  }
+}
+
+@keyframes ctaShine {
+  0%,
+  55% {
+    transform: translateX(-130%) skewX(-18deg);
+  }
+  100% {
+    transform: translateX(260%) skewX(-18deg);
+  }
+}
+
 @keyframes shimmer {
   0% {
     background-position: -200% 0;
@@ -609,11 +687,11 @@ html.lenis body {
    Rich text on narrow screens
    ===================================
    `prose` marks the blocks of rich text: job descriptions, company
-   profiles, plan details. Much of it is HTML from editors and other sites
-   (no typography plugin styles it), so on a phone a table, a code block, an
-   embed or a long link could be wider than the screen. Those scroll inside
-   their own box, and long links break, instead. In @layer components, so a
-   utility on the element still wins. */
+   profiles, plan details (styled by @tailwindcss/typography, top of this
+   file). Much of it is HTML from editors and other sites, so on a phone a
+   table, a code block, an embed or a long link could be wider than the
+   screen. Those scroll inside their own box, and long links break, instead.
+   In @layer components, so a utility on the element still wins. */
 @layer components {
   .prose {
     overflow-wrap: anywhere;
@@ -629,6 +707,32 @@ html.lenis body {
   }
   .prose :where(iframe, embed, object, video, img) {
     max-width: 100%;
+  }
+}
+
+/* ===================================
+   Rich text from the editor
+   ===================================
+   The editor (Tiptap) writes each list item's text in a <p>. The typography
+   plugin spaces a <p> in a list item like a loose list's, about a line above
+   and below, so every list typed in the editor showed wide gaps between its
+   items. In the editor the text also sits in a .tiptap box under .prose,
+   where the plugin's "no margin before the first block or after the last"
+   doesn't reach. The plugin's rules are utilities in Tailwind 4, so these
+   are too, each more specific than the rule it replaces. */
+@layer utilities {
+  .prose :where(li) > p {
+    margin-top: 0;
+    margin-bottom: 0;
+  }
+  .prose :where(li) > p + p {
+    margin-top: 0.5em;
+  }
+  .prose :where(.tiptap) > :first-child {
+    margin-top: 0;
+  }
+  .prose :where(.tiptap) > :last-child {
+    margin-bottom: 0;
   }
 }
 

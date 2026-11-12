@@ -16,6 +16,7 @@ import SuperAdminMfaSetup from '@/components/auth/SuperAdminMfaSetup';
 import PermissionDenied from '@/components/admin/PermissionDenied';
 import { ROUTES } from '@/constants/routes';
 import ApplyReturnPrompt from '@/components/candidate/ApplyReturnPrompt';
+import { PRIVATE } from '@/lib/analytics/privacy';
 
 interface DashboardLayoutProps {
   children: React.ReactNode;
@@ -134,7 +135,12 @@ export default function DashboardLayout({
             the responsive shorthand can't override it) keeps the last row of
             content — pagination especially — clear of the fixed BackToTop button
             in the bottom-right corner. */}
-        <main className="flex flex-1 flex-col overflow-x-hidden p-4 pb-20 sm:p-6 sm:pb-20 lg:p-8 lg:pb-20">
+        {/* Dashboards show personal data: recordings and heatmaps keep a
+            placeholder for every text in here (lib/analytics/privacy.ts) */}
+        <main
+          className="flex flex-1 flex-col overflow-x-hidden p-4 pb-20 sm:p-6 sm:pb-20 lg:p-8 lg:pb-20"
+          {...PRIVATE}
+        >
           {needsEmployerGuard ? <EmployerPlanGuard>{page}</EmployerPlanGuard> : page}
         </main>
       </div>

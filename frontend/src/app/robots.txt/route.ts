@@ -31,6 +31,8 @@ const PUBLIC_ALLOW_PATHS = [
   // The rest of /employers/ is token links (notices, opt-outs), disallowed below.
   '/employers/feeds',
   '/bot',
+  // For developers: webhooks and the integrations API docs (11 Nov 2026)
+  '/developers',
   // Jobs listings — `/jobs/*` (public listing page, future) + individual
   // detail pages under the same prefix.
   '/jobs',
@@ -66,6 +68,10 @@ const PUBLIC_ALLOW_PATHS = [
   '/refund-policy',
   '/accessibility',
   '/disclaimer',
+  // Security and the vulnerability disclosure policy (security.txt's Policy)
+  '/security',
+  // Legal & Docs: every policy and docs page in one place
+  '/legal',
   '/auth/login',
   '/auth/login/candidate',
   '/auth/login/employer',
@@ -458,6 +464,8 @@ function buildRobotsTxt(): string {
         '/refund-policy',
         '/accessibility',
         '/disclaimer',
+        '/security',
+        '/legal',
       ],
       [...PRIVATE_DISALLOW_PATHS, ...TRACKING_PARAM_DISALLOW],
       2,

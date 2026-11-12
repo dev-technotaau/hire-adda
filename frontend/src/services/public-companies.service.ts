@@ -2,6 +2,8 @@
  * Frontend client for /api/v1/public/companies.
  */
 import api from '@/lib/api';
+import type { SearchCorrection } from '@/types/search';
+import type { TopJobProfile } from '@/types/review';
 import type { IndustryOption } from './public-jobs.service';
 
 export interface PublicCompanyCardData {
@@ -22,6 +24,8 @@ export interface PublicCompanyCardData {
   averageRating?: number;
   /** Optional — backend attaches when an aggregate row exists. */
   totalReviews?: number;
+  /** A search result's matches (name, tagline, industry, a passage of the description) */
+  _highlight?: Record<string, string[] | undefined>;
 }
 
 interface BackendEnvelope<T> {
@@ -40,6 +44,8 @@ export interface PublicCompanySearchResult {
     /** What a signed-in visitor would find; `total` stops at the guest cap. */
     totalMatching?: number;
   };
+  /** The words found nothing as typed: what was searched instead */
+  search?: SearchCorrection;
 }
 
 export interface PublicCompanyDetailResult {
@@ -63,6 +69,7 @@ export interface PublicCompanyDetailResult {
     techStack?: string[];
     productsServices?: string[];
     specialties?: string[];
+    /** [{ title, issuingOrg (older rows: issuer), year, description }] */
     awardsRecognitions?: unknown;
     leadershipTeam?: unknown;
     employeeTestimonials?: unknown;
@@ -81,8 +88,24 @@ export interface PublicCompanyDetailResult {
     workplacePolicies?: unknown;
     structuredPerks?: unknown;
     fundingStage?: string | null;
+    /** A display string, e.g. "₹200 Cr" */
+    totalFundingRaised?: string | null;
     investors?: string[];
     annualRevenueRange?: string | null;
+    /** An individual recruiter's account has no funding or revenue to show */
+    accountType?: 'COMPANY' | 'INDIVIDUAL' | null;
+    // Shown on the page since 12 Nov 2026 (it received them all along)
+    /** CONSULTANCY: a staffing agency hiring for its clients */
+    hiringType?: 'DIRECT' | 'CONSULTANCY' | null;
+    subIndustry?: string | null;
+    /** An approximate head count, beside the size band */
+    employeeCount?: number | null;
+    numberOfOffices?: number | null;
+    careersPageUrl?: string | null;
+    blogUrl?: string | null;
+    parentCompany?: string | null;
+    stockTicker?: string | null;
+    employeeResourceGroups?: string[];
   };
   jobs: Array<{
     id: string;
@@ -112,7 +135,28 @@ export interface PublicCompanyDetailResult {
     jobTypeKnown?: boolean;
   }>;
   openJobsCount: number;
+  /** Shared by every viewer; who follows comes from /follow-status */
+  followersCount?: number;
+  /** The review aggregate (0 while reviews are closed) */
+  averageRating?: number;
+  totalReviews?: number;
+  topJobProfiles?: TopJobProfile[];
 }
+
+/**
+ * The employer's own company page as candidates see it (Company profile →
+ * Preview as candidate; backend public-companies.service getCompanyPreview):
+ * the public page's data, plus whether candidates can open the page now.
+ */
+export type CompanyPreviewResult = PublicCompanyDetailResult & {
+  preview: {
+    slug: string | null;
+    /** Candidates can open the page */
+    visible: boolean;
+    /** Why they can't: the "Show company profile" setting, or a review holds the company */
+    hiddenReason: 'SETTING' | 'REVIEW' | null;
+  };
+};
 
 export const publicCompaniesService = {
   /** What the Industry filter offers: the values listed companies really hold. */

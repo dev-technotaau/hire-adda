@@ -62,6 +62,11 @@ export const protect = async (req: Request, _res: Response, next: NextFunction):
         id: true,
         email: true,
         role: true,
+        // Who wrote a ticket reply, note or enquiry email is named from these
+        // (controllers fall back to the email without them: until 11 Nov 2026
+        // every reply was signed with the sender's email)
+        firstName: true,
+        lastName: true,
         isEmailVerified: true,
         isActive: true,
         isSuspended: true,
@@ -100,6 +105,8 @@ export const protect = async (req: Request, _res: Response, next: NextFunction):
       id: user.id,
       email: user.email,
       role: user.role,
+      firstName: user.firstName,
+      lastName: user.lastName,
       isEmailVerified: user.isEmailVerified,
       mfaEnabled: user.mfaEnabled,
       sessionId: decoded.sessionId,
@@ -170,6 +177,8 @@ export const optionalAuth = async (
           id: true,
           email: true,
           role: true,
+          firstName: true,
+          lastName: true,
           isEmailVerified: true,
         },
       });
@@ -179,6 +188,8 @@ export const optionalAuth = async (
           id: user.id,
           email: user.email,
           role: user.role,
+          firstName: user.firstName,
+          lastName: user.lastName,
           isEmailVerified: user.isEmailVerified,
         };
       }

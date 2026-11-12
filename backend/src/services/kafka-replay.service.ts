@@ -50,7 +50,10 @@ class KafkaReplayService {
     for (const event of events) {
       try {
         const data = JSON.parse(event.data);
-        await publishEvent(event.eventType as KafkaTopics, event.key, data);
+        // Its webhooks went when it first happened (services/webhooks/emit.ts)
+        await publishEvent(event.eventType as KafkaTopics, event.key, data, {
+          skipWebhooks: true,
+        });
         replayed++;
       } catch (error) {
         errors++;
@@ -85,7 +88,10 @@ class KafkaReplayService {
       throw new Error('DLQ message has no eventType');
     }
 
-    await publishEvent(eventType, data.userId || data.jobId || 'unknown', data);
+    // Its webhooks went when it first happened (services/webhooks/emit.ts)
+    await publishEvent(eventType, data.userId || data.jobId || 'unknown', data, {
+      skipWebhooks: true,
+    });
 
     // Mark as replayed
     await prisma.kafkaDlqMessage.update({

@@ -205,6 +205,72 @@ export function panHolderType(
   return { code, label: PAN_ENTITY_TYPES[code] ?? 'unknown holder type' };
 }
 
+/**
+ * The legal-form ending of a name that only a registered company or LLP may
+ * use (Companies Act 2013, LLP Act 2008): "Private Limited", "Pvt. Ltd.",
+ * "(P) Ltd", "Limited", "LLP"; and "Inc."/"PLC" for a foreign one. Null when
+ * the name has none. Only the end counts, so a trade name like "Limited
+ * Edition Designs" or "Sharma & Co." doesn't.
+ */
+export function registeredEntitySuffix(name: string | null | undefined): string | null {
+  const match = (name ?? '')
+    .trim()
+    .match(
+      /(?:^|[\s(,])(private\s+limited|pvt\.?\s*ltd\.?|\(?p\)?\s*ltd\.?|limited|ltd\.?|l\.?\s?l\.?\s?p\.?|inc\.?|incorporated|plc)[\s.)\]]*$/i
+    );
+  return match ? match[1].trim() : null;
+}
+
+/** "a company", "an individual": a holder label with its article. */
+function withArticle(label: string): string {
+  return `${/^[aeiou]/i.test(label) ? 'an' : 'a'} ${label}`;
+}
+
+/**
+ * Whether a PAN's holder (its 4th character) fits the account: an individual
+ * or proprietor has a personal PAN (P); a company with a CIN, a company PAN
+ * (C); an LLP (an LLPIN), a firm's (F or E). Null when it fits, or there is
+ * nothing to compare. `message` says what is wrong; `fix` what to change on
+ * the profile (callers elsewhere say it their own way). Company profile saves
+ * and identity verification enforce it; reviewers see the same rule as the
+ * PAN_TYPE check above.
+ */
+export function panTypeProblem(f: {
+  pan: string | null | undefined;
+  accountType: string | null | undefined;
+  cin?: string | null;
+  llpin?: string | null;
+}): { message: string; fix: string } | null {
+  const holder = panHolderType(f.pan);
+  if (!holder) return null;
+  const held = `this one belongs to ${withArticle(holder.label)} (its 4th character is ${holder.code})`;
+  if (f.accountType === 'INDIVIDUAL') {
+    return holder.code === 'P'
+      ? null
+      : {
+          message: `An individual or proprietor account uses a personal PAN, whose 4th character is P, but ${held}.`,
+          fix: 'Enter your personal PAN, or make this a Company / Business account.',
+        };
+  }
+  if (normalizeLegalCode(f.cin)) {
+    return holder.code === 'C'
+      ? null
+      : {
+          message: `A company with a CIN has a company PAN, whose 4th character is C, but ${held}.`,
+          fix: "Enter the company's PAN, or correct the CIN.",
+        };
+  }
+  if (normalizeLlpin(f.llpin)) {
+    return holder.code === 'F' || holder.code === 'E'
+      ? null
+      : {
+          message: `An LLP has a firm PAN, whose 4th character is F or E, but ${held}.`,
+          fix: "Enter the LLP's PAN, or correct the LLPIN.",
+        };
+  }
+  return null;
+}
+
 /** Name words that come before the name itself and don't count for the PAN's 5th character. */
 const NAME_PREFIXES = /^(m\s*\/\s*s\.?|messrs\.?|m\/s|the)\s+/i;
 

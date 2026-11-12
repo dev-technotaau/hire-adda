@@ -26,8 +26,9 @@
  *      so users open the app to fresh listings even after offline stretches.
  *
  *  Push notifications:
- *    - Firebase handles its own messaging via firebase-messaging-sw.js;
- *      sw.js only handles raw Web Push for transactional messages.
+ *    - Every browser notification is standard Web Push, handled here (the
+ *      backend's notification.service dispatchWebPush). No Firebase
+ *      messaging in the browser since 11 Nov 2026.
  */
 
 const CACHE_VERSION = 'v6';
@@ -401,7 +402,25 @@ async function prewarmJobs() {
   }
 }
 
-/* ── Push notifications (raw Web Push fallback) ────────────────────── */
+/* ── Push notifications (Web Push) ─────────────────────────────────── */
+
+/**
+ * Safari, and every browser on iPhone and iPad (all WebKit), ends a push
+ * subscription when a push shows no notification, so there one is always
+ * shown. Chromium and Firefox let a site skip it while it's on screen.
+ */
+function mustShowEveryPush() {
+  const ua = (self.navigator && self.navigator.userAgent) || '';
+  if (/iPhone|iPad|iPod/.test(ua)) return true;
+  return /AppleWebKit/.test(ua) && !/(Chrome|Chromium|Edg|OPR|SamsungBrowser)\//.test(ua);
+}
+
+/** A tab of this site the person is looking at right now, if any. */
+function focusedTab() {
+  return self.clients
+    .matchAll({ type: 'window', includeUncontrolled: true })
+    .then((tabs) => tabs.find((tab) => tab.focused && tab.visibilityState === 'visible') || null);
+}
 
 self.addEventListener('push', (event) => {
   if (!event.data) return;
@@ -412,21 +431,48 @@ self.addEventListener('push', (event) => {
     payload = { title: 'Hire Adda', body: event.data.text() };
   }
   const title = payload.title || 'Hire Adda';
+  // The page to open: `data.url` (the backend's link); `url` at the top level
+  // is how pushes sent before 11 Nov 2026 carried it.
+  const data = payload.data || (payload.url ? { url: payload.url } : {});
   const options = {
     body: payload.body || '',
     icon: payload.icon || '/icon-192x192.png',
     badge: payload.badge || '/icon-72x72.png',
-    data: payload.data || {},
-    tag: payload.tag || 'default',
+    data,
     requireInteraction: !!payload.requireInteraction,
     actions: payload.actions || [],
   };
-  event.waitUntil(self.registration.showNotification(title, options));
+  // One tag per notification (the backend sends its id). Until 11 Nov 2026
+  // every push shared one 'default' tag, so each replaced the one before.
+  if (payload.tag) options.tag = payload.tag;
+
+  event.waitUntil(
+    focusedTab().then((tab) => {
+      // The person is on Hire Adda: the page shows it as a pop-up instead of a
+      // second, system notification
+      if (tab && !mustShowEveryPush()) {
+        tab.postMessage({ type: 'PUSH_RECEIVED', title, body: options.body, url: data.url || '/' });
+        return undefined;
+      }
+      return self.registration.showNotification(title, options);
+    }),
+  );
 });
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const url = event.notification.data?.url || '/';
+  // A page of this site only: the backend sends app paths ('/employer/jobs/1')
+  let target;
+  try {
+    target = new URL(
+      (event.notification.data && event.notification.data.url) || '/',
+      self.location.origin,
+    );
+  } catch {
+    target = new URL('/', self.location.origin);
+  }
+  if (target.origin !== self.location.origin) target = new URL('/', self.location.origin);
+  const url = target.href;
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
       for (const client of clients) {

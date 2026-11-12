@@ -2,27 +2,32 @@
  * Which candidates an employer may be shown from the CV database
  * (9 Nov 2026).
  *
- * Two things keep a candidate away from an employer:
+ * Three things keep a candidate away from an employer:
  * - their account is deactivated or suspended;
  * - they listed the employer's company among those to keep away from
  *   (CandidateProfile.blockedCompanies, "Hide from these companies",
- *   matched loosely by utils/blocked-companies.ts).
+ *   matched loosely by utils/blocked-companies.ts);
+ * - their profile is private (Settings → Privacy, 11 Nov 2026:
+ *   profileVisibility PRIVATE, "Only employers you apply to").
  *
  * Finding new people (the search, similar candidates, recommendations)
- * leaves such candidates out. Everything reached by a candidate's id (their
- * profile, resume, an unlock, an export, shortlisting, the saved list and
- * candidate lists) refuses them, or leaves them out, unless the candidate
- * applied to one of the company's jobs: then they chose to show it their
- * profile. An application the employer made itself (shortlisting or
- * selecting from the CV database) doesn't count, or shortlisting would undo
- * the candidate's choice.
+ * leaves such candidates out, and also those who turned off "Allow
+ * employers to search your resume" (resumeSearchable): DISCOVERABLE_CANDIDATE.
+ * Everything reached by a candidate's id (their profile, resume, an unlock,
+ * an export, shortlisting, the saved list and candidate lists) refuses the
+ * candidates kept away, or leaves them out, unless the candidate applied to
+ * one of the company's jobs: then they chose to show it their profile. An
+ * application the employer made itself (shortlisting or selecting from the
+ * CV database) doesn't count, or shortlisting would undo the candidate's
+ * choice. Turning the search off doesn't close a profile an employer already
+ * reached: it stops new employers finding it.
  *
  * None of this applies to staff (ADMIN, SUPER_ADMIN): callers check the role.
  *
  * Also here: what a CV-database card carries (toCandidateCard) and the
  * contact paywall for cards (withContactPaywall).
  */
-import type { Prisma } from '@prisma/client';
+import { CandidateProfileVisibility, type Prisma } from '@prisma/client';
 import { prisma } from '../config/prisma';
 import logger from '../config/logger';
 import { NotFoundError } from '../exceptions';
@@ -35,6 +40,29 @@ import { companyAccessWhere, findAccessibleCompany } from './employer-context.se
 export const LIVE_CANDIDATE = {
   user: { isActive: true, isSuspended: false },
 } satisfies Prisma.CandidateProfileWhereInput;
+
+/**
+ * Candidates employers may find (the search, similar candidates,
+ * recommendations, Assisted Hiring shortlists): live accounts whose profile
+ * isn't private and who let employers search their resume. The candidates
+ * index carries the same as `searchable` (search.service candidateDocument).
+ */
+export const DISCOVERABLE_CANDIDATE = {
+  ...LIVE_CANDIDATE,
+  profileVisibility: CandidateProfileVisibility.EMPLOYERS,
+  resumeSearchable: true,
+} satisfies Prisma.CandidateProfileWhereInput;
+
+/** Whether employers may find this candidate (DISCOVERABLE_CANDIDATE, for a row in hand). */
+export function isDiscoverable(profile: {
+  profileVisibility?: CandidateProfileVisibility | null;
+  resumeSearchable?: boolean | null;
+}): boolean {
+  return (
+    profile.profileVisibility !== CandidateProfileVisibility.PRIVATE &&
+    profile.resumeSearchable !== false
+  );
+}
 
 /** Applications the employer made itself (job.service shortlist and select). */
 export const EMPLOYER_MADE_SOURCES = ['EMPLOYER_SHORTLISTED', 'EMPLOYER_SELECTED'];
@@ -54,6 +82,8 @@ const STATE_SELECT = {
   id: true,
   userId: true,
   blockedCompanies: true,
+  profileVisibility: true,
+  resumeSearchable: true,
   user: { select: { isActive: true, isSuspended: true } },
 } satisfies Prisma.CandidateProfileSelect;
 
@@ -63,6 +93,7 @@ function keptAway(state: CandidateState, companyName: string | null): boolean {
   return (
     !state.user.isActive ||
     state.user.isSuspended ||
+    state.profileVisibility === CandidateProfileVisibility.PRIVATE ||
     blocksCompany(state.blockedCompanies ?? [], companyName)
   );
 }
@@ -71,12 +102,17 @@ function keptAway(state: CandidateState, companyName: string | null): boolean {
  * Of these candidates, the ones kept away from the employer, with whether
  * each applied to one of the company's jobs. Reads the database as it is
  * now (the search index can lag). `ids` may be user ids or candidate profile
- * ids: pages use both.
+ * ids: pages use both. `discovery`: finding new people, where a candidate
+ * who turned off the resume search is left out too.
  */
 async function hiddenStates(
   employerUserId: string,
   ids: string[],
-  { companyName, withApplied }: { companyName?: string | null; withApplied: boolean }
+  {
+    companyName,
+    withApplied,
+    discovery = false,
+  }: { companyName?: string | null; withApplied: boolean; discovery?: boolean }
 ): Promise<{ states: CandidateState[]; hidden: CandidateState[]; applied: Set<string> }> {
   const [states, name] = await Promise.all([
     prisma.candidateProfile.findMany({
@@ -85,7 +121,9 @@ async function hiddenStates(
     }),
     companyName === undefined ? companyNameFor(employerUserId) : Promise.resolve(companyName),
   ]);
-  const hidden = states.filter((s) => keptAway(s, name));
+  const hidden = states.filter(
+    (s) => keptAway(s, name) || (discovery && s.resumeSearchable === false)
+  );
   let applied = new Set<string>();
   if (withApplied && hidden.length > 0) {
     const rows = await prisma.jobApplication.findMany({
@@ -104,9 +142,10 @@ async function hiddenStates(
 
 /**
  * Finding new people: the rows without the candidates kept away from the
- * employer, applicants included (the company has them through their
- * applications). `userIdOf` gives each row's candidate user id; a row
- * without one, or whose candidate is gone, is left out too.
+ * employer or who turned off the resume search, applicants included (the
+ * company has them through their applications). `userIdOf` gives each row's
+ * candidate user id; a row without one, or whose candidate is gone, is left
+ * out too.
  */
 export async function withoutHiddenCandidates<T>(
   employerUserId: string,
@@ -119,6 +158,7 @@ export async function withoutHiddenCandidates<T>(
   const { states, hidden } = await hiddenStates(employerUserId, ids, {
     companyName,
     withApplied: false,
+    discovery: true,
   });
   const shown = new Set(states.map((s) => s.userId));
   for (const s of hidden) shown.delete(s.userId);
@@ -240,6 +280,9 @@ const CARD_FIELDS = [
   // Added by the services that send cards
   'hasVerifiedBadge',
   'hasProfileBoost',
+  // What the candidate's verifications show (candidate-trust.ts)
+  'idVerified',
+  'verifiedEmployments',
   'matchScore',
   '_score',
   '_highlight',

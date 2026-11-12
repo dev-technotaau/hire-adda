@@ -26,6 +26,7 @@ import { prisma } from '../config/prisma';
 import { AppError, BadRequestError, NotFoundError } from '../exceptions';
 import { listOrderBy, type ListSort } from '../utils/list-sort';
 import { blocksCompany } from '../utils/blocked-companies';
+import { isDiscoverable } from './candidate-visibility';
 import {
   getAssistedHiringSettings,
   updateAssistedHiringSettings,
@@ -419,7 +420,9 @@ export async function getRequestDetail(id: string) {
               lastName: true,
               email: true,
               avatar: true,
-              candidateProfile: { select: { blockedCompanies: true } },
+              candidateProfile: {
+                select: { blockedCompanies: true, profileVisibility: true, resumeSearchable: true },
+              },
             },
           },
         },
@@ -465,6 +468,11 @@ export async function getRequestDetail(id: string) {
         : null,
       blocksCompany: p.candidate?.candidateProfile
         ? blocksCompany(p.candidate.candidateProfile.blockedCompanies, row.company?.companyName)
+        : false,
+      // Made their profile private or turned off the resume search since
+      // (Settings → Privacy): no employer may be sent it
+      hiddenFromEmployers: p.candidate?.candidateProfile
+        ? !isDiscoverable(p.candidate.candidateProfile)
         : false,
       offPlatformCandidateId: p.offPlatformCandidateId,
       offPlatformResumeId: p.offPlatformResumeId,
@@ -1012,6 +1020,7 @@ export async function scheduleCall(
       );
     },
     method: 'assistedHiringCallScheduled',
+    push: true,
   });
   return getRequestDetail(req.id);
 }
@@ -1057,6 +1066,7 @@ export async function recordCallOutcome(
       title: 'We missed you for the requirement call',
       message: `${refOf(req)}: message your specialist to book another time.`,
       type: 'WARNING',
+      push: true,
     });
   }
   return getRequestDetail(req.id);
@@ -1170,6 +1180,8 @@ export async function searchCandidates(args: { requestId: string; q?: string; su
       resume: true,
       generatedResumeUrl: true,
       blockedCompanies: true,
+      profileVisibility: true,
+      resumeSearchable: true,
       user: { select: { firstName: true, lastName: true, email: true, avatar: true } },
     },
   });
@@ -1196,6 +1208,8 @@ export async function searchCandidates(args: { requestId: string; q?: string; su
     noticePeriod: r.noticePeriod ? NOTICE_LABEL[r.noticePeriod] : null,
     hasCv: Boolean(r.resume || r.generatedResumeUrl),
     blocksCompany: blocksCompany(r.blockedCompanies, req.company?.companyName),
+    // Private, or resume search off (Settings → Privacy): not to be sent
+    hiddenFromEmployers: !isDiscoverable(r),
     alreadyAdded: added.has(r.userId),
   }));
 }
@@ -1307,6 +1321,13 @@ export async function addMatchedProfile(actor: Actor & { requestId: string; inpu
         `${displayName(cand.user)} has asked not to be shown to ${req.company?.companyName ?? 'this company'}.`,
         409,
         'CANDIDATE_BLOCKED_COMPANY'
+      );
+    }
+    if (!isDiscoverable(cand)) {
+      throw new AppError(
+        `${displayName(cand.user)} doesn't let employers find their profile (it is private, or their resume search is off), so it can't be sent to one.`,
+        409,
+        'CANDIDATE_HIDDEN_FROM_EMPLOYERS'
       );
     }
     const dup = await prisma.assistedHiringMatchedProfile.count({
@@ -1634,7 +1655,8 @@ async function chooseForDelivery(requestId: string, profileIds?: string[]) {
 
 /**
  * Refuse Hire Adda candidates who, since they were shortlisted, asked not to
- * be shown to the company or whose account stopped being active.
+ * be shown to the company, stopped letting employers find their profile
+ * (private, or resume search off), or whose account stopped being active.
  */
 async function assertStillDeliverable(
   profiles: Array<{ candidateUserId: string | null; candidateName: string }>,
@@ -1647,23 +1669,34 @@ async function assertStillDeliverable(
     select: {
       userId: true,
       blockedCompanies: true,
+      profileVisibility: true,
+      resumeSearchable: true,
       user: { select: { isActive: true, isSuspended: true } },
     },
   });
   const byUser = new Map(rows.map((r) => [r.userId, r]));
   const blocked: string[] = [];
+  const hidden: string[] = [];
   const inactive: string[] = [];
   for (const p of profiles) {
     if (!p.candidateUserId) continue;
     const row = byUser.get(p.candidateUserId);
     if (!row || !row.user.isActive || row.user.isSuspended) inactive.push(p.candidateName);
     else if (blocksCompany(row.blockedCompanies, companyName)) blocked.push(p.candidateName);
+    else if (!isDiscoverable(row)) hidden.push(p.candidateName);
   }
   if (blocked.length) {
     throw new AppError(
       `${blocked.join(', ')} ${blocked.length === 1 ? 'has' : 'have'} since asked not to be shown to ${companyName ?? 'this company'}. Remove ${blocked.length === 1 ? 'that profile' : 'those profiles'} from the shortlist first.`,
       409,
       'CANDIDATE_BLOCKED_COMPANY'
+    );
+  }
+  if (hidden.length) {
+    throw new AppError(
+      `${hidden.join(', ')} ${hidden.length === 1 ? 'has' : 'have'} since stopped letting employers find ${hidden.length === 1 ? 'their profile' : 'their profiles'} (private, or resume search off). Remove ${hidden.length === 1 ? 'that profile' : 'those profiles'} from the shortlist first.`,
+      409,
+      'CANDIDATE_HIDDEN_FROM_EMPLOYERS'
     );
   }
   if (inactive.length) {
@@ -1789,7 +1822,20 @@ export async function deliverMatches(
       );
     },
     method: 'deliverAssistedHiring',
+    push: true,
   });
+  // The company's webhooks (services/webhooks): the profiles delivered
+  void import('./webhooks/emit')
+    .then(({ emitAssistedHiringDelivered }) =>
+      emitAssistedHiringDelivered({
+        companyId: fresh.companyId ?? null,
+        employerUserId: fresh.employerId,
+        request: { id: fresh.id, reference, roleTitle: fresh.roleTitle ?? null, batch },
+        requestUrl: requestUrl(fresh.id),
+        profiles: chosen,
+      })
+    )
+    .catch(() => {});
   return getRequestDetail(req.id);
 }
 
@@ -1840,6 +1886,7 @@ export async function markCompleted(actor: Actor & { requestId: string; note?: s
         roleTitle: req.roleTitle,
         requestUrl: requestUrl(req.id),
       }),
+    push: true,
   });
   return getRequestDetail(req.id);
 }
@@ -1978,6 +2025,7 @@ export async function postStaffMessage(actor: Actor & { requestId: string; body:
         requestUrl: requestUrl(req.id),
       }),
     replyTo: me.email,
+    push: true,
   });
   return getRequestDetail(req.id);
 }

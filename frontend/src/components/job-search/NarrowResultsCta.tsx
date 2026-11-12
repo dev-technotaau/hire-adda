@@ -9,7 +9,7 @@
  */
 
 import Link from 'next/link';
-import { Bell, Sparkles } from 'lucide-react';
+import { Bell, BellRing } from 'lucide-react';
 import { useAuthStore } from '@/store/auth.store';
 
 interface Props {
@@ -37,10 +37,12 @@ export default function NarrowResultsCta({ resultCount, redirectIntent }: Props)
     <aside
       role="complementary"
       aria-label="Save search alert call-to-action"
-      className="mt-4 rounded-xl border border-[var(--primary)]/20 bg-[var(--primary)]/5 p-4"
+      className="from-primary-50 mt-4 rounded-2xl border border-[var(--primary)]/20 bg-gradient-to-br to-white p-4"
     >
       <div className="mb-2 flex items-center gap-2">
-        <Sparkles className="text-primary h-4 w-4" />
+        <span className="bg-primary/10 text-primary flex h-7 w-7 shrink-0 items-center justify-center rounded-full">
+          <BellRing className="h-3.5 w-3.5" aria-hidden="true" />
+        </span>
         <h3 className="text-sm font-semibold text-[var(--text)]">Niche search? Set up an alert.</h3>
       </div>
       <p className="mb-3 text-xs text-[var(--text-secondary)]">

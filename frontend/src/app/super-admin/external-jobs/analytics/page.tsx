@@ -1290,6 +1290,14 @@ function EngagementSection({ d }: { d: Analytics }) {
             change={cmp ? g.uniqueClickers : null}
           />
           <Stat label="Saves" value={fmtNum(g.saves.current)} change={cmp ? g.saves : null} />
+          {g.shares && (
+            <Stat
+              label="Shares"
+              value={fmtNum(g.shares.current)}
+              change={cmp ? g.shares : null}
+              hint="Links to these jobs people shared"
+            />
+          )}
           <Stat
             label="Said they applied"
             value={fmtNum(g.appliedElsewhereYes)}

@@ -15,6 +15,8 @@ interface SelectBaseProps {
   label?: string;
   options: SelectOption[];
   error?: string;
+  /** A note under the field, as on Input (hidden while there's an error) */
+  helperText?: string;
   placeholder?: string;
   disabled?: boolean;
   searchable?: boolean;
@@ -63,6 +65,7 @@ function Select({
   value,
   onChange,
   error,
+  helperText,
   placeholder = 'Select an option',
   disabled = false,
   searchable = false,
@@ -351,6 +354,9 @@ function Select({
           )}
       </div>
       {error && <p className="text-error mt-1 text-sm">{error}</p>}
+      {helperText && !error && (
+        <p className="mt-1 text-sm text-[var(--text-muted)]">{helperText}</p>
+      )}
     </div>
   );
 }

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { digestPrefsShape } from './digest-prefs.schema';
+import { POSTAL_CODE_PATTERN, isValidPincodeFor } from '../utils/country';
 import {
   Gender,
   WorkStatus,
@@ -15,6 +16,7 @@ import {
   SpecificDegree,
   DrivingLicenseType,
   VehicleType,
+  CandidateProfileVisibility,
 } from '@prisma/client';
 import { CURRENCY_CODES } from '../constants';
 
@@ -155,9 +157,10 @@ export const updateCandidateProfileSchema = z.object({
       addressLine2: z.string().max(200).optional(),
       city: z.string().max(100).optional(),
       state: z.string().max(100).optional(),
+      // 6 digits in India: checked with the country, below
       pincode: z
         .string()
-        .regex(/^\d{6}$/, 'Pincode must be 6 digits')
+        .regex(POSTAL_CODE_PATTERN, 'Enter a valid pincode or postal code')
         .optional()
         .or(z.literal('')),
       country: z.string().max(100).optional(),
@@ -305,6 +308,23 @@ export const updateCandidateProfileSchema = z.object({
       isVeteran: z.boolean().optional(),
       blockedCompanies: z.array(z.string().max(200)).optional(),
 
+      // Settings → Privacy (services/candidate-visibility.ts): every employer
+      // with CV access, or only those the candidate applied to. Pages from
+      // before 11 Nov sent 'public' / 'registered' / 'private'.
+      profileVisibility: z
+        .enum(['EMPLOYERS', 'PRIVATE', 'public', 'registered', 'private'], {
+          error: 'Invalid profile visibility',
+        })
+        .transform(
+          (value): CandidateProfileVisibility =>
+            value === 'PRIVATE' || value === 'private'
+              ? CandidateProfileVisibility.PRIVATE
+              : CandidateProfileVisibility.EMPLOYERS
+        )
+        .optional(),
+      // "Allow employers to search your resume"
+      resumeSearchable: z.boolean().optional(),
+
       // Interests & Hobbies
       interests: z.array(z.string().max(100)).optional(),
       hobbies: z.array(z.string().max(100)).optional(),
@@ -379,7 +399,13 @@ export const updateCandidateProfileSchema = z.object({
         return allowed.includes(data.highestDegree);
       },
       { message: 'Selected degree does not match the education level' }
-    ),
+    )
+    // An Indian address (or one with no country) takes a 6-digit pincode;
+    // another country's postal code is its own format
+    .refine((data) => !data.pincode || isValidPincodeFor(data.pincode, data.country), {
+      message: 'Pincode must be 6 digits',
+      path: ['pincode'],
+    }),
 });
 
 export type UpdateCandidateProfileInput = z.infer<typeof updateCandidateProfileSchema>['body'];
@@ -419,6 +445,7 @@ export const searchCandidatesSchema = z.object({
     hasResume: z.string().optional(), // "true"/"false"
     verifiedMobile: z.string().optional(), // "true"/"false"
     verifiedEmail: z.string().optional(), // "true"/"false"
+    idVerified: z.string().optional(), // "true": only candidates whose ID check stands
     registeredAfter: z.string().optional(), // ISO date — new registrations since
     modifiedAfter: z.string().optional(), // ISO date — recently modified since
     education: z.string().optional(), // degree keyword

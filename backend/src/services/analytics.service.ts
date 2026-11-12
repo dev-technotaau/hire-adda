@@ -7,7 +7,8 @@ import logger from '../config/logger';
 
 interface AnalyticsEvent {
   name: string;
-  params?: Record<string, string | number | boolean>;
+  /** GA4 event parameters; `items` (ecommerce) is a list of objects */
+  params?: Record<string, string | number | boolean | Array<Record<string, string | number>>>;
 }
 
 /** Generate a deterministic GA4 client_id from a userId */

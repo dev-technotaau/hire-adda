@@ -84,6 +84,7 @@ export default function ContactMessagesPage() {
           <div className="grid gap-3 sm:grid-cols-3">
             <div className="sm:col-span-2">
               <Input
+                type="search"
                 placeholder="Search name, email or subject…"
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}

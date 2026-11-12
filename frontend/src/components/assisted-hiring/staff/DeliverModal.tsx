@@ -22,7 +22,7 @@ import type { ModalProps } from './ActionModals';
 export default function DeliverModal({ req, onClose, onDone }: ModalProps) {
   const pending = req.profiles.filter((p) => !p.deliveredAt);
   const [chosen, setChosen] = useState<string[]>(() =>
-    pending.filter((p) => !p.blocksCompany).map((p) => p.id),
+    pending.filter((p) => !p.blocksCompany && !p.hiddenFromEmployers).map((p) => p.id),
   );
   const [message, setMessage] = useState('');
   const [preview, setPreview] = useState<{ subject: string; html: string } | null>(null);
@@ -137,6 +137,12 @@ export default function DeliverModal({ req, onClose, onDone }: ModalProps) {
                 {p.blocksCompany && (
                   <p className="mt-0.5 flex items-center gap-1 text-xs font-medium text-red-700">
                     <AlertTriangle className="h-3.5 w-3.5" /> Asked not to be shown to this company:
+                    remove them from the shortlist
+                  </p>
+                )}
+                {p.hiddenFromEmployers && !p.blocksCompany && (
+                  <p className="mt-0.5 flex items-center gap-1 text-xs font-medium text-red-700">
+                    <AlertTriangle className="h-3.5 w-3.5" /> Hid their profile from employers:
                     remove them from the shortlist
                   </p>
                 )}

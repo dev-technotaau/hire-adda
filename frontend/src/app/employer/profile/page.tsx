@@ -23,17 +23,14 @@ import IntegrityBanner from '@/components/company-integrity/IntegrityBanner';
 import { identityConflictOf, type IdentityConflictDetail } from '@/types/company-integrity';
 import { useAuthStore } from '@/store/auth.store';
 import { emailsMatch, phonesMatch } from '@/lib/account-contact';
-import {
-  isValidGstin,
-  isValidCin,
-  isValidLlpin,
-  isValidTan,
-  gstinEmbedsPan,
-} from '@/lib/legal-ids';
-import { formatCompactCurrency } from '@/lib/currency';
 import { FILE_LIMITS } from '@/constants/config';
 import { QUERY_KEYS } from '@/constants/config';
-import type { UpdateCompanyRequest, FundingStage } from '@/types/employer';
+import type { UpdateCompanyRequest } from '@/types/employer';
+import {
+  companyLegalProblem,
+  companyProfilePayload,
+  companyProfileToForm,
+} from '@/lib/company-profile-form';
 import type { ApiError } from '@/types/api';
 import type { ArrayKey } from '@/components/employer-profile/types';
 import CompanyInfoSection from '@/components/employer-profile/CompanyInfoSection';
@@ -47,6 +44,9 @@ import LegalSection from '@/components/employer-profile/LegalSection';
 import ContactSection from '@/components/employer-profile/ContactSection';
 import AddressSection from '@/components/employer-profile/AddressSection';
 import SocialSection from '@/components/employer-profile/SocialSection';
+import OfficePhotosSection, {
+  type OfficePhotosApi,
+} from '@/components/employer-profile/OfficePhotosSection';
 import { useTeamContext } from '@/hooks/use-team-context';
 
 // ---------------------------------------------------------------------------
@@ -60,6 +60,7 @@ type Section =
   | 'benefits'
   | 'tech'
   | 'people'
+  | 'photos'
   | 'awards'
   | 'legal'
   | 'contact'
@@ -73,6 +74,7 @@ const sections: { key: Section; label: string }[] = [
   { key: 'benefits', label: 'Benefits' },
   { key: 'tech', label: 'Tech & Policies' },
   { key: 'people', label: 'People' },
+  { key: 'photos', label: 'Office Photos' },
   { key: 'awards', label: 'Awards & Funding' },
   { key: 'legal', label: 'Legal & Financial' },
   { key: 'contact', label: 'Contact' },
@@ -87,11 +89,21 @@ const SECTION_HEADERS: Record<Section, string> = {
   benefits: 'Benefits & Perks',
   tech: 'Tech Stack & Policies',
   people: 'People',
+  photos: 'Office Photos',
   awards: 'Awards & Funding',
   legal: 'Legal & Financial',
   contact: 'Contact Information',
   address: 'Address & Locations',
   social: 'Social & Links',
+};
+
+/** The company's office photos (the page's Gallery), through the employer's own API */
+const officePhotosApi: OfficePhotosApi = {
+  list: async () => (await employerService.getOfficePhotos()).data,
+  upload: async (file, meta) => (await employerService.uploadOfficePhoto(file, meta)).data,
+  update: async (id, meta) => (await employerService.updateOfficePhoto(id, meta)).data,
+  reorder: async (ids) => (await employerService.reorderOfficePhotos(ids)).data,
+  remove: async (id) => (await employerService.removeOfficePhoto(id)).data,
 };
 
 // ---------------------------------------------------------------------------
@@ -188,95 +200,7 @@ export default function CompanyProfilePage() {
   useEffect(() => {
     if (company) {
       queueMicrotask(() => {
-        const initial: UpdateCompanyRequest = {
-          accountType: company.accountType || undefined,
-          hiringType: company.hiringType || undefined,
-          companyName: company.companyName || '',
-          companyType: company.companyType || undefined,
-          tagline: company.tagline || '',
-          industry: company.industry || '',
-          subIndustry: company.subIndustry || '',
-          specialties: company.specialties || [],
-          companySize: company.companySize || '',
-          employeeCount: company.employeeCount || undefined,
-          numberOfOffices: company.numberOfOffices || undefined,
-          description: company.description || '',
-          whyWorkForUs: company.whyWorkForUs || '',
-          website: company.website || '',
-          careersPageUrl: company.careersPageUrl || '',
-          blogUrl: company.blogUrl || '',
-          companyVideoUrl: company.companyVideoUrl || '',
-          foundedYear: company.foundedYear || undefined,
-          parentCompany: company.parentCompany || '',
-          stockTicker: company.stockTicker || '',
-          gstNumber: company.gstNumber || '',
-          cinNumber: company.cinNumber || '',
-          panNumber: company.panNumber || '',
-          llpinNumber: company.llpinNumber || '',
-          tanNumber: company.tanNumber || '',
-          annualRevenueRange: company.annualRevenueRange || '',
-          fundingStage: (company.fundingStage || undefined) as FundingStage | undefined,
-          totalFundingRaised: company.totalFundingRaised || '',
-          totalFundingRaisedAmount:
-            company.totalFundingRaisedAmount != null
-              ? Number(company.totalFundingRaisedAmount)
-              : undefined,
-          fundingCurrency: company.fundingCurrency || 'INR',
-          investors: company.investors || [],
-          productsServices: company.productsServices || [],
-          techStack: company.techStack || [],
-          companyCulture: company.companyCulture || '',
-          missionStatement: company.missionStatement || '',
-          visionStatement: company.visionStatement || '',
-          coreValues: company.coreValues || [],
-          diversityStatement: company.diversityStatement || '',
-          employeeResourceGroups: company.employeeResourceGroups || [],
-          csrInitiatives: company.csrInitiatives || '',
-          benefits: company.benefits || [],
-          structuredPerks:
-            (company.structuredPerks as Array<{ category: string; perks: string[] }>) || [],
-          // Backend stores as Array<{ title, description }> — convert to Record for UI
-          workplacePolicies: Array.isArray(company.workplacePolicies)
-            ? Object.fromEntries(
-                (company.workplacePolicies as Array<{ title: string; description?: string }>).map(
-                  (p) => [p.title, p.description || ''],
-                ),
-              )
-            : company.workplacePolicies || {},
-          interviewProcess: company.interviewProcess || '',
-          // Backend uses 'issuingOrg' — convert to 'issuer' for UI
-          awardsRecognitions: (company.awardsRecognitions || []).map(
-            (a: Record<string, unknown>) => ({
-              title: (a.title as string) || '',
-              year: a.year as number | undefined,
-              issuer: (a.issuingOrg as string) || (a.issuer as string) || '',
-            }),
-          ),
-          leadershipTeam: company.leadershipTeam || [],
-          employeeTestimonials: company.employeeTestimonials || [],
-          socialLinks: company.socialLinks || {
-            linkedin: '',
-            twitter: '',
-            facebook: '',
-            instagram: '',
-            youtube: '',
-            glassdoor: '',
-          },
-          contactEmail: company.contactEmail || '',
-          contactPhone: company.contactPhone || '',
-          contactPersonName: company.contactPersonName || '',
-          contactPersonDesignation: company.contactPersonDesignation || '',
-          showHiringTeam: company.showHiringTeam ?? true,
-          shareContactWithShortlisted: company.shareContactWithShortlisted ?? true,
-          addressLine1: company.addressLine1 || '',
-          addressLine2: company.addressLine2 || '',
-          city: company.city || '',
-          state: company.state || '',
-          pincode: company.pincode || '',
-          country: company.country || 'India',
-          headquarters: company.headquarters || '',
-          locations: company.locations || [],
-        };
+        const initial = companyProfileToForm(company);
         initialFormRef.current = JSON.stringify(initial);
         setFormDirty(false);
         setForm(initial);
@@ -517,54 +441,12 @@ export default function CompanyProfilePage() {
       }
     }
 
-    // PAN is mandatory for every employer (both account types) — same
-    // rule the onboarding wizard enforces. Gating the save also walks
-    // legacy employers (onboarded before PAN was required) to the Legal
-    // section the next time they edit their profile.
-    const pan = (form.panNumber || '').trim();
-    if (!pan || !/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(pan)) {
+    // The Legal section's checks (PAN for every employer, then GSTIN, CIN,
+    // LLPIN, TAN and whose PAN it is): the first problem stops the save
+    const legalProblem = companyLegalProblem(form);
+    if (legalProblem) {
       handleSectionChange('legal');
-      showToast.error(
-        pan ? 'Enter a valid PAN (10 characters, e.g. AAAAA1234A)' : 'PAN number is required',
-      );
-      return;
-    }
-
-    // GST/CIN are optional, but if provided they must be valid - and a
-    // GSTIN must embed the PAN (chars 3-12 are the PAN by spec).
-    // Company-only: the fields are hidden for individuals, so legacy
-    // junk on an individual row must not block a save they cannot fix.
-    if (form.accountType !== 'INDIVIDUAL') {
-      const gst = (form.gstNumber || '').trim();
-      if (gst && !isValidGstin(gst)) {
-        handleSectionChange('legal');
-        showToast.error('Enter a valid 15-character GSTIN (e.g. 22AAAAA0000A1Z5)');
-        return;
-      }
-      if (gst && !gstinEmbedsPan(gst, pan)) {
-        handleSectionChange('legal');
-        showToast.error('GSTIN does not match your PAN - characters 3-12 of a GSTIN are the PAN');
-        return;
-      }
-      const cin = (form.cinNumber || '').trim();
-      if (cin && !isValidCin(cin)) {
-        handleSectionChange('legal');
-        showToast.error('Enter a valid 21-character CIN (e.g. U12345MH2020PTC123456)');
-        return;
-      }
-      const llpin = (form.llpinNumber || '').trim();
-      if (llpin && !isValidLlpin(llpin)) {
-        handleSectionChange('legal');
-        showToast.error('Enter a valid LLPIN (e.g. AAB-1234)');
-        return;
-      }
-    }
-
-    // TAN applies to both account types (any TDS deductor).
-    const tan = (form.tanNumber || '').trim();
-    if (tan && !isValidTan(tan)) {
-      handleSectionChange('legal');
-      showToast.error('Enter a valid 10-character TAN (e.g. DELM12345B)');
+      showToast.error(legalProblem);
       return;
     }
 
@@ -587,44 +469,7 @@ export default function CompanyProfilePage() {
       }
     }
 
-    // Transform fields to match backend schema before sending
-    const { workplacePolicies, awardsRecognitions, structuredPerks, ...rest } = form;
-
-    const payload = {
-      ...rest,
-      // Structured funding entered? Refresh the legacy display string so
-      // every read site (company page, preview, super-admin) stays
-      // correct without knowing about the structured columns.
-      ...(rest.totalFundingRaisedAmount != null
-        ? {
-            totalFundingRaised: formatCompactCurrency(
-              rest.totalFundingRaisedAmount,
-              rest.fundingCurrency || 'INR',
-            ),
-          }
-        : {}),
-      // Filter out empty categories
-      structuredPerks: structuredPerks?.length
-        ? structuredPerks.filter((p) => p.category.trim())
-        : undefined,
-      // Backend expects Array<{ title, description }> not Record<string, string>
-      workplacePolicies: workplacePolicies
-        ? Object.entries(workplacePolicies as Record<string, string>)
-            .filter(([, desc]) => desc.trim())
-            .map(([title, description]) => ({ title, description }))
-        : undefined,
-      // Backend uses 'issuingOrg', frontend uses 'issuer'
-      awardsRecognitions: awardsRecognitions?.length
-        ? awardsRecognitions
-            .filter((a) => a.title.trim())
-            .map(({ issuer, ...award }) => ({
-              ...award,
-              issuingOrg: issuer || undefined,
-            }))
-        : undefined,
-    };
-
-    updateMutation.mutate(payload as UpdateCompanyRequest);
+    updateMutation.mutate(companyProfilePayload(form));
   };
 
   // -----------------------------------------------------------------------
@@ -663,6 +508,19 @@ export default function CompanyProfilePage() {
         return <TechPoliciesSection {...sectionProps} />;
       case 'people':
         return <PeopleSection form={form} updateField={updateField} isIndividual={isIndividual} />;
+      case 'photos':
+        // Saves as it goes, apart from the form (Save Changes doesn't apply)
+        return (
+          <OfficePhotosSection
+            api={officePhotosApi}
+            queryKey={QUERY_KEYS.EMPLOYERS.OFFICE_PHOTOS}
+            canEdit={canEdit}
+            onChanged={() => {
+              queryClient.invalidateQueries({ queryKey: QUERY_KEYS.EMPLOYERS.COMPLETENESS });
+              queryClient.invalidateQueries({ queryKey: ['employer', 'company-preview'] });
+            }}
+          />
+        );
       case 'awards':
         return <AwardsFundingSection {...sectionProps} />;
       case 'legal':

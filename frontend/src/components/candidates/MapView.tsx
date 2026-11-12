@@ -150,7 +150,9 @@ export default function CandidateMapView({
     >
       <TileLayer
         attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-        url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+        // OSM's one tile host (its a/b/c subdomains are being retired); the
+        // site's CSP allows it in img-src (src/proxy.ts)
+        url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
       />
 
       <FitBoundsHelper candidates={geoCandidates} />

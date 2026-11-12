@@ -15,13 +15,14 @@
  * topic so analytics + BigQuery sync see every state transition.
  */
 import { prisma } from '../config/prisma';
-import { BillingNotificationKind, type Prisma } from '@prisma/client';
+import { BillingNotificationKind, Prisma } from '@prisma/client';
 import logger from '../config/logger';
 import { publishEvent } from '../kafka/producer';
 import { KafkaTopics } from '../kafka/topics';
 import { env } from '../config/env';
 import * as billingEmail from '../templates/email/billing';
 import * as billingWa from '../templates/whatsapp';
+import { istDate } from '../utils/ist-time';
 
 // =====================================================================
 // Channel mapping
@@ -56,6 +57,9 @@ interface KindConfig {
   type: 'INFO' | 'SUCCESS' | 'WARNING' | 'ERROR';
 }
 
+// Push is `fcm` (a native app) plus `web_push` (browsers): until 11 Nov 2026
+// ten kinds named only `fcm`, which browsers don't use (notification.service
+// now adds the other of the pair anyway).
 const KIND_CONFIG: Record<BillingNotificationKind, KindConfig> = {
   ORDER_PLACED: { channels: ['in_app', 'email', 'whatsapp'], type: 'INFO' },
   PAYMENT_CAPTURED: {
@@ -66,27 +70,33 @@ const KIND_CONFIG: Record<BillingNotificationKind, KindConfig> = {
     channels: ['in_app', 'email', 'whatsapp', 'fcm', 'web_push'],
     type: 'ERROR',
   },
-  SUBSCRIPTION_ACTIVATED: { channels: ['in_app', 'email', 'whatsapp', 'fcm'], type: 'SUCCESS' },
+  SUBSCRIPTION_ACTIVATED: {
+    channels: ['in_app', 'email', 'whatsapp', 'fcm', 'web_push'],
+    type: 'SUCCESS',
+  },
   SUBSCRIPTION_RENEWED: { channels: ['in_app', 'email', 'whatsapp'], type: 'SUCCESS' },
   SUBSCRIPTION_FAILED: {
     channels: ['in_app', 'email', 'whatsapp', 'fcm', 'web_push'],
     type: 'ERROR',
   },
   SUBSCRIPTION_CANCELLED: { channels: ['in_app', 'email', 'whatsapp'], type: 'INFO' },
-  REMINDER_7: { channels: ['in_app', 'email', 'whatsapp', 'fcm'], type: 'INFO' },
-  REMINDER_3: { channels: ['in_app', 'email', 'whatsapp', 'fcm'], type: 'INFO' },
-  REMINDER_1: { channels: ['in_app', 'email', 'whatsapp', 'fcm'], type: 'WARNING' },
-  PLAN_EXPIRED: { channels: ['in_app', 'email', 'whatsapp', 'fcm'], type: 'WARNING' },
+  REMINDER_7: { channels: ['in_app', 'email', 'whatsapp', 'fcm', 'web_push'], type: 'INFO' },
+  REMINDER_3: { channels: ['in_app', 'email', 'whatsapp', 'fcm', 'web_push'], type: 'INFO' },
+  REMINDER_1: { channels: ['in_app', 'email', 'whatsapp', 'fcm', 'web_push'], type: 'WARNING' },
+  PLAN_EXPIRED: { channels: ['in_app', 'email', 'whatsapp', 'fcm', 'web_push'], type: 'WARNING' },
   // A refund request and its refusal go by WhatsApp too (since 26 Oct 2026:
   // the owner chose parity with every other money event over the saving)
   REFUND_REQUESTED: { channels: ['in_app', 'email', 'whatsapp'], type: 'INFO' },
   REFUND_REJECTED: { channels: ['in_app', 'email', 'whatsapp'], type: 'WARNING' },
-  REFUND_PROCESSED: { channels: ['in_app', 'email', 'whatsapp', 'fcm'], type: 'SUCCESS' },
+  REFUND_PROCESSED: {
+    channels: ['in_app', 'email', 'whatsapp', 'fcm', 'web_push'],
+    type: 'SUCCESS',
+  },
   // No WhatsApp: it has no approved Meta template
-  REFUND_FAILED: { channels: ['in_app', 'email', 'fcm'], type: 'WARNING' },
-  CUSTOM_PLAN_OFFER: { channels: ['in_app', 'email', 'whatsapp', 'fcm'], type: 'INFO' },
-  FRAUD_ALERT: { channels: ['in_app', 'email', 'whatsapp', 'fcm'], type: 'ERROR' },
-  QUOTE_RECEIVED: { channels: ['in_app', 'email', 'whatsapp', 'fcm'], type: 'INFO' },
+  REFUND_FAILED: { channels: ['in_app', 'email', 'fcm', 'web_push'], type: 'WARNING' },
+  CUSTOM_PLAN_OFFER: { channels: ['in_app', 'email', 'whatsapp', 'fcm', 'web_push'], type: 'INFO' },
+  FRAUD_ALERT: { channels: ['in_app', 'email', 'whatsapp', 'fcm', 'web_push'], type: 'ERROR' },
+  QUOTE_RECEIVED: { channels: ['in_app', 'email', 'whatsapp', 'fcm', 'web_push'], type: 'INFO' },
   UPGRADED: { channels: ['in_app', 'email', 'whatsapp'], type: 'SUCCESS' },
   DOWNGRADED: { channels: ['in_app', 'email', 'whatsapp'], type: 'INFO' },
 };
@@ -118,37 +128,40 @@ export async function sendBillingNotification(
   const config = KIND_CONFIG[args.kind];
   const channels = args.channels ?? config.channels;
 
-  // Dedup: short-circuit if all desired channels have already been sent.
-  if (!args.force) {
-    const existingChannelNames = channels.map((c) => CHANNEL_NAME[c]);
-    const existing = await prisma.billingNotification.findMany({
-      where: {
-        userId: args.userId,
-        kind: args.kind,
-        refType: args.refType,
-        refId: args.refId,
-        channel: { in: existingChannelNames as Channel[] },
-      },
-      select: { channel: true },
-    });
-    if (existing.length >= channels.length) {
-      return { sent: false, deduplicated: true };
-    }
-  }
-
-  // Persist dedup rows up-front (best effort — unique violation = race; OK)
-  const insertRows = channels.map((c) => ({
+  // Dedup: one send per (userId, kind, refType, refId). Its rows (one per
+  // channel) are written first, in one statement, and only the call that
+  // wrote every one of them sends: a retried webhook, a reminder sweep asking
+  // again the next day (plan-expiry-notices) or a concurrent call finds rows
+  // there and stops. Until 11 Nov 2026 it counted how many of THIS call's
+  // channels had rows, so adding a channel to a kind would have re-sent the
+  // whole notice (email and WhatsApp too) to everyone inside a reminder
+  // window; and a call without metadata wrote no rows at all (a plain null
+  // Json value is refused), so it was never deduplicated.
+  const rows = channels.map((c) => ({
     userId: args.userId,
     kind: args.kind,
     refType: args.refType,
     refId: args.refId,
     channel: CHANNEL_NAME[c] as Channel,
-    metadata: (args.metadata ?? null) as Prisma.InputJsonValue,
+    metadata:
+      args.metadata === undefined ? Prisma.DbNull : (args.metadata as Prisma.InputJsonValue),
   }));
-  for (const row of insertRows) {
-    await prisma.billingNotification.create({ data: row }).catch(() => {
-      /* unique violation is fine — already sent */
+  let written = rows.length;
+  try {
+    const result = await prisma.billingNotification.createMany({
+      data: rows,
+      skipDuplicates: true,
     });
+    written = result.count;
+  } catch (err) {
+    // Not recorded: send anyway, a repeated notice beats a lost one
+    logger.warn('billing notification dedup rows not written', {
+      kind: args.kind,
+      err: err instanceof Error ? err.message : err,
+    });
+  }
+  if (!args.force && written < rows.length) {
+    return { sent: false, deduplicated: true };
   }
 
   // Render channel-specific templates from billing template files
@@ -489,33 +502,57 @@ async function renderBillingTemplates(args: RenderArgs): Promise<RenderedTemplat
     case BillingNotificationKind.REMINDER_7:
     case BillingNotificationKind.REMINDER_3:
     case BillingNotificationKind.REMINDER_1: {
+      // The days actually left when the sender knows them (one-time plans,
+      // plan-expiry-notices.ts), else the reminder's own
       const days =
-        args.kind === BillingNotificationKind.REMINDER_7
-          ? 7
-          : args.kind === BillingNotificationKind.REMINDER_3
-            ? 3
-            : 1;
-      const e =
-        days === 7
-          ? billingEmail.expiry7DayEmail({
-              name,
-              planName,
-              expiresAt: validUntilStr,
-              renewUrl: link,
-            })
-          : days === 3
-            ? billingEmail.expiry3DayEmail({
-                name,
-                planName,
-                expiresAt: validUntilStr,
-                renewUrl: link,
-              })
-            : billingEmail.expiry1DayEmail({
-                name,
-                planName,
-                expiresAt: validUntilStr,
-                renewUrl: link,
-              });
+        typeof meta.daysLeft === 'number' && meta.daysLeft >= 1
+          ? Math.round(meta.daysLeft)
+          : args.kind === BillingNotificationKind.REMINDER_7
+            ? 7
+            : args.kind === BillingNotificationKind.REMINDER_3
+              ? 3
+              : 1;
+      // A plan that renews by itself (subscriptions, auto-renewing
+      // entitlements: jobs/billing-reminder.worker.ts and the subscription
+      // renewal worker): "renews automatically on…", never "expires… Renew
+      // now", which had subscribers buy the plan again (11 Nov 2026)
+      if (meta.autoRenews === true) {
+        const renewsAt =
+          typeof meta.renewsAt === 'string' && !Number.isNaN(Date.parse(meta.renewsAt))
+            ? meta.renewsAt
+            : new Date(Date.now() + days * 86_400_000).toISOString();
+        const e = billingEmail.subscriptionRenewalUpcomingEmail({
+          name,
+          planName,
+          daysLeft: days,
+          renewsOn: renewsAt,
+          manageUrl: link,
+        });
+        if (emailDest) {
+          out.emailOptions = { to: emailDest, subject: e.subject, html: e.html, text: e.text };
+        }
+        if (waDest) {
+          const w = billingWa.subscriptionRenewalUpcomingWhatsapp(
+            planName,
+            istDate(renewsAt),
+            link
+          );
+          out.whatsappOptions = {
+            to: waDest,
+            templateName: w.templateName,
+            languageCode: w.languageCode,
+            components: w.components,
+          };
+        }
+        break;
+      }
+      const e = billingEmail.expiryReminderEmail(days, {
+        name,
+        planName,
+        expiresAt: validUntilStr,
+        renewUrl: link,
+        oneTime: meta.oneTime === true,
+      });
       if (emailDest) {
         out.emailOptions = { to: emailDest, subject: e.subject, html: e.html, text: e.text };
       }

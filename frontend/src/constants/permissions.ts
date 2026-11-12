@@ -29,6 +29,12 @@ export const PERM = {
   // A candidate's resume files (view and download)
   USERS_CANDIDATES_RESUME: 'users.candidates.profile.resume',
 
+  // Editing a candidate's profile, or an employer's company profile, for them
+  USERS_CANDIDATES_PROFILE_EDIT: 'users.candidates.profile.edit',
+  USERS_CANDIDATES_PROFILE_AVATAR: 'users.candidates.profile.avatar',
+  USERS_EMPLOYERS_COMPANY_EDIT: 'users.employers.company.edit',
+  USERS_EMPLOYERS_COMPANY_LOGO: 'users.employers.company.logo',
+
   // ── Candidate data desk ──
   CANDIDATE_DATA_VIEW: 'candidate_data.view',
   CANDIDATE_DATA_EXPORT: 'candidate_data.export',
@@ -241,6 +247,26 @@ export const PERM = {
   ANALYTICS_APPLICATIONS: 'analytics.applications',
   ANALYTICS_LIVE: 'analytics.live',
   ANALYTICS_TRENDING: 'analytics.trending',
+  /** Search insights: what people search for and open, and where search goes wrong */
+  ANALYTICS_SEARCH: 'analytics.search',
+  ANALYTICS_SHARES: 'analytics.shares',
+  /** Conversions, funnels and drop-off, forms, sources, events and tag health */
+  ANALYTICS_CONVERSIONS: 'analytics.conversions',
+
+  // ── Suggestion lists (the values typed fields suggest; 11 Nov 2026) ──
+  SUGGESTIONS_VIEW: 'suggestions.view',
+  SUGGESTIONS_REVIEW: 'suggestions.review',
+  SUGGESTIONS_EDIT: 'suggestions.edit',
+  SUGGESTIONS_DELETE: 'suggestions.delete',
+  SUGGESTIONS_RECORDS: 'suggestions.records',
+  SUGGESTIONS_REBUILD: 'suggestions.rebuild',
+
+  // ── Webhooks and API keys (every company's; 11 Nov 2026) ──
+  INTEGRATIONS_VIEW: 'integrations.view',
+  INTEGRATIONS_PAYLOADS: 'integrations.payloads',
+  INTEGRATIONS_MANAGE: 'integrations.manage',
+  INTEGRATIONS_SETTINGS: 'integrations.settings',
+
   JOBS_APPLICATIONS_STATS: 'jobs.applications.stats',
   REPORTS_VIEW: 'reports.view',
   REPORTS_EXPORTS_USERS: 'reports.exports.users',
@@ -274,6 +300,9 @@ export const PERM = {
   PLATFORM_AUDIT_LOGS_MANAGE: 'platform.audit_logs.manage',
   PLATFORM_FEATURE_FLAGS_VIEW: 'platform.feature_flags.view',
   PLATFORM_SYSTEM_CONFIG_VIEW: 'platform.system_config.view',
+  /** The tag and conversion settings (Google Ads, Meta Conversions API, LinkedIn, X, GA4) */
+  PLATFORM_TRACKING_VIEW: 'platform.tracking.view',
+  PLATFORM_TRACKING_EDIT: 'platform.tracking.edit',
   PLATFORM_EMAIL_TEMPLATES_VIEW: 'platform.email_templates.view',
 
   // ── Super-admin only (never grantable) ──

@@ -42,6 +42,7 @@ import ScreeningQuestionBuilder from '@/components/ui/ScreeningQuestionBuilder';
 import { showToast } from '@/components/ui/Toast';
 import Tooltip from '@/components/ui/Tooltip';
 import DirectHrContactField from '@/components/jobs/DirectHrContactField';
+import AdditionalLocationsField from '@/components/jobs/AdditionalLocationsField';
 import { directHrBlocker } from '@/lib/hr-contact';
 import DOMPurify from 'isomorphic-dompurify';
 import { jobService } from '@/services/job.service';
@@ -72,7 +73,11 @@ import {
   DIVERSITY_TAG_OPTIONS,
   SALARY_CURRENCY_LABELS,
   getDegreesForLevel,
+  getPgLevelOptions,
+  getUgLevelOptions,
 } from '@/constants/enums';
+import { hrDesignationSuggestions } from '@/constants/company-suggestions';
+import { useJobFieldSuggestions } from '@/hooks/use-job-field-suggestions';
 import { formatSalaryAsLPA } from '@/utils/format';
 import { firstInvalidField, saveErrorMessage } from '@/lib/form-fields';
 import IntegrityBanner, {
@@ -85,18 +90,32 @@ import {
   buildJobPayload,
   daysLabel,
   defaultLiveDays,
+  experienceLevelHint,
+  experienceLevelOptionsFor,
+  experienceRangeFor,
+  extraLocationsProblem,
   findJobFormProblem,
   forReview,
   jobFieldSection,
   listingWindow,
+  planLocationsCapOf,
   planValidityDaysOf,
   scheduleProblems,
   withoutDays,
+  type ExperienceRange,
   type JobFormSection,
 } from '@/lib/job-form';
 import type { CreateJobRequest, SpecificDegree, NoticePeriodPreference } from '@/types/job';
 import type { ApiError } from '@/types/api';
 import type { FormDraft } from '@/types/draft';
+import { analytics } from '@/lib/analytics/track';
+import {
+  errorCodeOf,
+  formFailed,
+  formSucceeded,
+  trackFunnelStep,
+  useFunnelStep,
+} from '@/lib/analytics/funnel';
 
 function toSelectOptions(labels: Record<string, string>): SelectOption[] {
   return Object.entries(labels).map(([value, label]) => ({ value, label }));
@@ -133,6 +152,39 @@ const STEP_SECTIONS: readonly JobFormSection[] = [
   'skills',
   'screening',
 ];
+
+/** What stops the job posting, and where: its step and the part of it (an id below). */
+interface WizardProblem {
+  step: Step;
+  message: string;
+  anchor?: string;
+}
+
+/**
+ * Where a field sits on its step (an element id below), so a problem the form
+ * opens a step for scrolls to it. Fields at the top of a step need none.
+ */
+const FIELD_ANCHORS: Partial<Record<string, string>> = {
+  location: 'job-location',
+  workMode: 'job-location',
+  shiftType: 'job-location',
+  additionalLocations: 'job-locations',
+  walkInStartDate: 'job-walk-in',
+  walkInEndDate: 'job-walk-in',
+  walkInVenue: 'job-walk-in',
+  contactPerson: 'job-contact',
+  contactEmail: 'job-contact',
+  contactPhone: 'job-contact',
+  contactPersonDesignation: 'job-contact',
+  urgencyLevel: 'job-deadline',
+  applicationDeadline: 'job-deadline',
+  screeningQuestions: 'job-screening',
+  postingVisibility: 'job-apply',
+  applyMethod: 'job-apply',
+  externalApplyUrl: 'job-apply',
+  scheduledPublishAt: 'job-listing-dates',
+  expiresAt: 'job-listing-dates',
+};
 
 const initialForm: CreateJobRequest = {
   title: '',
@@ -221,6 +273,10 @@ export default function PostJobPage() {
   const { needsReview: reviewMode } = useJobReviewMode();
   const upgrade = useUpgradeModal();
   const [step, setStep] = useState<Step>(0);
+  // Conversion tracking: each step shown, and where employers leave (src/tracking)
+  useFunnelStep('job_post', step < STEP_SECTIONS.length ? STEP_SECTIONS[step] : 'preview', {
+    index: step,
+  });
   /** Scroll anchor for step changes — see goToStep below. */
   const formTopRef = useRef<HTMLDivElement>(null);
   const [form, setForm] = useState<CreateJobRequest>(initialForm);
@@ -262,6 +318,10 @@ export default function PostJobPage() {
   // Waiting for review: the days it stays live once approved (the plan's
   // longest unless the employer picks fewer)
   const reviewLiveDays = form.liveDays ?? defaultLiveDays(planValidityDays);
+  // The locations the plan lets a job list (the Free plan: the main one only);
+  // the API refuses more (402)
+  const locationsCap = planLocationsCapOf(entSnapshot);
+  const maxExtraLocations = locationsCap == null ? null : Math.max(0, locationsCap - 1);
 
   /**
    * Pre-fill the recruiter contact block from the company profile, so an
@@ -301,6 +361,9 @@ export default function PostJobPage() {
           : (company.contactPersonDesignation ?? ''),
       contactEmail: prev.contactEmail?.trim() ? prev.contactEmail : (company.contactEmail ?? ''),
       contactPhone: prev.contactPhone?.trim() ? prev.contactPhone : (company.contactPhone ?? ''),
+      // Most jobs are in the company's own industry (a consultancy's client's
+      // may not be: it stays editable)
+      industry: prev.industry?.trim() ? prev.industry : (company.industry ?? ''),
     }));
   }, [companyData]);
 
@@ -401,6 +464,25 @@ export default function PostJobPage() {
     setForm((prev) => ({ ...prev, [key]: value }));
   };
 
+  // What the earlier answers suggest for later fields (skills for the title…)
+  const hints = useJobFieldSuggestions(form);
+
+  // A level fills in its usual years, unless the years were typed
+  const filledRange = useRef<ExperienceRange | null>(null);
+  const chooseExperienceLevel = (level: string) => {
+    updateField('experienceLevel', (level || undefined) as CreateJobRequest['experienceLevel']);
+    const range = experienceRangeFor(
+      level,
+      { min: form.experienceMin, max: form.experienceMax },
+      filledRange.current,
+    );
+    if (range) {
+      updateField('experienceMin', range.min);
+      updateField('experienceMax', range.max);
+      filledRange.current = range;
+    }
+  };
+
   type ArrayFieldKey =
     | 'skillsRequired'
     | 'niceToHaveSkills'
@@ -457,8 +539,28 @@ export default function PostJobPage() {
             /** It went to our team, not live (the company isn't verified) */
             inReview?: boolean;
             job?: { id: string };
+            id?: string;
           }
         | undefined;
+
+      // Conversion: a job posted (the API records it too, same key)
+      const postedId = responseData?.job?.id ?? responseData?.id;
+      trackFunnelStep('job_post', 'submitted');
+      formSucceeded('job_post', { inReview: Boolean(responseData?.inReview) });
+      analytics.track(
+        {
+          name: 'job_posted',
+          props: {
+            inReview: Boolean(responseData?.inReview),
+            ...(form.type ? { jobType: String(form.type) } : {}),
+            scheduled: scheduling,
+          },
+        },
+        {
+          ...(postedId ? { dedupeKey: `job_posted:${postedId}` } : {}),
+          ...(form.type ? { subject: String(form.type) } : {}),
+        },
+      );
 
       // Sent for review: its page says where it stands
       if (responseData?.inReview) {
@@ -522,6 +624,7 @@ export default function PostJobPage() {
       }
     },
     onError: (err) => {
+      formFailed('job_post', errorCodeOf(err), { step: 'preview' });
       // Names the field the API refused instead of a bare "Validation failed".
       showToast.error(saveErrorMessage(err, 'Failed to post job'));
     },
@@ -551,9 +654,41 @@ export default function PostJobPage() {
   const formatDay = (d: Date) => d.toLocaleDateString('en-IN', { dateStyle: 'medium' });
   const formatDayTime = (d: Date) =>
     d.toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
+  // What's wrong with the expiry: shown under it, and it stops the step
+  const expiryError =
+    timeProblems.expiry ??
+    (deadlineDate && planMaxExpiry && deadlineBeyondPlan
+      ? `Your application deadline (${formatDayTime(deadlineDate)}) is after ${formatDay(planMaxExpiry)}, the last day your plan keeps a listing live. Move it earlier on the Skills & Tags step.`
+      : deadlineDate && expiryBeforeDeadline
+        ? `Must be on or after the application deadline (${formatDayTime(deadlineDate)}) set on the Skills & Tags step.`
+        : undefined);
+  /** A picker's "yyyy-MM-ddTHH:mm" as the preview shows it ("20 Nov 2026, 6:00 pm"). */
+  const previewDateTime = (value?: string | null) => {
+    const date = value ? new Date(value) : null;
+    return date && !Number.isNaN(date.getTime()) ? formatDayTime(date) : (value ?? '');
+  };
+  // The deadline as the preview shows it: days after going live for a company
+  // that isn't verified (only fewer than it stays live count)
+  const previewDeadline = reviewMode
+    ? form.deadlineDays && form.deadlineDays < reviewLiveDays
+      ? `${daysLabel(form.deadlineDays)} after it goes live`
+      : null
+    : form.applicationDeadline
+      ? previewDateTime(form.applicationDeadline)
+      : null;
 
-  const canGoNext = (): boolean => {
-    switch (step) {
+  /**
+   * Why an input step isn't done yet (null: it is), and where on it to look.
+   * These are the form's own rules, the required fields and the publish
+   * dates (the API takes a job without them); `findJobFormProblem` adds the
+   * API's. Next and "Back to preview" stay off while the step shown has one,
+   * and going to the preview or posting checks every step (see formProblem),
+   * so an edit made from the preview can't skip a rule another step owns: the
+   * deadline is on Skills & Tags, the expiry it must not pass on Requirements
+   * & Screening.
+   */
+  const stepGate = (s: Step): { message: string; anchor?: string } | null => {
+    switch (s) {
       case 0:
         /* Title has always been required. Department and experience are now
            gated HERE ONLY — the API keeps accepting them as optional so
@@ -564,19 +699,18 @@ export default function PostJobPage() {
            experience is one of the public search filters, so an empty range
            drops the job out of most candidate searches. `experienceMin` may
            legitimately be 0, so this checks for null/undefined, NOT falsiness. */
-        return (
-          !!form.title.trim() &&
-          !!form.department?.trim() &&
-          // Openings is required server-side on create; the column defaults to
-          // 1, so a blank field used to silently advertise a single seat.
-          !!form.numberOfOpenings &&
-          form.numberOfOpenings >= 1 &&
-          form.experienceMin != null &&
-          form.experienceMax != null
-        );
+        if (!form.title.trim()) return { message: 'Enter the job title' };
+        if (!form.department?.trim()) return { message: 'Enter the department' };
+        // Openings is required server-side on create; the column defaults to
+        // 1, so a blank field used to silently advertise a single seat.
+        if (!form.numberOfOpenings || form.numberOfOpenings < 1)
+          return { message: 'Enter the number of openings' };
+        if (form.experienceMin == null || form.experienceMax == null)
+          return { message: 'Enter the min and max experience' };
+        return null;
       case 1:
-        return !!form.description.trim();
-      case 2:
+        return form.description.trim() ? null : { message: 'Write the job description' };
+      case 2: {
         // Combined Compensation + Location step. Compensation fields stay
         // optional on purpose — `salaryDisclosed` exists precisely because
         // many employers won't publish a range, and forcing it would just
@@ -584,29 +718,47 @@ export default function PostJobPage() {
         // added here because it is a public search filter and remote/hybrid is
         // one of the highest-intent filters candidates use. Form-only, like
         // step 0 — the API still accepts it as optional.
-        return !!form.location.trim() && !!form.workMode;
+        if (!form.location.trim()) return { message: 'Enter the location', anchor: 'job-location' };
+        if (!form.workMode) return { message: 'Choose the work mode', anchor: 'job-location' };
+        // More locations than the plan allows (a restored draft or template):
+        // the API refuses the job
+        const locations = extraLocationsProblem(
+          form.additionalLocations?.length ?? 0,
+          maxExtraLocations,
+        );
+        return locations ? { message: locations, anchor: 'job-locations' } : null;
+      }
       case 3:
-        return form.skillsRequired.length > 0;
+        return form.skillsRequired.length > 0
+          ? null
+          : { message: 'Add at least one required skill' };
       case 4:
         // A company that isn't verified picks days, counted from our team's
         // approval, instead of the dates checked below (it always has a
         // value: the plan's longest by default)
-        if (reviewMode) return true;
+        if (reviewMode) return null;
         // Expiry is now required — it drives the plan-quota-backed listing
         // life, and leaving it blank previously meant the employer never knew
         // when the job would vanish.
-        if (!form.expiresAt) return false;
-        // A publish time in the past, an expiry before it, a deadline before it
-        if (timeProblems.schedule || timeProblems.expiry) return false;
-        // Combined Requirements & Screening step. Eligibility
-        // fields (Requirements half) are all optional; the only
-        // blocker is the date sanity check from the Screening
-        // half — expiresAt must be after applicationDeadline.
-        return !expiryBeforeDeadline;
+        if (!form.expiresAt)
+          return { message: 'Choose when the job expires', anchor: 'job-listing-dates' };
+        // A publish time in the past, or the deadline before it
+        if (timeProblems.schedule)
+          return {
+            message: `Publish date: ${timeProblems.schedule}`,
+            anchor: 'job-listing-dates',
+          };
+        // An expiry before the publish time, past the plan's limit, or before
+        // the application deadline (applications close while it's live)
+        if (expiryError)
+          return { message: `Expiry date: ${expiryError}`, anchor: 'job-listing-dates' };
+        return null;
       default:
-        return true;
+        return null;
     }
   };
+
+  const canGoNext = (): boolean => stepGate(step) === null;
 
   /**
    * Change step AND return the user to the top of the form.
@@ -628,29 +780,69 @@ export default function PostJobPage() {
   const goToStep = (next: Step) => {
     setEditFromReview(false);
     setStep(next);
+    scrollToSection();
+  };
+
+  /** Scroll to a part of the step (an element id), or to the top of the form. */
+  const scrollToSection = (sectionId?: string) => {
     requestAnimationFrame(() => {
-      formTopRef.current?.scrollIntoView({
+      const anchor = sectionId ? document.getElementById(sectionId) : null;
+      (anchor ?? formTopRef.current)?.scrollIntoView({
         // Honour reduced-motion: a long smooth scroll is exactly the kind of
         // movement users disable it for.
         behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
-        block: 'start',
+        block: anchor ? 'center' : 'start',
       });
     });
   };
 
-  // Required fields gate the Next button (canGoNext). The API's format and
-  // range rules (lib/job-form) are checked on leaving a step, so a bad value
-  // is named on the step that shows it instead of failing the final post.
-  const stepProblem = () =>
-    step < STEP_SECTIONS.length
-      ? findJobFormProblem(form, { sections: [STEP_SECTIONS[step]] })
-      : null;
+  /**
+   * What stops step `s`: its own rules (stepGate), then the API's format and
+   * range rules (lib/job-form), so a bad value is named on the step that shows
+   * it instead of failing the post.
+   */
+  const problemOn = (s: Step): WizardProblem | null => {
+    const gate = stepGate(s);
+    if (gate) return { step: s, ...gate };
+    const problem = findJobFormProblem(form, {
+      sections: [STEP_SECTIONS[s]],
+      requireOpenings: true,
+    });
+    if (!problem) return null;
+    return {
+      step: s,
+      message: problem.message,
+      anchor: problem.field ? FIELD_ANCHORS[problem.field] : undefined,
+    };
+  };
+
+  /** The first thing on any step that stops the job posting, in step order. */
+  const formProblem = (): WizardProblem | null => {
+    for (let s = 0; s < STEP_SECTIONS.length; s++) {
+      const problem = problemOn(s as Step);
+      if (problem) return problem;
+    }
+    return null;
+  };
+
+  /**
+   * Say what's wrong and show it: scrolled to on this step, or its own step
+   * opened, with "Back to preview" to return (which checks everything again).
+   */
+  const openProblem = (problem: WizardProblem) => {
+    showToast.error(problem.message);
+    if (problem.step !== step) goToStepFromReview(problem.step, problem.anchor);
+    else if (problem.anchor) scrollToSection(problem.anchor);
+  };
 
   const handleNext = () => {
     if (step >= 5 || !canGoNext()) return;
-    const problem = stepProblem();
+    // Into the preview, every step: the apply method picked on this one needs
+    // the contact email or walk-in venue on Compensation & Location, and a
+    // draft or template may have brought values no step has checked
+    const problem = step === 4 ? formProblem() : problemOn(step);
     if (problem) {
-      showToast.error(problem.message);
+      openProblem(problem);
       return;
     }
     goToStep((step + 1) as Step);
@@ -679,32 +871,27 @@ export default function PostJobPage() {
   const goToStepFromReview = (target: Step, sectionId?: string) => {
     setEditFromReview(true);
     setStep(target);
-    requestAnimationFrame(() => {
-      const anchor = sectionId ? document.getElementById(sectionId) : null;
-      (anchor ?? formTopRef.current)?.scrollIntoView({
-        behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
-        block: sectionId ? 'center' : 'start',
-      });
-    });
+    scrollToSection(sectionId);
   };
 
   const returnToReview = () => {
-    const problem = stepProblem();
+    // Every step, not only this one: an edit here can break a rule another
+    // step owns (a deadline moved past the expiry set on Requirements &
+    // Screening, an apply method that needs the contact email)
+    const problem = formProblem();
     if (problem) {
-      showToast.error(problem.message);
+      openProblem(problem);
       return;
     }
-    setEditFromReview(false);
     goToStep(5 as Step);
   };
 
   const handleSubmit = () => {
     // Every step again: a template or draft loaded part-way through can bring
     // values no step has checked.
-    const problem = findJobFormProblem(form, { requireOpenings: true });
+    const problem = formProblem();
     if (problem) {
-      showToast.error(problem.message);
-      goToStepFromReview(STEP_SECTIONS.indexOf(problem.section) as Step);
+      openProblem(problem);
       return;
     }
     // buildJobPayload sends the picker dates as ISO timestamps (schedule-publish
@@ -719,7 +906,15 @@ export default function PostJobPage() {
       onError: (err) => {
         const field = firstInvalidField(err)?.field;
         const section = field ? jobFieldSection(field) : null;
-        if (section) goToStepFromReview(STEP_SECTIONS.indexOf(section) as Step);
+        if (field && section) {
+          goToStepFromReview(
+            STEP_SECTIONS.indexOf(section) as Step,
+            FIELD_ANCHORS[field.split('.')[0]],
+          );
+        } else if ((err as unknown as ApiError)?.code === 'LOCATIONS_LIMIT_EXCEEDED') {
+          // More locations than the plan allows (it changed while posting)
+          goToStepFromReview(2 as Step, 'job-locations');
+        }
       },
     });
   };
@@ -731,7 +926,8 @@ export default function PostJobPage() {
         minResource={{ unit: 'JOB_POST', amount: 1 }}
         feature="job posting"
       >
-        <div className="space-y-6">
+        {/* data-track-form: the auto-tracker counts the wizard as one form */}
+        <div className="space-y-6" data-track-form="job_post">
           {/* Company integrity: a held or restricted company can't put jobs live */}
           <IntegrityBanner show={['status']} />
           {/* Not verified: the job goes to our team before it goes live */}
@@ -914,19 +1110,28 @@ export default function PostJobPage() {
                     required
                     options={toSelectOptions(JOB_TYPE_LABELS)}
                     value={form.type || ''}
-                    onChange={(v) => updateField('type', v as CreateJobRequest['type'])}
+                    onChange={(v) => {
+                      updateField('type', v as CreateJobRequest['type']);
+                      // An internship is for freshers and entry level
+                      if (v === 'INTERNSHIP' && form.experienceLevel !== 'ENTRY') {
+                        chooseExperienceLevel('FRESHER');
+                      }
+                    }}
                     placeholder="Select type"
                     // Always set (the API refuses an empty value).
                     clearable={false}
                   />
                   <Select
                     label="Experience Level"
-                    options={toSelectOptions(EXPERIENCE_LEVEL_LABELS)}
+                    options={experienceLevelOptionsFor(form.type, form.experienceLevel)}
                     value={form.experienceLevel || ''}
-                    onChange={(v) =>
-                      updateField('experienceLevel', v as CreateJobRequest['experienceLevel'])
-                    }
+                    onChange={chooseExperienceLevel}
                     placeholder="Select level"
+                    helperText={experienceLevelHint(
+                      form.experienceLevel,
+                      form.experienceMin,
+                      form.experienceMax,
+                    )}
                   />
                 </div>
                 <div className="grid gap-4 sm:grid-cols-3">
@@ -1000,7 +1205,9 @@ export default function PostJobPage() {
                 <ServerAutoSuggest
                   category="field_of_study"
                   label="Preferred Education Field"
-                  placeholder="e.g. Computer Science, MBA"
+                  placeholder={`e.g. ${hints.educationFields[0] ?? 'Computer Science'}`}
+                  contextual={hints.educationFields}
+                  contextualLabel="For the education asked for"
                   value={form.preferredEducationField || ''}
                   onChange={(v) => updateField('preferredEducationField', v as string)}
                   allowCreate
@@ -1008,7 +1215,10 @@ export default function PostJobPage() {
                 <ServerAutoSuggest
                   category="role_category"
                   label="Role Category"
-                  placeholder="e.g. Engineering, Marketing"
+                  placeholder="e.g. Data Analyst, Backend Developer"
+                  helperText="The standard role, without seniority: it matches candidates who want this role"
+                  contextual={hints.roles}
+                  contextualLabel="From the job title"
                   value={form.roleCategory || ''}
                   onChange={(v) => updateField('roleCategory', v as string)}
                   allowCreate
@@ -1033,14 +1243,14 @@ export default function PostJobPage() {
                 <div className="grid gap-4 sm:grid-cols-2">
                   <Select
                     label="UG Required"
-                    options={toSelectOptions(EDUCATION_LEVEL_LABELS)}
+                    options={getUgLevelOptions(form.ugRequired)}
                     value={form.ugRequired || ''}
                     onChange={(v) => updateField('ugRequired', v as CreateJobRequest['ugRequired'])}
                     placeholder="Select UG level"
                   />
                   <Select
                     label="PG Required"
-                    options={toSelectOptions(EDUCATION_LEVEL_LABELS)}
+                    options={getPgLevelOptions(form.pgRequired)}
                     value={form.pgRequired || ''}
                     onChange={(v) => updateField('pgRequired', v as CreateJobRequest['pgRequired'])}
                     placeholder="Select PG level"
@@ -1093,7 +1303,9 @@ export default function PostJobPage() {
                 <ServerAutoSuggest
                   category="field_of_study"
                   label="Degree Specializations"
-                  placeholder="e.g. Computer Science, Electronics"
+                  placeholder={`e.g. ${hints.educationFields.slice(0, 2).join(', ') || 'Computer Science, Electronics'}`}
+                  contextual={hints.educationFields}
+                  contextualLabel="For the degrees accepted"
                   multiple
                   allowCreate
                   value={form.degreeSpecializations || []}
@@ -1213,7 +1425,7 @@ export default function PostJobPage() {
                     pre-merge wizard. Same fields, same order,
                     just no longer hidden behind its own
                     `{step === 3 && ...}` guard. */}
-                <div className="space-y-4">
+                <div id="job-location" className="space-y-4">
                   <h2 className="text-lg font-semibold text-[var(--text)]">Location & Work Mode</h2>
                   <ServerAutoSuggest
                     category="location"
@@ -1230,7 +1442,11 @@ export default function PostJobPage() {
                       required
                       options={toSelectOptions(WORK_MODE_LABELS)}
                       value={form.workMode || ''}
-                      onChange={(v) => updateField('workMode', v as CreateJobRequest['workMode'])}
+                      onChange={(v) => {
+                        updateField('workMode', v as CreateJobRequest['workMode']);
+                        // "Remote" is the work mode: the job search's Remote filter
+                        updateField('isRemote', v === 'REMOTE');
+                      }}
                       placeholder="Select mode"
                     />
                     <Select
@@ -1242,11 +1458,6 @@ export default function PostJobPage() {
                     />
                   </div>
                   <div className="grid gap-4 sm:grid-cols-2">
-                    <Switch
-                      label="Remote position"
-                      checked={form.isRemote || false}
-                      onChange={() => updateField('isRemote', !form.isRemote)}
-                    />
                     <Switch
                       label="Relocation assistance offered"
                       checked={form.relocationAssistance || false}
@@ -1260,14 +1471,13 @@ export default function PostJobPage() {
                       onChange={() => updateField('travelRequired', !form.travelRequired)}
                     />
                   </div>
-                  <ServerAutoSuggest
-                    category="location"
-                    label="Additional Locations"
-                    placeholder="e.g. Mumbai, Delhi NCR"
-                    multiple
-                    allowCreate
+                  {/* Within the plan's locations (the Free plan: the main one) */}
+                  <AdditionalLocationsField
+                    id="job-locations"
                     value={form.additionalLocations || []}
-                    onChange={(v) => updateField('additionalLocations', v as string[])}
+                    onChange={(v) => updateField('additionalLocations', v)}
+                    maxExtra={maxExtraLocations}
+                    onUpgrade={() => upgrade.open({ feature: 'feature.job_locations' })}
                   />
                   <Switch
                     label="Accommodation provided"
@@ -1279,12 +1489,22 @@ export default function PostJobPage() {
                   <div className="grid gap-4 sm:grid-cols-2">
                     <Switch
                       label="Walk-in interview"
-                      checked={form.isWalkIn || false}
+                      // Candidates who apply by walking in need these details
+                      description={
+                        form.applyMethod === 'WALK_IN'
+                          ? 'On: candidates apply by walking in'
+                          : undefined
+                      }
+                      checked={form.isWalkIn || form.applyMethod === 'WALK_IN'}
+                      disabled={form.applyMethod === 'WALK_IN'}
                       onChange={() => updateField('isWalkIn', !form.isWalkIn)}
                     />
                   </div>
-                  {form.isWalkIn && (
-                    <div className="space-y-4 rounded-lg border border-[var(--border)] p-4">
+                  {(form.isWalkIn || form.applyMethod === 'WALK_IN') && (
+                    <div
+                      id="job-walk-in"
+                      className="space-y-4 rounded-lg border border-[var(--border)] p-4"
+                    >
                       <h3 className="text-sm font-medium text-[var(--text)]">Walk-in Details</h3>
                       <div className="grid gap-4 sm:grid-cols-2">
                         <DatePicker
@@ -1335,18 +1555,21 @@ export default function PostJobPage() {
                       />
                     </div>
                   )}
-                  <div className="grid gap-4 sm:grid-cols-2">
+                  <div id="job-contact" className="grid gap-4 sm:grid-cols-2">
                     <Input
                       label="Contact Person"
                       placeholder="HR Manager Name"
                       value={form.contactPerson || ''}
                       onChange={(e) => updateField('contactPerson', e.target.value)}
                     />
-                    <Input
+                    {/* HR and hiring designations first */}
+                    <ServerSuggestionInput
+                      category="role_category"
                       label="Contact Person Designation"
                       placeholder="e.g. HR Manager"
+                      contextual={hrDesignationSuggestions()}
                       value={form.contactPersonDesignation || ''}
-                      onChange={(e) => updateField('contactPersonDesignation', e.target.value)}
+                      onChange={(v) => updateField('contactPersonDesignation', v)}
                     />
                     <Input
                       label="Contact Email"
@@ -1376,10 +1599,14 @@ export default function PostJobPage() {
               <div className="space-y-4">
                 <h2 className="text-lg font-semibold text-[var(--text)]">Skills, Tags & More</h2>
 
+                {/* The skills jobs with this title ask for most come first */}
                 <ServerAutoSuggest
                   category="skill"
                   label="Required Skills"
                   placeholder="e.g. React, TypeScript"
+                  contextual={hints.requiredSkills}
+                  contextualLabel={hints.skillsLabel}
+                  contextualLoading={hints.skillsLoading}
                   multiple
                   allowCreate
                   required
@@ -1391,6 +1618,9 @@ export default function PostJobPage() {
                   category="skill"
                   label="Nice-to-Have Skills"
                   placeholder="e.g. GraphQL, Docker"
+                  contextual={hints.niceToHaveSkills}
+                  contextualLabel={hints.skillsLabel}
+                  contextualLoading={hints.skillsLoading}
                   multiple
                   allowCreate
                   value={form.niceToHaveSkills || []}
@@ -1460,7 +1690,7 @@ export default function PostJobPage() {
                   onChange={(v) => updateField('jobPerks', v as string[])}
                 />
 
-                <div className="grid gap-4 sm:grid-cols-2">
+                <div id="job-deadline" className="grid gap-4 sm:grid-cols-2">
                   <Select
                     label="Urgency Level"
                     options={toSelectOptions(URGENCY_LEVEL_LABELS)}
@@ -1493,6 +1723,14 @@ export default function PostJobPage() {
                       helperText={
                         planMaxExpiry
                           ? `Your plan keeps a listing live until ${formatDay(planMaxExpiry)}, so the deadline can't be later.`
+                          : undefined
+                      }
+                      // Applications close while the job is live: once an
+                      // expiry is set (on Requirements & Screening), a later
+                      // deadline is named here, where it's being changed
+                      error={
+                        expiryBeforeDeadline
+                          ? `The job expires before this (${previewDateTime(form.expiresAt)}). Pick an earlier deadline, or move the expiry later on Requirements & Screening.`
                           : undefined
                       }
                     />
@@ -1698,7 +1936,7 @@ export default function PostJobPage() {
                 </div>
                 {/* Screening & Posting sub-section — was step 6
                     in the pre-merge wizard. */}
-                <div className="space-y-4">
+                <div id="job-screening" className="space-y-4">
                   <h2 className="text-lg font-semibold text-[var(--text)]">Screening & Posting</h2>
 
                   <ScreeningQuestionBuilder
@@ -1706,7 +1944,7 @@ export default function PostJobPage() {
                     onChange={(q) => updateField('screeningQuestions', q)}
                   />
 
-                  <div className="grid gap-4 sm:grid-cols-2">
+                  <div id="job-apply" className="grid gap-4 sm:grid-cols-2">
                     <Select
                       label="Posting Visibility"
                       options={toSelectOptions(POSTING_VISIBILITY_LABELS)}
@@ -1721,11 +1959,24 @@ export default function PostJobPage() {
                       label="Apply Method"
                       options={toSelectOptions(APPLY_METHOD_LABELS)}
                       value={form.applyMethod || ''}
-                      onChange={(v) =>
-                        updateField('applyMethod', v as CreateJobRequest['applyMethod'])
-                      }
+                      onChange={(v) => {
+                        updateField('applyMethod', v as CreateJobRequest['applyMethod']);
+                        // Walking in needs the walk-in details (date, venue…)
+                        if (v === 'WALK_IN') updateField('isWalkIn', true);
+                      }}
                       placeholder="Select method"
                       clearable={false}
+                      helperText={
+                        form.applyMethod === 'EMAIL'
+                          ? form.contactEmail?.trim()
+                            ? `Applications are emailed to ${form.contactEmail.trim()} (the contact email)`
+                            : 'Add a contact email under Location & Work Mode: applications are emailed to it'
+                          : form.applyMethod === 'WALK_IN'
+                            ? form.walkInVenue?.trim()
+                              ? `Candidates walk in at ${form.walkInVenue.trim()}`
+                              : 'Add the walk-in venue under Location & Work Mode'
+                            : undefined
+                      }
                     />
                   </div>
 
@@ -1743,7 +1994,10 @@ export default function PostJobPage() {
                     // Not verified: our team checks the job first and puts it
                     // live, so it can't be scheduled, and its live time is
                     // days from the approval instead of a date
-                    <div className="space-y-4 rounded-lg border border-[var(--border)] p-3">
+                    <div
+                      id="job-listing-dates"
+                      className="space-y-4 rounded-lg border border-[var(--border)] p-3"
+                    >
                       <div className="flex gap-2 text-sm text-[var(--text-secondary)]">
                         <Clock className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
                         <p>
@@ -1765,7 +2019,7 @@ export default function PostJobPage() {
                       />
                     </div>
                   ) : (
-                    <>
+                    <div id="job-listing-dates" className="space-y-4">
                       {/* Scheduling can be turned off again: that clears the
                       time and the job goes live when it's posted */}
                       <div className="space-y-3 rounded-lg border border-[var(--border)] p-3">
@@ -1810,14 +2064,7 @@ export default function PostJobPage() {
                               : `Your plan keeps a listing live for up to ${planValidityDays} days, so the latest you can pick is ${planMaxExpiry?.toLocaleDateString()}. Choosing an earlier date is fine.`
                             : 'Date and time when this job will automatically expire and close'
                         }
-                        error={
-                          timeProblems.expiry ??
-                          (deadlineDate && planMaxExpiry && deadlineBeyondPlan
-                            ? `Your application deadline (${formatDayTime(deadlineDate)}) is after ${formatDay(planMaxExpiry)}, the last day your plan keeps a listing live. Move it earlier on the Skills & Tags step.`
-                            : deadlineDate && expiryBeforeDeadline
-                              ? `Must be on or after the application deadline (${formatDayTime(deadlineDate)}) set on the Skills & Tags step.`
-                              : undefined)
-                        }
+                        error={expiryError}
                         value={form.expiresAt || ''}
                         onChange={(v) => updateField('expiresAt', v)}
                         mode="datetime"
@@ -1827,7 +2074,7 @@ export default function PostJobPage() {
                         // this is a UI convenience rather than the enforcement.
                         maxDate={planMaxExpiry ?? undefined}
                       />
-                    </>
+                    </div>
                   )}
                 </div>
                 {/* /Screening sub-section */}
@@ -1939,15 +2186,24 @@ export default function PostJobPage() {
                   ) : (
                     <>
                       {form.scheduledPublishAt && (
-                        <Badge variant="info">Scheduled: {form.scheduledPublishAt}</Badge>
+                        <Badge variant="info">
+                          Scheduled: {previewDateTime(form.scheduledPublishAt)}
+                        </Badge>
                       )}
-                      {form.expiresAt && <Badge variant="warning">Expires: {form.expiresAt}</Badge>}
+                      {form.expiresAt && (
+                        <Badge variant="warning">Expires: {previewDateTime(form.expiresAt)}</Badge>
+                      )}
                     </>
                   )}
                 </div>
 
                 {/* Basic Info */}
                 <div className="space-y-2">
+                  <PreviewEditHeading
+                    label="Basics"
+                    tooltip="Edit Basics — jumps to the Basics step"
+                    onClick={() => goToStepFromReview(0 as Step)}
+                  />
                   <PreviewSection label="Job Title" value={form.title} />
                   <PreviewSection
                     label="Job Type"
@@ -2199,7 +2455,9 @@ export default function PostJobPage() {
                     </p>
                     <p>
                       <span className="text-[var(--text-muted)]">Remote: </span>
-                      <span className="text-[var(--text)]">{form.isRemote ? 'Yes' : 'No'}</span>
+                      <span className="text-[var(--text)]">
+                        {form.workMode === 'REMOTE' ? 'Yes' : 'No'}
+                      </span>
                     </p>
                     {form.relocationAssistance && (
                       <p className="text-[var(--success)]">Relocation assistance offered</p>
@@ -2251,7 +2509,7 @@ export default function PostJobPage() {
                 </div>
 
                 {/* Walk-in Details */}
-                {form.isWalkIn && (
+                {(form.isWalkIn || form.applyMethod === 'WALK_IN') && (
                   <div className="space-y-2 border-t border-[var(--border)] pt-4">
                     <Tooltip content="Edit Walk-in Details — jumps to the Walk-in Details step">
                       <button
@@ -2415,30 +2673,37 @@ export default function PostJobPage() {
                 )}
 
                 {/* Urgency & Deadline */}
-                {(form.urgencyLevel || form.applicationDeadline) && (
-                  <div className="flex flex-wrap gap-4 border-t border-[var(--border)] pt-4 text-sm">
-                    {form.urgencyLevel && (
-                      <div>
-                        <span className="text-[var(--text-muted)]">Urgency: </span>
-                        <Badge
-                          variant={
-                            form.urgencyLevel === 'IMMEDIATE'
-                              ? 'error'
-                              : form.urgencyLevel === 'URGENT'
-                                ? 'warning'
-                                : 'neutral'
-                          }
-                        >
-                          {URGENCY_LEVEL_LABELS[form.urgencyLevel]}
-                        </Badge>
-                      </div>
-                    )}
-                    {form.applicationDeadline && !reviewMode && (
-                      <div>
-                        <span className="text-[var(--text-muted)]">Deadline: </span>
-                        <span className="text-[var(--text)]">{form.applicationDeadline}</span>
-                      </div>
-                    )}
+                {(form.urgencyLevel || previewDeadline) && (
+                  <div className="border-t border-[var(--border)] pt-4">
+                    <PreviewEditHeading
+                      label="Urgency & Deadline"
+                      tooltip="Edit Urgency & Deadline — jumps to the Skills & Tags step"
+                      onClick={() => goToStepFromReview(3 as Step, 'job-deadline')}
+                    />
+                    <div className="flex flex-wrap gap-4 text-sm">
+                      {form.urgencyLevel && (
+                        <div>
+                          <span className="text-[var(--text-muted)]">Urgency: </span>
+                          <Badge
+                            variant={
+                              form.urgencyLevel === 'IMMEDIATE'
+                                ? 'error'
+                                : form.urgencyLevel === 'URGENT'
+                                  ? 'warning'
+                                  : 'neutral'
+                            }
+                          >
+                            {URGENCY_LEVEL_LABELS[form.urgencyLevel]}
+                          </Badge>
+                        </div>
+                      )}
+                      {previewDeadline && (
+                        <div>
+                          <span className="text-[var(--text-muted)]">Applications close: </span>
+                          <span className="text-[var(--text)]">{previewDeadline}</span>
+                        </div>
+                      )}
+                    </div>
                   </div>
                 )}
 
@@ -2473,51 +2738,59 @@ export default function PostJobPage() {
                   form.ageMin ||
                   form.ageMax ||
                   form.bondDetails) && (
-                  <div className="space-y-3 border-t border-[var(--border)] pt-4">
-                    <h3 className="font-medium text-[var(--text)]">Requirements & Inclusion</h3>
-                    <div className="flex flex-wrap gap-1.5">
-                      {form.isPwdFriendly && <Badge variant="success">PwD Friendly</Badge>}
-                      {form.visaSponsorshipAvailable && (
-                        <Badge variant="info">Visa Sponsorship</Badge>
-                      )}
-                      {form.backgroundCheckRequired && (
-                        <Badge variant="warning">Background Check</Badge>
-                      )}
-                      {form.passportRequired && <Badge variant="warning">Passport Required</Badge>}
-                      {(form.diversityTags || []).map((tag) => (
-                        <Badge key={tag} variant="neutral">
-                          {tag}
-                        </Badge>
-                      ))}
-                    </div>
-                    <div className="space-y-1 text-sm">
-                      {form.genderPreference && form.genderPreference !== 'ANY' && (
-                        <p>
-                          <span className="text-[var(--text-muted)]">Gender Pref.: </span>
-                          {GENDER_PREFERENCE_LABELS[form.genderPreference]}
-                        </p>
-                      )}
-                      {form.drivingLicenseRequired && form.drivingLicenseRequired !== 'NONE' && (
-                        <p>
-                          <span className="text-[var(--text-muted)]">Driving License: </span>
-                          {DRIVING_LICENSE_TYPE_LABELS[form.drivingLicenseRequired]}
-                        </p>
-                      )}
-                      {(form.ageMin || form.ageMax) && (
-                        <p>
-                          <span className="text-[var(--text-muted)]">Age: </span>
-                          {form.ageMin || '—'} – {form.ageMax || '—'} years
-                        </p>
-                      )}
-                    </div>
-                    {form.bondDetails && (
-                      <div>
-                        <p className="text-sm text-[var(--text-muted)]">
-                          Bond / Service Agreement:
-                        </p>
-                        <p className="text-sm text-[var(--text)]">{form.bondDetails}</p>
+                  <div className="border-t border-[var(--border)] pt-4">
+                    <PreviewEditHeading
+                      label="Requirements & Inclusion"
+                      tooltip="Edit Requirements & Inclusion — jumps to the Requirements & Screening step"
+                      onClick={() => goToStepFromReview(4 as Step)}
+                    />
+                    <div className="space-y-3">
+                      <div className="flex flex-wrap gap-1.5">
+                        {form.isPwdFriendly && <Badge variant="success">PwD Friendly</Badge>}
+                        {form.visaSponsorshipAvailable && (
+                          <Badge variant="info">Visa Sponsorship</Badge>
+                        )}
+                        {form.backgroundCheckRequired && (
+                          <Badge variant="warning">Background Check</Badge>
+                        )}
+                        {form.passportRequired && (
+                          <Badge variant="warning">Passport Required</Badge>
+                        )}
+                        {(form.diversityTags || []).map((tag) => (
+                          <Badge key={tag} variant="neutral">
+                            {tag}
+                          </Badge>
+                        ))}
                       </div>
-                    )}
+                      <div className="space-y-1 text-sm">
+                        {form.genderPreference && form.genderPreference !== 'ANY' && (
+                          <p>
+                            <span className="text-[var(--text-muted)]">Gender Pref.: </span>
+                            {GENDER_PREFERENCE_LABELS[form.genderPreference]}
+                          </p>
+                        )}
+                        {form.drivingLicenseRequired && form.drivingLicenseRequired !== 'NONE' && (
+                          <p>
+                            <span className="text-[var(--text-muted)]">Driving License: </span>
+                            {DRIVING_LICENSE_TYPE_LABELS[form.drivingLicenseRequired]}
+                          </p>
+                        )}
+                        {(form.ageMin || form.ageMax) && (
+                          <p>
+                            <span className="text-[var(--text-muted)]">Age: </span>
+                            {form.ageMin || '—'} – {form.ageMax || '—'} years
+                          </p>
+                        )}
+                      </div>
+                      {form.bondDetails && (
+                        <div>
+                          <p className="text-sm text-[var(--text-muted)]">
+                            Bond / Service Agreement:
+                          </p>
+                          <p className="text-sm text-[var(--text)]">{form.bondDetails}</p>
+                        </div>
+                      )}
+                    </div>
                   </div>
                 )}
 
@@ -2560,13 +2833,61 @@ export default function PostJobPage() {
                   </div>
                 )}
 
-                {/* External Apply URL */}
-                {form.applyMethod === 'EXTERNAL_URL' && form.externalApplyUrl && (
-                  <div className="text-sm">
-                    <span className="text-[var(--text-muted)]">External Apply URL: </span>
-                    <span className="text-primary break-all">{form.externalApplyUrl}</span>
+                {/* Posting & applying: who sees it, how candidates apply, when
+                    it goes live and expires */}
+                <div className="border-t border-[var(--border)] pt-4">
+                  <PreviewEditHeading
+                    label="Posting & Applying"
+                    tooltip="Edit Posting & Applying — jumps to the Requirements & Screening step"
+                    onClick={() => goToStepFromReview(4 as Step, 'job-apply')}
+                  />
+                  <div className="grid gap-2 text-sm sm:grid-cols-2">
+                    <p>
+                      <span className="text-[var(--text-muted)]">Visibility: </span>
+                      <span className="text-[var(--text)]">
+                        {POSTING_VISIBILITY_LABELS[form.postingVisibility || 'PUBLIC']}
+                      </span>
+                    </p>
+                    <p>
+                      <span className="text-[var(--text-muted)]">Apply method: </span>
+                      <span className="text-[var(--text)]">
+                        {APPLY_METHOD_LABELS[form.applyMethod || 'IN_PLATFORM']}
+                      </span>
+                    </p>
+                    <p>
+                      <span className="text-[var(--text-muted)]">Goes live: </span>
+                      <span className="text-[var(--text)]">
+                        {reviewMode
+                          ? `After our team's review, for ${daysLabel(reviewLiveDays)}`
+                          : form.scheduledPublishAt
+                            ? previewDateTime(form.scheduledPublishAt)
+                            : 'As soon as you post it'}
+                      </span>
+                    </p>
+                    {!reviewMode && form.expiresAt && (
+                      <p>
+                        <span className="text-[var(--text-muted)]">Expires: </span>
+                        <span className="text-[var(--text)]">
+                          {previewDateTime(form.expiresAt)}
+                        </span>
+                      </p>
+                    )}
                   </div>
-                )}
+                  {form.applyMethod === 'EMAIL' && form.contactEmail?.trim() && (
+                    <p className="mt-2 text-sm">
+                      <span className="text-[var(--text-muted)]">Applications go to: </span>
+                      <span className="break-all text-[var(--text)]">
+                        {form.contactEmail.trim()}
+                      </span>
+                    </p>
+                  )}
+                  {form.applyMethod === 'EXTERNAL_URL' && form.externalApplyUrl && (
+                    <p className="mt-2 text-sm">
+                      <span className="text-[var(--text-muted)]">External Apply URL: </span>
+                      <span className="text-primary break-all">{form.externalApplyUrl}</span>
+                    </p>
+                  )}
+                </div>
               </div>
             )}
           </Card>
@@ -2697,6 +3018,29 @@ export default function PostJobPage() {
         </div>
       </PlanGate>
     </DashboardLayout>
+  );
+}
+
+/** A preview section's heading, which opens the step its fields are edited on. */
+function PreviewEditHeading({
+  label,
+  tooltip,
+  onClick,
+}: {
+  label: string;
+  tooltip: string;
+  onClick: () => void;
+}) {
+  return (
+    <Tooltip content={tooltip}>
+      <button
+        type="button"
+        onClick={onClick}
+        className="mb-2 inline-flex items-center gap-1.5 font-medium text-[var(--text)] transition-colors hover:text-[var(--primary)]"
+      >
+        {label} <Pencil className="h-3.5 w-3.5" />
+      </button>
+    </Tooltip>
   );
 }
 

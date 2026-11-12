@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useCallback, useMemo, useEffect, useRef } from 'react';
+import { useSuggestionGroups } from '@/hooks/use-suggestion-groups';
 import { useRouter } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -59,6 +60,7 @@ import {
   isValidPan,
   isValidTan,
   gstinEmbedsPan,
+  panTypeProblem,
 } from '@/lib/legal-ids';
 import {
   checkLengths,
@@ -66,7 +68,6 @@ import {
   checkUrls,
   cleanEmail,
   cleanNumber,
-  cleanPincode,
   cleanRows,
   cleanShortText,
   cleanStrings,
@@ -74,9 +75,17 @@ import {
   cleanUrl,
   firstInvalidField,
   isValidEmail,
-  isValidPincode,
   saveErrorMessage,
 } from '@/lib/form-fields';
+import { cleanPostalCode, postalCodeProblem } from '@/utils/address';
+import AddressRegionFields from '@/components/ui/AddressRegionFields';
+import {
+  hrDesignationSuggestions,
+  notYetAdded,
+  productSuggestionsFor,
+  specialtySuggestionsFor,
+  techStackSuggestionsFor,
+} from '@/constants/company-suggestions';
 import PhoneInput from '@/components/ui/PhoneInput';
 import Textarea from '@/components/ui/Textarea';
 import Select, { type SelectOption } from '@/components/ui/Select';
@@ -90,6 +99,14 @@ import { employerService } from '@/services/employer.service';
 import IdentityConflictDialog from '@/components/company-integrity/IdentityConflictDialog';
 import { identityConflictOf, type IdentityConflictDetail } from '@/types/company-integrity';
 import { ROUTES } from '@/constants/routes';
+import { analytics } from '@/lib/analytics/track';
+import {
+  errorCodeOf,
+  formFailed,
+  formSucceeded,
+  trackFunnelStep,
+  useFunnelStep,
+} from '@/lib/analytics/funnel';
 import { QUERY_KEYS, FILE_LIMITS } from '@/constants/config';
 import {
   COMPANY_TYPE_LABELS,
@@ -97,8 +114,9 @@ import {
   ACCOUNT_TYPE_LABELS,
   HIRING_TYPE_LABELS,
   getSubIndustriesForIndustry,
+  companySizeForCount,
 } from '@/constants/enums';
-import { INDIAN_STATES, REVENUE_RANGE_OPTIONS } from '@/constants/suggestions';
+import { REVENUE_RANGE_OPTIONS } from '@/constants/suggestions';
 import { useAuth } from '@/hooks/use-auth';
 import { useTeamContext } from '@/hooks/use-team-context';
 import type {
@@ -359,8 +377,6 @@ const QUICK_BENEFITS = [
 
 const WORKPLACE_POLICY_KEYS = ['Remote Work Policy', 'Leave Policy', 'Work Hours', 'Dress Code'];
 
-const stateOptions: SelectOption[] = INDIAN_STATES.map((s) => ({ value: s, label: s }));
-
 const revenueOptions: SelectOption[] = REVENUE_RANGE_OPTIONS.map((r) => ({ value: r, label: r }));
 
 const FUNDING_STAGE_OPTIONS: SelectOption[] = toSelectOptions(FUNDING_STAGE_LABELS);
@@ -401,6 +417,8 @@ export default function EmployerOnboardingPage() {
 }
 
 function EmployerOnboardingWizard({ userId }: { userId: string }) {
+  // Contextual lists as admins keep them (re-renders when they load)
+  useSuggestionGroups();
   const router = useRouter();
   const queryClient = useQueryClient();
   const { user } = useAuth();
@@ -698,6 +716,15 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
           const llpin = data.llpinNumber.trim();
           if (llpin && !isValidLlpin(llpin)) return 'Enter a valid LLPIN (e.g. AAB-1234)';
         }
+        // Who holds the PAN fits the account (an individual's is personal; a
+        // company with a CIN has a company PAN). The API checks it too.
+        const panType = panTypeProblem({
+          pan,
+          accountType: data.accountType,
+          cin: individual ? '' : data.cinNumber,
+          llpin: individual ? '' : data.llpinNumber,
+        });
+        if (panType) return panType;
         // TAN applies to both account types (any TDS deductor).
         const tan = data.tanNumber.trim();
         if (tan && !isValidTan(tan)) return 'Enter a valid 10-character TAN (e.g. DELM12345B)';
@@ -727,8 +754,9 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
         }
       }
       if (key === 'address') {
-        const pincode = data.pincode.replace(/\s/g, '');
-        if (pincode && !isValidPincode(pincode)) return 'Pincode must be 6 digits';
+        // 6 digits in India; another country's postal code is its own format
+        const pincodeProblem = postalCodeProblem(data.pincode, data.country);
+        if (pincodeProblem) return pincodeProblem;
         const lengthError = checkLengths([
           ['Address line 1', data.addressLine1, 200],
           ['Address line 2', data.addressLine2, 200],
@@ -762,6 +790,7 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
   const validateStep = useCallback((): boolean => {
     const error = validateStepByKey(STEPS[step]?.key ?? '');
     if (error) {
+      formFailed('onboarding_employer', 'VALIDATION', { step: STEPS[step]?.key ?? 'unknown' });
       showToast.error(error);
       return false;
     }
@@ -888,7 +917,7 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
       addressLine2: cleanText(data.addressLine2, 200),
       city: cleanText(data.city, 100),
       state: cleanText(data.state, 100),
-      pincode: cleanPincode(data.pincode),
+      pincode: cleanPostalCode(data.pincode, data.country),
       country: cleanText(data.country, 100),
       locations: data.locations.length > 0 ? data.locations : undefined,
       socialLinks: {
@@ -943,6 +972,16 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
         }
 
         markOnboardingComplete(`ha_employer_onboarding_${userId}`);
+        // Conversion: onboarding finished
+        trackFunnelStep('onboarding_employer', 'complete');
+        formSucceeded('onboarding_employer');
+        analytics.track(
+          {
+            name: 'onboarding_complete',
+            props: { role: 'EMPLOYER', skipped: false, accountType: data.accountType || 'unknown' },
+          },
+          { dedupeKey: `onboarding_complete:${userId}` },
+        );
         showToast.success('Company profile created!', 'Welcome to Hire Adda');
         // Send the new employer to the pricing page so they can pick a paid
         // plan immediately, or fall through to the dashboard via the
@@ -950,6 +989,9 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
         router.push('/pricing/employer?from=onboarding');
       } catch (err) {
         const conflict = identityConflictOf(err);
+        formFailed('onboarding_employer', conflict ? 'IDENTITY_CONFLICT' : errorCodeOf(err), {
+          step: 'review',
+        });
         if (conflict) {
           setIdentityConflict({ conflict, from: 'finish' });
         } else {
@@ -1020,9 +1062,17 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
       if (logoFile) await logoMutation.mutateAsync(logoFile);
       if (coverImageFile) await coverImageMutation.mutateAsync(coverImageFile);
       skipOnboarding();
+      // Left for later: the step they stopped at is where the funnel shows them leave
+      trackFunnelStep('onboarding_employer', 'skipped', {
+        props: { at: STEPS[step]?.key ?? 'unknown' },
+      });
+      formSucceeded('onboarding_employer', { skipped: true });
       router.push(ROUTES.EMPLOYER.DASHBOARD);
     } catch (err) {
       const conflict = identityConflictOf(err);
+      formFailed('onboarding_employer', conflict ? 'IDENTITY_CONFLICT' : errorCodeOf(err), {
+        step: 'skip',
+      });
       if (conflict) setIdentityConflict({ conflict, from: 'skip' });
       else showToast.error(saveErrorMessage(err, 'Failed to save progress. Please try again.'));
     }
@@ -1331,6 +1381,8 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
     0,
     visibleSteps.findIndex((s) => s.key === STEPS[step]?.key),
   );
+  // Conversion tracking: each step shown, and where employers leave (src/tracking)
+  useFunnelStep('onboarding_employer', STEPS[step]?.key, { index: currentVisibleStep });
 
   const handlePrevSmart = useCallback(() => {
     let target = step - 1;
@@ -1624,6 +1676,11 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
               value={specialtyInput}
               onChange={setSpecialtyInput}
               category="skill"
+              // The industry's own areas come first
+              contextual={notYetAdded(
+                specialtySuggestionsFor(data.industry, data.subIndustry),
+                data.specialties,
+              )}
               onSelect={addSpecialty}
             />
           </div>
@@ -1655,15 +1712,27 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
             value={data.companySize}
             onChange={(v) => updateData({ companySize: v })}
             placeholder="Select size"
+            helperText={
+              companySizeForCount(data.employeeCount) &&
+              data.companySize &&
+              data.companySize !== companySizeForCount(data.employeeCount)
+                ? `${data.employeeCount} employees is ${companySizeForCount(data.employeeCount)}`
+                : undefined
+            }
           />
           <Input
             label="Employee Count"
             type="number"
             placeholder="e.g. 250"
             value={data.employeeCount ?? ''}
-            onChange={(e) =>
-              updateData({ employeeCount: e.target.value ? Number(e.target.value) : undefined })
-            }
+            onChange={(e) => {
+              const count = e.target.value ? Number(e.target.value) : undefined;
+              // The size band follows the count
+              const band = companySizeForCount(count);
+              updateData(
+                band ? { employeeCount: count, companySize: band } : { employeeCount: count },
+              );
+            }}
             leftIcon={<Users className="h-4 w-4" />}
           />
           <Input
@@ -2235,6 +2304,8 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
               value={techInput}
               onChange={setTechInput}
               category="skill"
+              // What companies in this industry usually work with comes first
+              contextual={notYetAdded(techStackSuggestionsFor(data.industry), data.techStack)}
               onSelect={addTech}
             />
           </div>
@@ -2274,6 +2345,8 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
               value={productInput}
               onChange={setProductInput}
               category="product_service"
+              // What companies in this industry usually offer comes first
+              contextual={notYetAdded(productSuggestionsFor(data.industry), data.productsServices)}
               onSelect={addProduct}
             />
           </div>
@@ -2669,11 +2742,22 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
 
   const renderLegal = () => {
     const isCompany = data.accountType === 'COMPANY';
+    // Shown as soon as the PAN is complete, before Next is pressed
+    const panType =
+      data.panNumber.length === 10
+        ? panTypeProblem({
+            pan: data.panNumber,
+            accountType: data.accountType,
+            cin: isCompany ? data.cinNumber : '',
+            llpin: isCompany ? data.llpinNumber : '',
+          })
+        : null;
     return (
       <div className="space-y-6">
         <p className="text-sm text-[var(--text-muted)]">
-          These details are optional and kept private. They help verify your{' '}
-          {isCompany ? 'company' : 'identity'} and are not shown publicly.
+          Your PAN is required{isCompany ? '; the other numbers are optional' : ''}. These details
+          are kept private: they help verify your {isCompany ? 'company' : 'identity'} and are never
+          shown publicly.
         </p>
 
         {isCompany && (
@@ -2702,6 +2786,8 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
             value={data.panNumber}
             onChange={(v) => updateData({ panNumber: v })}
             required
+            error={panType ?? undefined}
+            helperText={isCompany ? undefined : 'Your personal PAN: its 4th character is P'}
           />
           <TanInput value={data.tanNumber} onChange={(v) => updateData({ tanNumber: v })} />
         </div>
@@ -2776,10 +2862,12 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
             leftIcon={<UserCircle className="h-4 w-4" />}
             helperText="Primary point of contact for candidates"
           />
+          {/* HR and hiring designations first */}
           <ServerSuggestionInput
             category="role_category"
             label="Contact Person Designation"
             placeholder="e.g. HR Manager, Talent Acquisition Lead"
+            contextual={hrDesignationSuggestions()}
             value={data.contactPersonDesignation}
             onChange={(val) => updateData({ contactPersonDesignation: val })}
           />
@@ -2815,34 +2903,13 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
         />
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-3">
-        <Input
-          label="City"
-          placeholder="e.g. Bangalore"
-          value={data.city}
-          onChange={(e) => updateData({ city: e.target.value })}
-        />
-        <Select
-          label="State"
-          options={stateOptions}
-          value={data.state}
-          onChange={(v) => updateData({ state: v })}
-          placeholder="Select state"
-          searchable
-        />
-        <Input
-          label="Pincode"
-          placeholder="e.g. 560001"
-          value={data.pincode}
-          onChange={(e) => updateData({ pincode: e.target.value })}
-        />
-      </div>
-
-      <Input
-        label="Country"
-        value={data.country}
-        onChange={(e) => updateData({ country: e.target.value })}
-        leftIcon={<Globe className="h-4 w-4" />}
+      {/* Country first: it decides the state list and the pincode's format */}
+      <AddressRegionFields
+        country={data.country}
+        city={data.city}
+        state={data.state}
+        pincode={data.pincode}
+        onChange={(patch) => updateData(patch)}
       />
 
       {/* Additional Office Locations — Company only */}
@@ -3367,7 +3434,10 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
         // it showed the employer helpline twice on the welcome step.
         footer={<AuthSupportFooter pageContext="onboarding-employer" audience="employer" />}
       >
-        {renderStepContent()}
+        {/* data-track-form: the auto-tracker counts this wizard as one form */}
+        <div data-track-form="onboarding_employer" className="contents">
+          {renderStepContent()}
+        </div>
       </OnboardingShell>
     </>
   );

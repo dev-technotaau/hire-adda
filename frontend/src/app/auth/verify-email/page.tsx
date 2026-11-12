@@ -13,7 +13,10 @@ import { authService } from '@/services/auth.service';
 import Tooltip from '@/components/ui/Tooltip';
 import { ROUTES } from '@/constants/routes';
 import { useOtpConfig } from '@/hooks/use-otp-config';
+import { useHandedOffEmail } from '@/lib/auth-email-handoff';
+import { errorCodeOf, formFailed, formSucceeded } from '@/lib/analytics/funnel';
 import type { ApiError } from '@/types/api';
+import { PRIVATE } from '@/lib/analytics/privacy';
 
 type Status = 'pending' | 'verifying' | 'success' | 'error';
 
@@ -22,7 +25,9 @@ export default function VerifyEmailPage() {
   const searchParams = useSearchParams();
   const otpConfig = useOtpConfig();
   const token = searchParams.get('token');
-  const email = searchParams.get('email') || '';
+  // From older links' ?email=, else what the sign-in form handed over
+  const handedOff = useHandedOffEmail();
+  const email = searchParams.get('email') || handedOff;
 
   const [status, setStatus] = useState<Status>('pending');
   const [otp, setOtp] = useState('');
@@ -36,9 +41,12 @@ export default function VerifyEmailPage() {
     try {
       await authService.verifyEmail({ token: verifyToken });
       setStatus('success');
+      // The API records the confirmation itself (email_verified)
+      formSucceeded('verify_email', { via: 'link' });
       showToast.success('Email verified successfully!');
     } catch (err) {
       const error = err as ApiError;
+      formFailed('verify_email', errorCodeOf(err), { via: 'link' });
       setStatus('error');
       setErrorMessage(error.message || 'Verification failed. The code may have expired.');
     }
@@ -65,9 +73,11 @@ export default function VerifyEmailPage() {
     try {
       await authService.verifyEmail({ token: otp });
       setStatus('success');
+      formSucceeded('verify_email', { via: 'code' });
       showToast.success('Email verified successfully!');
     } catch (err) {
       const error = err as ApiError;
+      formFailed('verify_email', errorCodeOf(err), { via: 'code' });
       setStatus('error');
       setErrorMessage(error.message || 'Invalid or expired verification code.');
     }
@@ -150,12 +160,15 @@ export default function VerifyEmailPage() {
                 <p className="mt-2 text-sm text-[var(--text-muted)]">
                   Enter the 6-digit code we sent to your email.
                   {email && (
-                    <span className="mt-1 block font-medium text-[var(--text)]">{email}</span>
+                    <span className="mt-1 block font-medium text-[var(--text)]" {...PRIVATE}>
+                      {email}
+                    </span>
                   )}
                 </p>
               </div>
 
               <form
+                data-track-form="verify_email"
                 onSubmit={(e) => {
                   e.preventDefault();
                   handleOtpSubmit();

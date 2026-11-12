@@ -28,7 +28,12 @@ import {
   identityAlertEmail,
 } from '../templates/email/company-integrity';
 import { frontendUrl } from './company-claim-notify';
-import { notifyIntegrityReviewers, sendIntegrityEmail, tellUser } from './company-integrity-notify';
+import {
+  notifyIntegrityReviewers,
+  sendIntegrityEmail,
+  tellUser,
+  tellUserOnWhatsapp,
+} from './company-integrity-notify';
 import { getIntegritySettings } from './company-integrity-settings.service';
 import { workItem } from './staff-work-items';
 import {
@@ -579,7 +584,7 @@ async function reopenPausedJobs(
   db: Db,
   companyId: string,
   now: Date
-): Promise<{ reopened: number; expired: number }> {
+): Promise<{ reopened: number; expired: number; reopenedIds: string[] }> {
   const paused = await db.jobPost.findMany({
     where: { companyId, origin: JobOrigin.NATIVE, status: JobStatus.PAUSED },
     select: { id: true, expiresAt: true },
@@ -598,7 +603,23 @@ async function reopenPausedJobs(
       data: { status: JobStatus.EXPIRED },
     });
   }
-  return { reopened: live.length, expired: expired.length };
+  return { reopened: live.length, expired: expired.length, reopenedIds: live };
+}
+
+/**
+ * The company's webhooks hear its jobs paused or reopened by a hold
+ * (services/webhooks), once the change is committed. Fire-and-forget.
+ */
+function announceHeldJobs(event: 'job.paused' | 'job.reopened', jobIds: string[]): void {
+  if (jobIds.length === 0) return;
+  void (async () => {
+    const { emitJobEvent } = await import('./webhooks/emit');
+    for (const id of jobIds) {
+      await emitJobEvent(event, id, {
+        previousStatus: event === 'job.paused' ? JobStatus.OPEN : JobStatus.PAUSED,
+      });
+    }
+  })().catch(() => {});
 }
 
 /**
@@ -650,6 +671,7 @@ export async function applyHoldEffects(
   if (ids.length || company.publicSearchable) await bumpCompany(company.slug);
   if (ids.length) {
     logger.info(`Company ${companyId} held for review: ${ids.length} job(s) paused`);
+    announceHeldJobs('job.paused', ids);
   }
   return { pausedJobs: ids.length };
 }
@@ -663,7 +685,7 @@ export async function releaseHoldEffects(
   db: Db,
   company: { id: string; integrityPrevPublic: boolean | null },
   now: Date
-): Promise<{ reopened: number; expired: number }> {
+): Promise<{ reopened: number; expired: number; reopenedIds: string[] }> {
   const jobs = await reopenPausedJobs(db, company.id, now);
   if (company.integrityPrevPublic !== null) {
     await db.companyProfile.update({
@@ -716,6 +738,12 @@ export async function tellHeldForReview(companyId: string): Promise<void> {
       link: '/employer/verification',
       type: 'WARNING',
     });
+    await tellUserOnWhatsapp({
+      userId: company.user.id,
+      companyName: company.companyName,
+      update: { kind: 'underReview' },
+      path: '/employer/verification',
+    });
   } catch (err) {
     logger.warn('Held-for-review notice not sent', {
       companyId,
@@ -764,6 +792,7 @@ export async function clearReviewHold(args: {
   if (!company) throw new AppError('Company not found', 404);
   const now = new Date();
   let reopenedJobs = 0;
+  let reopenedIds: string[] = [];
   const cleared = await prisma.$transaction(async (tx) => {
     const res = await tx.companyProfile.updateMany({
       where: { id: company.id, integrityStatus: CompanyIntegrityStatus.UNDER_REVIEW },
@@ -775,7 +804,9 @@ export async function clearReviewHold(args: {
       },
     });
     if (res.count > 0) {
-      reopenedJobs = (await releaseHoldEffects(tx, company, now)).reopened;
+      const released = await releaseHoldEffects(tx, company, now);
+      reopenedJobs = released.reopened;
+      reopenedIds = released.reopenedIds;
     }
     const open = await tx.companyIdentityCase.findMany({
       where: {
@@ -812,6 +843,7 @@ export async function clearReviewHold(args: {
     return res.count > 0;
   });
   if (cleared) await bumpCompany(company.slug);
+  if (cleared) announceHeldJobs('job.reopened', reopenedIds);
   if (cleared && !args.viaVerification && company.user) {
     await sendIntegrityEmail(
       company.user.email,
@@ -828,6 +860,12 @@ export async function clearReviewHold(args: {
       message: `${company.companyName}'s jobs can go live now.${reopenedJobs > 0 ? ` ${reopenedJobs} paused job${reopenedJobs === 1 ? ' is' : 's are'} live again.` : ''}`,
       link: '/employer/jobs/new',
       type: 'SUCCESS',
+    });
+    await tellUserOnWhatsapp({
+      userId: company.user.id,
+      companyName: company.companyName,
+      update: { kind: 'checkPassed' },
+      path: '/employer/jobs',
     });
   }
   return cleared;
@@ -962,6 +1000,12 @@ export async function restrictCompany(args: {
       link: '/employer/verification',
       type: 'ERROR',
     });
+    await tellUserOnWhatsapp({
+      userId: company.user.id,
+      companyName: company.companyName,
+      update: { kind: 'restricted' },
+      path: '/employer/verification',
+    });
   }
   logger.info(
     `Company ${company.id} restricted by ${args.actorId ?? 'the system'} (${paused} job(s) paused)`
@@ -992,6 +1036,7 @@ export async function liftRestriction(args: {
     throw new AppError('This company is not restricted.', 409, 'NOT_RESTRICTED');
   }
   const now = new Date();
+  let reopenedIds: string[] = [];
   const reopened = await prisma.$transaction(async (tx) => {
     await tx.companyProfile.update({
       where: { id: company.id },
@@ -1015,9 +1060,11 @@ export async function liftRestriction(args: {
         data: { reopenedJobs: jobs.reopened, expiredJobs: jobs.expired },
       });
     }
+    reopenedIds = jobs.reopenedIds;
     return jobs.reopened;
   });
   await bumpCompany(company.slug);
+  announceHeldJobs('job.reopened', reopenedIds);
   if (company.user) {
     await sendIntegrityEmail(
       company.user.email,
@@ -1034,6 +1081,13 @@ export async function liftRestriction(args: {
       message: `${company.companyName} is visible again and can post jobs.`,
       link: '/employer',
       type: 'SUCCESS',
+    });
+    await tellUserOnWhatsapp({
+      userId: company.user.id,
+      companyName: company.companyName,
+      update: { kind: 'restrictionLifted' },
+      // company_cleared's button reads "View Jobs" (the held jobs reopened above)
+      path: '/employer/jobs',
     });
   }
   return { reopenedJobs: reopened };
@@ -1112,6 +1166,12 @@ export async function alertVerifiedOwner(caseId: string): Promise<boolean> {
       link,
       type: 'WARNING',
       metadata: { caseId: row.id },
+    });
+    await tellUserOnWhatsapp({
+      userId: owner.id,
+      companyName: row.matched.companyName,
+      update: { kind: 'similarNameAccount' },
+      path: link,
     });
     await addCaseEvent(prisma, row.id, 'OWNER_ALERTED', {
       data: { ownerId: owner.id },

@@ -24,6 +24,7 @@ import {
   HeaderCheckbox,
   RowCheckbox,
 } from '@/components/super-admin/email/bulk-ui';
+import SearchField from '@/components/ui/SearchField';
 
 const ROLES = ['CANDIDATE', 'EMPLOYER', 'ADMIN', 'SUPER_ADMIN'];
 
@@ -136,7 +137,7 @@ export default function SuperAdminEmailPlatformUsersPage() {
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative w-full sm:w-auto">
             <Search className="absolute top-2.5 left-2.5 h-4 w-4 text-[var(--text-muted)]" />
-            <input
+            <SearchField
               value={q}
               onChange={(e) => {
                 setQ(e.target.value);

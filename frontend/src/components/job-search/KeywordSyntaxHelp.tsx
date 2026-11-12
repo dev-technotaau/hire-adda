@@ -3,26 +3,51 @@
 /**
  * Help popover explaining the keyword-bar operator syntax. Triggered
  * by a `?` icon next to the keyword bar. Mirrors the Google-style
- * search-operator UX users already know.
+ * search-operator UX users already know, and the backend reads exactly
+ * these (backend/src/lib/search-query.ts):
  *
- *   +react       → must include "react"
- *   -php         → must NOT include "php"
- *   "remote work" → exact phrase match
- *   react OR vue → match either
- *   skill:react  → field-specific (advanced)
+ *   "remote work"  → these words together, in this order
+ *   +react         → must include "react"
+ *   -php, NOT php  → must NOT include "php"
+ *   java AND spring → must include both
+ *   react OR vue   → match either
+ *   skill:react    → in one field only (each search lists its own)
  */
 
 import { useRef, useState } from 'react';
 import { HelpCircle, X } from 'lucide-react';
 import { useClickOutside } from '@/hooks/use-click-outside';
 
-const EXAMPLES: Array<{ syntax: string; description: string }> = [
+type SyntaxSurface = 'jobs' | 'candidates' | 'companies';
+
+const COMMON: Array<{ syntax: string; description: string }> = [
+  { syntax: '"full stack"', description: 'these words together, in this order' },
   { syntax: '+react', description: 'must include "react"' },
-  { syntax: '-php', description: 'must NOT include "php"' },
-  { syntax: '"remote work"', description: 'exact phrase match' },
-  { syntax: 'react OR vue', description: 'match either term' },
-  { syntax: 'skill:react', description: 'restrict to a specific field' },
+  { syntax: '-php or NOT php', description: 'must not include "php"' },
+  { syntax: 'java AND spring', description: 'must include both' },
+  { syntax: 'react OR vue', description: 'either one' },
 ];
+
+const FIELDS: Record<SyntaxSurface, Array<{ syntax: string; description: string }>> = {
+  jobs: [
+    { syntax: 'title:developer', description: 'only in the job title' },
+    { syntax: 'skill:python', description: 'only in the skills asked for' },
+    { syntax: 'company:infosys', description: 'only in the company name' },
+    { syntax: 'location:pune', description: "only in the job's location" },
+  ],
+  candidates: [
+    { syntax: 'skill:react', description: 'only in their skills' },
+    { syntax: 'title:"team lead"', description: 'in their headline or current role' },
+    { syntax: 'company:tcs', description: 'their current company or work history' },
+    { syntax: '-company:wipro', description: 'leave out people from there' },
+    { syntax: 'education:iit', description: 'in their education' },
+  ],
+  companies: [
+    { syntax: 'industry:fintech', description: 'only in the industry' },
+    { syntax: 'city:pune', description: 'where they are based' },
+    { syntax: 'tech:react', description: 'in their tech stack' },
+  ],
+};
 
 interface Props {
   /**
@@ -34,14 +59,18 @@ interface Props {
    * the help icon yield to the clear button without changing layout.
    */
   hidden?: boolean;
+  /** Which search the field examples are for */
+  surface?: SyntaxSurface;
 }
 
-export default function KeywordSyntaxHelp({ hidden = false }: Props = {}) {
+export default function KeywordSyntaxHelp({ hidden = false, surface = 'jobs' }: Props = {}) {
   const [open, setOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   useClickOutside(menuRef, () => setOpen(false), open);
 
   if (hidden) return null;
+
+  const examples = [...COMMON, ...FIELDS[surface]];
 
   return (
     <div ref={menuRef} className="relative inline-block">
@@ -49,6 +78,7 @@ export default function KeywordSyntaxHelp({ hidden = false }: Props = {}) {
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-label="Search syntax help"
+        aria-expanded={open}
         className="inline-flex h-6 w-6 items-center justify-center rounded-full text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-secondary)] hover:text-[var(--text)]"
       >
         <HelpCircle className="h-4 w-4" />
@@ -74,9 +104,9 @@ export default function KeywordSyntaxHelp({ hidden = false }: Props = {}) {
             </button>
           </div>
           <ul className="space-y-2">
-            {EXAMPLES.map((ex) => (
+            {examples.map((ex) => (
               <li key={ex.syntax} className="flex items-start gap-2">
-                <code className="rounded bg-[var(--bg-secondary)] px-1.5 py-0.5 font-mono text-xs text-[var(--text)]">
+                <code className="shrink-0 rounded bg-[var(--bg-secondary)] px-1.5 py-0.5 font-mono text-xs text-[var(--text)]">
                   {ex.syntax}
                 </code>
                 <span className="text-xs text-[var(--text-muted)]">{ex.description}</span>
@@ -84,8 +114,14 @@ export default function KeywordSyntaxHelp({ hidden = false }: Props = {}) {
             ))}
           </ul>
           <p className="mt-3 text-[11px] text-[var(--text-muted)]">
-            You can also use the AND/OR toggle inside each filter group for multi-select fields.
+            Typos are forgiven and short forms work (sr, mgr, js, wfh). When nothing matches, the
+            closest spelling is searched and the results say so.
           </p>
+          {surface !== 'companies' && (
+            <p className="mt-1.5 text-[11px] text-[var(--text-muted)]">
+              You can also use the AND/OR toggle inside each filter group for multi-select fields.
+            </p>
+          )}
         </div>
       )}
     </div>

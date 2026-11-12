@@ -1,5 +1,5 @@
 import * as cheerio from 'cheerio';
-import { emailLayout, BRAND } from '../templates/email/_layout';
+import { emailLayout, BRAND, SOCIAL_PROFILES, socialLinks } from '../templates/email/_layout';
 import { openPixelUrl, clickUrl, unsubscribeUrl, preferencesUrl } from '../utils/email-token';
 
 /**
@@ -107,6 +107,36 @@ function shouldRewriteHref(href: string): boolean {
   return /^https?:\/\//i.test(h);
 }
 
+/** Hire Adda's social profiles as addresses without the scheme or `www.` (X also by its old twitter.com) */
+const OWN_SOCIAL_PROFILES = [
+  ...SOCIAL_PROFILES.map((profile) => profile.href.replace(/^https?:\/\/(?:www\.)?/i, '')),
+  'twitter.com/HireAdda',
+].map((address) => address.toLowerCase());
+
+/**
+ * True when an email already links to Hire Adda's social profiles (a template
+ * or footer with icons of its own), so it doesn't get a second row of them.
+ */
+const showsOwnSocialProfiles = (html: string): boolean => {
+  const lower = html.toLowerCase();
+  return OWN_SOCIAL_PROFILES.some((address) => lower.includes(address));
+};
+
+/**
+ * The social profile icons for a template that is a whole document of its own
+ * (no branded layout, whose footer has them otherwise).
+ */
+function socialFooterHtml(): string {
+  return `
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+  <tr>
+    <td align="center" style="padding:24px 0 0 0;text-align:center;">
+      ${socialLinks()}
+    </td>
+  </tr>
+</table>`;
+}
+
 /** Compliance footer (visible unsubscribe + physical address) — marketing only. */
 function complianceFooterHtml(unsubUrl: string, ctx: MergeContext): string {
   const address = (ctx.footerAddress || '').trim();
@@ -190,20 +220,22 @@ export function renderEmail(
     ? substitute(template.footerSnippetHtml, vars)
     : '';
   // Marketing mail must carry a visible unsubscribe + physical address.
-  const footer = snippetFooter + (ctx.isMarketing ? complianceFooterHtml(unsubUrl, ctx) : '');
+  const compliance = ctx.isMarketing ? complianceFooterHtml(unsubUrl, ctx) : '';
+  // Hire Adda's social profile icons, unless the email already links to them
+  const social = !showsOwnSocialProfiles(content + snippetFooter);
 
   let html: string;
   if (full) {
     // Full document: inject footer before </body>, then tracking on the doc.
-    if (footer) {
-      content = /<\/body>/i.test(content)
-        ? content.replace(/<\/body>/i, `${footer}</body>`)
-        : content + footer;
-    }
+    const footer = snippetFooter + (social ? socialFooterHtml() : '') + compliance;
+    content = /<\/body>/i.test(content)
+      ? content.replace(/<\/body>/i, `${footer}</body>`)
+      : content + footer;
     html = injectTracking(content, ctx, true);
   } else {
-    // Content fragment: append footer, wrap in the branded layout, then track.
-    const wrapped = emailLayout(content + footer, preheader);
+    // Content fragment: append footer, wrap in the branded layout (its footer
+    // carries the social icons), then track.
+    const wrapped = emailLayout(content + snippetFooter + compliance, preheader, { social });
     html = injectTracking(wrapped, ctx, true);
   }
 

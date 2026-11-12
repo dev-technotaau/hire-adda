@@ -4,8 +4,20 @@ import { AppError } from '../middleware/error';
 import { ELASTIC_INDICES } from '../constants';
 
 /**
+ * Whether the caller may have suggestions made from candidates' profiles:
+ * employers and staff, who search them. Everyone else gets none.
+ */
+export const seesCandidates = (req: Request): boolean =>
+  req.user?.role === 'EMPLOYER' || req.user?.role === 'ADMIN' || req.user?.role === 'SUPER_ADMIN';
+
+const AUTOCOMPLETE_TYPES = ['jobs', 'candidates', 'companies', 'all'] as const;
+type AutocompleteType = (typeof AUTOCOMPLETE_TYPES)[number];
+
+/**
  * Autocomplete — returns categorized suggestions (titles, skills, companies, locations)
  * GET /api/v1/search/autocomplete?q=react&type=jobs&limit=10
+ * type: jobs | all (job titles, skills, companies, places), companies (company
+ * names), candidates (roles, skills, places; employers and staff only).
  */
 export const autocomplete = async (
   req: Request,
@@ -14,8 +26,13 @@ export const autocomplete = async (
 ): Promise<void> => {
   try {
     const q = (req.query.q as string) || '';
-    const type = (req.query.type as 'jobs' | 'candidates' | 'all') || 'all';
+    const asked = String(req.query.type ?? 'all') as AutocompleteType;
+    const type: AutocompleteType = AUTOCOMPLETE_TYPES.includes(asked) ? asked : 'all';
     const limit = Math.min(Number(req.query.limit) || 10, 20);
+    if (type === 'candidates' && !seesCandidates(req)) {
+      res.status(200).json({ status: 'success', data: { suggestions: [] } });
+      return;
+    }
 
     const results = await searchService.autocomplete(q, type, limit);
 
@@ -77,6 +94,70 @@ export const suggestSkills = async (
     const results = await searchService.suggestSkills(q, limit);
 
     res.status(200).json({ status: 'success', data: { suggestions: results } });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Skills for a job title — the skills jobs with that title ask for most
+ * GET /api/v1/search/suggest/skills-for-title?q=data%20analyst&limit=20
+ */
+export const suggestSkillsForTitle = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const q = (req.query.q as string) || '';
+    const limit = Math.min(Number(req.query.limit) || 20, 30);
+
+    const results = await searchService.skillsForTitle(q, limit);
+
+    res.status(200).json({ status: 'success', data: { suggestions: results } });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * The approved roles a job title names, the most specific first: the job
+ * forms' role suggestions (from the Roles list, as admins keep it).
+ * GET /api/v1/search/suggest/roles-for-title?q=Senior%20Backend%20Developer
+ */
+export const suggestRolesForTitle = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const q = (req.query.q as string) || '';
+    const limit = Math.min(Number(req.query.limit) || 8, 20);
+    const roles = await searchService.rolesForTitle(q, limit);
+    res.status(200).json({
+      status: 'success',
+      data: { suggestions: roles.map((text) => ({ text, count: 0 })) },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * The contextual lists the forms show first (the degrees a level offers, a
+ * certification's issuers, an industry's tech stack…), by key, as admins
+ * keep them. GET /api/v1/search/suggest/groups
+ */
+export const suggestionGroups = async (
+  _req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    res.status(200).json({
+      status: 'success',
+      data: { groups: await searchService.suggestionGroups() },
+    });
   } catch (error) {
     next(error);
   }
@@ -157,7 +238,16 @@ export const didYouMean = async (
   try {
     const q = (req.query.q as string) || '';
     const index =
-      req.query.index === 'candidates' ? ELASTIC_INDICES.CANDIDATES : ELASTIC_INDICES.JOBS;
+      req.query.index === 'candidates'
+        ? ELASTIC_INDICES.CANDIDATES
+        : req.query.index === 'companies'
+          ? ELASTIC_INDICES.EMPLOYERS
+          : ELASTIC_INDICES.JOBS;
+    // A correction is made from the profiles' words: for those who search them
+    if (index === ELASTIC_INDICES.CANDIDATES && !seesCandidates(req)) {
+      res.status(200).json({ status: 'success', data: { suggestion: null } });
+      return;
+    }
 
     const suggestion = await searchService.didYouMean(q, index);
 

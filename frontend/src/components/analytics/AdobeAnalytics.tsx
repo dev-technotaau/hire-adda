@@ -21,13 +21,14 @@
  */
 
 import Script from 'next/script';
-import { useConsent } from '@/lib/analytics/consent';
+import { useTagAllowed } from './use-tag-allowed';
 
 const ADOBE_LAUNCH_URL = process.env.NEXT_PUBLIC_ADOBE_LAUNCH_URL;
 
 export default function AdobeAnalytics({ nonce }: { nonce?: string }) {
-  const { analytics } = useConsent();
-  if (!ADOBE_LAUNCH_URL || !analytics) return null;
+  // Consent, not a staff console or token page, and not switched off by staff
+  const allowed = useTagAllowed('adobe', 'analytics');
+  if (!ADOBE_LAUNCH_URL || !allowed) return null;
 
   return (
     <>

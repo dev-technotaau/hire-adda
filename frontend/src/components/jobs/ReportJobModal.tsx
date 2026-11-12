@@ -12,6 +12,7 @@ import Turnstile from '@/components/auth/Turnstile';
 import { useAuth } from '@/hooks/use-auth';
 import { externalJobsService, type JobReportReason } from '@/services/external-jobs.service';
 import type { ApiError } from '@/types/api';
+import { errorCodeOf, formFailed, formSucceeded } from '@/lib/analytics/funnel';
 
 /**
  * "Report this job" (external-jobs-free-routes-scope.md §3.11): a closed
@@ -69,10 +70,12 @@ export default function ReportJobModal({ jobId, jobTitle, isOpen, onClose }: Pro
 
   const submit = async () => {
     if (!reason) {
+      formFailed('report', 'VALIDATION', { about: 'job' });
       setError('Choose what is wrong with this job');
       return;
     }
     if (!isAuthenticated && !email.trim()) {
+      formFailed('report', 'VALIDATION', { about: 'job' });
       setError('Give your email address so we can follow up');
       return;
     }
@@ -89,7 +92,9 @@ export default function ReportJobModal({ jobId, jobTitle, isOpen, onClose }: Pro
         turnstileToken || undefined,
       );
       setDone({ hidden: result.hidden });
+      formSucceeded('report', { about: 'job', reason });
     } catch (err) {
+      formFailed('report', errorCodeOf(err), { about: 'job' });
       setError((err as ApiError)?.message ?? "We couldn't send your report. Please try again.");
       // Tokens are single-use: the widget challenges again before a retry.
       setTurnstileToken('');
@@ -104,6 +109,7 @@ export default function ReportJobModal({ jobId, jobTitle, isOpen, onClose }: Pro
       onClose={close}
       title={done ? 'Thanks for telling us' : 'Report this job'}
       size="md"
+      trackForm="report"
       footer={
         done ? (
           <Button onClick={close}>Close</Button>

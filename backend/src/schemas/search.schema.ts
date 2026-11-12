@@ -59,6 +59,8 @@ export const searchJobsSchema = z.object({
     isWalkIn: z.string().optional(), // "true"/"false"
     easyApply: z.string().optional(), // "true": jobs that take applications on Hire Adda
     origin: z.enum(['NATIVE', 'EXTERNAL']).optional(),
+    // The Company filter: a company's id (one that isn't shown finds nothing)
+    employer: z.string().max(64).optional(),
 
     // Geo-proximity
     latitude: z.string().optional(), // e.g. "28.6139"
@@ -67,6 +69,8 @@ export const searchJobsSchema = z.object({
 
     // Sorting
     sortBy: z.enum(['relevance', 'date', 'salary', 'distance']).optional(),
+    // "false": a signed-in candidate's results without personal ranking
+    personalized: z.enum(['true', 'false']).optional(),
 
     // Pagination
     page: z.string().optional(),
@@ -133,6 +137,7 @@ export const searchCandidatesSchema = z.object({
     hasResume: z.string().optional(), // "true"/"false"
     verifiedMobile: z.string().optional(), // "true"/"false"
     verifiedEmail: z.string().optional(), // "true"/"false"
+    idVerified: z.string().optional(), // "true": only candidates whose ID check stands
 
     // Registration & Modification
     registeredAfter: z.string().optional(), // ISO date

@@ -20,13 +20,14 @@
  */
 
 import Script from 'next/script';
-import { useConsent } from '@/lib/analytics/consent';
+import { useTagAllowed } from './use-tag-allowed';
 
 const CF_BEACON_TOKEN = process.env.NEXT_PUBLIC_CF_BEACON_TOKEN;
 
 export default function CloudflareAnalytics({ nonce }: { nonce?: string }) {
-  const { analytics } = useConsent();
-  if (!CF_BEACON_TOKEN || !analytics) return null;
+  // Consent, not a staff console or token page, and not switched off by staff
+  const allowed = useTagAllowed('cloudflare', 'analytics');
+  if (!CF_BEACON_TOKEN || !allowed) return null;
 
   return (
     <Script

@@ -33,6 +33,8 @@ import { useUrlNumber, useUrlPageSize, useUrlSearch } from '@/hooks/use-url-stat
 import { ROUTES } from '@/constants/routes';
 import type { ApiError } from '@/types/api';
 import type { VendorMatchPreview } from '@/services/vendor.service';
+import { analytics } from '@/lib/analytics/track';
+import { errorCodeOf, formFailed, formSucceeded } from '@/lib/analytics/funnel';
 
 /** What a matched vendor covers of the requirement: "Permanent staffing · Bengaluru". */
 function matchedLine(m: VendorMatchPreview): string {
@@ -91,6 +93,7 @@ export default function VendorsDirectoryPage() {
       }),
     onSuccess: (result) => {
       if (result.matches.length === 0) {
+        formFailed('vendor_request', 'NO_MATCHES');
         showToast.error(
           'No vendor covers those services or locations yet. Try other words (e.g. "Permanent staffing", a nearby city), or send a direct lead from a vendor card.',
         );
@@ -117,9 +120,16 @@ export default function VendorsDirectoryPage() {
       }),
     onSuccess: (result) => {
       if (result.matched === 0) {
+        formFailed('vendor_request', 'NO_MATCHES');
         showToast.error('No matches reachable — they may have just lapsed. Try direct outreach.');
         return;
       }
+      // Conversion: an employer's requirement sent to matching vendors (the API records it too)
+      formSucceeded('vendor_request', { vendors: result.matched });
+      analytics.track(
+        { name: 'vendor_lead', props: { kind: 'matched', vendors: result.matched } },
+        { subject: 'matched' },
+      );
       showToast.success(
         `Lead sent to ${result.matched} vendor${result.matched === 1 ? '' : 's'}`,
         result.vendors.map((v) => v.businessName).join(', '),
@@ -127,6 +137,7 @@ export default function VendorsDirectoryPage() {
       resetAutoModal();
     },
     onError: (err) => {
+      formFailed('vendor_request', errorCodeOf(err));
       const apiErr = err as unknown as ApiError;
       showToast.error(apiErr.message || 'Failed to send lead');
     },
@@ -177,6 +188,7 @@ export default function VendorsDirectoryPage() {
             <Card padding="md" className="mb-6">
               <div className="grid gap-3 md:grid-cols-3">
                 <Input
+                  type="search"
                   placeholder="Search by name or keyword"
                   value={q}
                   onChange={(e) => {
@@ -328,6 +340,7 @@ export default function VendorsDirectoryPage() {
               : `Confirm — ${matchPreviewItems.length} vendor${matchPreviewItems.length === 1 ? '' : 's'} will receive your lead`
           }
           size="lg"
+          trackForm="vendor_request"
         >
           {autoStep === 'form' && (
             <div className="space-y-4">

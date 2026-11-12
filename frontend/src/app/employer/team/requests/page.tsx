@@ -371,6 +371,7 @@ function InvitationsTab({
           ))}
         </div>
         <Input
+          type="search"
           placeholder="Search by email"
           value={query}
           onChange={(e) => setQuery(e.target.value)}

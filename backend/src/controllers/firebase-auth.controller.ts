@@ -8,7 +8,7 @@ import { startMfaChallenge } from '../services/mfa-challenge.service';
 import {} from '../kafka/producer';
 import { publishEvent } from '../kafka/producer';
 import { KafkaTopics } from '../kafka/topics';
-import { trackEvent, getClientId } from '../services/analytics.service';
+import { trackServerEvent } from '../tracking/ingest';
 import { setTokenCookies } from '../utils/cookie-helpers';
 import { runSignInChecks } from '../utils/sign-in-checks';
 import logger from '../config/logger';
@@ -95,10 +95,11 @@ export const firebaseLogin = async (
         role: user.role,
         method: 'firebase',
       });
-      trackEvent(getClientId(user.id), {
-        name: 'sign_up',
-        params: { method: 'firebase', role: user.role },
-      }).catch(() => {});
+      void trackServerEvent(
+        user.id,
+        { name: 'sign_up', params: { method: 'firebase', role: user.role } },
+        { role: user.role, dedupeKey: `sign_up:${user.id}` }
+      );
     } else {
       if (!user.isActive || user.isSuspended) {
         throw new AppError('Account is suspended or inactive', 403, 'ACCOUNT_SUSPENDED');
@@ -143,8 +144,10 @@ export const firebaseLogin = async (
         email: user.email,
         method: 'firebase',
       });
-      trackEvent(getClientId(user.id), { name: 'login', params: { method: 'firebase' } }).catch(
-        () => {}
+      void trackServerEvent(
+        user.id,
+        { name: 'login', params: { method: 'firebase' } },
+        { role: user.role }
       );
     }
 

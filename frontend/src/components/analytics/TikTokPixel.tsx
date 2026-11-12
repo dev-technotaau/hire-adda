@@ -11,13 +11,14 @@
  */
 
 import Script from 'next/script';
-import { useConsent } from '@/lib/analytics/consent';
+import { useTagAllowed } from './use-tag-allowed';
 
 const TIKTOK_PIXEL_ID = process.env.NEXT_PUBLIC_TIKTOK_PIXEL_ID;
 
 export default function TikTokPixel({ nonce }: { nonce?: string }) {
-  const { marketing } = useConsent();
-  if (!TIKTOK_PIXEL_ID || !marketing) return null;
+  // Consent, not a staff console or token page, and not switched off by staff
+  const allowed = useTagAllowed('tiktok', 'marketing');
+  if (!TIKTOK_PIXEL_ID || !allowed) return null;
 
   return (
     <Script id="tiktok-pixel" strategy="afterInteractive" nonce={nonce}>

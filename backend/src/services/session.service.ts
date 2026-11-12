@@ -258,6 +258,9 @@ class SessionService {
     await cache.exec().catch(() => {});
 
     await this.revokeLinkedTokens(sessionIds);
+    // A signed-out browser must stop showing the account's notifications
+    const { deviceService } = await import('./device.service');
+    await deviceService.forgetPushTargetsOf(sessionIds);
   }
 
   /**

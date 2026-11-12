@@ -355,6 +355,107 @@ const EDUCATION_LEVEL: Record<string, string> = {
 
 const GRADE: Record<string, string> = { PERCENTAGE: '%', CGPA: 'CGPA', GPA: 'GPA' };
 
+/** A school entry's board, by the code the form keeps in `degree` ('' says nothing). */
+const SCHOOL_BOARD: Record<string, string> = {
+  CBSE: 'CBSE',
+  ICSE: 'ICSE',
+  ISC: 'ISC',
+  STATE_BOARD: 'State Board',
+  NIOS: 'NIOS',
+  IB: 'IB',
+  CAMBRIDGE: 'Cambridge',
+  OTHER: '',
+};
+
+/** 12th's stream, by the code the form keeps in `field`. */
+const SCHOOL_STREAM: Record<string, string> = {
+  SCIENCE: 'Science',
+  COMMERCE: 'Commerce',
+  ARTS: 'Arts / Humanities',
+  VOCATIONAL: 'Vocational',
+  OTHER: '',
+};
+
+/** 10th's medium of teaching, by the code the form keeps in `field`. */
+const SCHOOL_MEDIUM: Record<string, string> = {
+  ENGLISH: 'English',
+  HINDI: 'Hindi',
+  MARATHI: 'Marathi',
+  GUJARATI: 'Gujarati',
+  BENGALI: 'Bengali',
+  TAMIL: 'Tamil',
+  TELUGU: 'Telugu',
+  KANNADA: 'Kannada',
+  MALAYALAM: 'Malayalam',
+  PUNJABI: 'Punjabi',
+  ODIA: 'Odia',
+  ASSAMESE: 'Assamese',
+  URDU: 'Urdu',
+  OTHER: '',
+};
+
+/** The code as the map lists it ("science" finds SCIENCE), or undefined. */
+function codeOf(map: Record<string, string>, v: string | undefined): string | undefined {
+  if (!v) return undefined;
+  const own = (k: string) => Object.prototype.hasOwnProperty.call(map, k);
+  return own(v) ? v : own(v.toUpperCase()) ? v.toUpperCase() : undefined;
+}
+
+/**
+ * A 10th or 12th entry the way the demo resume shows one: "Class 12",
+ * "Science", board "CBSE". The form keeps the board's code in `degree`
+ * ("CBSE", "STATE_BOARD", or "12th Standard" until one is chosen) and the
+ * stream (12th) or the medium (10th) in `field`, which printed as they are
+ * read "STATE_BOARD, SCIENCE". Words an uploaded resume brought in ("Higher
+ * Secondary Certificate") stay as written.
+ */
+export function schoolEntry(e: Record<string, unknown>): {
+  degree: string;
+  field?: string;
+  board?: string;
+  /** Anything beyond the level itself: a board, a stream or medium, the resume's words */
+  named: boolean;
+} {
+  const tenth = e.educationLevel === 'TENTH';
+  const written = text(e.degree, 200);
+  const code = codeOf(SCHOOL_BOARD, written);
+  const standIn = written !== undefined && /^1[02]th standard$/i.test(written);
+  const ownWords = written !== undefined && !code && !standIn ? written : undefined;
+
+  const raw = first(e.field, e.fieldOfStudy);
+  const stream = codeOf(SCHOOL_STREAM, raw);
+  const medium = codeOf(SCHOOL_MEDIUM, raw);
+  const field = tenth
+    ? medium
+      ? SCHOOL_MEDIUM[medium] && `${SCHOOL_MEDIUM[medium]} medium`
+      : stream
+        ? undefined // older entries took a stream here; 10th has none
+        : raw
+    : stream
+      ? SCHOOL_STREAM[stream] || undefined
+      : raw;
+
+  const state = text(e.boardState, 120);
+  const board = ownWords
+    ? state
+    : code === 'CAMBRIDGE'
+      ? tenth
+        ? 'Cambridge IGCSE'
+        : 'Cambridge A Level'
+      : code === 'STATE_BOARD'
+        ? state
+          ? `${state} State Board`
+          : 'State Board'
+        : (code && SCHOOL_BOARD[code]) || undefined;
+
+  return {
+    degree: ownWords ?? (tenth ? 'Class 10' : 'Class 12'),
+    field: field || undefined,
+    board,
+    named: Boolean(ownWords || board || field),
+  };
+}
+
 const mapped = (map: Record<string, string>, v: unknown) => {
   const t = text(v);
   return t ? (map[t] ?? codeLabel(t)) : undefined;
@@ -499,9 +600,15 @@ export function resumeDataFromProfile(
     entries(profile.education)
       .map((e) => {
         const institution = first(e.institution, e.college, e.school, e.university);
-        const degree = first(e.degree) ?? mapped(EDUCATION_LEVEL, e.educationLevel);
-        if (!institution && !degree) return null;
-        const field = first(e.field, e.fieldOfStudy);
+        const school =
+          e.educationLevel === 'TENTH' || e.educationLevel === 'TWELFTH'
+            ? schoolEntry(e)
+            : undefined;
+        const degree =
+          school?.degree ?? first(e.degree) ?? mapped(EDUCATION_LEVEL, e.educationLevel);
+        // A school entry with only its level chosen says nothing yet
+        if (school ? !institution && !school.named : !institution && !degree) return null;
+        const field = school ? school.field : first(e.field, e.fieldOfStudy);
         const specialization = text(e.specialization, 120);
         const gradeType = text(e.gradeType);
         return {
@@ -509,7 +616,7 @@ export function resumeDataFromProfile(
           degree: degree ?? '',
           field,
           specialization: specialization && specialization !== field ? specialization : undefined,
-          board: text(e.boardState, 120),
+          board: school ? school.board : text(e.boardState, 120),
           startDate: text(e.startDate, 40),
           year: first(e.endDate, e.year, e.passingYear) ?? '',
           grade: gradeText(text(e.grade, 40), gradeType),

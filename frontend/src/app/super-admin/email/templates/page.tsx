@@ -41,6 +41,7 @@ import {
   HeaderCheckbox,
   RowCheckbox,
 } from '@/components/super-admin/email/bulk-ui';
+import SearchField from '@/components/ui/SearchField';
 import type {
   EmailTemplate,
   EmailTemplateCategory,
@@ -174,7 +175,7 @@ export default function SuperAdminEmailTemplatesPage() {
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative w-full sm:w-auto">
             <Search className="absolute top-2.5 left-2.5 h-4 w-4 text-[var(--text-muted)]" />
-            <input
+            <SearchField
               value={q}
               onChange={(e) => setQ(e.target.value)}
               placeholder="Search templates…"

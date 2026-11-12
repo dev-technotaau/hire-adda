@@ -3,6 +3,7 @@ import { Role } from '@prisma/client';
 import { prisma } from '../config/prisma';
 import logger from '../config/logger';
 import type { EmailTemplate } from '../types/notification-templates';
+import type { CompanyStatusUpdate } from '../templates/whatsapp';
 import { integrityCaseAdminEmail } from '../templates/email/company-integrity';
 import { frontendUrl } from './company-claim-notify';
 import { getIntegritySettings } from './company-integrity-settings.service';
@@ -11,8 +12,8 @@ import { workItem } from './staff-work-items';
 /**
  * Who hears about company integrity, and how: reviewers (super-admins and
  * admins granted `company_integrity.view`) in-app for every new case, and by
- * email from the severity the settings name; employers and reporters by
- * email (and in-app when they have an account).
+ * email from the severity the settings name; employers by email, WhatsApp,
+ * in-app and push; reporters by email.
  */
 
 export const INTEGRITY_NOTIFICATION_CATEGORY = 'company_integrity';
@@ -110,7 +111,12 @@ export async function notifyIntegrityReviewers(args: {
   }
 }
 
-/** An in-app note for an account (an employer, a reporter with an account). */
+/**
+ * A note for the company's owner, in the bell and pushed to their browsers
+ * and devices: under review, check passed, restricted, restriction lifted, a
+ * look-alike account (pushed since 11 Nov 2026; email and WhatsApp go
+ * separately).
+ */
 export async function tellUser(args: {
   userId: string;
   title: string;
@@ -129,10 +135,42 @@ export async function tellUser(args: {
       category: INTEGRITY_NOTIFICATION_CATEGORY,
       link: args.link,
       metadata: args.metadata,
-      channels: ['in_app'],
+      channels: ['in_app', 'fcm', 'web_push'],
     });
   } catch (err) {
     logger.warn('Company integrity in-app note not sent', {
+      userId: args.userId,
+      err: err instanceof Error ? err.message : err,
+    });
+  }
+}
+
+/**
+ * WhatsApp to the company's owner, the template for the change
+ * (`companyStatusWhatsapp`: under review, restricted, cleared, look-alike
+ * account; 11 Nov 2026: these went by email and in-app only).
+ * notification.service checks the verified number, the person's WhatsApp
+ * setting and the inbox opt-outs. Never throws.
+ */
+export async function tellUserOnWhatsapp(args: {
+  userId: string;
+  companyName: string;
+  update: CompanyStatusUpdate;
+  /** The app page the button opens */
+  path: string;
+}): Promise<void> {
+  try {
+    const [{ notificationService }, { companyStatusWhatsapp }] = await Promise.all([
+      import('./notification.service'),
+      import('../templates/whatsapp'),
+    ]);
+    await notificationService.sendWhatsappTemplate(
+      args.userId,
+      companyStatusWhatsapp(args.update, args.companyName, frontendUrl(args.path)),
+      { category: INTEGRITY_NOTIFICATION_CATEGORY, method: `companyStatus:${args.update.kind}` }
+    );
+  } catch (err) {
+    logger.warn('Company integrity WhatsApp not sent', {
       userId: args.userId,
       err: err instanceof Error ? err.message : err,
     });

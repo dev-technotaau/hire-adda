@@ -25,6 +25,9 @@ import {
   revokeVerificationSchema,
   revokeCompanyVerificationSchema,
   verificationIdSchema,
+  verificationDocumentSchema,
+  gstRecheckRegistrySchema,
+  gstRecheckManualSchema,
   setSlaDeadlineSchema,
   setApprovalChainSchema,
   approveAtLevelSchema,
@@ -52,45 +55,64 @@ const ALLOWED_DOCUMENT_TYPES = [
 ];
 
 class UnsupportedFile extends Error {
-  constructor() {
+  constructor(readonly field: string) {
     super('Unsupported file type');
   }
 }
 
+/**
+ * The file fields: the request's own document (a GST certificate or a
+ * person's ID), and a company account's papers on an identity request.
+ */
+const DOCUMENT_FIELDS = [
+  { name: 'document', maxCount: 1 },
+  { name: 'companyPan', maxCount: 1 },
+  { name: 'registrationDocument', maxCount: 1 },
+  { name: 'authorisationLetter', maxCount: 1 },
+];
+
 const upload = multer({
   storage,
-  limits: { fileSize: 5 * 1024 * 1024, files: 1, fields: 10, fieldSize: 16 * 1024 }, // 5MB
+  // 5 MB a file, one file a field
+  limits: {
+    fileSize: 5 * 1024 * 1024,
+    files: DOCUMENT_FIELDS.length,
+    fields: 10,
+    fieldSize: 16 * 1024,
+  },
   fileFilter: (_req, file, cb) => {
     if (ALLOWED_DOCUMENT_TYPES.includes(file.mimetype)) {
       cb(null, true);
     } else {
-      cb(new UnsupportedFile());
+      cb(new UnsupportedFile(file.fieldname));
     }
   },
 });
 
-/** A 400 the form shows next to the document field. */
-function documentError(message: string): AppError {
+/** A 400 the form shows next to the file field. */
+function documentError(message: string, field = 'document'): AppError {
   const err = new AppError(message, 400, 'VALIDATION_ERROR') as AppError & { details?: unknown };
-  err.details = [{ field: 'document', message, code: 'custom' }];
+  err.details = [{ field, message, code: 'custom' }];
   return err;
 }
 
-/** The single `document` upload, with upload errors turned into messages people can act on. */
+/** The document uploads, with upload errors turned into messages people can act on. */
 const documentUpload: RequestHandler = (req: Request, res: Response, next: NextFunction) =>
-  upload.single('document')(req, res, (err?: unknown) => {
+  upload.fields(DOCUMENT_FIELDS)(req, res, (err?: unknown) => {
     if (!err) return next();
     if (err instanceof UnsupportedFile) {
-      return next(documentError('Upload a PDF, JPG, PNG or WebP file'));
+      return next(documentError('Upload a PDF, JPG, PNG or WebP file', err.field));
     }
     if (err instanceof multer.MulterError) {
+      const field = DOCUMENT_FIELDS.some((f) => f.name === err.field) ? err.field : undefined;
       return next(
         documentError(
           err.code === 'LIMIT_FILE_SIZE'
-            ? 'The document must be 5 MB or smaller'
+            ? 'Each document must be 5 MB or smaller'
             : err.code === 'LIMIT_FILE_COUNT' || err.code === 'LIMIT_UNEXPECTED_FILE'
-              ? 'Attach one document'
-              : 'The upload could not be read. Please try again.'
+              ? 'Attach one file for each document'
+              : 'The upload could not be read. Please try again.',
+          field
         )
       );
     }
@@ -266,12 +288,33 @@ router.post(
   verificationController.registryLookup
 );
 
-// The evidence: the requester's own, or a reviewer with the Documents grant.
-// After the static GETs above, so `/mine`, `/all`… never match `:id`.
+// Super admins: verified companies due a GSTIN re-check, and the two ways to
+// check one. The schedule only lists and alerts; the registry (a paid lookup)
+// is asked only when a super admin chooses it. Before the `:id` routes.
+const SUPER_ADMINS = restrictTo(Role.SUPER_ADMIN);
+router.get('/gst-rechecks', SUPER_ADMINS, verificationController.getGstRechecks);
+router.post(
+  '/gst-rechecks/:companyId/registry',
+  SUPER_ADMINS,
+  validate(gstRecheckRegistrySchema),
+  audit('GST_RECHECK_REGISTRY', 'CompanyProfile'),
+  verificationController.gstRecheckRegistry
+);
+router.post(
+  '/gst-rechecks/:companyId/manual',
+  SUPER_ADMINS,
+  validate(gstRecheckManualSchema),
+  audit('GST_RECHECK_MANUAL', 'CompanyProfile'),
+  verificationController.gstRecheckManual
+);
+
+// The evidence: the requester's own, or a reviewer with the Documents grant
+// (?kind=… for one of a company's papers). After the static GETs above, so
+// `/mine`, `/all`… never match `:id`.
 router.get(
   '/:id/document',
   requireTeamPermission('company.verification'),
-  validate(verificationIdSchema),
+  validate(verificationDocumentSchema),
   verificationController.getVerificationDocument
 );
 

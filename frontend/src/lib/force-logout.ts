@@ -83,6 +83,11 @@ export async function forceLogout(reason: SessionEndReason): Promise<void> {
   signingOut = true;
   setAuthNotice(reason);
   await axios.post('/api/auth/logout', {}, { withCredentials: true }).catch(() => {});
+  // Before the page goes: this browser stops receiving the account's
+  // notifications (loaded here: push.service imports lib/api, which imports this)
+  await import('@/services/push.service')
+    .then(({ pushService }) => pushService.forgetThisBrowser())
+    .catch(() => {});
   signOutFirebase().catch(() => {});
   getQueryClient().clear();
   useAuthStore.getState().logout();

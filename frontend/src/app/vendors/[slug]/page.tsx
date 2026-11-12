@@ -34,6 +34,9 @@ import { useAuth } from '@/hooks/use-auth';
 import { ROUTES } from '@/constants/routes';
 import type { ApiError } from '@/types/api';
 import { useListHref } from '@/hooks/use-url-state';
+import { PRIVATE } from '@/lib/analytics/privacy';
+import { analytics } from '@/lib/analytics/track';
+import { errorCodeOf, formFailed, formSucceeded } from '@/lib/analytics/funnel';
 
 export default function VendorDetailPage() {
   // "Back to …" returns to the list as it was left
@@ -63,12 +66,20 @@ export default function VendorDetailPage() {
         contactEmail: leadEmail.trim(),
         contactPhone: leadPhone.trim() || undefined,
       }),
-    onSuccess: () => {
+    onSuccess: (lead) => {
+      // Conversion: an employer's lead to a vendor (the API records it too, same key)
+      formSucceeded('vendor_lead');
+      const leadId = (lead as { id?: string } | null | undefined)?.id;
+      analytics.track(
+        { name: 'vendor_lead', props: { kind: 'direct' } },
+        { subject: 'direct', ...(leadId ? { dedupeKey: `vendor_lead:${leadId}` } : {}) },
+      );
       showToast.success('Lead sent', 'The vendor has been notified.');
       setShowLeadModal(false);
       setLeadText('');
     },
     onError: (err) => {
+      formFailed('vendor_lead', errorCodeOf(err));
       const apiErr = err as unknown as ApiError;
       showToast.error(apiErr.message || 'Failed to send lead');
     },
@@ -219,7 +230,8 @@ export default function VendorDetailPage() {
             )}
 
             <Section title="Contact">
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {/* A vendor's email and number: a placeholder in recordings */}
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2" {...PRIVATE}>
                 <ContactRow
                   icon={Mail}
                   label="Email"
@@ -314,6 +326,7 @@ export default function VendorDetailPage() {
           onClose={() => setShowLeadModal(false)}
           title={`Send a hiring lead to ${data.businessName}`}
           size="md"
+          trackForm="vendor_lead"
         >
           <div className="space-y-3">
             <Textarea

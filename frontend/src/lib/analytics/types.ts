@@ -100,7 +100,7 @@ declare global {
 export type AnalyticsEvent =
   | { name: 'page_view'; props?: { path?: string; title?: string; referrer?: string } }
   | { name: 'sign_up'; props?: { method?: string; role?: string } }
-  | { name: 'login'; props?: { method?: string } }
+  | { name: 'login'; props?: { method?: string; role?: string } }
   | { name: 'logout'; props?: Record<string, never> }
   | {
       name: 'job_view';
@@ -132,7 +132,13 @@ export type AnalyticsEvent =
   | { name: 'search'; props: { query: string; resultsCount?: number } }
   | {
       name: 'purchase';
-      props: { orderId: string; planCode: string; valueInr: number; currency?: string };
+      props: {
+        orderId: string;
+        planCode: string;
+        valueInr: number;
+        currency?: string;
+        quantity?: number;
+      };
     }
   | {
       name: 'begin_checkout';
@@ -143,7 +149,46 @@ export type AnalyticsEvent =
       props: { planCode: string; valueInr: number; currency?: string };
     }
   | { name: 'lead'; props: { source?: string; value?: number } }
-  | { name: 'contact'; props?: { source?: string } };
+  | { name: 'contact'; props?: { source?: string } }
+  | { name: PlanEventName; props?: Record<string, EventPropValue> };
+
+/** A plain value an event may carry (never a name, email or phone number) */
+export type EventPropValue = string | number | boolean | string[] | null | undefined;
+
+/**
+ * The tracking plan's events (conversion tracking, 12 Nov 2026;
+ * lib/analytics/catalog.ts, backend src/tracking/catalog.ts).
+ */
+export type PlanEventName =
+  | 'email_verified'
+  | 'onboarding_complete'
+  | 'profile_completed'
+  | 'job_posted'
+  | 'application_submitted'
+  | 'generate_lead'
+  | 'call_click'
+  | 'whatsapp_click'
+  | 'email_click'
+  | 'whatsapp_channel_click'
+  | 'vendor_lead'
+  | 'contact_click'
+  | 'share_click'
+  | 'job_alert_created'
+  | 'resume_uploaded'
+  | 'funnel_step'
+  | 'form_start'
+  | 'form_submit'
+  | 'form_success'
+  | 'form_error'
+  | 'form_abandon'
+  | 'cta_click'
+  | 'outbound_click'
+  | 'session_start'
+  | 'tag_check'
+  | 'consent_update'
+  | 'social_auth_start'
+  | 'job_save'
+  | 'company_follow';
 
 export type AnalyticsEventName = AnalyticsEvent['name'];
 
@@ -162,6 +207,8 @@ export interface IdentifyTraits {
   role?: 'CANDIDATE' | 'EMPLOYER' | 'ADMIN' | 'SUPER_ADMIN';
   emailSha256?: string;
   phoneSha256?: string;
+  /** SHA-256 of the user id: the external id the API's Conversions API copy sends */
+  externalIdSha256?: string;
   /** First-name only — many providers reject full names for privacy. */
   firstName?: string;
   city?: string;

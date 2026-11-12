@@ -18,8 +18,9 @@ import {
 /**
  * Employer team emails (services/team.service.ts): the invitation and what
  * the invitee did with it, a member's access changing (role and
- * permissions, suspension, removal), someone leaving, and the company
- * changing hands. Everything a person typed is escaped.
+ * permissions, suspension, removal), someone leaving, the company changing
+ * hands, and the plan's seats ending or coming back
+ * (services/team-seat-notices.ts). Everything a person typed is escaped.
  */
 
 const esc = (s: string | null | undefined) =>
@@ -469,3 +470,132 @@ export const teamPlatformChangeEmail = (args: {
   ),
   text: `Hire Adda's support team ${args.summary} on ${args.companyName}'s team.${args.note ? ` ${args.note}` : ''}${args.reason ? `\n\nReason: ${args.reason}` : ''}\n\nQuestions? Write to support@hireadda.in. ${args.teamUrl}`,
 });
+
+// ── The plan's seats (services/team-seat-notices.ts) ────────────────────
+
+/** "Priya Verma, Rahul Shah and 3 more" (at most four names). */
+const peopleList = (names: string[]) => {
+  const shown = names.slice(0, 4);
+  const more = names.length - shown.length;
+  if (more > 0) return `${shown.join(', ')} and ${more} more`;
+  return shown.length > 1
+    ? `${shown.slice(0, -1).join(', ')} and ${shown[shown.length - 1]}`
+    : (shown[0] ?? '');
+};
+
+const membersWord = (n: number) => (n === 1 ? '1 member' : `${n} members`);
+
+/**
+ * To a member: the company's plan stopped covering their seat (the plan with
+ * team seats ended, or one with fewer seats replaced it). Their seat waits.
+ */
+export const teamAccessPausedEmail = (args: {
+  name: string;
+  companyName: string;
+  /** They look after the company's billing, so they can renew it */
+  canRenew: boolean;
+  renewUrl: string;
+}): EmailTemplate => ({
+  subject: `Your access to ${args.companyName} is paused`,
+  html: emailLayout(
+    `
+    ${iconCircle('&#9208;&#65039;', '#fff7ed')}
+    ${heading('Access paused')}
+    ${subtitle(`${esc(args.companyName)}'s plan no longer covers your seat.`)}
+    ${greeting(esc(args.name))}
+    ${warningBox(`The plan that gave ${esc(args.companyName)} its team seats ended, or has fewer seats now, so you can't work in its jobs, applicants or plan for the moment. Your seat, your role and your work are kept: your access comes back as soon as the plan covers your seat again.`)}
+    ${args.canRenew ? paragraph(`You look after ${esc(args.companyName)}'s billing, so you can renew the plan yourself.`) : paragraph(`Ask ${esc(args.companyName)}'s owner to renew the plan.`)}
+    ${args.canRenew ? button('Renew the plan', args.renewUrl) : ''}
+    ${signature()}
+  `,
+    `Your access to ${args.companyName} is paused.`
+  ),
+  text: `${args.companyName}'s plan no longer covers your seat on its Hire Adda team (the plan with team seats ended, or has fewer seats now), so you can't work in its jobs, applicants or plan for the moment. Your seat, role and work are kept; your access comes back when the plan covers your seat again. ${args.canRenew ? `You look after the company's billing, so you can renew it: ${args.renewUrl}` : "Ask the company's owner to renew the plan."}`,
+});
+
+/** To a member: the company's plan covers their seat again. */
+export const teamAccessRestoredEmail = (args: {
+  name: string;
+  companyName: string;
+  dashboardUrl: string;
+}): EmailTemplate => ({
+  subject: `Your access to ${args.companyName} is back`,
+  html: emailLayout(
+    `
+    ${iconCircle('&#9989;', '#ecfdf5')}
+    ${heading('Access restored')}
+    ${subtitle(`${esc(args.companyName)}'s plan covers your seat again.`)}
+    ${greeting(esc(args.name))}
+    ${successBox(`You can work in ${esc(args.companyName)}'s jobs, applicants and plan again, with the same role as before.`)}
+    ${button('Open your dashboard', args.dashboardUrl)}
+    ${signature()}
+  `,
+    `Your access to ${args.companyName} is back.`
+  ),
+  text: `${args.companyName}'s plan covers your seat again: you can work in its jobs, applicants and plan on Hire Adda, with the same role as before. ${args.dashboardUrl}`,
+});
+
+/**
+ * To the owner and members who look after billing: the plan with team seats
+ * ended (or one with fewer seats replaced it) and these members lost access.
+ */
+export const teamSeatsEndedEmail = (args: {
+  name: string;
+  companyName: string;
+  planName: string;
+  /** The members who lost access */
+  members: string[];
+  renewUrl: string;
+}): EmailTemplate => {
+  const count = membersWord(args.members.length);
+  return {
+    subject: `${count} of ${args.companyName}'s team lost access`,
+    html: emailLayout(
+      `
+    ${iconCircle('&#9888;&#65039;', '#fff7ed')}
+    ${heading('Your team lost access')}
+    ${subtitle(`${esc(args.planName)} no longer covers their seats.`)}
+    ${greeting(esc(args.name))}
+    ${paragraph(`The plan that gave ${esc(args.companyName)} its team seats (${esc(args.planName)}) ended, or one with fewer seats replaced it, so ${count} can't work in the company until it's renewed.`)}
+    ${infoBox([{ label: 'Paused', value: esc(peopleList(args.members)) }])}
+    ${paragraph('Their seats, roles and work are kept, and they were told. Renew the plan to give them their access back.')}
+    ${button('Renew the plan', args.renewUrl)}
+    ${signature()}
+  `,
+      `${count} of ${args.companyName}'s team lost access.`
+    ),
+    text: `The plan that gave ${args.companyName} its team seats (${args.planName}) ended, or one with fewer seats replaced it, so ${count} can't work in the company until it's renewed: ${peopleList(args.members)}. Their seats, roles and work are kept. Renew it: ${args.renewUrl}`,
+  };
+};
+
+/** To the owner and members who look after billing, 7 days and 1 day ahead. */
+export const teamSeatsEndingEmail = (args: {
+  name: string;
+  companyName: string;
+  planName: string;
+  endsAt: Date;
+  /** The members who would lose access */
+  members: string[];
+  renewUrl: string;
+}): EmailTemplate => {
+  const count = membersWord(args.members.length);
+  const when = longDate(args.endsAt);
+  return {
+    subject: `${args.companyName}'s team seats end on ${when}`,
+    html: emailLayout(
+      `
+    ${iconCircle('&#9200;', '#eef2ff')}
+    ${heading('Your team seats are ending')}
+    ${subtitle(`${esc(args.planName)} ends on ${esc(when)}.`)}
+    ${greeting(esc(args.name))}
+    ${paragraph(`When ${esc(args.planName)} ends, ${count} of ${esc(args.companyName)}'s team will lose access to the company until it's renewed.`)}
+    ${infoBox([{ label: 'Would lose access', value: esc(peopleList(args.members)) }])}
+    ${paragraph('Renew before then to keep your team working without a break. Their seats, roles and work are kept either way.')}
+    ${button('Renew the plan', args.renewUrl)}
+    ${signature()}
+  `,
+      `${args.companyName}'s team seats end on ${when}.`
+    ),
+    text: `${args.planName} ends on ${when}. When it does, ${count} of ${args.companyName}'s team will lose access until it's renewed: ${peopleList(args.members)}. Renew before then to keep your team working: ${args.renewUrl}`,
+  };
+};

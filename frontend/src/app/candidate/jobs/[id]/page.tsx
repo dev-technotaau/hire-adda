@@ -14,6 +14,7 @@ import {
   Share2,
   ArrowLeft,
   Users,
+  UserPlus,
   GraduationCap,
   Globe,
   IndianRupee,
@@ -35,6 +36,7 @@ import Card from '@/components/ui/Card';
 import Badge from '@/components/ui/Badge';
 import Button, { buttonVariants } from '@/components/ui/Button';
 import Tag from '@/components/ui/Tag';
+import PreferredSkillTag, { PreferredSkillsIcon } from '@/components/jobs/PreferredSkillTag';
 import Tabs from '@/components/ui/Tabs';
 import Modal from '@/components/ui/Modal';
 import Skeleton from '@/components/ui/Skeleton';
@@ -75,11 +77,13 @@ import {
   jobPostedAt,
 } from '@/lib/utils';
 import { formatSalaryAsLPA, jobLanguageName } from '@/utils/format';
-import { publicJobUrl, shareLink } from '@/lib/share';
+import { applicantsLabel, openingsLabel, salaryHidden } from '@/lib/job-stats';
+import { startJobShare } from '@/lib/job-share';
 import { analytics } from '@/lib/analytics/track';
 import type { ApiError } from '@/types/api';
 import type { Job, SalaryType, ScreeningAnswerInput } from '@/types/job';
 import ExternalApplyLink from '@/components/jobs/ExternalApplyLink';
+import { formFailed } from '@/lib/analytics/funnel';
 
 const APP_URL = process.env.NEXT_PUBLIC_APP_URL || 'https://hireadda.in';
 
@@ -249,6 +253,7 @@ export default function JobDetailPage() {
     const requiredQs = (job?.screeningQuestions || []).filter((q) => q.isRequired);
     for (const q of requiredQs) {
       if (!screeningAnswers[q.id]?.trim()) {
+        formFailed('job_apply', 'VALIDATION', { step: 'screening' });
         showToast.error(`Please answer: "${q.question}"`);
         return;
       }
@@ -319,9 +324,11 @@ export default function JobDetailPage() {
   };
 
   // The public page, which anyone can open (this page needs a login); a
-  // private posting has none, so its own address.
-  const handleShare = () =>
-    job ? shareLink(job.title, publicJobUrl(job) ?? window.location.href) : undefined;
+  // private posting has none, so its own address. A followed link of its own
+  // (lib/job-share.ts).
+  const handleShare = () => {
+    if (job) startJobShare(job, 'CANDIDATE_JOB_PAGE', { allowPageLink: true });
+  };
 
   const tabs = [
     { key: 'description', label: 'Description' },
@@ -514,16 +521,32 @@ export default function JobDetailPage() {
                   </span>
                   <span className="flex items-center gap-1">
                     <IndianRupee className="h-4 w-4" />
-                    {(job.currency || 'INR').toUpperCase() === 'INR' && job.salaryType === 'ANNUAL'
-                      ? formatSalaryAsLPA(job.salaryMin, job.salaryMax)
-                      : formatSalaryRange(job.salaryMin, job.salaryMax, job.currency)}
-                    {job.salaryNegotiable && (
+                    {salaryHidden(job)
+                      ? 'Not Disclosed'
+                      : (job.currency || 'INR').toUpperCase() === 'INR' &&
+                          job.salaryType === 'ANNUAL'
+                        ? formatSalaryAsLPA(job.salaryMin, job.salaryMax)
+                        : formatSalaryRange(job.salaryMin, job.salaryMax, job.currency)}
+                    {job.salaryNegotiable && !salaryHidden(job) && (
                       <span className="ml-1 text-[var(--success)]">(Negotiable)</span>
                     )}
                   </span>
                   <span className="flex items-center gap-1">
                     <Clock className="h-4 w-4" /> {formatRelativeDate(jobPostedAt(job))}
                   </span>
+                  {/* Openings, and applicants as a band (never the exact number) */}
+                  {openingsLabel(job.numberOfOpenings) && (
+                    <span className="flex items-center gap-1">
+                      <UserPlus className="h-4 w-4" /> {openingsLabel(job.numberOfOpenings)}
+                    </span>
+                  )}
+                  {applicantsLabel(job.applicantsBand) && (
+                    <Tooltip content="People who applied on Hire Adda, rounded down">
+                      <span className="flex items-center gap-1">
+                        <Users className="h-4 w-4" /> {applicantsLabel(job.applicantsBand)}
+                      </span>
+                    </Tooltip>
+                  )}
                 </div>
                 <div className="mt-3 flex flex-wrap gap-1.5">
                   {job.type && jobTypeKnown(job) && (
@@ -726,10 +749,14 @@ export default function JobDetailPage() {
             )}
             {(job.niceToHaveSkills?.length ?? 0) > 0 && (
               <div className={(job.skillsRequired?.length ?? 0) > 0 ? 'mt-4' : ''}>
-                <h3 className="mb-2 text-sm font-semibold text-[var(--text)]">Nice to Have</h3>
+                <h3 className="mb-2 flex items-center gap-1.5 text-sm font-semibold text-[var(--text)]">
+                  <PreferredSkillsIcon />
+                  Preferred Skills
+                  <span className="font-normal text-[var(--text-muted)]">(nice to have)</span>
+                </h3>
                 <div className="flex flex-wrap gap-1.5">
                   {job.niceToHaveSkills.map((skill) => (
-                    <Tag key={skill} label={skill} variant="outline" />
+                    <PreferredSkillTag key={skill} skill={skill} />
                   ))}
                 </div>
               </div>
@@ -837,6 +864,12 @@ export default function JobDetailPage() {
                 <span className="text-[var(--text)]">{formatDate(job.applicationDeadline)}</span>
               </div>
             )}
+            {job.expiresAt && (
+              <div className="flex justify-between">
+                <span className="text-[var(--text-muted)]">Listing Open Until</span>
+                <span className="text-[var(--text)]">{formatDate(job.expiresAt)}</span>
+              </div>
+            )}
           </div>
 
           {/* Specific Degrees */}
@@ -882,18 +915,6 @@ export default function JobDetailPage() {
               <div className="flex flex-wrap gap-1.5">
                 {job.tags.map((tag) => (
                   <Tag key={tag} label={tag} size="sm" />
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* Job Perks */}
-          {(job.jobPerks?.length ?? 0) > 0 && (
-            <div className="mt-3">
-              <p className="mb-1.5 text-xs text-[var(--text-muted)]">Job Perks</p>
-              <div className="flex flex-wrap gap-1.5">
-                {job.jobPerks.map((perk) => (
-                  <Tag key={perk} label={perk} size="sm" variant="success" />
                 ))}
               </div>
             </div>
@@ -1022,10 +1043,13 @@ export default function JobDetailPage() {
                 {job.benefits ? (
                   <div dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(job.benefits) }} />
                 ) : (
-                  <p className="text-[var(--text-muted)]">No benefits information listed.</p>
+                  (job.jobPerks?.length ?? 0) === 0 &&
+                  !job.relocationAssistance && (
+                    <p className="text-[var(--text-muted)]">No benefits information listed.</p>
+                  )
                 )}
-                {job.jobPerks.length > 0 && (
-                  <div className="mt-4">
+                {(job.jobPerks?.length ?? 0) > 0 && (
+                  <div className={job.benefits ? 'mt-4' : undefined}>
                     <h3 className="text-base font-semibold text-[var(--text)]">Perks</h3>
                     <div className="mt-2 flex flex-wrap gap-1.5">
                       {job.jobPerks.map((perk) => (
@@ -1104,8 +1128,8 @@ export default function JobDetailPage() {
                             count={(job.company as { totalReviews?: number }).totalReviews ?? 0}
                             size="xs"
                             href={
-                              (job.company as { slug?: string | null }).slug
-                                ? `/companies/${encodeURIComponent((job.company as { slug?: string | null }).slug!)}/reviews`
+                              job.company.slug && job.company.publicSearchable !== false
+                                ? `/companies/${encodeURIComponent(job.company.slug)}/reviews`
                                 : undefined
                             }
                           />
@@ -1155,20 +1179,24 @@ export default function JobDetailPage() {
                         SEO surface when a slug exists, or the legacy
                         /company/{id} route which 301-redirects to the
                         slug URL when available. Plan §13 risk #25:
-                        "Job → Company tab → Profile button entry path". */}
-                    <div>
-                      <Link
-                        href={
-                          job.company.slug
-                            ? `/companies/${job.company.slug}`
-                            : `/company/${job.company.id}`
-                        }
-                        className="bg-primary/10 text-primary hover:bg-primary/20 inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors"
-                      >
-                        View full company profile
-                        <ChevronRight className="h-3.5 w-3.5" />
-                      </Link>
-                    </div>
+                        "Job → Company tab → Profile button entry path".
+                        None when the company hid its page (Settings →
+                        Privacy) or is under review: there is no page. */}
+                    {job.company.publicSearchable !== false && (
+                      <div>
+                        <Link
+                          href={
+                            job.company.slug
+                              ? `/companies/${job.company.slug}`
+                              : `/company/${job.company.id}`
+                          }
+                          className="bg-primary/10 text-primary hover:bg-primary/20 inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors"
+                        >
+                          View full company profile
+                          <ChevronRight className="h-3.5 w-3.5" />
+                        </Link>
+                      </div>
+                    )}
                     {job.company.description && (
                       <p className="line-clamp-4 text-sm leading-relaxed text-[var(--text-secondary)]">
                         {job.company.description}
@@ -1345,6 +1373,7 @@ export default function JobDetailPage() {
           onClose={closeApplyForm}
           title="Apply to this Job"
           size="md"
+          trackForm="job_apply"
           footer={
             <div className="flex justify-end gap-3">
               <Button variant="outline" onClick={closeApplyForm} tooltip="Cancel application">

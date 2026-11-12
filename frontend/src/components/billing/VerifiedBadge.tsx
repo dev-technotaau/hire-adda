@@ -1,23 +1,23 @@
 'use client';
 
-import { BadgeCheck, ShieldCheck } from 'lucide-react';
+import Link from 'next/link';
+import { BadgeCheck, Clock, ShieldCheck } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import Tooltip from '@/components/ui/Tooltip';
-import { useEntitlements } from '@/hooks/use-entitlements';
 import { useUpgradeModal } from '@/components/billing/UpgradeModal';
+import { useCandidateBadge } from '@/hooks/use-candidate-badge';
+import { BADGE_WAITING_COPY, CANDIDATE_BADGE_FEATURE, ID_CHECK_HREF } from '@/lib/candidate-badge';
 
 interface Props {
   /**
-   * When true, the *current user* is the candidate being shown — render a
-   * "Get verified" CTA pill if they don't have Premium. When false (e.g.
-   * employer viewing someone else's profile), render NOTHING for unverified
-   * candidates.
+   * The signed-in candidate's own profile: the badge when it shows, else
+   * what it waits on (their ID check, or Candidate Premium).
    */
   isOwnProfile?: boolean;
   /**
-   * If known externally (e.g. derived from a public candidate row), pass it
-   * here. When omitted, falls back to the current user's entitlement
-   * snapshot. Recruiter-facing pages should always pass this explicitly.
+   * Someone else's profile (an employer's view): the API's
+   * `hasVerifiedBadge`, Candidate Premium on an ID check that stands.
+   * Nothing renders without it.
    */
   isVerified?: boolean;
   size?: 'sm' | 'md' | 'lg';
@@ -31,15 +31,15 @@ const SIZES = {
 };
 
 /**
- * Verified candidate badge — drives a major Premium-conversion lever.
+ * Candidate Premium's Verified badge (lib/candidate-badge.ts). It shows only
+ * with the plan AND an ID check that stands, so it always means "Hire Adda
+ * checked this person's government ID".
  *
- * Behaviour:
- *   - Verified user → solid blue badge with checkmark + "Verified" label.
- *   - Free user looking at their own profile → faded outline badge with
- *     a "Get verified" pill that opens the upgrade modal targeted at
- *     `feature.candidate_verified_badge`.
- *   - Free user looked at by someone else → renders nothing (we only show
- *     a positive trust signal; the absence is the implicit message).
+ *   - Shown → solid badge with a check and "Verified".
+ *   - Own profile, on Premium, ID not verified yet → a link to the ID check
+ *     saying what the badge waits on.
+ *   - Own profile, not on Premium → a pill that opens the Premium offer.
+ *   - Someone else's profile without it → nothing (only a positive signal).
  */
 export default function VerifiedBadge({
   isOwnProfile = false,
@@ -47,25 +47,22 @@ export default function VerifiedBadge({
   size = 'md',
   className,
 }: Props) {
-  const { hasFeature } = useEntitlements();
+  const own = useCandidateBadge();
   const upgrade = useUpgradeModal();
-
-  // Source of truth: prefer explicit prop, else entitlement snapshot.
-  const verified =
-    typeof isVerified === 'boolean' ? isVerified : hasFeature('feature.candidate_verified_badge');
   const sizing = SIZES[size];
+  const shows = isOwnProfile ? own.showsBadge : Boolean(isVerified);
 
-  if (verified) {
-    // Solid brand-primary background + white text in BOTH light and
-    // dark modes. The earlier design (bg-blue-100 + text-blue-700 +
-    // dark: variants) was washed out for users on dark-mode systems
-    // because Tailwind v4 enables `dark:` based on prefers-color-scheme
-    // by default — light-blue-on-light-blue with the dark variant
-    // mixing in produced a low-contrast chip. Solid brand colour
-    // sidesteps the cross-mode issue and gives the badge clear
-    // recognisability against any background.
+  if (shows) {
+    // Solid brand-primary background + white text in both light and dark
+    // modes (a light-blue chip washed out under dark mode).
     return (
-      <Tooltip content="Verified candidate — Hire Adda Premium">
+      <Tooltip
+        content={
+          isOwnProfile
+            ? 'Your ID is verified and you are on Candidate Premium: employers see this badge'
+            : 'Verified: Hire Adda checked this candidate’s government ID'
+        }
+      >
         <span
           className={cn(
             'inline-flex items-center rounded-full font-semibold',
@@ -82,21 +79,58 @@ export default function VerifiedBadge({
     );
   }
 
-  // Free user — only render the upsell pill on their OWN profile.
-  if (!isOwnProfile) return null;
+  // Someone else's profile, or still loading: only a positive signal
+  if (!isOwnProfile || !own.isCandidate || own.isLoading) return null;
 
+  // On Premium: the badge waits on the ID check (verifying is free)
+  if (own.premium) {
+    const waiting = own.idCheck === 'verified' ? null : BADGE_WAITING_COPY[own.idCheck];
+    if (!waiting) return null;
+    const label =
+      own.idCheck === 'in_review'
+        ? 'Badge after ID check'
+        : own.idCheck === 'changes_requested'
+          ? 'Update ID check'
+          : 'Verify ID for badge';
+    return (
+      <Tooltip content={waiting.body}>
+        <Link
+          href={own.idCheck === 'none' ? ID_CHECK_HREF : '/candidate/verification'}
+          className={cn(
+            'inline-flex items-center rounded-full border font-semibold',
+            'border-[var(--primary)]/40 bg-[var(--primary)]/10 text-[var(--primary)]',
+            'transition-colors hover:bg-[var(--primary)]/20',
+            sizing.badge,
+            sizing.gap,
+            className,
+          )}
+        >
+          {own.idCheck === 'in_review' ? (
+            <Clock size={sizing.icon} strokeWidth={2.5} />
+          ) : (
+            <ShieldCheck size={sizing.icon} strokeWidth={2.5} />
+          )}
+          {label}
+        </Link>
+      </Tooltip>
+    );
+  }
+
+  // Not on Premium: the badge comes with it, once the ID is verified
   return (
     <>
-      <Tooltip content="Get verified with Premium — recruiters trust verified profiles 3× more">
+      <Tooltip
+        content={
+          own.idCheck === 'verified'
+            ? 'Your ID is verified. With Candidate Premium, employers also see the Verified badge on your profile.'
+            : 'The Verified badge comes with Candidate Premium and shows once your ID is verified (verifying is free).'
+        }
+      >
         <button
           type="button"
-          onClick={() => upgrade.open({ feature: 'feature.candidate_verified_badge' })}
-          // Solid brand-orange gradient + white text gives high contrast
-          // (≥ 7:1 on the brand secondary scale — well above WCAG AA for
-          // small text) AND the pill reads as an actionable CTA rather
-          // than a passive informational chip. Previous design was a
-          // cream-on-brown outline pill that blended into the surrounding
-          // profile chrome and undersold the Premium feature.
+          onClick={() => upgrade.open({ feature: CANDIDATE_BADGE_FEATURE })}
+          // Solid brand-orange gradient + white text: high contrast, and
+          // it reads as an action rather than a passive chip
           className={cn(
             'group inline-flex items-center rounded-full font-semibold',
             'bg-gradient-to-r from-[var(--secondary)] to-[var(--secondary-dark)] text-white',
@@ -113,7 +147,7 @@ export default function VerifiedBadge({
             className="text-white transition-transform group-hover:rotate-[-8deg]"
             strokeWidth={2.5}
           />
-          Get Verified
+          Get Verified badge
         </button>
       </Tooltip>
       {upgrade.modal}

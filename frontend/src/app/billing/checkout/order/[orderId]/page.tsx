@@ -23,6 +23,8 @@ import { useListHref } from '@/hooks/use-url-state';
 import { formatPaise } from '@/types/billing';
 import type { OrderDetail, OrderStatus } from '@/types/order';
 import type { ApiError } from '@/types/api';
+import { analytics } from '@/lib/analytics/track';
+import { formFailed, formSucceeded, trackFunnelStep } from '@/lib/analytics/funnel';
 
 type Phase =
   | 'loading'
@@ -95,6 +97,7 @@ export default function ResumeCheckoutPage() {
       // Always retry through the backend so we get a valid Razorpay order id
       // (the original may have expired even if our row hasn't).
       const retried = await orderService.retry(order.id);
+      trackFunnelStep('checkout', 'payment', { props: { retry: true } });
       const result = await openRazorpayCheckout({
         key: retried.razorpay.keyId,
         order_id: retried.razorpay.orderId,
@@ -110,9 +113,37 @@ export default function ResumeCheckoutPage() {
         razorpay_payment_id: result.razorpay_payment_id,
         razorpay_signature: result.razorpay_signature,
       });
+      // Conversion: a purchase on retry (the API records it too, same key)
+      const paid = retried.razorpay.amount / 100;
+      trackFunnelStep('checkout', 'success', { props: { retry: true } });
+      formSucceeded('checkout', { retry: true });
+      analytics.track(
+        {
+          name: 'purchase',
+          props: {
+            orderId: retried.order.id,
+            planCode: order.plan?.code ?? 'unknown',
+            valueInr: paid,
+            currency: retried.razorpay.currency || 'INR',
+          },
+        },
+        {
+          dedupeKey: `purchase:${retried.order.id}`,
+          ...(order.plan?.code ? { subject: order.plan.code } : {}),
+          value: paid,
+          currency: retried.razorpay.currency || 'INR',
+        },
+      );
       setPhase('success');
       router.replace(`/billing/orders/${retried.order.id}?from=checkout`);
     } catch (err) {
+      formFailed(
+        'checkout',
+        err instanceof Error && err.message === 'CHECKOUT_DISMISSED'
+          ? 'PAYMENT_DISMISSED'
+          : 'PAYMENT_FAILED',
+        { retry: true },
+      );
       let msg = 'Checkout failed — please try again.';
       if (err instanceof Error) {
         msg =

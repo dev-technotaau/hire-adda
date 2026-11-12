@@ -52,7 +52,12 @@ function nextWithCsp(): NextResponse {
   // provider. Updating a provider? Touch the matching block + the
   // corresponding <ProviderPixel> component, never one without the other.
   //
-  //   Google Analytics 4 + GTM …… google-analytics.com, googletagmanager.com
+  //   Google Analytics 4 + GTM …… *.google-analytics.com (regional
+  //                                collection), *.analytics.google.com,
+  //                                *.googletagmanager.com
+  //   Google Ads …………………………… googleadservices.com, *.g.doubleclick.net,
+  //                                td.doubleclick.net (frame), google.com,
+  //                                google.co.in (conversion pings)
   //   Facebook Pixel ……………………… connect.facebook.net, facebook.com (px),
   //                                facebook.com (tr beacon image)
   //   Microsoft Clarity ………………… clarity.ms, c.clarity.ms, c.bing.com
@@ -98,6 +103,8 @@ function nextWithCsp(): NextResponse {
       `script-src 'nonce-${nonce}' 'strict-dynamic' 'unsafe-inline' 'unsafe-eval' 'self'`,
       // GA + GTM
       'https://www.googletagmanager.com https://www.google-analytics.com',
+      // Google Ads conversion tracking and remarketing (gtag)
+      'https://www.googleadservices.com https://googleads.g.doubleclick.net https://www.google.com',
       // Facebook
       'https://connect.facebook.net',
       // Firebase / Google sign-in
@@ -150,8 +157,12 @@ function nextWithCsp(): NextResponse {
       'https://res.cloudinary.com https://assets.hireadda.in https://lh3.googleusercontent.com',
       // Facebook beacons
       'https://www.facebook.com',
-      // GA / GTM image beacons
-      'https://www.google-analytics.com https://www.googletagmanager.com',
+      // GA / GTM image beacons (GA4 also collects on regional hosts:
+      // region1.google-analytics.com and the like)
+      'https://*.google-analytics.com https://*.googletagmanager.com',
+      // Google Ads conversion pings and remarketing (the country domain
+      // too: Google sends Indian visitors' pings to google.co.in)
+      'https://*.g.doubleclick.net https://www.googleadservices.com https://www.google.com https://www.google.co.in',
       // Vercel live
       'https://vercel.live https://vercel.com',
       // Razorpay
@@ -183,6 +194,10 @@ function nextWithCsp(): NextResponse {
       'https://*.i.posthog.com',
       // Adobe AAM
       'https://*.demdex.net https://*.everesttech.net https://*.omtrdc.net',
+      // OpenStreetMap map tiles: the job and candidate map views (Leaflet).
+      // Without these every tile was blocked and the map area stayed blank.
+      // The a/b/c subdomains are OSM's older tile hosts.
+      'https://tile.openstreetmap.org https://*.tile.openstreetmap.org',
     ].join(' '),
     "font-src 'self' https://fonts.gstatic.com https://vercel.live",
     // Notification sounds (e.g. the WhatsApp inbox inbound beep) are short
@@ -191,8 +206,10 @@ function nextWithCsp(): NextResponse {
     "media-src 'self' data: blob:",
     [
       `connect-src 'self' ${apiUrl} ${wsUrl}`,
-      // GA + GTM
-      'https://www.google-analytics.com https://www.googletagmanager.com',
+      // GA + GTM (GA4 collects on regional and analytics.google.com hosts too)
+      'https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com',
+      // Google Ads conversions, enhanced conversions and remarketing
+      'https://*.g.doubleclick.net https://www.googleadservices.com https://www.google.com https://www.google.co.in',
       // Facebook
       'https://connect.facebook.net https://www.facebook.com',
       // Turnstile + Cloudflare Insights
@@ -233,6 +250,9 @@ function nextWithCsp(): NextResponse {
       'https://*.i.posthog.com',
       // Adobe Analytics + AAM
       'https://*.adobedc.net https://*.demdex.net https://*.omtrdc.net https://*.everesttech.net',
+      // OpenStreetMap's place names (Nominatim): "Use my location" turns the
+      // coordinates into a city, and the candidate search lists nearby ones
+      'https://nominatim.openstreetmap.org',
       firebaseDbWildcard,
     ]
       .filter(Boolean)
@@ -244,7 +264,9 @@ function nextWithCsp(): NextResponse {
     // `https://assets.hireadda.in` is the R2 public bucket where
     // already-uploaded resumes live — same iframe preview, just from
     // the hosted URL instead of a blob.
-    `frame-src 'self' blob: https://assets.hireadda.in https://www.googletagmanager.com https://challenges.cloudflare.com https://vercel.live https://*.firebaseapp.com https://api.razorpay.com https://checkout.razorpay.com https://*.contentsquare.net https://*.adobedc.net https://*.demdex.net${firebaseDbRegion ? ` https://*.${firebaseDbRegion}` : ''}`,
+    // YouTube (its no-cookie player) and Vimeo: a company page's video
+    // plays in their embedded players (lib/video-embed.ts, 12 Nov 2026).
+    `frame-src 'self' blob: https://assets.hireadda.in https://www.googletagmanager.com https://td.doubleclick.net https://*.g.doubleclick.net https://challenges.cloudflare.com https://vercel.live https://*.firebaseapp.com https://api.razorpay.com https://checkout.razorpay.com https://*.contentsquare.net https://*.adobedc.net https://*.demdex.net https://www.youtube-nocookie.com https://www.youtube.com https://player.vimeo.com${firebaseDbRegion ? ` https://*.${firebaseDbRegion}` : ''}`,
     "worker-src 'self' blob:",
     "manifest-src 'self'",
     "object-src 'none'",
@@ -292,6 +314,10 @@ const publicPaths = [
   '/refund-policy',
   '/accessibility',
   '/disclaimer',
+  // Security and the vulnerability disclosure policy (security.txt's Policy)
+  '/security',
+  // Legal & Docs: every policy and docs page in one place
+  '/legal',
   // Enterprise "Contact Sales" page — sits under /billing/* but is
   // intentionally guest-accessible (B2B lead capture). The page itself
   // renders DashboardLayout for logged-in users and PublicLayout for

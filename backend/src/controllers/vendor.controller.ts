@@ -3,6 +3,7 @@ import type { VendorLeadStatus } from '@prisma/client';
 import * as vendorService from '../services/vendor.service';
 import { AppError, BadRequestError } from '../exceptions';
 import { companyOwnerIdOf } from '../services/employer-context.service';
+import { trackServerEvent } from '../tracking/ingest';
 
 /**
  * Vendor Connect is the company's: its vendor profile, lead inbox, requests
@@ -352,6 +353,17 @@ export const matchAndSend = async (
       vendorIds: strings(req.body?.vendorIds),
       limit: req.body?.limit ? Number(req.body.limit) : undefined,
     });
+    // Conversion: a requirement sent to matching vendors (src/tracking)
+    if ((result as { matched?: number }).matched) {
+      void trackServerEvent(
+        req.user.id,
+        {
+          name: 'vendor_lead',
+          params: { kind: 'matched', vendors: (result as { matched: number }).matched },
+        },
+        { subject: 'matched' }
+      );
+    }
     res.status(201).json({ status: 'success', data: result });
   } catch (err) {
     next(err);
@@ -391,6 +403,12 @@ export const sendLead = async (req: Request, res: Response, next: NextFunction):
       contactPhone: req.body?.contactPhone,
       jobPostId: req.body?.jobPostId,
     });
+    // Conversion: an employer's lead to a vendor (src/tracking)
+    void trackServerEvent(
+      req.user.id,
+      { name: 'vendor_lead', params: { kind: 'direct' } },
+      { subject: 'direct', dedupeKey: `vendor_lead:${(lead as { id: string }).id}` }
+    );
     res.status(201).json({ status: 'success', data: lead });
   } catch (err) {
     next(err);

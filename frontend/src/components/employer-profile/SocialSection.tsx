@@ -105,7 +105,8 @@ export default function SocialSection({ form, updateField }: SocialSectionProps)
           leftIcon={<Camera className="h-4 w-4" />}
           value={form.companyVideoUrl || ''}
           onChange={(e) => updateField('companyVideoUrl', e.target.value)}
-          helperText="Intro video, office tour, or culture video"
+          // lib/video-embed.ts: these two play on the page; others open as a link
+          helperText="Intro video, office tour, or culture video. A YouTube or Vimeo link plays on your company page; any other link opens in a new tab."
         />
       </div>
     </div>

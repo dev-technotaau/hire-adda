@@ -181,6 +181,7 @@ export default function JobReviewQueue({
           </p>
           <div className="w-full sm:w-72">
             <Input
+              type="search"
               placeholder="Search by job title or company"
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}

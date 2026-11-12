@@ -47,6 +47,8 @@ import SupportAttachmentInput, {
 import HiringEnquiryForm from './HiringEnquiryForm';
 import type { FaqAudience } from '@/data/faqs';
 import type { ApiError } from '@/types/api';
+import { analytics } from '@/lib/analytics/track';
+import { errorCodeOf, formFailed, formSucceeded } from '@/lib/analytics/funnel';
 import type { CallbackWindow, PendingAttachment, TicketCategory } from '@/types/ticket';
 
 const HIRING_OPTION = '__HIRING_ENQUIRY__';
@@ -192,7 +194,16 @@ export default function SupportRequestForm({
     if (!signedIn && TURNSTILE_ON && !turnstileToken)
       next.turnstile = 'Please complete the check below';
     setErrors(next);
-    if (Object.keys(next).length) return;
+    // Conversion tracking: this form's id in the reports (src/tracking)
+    const formId = callback
+      ? 'callback_request'
+      : surface === 'contact-page'
+        ? 'contact'
+        : 'support_ticket';
+    if (Object.keys(next).length) {
+      formFailed(formId, 'VALIDATION', { fields: Object.keys(next).length });
+      return;
+    }
 
     setSubmitting(true);
     const context = captureSupportContext({
@@ -231,10 +242,29 @@ export default function SupportRequestForm({
       }
       setResult(done);
       setAttachments([]);
+      formSucceeded(formId, { signedIn, category, callback: Boolean(callback || wantsCall) });
+      // A guest writing in (or asking for a call) is a lead; the API records
+      // it too, under the same key, so the ad platforms count it once
+      if (!signedIn) {
+        analytics.track(
+          {
+            name: 'generate_lead',
+            props: { kind: 'support_ticket', category, callback: Boolean(callback || wantsCall) },
+          },
+          {
+            subject: callback || wantsCall ? 'callback_request' : formId,
+            ...(done.ticketId
+              ? { dedupeKey: `generate_lead:support_ticket:${done.ticketId}` }
+              : {}),
+            userData: { email: email.trim(), phone: wantsCall ? phone.trim() : null },
+          },
+        );
+      }
       onSubmitted?.(done);
       if (done.ticketNumber)
         showToast.success(`Ticket ${done.ticketNumber} created`, "We've emailed you a copy.");
     } catch (err) {
+      formFailed(formId, errorCodeOf(err));
       const fields = apiFieldErrors(err);
       if (Object.keys(fields).length) setErrors(fields);
       showToast.error(
@@ -329,7 +359,15 @@ export default function SupportRequestForm({
   const hint = categoryHint(category);
 
   return (
-    <form ref={formRef} onSubmit={submit} className={cn('space-y-4', className)} noValidate>
+    <form
+      ref={formRef}
+      onSubmit={submit}
+      className={cn('space-y-4', className)}
+      noValidate
+      data-track-form={
+        callback ? 'callback_request' : surface === 'contact-page' ? 'contact' : 'support_ticket'
+      }
+    >
       {/* Honeypot: hidden from people, filled by bots */}
       <input
         type="text"

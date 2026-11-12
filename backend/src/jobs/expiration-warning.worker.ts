@@ -37,6 +37,7 @@ export async function handleExpirationWarning(job: Job) {
           title: true,
           expiresAt: true,
           companyId: true,
+          lastExpirationWarning: true,
           company: { select: { userId: true } },
         },
         take: 200, // Limit per run
@@ -58,15 +59,22 @@ export async function handleExpirationWarning(job: Job) {
             ((expiringJob.expiresAt as Date).getTime() - now.getTime()) / (24 * 60 * 60 * 1000)
           );
 
-          await notificationService.send({
-            userId: ownerId,
-            title: 'Job Expiring Soon',
-            message: `Your job posting "${expiringJob.title}" expires in ${daysLeft} day${daysLeft !== 1 ? 's' : ''}. Renew it to keep it visible.`,
-            type: 'WARNING',
-            category: 'job',
-            link: `/employer/jobs/${expiringJob.id}`,
-            channels: ['in_app', 'email', 'fcm', 'web_push'],
-          });
+          // The warning repeats daily in-app in the last three days; email and
+          // WhatsApp go once, with the first. A stamp older than that window
+          // is a nudge's (job-engagement-nudge.worker reuses the field).
+          const warnedBefore = expiringJob.lastExpirationWarning;
+          const firstWarning =
+            !warnedBefore || warnedBefore.getTime() < now.getTime() - 3 * 24 * 60 * 60 * 1000;
+          await notificationService.notifyJobExpiring(
+            ownerId,
+            {
+              id: expiringJob.id,
+              title: expiringJob.title,
+              expiresAt: expiringJob.expiresAt as Date,
+            },
+            daysLeft,
+            { firstWarning }
+          );
 
           await prisma.jobPost.update({
             where: { id: expiringJob.id },

@@ -236,9 +236,11 @@ export default async function JobsCatchAllPage({
       ...(data.job.company?.companyName
         ? [
             companySchema({
-              url: data.job.company.slug
-                ? `/companies/${data.job.company.slug}`
-                : `/jobs/${match.fullSlug}`,
+              // Not a hidden company's page (its owner hid it, or it's under review)
+              url:
+                data.job.company.slug && data.job.company.publicSearchable !== false
+                  ? `/companies/${data.job.company.slug}`
+                  : `/jobs/${match.fullSlug}`,
               name: data.job.company.companyName,
               logo: data.job.company.logo ?? undefined,
             }),

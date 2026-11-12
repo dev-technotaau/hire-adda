@@ -190,6 +190,7 @@ export default function SuperAdminEmailCampaignsPage() {
         <div className="flex flex-wrap items-center gap-2">
           <div className="w-full sm:w-64">
             <Input
+              type="search"
               inputSize="sm"
               leftIcon={<Search className="h-4 w-4" />}
               value={q}

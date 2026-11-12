@@ -15,6 +15,7 @@
  */
 import type { Prisma } from '@prisma/client';
 import { env } from '../config/env';
+import { schoolEntry } from '../services/resume-document';
 
 export type Cell = string | number | null;
 
@@ -315,6 +316,30 @@ const DEGREE_LABEL: Record<string, string> = {
   ANY_POSTGRADUATE: 'Any postgraduate',
 };
 
+/** Candidates pick from the jobs' functional areas (the code is stored). */
+const FUNCTIONAL_AREA_LABEL: Record<string, string> = {
+  IT_SOFTWARE: 'IT / Software',
+  IT_HARDWARE: 'IT / Hardware',
+  SALES: 'Sales',
+  MARKETING: 'Marketing',
+  HR: 'Human Resources',
+  FINANCE: 'Finance / Accounting',
+  ITES_BPO: 'ITES / BPO',
+  ENGINEERING: 'Engineering',
+  PRODUCTION: 'Production / Manufacturing',
+  PHARMA: 'Pharma / Biotech',
+  BANKING: 'Banking / Insurance',
+  LEGAL: 'Legal',
+  MEDIA: 'Media / Entertainment',
+  HOSPITALITY: 'Hospitality / Travel',
+  RETAIL: 'Retail',
+  LOGISTICS: 'Logistics / Supply Chain',
+  EDUCATION: 'Education / Training',
+  HEALTHCARE: 'Healthcare',
+  REAL_ESTATE: 'Real Estate',
+  OTHER: 'Other',
+};
+
 const LICENCE_LABEL: Record<string, string> = {
   TWO_WHEELER: 'Two-wheeler',
   FOUR_WHEELER: 'Four-wheeler',
@@ -450,7 +475,9 @@ export const FIELDS: FieldDef[] = [
     key: 'functionalArea',
     label: 'Functional area',
     group: 'career',
-    value: (c) => c.functionalArea,
+    // A code since candidates pick from the jobs' list; one typed before shows as written
+    value: (c) =>
+      c.functionalArea ? (FUNCTIONAL_AREA_LABEL[c.functionalArea] ?? c.functionalArea) : null,
   },
   {
     key: 'experienceYears',
@@ -613,10 +640,22 @@ export const FIELDS: FieldDef[] = [
     group: 'education',
     heavy: ['education'],
     value: each('education', (e) => {
-      const degree = str(e.degree);
-      const field = str(e.field) ?? str(e.specialization);
       const school = str(e.institution);
-      const what = degree ? `${degree}${field ? ` in ${field}` : ''}` : field;
+      // 10th and 12th keep a board's code in `degree` and a stream's or a
+      // medium's in `field` ("STATE_BOARD in SCIENCE"): read as the resume does
+      const level = e.educationLevel === 'TENTH' || e.educationLevel === 'TWELFTH';
+      let what: string | null;
+      if (level) {
+        const s = schoolEntry(e);
+        if (!s.named && !school) return null;
+        const tenth = e.educationLevel === 'TENTH';
+        const inside = [s.board, tenth ? s.field : undefined].filter(Boolean).join(', ');
+        what = `${s.degree}${inside ? ` (${inside})` : ''}${!tenth && s.field ? ` in ${s.field}` : ''}`;
+      } else {
+        const degree = str(e.degree);
+        const field = str(e.field) ?? str(e.specialization);
+        what = degree ? `${degree}${field ? ` in ${field}` : ''}` : field;
+      }
       const head = what && school ? `${what}, ${school}` : (what ?? school);
       if (!head) return null;
       const when = span(e);

@@ -14,6 +14,8 @@ import { getPlanTier, getPlanTierVisual } from '@/components/billing/plan-theme'
 import { ArrowRight, CheckCircle2, ShieldCheck } from 'lucide-react';
 import type { FaqAudience } from '@/data/faqs';
 import { PLANS_TAG } from '@/lib/cache-tags';
+import BadgeFeatureNote from '@/components/billing/BadgeFeatureNote';
+import FunnelStepMarker from '@/components/analytics/FunnelStepMarker';
 
 export const revalidate = 300;
 
@@ -112,6 +114,8 @@ export default async function PlanDetailPage({ params }: { params: Promise<{ slu
 
   return (
     <PublicLayout>
+      {/* Conversion tracking: the checkout funnel's first step */}
+      <FunnelStepMarker funnel="checkout" step="plans" index={0} />
       <JsonLd id="jsonld-pricing-plan" data={planJsonLd} />
       <div className="under-public-header mx-auto max-w-5xl px-4 py-12 sm:px-6 sm:py-16 lg:px-8">
         <Link
@@ -196,6 +200,7 @@ export default async function PlanDetailPage({ params }: { params: Promise<{ slu
                       {f.description ? (
                         <span className="block text-[var(--text-secondary)]">{f.description}</span>
                       ) : null}
+                      <BadgeFeatureNote featureKey={f.key} />
                     </span>
                   </li>
                 ))}

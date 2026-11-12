@@ -1,8 +1,10 @@
 'use client';
 
 import { useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
+  BadgeCheck,
   ShieldCheck,
   Upload,
   Clock,
@@ -26,12 +28,21 @@ import FileUpload from '@/components/ui/FileUpload';
 import Skeleton from '@/components/ui/Skeleton';
 import EmptyState from '@/components/ui/EmptyState';
 import { showToast } from '@/components/ui/Toast';
+import MaskedAadhaarNote from '@/components/verification/MaskedAadhaarNote';
 import VerificationDocumentButton from '@/components/verification/VerificationDocumentButton';
 import VerificationTimeline from '@/components/verification/VerificationTimeline';
 import { verificationService } from '@/services/verification.service';
+import { useCandidateBadge } from '@/hooks/use-candidate-badge';
+import { useAuthStore } from '@/store/auth.store';
 import { QUERY_KEYS, FILE_LIMITS } from '@/constants/config';
 import { formatDate } from '@/lib/utils';
-import { ID_DOCUMENT_OPTIONS, displayStatus, isOpen, type DisplayStatus } from '@/lib/verification';
+import {
+  ID_DOCUMENT_OPTIONS,
+  RETENTION_SENTENCE,
+  displayStatus,
+  isOpen,
+  type DisplayStatus,
+} from '@/lib/verification';
 import type { IdDocumentType, VerificationRequest, VerificationType } from '@/types/verification';
 import type { ApiError } from '@/types/api';
 
@@ -48,13 +59,14 @@ const typeDescriptions: Record<
 > = {
   IDENTITY: {
     description:
-      'Verify your identity with a government-issued ID such as Aadhaar card, PAN card, passport, or driving license.',
-    documents: 'Accepted: Aadhaar, PAN, Passport, Driving License (PDF, JPG, PNG, WebP)',
+      'Verify your identity with a government-issued ID such as a masked Aadhaar card, PAN card, passport, or driving licence. Once approved, employers see “ID verified” on your profile, and with Candidate Premium, the Verified badge.',
+    documents:
+      'Accepted: masked Aadhaar, PAN, Passport, Driving Licence, Voter ID (PDF, JPG, PNG, WebP)',
     icon: Fingerprint,
   },
   EMPLOYMENT: {
     description:
-      'Verify your employment history with an offer letter, experience letter, or payslip from your employer.',
+      'Verify your employment history with an offer letter, experience letter, or payslip from your employer. Once approved, employers see this job marked as verified on your profile.',
     documents: 'Accepted: Offer Letter, Experience Letter, Payslip (PDF, JPG, PNG, WebP)',
     icon: Briefcase,
   },
@@ -80,14 +92,22 @@ const DOCUMENT_ACCEPT = {
 
 const text = (value: unknown) => (typeof value === 'string' ? value : '');
 
+/** Employment checks with our team at once, one per company (the API's limit). */
+const MAX_OPEN_EMPLOYMENT_CHECKS = 3;
+
 export default function CandidateVerificationPage() {
   const queryClient = useQueryClient();
-  const [showForm, setShowForm] = useState(false);
+  // From a "verify your ID" prompt (?start=IDENTITY): open on the identity
+  // form (the type the form starts with)
+  const search = useSearchParams();
+  const [showForm, setShowForm] = useState(() => search?.get('start') === 'IDENTITY');
   /** The request being updated after "changes requested"; null for a new one */
   const [updating, setUpdating] = useState<VerificationRequest | null>(null);
   const [selectedType, setSelectedType] = useState<VerificationType>('IDENTITY');
   const [documentFile, setDocumentFile] = useState<File | null>(null);
   const [documentType, setDocumentType] = useState<IdDocumentType>('AADHAAR');
+  /** The name as printed on the ID (reviewers compare it with the account's) */
+  const [fullName, setFullName] = useState('');
   const [employment, setEmployment] = useState({
     companyName: '',
     designation: '',
@@ -100,6 +120,9 @@ export default function CandidateVerificationPage() {
     queryKey: QUERY_KEYS.VERIFICATIONS.MINE,
     queryFn: () => verificationService.getMyVerifications(),
   });
+  // Candidate Premium's Verified badge waits on the ID check (lib/candidate-badge.ts)
+  const badge = useCandidateBadge();
+  const user = useAuthStore((s) => s.user);
 
   const verifications = data?.data || [];
 
@@ -107,12 +130,13 @@ export default function CandidateVerificationPage() {
     setShowForm(false);
     setUpdating(null);
     setDocumentFile(null);
+    setFullName('');
     setEmployment({ companyName: '', designation: '', startDate: '', endDate: '', hrEmail: '' });
   };
 
   const details = (): Record<string, unknown> =>
     selectedType === 'IDENTITY'
-      ? { documentType }
+      ? { documentType, ...(fullName.trim() ? { fullName: fullName.trim() } : {}) }
       : Object.fromEntries(Object.entries(employment).filter(([, v]) => v.trim()));
 
   const submitMutation = useMutation({
@@ -144,6 +168,11 @@ export default function CandidateVerificationPage() {
   });
 
   const handleSubmit = () => {
+    // An employment check proves a job at a company, which employers then see
+    if (selectedType === 'EMPLOYMENT' && !employment.companyName.trim()) {
+      showToast.error('Name the company you worked at');
+      return;
+    }
     if (!documentFile && (!updating || selectedType === 'IDENTITY')) {
       showToast.error('Please upload a supporting document');
       return;
@@ -156,6 +185,7 @@ export default function CandidateVerificationPage() {
     setSelectedType(v.type);
     setDocumentFile(null);
     setDocumentType((text(v.data?.documentType) as IdDocumentType) || 'AADHAAR');
+    setFullName(text(v.data?.fullName));
     setEmployment({
       companyName: text(v.data?.companyName),
       designation: text(v.data?.designation),
@@ -179,7 +209,32 @@ export default function CandidateVerificationPage() {
     typeOptions.find((o) => o.value === type)?.label || type;
 
   const typeInfo = typeDescriptions[selectedType];
-  const blocked = !updating && hasOpenOfType(selectedType);
+  // A verified ID stands until revoked; jobs are checked up to three at once
+  const idVerified = verifications.some(
+    (v: VerificationRequest) => v.type === 'IDENTITY' && v.status === 'APPROVED' && !v.revokedAt,
+  );
+  const openEmployment = verifications.filter(
+    (v: VerificationRequest) => v.type === 'EMPLOYMENT' && isOpen(v),
+  ).length;
+  const blockedReason = updating
+    ? null
+    : selectedType === 'IDENTITY'
+      ? idVerified
+        ? 'Your ID is already verified.'
+        : hasOpenOfType('IDENTITY')
+          ? 'You already have an open identity verification request.'
+          : null
+      : openEmployment >= MAX_OPEN_EMPLOYMENT_CHECKS
+        ? `You have ${openEmployment} employment checks with our team already. Add another once one of them is decided.`
+        : null;
+  const blocked = Boolean(blockedReason);
+  const accountName = [user?.firstName, user?.lastName].filter(Boolean).join(' ');
+
+  /** A new request: on a job when the ID is already verified, else on the ID */
+  const openNewRequest = () => {
+    setSelectedType(idVerified ? 'EMPLOYMENT' : 'IDENTITY');
+    setShowForm(true);
+  };
 
   return (
     <DashboardLayout requiredRole={['CANDIDATE']}>
@@ -188,12 +243,14 @@ export default function CandidateVerificationPage() {
           <div>
             <h1 className="text-2xl font-bold text-[var(--text)]">Document Verification</h1>
             <p className="mt-1 text-sm text-[var(--text-muted)]">
-              Submit identity and employment documents for verification by our team.
+              Verifying is free. Once our team approves a check, employers see it on your profile:
+              “ID verified”, and each job whose employment we verified. With Candidate Premium, a
+              verified ID also shows the Verified badge.
             </p>
           </div>
           {!showForm && (
             <Button
-              onClick={() => setShowForm(true)}
+              onClick={openNewRequest}
               leftIcon={<ShieldCheck className="h-4 w-4" />}
               tooltip="Submit a new verification request"
             >
@@ -201,6 +258,20 @@ export default function CandidateVerificationPage() {
             </Button>
           )}
         </div>
+
+        {/* On Candidate Premium: where the Verified badge stands */}
+        {badge.premium && !badge.isLoading && (
+          <p className="flex items-start gap-2 rounded-lg border border-[var(--primary)]/30 bg-[var(--primary)]/5 p-3 text-sm text-[var(--text-secondary)]">
+            <BadgeCheck className="mt-0.5 h-4 w-4 shrink-0 text-[var(--primary)]" />
+            {badge.showsBadge
+              ? 'Your ID is verified, so your Verified badge is showing to employers.'
+              : badge.idCheck === 'in_review'
+                ? 'Candidate Premium is active: your Verified badge shows as soon as our team approves your ID check.'
+                : badge.idCheck === 'changes_requested'
+                  ? 'Candidate Premium is active: update your ID check below, and your Verified badge shows once it is approved.'
+                  : 'Candidate Premium is active: verify your ID, and your Verified badge shows once it is approved.'}
+          </p>
+        )}
 
         {/* Request Form */}
         {showForm && (
@@ -238,26 +309,45 @@ export default function CandidateVerificationPage() {
                 </div>
               )}
 
-              {blocked && (
+              {blockedReason && (
                 <div className="flex items-center gap-2 rounded-lg border border-[var(--warning)]/30 bg-[var(--warning-light)] p-3">
-                  <Clock className="h-4 w-4 text-[var(--warning)]" />
-                  <p className="text-sm text-[var(--warning)]">
-                    You already have an open {getTypeLabel(selectedType).toLowerCase()} request.
-                  </p>
+                  <Clock className="h-4 w-4 shrink-0 text-[var(--warning)]" />
+                  <p className="text-sm text-[var(--warning-dark)]">{blockedReason}</p>
                 </div>
               )}
 
               {selectedType === 'IDENTITY' ? (
-                <Select
-                  label="ID you are uploading"
-                  options={ID_DOCUMENT_OPTIONS}
-                  value={documentType}
-                  onChange={(val) => setDocumentType(val as IdDocumentType)}
-                />
+                <>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Select
+                      label="ID you are uploading"
+                      options={ID_DOCUMENT_OPTIONS}
+                      value={documentType}
+                      onChange={(val) => setDocumentType(val as IdDocumentType)}
+                    />
+                    <Input
+                      label="Name as on the ID (optional)"
+                      value={fullName}
+                      maxLength={200}
+                      onChange={(e) => setFullName(e.target.value)}
+                    />
+                  </div>
+                  {/* The ID proves the account's name, which employers see */}
+                  {accountName && (
+                    <p className="text-xs text-[var(--text-muted)]">
+                      The ID must show the name on your account,{' '}
+                      <strong className="text-[var(--text)]">{accountName}</strong>. Employers see
+                      &ldquo;ID verified&rdquo; beside it, and changing your name later removes it
+                      until you verify again.
+                    </p>
+                  )}
+                  {documentType === 'AADHAAR' && <MaskedAadhaarNote />}
+                </>
               ) : (
                 <div className="grid gap-4 sm:grid-cols-2">
                   <Input
-                    label="Company (optional)"
+                    label="Company"
+                    required
                     value={employment.companyName}
                     maxLength={200}
                     onChange={(e) => setEmployment((f) => ({ ...f, companyName: e.target.value }))}
@@ -303,8 +393,10 @@ export default function CandidateVerificationPage() {
               />
               <p className="flex items-start gap-1.5 text-xs text-[var(--text-muted)]">
                 <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                Up to 5 MB. Your document is stored privately and only our verification team can
-                open it.
+                <span>
+                  Up to 5 MB. Your document is stored privately and only our verification team can
+                  open it. {RETENTION_SENTENCE}
+                </span>
               </p>
 
               <div className="flex justify-end gap-3">
@@ -355,7 +447,7 @@ export default function CandidateVerificationPage() {
               description="Submit your identity or employment documents for verification."
               action={
                 <Button
-                  onClick={() => setShowForm(true)}
+                  onClick={openNewRequest}
                   size="sm"
                   tooltip="Submit a new verification request"
                 >
@@ -419,6 +511,13 @@ function CandidateRequestRow({
               <span className="font-medium">Revoked: </span>
               {v.revocationReason}
             </div>
+          )}
+          {v.documentsPurgedAt && (
+            <p className="mt-2 flex items-start gap-1.5 text-xs text-[var(--text-muted)]">
+              <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              Its document was deleted on {formatDate(v.documentsPurgedAt)}: we keep verification
+              files only while they&apos;re needed. The request and its history stay.
+            </p>
           )}
           <div className="mt-2 flex flex-wrap gap-2">
             {v.status === 'REQUESTED_CHANGES' && (

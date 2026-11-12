@@ -621,9 +621,19 @@ async function notifyRefundFailed(refundId: string): Promise<void> {
 
   const superAdmins = await prisma.user.findMany({
     where: { role: Role.SUPER_ADMIN, isActive: true, isSuspended: false },
-    select: { id: true },
+    select: { id: true, email: true, isEmailVerified: true },
   });
   const { notificationService } = await import('./notification.service');
+  const { refundFailedStaffEmail } = await import('../templates/email/billing');
+  const staffLink = `/super-admin/billing/transactions/${refund.paymentId}`;
+  // The email it listed and never sent (11 Nov 2026)
+  const staffEmail = refundFailedStaffEmail({
+    planName: refund.order.plan.name,
+    amountPaise: refund.amountPaise,
+    receiptNumber: refund.order.receiptNumber,
+    refundId: refund.razorpayRefundId ?? refund.id,
+    reviewUrl: `${env.FRONTEND_URL.replace(/\/+$/, '')}${staffLink}`,
+  });
   for (const admin of superAdmins) {
     await notificationService
       .send({
@@ -632,9 +642,21 @@ async function notifyRefundFailed(refundId: string): Promise<void> {
         message: `Razorpay couldn't complete refund ${refund.razorpayRefundId} on order ${refund.order.receiptNumber}. Retry it from the payment's page, or contact the customer.`,
         type: 'ERROR',
         category: 'billing',
-        link: `/super-admin/billing/transactions/${refund.paymentId}`,
+        link: staffLink,
         metadata: workItem('failed-refund', refund.id),
-        channels: ['in_app', 'email', 'fcm'],
+        channels: admin.isEmailVerified
+          ? ['in_app', 'email', 'fcm', 'web_push']
+          : ['in_app', 'fcm', 'web_push'],
+        ...(admin.isEmailVerified
+          ? {
+              emailOptions: {
+                to: admin.email,
+                subject: staffEmail.subject,
+                html: staffEmail.html,
+                text: staffEmail.text,
+              },
+            }
+          : {}),
       })
       .catch((err) =>
         logger.error('Refund failure notice to admins failed', { adminId: admin.id, err })

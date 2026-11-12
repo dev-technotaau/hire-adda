@@ -82,3 +82,56 @@ export function gstinProblem(gstin: string): string | null {
 export function gstinEmbedsPan(gstin: string, pan: string): boolean {
   return gstin.slice(2, 12) === pan;
 }
+
+/** Who holds a PAN, from its 4th character (as the Income Tax Department assigns it). */
+const PAN_HOLDERS: Record<string, string> = {
+  A: 'association of persons',
+  B: 'body of individuals',
+  C: 'company',
+  E: 'limited liability partnership',
+  F: 'firm or LLP',
+  G: 'government body',
+  H: 'Hindu undivided family',
+  J: 'artificial juridical person',
+  K: 'Krish (trust)',
+  L: 'local authority',
+  P: 'individual',
+  T: 'trust',
+};
+
+const withArticle = (label: string) => `${/^[aeiou]/i.test(label) ? 'an' : 'a'} ${label}`;
+
+/**
+ * Whether a PAN's holder (its 4th character) fits the account: an individual
+ * or proprietor has a personal PAN (P); a company with a CIN a company PAN
+ * (C); an LLP (an LLPIN) a firm's (F or E). Null when it fits, or when there
+ * is nothing to compare yet. The API enforces the same rule
+ * (backend utils/legal-identity.ts, `panTypeProblem`), with these words.
+ */
+export function panTypeProblem(f: {
+  pan: string;
+  accountType: string | null | undefined;
+  cin?: string;
+  llpin?: string;
+}): string | null {
+  const pan = f.pan.trim().toUpperCase();
+  if (!isValidPan(pan)) return null;
+  const code = pan[3];
+  const held = `this one belongs to ${withArticle(PAN_HOLDERS[code] ?? 'unknown holder type')} (its 4th character is ${code})`;
+  if (f.accountType === 'INDIVIDUAL') {
+    return code === 'P'
+      ? null
+      : `An individual or proprietor account uses a personal PAN, whose 4th character is P, but ${held}. Enter your personal PAN, or make this a Company / Business account.`;
+  }
+  if (f.cin?.trim()) {
+    return code === 'C'
+      ? null
+      : `A company with a CIN has a company PAN, whose 4th character is C, but ${held}. Enter the company's PAN, or correct the CIN.`;
+  }
+  if (f.llpin?.trim()) {
+    return code === 'F' || code === 'E'
+      ? null
+      : `An LLP has a firm PAN, whose 4th character is F or E, but ${held}. Enter the LLP's PAN, or correct the LLPIN.`;
+  }
+  return null;
+}

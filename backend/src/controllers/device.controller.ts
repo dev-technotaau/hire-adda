@@ -21,7 +21,8 @@ export const registerFcmToken = async (
       req.user.id,
       token,
       platform,
-      deviceName
+      deviceName,
+      req.user.sessionId
     );
 
     res.status(201).json({
@@ -80,7 +81,8 @@ export const registerPushSubscription = async (
       endpoint,
       keys.p256dh,
       keys.auth,
-      userAgent
+      userAgent ?? req.get('user-agent') ?? undefined,
+      req.user.sessionId
     );
 
     res.status(201).json({

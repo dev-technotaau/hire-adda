@@ -4,6 +4,7 @@ import Card from '@/components/ui/Card';
 import PremiumContactCta from '@/components/jobs/PremiumContactCta';
 import { FEATURE_KEYS } from '@/types/entitlement';
 import type { RecruiterContact } from '@/types/job';
+import { PRIVATE } from '@/lib/analytics/privacy';
 
 interface RecruiterContactCardProps {
   contact: RecruiterContact;
@@ -26,7 +27,8 @@ export default function RecruiterContactCard({ contact, jobTitle }: RecruiterCon
 
   return (
     <Card>
-      <div className="p-6">
+      {/* A recruiter's name, email and number: a placeholder in recordings */}
+      <div className="p-6" {...PRIVATE}>
         <h3 className="mb-1 text-sm font-semibold text-[var(--text)]">Recruiter contact</h3>
         <p className="mb-4 text-xs text-[var(--text-muted)]">
           You&apos;ve been moved forward, so you can reach the recruiter directly.
@@ -49,6 +51,7 @@ export default function RecruiterContactCard({ contact, jobTitle }: RecruiterCon
         <div className="space-y-2 text-sm">
           {contact.email && (
             <a
+              data-track-target="hr"
               href={`mailto:${contact.email}`}
               className="hover:text-primary flex items-center gap-2 break-all text-[var(--text-secondary)]"
             >
@@ -58,6 +61,7 @@ export default function RecruiterContactCard({ contact, jobTitle }: RecruiterCon
           )}
           {contact.phone && telHref && (
             <a
+              data-track-target="hr"
               href={telHref}
               className="hover:text-primary flex items-center gap-2 text-[var(--text-secondary)]"
             >
@@ -67,6 +71,7 @@ export default function RecruiterContactCard({ contact, jobTitle }: RecruiterCon
           )}
           {waHref && (
             <a
+              data-track-target="hr"
               href={waHref}
               target="_blank"
               rel="noopener noreferrer"
@@ -89,7 +94,8 @@ export default function RecruiterContactCard({ contact, jobTitle }: RecruiterCon
 export function RecruiterContactLockedCard() {
   return (
     <Card>
-      <div className="p-6">
+      {/* A recruiter's name, email and number: a placeholder in recordings */}
+      <div className="p-6" {...PRIVATE}>
         <h3 className="mb-1 flex items-center gap-2 text-sm font-semibold text-[var(--text)]">
           <Lock className="h-4 w-4 text-[var(--text-muted)]" />
           Recruiter contact

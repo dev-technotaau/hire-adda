@@ -2,9 +2,9 @@
  * Server-safe helpers for the public + employer-preview company-tab UI.
  *
  * Lives in a plain `.ts` module (no `'use client'`) so it's importable
- * from BOTH server components (e.g. `app/companies/[slug]/page.tsx`,
- * `app/employer/profile/preview/page.tsx`) AND client components (e.g.
- * `CompanyDetailTabs.tsx`, `CompanyTabPanels.tsx`).
+ * from BOTH server components (e.g. `app/companies/[slug]/page.tsx`) AND
+ * client components (e.g. `CompanyDetailTabs.tsx`,
+ * `app/employer/profile/preview/page.tsx`).
  *
  * Why this split exists:
  *   Next.js 16 forbids calling functions imported from `'use client'`
@@ -39,6 +39,7 @@ export function deriveAvailableCompanyTabs(c: {
   diversityStatement?: string | null;
   companyCulture?: string | null;
   csrInitiatives?: string | null;
+  employeeResourceGroups?: string[] | null;
   benefits?: string[] | null;
   structuredPerks?: unknown;
   workplacePolicies?: unknown;
@@ -56,7 +57,8 @@ export function deriveAvailableCompanyTabs(c: {
     (c.coreValues?.length ?? 0) > 0 ||
     c.diversityStatement?.trim() ||
     c.companyCulture?.trim() ||
-    c.csrInitiatives?.trim()
+    c.csrInitiatives?.trim() ||
+    (c.employeeResourceGroups ?? []).some((g) => g?.trim())
   ) {
     set.add('culture');
   }

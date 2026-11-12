@@ -28,13 +28,18 @@ import {
  * ~30-line `build()` function, not another copy of this machinery.
  *
  * ── Channels ──
- * Email + in-app + push only. WhatsApp is deliberately absent: every
- * recurring type would need its own MARKETING template, costs per send, and
- * carries block risk on frequency. The event-driven matcher still uses
- * WhatsApp, where the message is timely and expected.
+ * Email + in-app; push only for a digest with `push` (since 11 Nov 2026: the
+ * two that are time-bound and ask for action, saved jobs closing and
+ * applications awaiting). Push can only be turned off as a whole, so a
+ * promotional push would cost the person the alerts that matter. WhatsApp is
+ * deliberately absent: every recurring type would need its own MARKETING
+ * template, costs per send, and carries block risk on frequency. The
+ * event-driven matcher still uses WhatsApp, where the message is timely and
+ * expected.
  */
 
-const CHANNELS: NotificationChannel[] = ['in_app', 'fcm', 'web_push', 'email'];
+const CHANNELS: NotificationChannel[] = ['in_app', 'email'];
+const CHANNELS_WITH_PUSH: NotificationChannel[] = ['in_app', 'fcm', 'web_push', 'email'];
 
 /** Users pulled per page. */
 const BATCH = 200;
@@ -43,6 +48,8 @@ const BATCH = 200;
 interface DigestSpec {
   category: DigestCategory;
   role: 'CANDIDATE' | 'EMPLOYER';
+  /** Push it to the person's browsers and devices too: time-bound, asks for action */
+  push?: boolean;
   /**
    * Produce the notification for this user, or null when there is nothing
    * worth sending. Runs ONLY for users who already passed the policy gate,
@@ -139,7 +146,7 @@ async function runDigest(spec: DigestSpec, now = new Date()) {
             category: spec.category,
             link: payload.link,
             metadata: payload.metadata,
-            channels: CHANNELS,
+            channels: spec.push ? CHANNELS_WITH_PUSH : CHANNELS,
             emailOptions: {
               to: user.email,
               subject: payload.subject,
@@ -272,6 +279,7 @@ export const handleSavedJobsClosingDigest = (job: Job) => {
   return runDigest({
     category: 'saved_jobs_closing',
     role: 'CANDIDATE',
+    push: true,
     async build(user, now) {
       const horizon = new Date(now.getTime() + days(3));
       const saved = await prisma.savedJob.findMany({
@@ -410,6 +418,7 @@ export const handleApplicationsAwaitingDigest = (job: Job) => {
   return runDigest({
     category: 'applications_awaiting',
     role: 'EMPLOYER',
+    push: true,
     async build(user, now) {
       const company = await digestCompany(user.id, 'applications.view');
       if (!company) return null;

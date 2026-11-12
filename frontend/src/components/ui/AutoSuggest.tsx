@@ -13,6 +13,7 @@ import {
 } from 'react';
 import { X, Check, ChevronDown, Trash2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { markWords, matchRank } from '@/lib/search-highlight';
 import Tag from '@/components/ui/Tag';
 import Spinner from '@/components/ui/Spinner';
 import { usePopoverPlacement } from '@/hooks/use-popover-placement';
@@ -86,6 +87,12 @@ interface AutoSuggestProps {
   additionalSections?: AdditionalSuggestSection[];
   /** Sections shown when focused with empty input (mutually exclusive with additionalSections) */
   focusSections?: AdditionalSuggestSection[];
+  /**
+   * The suggestions were matched to the typed text by the server, typos and
+   * other names included ("bombay" → Mumbai): they're kept as given and only
+   * ranked, not re-filtered by their letters. Leave off for local lists.
+   */
+  serverMatched?: boolean;
 }
 
 /* ---------- size styles ---------- */
@@ -122,6 +129,7 @@ const AutoSuggest = forwardRef<AutoSuggestRef, AutoSuggestProps>(
       debounceMs = 200,
       additionalSections = [],
       focusSections = [],
+      serverMatched = false,
     },
     ref,
   ) => {
@@ -256,13 +264,22 @@ const AutoSuggest = forwardRef<AutoSuggestRef, AutoSuggestProps>(
       [isOpen, onInputChange, debounceMs],
     );
 
-    /* ---- build navigable items list ---- */
+    /* ---- build navigable items list ----
+       What fits the typed text best first: starts with it, then has it at a
+       word's start, then anywhere, then a typo away ("banglore" still finds
+       Bangalore). A local list drops what doesn't fit at all; a server's
+       list (serverMatched) was matched there and is only ranked. */
     const query = inputValue.trim().toLowerCase();
-    const allFiltered = suggestions.filter(
-      (s) =>
-        !selectedValues.includes(s.value) &&
-        (!query || s.label.toLowerCase().includes(query) || s.value.toLowerCase().includes(query)),
-    );
+    const rankOf = (s: SuggestOption) =>
+      Math.min(
+        ...[matchRank(s.label, query), matchRank(s.value, query)].map((r) => (r < 0 ? 99 : r)),
+      );
+    const allFiltered = suggestions
+      .filter((s) => !selectedValues.includes(s.value))
+      .map((s, order) => ({ s, order, rank: query ? rankOf(s) : 0 }))
+      .filter((r) => serverMatched || r.rank < 99)
+      .sort((a, b) => a.rank - b.rank || a.order - b.order)
+      .map((r) => r.s);
     const filteredSuggestions = allFiltered.slice(0, 50);
     const hasMoreResults = allFiltered.length > 50;
 
@@ -626,7 +643,6 @@ const AutoSuggest = forwardRef<AutoSuggestRef, AutoSuggestProps>(
                             role="option"
                             aria-selected={activeIndex === globalIdx}
                             onClick={() => handleSelect(option.value)}
-                            onMouseEnter={() => setActiveIndex(globalIdx)}
                             className={cn(
                               'flex w-full items-center gap-2 px-3 py-2 text-left text-sm transition-colors',
                               activeIndex === globalIdx
@@ -673,7 +689,6 @@ const AutoSuggest = forwardRef<AutoSuggestRef, AutoSuggestProps>(
                       role="option"
                       aria-selected={isSelected || activeIndex === i}
                       onClick={() => handleSelect(option.value)}
-                      onMouseEnter={() => setActiveIndex(i)}
                       className={cn(
                         'flex w-full items-center gap-2 px-3 py-2 text-left text-sm transition-colors',
                         activeIndex === i
@@ -729,7 +744,6 @@ const AutoSuggest = forwardRef<AutoSuggestRef, AutoSuggestProps>(
                     role="option"
                     aria-selected={activeIndex === filteredSuggestions.length}
                     onClick={() => handleCreate(inputValue)}
-                    onMouseEnter={() => setActiveIndex(filteredSuggestions.length)}
                     className={cn(
                       'flex w-full items-center gap-2 border-t border-[var(--border)] px-3 py-2 text-left text-sm transition-colors',
                       activeIndex === filteredSuggestions.length
@@ -780,7 +794,6 @@ const AutoSuggest = forwardRef<AutoSuggestRef, AutoSuggestProps>(
                             role="option"
                             aria-selected={isSelected || activeIndex === globalIdx}
                             onClick={() => handleSelect(option.value)}
-                            onMouseEnter={() => setActiveIndex(globalIdx)}
                             className={cn(
                               'flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm transition-colors',
                               activeIndex === globalIdx
@@ -825,6 +838,24 @@ export default AutoSuggest;
 
 function OptionHighlight({ text, query }: { text: string; query: string }) {
   if (!query) return <>{text}</>;
+  // The typed words where a word starts with them (pune in "Navi Mumbai, Pune"),
+  // else the typed text wherever it is
+  const parts = markWords(text, query);
+  if (parts) {
+    return (
+      <>
+        {parts.map((part, i) =>
+          part.marked ? (
+            <span key={i} className="text-primary font-semibold">
+              {part.text}
+            </span>
+          ) : (
+            <span key={i}>{part.text}</span>
+          ),
+        )}
+      </>
+    );
+  }
 
   const lowerText = text.toLowerCase();
   const lowerQuery = query.toLowerCase();

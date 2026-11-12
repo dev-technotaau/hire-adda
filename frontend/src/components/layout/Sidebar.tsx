@@ -41,6 +41,9 @@ import {
   ChevronDown,
   ChevronUp,
   FileBarChart,
+  ScanSearch,
+  Share2,
+  Target,
   HelpCircle,
   Mail,
   MailX,
@@ -90,6 +93,7 @@ import {
   Flag,
   PlugZap,
   UserPlus,
+  Webhook,
 } from 'lucide-react';
 import { cn, resolveActiveNavHref } from '@/lib/utils';
 import { useAuthStore } from '@/store/auth.store';
@@ -617,14 +621,51 @@ function adminConsoleStructure(role: string | undefined): NavStructure {
         href: isSuper ? ROUTES.SUPER_ADMIN.DASHBOARD : ROUTES.ADMIN.DASHBOARD,
         icon: LayoutDashboard,
       },
-      {
-        label: isSuper ? 'Platform Analytics' : 'Analytics',
-        href: isSuper ? ROUTES.SUPER_ADMIN.ANALYTICS : ROUTES.ADMIN.ANALYTICS,
-        icon: BarChart3,
-        requiresPermission: PERM.ANALYTICS_OVERVIEW,
-      },
     ],
     groups: [
+      {
+        // Every analytics and insights page in one place (12 Nov 2026). Each
+        // keeps its own permission; a group with nothing left for the viewer
+        // isn't shown (filterStructureByFeature).
+        label: 'Analytics & Insights',
+        icon: TrendingUp,
+        items: [
+          {
+            label: isSuper ? 'Platform Analytics' : 'Analytics',
+            href: isSuper ? ROUTES.SUPER_ADMIN.ANALYTICS : ROUTES.ADMIN.ANALYTICS,
+            icon: BarChart3,
+            requiresPermission: PERM.ANALYTICS_OVERVIEW,
+          },
+          {
+            // Conversions, funnels and drop-off, forms, sources, tag settings (12 Nov 2026)
+            label: 'Conversions',
+            href: ROUTES.SUPER_ADMIN.CONVERSIONS,
+            icon: Target,
+            requiresPermission: PERM.ANALYTICS_CONVERSIONS,
+          },
+          {
+            // What people search for, open and apply to; where search fails (10 Nov 2026)
+            label: 'Search Insights',
+            href: ROUTES.SUPER_ADMIN.SEARCH_INSIGHTS,
+            icon: ScanSearch,
+            requiresPermission: PERM.ANALYTICS_SEARCH,
+          },
+          {
+            // Every shared job link: who shared, who opened it, what followed (10 Nov 2026)
+            label: 'Job Shares',
+            href: ROUTES.SUPER_ADMIN.JOB_SHARES,
+            icon: Share2,
+            requiresPermission: PERM.ANALYTICS_SHARES,
+          },
+          {
+            // Resume builder and parsing: who did what, and how it went (9 Nov 2026)
+            label: 'Resume Insights',
+            href: ROUTES.SUPER_ADMIN.RESUME_INSIGHTS,
+            icon: FileBarChart,
+            requiresPermission: PERM.RESUME_INSIGHTS_VIEW,
+          },
+        ],
+      },
       {
         label: 'People & Access',
         icon: Users,
@@ -643,13 +684,6 @@ function adminConsoleStructure(role: string | undefined): NavStructure {
             href: ROUTES.SUPER_ADMIN.CANDIDATE_DATA,
             icon: DatabaseZap,
             requiresPermission: PERM.CANDIDATE_DATA_VIEW,
-          },
-          {
-            // Resume builder and parsing: who did what, and how it went (9 Nov 2026)
-            label: 'Resume Insights',
-            href: ROUTES.SUPER_ADMIN.RESUME_INSIGHTS,
-            icon: FileBarChart,
-            requiresPermission: PERM.RESUME_INSIGHTS_VIEW,
           },
           {
             label: 'Manage Admins',
@@ -706,7 +740,8 @@ function adminConsoleStructure(role: string | undefined): NavStructure {
               PERM.VERIFICATIONS_CANDIDATE_VIEW,
               PERM.VERIFICATIONS_EMPLOYER_VIEW,
             ],
-            counters: ['verifications'],
+            // gstRechecksDue reaches super admins only (the panel on this page)
+            counters: ['verifications', 'gstRechecksDue'],
           },
           {
             label: 'Company Claims',
@@ -741,6 +776,22 @@ function adminConsoleStructure(role: string | undefined): NavStructure {
             href: '/super-admin/curated-listings',
             icon: ListPlus,
             requiresPermission: PERM.CURATED_VIEW,
+          },
+          {
+            // The values typed fields suggest: review what people add, merge
+            // spellings, edit every list (11 Nov 2026)
+            label: 'Suggestion Lists',
+            href: ROUTES.SUPER_ADMIN.SUGGESTIONS,
+            icon: ListChecks,
+            requiresPermission: PERM.SUGGESTIONS_VIEW,
+            counters: ['suggestionsToReview'],
+          },
+          {
+            // Every company's webhook URLs and API keys (11 Nov 2026)
+            label: 'Webhooks & API',
+            href: ROUTES.SUPER_ADMIN.WEBHOOKS,
+            icon: Webhook,
+            requiresPermission: PERM.INTEGRATIONS_VIEW,
           },
           {
             label: 'Resume Watermark',

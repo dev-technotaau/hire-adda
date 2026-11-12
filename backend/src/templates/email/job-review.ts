@@ -69,6 +69,41 @@ export function jobSentForReviewEmail(args: {
 }
 
 /** The job wasn't approved: it is a draft again, with the reason. */
+/**
+ * Our team took a live job down (the admin Jobs pages' "Take down", 11 Nov
+ * 2026): why, and how to post it again (a closed job can't be reopened by
+ * the employer: Clone makes a draft copy).
+ */
+export function jobTakenDownEmail(args: {
+  name: string | null;
+  jobTitle: string;
+  reason: string;
+  /** The job's page on the employer dashboard, which shows the reason */
+  link: string;
+}): EmailTemplate {
+  const name = esc(args.name || 'there');
+  const title = esc(args.jobTitle);
+  const reason = esc(args.reason);
+  return {
+    subject: `Your job "${args.jobTitle}" was taken down`,
+    html: emailLayout(
+      `
+        ${iconCircle('&#9888;', BRAND.warningLight)}
+        ${heading('Your job was taken down')}
+        ${subtitle("It's closed: candidates can no longer find it or apply.")}
+        ${greeting(name)}
+        ${paragraph(`Our team took <strong>${title}</strong> down.`)}
+        ${warningBox(`<strong>Why:</strong> ${reason}`)}
+        ${paragraph('To post it again, use Clone on the job’s page: it makes a draft copy you can fix and post. If you think this was a mistake, reply to this email.')}
+        ${button('Open the job', args.link)}
+        ${signature()}
+    `,
+      `${args.jobTitle} was taken down: ${args.reason}`
+    ),
+    text: `Hi ${args.name || 'there'}, our team took your job "${args.jobTitle}" down. Why: ${args.reason} To post it again, use Clone on the job's page: it makes a draft copy you can fix and post. If you think this was a mistake, reply to this email. ${args.link}`,
+  };
+}
+
 export function jobNotApprovedEmail(args: {
   name: string | null;
   jobTitle: string;

@@ -12,6 +12,13 @@ interface EmailJobData {
   subject: string;
   html: string;
   text?: string;
+  /** Passed to sendEmail as they are (the personal data export's file) */
+  attachments?: Array<{
+    filename: string;
+    content: string;
+    contentType?: string;
+    encoding?: string;
+  }>;
 }
 
 export function createEmailWorker(): Worker<EmailJobData> {

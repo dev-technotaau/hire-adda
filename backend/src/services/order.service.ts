@@ -518,14 +518,32 @@ export async function getOrderForUser(
   userId: string
 ): Promise<
   Order & {
-    plan: Pick<Plan, 'code' | 'name' | 'slug' | 'category'>;
+    plan: Pick<Plan, 'code' | 'name' | 'slug' | 'category'> & {
+      /** Comes with Candidate Premium's Verified badge (shown once the ID is verified) */
+      grantsVerifiedBadge: boolean;
+    };
     assistedHiringRequest: { id: string; reference: string | null } | null;
   }
 > {
+  const { CANDIDATE_BADGE_FEATURE } = await import('./candidate-trust');
   const order = await prisma.order.findFirst({
     where: { id: orderId, userId },
     include: {
-      plan: { select: { code: true, name: true, slug: true, category: true } },
+      plan: {
+        select: {
+          code: true,
+          name: true,
+          slug: true,
+          category: true,
+          // Whether it comes with the Verified badge: the order page then
+          // tells a buyer whose ID isn't verified what the badge waits on
+          features: {
+            where: { key: CANDIDATE_BADGE_FEATURE, included: true },
+            select: { key: true },
+            take: 1,
+          },
+        },
+      },
       payments: { orderBy: { createdAt: 'desc' } },
       // What the customer's order page lists. Not the admin's notes or
       // Razorpay's raw payload, which came along with the whole row
@@ -546,7 +564,8 @@ export async function getOrderForUser(
     },
   });
   if (!order) throw new NotFoundError('Order not found');
-  return order;
+  const { features, ...plan } = order.plan;
+  return { ...order, plan: { ...plan, grantsVerifiedBadge: features.length > 0 } };
 }
 
 export async function cancelPendingOrder(orderId: string, userId: string): Promise<Order> {

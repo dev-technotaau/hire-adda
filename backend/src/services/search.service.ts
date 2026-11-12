@@ -1,7 +1,7 @@
 import { createHash } from 'crypto';
 import elasticClient from '../config/elasticsearch';
 import logger from '../config/logger';
-import { ELASTIC_INDICES, JOB_STATUS, SUGGESTION_CATEGORIES } from '../constants';
+import { ELASTIC_INDICES, JOB_STATUS } from '../constants';
 import { redis } from '../config/redis';
 import { prisma } from '../config/prisma';
 import { JobStatus, type Prisma } from '@prisma/client';
@@ -16,8 +16,36 @@ import {
   type WriteResult,
 } from './search-index-lifecycle';
 import { checkSearchIntegrity, drainSearchSync } from './search-sync';
+import { INDEXED_CANDIDATE, IN_DIRECTORY } from './search-scope';
+import {
+  LIVE_ENTRY,
+  LIVE_PEOPLE,
+  contextualLists,
+  ensureCatalogReady,
+  forgetOwners,
+  importStarterData,
+  liveEntriesPage,
+  reconcileAll,
+  recordOwners,
+  rolesForTitle as approvedRolesForTitle,
+  standingsOf,
+  suggestionDocument,
+  type OwnerRow,
+  type ReconcileResult,
+  type ValueStanding,
+} from './suggestions/catalog';
+import type { OwnerKind } from './suggestions/fields';
+import { suggestionKeyOf, type SuggestionList } from './suggestions/text';
+import { SEED_SUGGESTIONS } from '../data/seed-suggestions';
 import { blockedCompanyKeys, blocksCompanyQuery } from '../utils/blocked-companies';
-import { SEARCH_TAGS, companySlugTag, jobSlugTag, jobTag, tagVersions } from './cache-tags';
+import {
+  SEARCH_TAGS,
+  SUGGESTIONS_TAG,
+  companySlugTag,
+  jobSlugTag,
+  jobTag,
+  tagVersions,
+} from './cache-tags';
 import { encodeSearchCursor } from '../utils/search-cursor';
 import { trace, SpanStatusCode } from '@opentelemetry/api';
 import { isFeatureEnabled } from '../config/feature-flags';
@@ -28,7 +56,17 @@ import { searchProfileFor } from '../ingest/search-profile';
 import { getGlobalSettings } from '../ingest/policy/global-settings';
 import { sourceLogos, sourceShareCaps } from '../ingest/surface-scope';
 import { anyOfClauses, textAnyOfClause } from '../lib/filter-picks';
-import { jobPlacesOf } from '../ingest/geo/india-places';
+import {
+  cleanSearchText,
+  inTheirWords,
+  parseSearch,
+  searchWords,
+  textQuery,
+  type SearchFields,
+} from '../lib/search-query';
+import { htmlToPlainText } from '../utils/rich-text';
+import { hubCoordinates, jobPlacesOf, resolveIndiaPlace } from '../ingest/geo/india-places';
+import { hubSpellings } from '../ingest/geo/india-location';
 import {
   districtKey,
   districtOf,
@@ -38,6 +76,10 @@ import {
 
 const tracer = trace.getTracer('search-service');
 const ES_CACHE_TTL = 30; // 30 seconds
+/** Longest free text indexed for searching and marking (a description's text) */
+const SEARCHED_TEXT_MAX = 20_000;
+/** How long a search may run on the cluster before answering with what it found */
+const SEARCH_TIMEOUT = '8s';
 const ES_CACHE_PREFIX = 'es:search:';
 
 /**
@@ -83,11 +125,6 @@ const JOB_INDEX_INCLUDE = {
   },
 } satisfies Prisma.JobPostInclude;
 
-/** Companies the directory lists: unclaimed profiles too, until the employer opts out. */
-const IN_DIRECTORY = {
-  OR: [{ claimStatus: { not: 'UNCLAIMED' } }, { seoIndexable: true }],
-} satisfies Prisma.CompanyProfileWhereInput;
-
 /**
  * The user fields a candidate's document carries. The User search-sync
  * trigger watches all of them but lastActiveAt, which changes every few
@@ -107,210 +144,11 @@ const CANDIDATE_USER_SELECT = {
   lastActiveAt: true,
 } satisfies Prisma.UserSelect;
 
-/**
- * The candidates the index holds: live accounts only (9 Nov 2026). A
- * deactivated or suspended account is out of the CV database, as in
- * services/candidate-visibility.ts (LIVE_CANDIDATE, kept in step; not
- * imported, to keep this file's imports free of the services above it).
- */
-const INDEXED_CANDIDATE = {
-  user: { isActive: true, isSuspended: false },
-} satisfies Prisma.CandidateProfileWhereInput;
+// Which candidates and companies the indices hold: IN_DIRECTORY and
+// INDEXED_CANDIDATE (search-scope.ts, shared with the suggestion lists)
 
-// ─── Static Suggestion Data (used when ES has few or no matches) ────────────
-
-const COMMON_JOB_TITLES = [
-  'Software Engineer',
-  'Senior Software Engineer',
-  'Full Stack Developer',
-  'Frontend Developer',
-  'Backend Developer',
-  'DevOps Engineer',
-  'Data Scientist',
-  'Data Analyst',
-  'Data Engineer',
-  'Machine Learning Engineer',
-  'Product Manager',
-  'Project Manager',
-  'Business Analyst',
-  'UI/UX Designer',
-  'QA Engineer',
-  'Test Engineer',
-  'Mobile Developer',
-  'Android Developer',
-  'iOS Developer',
-  'Cloud Engineer',
-  'System Administrator',
-  'Network Engineer',
-  'Cybersecurity Analyst',
-  'Technical Lead',
-  'Engineering Manager',
-  'Architect',
-  'Solutions Architect',
-  'Scrum Master',
-  'Technical Writer',
-  'HR Manager',
-  'Marketing Manager',
-  'Sales Executive',
-  'Account Manager',
-  'Operations Manager',
-  'Finance Manager',
-  'Content Writer',
-  'Graphic Designer',
-  'Digital Marketing Executive',
-  'Customer Support Executive',
-  'Recruiter',
-  'Consultant',
-  'Research Analyst',
-];
-
-const COMMON_SKILLS = [
-  'JavaScript',
-  'TypeScript',
-  'Python',
-  'Java',
-  'React',
-  'Node.js',
-  'Angular',
-  'Vue.js',
-  'Next.js',
-  'Express.js',
-  'Django',
-  'Flask',
-  'Spring Boot',
-  'AWS',
-  'Azure',
-  'GCP',
-  'Docker',
-  'Kubernetes',
-  'MongoDB',
-  'PostgreSQL',
-  'MySQL',
-  'Redis',
-  'Elasticsearch',
-  'Git',
-  'CI/CD',
-  'Agile',
-  'Scrum',
-  'REST API',
-  'GraphQL',
-  'Microservices',
-  'HTML',
-  'CSS',
-  'Tailwind CSS',
-  'SASS',
-  'Redux',
-  'SQL',
-  'NoSQL',
-  'Linux',
-  'Terraform',
-  'Jenkins',
-  'Kafka',
-  'RabbitMQ',
-  'TensorFlow',
-  'PyTorch',
-  'Pandas',
-  'Power BI',
-  'Tableau',
-  'Excel',
-  'Figma',
-  'Adobe Photoshop',
-  'SEO',
-  'SEM',
-  'Communication',
-  'Leadership',
-  'Problem Solving',
-  'Team Management',
-  'Critical Thinking',
-  'Machine Learning',
-  'Deep Learning',
-  'NLP',
-  'Computer Vision',
-  'Blockchain',
-  'Swift',
-  'Kotlin',
-  'Flutter',
-  'React Native',
-  'Dart',
-  'Go',
-  'Rust',
-  'C++',
-  'C#',
-  '.NET',
-];
-
-const COMMON_LOCATIONS = [
-  'Mumbai, Maharashtra',
-  'Delhi, NCR',
-  'Bangalore, Karnataka',
-  'Hyderabad, Telangana',
-  'Chennai, Tamil Nadu',
-  'Pune, Maharashtra',
-  'Kolkata, West Bengal',
-  'Ahmedabad, Gujarat',
-  'Gurugram, Haryana',
-  'Noida, Uttar Pradesh',
-  'Jaipur, Rajasthan',
-  'Lucknow, Uttar Pradesh',
-  'Chandigarh',
-  'Indore, Madhya Pradesh',
-  'Kochi, Kerala',
-  'Coimbatore, Tamil Nadu',
-  'Thiruvananthapuram, Kerala',
-  'Nagpur, Maharashtra',
-  'Visakhapatnam, Andhra Pradesh',
-  'Bhubaneswar, Odisha',
-  'Mysore, Karnataka',
-  'Vadodara, Gujarat',
-  'Surat, Gujarat',
-  'Goa',
-  'Remote',
-  'Work From Home',
-  'Hybrid',
-];
-
-const COMMON_COMPANIES = [
-  'TCS',
-  'Infosys',
-  'Wipro',
-  'HCL Technologies',
-  'Tech Mahindra',
-  'Cognizant',
-  'Accenture',
-  'Capgemini',
-  'IBM',
-  'Google',
-  'Microsoft',
-  'Amazon',
-  'Meta',
-  'Apple',
-  'Flipkart',
-  'Paytm',
-  'Zomato',
-  'Swiggy',
-  'Ola',
-  "BYJU'S",
-  'Freshworks',
-  'Zoho',
-  'Razorpay',
-  'PhonePe',
-  'CRED',
-  'Dream11',
-  'Reliance',
-  'Tata Group',
-  'L&T',
-  'Mahindra',
-  'Deloitte',
-  'EY',
-  'PwC',
-  'KPMG',
-  'McKinsey',
-];
-
-function filterStatic(items: string[], query: string, limit: number): string[] {
-  const lq = query.toLowerCase();
-  return items.filter((item) => item.toLowerCase().includes(lq)).slice(0, limit);
-}
+// The search boxes' starter values come from the suggestion lists now
+// (services/suggestions/catalog.ts); the starter data itself is data/seed-suggestions.ts.
 
 // Levenshtein distance for fuzzy static matching
 function levenshtein(a: string, b: string): number {
@@ -373,6 +211,27 @@ function withSearchDates(items: unknown, keys: readonly string[]): unknown {
   });
 }
 
+/**
+ * A list of profile entries (jobs held, education…) as searchable text: each
+ * entry's values for these keys on one line ("Senior Engineer · Infosys").
+ */
+function historyText(items: unknown, keys: readonly string[]): string {
+  if (!Array.isArray(items)) return '';
+  return items
+    .map((item) => {
+      if (!item || typeof item !== 'object') return '';
+      const entry = item as Record<string, unknown>;
+      return keys
+        .map((k) => entry[k])
+        .filter((v): v is string => typeof v === 'string' && v.trim() !== '')
+        .map((v) => v.trim())
+        .join(' · ');
+    })
+    .filter(Boolean)
+    .join('\n')
+    .slice(0, 4000);
+}
+
 /** Job fields with one value per job, whose filters take several picks (lib/filter-picks.ts). */
 const ONE_VALUE_JOB_FIELDS = [
   'type',
@@ -400,29 +259,336 @@ export interface SearchScope {
 
 // ─── Advanced Index Settings ────────────────────────────────────────────────
 
+/**
+ * Code names whose symbols the standard tokenizer would drop ("c++" and "c#"
+ * both became "c", ".net" became "net"), written as words before any
+ * tokenizing, at index and search time alike. Case-sensitive: the common
+ * spellings are listed.
+ */
+const TECH_SYMBOLS = [
+  'C++ => cplusplus',
+  'c++ => cplusplus',
+  'C# => csharp',
+  'c# => csharp',
+  'F# => fsharp',
+  'f# => fsharp',
+  'ASP.NET => aspnet',
+  'Asp.Net => aspnet',
+  'asp.net => aspnet',
+  '.NET => dotnet',
+  '.Net => dotnet',
+  '.net => dotnet',
+  'Node.js => nodejs',
+  'Node.JS => nodejs',
+  'node.js => nodejs',
+  'Next.js => nextjs',
+  'next.js => nextjs',
+  'Vue.js => vuejs',
+  'vue.js => vuejs',
+  'React.js => reactjs',
+  'react.js => reactjs',
+  'Express.js => expressjs',
+  'express.js => expressjs',
+  'Nest.js => nestjs',
+  'nest.js => nestjs',
+  'UI/UX => uiux',
+  'ui/ux => uiux',
+  'UX/UI => uiux',
+  'ux/ui => uiux',
+  'CI/CD => cicd',
+  'ci/cd => cicd',
+  'B.Tech => btech',
+  'B.tech => btech',
+  'b.tech => btech',
+  'M.Tech => mtech',
+  'M.tech => mtech',
+  'm.tech => mtech',
+  'B.Sc => bsc',
+  'b.sc => bsc',
+  'M.Sc => msc',
+  'm.sc => msc',
+  'B.Com => bcom',
+  'b.com => bcom',
+  'M.Com => mcom',
+  'm.com => mcom',
+  'Ph.D => phd',
+  'ph.d => phd',
+];
+
+/**
+ * Words that mean the same in a job search, applied to the query only
+ * (synonym_graph): multi-word ones then match as phrases, and changing the
+ * list needs no reindex of the documents' words. Lower case, before
+ * stemming, with code names as TECH_SYMBOLS writes them. Kept out on purpose,
+ * as Indian job posts use them otherwise: "rn" (registered nurse), "pg" (post
+ * graduate), "cv" (résumé), "es", "tf".
+ */
+const SEARCH_SYNONYMS = [
+  'javascript, js',
+  'typescript, ts',
+  'python, py',
+  'reactjs, react js, react',
+  'nodejs, node js, node',
+  'vuejs, vue js, vue',
+  'angularjs, angular js, angular',
+  'nextjs, next js',
+  'nestjs, nest js',
+  'expressjs, express js',
+  'mongodb, mongo',
+  'postgresql, postgres',
+  'mysql, my sql',
+  'mssql, ms sql, sql server',
+  'aws, amazon web services',
+  'gcp, google cloud platform, google cloud',
+  'azure, microsoft azure',
+  'kubernetes, k8s',
+  'ml, machine learning',
+  'ai, artificial intelligence',
+  'genai, gen ai, generative ai',
+  'llm, large language model',
+  // Not "dl": in India that's as often a driving licence
+  'nlp, natural language processing',
+  'devops, dev ops',
+  'sre, site reliability engineering, site reliability engineer',
+  'qa, quality assurance',
+  'csharp, c sharp',
+  'cplusplus, cpp, c plus plus',
+  'dotnet, dot net',
+  'springboot, spring boot',
+  'reactnative, react native',
+  'golang, go lang',
+  'powerbi, power bi',
+  'cicd, ci cd',
+  'uiux, ui ux, ux ui',
+  'frontend, front end',
+  'backend, back end',
+  'fullstack, full stack',
+  'ecommerce, e commerce',
+  'sde, software development engineer, software developer, software engineer',
+  'hr, human resources',
+  'bde, business development executive',
+  'bdm, business development manager',
+  'ca, chartered accountant',
+  'bpo, call center, call centre',
+  'customer support, customer service, customer care',
+  'telecaller, tele caller, telesales, tele sales',
+  'deo, data entry operator',
+  'remote, wfh, work from home',
+  'elasticsearch, elastic search',
+  'tailwind, tailwindcss, tailwind css',
+  'ms excel, microsoft excel',
+  'ms office, microsoft office',
+  'oop, object oriented programming',
+  'dsa, data structures and algorithms',
+  'saas, software as a service',
+  'crm, customer relationship management',
+  'erp, enterprise resource planning',
+  'seo, search engine optimization, search engine optimisation',
+  'sem, search engine marketing',
+  'smm, social media marketing',
+  'mba, master of business administration',
+  'btech, b tech, bachelor of technology',
+  'mtech, m tech, master of technology',
+  'bsc, b sc, bachelor of science',
+  'msc, m sc, master of science',
+  'bcom, b com, bachelor of commerce',
+  'mcom, m com, master of commerce',
+  'bca, bachelor of computer applications',
+  'mca, master of computer applications',
+  'phd, doctorate',
+  // Jobs and roles as India's job seekers write them
+  'it, information technology',
+  'ites, it enabled services',
+  'kpo, knowledge process outsourcing',
+  'internship, intern',
+  'fresher, entry level',
+  'part time, parttime',
+  'full time, fulltime',
+  'delivery boy, delivery executive, delivery partner, delivery associate, delivery agent',
+  'office boy, peon, office assistant',
+  'receptionist, front desk executive, front office executive',
+  'security guard, security officer, watchman',
+  'driver, chauffeur',
+  'housekeeping, housekeeper',
+  'warehouse, godown',
+  'accountant, accounts executive',
+  'tally, tally erp, tally prime',
+  'back office, backoffice',
+  'recruiter, talent acquisition',
+  'mis, management information system',
+  'cma, icwa, cost and management accountant',
+  '10th pass, ssc, matriculation, matric',
+  '12th pass, hsc, higher secondary',
+  'bba, bachelor of business administration',
+  'llb, bachelor of laws',
+  'bpharm, b pharm, bachelor of pharmacy',
+  'mpharm, m pharm, master of pharmacy',
+  'dpharm, d pharm, diploma in pharmacy',
+  'bds, bachelor of dental surgery',
+  'gnm, general nursing and midwifery',
+  'anm, auxiliary nurse midwife',
+  'iti, industrial training institute',
+  // Technology
+  'nosql, no sql',
+  'ux, user experience',
+  'ui, user interface',
+  'rpa, robotic process automation',
+  'bi, business intelligence',
+  'salesforce, sfdc',
+  'servicenow, service now',
+  'wordpress, word press',
+  'blockchain, block chain',
+  'cybersecurity, cyber security, information security, infosec',
+  'pentest, penetration testing, penetration tester',
+  'data scientist, data science',
+  'data analyst, data analytics',
+  'software tester, software testing, qa engineer, test engineer',
+  'automation testing, test automation',
+  'manual testing, manual tester',
+  'system administrator, sysadmin, system admin',
+  'mern, mern stack',
+  'ror, ruby on rails',
+  'html5, html',
+  'css3, css',
+  // Short forms people type
+  'sr, senior',
+  'jr, junior',
+  'mgr, manager',
+  'asst, assistant',
+  'exec, executive',
+  'engg, engr, engineer, engineering',
+  'dev, developer',
+  'admin, administrator',
+  'mktg, marketing',
+  'mgmt, management',
+  'tech lead, technical lead',
+  'hod, head of department',
+  'vp, vice president',
+  'avp, assistant vice president',
+  'ceo, chief executive officer',
+  'cto, chief technology officer',
+  'cfo, chief financial officer',
+  'coo, chief operating officer',
+];
+
+/**
+ * Words kept apart from the stem they'd share with a different job
+ * (stemmer_override before snowball, both sides of the search): "marketing"
+ * isn't "market", "production" isn't "product", "operations" isn't "operator".
+ */
+const STEM_EXCEPTIONS = [
+  'marketing, marketer, marketers => marketing',
+  'markets, market => market',
+  'production, productions => production',
+  'products, product => product',
+  'operations, operation => operation',
+  'operators, operator => operator',
+  'accounting => accounting',
+  'accounts, account => account',
+  'police => police',
+  'policies, policy => policy',
+  'physics => physics',
+  'physical => physical',
+  'organisation, organisations, organization, organizations => organization',
+  'organic => organic',
+];
+
+/** The text chain shared by the analyzers: code names kept, lower case, accents folded. */
+const TEXT_CHAIN = {
+  char_filter: ['tech_symbols'],
+  tokenizer: 'standard',
+};
+
+// Field layouts the indices share
+/** Partial words as typed ("dev" finds "developer") */
+const AUTOCOMPLETE_FIELD = {
+  type: 'text',
+  analyzer: 'autocomplete_analyzer',
+  search_analyzer: 'autocomplete_search_analyzer',
+};
+/** Words as written: phrase and exact-title matches rank first */
+const EXACT_FIELD = { type: 'text', analyzer: 'exact_analyzer' };
+/** Word pairs and triples: what "did you mean" checks corrections against */
+const TRIGRAM_FIELD = { type: 'text', analyzer: 'shingle_analyzer' };
+/** Free text searched with synonyms (job descriptions, a candidate's history) */
+const SEARCHED_TEXT_FIELD = {
+  type: 'text',
+  analyzer: 'job_analyzer',
+  search_analyzer: 'synonym_search_analyzer',
+};
+/** A skills list: exact values to filter and count, words to search */
+const SKILLS_FIELD = {
+  type: 'keyword',
+  fields: {
+    text: {
+      type: 'text',
+      analyzer: 'synonym_analyzer',
+      search_analyzer: 'synonym_search_analyzer',
+    },
+    autocomplete: AUTOCOMPLETE_FIELD,
+    trigram: TRIGRAM_FIELD,
+  },
+};
+
 const INDEX_SETTINGS = {
   analysis: {
     analyzer: {
+      // Words stemmed, no stop words: "IT" is a field ("IT support"), not "it"
       job_analyzer: {
         type: 'custom' as const,
-        tokenizer: 'standard',
-        filter: ['lowercase', 'stop', 'snowball'],
+        ...TEXT_CHAIN,
+        filter: ['lowercase', 'asciifolding', 'english_possessive', 'stem_exceptions', 'snowball'],
       },
       autocomplete_analyzer: {
         type: 'custom' as const,
+        char_filter: ['tech_symbols'],
         tokenizer: 'autocomplete_tokenizer',
-        filter: ['lowercase'],
+        filter: ['lowercase', 'asciifolding'],
       },
       autocomplete_search_analyzer: {
         type: 'custom' as const,
-        tokenizer: 'standard',
-        filter: ['lowercase'],
+        ...TEXT_CHAIN,
+        filter: ['lowercase', 'asciifolding'],
       },
+      // The documents' side of titles and skills: as job_analyzer. Synonyms
+      // are the query's side (synonym_search_analyzer), where multi-word ones
+      // work; at index time they broke phrases and positions.
       synonym_analyzer: {
         type: 'custom' as const,
-        tokenizer: 'standard',
-        filter: ['lowercase', 'tech_synonyms', 'snowball'],
+        ...TEXT_CHAIN,
+        filter: ['lowercase', 'asciifolding', 'english_possessive', 'stem_exceptions', 'snowball'],
       },
+      synonym_search_analyzer: {
+        type: 'custom' as const,
+        ...TEXT_CHAIN,
+        filter: [
+          'lowercase',
+          'asciifolding',
+          'english_possessive',
+          'search_synonyms',
+          'stem_exceptions',
+          'snowball',
+        ],
+      },
+      // Words as written (no stemming, no synonyms): exact phrase matches
+      exact_analyzer: {
+        type: 'custom' as const,
+        ...TEXT_CHAIN,
+        filter: ['lowercase', 'asciifolding'],
+      },
+      // Words with their neighbours: the "did you mean" phrase suggester
+      shingle_analyzer: {
+        type: 'custom' as const,
+        ...TEXT_CHAIN,
+        filter: ['lowercase', 'asciifolding', 'shingle_2_3'],
+      },
+    },
+    char_filter: {
+      tech_symbols: { type: 'mapping', mappings: TECH_SYMBOLS },
+    },
+    // A keyword sorted as people read it: "acme" next to "Acme", not after "Zeta"
+    normalizer: {
+      sort_normalizer: { type: 'custom' as const, filter: ['lowercase', 'asciifolding'] },
     },
     tokenizer: {
       autocomplete_tokenizer: {
@@ -433,44 +599,17 @@ const INDEX_SETTINGS = {
       },
     },
     filter: {
-      tech_synonyms: {
-        type: 'synonym',
-        lenient: true,
-        synonyms: [
-          'js, javascript',
-          'ts, typescript',
-          'py, python',
-          'react, reactjs, react.js',
-          'node, nodejs, node.js',
-          'vue, vuejs, vue.js',
-          'angular, angularjs',
-          'next, nextjs, next.js',
-          'express, expressjs, express.js',
-          'mongo, mongodb',
-          'postgres, postgresql, pg',
-          'aws, amazon web services',
-          'gcp, google cloud platform, google cloud',
-          'k8s, kubernetes',
-          'docker, containerization',
-          'ml, machine learning',
-          'ai, artificial intelligence',
-          'dl, deep learning',
-          'nlp, natural language processing',
-          'devops, dev ops',
-          'sre, site reliability engineering',
-          'qa, quality assurance',
-          'c#, csharp, c sharp',
-          'c++, cpp, cplusplus',
-          '.net, dotnet',
-          'spring, spring boot, springboot',
-          'django, drf',
-          'rn, react native',
-          'tf, terraform',
-          'kafka, event streaming',
-          'redis, in memory cache',
-          'elasticsearch, elastic, es',
-          'tailwind, tailwindcss, tailwind css',
-        ],
+      english_possessive: { type: 'stemmer', language: 'possessive_english' },
+      // Words the stemmer would merge with a different job: marketing and
+      // market, production and product, operations and operator, police and
+      // policy, physics and physical. Kept apart, each with its own plural.
+      stem_exceptions: { type: 'stemmer_override', rules: STEM_EXCEPTIONS },
+      search_synonyms: { type: 'synonym_graph', lenient: true, synonyms: SEARCH_SYNONYMS },
+      shingle_2_3: {
+        type: 'shingle',
+        min_shingle_size: 2,
+        max_shingle_size: 3,
+        output_unigrams: true,
       },
     },
   },
@@ -513,6 +652,26 @@ export interface SearchFacets {
   [field: string]: FacetBucket[];
 }
 
+/**
+ * Facet buckets from a search's aggregations, however many filter
+ * aggregations wrap them (a facet counted without its own picks, a facet
+ * scoped to known values), each under `inner`.
+ */
+function facetsOf(aggregations: unknown): SearchFacets {
+  const facets: SearchFacets = {};
+  for (const [key, agg] of Object.entries((aggregations ?? {}) as Record<string, any>)) {
+    let d = agg;
+    while (d && !d.buckets && d.inner) d = d.inner;
+    if (d?.buckets) {
+      facets[key] = d.buckets.map((b: any) => ({
+        key: b.key_as_string || b.key,
+        count: b.doc_count,
+      }));
+    }
+  }
+  return facets;
+}
+
 /** Rows after `afterId`, for id-ordered batches. */
 const afterIdWhere = (afterId: string | undefined) => (afterId ? { id: { gt: afterId } } : {});
 
@@ -537,6 +696,99 @@ export function jobPlaceFields(
     if (district) districts.add(districtKey(district));
   }
   return { placeCities: [...cities], placeDistricts: [...districts], placeStates: [...states] };
+}
+
+/** Most map points one job gets (its own, and the centres of the cities it names) */
+const MAX_GEO_POINTS = 10;
+
+/**
+ * Where a job is on the map (11 Nov 2026), for "near me" (geo_distance) and
+ * the map view: its own coordinates (an employer's office, an external job's
+ * geocoded town), plus the centre of every other hub city it names; with no
+ * coordinates of its own, the centres of the hub cities it names. A job
+ * posted through the form has no coordinates, so before this it never
+ * matched a radius search. A confidential job only ever gets city centres:
+ * its own point could name the employer. `geoPrecision` says which the
+ * first point is ("exact" or "city"); the results show it as
+ * `locationApproximate`.
+ */
+export function jobGeoFields(job: {
+  latitude?: number | null;
+  longitude?: number | null;
+  isConfidential?: boolean | null;
+  location?: string | null;
+  additionalLocations?: readonly string[] | null;
+}): { location_geo?: Array<{ lat: number; lon: number }>; geoPrecision?: 'exact' | 'city' } {
+  const points: Array<{ lat: number; lon: number }> = [];
+  const seen = new Set<string>();
+  const add = (lat: number, lon: number) => {
+    if (!Number.isFinite(lat) || !Number.isFinite(lon) || (lat === 0 && lon === 0)) return;
+    const key = `${lat.toFixed(4)},${lon.toFixed(4)}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    points.push({ lat, lon });
+  };
+  if (
+    !job.isConfidential &&
+    job.latitude !== null &&
+    job.latitude !== undefined &&
+    job.longitude !== null &&
+    job.longitude !== undefined
+  ) {
+    add(Number(job.latitude), Number(job.longitude));
+  }
+  const exact = points.length > 0;
+  // With its own point, the city that point is in adds nothing: only the
+  // job's other cities do
+  const named = exact
+    ? jobPlacesOf(null, job.additionalLocations ?? [])
+    : jobPlacesOf(job.location, job.additionalLocations ?? []);
+  for (const place of named) {
+    if (points.length >= MAX_GEO_POINTS) break;
+    const coords = hubCoordinates(place.city);
+    if (coords) add(coords[0], coords[1]);
+  }
+  if (points.length === 0) return {};
+  return { location_geo: points, geoPrecision: exact ? 'exact' : 'city' };
+}
+
+/** A search hit's map point: the first of its `location_geo` (an object or a list). */
+function firstGeoPoint(value: unknown): { lat: number; lon: number } | null {
+  const point = Array.isArray(value) ? value[0] : value;
+  if (!point || typeof point !== 'object') return null;
+  const { lat, lon } = point as { lat?: unknown; lon?: unknown };
+  return typeof lat === 'number' && typeof lon === 'number' ? { lat, lon } : null;
+}
+
+/**
+ * A job hit's point for the map view and "x km away": `latitude` and
+ * `longitude`, and `locationApproximate` when it's a city centre. The raw
+ * `location_geo` and `geoPrecision` stay out of the answer, and a
+ * confidential job's own point is never shown (an index built before
+ * jobGeoFields still holds one; its points then had no precision and were
+ * all a job's own).
+ */
+function hitPoint(source: {
+  location_geo?: unknown;
+  geoPrecision?: unknown;
+  isConfidential?: unknown;
+}): {
+  location_geo: undefined;
+  geoPrecision: undefined;
+  latitude?: number;
+  longitude?: number;
+  locationApproximate?: boolean;
+} {
+  const point = firstGeoPoint(source.location_geo);
+  const precision = source.geoPrecision === 'city' ? 'city' : point ? 'exact' : null;
+  const shown = point && !(source.isConfidential === true && precision === 'exact');
+  return {
+    location_geo: undefined,
+    geoPrecision: undefined,
+    ...(shown
+      ? { latitude: point.lat, longitude: point.lon, locationApproximate: precision === 'city' }
+      : {}),
+  };
 }
 
 /** What the landing catalogue counts in one search (searchJobs `facets`). */
@@ -617,14 +869,695 @@ function companyLocationNames(location: string): { names: string[]; state?: stri
       state: place.state,
     };
   }
-  return { names: [location] };
+  return { names: placeSpellings(location) };
+}
+
+/** Cities that are one region to people ("Delhi NCR") but several names in profiles. */
+const REGION_PLACES: Record<string, string[]> = {
+  'Delhi NCR': [
+    'Delhi',
+    'New Delhi',
+    'Gurugram',
+    'Gurgaon',
+    'Noida',
+    'Greater Noida',
+    'Faridabad',
+    'Ghaziabad',
+  ],
+};
+
+/** Each city's spellings ("Bengaluru" → bengaluru, bangalore, …), from the geo module's table. */
+const SPELLINGS_BY_HUB: Map<string, string[]> = (() => {
+  const byHub = new Map<string, string[]>();
+  for (const [spelling, hub] of hubSpellings()) {
+    const list = byHub.get(hub) ?? [];
+    list.push(spelling);
+    byHub.set(hub, list);
+  }
+  return byHub;
+})();
+
+const titleCase = (text: string) => text.replace(/\b\p{L}/gu, (c) => c.toUpperCase());
+
+/**
+ * A place as people write it and as profiles and documents do: "Bangalore"
+ * → Bangalore, Bengaluru, Bengaluru Urban; "Gurgaon" → Gurugram too; "Delhi
+ * NCR" → its cities. The text typed comes first; nothing is dropped when the
+ * place isn't known.
+ */
+export function placeSpellings(typed: string): string[] {
+  const place = typed.trim();
+  if (!place) return [];
+  const names = new Set<string>([place]);
+  const key = place.toLowerCase().replace(/\s+/g, ' ');
+  const hub =
+    hubSpellings().find(([spelling]) => spelling === key)?.[1] ??
+    (/^[\p{L} .]+$/u.test(place) ? resolveIndiaPlace(place)?.city : null) ??
+    null;
+  if (hub) {
+    names.add(hub);
+    for (const spelling of SPELLINGS_BY_HUB.get(hub) ?? []) names.add(titleCase(spelling));
+    for (const city of REGION_PLACES[hub] ?? []) names.add(city);
+  }
+  return [...names].slice(0, 20);
+}
+
+// ─── Where each search looks for the words ──────────────────────────────────
+
+/**
+ * The job search's fields (lib/search-query.ts). Before the jobs index is
+ * rebuilt with `descriptionText`, the old HTML fields are searched instead.
+ * Places count a little ("web developer pune" ranks Pune's first), and
+ * "title:", "skill:", "company:", "location:", "description:" search one field.
+ */
+function jobSearchFields(indexed: Set<string>): SearchFields {
+  const body = indexed.has('descriptionText')
+    ? ['descriptionText']
+    : ['description', 'requirements', 'keyResponsibilities'];
+  const title = ['title.exact^2', 'title'];
+  const skills = ['skills.text', 'skills'];
+  const company = ['companyName', 'clientCompanyName'];
+  const place = ['location', 'additionalLocations'];
+  return {
+    phrase: ['title.exact^3', 'title^2', 'companyName.exact', 'skills.text'],
+    primary: ['title^4', 'skills.text^3', 'companyName^2', 'clientCompanyName^2'],
+    all: [
+      'title^4',
+      'skills.text^3',
+      'skills^3',
+      'companyName^2',
+      'clientCompanyName^1.5',
+      'tags^1.5',
+      'location^0.5',
+      'additionalLocations^0.3',
+      ...body,
+    ],
+    fuzzy: ['title^3', 'skills.text^2', 'companyName'],
+    prefix: 'title.exact',
+    partial: 'title.autocomplete',
+    exactKeyword: 'title.keyword',
+    scopes: {
+      title,
+      role: title,
+      skill: skills,
+      skills,
+      company,
+      employer: company,
+      location: place,
+      city: place,
+      description: body,
+    },
+  };
+}
+
+/** What the job search marks in its results (the text the cards show). */
+const JOB_HIGHLIGHT_FIELDS = {
+  title: { number_of_fragments: 0 },
+  companyName: { number_of_fragments: 0 },
+  clientCompanyName: { number_of_fragments: 0 },
+  'skills.text': { number_of_fragments: 0 },
+  location: { number_of_fragments: 0 },
+  descriptionText: { fragment_size: 180, number_of_fragments: 1 },
+};
+
+/** "name:", "title:", "skill:", "company:", "location:", "education:", "certification:" in a CV search. */
+const CANDIDATE_SCOPES: Record<string, string[]> = (() => {
+  const title = ['headline', 'currentRole'];
+  const skills = ['skills.text', 'skills'];
+  const company = ['currentCompany', 'experienceText'];
+  const place = ['currentLocation'];
+  const education = ['educationText'];
+  const certification = ['certificationText'];
+  return {
+    name: ['fullName'],
+    title,
+    role: title,
+    designation: ['currentRole', 'headline'],
+    skill: skills,
+    skills,
+    company,
+    employer: company,
+    location: place,
+    city: place,
+    education,
+    degree: education,
+    college: education,
+    certification,
+    cert: certification,
+  };
+})();
+
+/** The CV search's fields, by the keyword's scope (searchCandidates). */
+const CANDIDATE_SEARCH_FIELDS: Record<string, SearchFields> = {
+  all: {
+    phrase: ['fullName^3', 'headline.exact^2', 'currentRole.exact^2', 'headline', 'currentRole'],
+    primary: ['fullName^4', 'headline^3', 'currentRole^3', 'skills.text^3', 'currentCompany^2'],
+    all: [
+      'fullName^4',
+      'headline^3',
+      'currentRole^3',
+      'skills.text^3',
+      'skills^3',
+      'currentCompany^2',
+      'experienceText^1.5',
+      'educationText',
+      'certificationText',
+      'currentLocation^0.5',
+      'bio',
+    ],
+    fuzzy: ['fullName^2', 'headline^2', 'currentRole^2', 'skills.text^2', 'currentCompany'],
+    prefix: 'headline.exact',
+    partial: 'currentRole.autocomplete',
+    exactKeyword: 'currentRole.keyword',
+    scopes: CANDIDATE_SCOPES,
+  },
+  title: {
+    phrase: ['headline.exact^2', 'currentRole.exact^2', 'headline', 'currentRole'],
+    primary: ['headline^3', 'currentRole^3'],
+    all: ['headline^3', 'currentRole^3', 'experienceText'],
+    fuzzy: ['headline', 'currentRole'],
+    prefix: 'headline.exact',
+    exactKeyword: 'currentRole.keyword',
+    scopes: CANDIDATE_SCOPES,
+  },
+  skills: {
+    phrase: ['skills.text'],
+    primary: ['skills.text^3', 'skills^3'],
+    all: ['skills.text^3', 'skills^3', 'certificationText'],
+    fuzzy: ['skills.text'],
+    scopes: CANDIDATE_SCOPES,
+  },
+  designation: {
+    phrase: ['currentRole.exact^2', 'currentRole', 'headline'],
+    primary: ['currentRole^3', 'headline^2'],
+    all: ['currentRole^3', 'headline^2', 'experienceText'],
+    fuzzy: ['currentRole', 'headline'],
+    prefix: 'currentRole.exact',
+    exactKeyword: 'currentRole.keyword',
+    scopes: CANDIDATE_SCOPES,
+  },
+  company: {
+    phrase: ['currentCompany.exact^2', 'currentCompany', 'experienceText'],
+    primary: ['currentCompany^3'],
+    all: ['currentCompany^3', 'experienceText^2'],
+    fuzzy: ['currentCompany'],
+    partial: 'currentCompany.autocomplete',
+    exactKeyword: 'currentCompany.keyword',
+    scopes: CANDIDATE_SCOPES,
+  },
+};
+
+const CANDIDATE_HIGHLIGHT_FIELDS = {
+  fullName: { number_of_fragments: 0 },
+  headline: { number_of_fragments: 0 },
+  currentRole: { number_of_fragments: 0 },
+  currentCompany: { number_of_fragments: 0 },
+  currentLocation: { number_of_fragments: 0 },
+  'skills.text': { number_of_fragments: 0 },
+  experienceText: { fragment_size: 140, number_of_fragments: 2 },
+  educationText: { fragment_size: 140, number_of_fragments: 1 },
+  certificationText: { fragment_size: 140, number_of_fragments: 1 },
+  // Not the bio: a phone number or email written there would show in a
+  // fragment before the contact paywall decides. It's searched, not marked.
+};
+
+/**
+ * The company search's fields. Before the rebuild, the old ones. "name:",
+ * "industry:", "city:", "tech:" search one field; the exact name ranks first.
+ */
+function companySearchFields(indexed: Set<string>): SearchFields {
+  const rebuilt = indexed.has('descriptionText');
+  const industry = rebuilt ? ['industry.text', 'subIndustry.text'] : ['industry'];
+  const tech = rebuilt ? ['techStack.text'] : ['techStack'];
+  const place = ['headquarters'];
+  return {
+    phrase: ['companyName^3', 'tagline'],
+    primary: ['companyName^5', 'tagline^2', ...(rebuilt ? ['industry.text^2'] : ['industry^2'])],
+    all: rebuilt
+      ? [
+          'companyName^5',
+          'industry^2',
+          'industry.text^2',
+          'subIndustry.text',
+          'tagline^2',
+          'specialties.text^1.5',
+          'techStack.text',
+          'productsServices.text',
+          'headquarters^0.5',
+          'descriptionText',
+        ]
+      : [
+          'companyName^5',
+          'industry^2',
+          'tagline^2',
+          'techStack',
+          'headquarters^0.5',
+          'description',
+        ],
+    fuzzy: ['companyName^3', 'tagline'],
+    prefix: 'companyName',
+    partial: 'companyName.autocomplete',
+    exactKeyword: 'companyName.keyword',
+    scopes: {
+      name: ['companyName'],
+      company: ['companyName'],
+      industry,
+      city: place,
+      location: place,
+      tech,
+      stack: tech,
+      ...(rebuilt ? { specialty: ['specialties.text'], product: ['productsServices.text'] } : {}),
+    },
+  };
+}
+
+const COMPANY_HIGHLIGHT_FIELDS = {
+  companyName: { number_of_fragments: 0 },
+  tagline: { number_of_fragments: 0 },
+  'industry.text': { number_of_fragments: 0 },
+  'specialties.text': { number_of_fragments: 0 },
+  headquarters: { number_of_fragments: 0 },
+  descriptionText: { fragment_size: 160, number_of_fragments: 1 },
+};
+
+/**
+ * How results are marked: the unified highlighter over the words the search
+ * matched on (typos, synonyms and stems included), the text HTML-escaped so
+ * only <mark> is markup (the frontend renders nothing else).
+ */
+function highlightFor(query: Record<string, unknown> | null, fields: Record<string, unknown>) {
+  return {
+    type: 'unified',
+    pre_tags: ['<mark>'],
+    post_tags: ['</mark>'],
+    encoder: 'html',
+    require_field_match: false,
+    ...(query ? { highlight_query: query } : {}),
+    fields,
+  };
+}
+
+/** What the CV search answers. */
+export interface CandidateSearchResult extends SearchCorrection {
+  hits: any[];
+  total: number;
+  facets: SearchFacets;
+}
+
+/** What the company search answers. */
+export interface CompanySearchResult extends SearchCorrection {
+  hits: any[];
+  total: number;
+  facets: SearchFacets;
+}
+
+/**
+ * Related searches from the `related` aggregation: titles that stand out
+ * among the matches, one per name however it's written, not the words
+ * searched, at most six.
+ */
+function relatedSearchesOf(agg: any, typed: string): string[] {
+  let d = agg;
+  while (d && !d.titles && d.inner) d = d.inner;
+  const buckets: SuggestionBucket[] = d?.titles?.buckets ?? [];
+  const typedKey = suggestionKey(typed);
+  const seen = new Set<string>([typedKey]);
+  const related: string[] = [];
+  for (const b of buckets) {
+    if (typeof b.key !== 'string') continue;
+    const text = withoutQualifier(b.key).trim();
+    const key = suggestionKey(text);
+    if (!key || seen.has(key) || text.length > 60) continue;
+    seen.add(key);
+    related.push(text);
+    if (related.length === 6) break;
+  }
+  return related;
+}
+
+/**
+ * What a signed-in candidate's profile says about the jobs they want: what
+ * personal ranking reads (job.service personalPrefs).
+ */
+export interface CandidateSearchPrefs {
+  /** Their skills, as written (at most 30) */
+  skills: string[];
+  /** Places they want or live in, under every name they go by */
+  places: string[];
+  /** The same places as the jobs index files cities ("Bengaluru") */
+  cities: string[];
+  /** Years of experience; null when the profile doesn't say */
+  experienceYears: number | null;
+  jobTypes: string[];
+  workModes: string[];
+  functionalArea: string | null;
+  industries: string[];
+}
+
+/**
+ * Whether a job search is ordered by relevance (its score), the order the
+ * sort falls back to, rather than by date, pay or distance (searchJobs).
+ */
+function ordersByScore(
+  filters: { sortBy?: unknown; latitude?: unknown; longitude?: unknown } | null | undefined
+): boolean {
+  const sortBy = filters?.sortBy;
+  if (sortBy === 'distance' && filters?.latitude && filters?.longitude) return false;
+  return !(sortBy === 'date' || sortBy === 'salary' || sortBy === 'salary_asc');
+}
+
+/**
+ * The ranking functions a candidate's profile adds: their skills (more for
+ * three or more), their places, their experience within a year of the job's
+ * range, their work modes and job types, their functional area and
+ * industries. Score only: a job that fits none of it still shows.
+ */
+function personalFunctions(
+  prefs: CandidateSearchPrefs | null | undefined,
+  indexed: Set<string>
+): any[] {
+  if (!prefs) return [];
+  const functions: any[] = [];
+  const skills = prefs.skills.slice(0, 30);
+  if (skills.length > 0) {
+    const fitting = (count: number) => ({
+      bool: {
+        should: skills.map((skill) => ({ match_phrase: { 'skills.text': skill } })),
+        minimum_should_match: count,
+      },
+    });
+    functions.push({ filter: fitting(1), weight: 8 });
+    if (skills.length >= 3) functions.push({ filter: fitting(3), weight: 6 });
+  }
+  const placeClauses = [
+    ...(prefs.cities.length && indexed.has('placeCities')
+      ? [{ terms: { placeCities: prefs.cities.slice(0, 20) } }]
+      : []),
+    ...prefs.places.slice(0, 10).map((place) => ({ match_phrase: { location: place } })),
+  ];
+  if (placeClauses.length > 0) {
+    functions.push({
+      filter: { bool: { should: placeClauses, minimum_should_match: 1 } },
+      weight: 8,
+    });
+  }
+  if (prefs.experienceYears !== null && prefs.experienceYears > 0) {
+    const years = prefs.experienceYears;
+    functions.push({
+      filter: {
+        bool: {
+          filter: [{ range: { experienceMin: { lte: years + 1 } } }],
+          should: [
+            { range: { experienceMax: { gte: Math.max(0, years - 1) } } },
+            { bool: { must_not: [{ exists: { field: 'experienceMax' } }] } },
+          ],
+          minimum_should_match: 1,
+          must_not: [{ term: { experienceKnown: false } }],
+        },
+      },
+      weight: 6,
+    });
+  }
+  if (prefs.workModes.length > 0) {
+    functions.push({ filter: { terms: { workMode: prefs.workModes } }, weight: 3 });
+  }
+  if (prefs.jobTypes.length > 0) {
+    functions.push({ filter: { terms: { type: prefs.jobTypes } }, weight: 3 });
+  }
+  if (prefs.functionalArea) {
+    functions.push({ filter: { term: { functionalArea: prefs.functionalArea } }, weight: 3 });
+  }
+  if (prefs.industries.length > 0) {
+    functions.push({
+      filter: {
+        bool: {
+          should: prefs.industries.slice(0, 10).map((industry) => ({
+            term: { industry: { value: industry, case_insensitive: true } },
+          })),
+          minimum_should_match: 1,
+        },
+      },
+      weight: 2,
+    });
+  }
+  return functions;
+}
+
+/** One search shape from OpenSearch Query Insights, as the admin page lists it. */
+export interface EngineQuery {
+  /** When it ran (the latest of its shape), ISO */
+  at: string | null;
+  indices: string[];
+  latencyMs: number | null;
+  cpuMs: number | null;
+  memoryBytes: number | null;
+  /** How many searches of this shape ran in the window */
+  count: number;
+  searchType: string | null;
+  /** The query as sent, shortened */
+  source: string;
+}
+
+/** The engine's own view of the last hour's searches (Query Insights). */
+export interface EngineInsights {
+  enabled: boolean;
+  latency: EngineQuery[];
+  cpu: EngineQuery[];
+  memory: EngineQuery[];
+}
+
+/**
+ * A Query Insights record as the page needs it. Newer plugins put the
+ * numbers under `measurements` (with how many queries of the shape ran),
+ * older ones at the top level; CPU comes in nanoseconds.
+ */
+function engineQueryOf(record: any, type: 'latency' | 'cpu' | 'memory'): EngineQuery {
+  const measurements = record?.measurements ?? {};
+  const numberOf = (name: string): number | null => {
+    const value = measurements?.[name]?.number ?? record?.[name];
+    return typeof value === 'number' && Number.isFinite(value) ? value : null;
+  };
+  const cpuNs = numberOf('cpu');
+  let source = '';
+  try {
+    source = JSON.stringify(record?.source ?? {});
+  } catch {
+    source = '';
+  }
+  return {
+    at: typeof record?.timestamp === 'number' ? new Date(record.timestamp).toISOString() : null,
+    indices: Array.isArray(record?.indices) ? record.indices.map(String).slice(0, 5) : [],
+    latencyMs: numberOf('latency'),
+    cpuMs: cpuNs === null ? null : cpuNs / 1e6,
+    memoryBytes: numberOf('memory'),
+    count: Number(measurements?.[type]?.count ?? 1) || 1,
+    searchType: typeof record?.search_type === 'string' ? record.search_type : null,
+    source: source.slice(0, 2000),
+  };
+}
+
+/** Other cities where the same company posts the same role (a card's "+N more locations"). */
+export interface OtherLocations {
+  /** Distinct other places among the postings read */
+  count: number;
+  /** More postings exist than were read (show "count+") */
+  more: boolean;
+  items: Array<{ id: string; slug: string | null; location: string }>;
+}
+
+/** What the job search answers. */
+export interface JobSearchResult extends SearchCorrection {
+  hits: any[];
+  total: number;
+  facets: SearchFacets;
+  /** Titles that stand out among the matches: "related searches" (text searches only) */
+  relatedSearches?: string[];
+  /** Ranked for a signed-in candidate's profile */
+  personalized?: boolean;
+  /** Where the next page starts (search_after), null on the last */
+  nextCursor?: string | null;
+  /** The landing catalogue's counts (options.facets) */
+  landingFacets?: LandingFacets;
+  /** Companies hiring among the matches, most jobs first (options.companies) */
+  companies?: JobSearchCompany[];
+}
+
+/** A company hiring on the job search, for its Company filter (searchJobs options.companies). */
+export interface JobSearchCompany {
+  id: string;
+  name: string;
+  logo: string | null;
+  /** Its jobs among the search's matches */
+  jobs: number;
+}
+
+/** A search that found nothing, retried: corrected or loosened (searchJobs…). */
+export interface SearchCorrection {
+  /** Searched instead of the words typed, which found nothing */
+  correctedQuery?: string;
+  /** What was typed */
+  originalQuery?: string;
+  /** Nothing matched every word: these match some of them */
+  relaxed?: boolean;
+}
+
+/** Which "did you mean" fields each index checks a correction against. */
+const DID_YOU_MEAN_FIELDS: Record<string, Array<{ field: string; match: string }>> = {
+  [ELASTIC_INDICES.JOBS]: [
+    { field: 'title.trigram', match: 'title' },
+    { field: 'skills.trigram', match: 'skills.text' },
+  ],
+  [ELASTIC_INDICES.CANDIDATES]: [
+    { field: 'headline.trigram', match: 'headline' },
+    { field: 'currentRole.trigram', match: 'currentRole' },
+    { field: 'skills.trigram', match: 'skills.text' },
+  ],
+  [ELASTIC_INDICES.EMPLOYERS]: [{ field: 'companyName.trigram', match: 'companyName' }],
+};
+
+/** A field each index gains in the same rebuild as its trigram fields. */
+const REBUILT_WITH_TRIGRAMS: Record<string, string> = {
+  [ELASTIC_INDICES.JOBS]: 'descriptionText',
+  [ELASTIC_INDICES.CANDIDATES]: 'experienceText',
+  [ELASTIC_INDICES.EMPLOYERS]: 'descriptionText',
+};
+
+/** Jobs anyone can find: open, public, listed and not past their deadline. */
+const LISTED_JOB_FILTERS = [
+  { term: { status: JOB_STATUS.OPEN } },
+  { terms: { postingVisibility: ['PUBLIC', 'BOTH'] } },
+  {
+    bool: {
+      should: [
+        { term: { publicSearchable: true } },
+        { bool: { must_not: [{ exists: { field: 'publicSearchable' } }] } },
+      ],
+      minimum_should_match: 1,
+    },
+  },
+  {
+    bool: {
+      should: [
+        { range: { expiresAt: { gt: 'now' } } },
+        { bool: { must_not: [{ exists: { field: 'expiresAt' } }] } },
+      ],
+      minimum_should_match: 1,
+    },
+  },
+];
+
+/** Companies the public pages list (a company hidden by its owner or a hold isn't). */
+const PUBLIC_COMPANY_FILTER = {
+  bool: {
+    should: [
+      { term: { publicSearchable: true } },
+      { bool: { must_not: [{ exists: { field: 'publicSearchable' } }] } },
+    ],
+    minimum_should_match: 1,
+  },
+};
+
+// ─── Suggestions as a person types ──────────────────────────────────────────
+
+/** A terms-aggregation bucket: a value and how many documents have it. */
+interface SuggestionBucket {
+  key: string;
+  doc_count: number;
+}
+
+/** The same suggestion however it's written: case, spacing and punctuation aside. */
+function suggestionKey(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}#+]+/gu, ' ')
+    .trim();
+}
+
+/** A value with what it says in brackets left off: "Web Developer (Remote)" → "Web Developer". */
+function withoutQualifier(text: string): string {
+  const bare = text
+    .replace(/\s*[([{][^)\]}]*[)\]}]\s*/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return bare.length >= 2 ? bare : text.trim();
+}
+
+/**
+ * How well a suggestion fits what's typed, best first: 0 starts with it,
+ * 1 has it at a word's start ("Senior Web Developer" for "web dev"), 2
+ * contains it, 3 doesn't contain it as typed.
+ */
+function suggestionRank(text: string, typed: string): number {
+  const t = suggestionKey(text);
+  const q = suggestionKey(typed);
+  if (!q) return 3;
+  if (t.startsWith(q)) return 0;
+  if (t.includes(` ${q}`)) return 1;
+  if (t.includes(q)) return 2;
+  // Every typed word starts some word of the suggestion ("dev web" → "Web Developer")
+  const words = t.split(' ');
+  const typedWords = q.split(' ');
+  if (typedWords.every((w) => words.some((x) => x.startsWith(w)))) return 2;
+  return 3;
+}
+
+/** Whether a suggestion is a typo away from what's typed, word by word. */
+function nearTyped(text: string, typed: string): boolean {
+  const words = suggestionKey(text).split(' ');
+  return suggestionKey(typed)
+    .split(' ')
+    .filter(Boolean)
+    .every((w) => {
+      const allowed = w.length <= 4 ? 1 : 2;
+      // Against the word's start, so a typo in a half-typed word counts too
+      return words.some(
+        (x) => x.startsWith(w) || levenshtein(w, x.slice(0, w.length + 1)) <= allowed
+      );
+    });
+}
+
+/**
+ * Buckets as suggestions: best fit first, then the most common; one per
+ * name however it's written, a bracketed qualifier merged into the bare name
+ * ("Web Developer (Remote)" counts for "Web Developer"). `matching` keeps
+ * only what contains the typed words (a skills aggregation brings each job's
+ * other skills along); `near` keeps only what's a typo away from them.
+ */
+function rankSuggestions(
+  buckets: SuggestionBucket[],
+  typed: string,
+  type: AutocompleteResult['type'],
+  max: number,
+  opts: { matching?: boolean; near?: boolean } = {}
+): AutocompleteResult[] {
+  const merged = new Map<string, { text: string; count: number; best: number }>();
+  for (const b of buckets) {
+    if (typeof b.key !== 'string' || !b.key.trim()) continue;
+    const text = withoutQualifier(b.key);
+    const key = suggestionKey(text);
+    if (!key) continue;
+    const seen = merged.get(key);
+    if (seen) {
+      seen.count += b.doc_count;
+      // The most common spelling names it
+      if (b.doc_count > seen.best) {
+        seen.text = text;
+        seen.best = b.doc_count;
+      }
+    } else merged.set(key, { text, count: b.doc_count, best: b.doc_count });
+  }
+  return [...merged.values()]
+    .map((s) => ({ ...s, rank: suggestionRank(s.text, typed) }))
+    .filter((s) => (opts.matching ? s.rank < 3 : true))
+    .filter((s) => (opts.near ? s.rank < 3 || nearTyped(s.text, typed) : true))
+    .sort((a, b) => a.rank - b.rank || b.count - a.count || a.text.length - b.text.length)
+    .slice(0, max)
+    .map((s) => ({ text: s.text, type, count: s.count }));
 }
 
 // ─── Search Service ─────────────────────────────────────────────────────────
 
 class SearchService {
-  private jobFields: { at: number; fields: Set<string> } | null = null;
-
   /**
    * The fields the live jobs index maps (refreshed every minute), so a query
    * never names a field the index behind the alias doesn't have yet: after a
@@ -637,19 +1570,36 @@ class SearchService {
   }
 
   private async jobIndexFields(): Promise<Set<string>> {
-    if (this.jobFields && Date.now() - this.jobFields.at < 60_000) return this.jobFields.fields;
+    return this.indexFields(ELASTIC_INDICES.JOBS);
+  }
+
+  private indexFieldCache = new Map<string, { at: number; fields: Set<string> }>();
+
+  /**
+   * The top-level fields an index's live layout has (kept a minute). A new
+   * field exists once the index has been rebuilt with it; until then the
+   * searches read the old layout's fields instead.
+   */
+  private async indexFields(index: string): Promise<Set<string>> {
+    const held = this.indexFieldCache.get(index);
+    if (held && Date.now() - held.at < 60_000) return held.fields;
     try {
-      const res = (await elasticClient.indices.getMapping({
-        index: ELASTIC_INDICES.JOBS,
-      })) as Record<string, { mappings?: { properties?: Record<string, unknown> } }>;
+      const res = (await elasticClient.indices.getMapping({ index })) as Record<
+        string,
+        { mappings?: { properties?: Record<string, { fields?: Record<string, unknown> }> } }
+      >;
+      // Top-level fields and their subfields ("companyName.sort")
       const fields = new Set<string>();
       for (const idx of Object.values(res)) {
-        for (const key of Object.keys(idx.mappings?.properties ?? {})) fields.add(key);
+        for (const [key, def] of Object.entries(idx.mappings?.properties ?? {})) {
+          fields.add(key);
+          for (const sub of Object.keys(def?.fields ?? {})) fields.add(`${key}.${sub}`);
+        }
       }
-      this.jobFields = { at: Date.now(), fields };
+      this.indexFieldCache.set(index, { at: Date.now(), fields });
       return fields;
     } catch {
-      return this.jobFields?.fields ?? new Set();
+      return held?.fields ?? new Set();
     }
   }
 
@@ -669,27 +1619,28 @@ class SearchService {
           title: {
             type: 'text',
             analyzer: 'synonym_analyzer',
+            search_analyzer: 'synonym_search_analyzer',
             fields: {
-              autocomplete: {
-                type: 'text',
-                analyzer: 'autocomplete_analyzer',
-                search_analyzer: 'autocomplete_search_analyzer',
-              },
+              autocomplete: AUTOCOMPLETE_FIELD,
               keyword: { type: 'keyword' },
+              // The title any case: one role posted in several cities groups by it
+              lower: { type: 'keyword', normalizer: 'sort_normalizer' },
+              exact: EXACT_FIELD,
+              trigram: TRIGRAM_FIELD,
             },
           },
+          // As written (HTML). Searched and marked through descriptionText:
+          // HTML tag names ("strong", "li") were matched as words.
           description: { type: 'text', analyzer: 'job_analyzer' },
           requirements: { type: 'text', analyzer: 'job_analyzer' },
           keyResponsibilities: { type: 'text', analyzer: 'job_analyzer' },
+          descriptionText: SEARCHED_TEXT_FIELD,
           companyName: {
             type: 'text',
             fields: {
-              autocomplete: {
-                type: 'text',
-                analyzer: 'autocomplete_analyzer',
-                search_analyzer: 'autocomplete_search_analyzer',
-              },
+              autocomplete: AUTOCOMPLETE_FIELD,
               keyword: { type: 'keyword' },
+              exact: EXACT_FIELD,
             },
           },
           location: {
@@ -715,17 +1666,7 @@ class SearchService {
           experienceMax: { type: 'integer' },
           experienceLevel: { type: 'keyword' },
           educationRequired: { type: 'keyword' },
-          skills: {
-            type: 'keyword',
-            fields: {
-              text: { type: 'text', analyzer: 'synonym_analyzer' },
-              autocomplete: {
-                type: 'text',
-                analyzer: 'autocomplete_analyzer',
-                search_analyzer: 'autocomplete_search_analyzer',
-              },
-            },
-          },
+          skills: SKILLS_FIELD,
           niceToHaveSkills: { type: 'keyword' },
           certificationsRequired: { type: 'keyword' },
           tags: { type: 'keyword' },
@@ -754,7 +1695,10 @@ class SearchService {
           // mean in search (a scheduled job is new when it's published).
           publishedAt: { type: 'date' },
           status: { type: 'keyword' },
+          // Its own point and the centres of the cities it names (jobGeoFields)
           location_geo: { type: 'geo_point' },
+          // "exact" (its own point first) or "city" (city centres only)
+          geoPrecision: { type: 'keyword' },
           // Enterprise fields
           functionalArea: { type: 'keyword' },
           ugRequired: { type: 'keyword' },
@@ -830,30 +1774,24 @@ class SearchService {
         properties: {
           id: { type: 'keyword' },
           userId: { type: 'keyword' },
+          // A name as written: no stemming ("Davies" isn't "davi")
           fullName: {
             type: 'text',
-            analyzer: 'job_analyzer',
-            fields: {
-              autocomplete: {
-                type: 'text',
-                analyzer: 'autocomplete_analyzer',
-                search_analyzer: 'autocomplete_search_analyzer',
-              },
-            },
+            analyzer: 'exact_analyzer',
+            fields: { autocomplete: AUTOCOMPLETE_FIELD },
           },
-          headline: { type: 'text', analyzer: 'job_analyzer' },
-          bio: { type: 'text' },
-          skills: {
-            type: 'keyword',
-            fields: {
-              text: { type: 'text', analyzer: 'synonym_analyzer' },
-              autocomplete: {
-                type: 'text',
-                analyzer: 'autocomplete_analyzer',
-                search_analyzer: 'autocomplete_search_analyzer',
-              },
-            },
+          headline: {
+            ...SEARCHED_TEXT_FIELD,
+            fields: { exact: EXACT_FIELD, trigram: TRIGRAM_FIELD },
           },
+          bio: SEARCHED_TEXT_FIELD,
+          skills: SKILLS_FIELD,
+          // What a candidate's history says, flattened to be searched and
+          // marked (candidateDocument): past roles and companies, education,
+          // certifications. "IIT Bombay" or "worked at Infosys" now match.
+          experienceText: SEARCHED_TEXT_FIELD,
+          educationText: SEARCHED_TEXT_FIELD,
+          certificationText: SEARCHED_TEXT_FIELD,
           currentLocation: {
             type: 'text',
             fields: {
@@ -869,25 +1807,20 @@ class SearchService {
           experienceYears: { type: 'float' },
           totalExperienceMonths: { type: 'integer' },
           currentRole: {
-            type: 'text',
+            ...SEARCHED_TEXT_FIELD,
             fields: {
               keyword: { type: 'keyword' },
-              autocomplete: {
-                type: 'text',
-                analyzer: 'autocomplete_analyzer',
-                search_analyzer: 'autocomplete_search_analyzer',
-              },
+              autocomplete: AUTOCOMPLETE_FIELD,
+              exact: EXACT_FIELD,
+              trigram: TRIGRAM_FIELD,
             },
           },
           currentCompany: {
             type: 'text',
             fields: {
               keyword: { type: 'keyword' },
-              autocomplete: {
-                type: 'text',
-                analyzer: 'autocomplete_analyzer',
-                search_analyzer: 'autocomplete_search_analyzer',
-              },
+              autocomplete: AUTOCOMPLETE_FIELD,
+              exact: EXACT_FIELD,
             },
           },
           currentIndustry: { type: 'keyword' },
@@ -947,6 +1880,9 @@ class SearchService {
           blockedCompanies: { type: 'keyword' },
           // "Hide from these companies" as matched (utils/blocked-companies.ts)
           blockedCompanyKeys: { type: 'keyword' },
+          // Employers may find the candidate (candidate-visibility.ts
+          // DISCOVERABLE_CANDIDATE): profile not private, resume search on
+          searchable: { type: 'boolean' },
           interests: { type: 'keyword' },
           hobbies: { type: 'keyword' },
           publications: {
@@ -1040,22 +1976,25 @@ class SearchService {
           hiringType: { type: 'keyword' },
           companyName: {
             type: 'text',
+            analyzer: 'exact_analyzer',
             fields: {
-              autocomplete: {
-                type: 'text',
-                analyzer: 'autocomplete_analyzer',
-                search_analyzer: 'autocomplete_search_analyzer',
-              },
+              autocomplete: AUTOCOMPLETE_FIELD,
               keyword: { type: 'keyword' },
+              sort: { type: 'keyword', normalizer: 'sort_normalizer' },
+              trigram: TRIGRAM_FIELD,
             },
           },
           companyType: { type: 'keyword' },
-          tagline: { type: 'text' },
-          industry: { type: 'keyword' },
+          tagline: SEARCHED_TEXT_FIELD,
+          // Exact values filter and count; their words are searched (.text)
+          industry: { type: 'keyword', fields: { text: SEARCHED_TEXT_FIELD } },
           companySize: { type: 'keyword' },
           employeeCount: { type: 'integer' },
           annualRevenueRange: { type: 'keyword' },
-          techStack: { type: 'keyword' },
+          techStack: { type: 'keyword', fields: { text: SEARCHED_TEXT_FIELD } },
+          publicSearchable: { type: 'boolean' },
+          updatedAt: { type: 'date' },
+          descriptionText: SEARCHED_TEXT_FIELD,
           headquarters: { type: 'text', fields: { keyword: { type: 'keyword' } } },
           city: { type: 'keyword' },
           state: { type: 'keyword' },
@@ -1064,11 +2003,11 @@ class SearchService {
           isVerified: { type: 'boolean' },
           website: { type: 'keyword' },
           foundedYear: { type: 'integer' },
-          subIndustry: { type: 'keyword' },
-          specialties: { type: 'keyword' },
+          subIndustry: { type: 'keyword', fields: { text: SEARCHED_TEXT_FIELD } },
+          specialties: { type: 'keyword', fields: { text: SEARCHED_TEXT_FIELD } },
           fundingStage: { type: 'keyword' },
           investors: { type: 'keyword' },
-          productsServices: { type: 'keyword' },
+          productsServices: { type: 'keyword', fields: { text: SEARCHED_TEXT_FIELD } },
           coreValues: { type: 'keyword' },
           parentCompany: { type: 'text', fields: { keyword: { type: 'keyword' } } },
           whyWorkForUs: { type: 'text' },
@@ -1094,6 +2033,22 @@ class SearchService {
    * deploy — see search-index-lifecycle.ts.
    */
   private suggestionsIndexBody(): IndexBody {
+    // A list entry's text, as typed (edge n-grams per word), inside a word
+    // (trigrams) and as words (typos)
+    const entryText = {
+      type: 'text',
+      analyzer: 'suggestion_analyzer',
+      search_analyzer: 'suggestion_search_analyzer',
+      fields: {
+        keyword: { type: 'keyword' },
+        raw: { type: 'text', analyzer: 'suggestion_search_analyzer' },
+        infix: {
+          type: 'text',
+          analyzer: 'suggestion_infix_analyzer',
+          search_analyzer: 'suggestion_infix_analyzer',
+        },
+      },
+    };
     return {
       settings: {
         analysis: {
@@ -1101,12 +2056,17 @@ class SearchService {
             suggestion_analyzer: {
               type: 'custom',
               tokenizer: 'suggestion_tokenizer',
-              filter: ['lowercase'],
+              filter: ['lowercase', 'asciifolding'],
             },
             suggestion_search_analyzer: {
               type: 'custom',
               tokenizer: 'standard',
-              filter: ['lowercase'],
+              filter: ['lowercase', 'asciifolding'],
+            },
+            suggestion_infix_analyzer: {
+              type: 'custom',
+              tokenizer: 'suggestion_infix_tokenizer',
+              filter: ['lowercase', 'asciifolding'],
             },
           },
           tokenizer: {
@@ -1115,6 +2075,12 @@ class SearchService {
               min_gram: 1,
               max_gram: 25,
               token_chars: ['letter', 'digit', 'punctuation', 'symbol'],
+            },
+            suggestion_infix_tokenizer: {
+              type: 'ngram',
+              min_gram: 3,
+              max_gram: 3,
+              token_chars: ['letter', 'digit'],
             },
           },
         },
@@ -1125,21 +2091,26 @@ class SearchService {
       },
       mappings: {
         properties: {
-          text: {
+          // The catalogue entry (SuggestionEntry), its spelling and its
+          // other spellings an admin merged into it
+          entryId: { type: 'keyword' },
+          text: entryText,
+          spellings: {
             type: 'text',
             analyzer: 'suggestion_analyzer',
             search_analyzer: 'suggestion_search_analyzer',
-            fields: {
-              keyword: { type: 'keyword' },
-              raw: { type: 'text' },
-            },
           },
           category: { type: 'keyword' },
+          // Records using it: people, open jobs, feed-made companies
           count: { type: 'integer' },
+          pinned: { type: 'boolean' },
+          // Offered to everyone; the index holds live entries only
+          live: { type: 'boolean' },
           source: { type: 'keyword' },
           region: { type: 'keyword' },
           parentCategory: { type: 'keyword' },
           metadata: { type: 'object', enabled: false },
+          // What the previous version read; kept for its pods during a deploy
           isActive: { type: 'boolean' },
           createdAt: { type: 'date' },
           updatedAt: { type: 'date' },
@@ -1182,6 +2153,12 @@ class SearchService {
       description: job.description,
       requirements: job.requirements,
       keyResponsibilities: job.keyResponsibilities,
+      // What's searched and marked: the text of all three, no HTML
+      descriptionText: [job.description, job.requirements, job.keyResponsibilities]
+        .map((html) => htmlToPlainText(html))
+        .filter(Boolean)
+        .join('\n\n')
+        .slice(0, SEARCHED_TEXT_MAX),
       clientCompanyName: job.isConfidential ? null : job.clientCompanyName || null,
       companyName: company ? company.companyName || '' : null,
       companyLogo: company?.logo || null,
@@ -1234,8 +2211,9 @@ class SearchService {
       // fallback just keeps a stray row from losing its date entirely.
       publishedAt: job.publishedAt ?? job.createdAt,
       status: job.status,
-      location_geo:
-        job.latitude && job.longitude ? { lat: job.latitude, lon: job.longitude } : undefined,
+      // Its map points: its own, else the centres of the cities it names
+      // (jobGeoFields), so "near me" and the map find form-posted jobs too
+      ...jobGeoFields(job),
       // Enterprise fields
       functionalArea: job.functionalArea,
       ugRequired: job.ugRequired,
@@ -1319,6 +2297,23 @@ class SearchService {
       city: profile.city,
       state: profile.state,
       certifications: withSearchDates(profile.certifications, ['issueDate', 'expiryDate']),
+      // The history flattened, to be searched and marked: one line per entry
+      experienceText: historyText(profile.experience, [
+        'role',
+        'title',
+        'designation',
+        'company',
+        'industry',
+        'department',
+      ]),
+      educationText: historyText(profile.education, [
+        'degree',
+        'field',
+        'fieldOfStudy',
+        'specialization',
+        'institution',
+      ]),
+      certificationText: historyText(profile.certifications, ['name', 'issuer', 'issuingOrg']),
       skillsWithProficiency: profile.skillsWithProficiency,
       servingNoticePeriod: profile.servingNoticePeriod,
       dob: profile.dob,
@@ -1341,6 +2336,7 @@ class SearchService {
       hasDrivingLicense: profile.hasDrivingLicense || false,
       blockedCompanies: profile.blockedCompanies || [],
       blockedCompanyKeys: blockedCompanyKeys(profile.blockedCompanies),
+      searchable: profile.profileVisibility !== 'PRIVATE' && profile.resumeSearchable !== false,
       interests: profile.interests || [],
       hobbies: profile.hobbies || [],
       itSkills: profile.itSkills,
@@ -1413,6 +2409,9 @@ class SearchService {
       state: company.state,
       locations: company.locations,
       description: company.description,
+      // What's searched and marked: the description's text, no HTML
+      descriptionText: htmlToPlainText(company.description).slice(0, SEARCHED_TEXT_MAX),
+      updatedAt: toSearchDate(company.updatedAt),
       isVerified: company.isVerified,
       website: company.website,
       foundedYear: company.foundedYear,
@@ -1459,171 +2458,209 @@ class SearchService {
     return { bool: boolQuery };
   }
 
+  /**
+   * Suggestions as a person types: job titles, skills, companies and places
+   * (or a CV search's skills, places and roles; or company names). What
+   * starts with the typed words comes first, then what has them at a word's
+   * start, then the rest; near-duplicates are one suggestion ("Web
+   * Developer" and "Web Developer (Remote)"). Typos are forgiven only when
+   * the words as typed find little, so a typo match never pushes out an
+   * exact one.
+   */
   async autocomplete(
     query: string,
-    type: 'jobs' | 'candidates' | 'all' = 'all',
+    type: 'jobs' | 'candidates' | 'companies' | 'all' = 'all',
     limit: number = 10
   ): Promise<AutocompleteResult[]> {
-    if (!query || query.length < 2) return [];
+    const q = cleanSearchText(query);
+    if (q.length < 2) return [];
     const results: AutocompleteResult[] = [];
-    const openFilter = { term: { status: JOB_STATUS.OPEN } };
 
     try {
-      if (type === 'jobs' || type === 'all') {
-        const [titleRes, skillRes, companyRes, locationRes] = await Promise.all([
-          (elasticClient.search as any)({
-            index: ELASTIC_INDICES.JOBS,
-            query: this._autocompleteQuery('title.autocomplete', 'title', query, openFilter),
-            _source: false,
-            size: 0,
-            aggs: {
-              items: { terms: { field: 'title.keyword', size: limit, order: { _count: 'desc' } } },
-            },
-          }),
-          (elasticClient.search as any)({
-            index: ELASTIC_INDICES.JOBS,
-            query: this._autocompleteQuery('skills.autocomplete', 'skills.text', query, openFilter),
-            _source: false,
-            size: 0,
-            aggs: { items: { terms: { field: 'skills', size: limit, order: { _count: 'desc' } } } },
-          }),
-          (elasticClient.search as any)({
-            index: ELASTIC_INDICES.JOBS,
-            query: this._autocompleteQuery(
-              'companyName.autocomplete',
-              'companyName',
-              query,
-              openFilter
-            ),
-            _source: false,
-            size: 0,
-            aggs: {
-              items: {
-                terms: { field: 'companyName.keyword', size: limit, order: { _count: 'desc' } },
-              },
-            },
-          }),
-          (elasticClient.search as any)({
-            index: ELASTIC_INDICES.JOBS,
-            query: this._autocompleteQuery('location.autocomplete', 'location', query, openFilter),
-            _source: false,
-            size: 0,
-            aggs: {
-              items: {
-                terms: { field: 'location.keyword', size: limit, order: { _count: 'desc' } },
-              },
-            },
-          }),
-        ]);
+      if (type === 'companies') return await this.companyAutocomplete(q, limit);
 
-        for (const b of titleRes.aggregations?.items?.buckets || []) {
-          results.push({ text: b.key, type: 'job_title', count: b.doc_count });
+      if (type === 'jobs' || type === 'all') {
+        // From jobs anyone can find, so a hidden posting's title never shows
+        const listed = LISTED_JOB_FILTERS;
+        const typedAs = (partial: string, phraseField?: string) => ({
+          bool: {
+            should: [
+              { match: { [partial]: { query: q, operator: 'and' } } },
+              ...(phraseField
+                ? [{ match_phrase_prefix: { [phraseField]: { query: q, max_expansions: 50 } } }]
+                : []),
+            ],
+            minimum_should_match: 1,
+            filter: listed,
+          },
+        });
+        const withTypos = (field: string) => ({
+          bool: {
+            must: {
+              match: {
+                [field]: { query: q, fuzziness: 'AUTO', prefix_length: 1, operator: 'and' },
+              },
+            },
+            filter: listed,
+          },
+        });
+        const bucketsOf = (searchQuery: unknown, field: string, size: number) =>
+          (elasticClient.search as any)({
+            index: ELASTIC_INDICES.JOBS,
+            query: searchQuery,
+            size: 0,
+            _source: false,
+            aggs: { items: { terms: { field, size } } },
+          }).then((r: any) => (r.aggregations?.items?.buckets ?? []) as SuggestionBucket[]);
+
+        const [titleB, skillB, companyB, placeB] = await Promise.all([
+          bucketsOf(typedAs('title.autocomplete', 'title.exact'), 'title.keyword', 40),
+          bucketsOf(typedAs('skills.autocomplete'), 'skills', 60),
+          bucketsOf(typedAs('companyName.autocomplete', 'companyName'), 'companyName.keyword', 15),
+          bucketsOf(typedAs('location.autocomplete', 'location'), 'location.keyword', 15),
+        ]);
+        const titles = rankSuggestions(titleB, q, 'job_title', 6);
+        // A job's other skills come along in its bucket: only the matching ones
+        const skills = rankSuggestions(skillB, q, 'skill', 4, { matching: true });
+        const companies = rankSuggestions(companyB, q, 'company', 3, { matching: true });
+        const places = rankSuggestions(placeB, q, 'location', 3, { matching: true });
+
+        if (titles.length + skills.length < 3) {
+          const [typoTitles, typoSkills] = await Promise.all([
+            bucketsOf(withTypos('title'), 'title.keyword', 20),
+            bucketsOf(withTypos('skills.text'), 'skills', 40),
+          ]);
+          titles.push(...rankSuggestions(typoTitles, q, 'job_title', 4, { near: true }));
+          skills.push(...rankSuggestions(typoSkills, q, 'skill', 3, { near: true }));
         }
-        for (const b of skillRes.aggregations?.items?.buckets || []) {
-          if (b.key.toLowerCase().includes(query.toLowerCase())) {
-            results.push({ text: b.key, type: 'skill', count: b.doc_count });
-          }
-        }
-        for (const b of companyRes.aggregations?.items?.buckets || []) {
-          results.push({ text: b.key, type: 'company', count: b.doc_count });
-        }
-        for (const b of locationRes.aggregations?.items?.buckets || []) {
-          results.push({ text: b.key, type: 'location', count: b.doc_count });
-        }
+        // As the suggestion lists allow: nothing an admin rejected
+        const allowed = await Promise.all([
+          this.allowedByLists('job_title', titles),
+          this.allowedByLists('skill', skills),
+          this.allowedByLists('company', companies),
+          this.allowedByLists('location', places),
+        ]);
+        results.push(...allowed.flat());
       }
 
       if (type === 'candidates') {
         const [skillRes, locRes, roleRes] = await Promise.all([
           (elasticClient.search as any)({
             index: ELASTIC_INDICES.CANDIDATES,
-            query: this._autocompleteQuery('skills.autocomplete', 'skills.text', query),
+            query: this._autocompleteQuery('skills.autocomplete', 'skills.text', q),
             _source: false,
             size: 0,
-            aggs: { items: { terms: { field: 'skills', size: limit, order: { _count: 'desc' } } } },
+            aggs: { items: { terms: { field: 'skills', size: 60 } } },
           }),
           (elasticClient.search as any)({
             index: ELASTIC_INDICES.CANDIDATES,
-            query: this._autocompleteQuery(
-              'currentLocation.autocomplete',
-              'currentLocation',
-              query
-            ),
+            query: this._autocompleteQuery('currentLocation.autocomplete', 'currentLocation', q),
             _source: false,
             size: 0,
-            aggs: {
-              items: {
-                terms: { field: 'currentLocation.keyword', size: limit, order: { _count: 'desc' } },
-              },
-            },
+            aggs: { items: { terms: { field: 'currentLocation.keyword', size: 20 } } },
           }),
           (elasticClient.search as any)({
             index: ELASTIC_INDICES.CANDIDATES,
-            query: this._autocompleteQuery('currentRole.autocomplete', 'currentRole', query),
+            query: this._autocompleteQuery('currentRole.autocomplete', 'currentRole', q),
             _source: false,
             size: 0,
-            aggs: {
-              items: {
-                terms: { field: 'currentRole.keyword', size: limit, order: { _count: 'desc' } },
-              },
-            },
+            aggs: { items: { terms: { field: 'currentRole.keyword', size: 30 } } },
           }),
         ]);
-
-        for (const b of skillRes.aggregations?.items?.buckets || []) {
-          if (b.key.toLowerCase().includes(query.toLowerCase())) {
-            results.push({ text: b.key, type: 'skill', count: b.doc_count });
-          }
-        }
-        for (const b of locRes.aggregations?.items?.buckets || []) {
-          results.push({ text: b.key, type: 'location', count: b.doc_count });
-        }
-        for (const b of roleRes.aggregations?.items?.buckets || []) {
-          results.push({ text: b.key, type: 'job_title', count: b.doc_count });
-        }
+        // Typos forgiven here (the queries are fuzzy), but a profile's other
+        // skills or a role nowhere near the words are left out
+        const bucketsIn = (r: any) => (r.aggregations?.items?.buckets ?? []) as SuggestionBucket[];
+        // From people's profiles: as the lists allow, and only what 2 people
+        // use or the lists offer anyway (a value one person typed stays theirs)
+        const allowed = await Promise.all([
+          this.allowedByLists(
+            'role_category',
+            rankSuggestions(bucketsIn(roleRes), q, 'job_title', 5, { near: true }),
+            { people: true }
+          ),
+          this.allowedByLists(
+            'skill',
+            rankSuggestions(bucketsIn(skillRes), q, 'skill', 5, { near: true }),
+            { people: true }
+          ),
+          this.allowedByLists(
+            'location',
+            rankSuggestions(bucketsIn(locRes), q, 'location', 3, { near: true }),
+            { people: true }
+          ),
+        ]);
+        results.push(...allowed.flat());
       }
 
-      // Supplement with generic/static suggestions if ES returned few results
-      if (results.length < limit) {
+      // Topped up from the suggestion lists when the jobs gave few
+      if (results.length < limit && type !== 'candidates') {
         const remaining = limit - results.length;
         const perType = Math.max(2, Math.ceil(remaining / 4));
-        const existingTexts = new Set(results.map((r) => r.text.toLowerCase()));
-
-        for (const t of filterStaticFuzzy(COMMON_JOB_TITLES, query, perType)) {
-          if (!existingTexts.has(t.toLowerCase())) {
-            results.push({ text: t, type: 'job_title', count: 0 });
+        const existingTexts = new Set(results.map((r) => suggestionKey(r.text)));
+        const lists: Array<[SuggestionList, AutocompleteResult['type']]> = [
+          ['job_title', 'job_title'],
+          ['skill', 'skill'],
+          ['company', 'company'],
+          ['location', 'location'],
+        ];
+        const topUps = await Promise.all(lists.map(([list]) => this.listTopUp(list, q, perType)));
+        lists.forEach(([, kind], i) => {
+          for (const { text } of topUps[i]) {
+            if (!existingTexts.has(suggestionKey(text))) {
+              existingTexts.add(suggestionKey(text));
+              results.push({ text, type: kind, count: 0 });
+            }
           }
-        }
-        for (const s of filterStaticFuzzy(COMMON_SKILLS, query, perType)) {
-          if (!existingTexts.has(s.toLowerCase())) {
-            results.push({ text: s, type: 'skill', count: 0 });
-          }
-        }
-        for (const c of filterStaticFuzzy(COMMON_COMPANIES, query, perType)) {
-          if (!existingTexts.has(c.toLowerCase())) {
-            results.push({ text: c, type: 'company', count: 0 });
-          }
-        }
-        for (const l of filterStaticFuzzy(COMMON_LOCATIONS, query, perType)) {
-          if (!existingTexts.has(l.toLowerCase())) {
-            results.push({ text: l, type: 'location', count: 0 });
-          }
-        }
+        });
       }
 
+      // One of each, in the order built: titles, skills, companies, places
       const seen = new Set<string>();
       return results
         .filter((r) => {
-          const k = `${r.type}:${r.text.toLowerCase()}`;
+          const k = `${r.type}:${suggestionKey(r.text)}`;
           if (seen.has(k)) return false;
           seen.add(k);
           return true;
         })
-        .sort((a, b) => (b.count || 0) - (a.count || 0))
         .slice(0, limit);
     } catch (error) {
       logger.error('Autocomplete error, falling back to Prisma', error);
-      return this._autocompleteFallback(query, type, limit);
+      return this._autocompleteFallback(q, type, limit);
     }
+  }
+
+  /** Company names as typed (the companies search box): listed companies only. */
+  private async companyAutocomplete(q: string, limit: number): Promise<AutocompleteResult[]> {
+    const res = await (elasticClient.search as any)({
+      index: ELASTIC_INDICES.EMPLOYERS,
+      size: Math.max(limit * 2, 20),
+      _source: ['companyName'],
+      query: {
+        bool: {
+          should: [
+            { match_phrase_prefix: { companyName: { query: q, max_expansions: 50, boost: 3 } } },
+            { match: { 'companyName.autocomplete': { query: q, operator: 'and', boost: 2 } } },
+            {
+              match: {
+                companyName: { query: q, fuzziness: 'AUTO', prefix_length: 1, operator: 'and' },
+              },
+            },
+          ],
+          minimum_should_match: 1,
+          filter: [PUBLIC_COMPANY_FILTER],
+        },
+      },
+    });
+    const buckets: SuggestionBucket[] = (res.hits?.hits ?? [])
+      .map((hit: any) => hit._source?.companyName)
+      .filter((name: unknown): name is string => typeof name === 'string' && name.trim() !== '')
+      .map((name: string) => ({ key: name, doc_count: 0 }));
+    // A typo-forgiving match brings near names; one a typo away from nothing typed doesn't stay
+    return rankSuggestions(buckets, q, 'company', limit, { near: true }).map((r) => ({
+      ...r,
+      count: undefined,
+    }));
   }
 
   // ─── Suggest Skills ─────────────────────────────────────────────────
@@ -1641,61 +2678,196 @@ class SearchService {
         size: 0,
         aggs: { items: { terms: { field: 'skills', size: limit * 2, order: { _count: 'desc' } } } },
       });
-      const esResults = (result.aggregations?.items?.buckets || [])
+      const fromRecords: { text: string; count: number }[] = (
+        result.aggregations?.items?.buckets || []
+      )
         .filter((b: any) => b.key.toLowerCase().includes(query.toLowerCase()))
         .slice(0, limit)
         .map((b: any) => ({ text: b.key, count: b.doc_count }));
-      // Supplement with common skills
+      // Jobs' and people's skills: as the Skills list allows
+      const esResults = await this.allowedByLists('skill', fromRecords, { people: true });
+      // Topped up from the Skills list
       if (esResults.length < limit) {
-        const existing = new Set(esResults.map((r: any) => r.text.toLowerCase()));
-        for (const s of filterStatic(COMMON_SKILLS, query, limit - esResults.length)) {
-          if (!existing.has(s.toLowerCase())) esResults.push({ text: s, count: 0 });
+        const existing = new Set(esResults.map((r) => r.text.toLowerCase()));
+        for (const s of await this.listTopUp('skill', query, limit - esResults.length)) {
+          if (!existing.has(s.text.toLowerCase())) {
+            existing.add(s.text.toLowerCase());
+            esResults.push({ text: s.text, count: 0 });
+          }
         }
       }
       return esResults.slice(0, limit);
     } catch (error) {
-      logger.error('Skill suggestion error, falling back to Prisma', error);
-      return this._suggestSkillsFallback(query, limit);
+      logger.error('Skill suggestion error, falling back to the catalogue', error);
+      return this._suggestFallback(query, 'skill', limit);
+    }
+  }
+
+  // ─── Skills for a Job Title ─────────────────────────────────────────
+
+  /**
+   * The skills jobs with this title ask for most, most asked first: what a
+   * job posted as "Data Analyst" should probably list, or what a candidate in
+   * that role should have. Counted over the best-matching jobs (every word of
+   * the title first; most of them when few jobs have all), native and
+   * external alike, so no hand-made lists. Empty when nothing matches.
+   */
+  async skillsForTitle(
+    title: string,
+    limit: number = 20
+  ): Promise<{ text: string; count: number }[]> {
+    const q = title.trim().slice(0, 100);
+    if (q.length < 2) return [];
+    const topSkills = async (match: Record<string, unknown>) => {
+      const result = await (elasticClient.search as any)({
+        index: ELASTIC_INDICES.JOBS,
+        query: { match: { title: { query: q, ...match } } },
+        size: 0,
+        aggs: {
+          best: {
+            // The few hundred best-matching jobs, not every job that shares a word
+            sampler: { shard_size: 300 },
+            aggs: { skills: { terms: { field: 'skills', size: limit } } },
+          },
+        },
+      });
+      return this.allowedByLists<{ text: string; count: number }>(
+        'skill',
+        (result.aggregations?.best?.skills?.buckets || []).map(
+          (b: any): { text: string; count: number } => ({
+            text: b.key as string,
+            count: b.doc_count as number,
+          })
+        )
+      );
+    };
+    try {
+      const strict = await topSkills({ operator: 'and' });
+      if (strict.length >= Math.min(5, limit)) return strict;
+      const loose = await topSkills({ minimum_should_match: '60%' });
+      return loose.length > strict.length ? loose : strict;
+    } catch (error) {
+      logger.warn('Skills-for-title suggestion failed', error);
+      return [];
     }
   }
 
   // ─── Suggest Locations ──────────────────────────────────────────────
 
+  /**
+   * Places as a person types one (the location boxes): cities as the jobs
+   * index files them ("Bengaluru") ahead of the address variants jobs write
+   * ("Bengaluru, Karnataka, India"), a city found by any of its names ("bang",
+   * "bomb", "gurg"), typos forgiven when the letters as typed find little.
+   * From jobs anyone can find; common places fill in what's left.
+   */
   async suggestLocations(
     query: string,
     limit: number = 10
   ): Promise<{ text: string; count: number }[]> {
-    if (!query || query.length < 2) return [];
+    const q = cleanSearchText(query);
+    if (q.length < 2) return [];
     try {
-      const result = await (elasticClient.search as any)({
+      const fields = await this.jobIndexFields();
+      const byCity = fields.has('placeCities');
+      const key = q.toLowerCase();
+      // Cities another of whose names starts with what's typed ("bomb" → Mumbai)
+      const aliasHubs = [
+        ...new Set(
+          hubSpellings()
+            .filter(([spelling]) => spelling.startsWith(key))
+            .map(([, hub]) => hub)
+        ),
+      ];
+      const typed = { match: { 'location.autocomplete': { query: q, operator: 'and' } } };
+      const cityMatch = byCity
+        ? [
+            { prefix: { placeCities: { value: q, case_insensitive: true } } },
+            ...(aliasHubs.length ? [{ terms: { placeCities: aliasHubs } }] : []),
+          ]
+        : [];
+      const res = await (elasticClient.search as any)({
         index: ELASTIC_INDICES.JOBS,
+        size: 0,
+        _source: false,
         query: {
           bool: {
-            must: { match: { 'location.autocomplete': { query, operator: 'and' } } },
-            filter: { term: { status: JOB_STATUS.OPEN } },
+            should: [typed, ...cityMatch],
+            minimum_should_match: 1,
+            filter: LISTED_JOB_FILTERS,
           },
         },
-        _source: false,
-        size: 0,
         aggs: {
-          items: { terms: { field: 'location.keyword', size: limit, order: { _count: 'desc' } } },
+          written: { terms: { field: 'location.keyword', size: 40 } },
+          ...(byCity ? { cities: { terms: { field: 'placeCities', size: 40 } } } : {}),
         },
       });
-      const esResults = (result.aggregations?.items?.buckets || []).map((b: any) => ({
-        text: b.key,
-        count: b.doc_count,
-      }));
-      // Supplement with common locations
-      if (esResults.length < limit) {
-        const existing = new Set(esResults.map((r: any) => r.text.toLowerCase()));
-        for (const l of filterStatic(COMMON_LOCATIONS, query, limit - esResults.length)) {
-          if (!existing.has(l.toLowerCase())) esResults.push({ text: l, count: 0 });
+      const bucketsOf = (name: string) =>
+        (res.aggregations?.[name]?.buckets ?? []) as SuggestionBucket[];
+
+      // A job's other cities come along in its bucket: only the ones asked for
+      const aliasSet = new Set(aliasHubs);
+      const cities = rankSuggestions(bucketsOf('cities'), q, 'location', limit, {
+        matching: true,
+      });
+      for (const b of bucketsOf('cities')) {
+        if (aliasSet.has(b.key) && !cities.some((c) => c.text === b.key)) {
+          cities.push({ text: b.key, type: 'location', count: b.doc_count });
         }
       }
-      return esResults.slice(0, limit);
+      // An address that only repeats a city already offered isn't another choice
+      const cityKeys = new Set(cities.map((c) => suggestionKey(c.text)));
+      const written = rankSuggestions(bucketsOf('written'), q, 'location', limit, {
+        matching: true,
+      }).filter((w) => !cityKeys.has(suggestionKey(w.text.split(',')[0] ?? '')));
+
+      let found = [...cities, ...written];
+      if (found.length < 3) {
+        const near = await (elasticClient.search as any)({
+          index: ELASTIC_INDICES.JOBS,
+          size: 0,
+          _source: false,
+          query: {
+            bool: {
+              must: {
+                match: {
+                  location: { query: q, fuzziness: 'AUTO', prefix_length: 1, operator: 'and' },
+                },
+              },
+              filter: LISTED_JOB_FILTERS,
+            },
+          },
+          aggs: { written: { terms: { field: 'location.keyword', size: 20 } } },
+        });
+        found = found.concat(
+          rankSuggestions(near.aggregations?.written?.buckets ?? [], q, 'location', limit, {
+            near: true,
+          })
+        );
+      }
+
+      const seen = new Set<string>();
+      const results: { text: string; count: number }[] = [];
+      for (const s of found) {
+        const k = suggestionKey(s.text);
+        if (seen.has(k)) continue;
+        seen.add(k);
+        results.push({ text: s.text, count: s.count ?? 0 });
+      }
+      // As the Places list allows, then topped up from it (places records use)
+      const allowed = await this.allowedByLists('location', results);
+      if (allowed.length < limit) {
+        for (const l of await this.listTopUp('location', q, limit - allowed.length)) {
+          if (!seen.has(suggestionKey(l.text))) {
+            seen.add(suggestionKey(l.text));
+            allowed.push({ text: l.text, count: 0 });
+          }
+        }
+      }
+      return allowed.slice(0, limit);
     } catch (error) {
-      logger.error('Location suggestion error, falling back to Prisma', error);
-      return this._suggestLocationsFallback(query, limit);
+      logger.error('Location suggestion error, falling back to the catalogue', error);
+      return this._suggestFallback(query, 'location', limit, 1);
     }
   }
 
@@ -1709,7 +2881,12 @@ class SearchService {
     try {
       const result = await (elasticClient.search as any)({
         index: ELASTIC_INDICES.EMPLOYERS,
-        query: { match: { 'companyName.autocomplete': { query, operator: 'and' } } },
+        query: {
+          bool: {
+            must: { match: { 'companyName.autocomplete': { query, operator: 'and' } } },
+            filter: [PUBLIC_COMPANY_FILTER],
+          },
+        },
         _source: false,
         size: 0,
         aggs: {
@@ -1718,15 +2895,24 @@ class SearchService {
           },
         },
       });
-      const esResults = (result.aggregations?.items?.buckets || []).map((b: any) => ({
-        text: b.key,
-        count: b.doc_count,
-      }));
-      // Supplement with common companies
+      // Listed companies, as the Companies list allows
+      const esResults = await this.allowedByLists<{ text: string; count: number }>(
+        'company',
+        (result.aggregations?.items?.buckets || []).map(
+          (b: any): { text: string; count: number } => ({
+            text: b.key as string,
+            count: b.doc_count as number,
+          })
+        )
+      );
+      // Topped up from the Companies list
       if (esResults.length < limit) {
-        const existing = new Set(esResults.map((r: any) => r.text.toLowerCase()));
-        for (const c of filterStatic(COMMON_COMPANIES, query, limit - esResults.length)) {
-          if (!existing.has(c.toLowerCase())) esResults.push({ text: c, count: 0 });
+        const existing = new Set(esResults.map((r) => r.text.toLowerCase()));
+        for (const c of await this.listTopUp('company', query, limit - esResults.length)) {
+          if (!existing.has(c.text.toLowerCase())) {
+            existing.add(c.text.toLowerCase());
+            esResults.push({ text: c.text, count: 0 });
+          }
         }
       }
       return esResults.slice(0, limit);
@@ -1758,160 +2944,75 @@ class SearchService {
           items: { terms: { field: 'title.keyword', size: limit, order: { _count: 'desc' } } },
         },
       });
-      const esResults = (result.aggregations?.items?.buckets || []).map((b: any) => ({
-        text: b.key,
-        count: b.doc_count,
-      }));
-      // Supplement with common job titles
+      // Open jobs' titles, as the Job titles list allows
+      const esResults = await this.allowedByLists<{ text: string; count: number }>(
+        'job_title',
+        (result.aggregations?.items?.buckets || []).map(
+          (b: any): { text: string; count: number } => ({
+            text: b.key as string,
+            count: b.doc_count as number,
+          })
+        )
+      );
+      // Topped up from the Job titles list
       if (esResults.length < limit) {
-        const existing = new Set(esResults.map((r: any) => r.text.toLowerCase()));
-        for (const t of filterStatic(COMMON_JOB_TITLES, query, limit - esResults.length)) {
-          if (!existing.has(t.toLowerCase())) esResults.push({ text: t, count: 0 });
+        const existing = new Set(esResults.map((r) => r.text.toLowerCase()));
+        for (const t of await this.listTopUp('job_title', query, limit - esResults.length)) {
+          if (!existing.has(t.text.toLowerCase())) {
+            existing.add(t.text.toLowerCase());
+            esResults.push({ text: t.text, count: 0 });
+          }
         }
       }
       return esResults.slice(0, limit);
     } catch (error) {
-      logger.error('Job title suggestion error, falling back to Prisma', error);
-      return this._suggestJobTitlesFallback(query, limit);
+      logger.error('Job title suggestion error, falling back to the catalogue', error);
+      return this._suggestFallback(query, 'job_title', limit);
     }
   }
 
   // ─── Prisma Fallbacks for Suggestions ───────────────────────────────
 
+  /**
+   * When the index can't answer: the suggestion lists' catalogue (live
+   * entries only, so nothing an admin rejected comes back), else the starter
+   * lists; company names from the directory itself.
+   */
   private async _autocompleteFallback(
     query: string,
-    type: 'jobs' | 'candidates' | 'all',
+    type: 'jobs' | 'candidates' | 'companies' | 'all',
     limit: number
   ): Promise<AutocompleteResult[]> {
-    try {
-      const results: AutocompleteResult[] = [];
-
-      if (type === 'jobs' || type === 'all') {
-        const [titles, locations, companies, skills] = await Promise.all([
-          this._suggestJobTitlesFallback(query, Math.ceil(limit / 4)),
-          this._suggestLocationsFallback(query, Math.ceil(limit / 4)),
-          this._suggestCompaniesFallback(query, Math.ceil(limit / 4)),
-          this._suggestSkillsFallback(query, Math.ceil(limit / 4)),
-        ]);
-        titles.forEach((t) => results.push({ text: t.text, type: 'job_title', count: t.count }));
-        skills.forEach((s) => results.push({ text: s.text, type: 'skill', count: s.count }));
-        companies.forEach((c) => results.push({ text: c.text, type: 'company', count: c.count }));
-        locations.forEach((l) => results.push({ text: l.text, type: 'location', count: l.count }));
-      }
-
-      if (type === 'candidates') {
-        const [skills, roles] = await Promise.all([
-          this._suggestSkillsFallback(query, Math.ceil(limit / 2)),
-          prisma.candidateProfile.groupBy({
-            by: ['currentRole'],
-            where: { currentRole: { contains: query, mode: 'insensitive' } },
-            _count: { currentRole: true },
-            orderBy: { _count: { currentRole: 'desc' } },
-            take: Math.ceil(limit / 2),
-          }),
-        ]);
-        skills.forEach((s) => results.push({ text: s.text, type: 'skill', count: s.count }));
-        roles.forEach((r) => {
-          if (r.currentRole) {
-            results.push({ text: r.currentRole, type: 'job_title', count: r._count.currentRole });
-          }
-        });
-      }
-
-      // Supplement with static suggestions
-      if (results.length < limit) {
-        const existing = new Set(results.map((r) => r.text.toLowerCase()));
-        const perType = Math.max(2, Math.ceil((limit - results.length) / 4));
-        for (const t of filterStatic(COMMON_JOB_TITLES, query, perType)) {
-          if (!existing.has(t.toLowerCase())) {
-            results.push({ text: t, type: 'job_title', count: 0 });
-          }
-        }
-        for (const s of filterStatic(COMMON_SKILLS, query, perType)) {
-          if (!existing.has(s.toLowerCase())) results.push({ text: s, type: 'skill', count: 0 });
-        }
-        for (const c of filterStatic(COMMON_COMPANIES, query, perType)) {
-          if (!existing.has(c.toLowerCase())) results.push({ text: c, type: 'company', count: 0 });
-        }
-        for (const l of filterStatic(COMMON_LOCATIONS, query, perType)) {
-          if (!existing.has(l.toLowerCase())) results.push({ text: l, type: 'location', count: 0 });
-        }
-      }
-
-      const seen = new Set<string>();
-      return results
-        .filter((r) => {
-          const k = `${r.type}:${r.text.toLowerCase()}`;
-          if (seen.has(k)) return false;
-          seen.add(k);
-          return true;
-        })
-        .sort((a, b) => (b.count || 0) - (a.count || 0))
-        .slice(0, limit);
-    } catch (err) {
-      logger.error('Autocomplete Prisma fallback failed', err);
-      // Last resort — return purely static suggestions
-      const results: AutocompleteResult[] = [];
-      const perType = Math.max(2, Math.ceil(limit / 4));
-      for (const t of filterStatic(COMMON_JOB_TITLES, query, perType)) {
-        results.push({ text: t, type: 'job_title', count: 0 });
-      }
-      for (const s of filterStatic(COMMON_SKILLS, query, perType)) {
-        results.push({ text: s, type: 'skill', count: 0 });
-      }
-      for (const c of filterStatic(COMMON_COMPANIES, query, perType)) {
-        results.push({ text: c, type: 'company', count: 0 });
-      }
-      for (const l of filterStatic(COMMON_LOCATIONS, query, perType)) {
-        results.push({ text: l, type: 'location', count: 0 });
-      }
-      return results.slice(0, limit);
+    if (type === 'companies') {
+      const companies = await this._suggestCompaniesFallback(query, limit);
+      return companies.map((c) => ({ text: c.text, type: 'company' as const }));
     }
-  }
-
-  private async _suggestSkillsFallback(
-    query: string,
-    limit: number
-  ): Promise<{ text: string; count: number }[]> {
-    try {
-      const rows = await prisma.$queryRawUnsafe<{ skill: string; cnt: bigint }[]>(
-        `SELECT skill, COUNT(*) as cnt
-         FROM (
-           SELECT unnest("skillsRequired") as skill FROM "JobPost" WHERE status = 'OPEN'
-           UNION ALL
-           SELECT unnest("skills") as skill FROM "CandidateProfile"
-         ) sub
-         WHERE skill ILIKE $1
-         GROUP BY skill
-         ORDER BY cnt DESC
-         LIMIT $2`,
-        `%${query}%`,
-        limit
-      );
-      return rows.map((r) => ({ text: r.skill, count: Number(r.cnt) }));
-    } catch (err) {
-      logger.error('Skill suggestion Prisma fallback failed', err);
-      return [];
-    }
-  }
-
-  private async _suggestLocationsFallback(
-    query: string,
-    limit: number
-  ): Promise<{ text: string; count: number }[]> {
-    try {
-      const rows = await prisma.jobPost.groupBy({
-        by: ['location'],
-        where: { status: JobStatus.OPEN, location: { contains: query, mode: 'insensitive' } },
-        _count: { location: true },
-        orderBy: { _count: { location: 'desc' } },
-        take: limit,
-      });
-      return rows.map((r) => ({ text: r.location, count: r._count.location }));
-    } catch (err) {
-      logger.error('Location suggestion Prisma fallback failed', err);
-      return [];
-    }
+    const plan: Array<[SuggestionList, AutocompleteResult['type']]> =
+      type === 'candidates'
+        ? [
+            ['role_category', 'job_title'],
+            ['skill', 'skill'],
+            ['location', 'location'],
+          ]
+        : [
+            ['job_title', 'job_title'],
+            ['skill', 'skill'],
+            ['company', 'company'],
+            ['location', 'location'],
+          ];
+    const per = Math.max(2, Math.ceil(limit / plan.length));
+    const lists = await Promise.all(plan.map(([list]) => this._suggestFallback(query, list, per)));
+    const seen = new Set<string>();
+    const results: AutocompleteResult[] = [];
+    plan.forEach(([, kind], i) => {
+      for (const { text, count } of lists[i]) {
+        const k = `${kind}:${text.toLowerCase()}`;
+        if (seen.has(k)) continue;
+        seen.add(k);
+        results.push({ text, type: kind, count });
+      }
+    });
+    return results.slice(0, limit);
   }
 
   private async _suggestCompaniesFallback(
@@ -1921,7 +3022,8 @@ class SearchService {
     try {
       const rows = await prisma.companyProfile.groupBy({
         by: ['companyName'],
-        where: { companyName: { contains: query, mode: 'insensitive' } },
+        // Listed companies only: a hidden one's name isn't offered to others
+        where: { companyName: { contains: query, mode: 'insensitive' }, publicSearchable: true },
         _count: { companyName: true },
         orderBy: { _count: { companyName: 'desc' } },
         take: limit,
@@ -1929,25 +3031,6 @@ class SearchService {
       return rows.map((r) => ({ text: r.companyName, count: r._count.companyName }));
     } catch (err) {
       logger.error('Company suggestion Prisma fallback failed', err);
-      return [];
-    }
-  }
-
-  private async _suggestJobTitlesFallback(
-    query: string,
-    limit: number
-  ): Promise<{ text: string; count: number }[]> {
-    try {
-      const rows = await prisma.jobPost.groupBy({
-        by: ['title'],
-        where: { status: JobStatus.OPEN, title: { contains: query, mode: 'insensitive' } },
-        _count: { title: true },
-        orderBy: { _count: { title: 'desc' } },
-        take: limit,
-      });
-      return rows.map((r) => ({ text: r.title, count: r._count.title }));
-    } catch (err) {
-      logger.error('Job title suggestion Prisma fallback failed', err);
       return [];
     }
   }
@@ -2073,48 +3156,78 @@ class SearchService {
 
   // ─── "Did you mean?" Spell Correction ───────────────────────────────
 
+  /**
+   * "Did you mean": a correction of the words, or null. Only words the index
+   * doesn't have are corrected (suggest_mode `missing`), so a query spelled
+   * right gets none — "full stack developer" no longer became "full stock
+   * developer" because "stock" is a more common word. The phrase suggester
+   * weighs the words with their neighbours (word pairs and triples, the
+   * `trigram` fields), and a correction is offered only when it finds
+   * results (collate). A query with operators gets none. Null until the
+   * index has been rebuilt with the trigram fields.
+   */
   async didYouMean(query: string, index: string = ELASTIC_INDICES.JOBS): Promise<string | null> {
-    if (!query || query.length < 3) return null;
+    const typed = cleanSearchText(query);
+    const parsed = parseSearch(typed);
+    const text = parsed.text;
+    if (text.length < 3 || text !== typed) return null;
+    const checks = DID_YOU_MEAN_FIELDS[index];
+    if (!checks) return null;
     try {
-      const fields =
-        index === ELASTIC_INDICES.JOBS
-          ? ['title', 'skills.text', 'companyName']
-          : ['skills.text', 'currentRole', 'headline'];
-      const suggestBody: any = {};
-      fields.forEach((field, i) => {
-        suggestBody[`s_${i}`] = {
-          text: query,
-          term: { field, suggest_mode: 'popular', min_word_length: 3, max_edits: 2 },
+      // The trigram fields come with the rebuild that adds this field
+      const indexed = await this.indexFields(index);
+      if (!indexed.has(REBUILT_WITH_TRIGRAMS[index])) return null;
+      const usable = checks;
+      // Corrections are checked against what's listed: open jobs only
+      const listed = index === ELASTIC_INDICES.JOBS ? { term: { status: JOB_STATUS.OPEN } } : null;
+      const suggest: Record<string, unknown> = {};
+      usable.forEach((c, i) => {
+        suggest[`fix_${i}`] = {
+          text,
+          phrase: {
+            field: c.field,
+            size: 1,
+            gram_size: 3,
+            max_errors: 2,
+            // Better than the words as typed, or nothing
+            confidence: 1,
+            direct_generator: [
+              { field: c.field, suggest_mode: 'missing', min_word_length: 3, prefix_length: 1 },
+            ],
+            collate: {
+              query: {
+                source: {
+                  bool: {
+                    must: { match: { [c.match]: { query: '{{suggestion}}', operator: 'and' } } },
+                    ...(listed ? { filter: listed } : {}),
+                  },
+                },
+              },
+              prune: false,
+            },
+          },
         };
       });
-
       const result = await (elasticClient.search as any)({
         index,
-        suggest: suggestBody,
-        _source: false,
         size: 0,
+        _source: false,
+        suggest,
       });
-
-      const words = query.split(/\s+/);
-      const corrected = [...words];
-      let changed = false;
-
-      for (const key of Object.keys(result.suggest || {})) {
-        for (const entry of result.suggest[key]) {
-          if (entry.options.length > 0) {
-            const idx = words.findIndex(
-              (w: string) => w.toLowerCase() === entry.text.toLowerCase()
-            );
-            if (idx >= 0 && entry.options[0].score > 0.6) {
-              corrected[idx] = entry.options[0].text;
-              changed = true;
-            }
+      let best: { text: string; score: number } | null = null;
+      for (const entries of Object.values(result.suggest ?? {}) as any[]) {
+        for (const option of entries?.[0]?.options ?? []) {
+          if (typeof option?.text === 'string' && (!best || option.score > best.score)) {
+            best = { text: option.text, score: option.score };
           }
         }
       }
-      return changed ? corrected.join(' ') : null;
+      if (!best) return null;
+      const suggestion = inTheirWords(typed, best.text);
+      return suggestion.toLowerCase() === typed.toLowerCase() ? null : suggestion;
     } catch (error) {
-      logger.error('Did you mean error', error);
+      // A layout without the trigram fields (before its rebuild) lands here
+      logger.debug(`Did you mean: no suggestion (${(error as Error).message})`);
       return null;
     }
   }
@@ -2224,9 +3337,27 @@ class SearchService {
       countOnly?: boolean;
       /** Counts by place, experience and company only (the landing catalogue) */
       facets?: LandingFacetsSpec;
+      /**
+       * The companies hiring among the matches instead of the matches: up to
+       * `size`, most jobs first (the job search's Company filter)
+       */
+      companies?: { size: number };
       scope?: SearchScope;
+      /** Any of the words, typos forgiven (a search that found nothing, retried) */
+      relaxed?: boolean;
+      /**
+       * Retry a search that finds nothing: the words corrected, else any of
+       * them. For the search pages people type in; never alerts, digests or
+       * counts, which must say "nothing" when nothing matches.
+       */
+      correct?: boolean;
+      /**
+       * A signed-in candidate's profile: jobs that fit it rank higher (the
+       * best-match order only; nothing is left out).
+       */
+      personalize?: CandidateSearchPrefs | null;
     } = {}
-  ) {
+  ): Promise<JobSearchResult> {
     if (!(await isFeatureEnabled('enableElasticsearch'))) {
       logger.debug('Elasticsearch disabled via feature flag — returning empty search results');
       return { hits: [], total: 0, facets: {} };
@@ -2235,12 +3366,25 @@ class SearchService {
 
     // Check Redis cache before hitting ES. The key carries the jobs search
     // tag's version: any applied job change bumps it (services/cache-tags.ts).
+    const variant = {
+      relaxed: options.relaxed,
+      correct: options.correct,
+      // Only an order by relevance uses it (personalFunctions, below)
+      personalize: ordersByScore(filters) ? (options.personalize ?? undefined) : undefined,
+    };
     const cacheHash = createHash('md5')
       .update(
         JSON.stringify(
           options.countOnly
-            ? { query, filters, countOnly: true, scope: options.scope }
-            : { query, filters, scope: options.scope }
+            ? { query, filters, countOnly: true, scope: options.scope, ...variant }
+            : {
+                query,
+                filters,
+                scope: options.scope,
+                ...variant,
+                // Companies instead of jobs: never the same entry as the jobs
+                ...(options.companies ? { companies: options.companies.size } : {}),
+              }
         )
       )
       .digest('hex');
@@ -2298,48 +3442,16 @@ class SearchService {
       }
     }
 
-    if (query) {
-      const BOOLEAN_OPS_RE = /\b(AND|OR|NOT)\b|[+\-"()]/;
-      if (BOOLEAN_OPS_RE.test(query)) {
-        must.push({
-          simple_query_string: {
-            query,
-            fields: [
-              'title^3',
-              'title.autocomplete',
-              'description',
-              'requirements',
-              'keyResponsibilities',
-              'companyName^2',
-              'skills^2',
-              'skills.text^2',
-              'tags',
-            ],
-            default_operator: 'AND',
-          },
-        });
-      } else {
-        must.push({
-          multi_match: {
-            query,
-            fields: [
-              'title^3',
-              'title.autocomplete',
-              'description',
-              'requirements',
-              'keyResponsibilities',
-              'companyName^2',
-              'skills^2',
-              'skills.text^2',
-              'tags',
-            ],
-            fuzziness: 'AUTO',
-            prefix_length: 1,
-            max_expansions: 50,
-            type: 'best_fields',
-          },
-        });
-      }
+    // The words: ranked phrase-first, every word (or most) required, typos
+    // forgiven, operators honoured (lib/search-query.ts). A stray quote or
+    // bracket no longer reaches a strict query parser.
+    const text = cleanSearchText(query);
+    let highlightQuery: Record<string, unknown> | null = null;
+    if (text) {
+      const words = textQuery(text, jobSearchFields(fields), { relaxed: options.relaxed });
+      if (words.query) must.push(words.query);
+      mustNot.push(...words.mustNot);
+      highlightQuery = words.highlight;
     }
 
     if (filters.location) {
@@ -2405,21 +3517,48 @@ class SearchService {
     if (typeof filters.companyId === 'string') {
       filter.push({ term: { 'companyId.keyword': filters.companyId } });
     }
+    // Companies by the words of their name, as typed (the Company filter's suggestions)
+    if (typeof filters.companyNameMatch === 'string' && filters.companyNameMatch.trim()) {
+      filter.push({
+        match: {
+          'companyName.autocomplete': { query: filters.companyNameMatch.trim(), operator: 'and' },
+        },
+      });
+    }
+    // A sidebar's picks, by facet: each facet is counted without its own picks
+    // (post_filter below), so picking "Remote" still shows On-site's count.
+    const facetPicks = new Map<string, { filter: any[]; mustNot: any[] }>();
     for (const field of ONE_VALUE_JOB_FIELDS) {
       const picks = anyOfClauses(field, filters[field]);
-      filter.push(...picks.filter);
-      mustNot.push(...picks.mustNot);
+      const pickMustNot = [...picks.mustNot];
       // A job whose source states no job type isn't counted as one (master §8 row 3).
       if (field === 'type' && picks.filter.length + picks.mustNot.length > 0) {
-        mustNot.push({ term: { jobTypeKnown: false } });
+        pickMustNot.push({ term: { jobTypeKnown: false } });
+      }
+      filter.push(...picks.filter);
+      mustNot.push(...pickMustNot);
+      if (picks.filter.length + pickMustNot.length > 0) {
+        facetPicks.set(field, { filter: picks.filter, mustNot: pickMustNot });
       }
     }
-    if (filters.isRemote !== undefined) filter.push({ term: { isRemote: filters.isRemote } });
+    // Remote: the job's switch or its work mode. They were two controls on the
+    // posting form, so a job could say Work Mode "Remote" with the switch off.
+    if (filters.isRemote !== undefined) {
+      const remote = [{ term: { isRemote: true } }, { term: { workMode: 'REMOTE' } }];
+      filter.push(
+        filters.isRemote
+          ? { bool: { should: remote, minimum_should_match: 1 } }
+          : { bool: { must_not: remote } }
+      );
+    }
     // Whole values, as the Industry filters offer them; they used to match by
     // prefix, which gave "Information Technology" the jobs of "Information
     // Technology and Services" too, more than its count said.
     const industry = textAnyOfClause('industry', filters.industry);
-    if (industry) filter.push(industry);
+    if (industry) {
+      filter.push(industry);
+      facetPicks.set('industry', { filter: [industry], mustNot: [] });
+    }
     // `prefix`, NOT `match_phrase_prefix`. The field is mapped `keyword`
     // (see the JOBS mapping above: `department: { type: 'keyword' }`), and
     // match_phrase_prefix is valid only on `text` fields — OpenSearch rejects it with
@@ -2687,6 +3826,57 @@ class SearchService {
       return { hits: [], total: landingFacets.total, facets: {}, landingFacets };
     }
 
+    // The companies hiring among the matches: the same filters, no scoring or
+    // documents, by company with its name and logo. A confidential job isn't
+    // filed under its company (jobDocument), so it never names one here.
+    if (options.companies) {
+      const size = Math.min(Math.max(Math.trunc(options.companies.size) || 1, 1), 50);
+      const found = await (elasticClient.search as any)({
+        index: ELASTIC_INDICES.JOBS,
+        query: {
+          bool: {
+            filter: [...filter, ...must.filter((m) => !m.match_all)],
+            ...(mustNot.length > 0 ? { must_not: mustNot } : {}),
+          },
+        },
+        size: 0,
+        track_total_hits: true,
+        aggs: {
+          companies: {
+            // The field has no mapping of its own: its exact value is under .keyword.
+            terms: { field: 'companyId.keyword', size },
+            aggs: {
+              name: { terms: { field: 'companyName.keyword', size: 1 } },
+              logo: { terms: { field: 'companyLogo', size: 1 } },
+            },
+          },
+        },
+      });
+      type Term = { key: string; doc_count: number };
+      const buckets = (found?.aggregations?.companies?.buckets ?? []) as Array<
+        Term & { name?: { buckets?: Term[] }; logo?: { buckets?: Term[] } }
+      >;
+      const companies: JobSearchCompany[] = buckets
+        .map((bucket) => ({
+          id: String(bucket.key),
+          name: String(bucket.name?.buckets?.[0]?.key ?? ''),
+          logo: bucket.logo?.buckets?.[0]?.key ? String(bucket.logo.buckets[0].key) : null,
+          jobs: bucket.doc_count,
+        }))
+        .filter((company) => company.name !== '');
+      const total = found?.hits?.total;
+      const companiesResult = {
+        hits: [],
+        total: typeof total === 'number' ? total : Number(total?.value ?? 0),
+        facets: {},
+        companies,
+      };
+      if (cacheKey) {
+        redis.set(cacheKey, JSON.stringify(companiesResult), 'EX', ES_CACHE_TTL).catch(() => {});
+      }
+      return companiesResult;
+    }
+
     const functions: any[] = [
       { gauss: { [dateField]: { origin: 'now', scale: '7d', decay: 0.5 } }, weight: 10 },
       { filter: { term: { isFeatured: true } }, weight: 15 },
@@ -2731,6 +3921,13 @@ class SearchService {
         weight: 10,
       });
     }
+    // A signed-in candidate's profile: what fits it ranks higher. Weights add
+    // to the paid ones (premium 20, featured 15, native 12), never replace
+    // them, and nothing is filtered out. Only when the order is by relevance:
+    // by date, pay or distance the score doesn't order anything, and the
+    // search isn't reported as ranked for them.
+    const personal = ordersByScore(filters) ? personalFunctions(options.personalize, fields) : [];
+    functions.push(...personal);
 
     // Every order ends on `id`, so it is total: page boundaries stay put
     // between requests and a `search_after` cursor resumes exactly (task 0.9).
@@ -2819,14 +4016,49 @@ class SearchService {
       diversityTags: { terms: { field: 'diversityTags', size: 20 } },
       postingVisibility: { terms: { field: 'postingVisibility', size: 5 } },
     };
+    // Related searches: the titles that stand out among the best matches
+    // compared with all jobs ("react" → React JS Developer, Frontend
+    // Developer), not merely the most common ones
+    if (text && !options.relaxed) {
+      aggs.related = {
+        sampler: { shard_size: 300 },
+        aggs: {
+          titles: { significant_terms: { field: 'title.keyword', size: 15, min_doc_count: 3 } },
+        },
+      };
+    }
+
+    // A sidebar's picks filter the hits after scoring (post_filter), and each
+    // facet is counted with every pick but its own: picking "Remote" leaves
+    // On-site and Hybrid with their counts, as enterprise faceting does. The
+    // hits and total are the same as filtering in the query.
+    const pickClauses = new Set<unknown>();
+    for (const group of facetPicks.values()) {
+      for (const c of [...group.filter, ...group.mustNot]) pickClauses.add(c);
+    }
+    const queryFilter = filter.filter((c) => !pickClauses.has(c));
+    const queryMustNot = mustNot.filter((c) => !pickClauses.has(c));
+    const picksExcept = (facet: string | null) => {
+      const groups = [...facetPicks.entries()].filter(([f]) => f !== facet).map(([, g]) => g);
+      const f = groups.flatMap((g) => g.filter);
+      const n = groups.flatMap((g) => g.mustNot);
+      return f.length + n.length > 0
+        ? { bool: { ...(f.length ? { filter: f } : {}), ...(n.length ? { must_not: n } : {}) } }
+        : null;
+    };
+    const postFilter = picksExcept(null);
+    for (const key of Object.keys(aggs)) {
+      const scope = picksExcept(facetPicks.has(key) ? key : null);
+      if (scope) aggs[key] = { filter: scope, aggs: { inner: aggs[key] } };
+    }
 
     const scored = {
       function_score: {
         query: {
           bool: {
             must,
-            filter,
-            ...(mustNot.length > 0 ? { must_not: mustNot } : {}),
+            filter: queryFilter,
+            ...(queryMustNot.length > 0 ? { must_not: queryMustNot } : {}),
           },
         },
         functions,
@@ -2846,21 +4078,20 @@ class SearchService {
             },
           }
         : scored,
+      ...(postFilter ? { post_filter: postFilter } : {}),
       aggs,
-      highlight: {
-        pre_tags: ['<mark>'],
-        post_tags: ['</mark>'],
-        fields: {
-          title: { number_of_fragments: 0 },
-          description: { number_of_fragments: 2, fragment_size: 150 },
-          'skills.text': { number_of_fragments: 0 },
-        },
-      },
+      // The plain-text description is for searching and marking; cards have
+      // the description as written
+      _source: { excludes: ['descriptionText'] },
+      ...(highlightQuery ? { highlight: highlightFor(highlightQuery, JOB_HIGHLIGHT_FIELDS) } : {}),
       size: filters.size || 20,
       sort,
       // Exact totals: page counts and sitemap shards need the real number,
       // not OpenSearch's default "10,000 or more".
       track_total_hits: true,
+      // A query that runs long answers with what it found instead of holding
+      // the cluster (a pathological wildcard, a node under load)
+      timeout: SEARCH_TIMEOUT,
     };
     // Deep pages resume after the previous page's last hit; otherwise from/size.
     if (Array.isArray(filters.searchAfter) && filters.searchAfter.length > 0) {
@@ -2886,21 +4117,11 @@ class SearchService {
       }
     });
 
-    const facets: SearchFacets = {};
-    for (const [key, agg] of Object.entries(result.aggregations || {})) {
-      // A facet scoped by a filter aggregation keeps its buckets one level down.
-      const d = ((agg as any).inner ?? agg) as any;
-      if (d.buckets) {
-        facets[key] = d.buckets.map((b: any) => ({
-          key: b.key_as_string || b.key,
-          count: b.doc_count,
-        }));
-      }
-    }
+    const facets = facetsOf(result.aggregations);
 
     // The logo a source's licence requires on every advert ("Jobs by Adzuna").
     const logos = hasExternal ? await sourceLogos().catch(() => null) : null;
-    const searchResult = {
+    const searchResult: JobSearchResult = {
       hits: result.hits.hits.map((hit: any) => {
         const s = hit._source;
         return {
@@ -2926,6 +4147,8 @@ class SearchService {
           },
           _score: hit._score,
           _highlight: hit.highlight || {},
+          // Its point on the map, for the map view and "x km away"
+          ...hitPoint(s),
         };
       }),
       total: result.hits.total.value,
@@ -2935,7 +4158,24 @@ class SearchService {
         result.hits.hits.length === searchParams.size && result.hits.hits.at(-1)?.sort
           ? encodeSearchCursor(result.hits.hits.at(-1).sort)
           : null,
+      relatedSearches: relatedSearchesOf(result.aggregations?.related, text),
+      ...(personal.length > 0 ? { personalized: true } : {}),
     };
+
+    // The same role from the same company in other cities: each card can say
+    // "+N more locations" (every one of those jobs still shows on its own)
+    const elsewhere = await this.sameRoleElsewhere(searchResult.hits, fields, dateField).catch(
+      (err) => {
+        logger.debug(`Same-role lookup failed: ${(err as Error).message}`);
+        return null;
+      }
+    );
+    if (elsewhere) {
+      for (const hit of searchResult.hits) {
+        const other = elsewhere.get(hit.id);
+        if (other) hit.otherLocations = other;
+      }
+    }
 
     // Optional caps on external jobs in the first ten results: all of them
     // (Settings → ranking; off at launch) and each source's own (its policy's
@@ -2971,9 +4211,20 @@ class SearchService {
       searchResult.hits = [...top.slice(0, 10), ...pushedDown, ...top.slice(10)];
     }
 
+    // Nothing found: the words corrected ("Showing results for…"), else any
+    // of them. Counted in analytics as what was typed, found nothing.
+    const foundTotal = searchResult.total;
+    let answer: JobSearchResult = searchResult;
+    if (foundTotal === 0 && text && options.correct && !options.countOnly && !options.facets) {
+      const retried = await this.retryEmptySearch(text, ELASTIC_INDICES.JOBS, (q, retry) =>
+        this.searchJobs(q, filters, { ...options, ...retry, correct: false, track: false })
+      );
+      if (retried) answer = retried;
+    }
+
     // Cache result in Redis (fire-and-forget)
     if (cacheKey) {
-      redis.set(cacheKey, JSON.stringify(searchResult), 'EX', ES_CACHE_TTL).catch(() => {});
+      redis.set(cacheKey, JSON.stringify(answer), 'EX', ES_CACHE_TTL).catch(() => {});
     }
 
     // Track search event (fire-and-forget)
@@ -2981,24 +4232,239 @@ class SearchService {
       publishEvent(KafkaTopics.SEARCH_PERFORMED, query || 'browse', {
         searchType: 'jobs' as const,
         query: query || null,
-        resultCount: searchResult.total,
+        resultCount: foundTotal,
       }).catch(() => {});
     }
 
-    return searchResult;
+    return answer;
+  }
+
+  /**
+   * A search that found nothing, run again: with the words corrected when a
+   * correction finds results ("Showing results for…"), else with any of the
+   * words (two or more), typos forgiven. Null when neither finds anything.
+   */
+  private async retryEmptySearch<T extends { total: number }>(
+    text: string,
+    index: string,
+    run: (query: string, retry: { relaxed?: boolean }) => Promise<T>
+  ): Promise<(T & SearchCorrection) | null> {
+    try {
+      const corrected = await this.didYouMean(text, index);
+      if (corrected) {
+        const found = await run(corrected, {});
+        if (found.total > 0) return { ...found, correctedQuery: corrected, originalQuery: text };
+      }
+      if (searchWords(parseSearch(text).text).length >= 2) {
+        const loosened = await run(text, { relaxed: true });
+        if (loosened.total > 0) return { ...loosened, relaxed: true, originalQuery: text };
+      }
+    } catch (error) {
+      logger.debug(`Retrying an empty search failed: ${(error as Error).message}`);
+    }
+    return null;
+  }
+
+  /**
+   * For each job on a page, the other cities where its company posts the
+   * same role (same company, same title in any case) among jobs anyone can
+   * find: what a card's "+N more locations" lists. Only adds information;
+   * every one of those jobs still shows in the results on its own.
+   * Confidential jobs are left out on both sides, so no card can name the
+   * company behind one.
+   */
+  private async sameRoleElsewhere(
+    hits: any[],
+    indexed: Set<string>,
+    dateField: string
+  ): Promise<Map<string, OtherLocations>> {
+    const found = new Map<string, OtherLocations>();
+    const byName = indexed.has('title.lower');
+    const titleField = byName ? 'title.lower' : 'title.keyword';
+    // As the field files it: lower case and no accents (sort_normalizer), or as written
+    const titleKey = (title: string) =>
+      byName ? title.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase() : title;
+    const placeKey = (place: string) => place.trim().toLowerCase();
+    const jobs = hits.filter(
+      (h) =>
+        h &&
+        !h.isConfidential &&
+        typeof h.id === 'string' &&
+        typeof h.companyId === 'string' &&
+        typeof h.title === 'string' &&
+        h.title.trim()
+    );
+    if (jobs.length === 0) return found;
+    const companyIds = [...new Set(jobs.map((h) => h.companyId as string))];
+    const titles = [...new Set(jobs.map((h) => titleKey(h.title)))];
+
+    const READ_PER_ROLE = 25;
+    const res = await (elasticClient.search as any)({
+      index: ELASTIC_INDICES.JOBS,
+      size: 0,
+      _source: false,
+      timeout: SEARCH_TIMEOUT,
+      query: {
+        bool: {
+          filter: [
+            ...LISTED_JOB_FILTERS,
+            { terms: { 'companyId.keyword': companyIds } },
+            { terms: { [titleField]: titles } },
+          ],
+          must_not: [{ term: { isConfidential: true } }],
+        },
+      },
+      aggs: {
+        company: {
+          terms: { field: 'companyId.keyword', size: companyIds.length },
+          aggs: {
+            title: {
+              terms: { field: titleField, size: 50 },
+              aggs: {
+                jobs: {
+                  top_hits: {
+                    size: READ_PER_ROLE,
+                    _source: ['id', 'slug', 'location'],
+                    sort: [{ [dateField]: { order: 'desc', unmapped_type: 'date' } }],
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    // company id → title → the role's postings
+    const roles = new Map<string, { total: number; docs: any[] }>();
+    for (const company of res.aggregations?.company?.buckets ?? []) {
+      for (const title of company.title?.buckets ?? []) {
+        roles.set(`${company.key}\u0000${title.key}`, {
+          total: Number(title.doc_count ?? 0),
+          docs: (title.jobs?.hits?.hits ?? []).map((h: any) => h._source).filter(Boolean),
+        });
+      }
+    }
+    for (const job of jobs) {
+      const role = roles.get(`${job.companyId}\u0000${titleKey(job.title)}`);
+      if (!role) continue;
+      const own = placeKey(String(job.location ?? ''));
+      const seen = new Set<string>([own]);
+      const items: OtherLocations['items'] = [];
+      for (const doc of role.docs) {
+        if (!doc?.id || doc.id === job.id || typeof doc.location !== 'string') continue;
+        const key = placeKey(doc.location);
+        if (!key || seen.has(key)) continue;
+        seen.add(key);
+        items.push({ id: doc.id, slug: doc.slug ?? null, location: doc.location });
+      }
+      if (items.length === 0) continue;
+      found.set(job.id, {
+        count: items.length,
+        more: role.total > role.docs.length,
+        items: items.slice(0, 12),
+      });
+    }
+    return found;
+  }
+
+  /**
+   * Turns on OpenSearch Query Insights (the bundled query-insights plugin):
+   * the slowest and heaviest searches of the last hour, grouped by their
+   * shape, for /super-admin/search-insights. Idempotent; a cluster without
+   * the plugin, or that refuses the grouping setting, is left as it was.
+   */
+  async ensureQueryInsights(): Promise<boolean> {
+    const base: Record<string, unknown> = {};
+    for (const metric of ['latency', 'cpu', 'memory']) {
+      base[`search.insights.top_queries.${metric}.enabled`] = true;
+      base[`search.insights.top_queries.${metric}.top_n_size`] = 20;
+      base[`search.insights.top_queries.${metric}.window_size`] = '1h';
+    }
+    try {
+      const current = await elasticClient.cluster.getSettings({ flat_settings: true });
+      const persistent = (current?.persistent ?? {}) as Record<string, unknown>;
+      if (
+        String(persistent['search.insights.top_queries.latency.enabled']) === 'true' &&
+        String(persistent['search.insights.top_queries.cpu.enabled']) === 'true' &&
+        String(persistent['search.insights.top_queries.memory.enabled']) === 'true'
+      ) {
+        return true;
+      }
+      try {
+        await elasticClient.cluster.putSettings({
+          body: {
+            persistent: { ...base, 'search.insights.top_queries.group_by': 'similarity' },
+          },
+        });
+      } catch {
+        // An older plugin without grouping: the top queries one by one
+        await elasticClient.cluster.putSettings({ body: { persistent: base } });
+      }
+      logger.info('Search: Query Insights turned on (top queries by latency, CPU and memory)');
+      return true;
+    } catch (error) {
+      logger.warn(`Search: Query Insights not available (${(error as Error).message})`);
+      return false;
+    }
+  }
+
+  /**
+   * The engine's own view (Query Insights): the slowest, most CPU- and
+   * memory-hungry searches of the last hour, each with how often its shape
+   * ran. `enabled: false` when the plugin is missing or switched off.
+   */
+  async engineInsights(): Promise<EngineInsights> {
+    const empty: EngineInsights = { enabled: false, latency: [], cpu: [], memory: [] };
+    const read = async (type: 'latency' | 'cpu' | 'memory') => {
+      const res = await elasticClient.transport.request({
+        method: 'GET',
+        path: '/_insights/top_queries',
+        querystring: { type },
+        body: undefined,
+      });
+      const list = Array.isArray(res?.top_queries) ? res.top_queries : [];
+      return list.slice(0, 20).map((q: any) => engineQueryOf(q, type));
+    };
+    try {
+      const [latency, cpu, memory] = await Promise.all([
+        read('latency'),
+        read('cpu'),
+        read('memory'),
+      ]);
+      return { enabled: true, latency, cpu, memory };
+    } catch (error) {
+      logger.debug(`Query Insights unavailable: ${(error as Error).message}`);
+      return empty;
+    }
   }
 
   // ─── Search Candidates (with aggregations + highlighting) ───────────
 
-  async searchCandidates(query: any, filters: any = {}) {
+  async searchCandidates(
+    query: any,
+    filters: any = {},
+    options: {
+      track?: boolean;
+      /** Any of the words, typos forgiven (a search that found nothing, retried) */
+      relaxed?: boolean;
+      /**
+       * Retry a search that finds nothing: the words corrected, else any of
+       * them. For the search pages people type in; never alerts, digests or
+       * counts, which must say "nothing" when nothing matches.
+       */
+      correct?: boolean;
+    } = {}
+  ): Promise<CandidateSearchResult> {
     if (!(await isFeatureEnabled('enableElasticsearch'))) {
       logger.debug('Elasticsearch disabled via feature flag — returning empty search results');
       return { hits: [], total: 0, facets: {} };
     }
 
     // Check Redis cache before hitting ES
+    const variant = { relaxed: options.relaxed, correct: options.correct };
     const candidateCacheHash = createHash('md5')
-      .update(JSON.stringify({ type: 'candidates', query, filters }))
+      .update(JSON.stringify({ type: 'candidates', query, filters, ...variant }))
       .digest('hex');
     const candidateVersion = await tagVersions([SEARCH_TAGS.candidates]);
     const candidateCacheKey =
@@ -3019,65 +4485,34 @@ class SearchService {
 
     const must: any[] = [];
     const filter: any[] = [];
+    const mustNot: any[] = [];
+    // A sidebar pick, by the facet that counts it: it filters the hits after
+    // scoring, and every facet but its own (as the job search does)
+    const facetPicks = new Map<string, any[]>();
+    const pick = (facet: string, clause: any) => {
+      filter.push(clause);
+      facetPicks.set(facet, [...(facetPicks.get(facet) ?? []), clause]);
+    };
 
-    if (query) {
-      const scopeFieldMap: Record<string, string[]> = {
-        all: [
-          'fullName^2',
-          'headline^2',
-          'skills^3',
-          'skills.text^2',
-          'currentRole^2',
-          'bio',
-          'currentCompany',
-        ],
-        title: ['headline^3', 'currentRole^2'],
-        skills: ['skills^3', 'skills.text^3'],
-        designation: ['currentRole^3', 'headline^2'],
-        company: ['currentCompany^3'],
-      };
-
-      // Parse query for NOT operators
-      const terms = query.split(/\s+/);
-      const mustTerms: string[] = [];
-      const mustNotTerms: string[] = [];
-
-      for (const term of terms) {
-        if (term.startsWith('NOT ') || term.startsWith('-')) {
-          // Extract the actual term (remove NOT or -)
-          const negTerm = term.replace(/^(NOT |-)/i, '').trim();
-          if (negTerm) mustNotTerms.push(negTerm);
-        } else if (term.trim()) {
-          mustTerms.push(term);
-        }
-      }
-
-      const fields = scopeFieldMap[filters.keywordScope] || scopeFieldMap.all;
-
-      // Add positive terms to must clause
-      if (mustTerms.length > 0) {
-        must.push({
-          multi_match: {
-            query: mustTerms.join(' '),
-            fields,
-            fuzziness: 'AUTO',
-            prefix_length: 1,
-            max_expansions: 50,
-            type: 'best_fields',
-            operator: filters.keywordOperator === 'and' ? 'and' : 'or',
-          },
-        });
-      }
-
-      // Add negative terms to must_not clause
-      if (mustNotTerms.length > 0) {
-        filter.push({
-          bool: {
-            must_not: mustNotTerms.map((term) => ({ multi_match: { query: term, fields } })),
-          },
-        });
-      }
+    // The words (lib/search-query.ts): ranked phrase-first, most of them
+    // required (all with keywordOperator 'and'), typos forgiven, and the
+    // operators honoured: -word and NOT word leave out, "quotes" keep a
+    // phrase, OR takes either. The old split on spaces never saw "NOT x".
+    const text = cleanSearchText(query);
+    let highlightQuery: Record<string, unknown> | null = null;
+    if (text) {
+      const fields = CANDIDATE_SEARCH_FIELDS[filters.keywordScope] ?? CANDIDATE_SEARCH_FIELDS.all;
+      const words = textQuery(text, fields, {
+        requireAll: filters.keywordOperator === 'and',
+        relaxed: options.relaxed,
+      });
+      if (words.query) must.push(words.query);
+      mustNot.push(...words.mustNot);
+      highlightQuery = words.highlight;
     }
+    // No words: every candidate scores 1 (not 0), so the Premium and boost
+    // weights below order them; multiplied by 0 they did nothing.
+    if (must.length === 0) must.push({ match_all: {} });
 
     // Skills — operator-aware (mirror of searchJobs handling).
     if (
@@ -3126,21 +4561,29 @@ class SearchService {
     if (Array.isArray(filters.skillsExclude) && filters.skillsExclude.length > 0) {
       filter.push({ bool: { must_not: [{ terms: { skills: filters.skillsExclude } }] } });
     }
+    // A place under every name it goes by ("Bangalore" finds profiles saying
+    // Bengaluru; "Delhi NCR" finds Gurugram and Noida), any case.
+    // `currentLocation` is mapped `text`, so match_phrase_prefix is valid
+    // there. `preferredLocations` and `city` are `keyword` and must use
+    // `prefix` — same defect that made the public job search 500 on
+    // ?industry=/?department=.
+    const placeClauses = (names: string[], withPreferred: boolean) =>
+      names.flatMap((name) => [
+        { term: { 'currentLocation.keyword': { value: name, case_insensitive: true } } },
+        { match_phrase_prefix: { currentLocation: name } },
+        ...(withPreferred
+          ? [
+              { term: { preferredLocations: { value: name, case_insensitive: true } } },
+              { prefix: { preferredLocations: { value: name, case_insensitive: true } } },
+            ]
+          : []),
+        { term: { city: { value: name, case_insensitive: true } } },
+        { prefix: { city: { value: name, case_insensitive: true } } },
+      ]);
     if (filters.location) {
       filter.push({
         bool: {
-          should: [
-            // `currentLocation` is mapped `text`, so match_phrase_prefix is
-            // valid there. `preferredLocations` and `city` are `keyword`
-            // (mapping lines 559 and 605) and must use `prefix` — same defect
-            // that made the public job search 500 on ?industry=/?department=.
-            { term: { 'currentLocation.keyword': filters.location } },
-            { match_phrase_prefix: { currentLocation: filters.location } },
-            { term: { preferredLocations: filters.location } },
-            { prefix: { preferredLocations: filters.location } },
-            { term: { city: filters.location } },
-            { prefix: { city: filters.location } },
-          ],
+          should: placeClauses(placeSpellings(String(filters.location)), true),
           minimum_should_match: 1,
         },
       });
@@ -3150,26 +4593,19 @@ class SearchService {
         ? filters.excludeLocation
         : [filters.excludeLocation]) {
         filter.push({
-          bool: {
-            must_not: [
-              { term: { 'currentLocation.keyword': loc } },
-              { match_phrase_prefix: { currentLocation: loc } },
-              { term: { city: loc } },
-              // `city` is keyword — see the note in the location filter above.
-              { prefix: { city: loc } },
-            ],
-          },
+          bool: { must_not: placeClauses(placeSpellings(String(loc)), false) },
         });
       }
     }
     if (filters.experienceMin) {
-      filter.push({ range: { experienceYears: { gte: filters.experienceMin } } });
+      pick('experienceRange', { range: { experienceYears: { gte: filters.experienceMin } } });
     }
     if (filters.experienceMax) {
-      filter.push({ range: { experienceYears: { lte: filters.experienceMax } } });
+      pick('experienceRange', { range: { experienceYears: { lte: filters.experienceMax } } });
     }
     if (filters.salaryMin) {
-      filter.push(
+      pick(
+        'salaryRange',
         filters.includeSalaryNotDisclosed
           ? {
               bool: {
@@ -3183,7 +4619,8 @@ class SearchService {
       );
     }
     if (filters.salaryMax) {
-      filter.push(
+      pick(
+        'salaryRange',
         filters.includeSalaryNotDisclosed
           ? {
               bool: {
@@ -3197,21 +4634,23 @@ class SearchService {
       );
     }
     if (filters.salaryCurrency) filter.push({ term: { salaryCurrency: filters.salaryCurrency } });
-    if (filters.noticePeriod) filter.push({ term: { noticePeriod: filters.noticePeriod } });
-    if (filters.workStatus) filter.push({ term: { workStatus: filters.workStatus } });
-    if (filters.gender) filter.push({ term: { gender: filters.gender } });
+    if (filters.noticePeriod) {
+      pick('noticePeriod', { term: { noticePeriod: filters.noticePeriod } });
+    }
+    if (filters.workStatus) pick('workStatus', { term: { workStatus: filters.workStatus } });
+    if (filters.gender) pick('gender', { term: { gender: filters.gender } });
     if (filters.willingToRelocate !== undefined) {
       filter.push({ term: { willingToRelocate: filters.willingToRelocate } });
     }
     if (filters.preferredWorkMode) {
-      filter.push({ term: { preferredWorkMode: filters.preferredWorkMode } });
+      pick('preferredWorkMode', { term: { preferredWorkMode: filters.preferredWorkMode } });
     }
     if (filters.lastActiveWithin) {
       const m = filters.lastActiveWithin.match(/^(\d+)d$/);
-      if (m) filter.push({ range: { lastActiveAt: { gte: `now-${m[1]}d` } } });
+      if (m) pick('lastActive', { range: { lastActiveAt: { gte: `now-${m[1]}d` } } });
     }
     if (filters.currentIndustry) {
-      filter.push({ term: { currentIndustry: filters.currentIndustry } });
+      pick('currentIndustry', { term: { currentIndustry: filters.currentIndustry } });
     }
     if (filters.hasCareerBreak !== undefined) {
       filter.push({ term: { hasCareerBreak: filters.hasCareerBreak } });
@@ -3255,7 +4694,9 @@ class SearchService {
       }
     }
     if (filters.designation) filter.push({ match: { currentRole: filters.designation } });
-    if (filters.department) filter.push({ term: { currentDepartment: filters.department } });
+    if (filters.department) {
+      pick('currentDepartment', { term: { currentDepartment: filters.department } });
+    }
     if (filters.ageMin || filters.ageMax) {
       const dobRange: any = {};
       if (filters.ageMax) dobRange.gte = `now-${filters.ageMax}y/d`;
@@ -3275,6 +4716,11 @@ class SearchService {
     if (filters.verifiedEmail !== undefined) {
       filter.push({ term: { isEmailVerified: filters.verifiedEmail } });
     }
+    // "ID-verified only": the candidates the caller read from the requests
+    // (candidate-trust.ts idVerifiedCandidateIds), not an index field
+    if (Array.isArray(filters.onlyUserIds)) {
+      filter.push({ terms: { userId: filters.onlyUserIds } });
+    }
     if (filters.registeredAfter) {
       filter.push({ range: { createdAt: { gte: filters.registeredAfter } } });
     }
@@ -3289,22 +4735,26 @@ class SearchService {
         },
       });
     }
-    if (filters.openToWork) filter.push({ term: { openToWork: filters.openToWork } });
-    if (filters.category) filter.push({ term: { category: filters.category } });
+    if (filters.openToWork) pick('openToWork', { term: { openToWork: filters.openToWork } });
+    if (filters.category) pick('category', { term: { category: filters.category } });
     if (filters.isVeteran === 'true') filter.push({ term: { isVeteran: true } });
     if (filters.careerBreakType) {
       filter.push({ term: { careerBreakType: filters.careerBreakType } });
     }
     if (filters.experienceLevel) {
-      filter.push({ term: { experienceLevel: filters.experienceLevel } });
+      pick('experienceLevel', { term: { experienceLevel: filters.experienceLevel } });
     }
     if (filters.highestEducationLevel) {
-      filter.push({ term: { highestEducationLevel: filters.highestEducationLevel } });
+      pick('highestEducationLevel', {
+        term: { highestEducationLevel: filters.highestEducationLevel },
+      });
     }
     if (filters.highestDegree) filter.push({ term: { highestDegree: filters.highestDegree } });
-    if (filters.functionalArea) filter.push({ term: { functionalArea: filters.functionalArea } });
+    if (filters.functionalArea) {
+      pick('functionalArea', { term: { functionalArea: filters.functionalArea } });
+    }
     if (filters.drivingLicenseType) {
-      filter.push({ term: { drivingLicenseType: filters.drivingLicenseType } });
+      pick('drivingLicenseType', { term: { drivingLicenseType: filters.drivingLicenseType } });
     }
     if (filters.isPhysicallyChallenged !== undefined) {
       filter.push({ term: { isPhysicallyChallenged: filters.isPhysicallyChallenged } });
@@ -3375,6 +4825,13 @@ class SearchService {
       const keptAway = blocksCompanyQuery(filters.hiddenFromCompany);
       if (keptAway) filter.push({ bool: { must_not: [keptAway] } });
     }
+    // Employers find only the candidates who let them: profile not private,
+    // resume search on (candidate-visibility.ts). A document from before the
+    // field existed has none and stays in; the caller filters the page again
+    // from the database.
+    if (filters.discoverableOnly) {
+      filter.push({ bool: { must_not: [{ term: { searchable: false } }] } });
+    }
 
     const functions: any[] = [];
 
@@ -3442,10 +4899,10 @@ class SearchService {
       functions.push({
         filter: {
           bool: {
-            should: [
-              { term: { 'currentLocation.keyword': filters.location } },
-              { term: { preferredLocations: filters.location } },
-            ],
+            should: placeSpellings(String(filters.location)).flatMap((name) => [
+              { term: { 'currentLocation.keyword': { value: name, case_insensitive: true } } },
+              { term: { preferredLocations: { value: name, case_insensitive: true } } },
+            ]),
           },
         },
         weight: 3,
@@ -3465,17 +4922,26 @@ class SearchService {
       });
     }
 
+    const pickClauses = new Set<unknown>([...facetPicks.values()].flat());
+    const queryFilter = filter.filter((c) => !pickClauses.has(c));
+    const boolQuery = {
+      bool: {
+        must,
+        filter: queryFilter,
+        ...(mustNot.length > 0 ? { must_not: mustNot } : {}),
+      },
+    };
     const searchQuery: any =
       functions.length > 0
         ? {
             function_score: {
-              query: { bool: { must, filter } },
+              query: boolQuery,
               functions,
               score_mode: 'sum',
               boost_mode: 'multiply',
             },
           }
-        : { bool: { must, filter } };
+        : boolQuery;
 
     const candidateSort: any[] = [];
 
@@ -3512,9 +4978,11 @@ class SearchService {
         break;
       case 'relevance':
       default:
-        // ES default _score sorting (most relevant first)
         break;
     }
+    // Most relevant first, then a fixed order: equal scores no longer swap
+    // places between pages, so a candidate isn't shown twice or skipped.
+    candidateSort.push({ _score: 'desc' }, { id: 'asc' });
 
     const aggs: any = {
       workStatus: { terms: { field: 'workStatus', size: 10 } },
@@ -3571,24 +5039,35 @@ class SearchService {
       drivingLicenseType: { terms: { field: 'drivingLicenseType', size: 10 } },
     };
 
+    // Each facet counted with every pick but its own: picking "Immediate"
+    // leaves the other notice periods with their counts. Hits and total are
+    // the same as filtering in the query.
+    const picksExcept = (facet: string | null) => {
+      const clauses = [...facetPicks.entries()].filter(([f]) => f !== facet).flatMap(([, c]) => c);
+      return clauses.length ? { bool: { filter: clauses } } : null;
+    };
+    const postFilter = picksExcept(null);
+    for (const key of Object.keys(aggs)) {
+      const scope = picksExcept(facetPicks.has(key) ? key : null);
+      if (scope) aggs[key] = { filter: scope, aggs: { inner: aggs[key] } };
+    }
+
     const params: any = {
       index: ELASTIC_INDICES.CANDIDATES,
       query: searchQuery,
+      ...(postFilter ? { post_filter: postFilter } : {}),
       aggs,
-      highlight: {
-        pre_tags: ['<mark>'],
-        post_tags: ['</mark>'],
-        fields: {
-          headline: { number_of_fragments: 0 },
-          'skills.text': { number_of_fragments: 0 },
-          currentRole: { number_of_fragments: 0 },
-          currentCompany: { number_of_fragments: 0 },
-        },
-      },
+      // The flattened history is for searching and marking, not for cards
+      _source: { excludes: ['experienceText', 'educationText', 'certificationText'] },
+      ...(highlightQuery
+        ? { highlight: highlightFor(highlightQuery, CANDIDATE_HIGHLIGHT_FIELDS) }
+        : {}),
       from: filters.from || 0,
       size: filters.size || 20,
+      sort: candidateSort,
+      track_total_hits: true,
+      timeout: SEARCH_TIMEOUT,
     };
-    if (candidateSort.length > 0) params.sort = candidateSort;
 
     const result = await tracer.startActiveSpan('elasticsearch.searchCandidates', async (span) => {
       span.setAttribute('db.system', 'elasticsearch');
@@ -3607,18 +5086,9 @@ class SearchService {
       }
     });
 
-    const facets: SearchFacets = {};
-    for (const [key, agg] of Object.entries(result.aggregations || {})) {
-      const d = agg as any;
-      if (d.buckets) {
-        facets[key] = d.buckets.map((b: any) => ({
-          key: b.key_as_string || b.key,
-          count: b.doc_count,
-        }));
-      }
-    }
+    const facets = facetsOf(result.aggregations);
 
-    const candidateResult = {
+    const candidateResult: CandidateSearchResult = {
       hits: result.hits.hits.map((hit: any) => {
         const s = hit._source;
         const nameParts = (s.fullName || '').split(' ');
@@ -3657,79 +5127,109 @@ class SearchService {
       facets,
     };
 
+    // Nothing found: the words corrected, else any of them (as for jobs)
+    const foundTotal = candidateResult.total;
+    let answer: CandidateSearchResult = candidateResult;
+    if (foundTotal === 0 && text && options.correct) {
+      const retried = await this.retryEmptySearch(text, ELASTIC_INDICES.CANDIDATES, (q, retry) =>
+        this.searchCandidates(q, filters, { ...options, ...retry, correct: false, track: false })
+      );
+      if (retried) answer = retried;
+    }
+
     // Cache result in Redis (fire-and-forget)
     if (candidateCacheKey) {
-      redis
-        .set(candidateCacheKey, JSON.stringify(candidateResult), 'EX', ES_CACHE_TTL)
-        .catch(() => {});
+      redis.set(candidateCacheKey, JSON.stringify(answer), 'EX', ES_CACHE_TTL).catch(() => {});
     }
 
     // Track search event (fire-and-forget)
-    publishEvent(KafkaTopics.SEARCH_PERFORMED, query || 'browse', {
-      searchType: 'candidates' as const,
-      query: query || null,
-      resultCount: candidateResult.total,
-    }).catch(() => {});
+    if (options.track !== false) {
+      publishEvent(KafkaTopics.SEARCH_PERFORMED, query || 'browse', {
+        searchType: 'candidates' as const,
+        query: query || null,
+        resultCount: foundTotal,
+      }).catch(() => {});
+    }
 
-    return candidateResult;
+    return answer;
   }
 
   // ─── Search Employers ───────────────────────────────────────────────
 
   /**
-   * Public companies-search — alias of searchEmployers that always
-   * forces `publicSearchable: true` and supports the public-API filter
-   * shape (cities, hasOpenJobs, sortBy, page/limit). Used by the
-   * `/api/v1/public/companies` endpoint.
+   * Public companies-search: searchEmployers over listed companies only,
+   * with the public API's filters (cities, hasOpenJobs → ids, sortBy,
+   * page/limit). Used by the `/api/v1/public/companies` endpoint.
    */
-  async searchCompanies(query: any, filters: any = {}) {
+  async searchCompanies(
+    query: any,
+    filters: any = {},
+    options: { correct?: boolean } = {}
+  ): Promise<CompanySearchResult> {
     // Translate public-API filter shape to searchEmployers internals.
     const internalFilters: Record<string, unknown> = {
       from: ((filters.page ?? 1) - 1) * (filters.limit ?? 20),
       size: Math.min(filters.limit ?? 20, 30),
+      // In the query, so totals and pages count listed companies only
+      publicOnly: true,
+      sortBy: filters.sortBy,
     };
     if (filters.industry) internalFilters.industry = filters.industry;
-    if (filters.location || filters.city) {
-      internalFilters.location = filters.location || filters.city;
-    }
+    // A place however it came (location, city, several cities): any of them
+    const places = [
+      filters.location,
+      filters.city,
+      ...(typeof filters.cities === 'string' ? filters.cities.split(',') : []),
+    ]
+      .map((place) => (typeof place === 'string' ? place.trim() : ''))
+      .filter(Boolean);
+    if (places.length > 0) internalFilters.places = [...new Set(places)];
     if (filters.companySize) internalFilters.companySize = filters.companySize;
     if (filters.companyType) internalFilters.companyType = filters.companyType;
     if (filters.isVerified) internalFilters.isVerified = true;
     if (Array.isArray(filters.ids)) internalFilters.ids = filters.ids;
 
-    const result = await this.searchEmployers(query, internalFilters);
-    // Public-search filter — applied client-side because the ES schema
-    // already excludes opted-out companies. Belt-and-braces: filter
-    // again here in case any indexed docs predate the field.
-    const hits = (result.hits as any[]).filter((c) => c.publicSearchable !== false);
-    return {
-      hits,
-      total: result.total,
-      facets: result.facets,
-    };
+    const result = await this.searchEmployers(query, internalFilters, options);
+    // Belt-and-braces: a document written before the field existed
+    return { ...result, hits: result.hits.filter((c) => c.publicSearchable !== false) };
   }
 
-  async searchEmployers(query: any, filters: any = {}) {
+  /**
+   * The company search: the words ranked as the job search ranks them
+   * (lib/search-query.ts), marked in the results, a typo-only search
+   * corrected and an empty one retried. Without words, verified companies
+   * first, then the most recently updated. `sortBy`: relevance (default),
+   * alphabetical or recency; openJobsCount isn't in the index and ranks by
+   * relevance.
+   */
+  async searchEmployers(
+    query: any,
+    filters: any = {},
+    options: {
+      track?: boolean;
+      /** Any of the words, typos forgiven (a search that found nothing, retried) */
+      relaxed?: boolean;
+      /** Retry a search that finds nothing (the companies page; see searchJobs) */
+      correct?: boolean;
+    } = {}
+  ): Promise<CompanySearchResult> {
     const must: any[] = [];
     const filter: any[] = [];
     const mustNot: any[] = [];
 
-    if (query) {
-      must.push({
-        multi_match: {
-          query,
-          fields: [
-            'companyName^3',
-            'companyName.autocomplete',
-            'description',
-            'industry^2',
-            'tagline',
-            'techStack',
-          ],
-          fuzziness: 'AUTO',
-        },
-      });
+    const fields = await this.indexFields(ELASTIC_INDICES.EMPLOYERS);
+    const text = cleanSearchText(query);
+    let highlightQuery: Record<string, unknown> | null = null;
+    if (text) {
+      const words = textQuery(text, companySearchFields(fields), { relaxed: options.relaxed });
+      if (words.query) must.push(words.query);
+      mustNot.push(...words.mustNot);
+      highlightQuery = words.highlight;
     }
+    // No words: every company scores 1, which the verified weight then orders
+    if (must.length === 0) must.push({ match_all: {} });
+
+    if (filters.publicOnly) filter.push(PUBLIC_COMPANY_FILTER);
     // A company holds one of each: several picks mean any of them (lib/filter-picks.ts).
     const industry = textAnyOfClause('industry', filters.industry);
     if (industry) filter.push(industry);
@@ -3740,20 +5240,31 @@ class SearchService {
     }
     if (Array.isArray(filters.ids)) filter.push({ terms: { id: filters.ids } });
     if (filters.isVerified !== undefined) filter.push({ term: { isVerified: filters.isVerified } });
-    if (filters.location) {
+    const places: string[] = Array.isArray(filters.places)
+      ? filters.places.map(String)
+      : filters.location
+        ? [String(filters.location)]
+        : [];
+    if (places.length > 0) {
       // A state or a district: any company in one of its towns.
-      const { names, state } = companyLocationNames(String(filters.location));
-      filter.push({
-        bool: {
-          should: [
-            { terms: { 'headquarters.keyword': names } },
-            { terms: { locations: names } },
-            { terms: { city: names } },
-            ...(state ? [{ term: { state } }] : []),
-          ],
-          minimum_should_match: 1,
-        },
-      });
+      const should: any[] = [];
+      for (const place of places) {
+        const { names, state } = companyLocationNames(place);
+        should.push(
+          { terms: { 'headquarters.keyword': names } },
+          { terms: { locations: names } },
+          { terms: { city: names } },
+          ...(state ? [{ term: { state } }] : []),
+          // A city's few spellings, any case ("bangalore" finds "Bengaluru, Karnataka")
+          ...(names.length <= 20
+            ? names.flatMap((name) => [
+                { match_phrase_prefix: { headquarters: name } },
+                { term: { city: { value: name, case_insensitive: true } } },
+              ])
+            : [])
+        );
+      }
+      filter.push({ bool: { should, minimum_should_match: 1 } });
     }
     if (filters.fundingStage) filter.push({ term: { fundingStage: filters.fundingStage } });
     if (filters.subIndustry) filter.push({ term: { subIndustry: filters.subIndustry } });
@@ -3775,83 +5286,204 @@ class SearchService {
       topLocations: { terms: { field: 'city', size: 20 } },
     };
 
-    const result = await (elasticClient.search as any)({
-      index: ELASTIC_INDICES.EMPLOYERS,
-      query: { bool: { must, filter, ...(mustNot.length > 0 ? { must_not: mustNot } : {}) } },
-      aggs,
-      from: filters.from || 0,
-      size: filters.size || 20,
+    // Verified companies a little ahead when searching, first when browsing
+    const ranked = {
+      function_score: {
+        query: { bool: { must, filter, ...(mustNot.length > 0 ? { must_not: mustNot } : {}) } },
+        functions: [{ filter: { term: { isVerified: true } }, weight: text ? 1.25 : 2 }],
+        boost_mode: 'multiply',
+      },
+    };
+    const updated = { updatedAt: { order: 'desc', unmapped_type: 'date' } };
+    const byName = fields.has('companyName.sort') ? 'companyName.sort' : 'companyName.keyword';
+    const sort: any[] =
+      filters.sortBy === 'alphabetical'
+        ? [{ [byName]: 'asc' }]
+        : filters.sortBy === 'recency'
+          ? [updated]
+          : [{ _score: 'desc' }, updated];
+    // A fixed order for equal places, so pages don't repeat or skip a company
+    sort.push({ id: 'asc' });
+
+    const result = await tracer.startActiveSpan('elasticsearch.searchEmployers', async (span) => {
+      span.setAttribute('db.system', 'elasticsearch');
+      span.setAttribute('db.operation', 'search');
+      span.setAttribute('db.elasticsearch.index', ELASTIC_INDICES.EMPLOYERS);
+      try {
+        const res = await (elasticClient.search as any)({
+          index: ELASTIC_INDICES.EMPLOYERS,
+          query: ranked,
+          aggs,
+          // The flattened description is for searching and marking, not for cards
+          _source: { excludes: ['descriptionText'] },
+          ...(highlightQuery
+            ? { highlight: highlightFor(highlightQuery, COMPANY_HIGHLIGHT_FIELDS) }
+            : {}),
+          sort,
+          from: filters.from || 0,
+          size: filters.size || 20,
+          track_total_hits: true,
+          timeout: SEARCH_TIMEOUT,
+        });
+        span.setAttribute('db.elasticsearch.hits', res.hits.total.value);
+        span.setStatus({ code: SpanStatusCode.OK });
+        return res;
+      } catch (error) {
+        span.setStatus({ code: SpanStatusCode.ERROR, message: (error as Error).message });
+        throw error;
+      } finally {
+        span.end();
+      }
     });
 
-    const facets: SearchFacets = {};
-    for (const [key, agg] of Object.entries(result.aggregations || {})) {
-      const d = agg as any;
-      if (d.buckets) {
-        facets[key] = d.buckets.map((b: any) => ({
-          key: b.key_as_string || b.key,
-          count: b.doc_count,
-        }));
-      }
+    const found: CompanySearchResult = {
+      hits: result.hits.hits.map((hit: any) => ({
+        ...hit._source,
+        _score: hit._score,
+        _highlight: hit.highlight || {},
+      })),
+      total: result.hits.total.value,
+      facets: facetsOf(result.aggregations),
+    };
+
+    // Nothing found: the words corrected, else any of them (as for jobs)
+    let answer = found;
+    if (found.total === 0 && text && options.correct) {
+      const retried = await this.retryEmptySearch(text, ELASTIC_INDICES.EMPLOYERS, (q, retry) =>
+        this.searchEmployers(q, filters, { ...options, ...retry, correct: false, track: false })
+      );
+      if (retried) answer = retried;
     }
 
-    return {
-      hits: result.hits.hits.map((hit: any) => ({ ...hit._source, _score: hit._score })),
-      total: result.hits.total.value,
-      facets,
-    };
+    if (options.track !== false && text) {
+      publishEvent(KafkaTopics.SEARCH_PERFORMED, text, {
+        searchType: 'companies' as const,
+        query: text,
+        resultCount: found.total,
+      }).catch(() => {});
+    }
+    return answer;
   }
 
   // ─── Unified Suggestions (suggestions index) ───────────────────────
 
   /**
-   * Query the suggestions index for a given category.
-   * Falls back to static seed data if ES is unavailable.
+   * A list's suggestions for what's typed (GET /search/suggest): its live
+   * entries (services/suggestions/catalog.ts), the best fits first, an
+   * admin's pinned ones ahead of equal fits and the most used next. A value
+   * typed in another spelling of an entry ("reactjs") finds the entry. With
+   * nothing typed, the pinned and most used first. `minUses` keeps to the
+   * entries records use (the search boxes' top-ups), pinned ones aside.
+   *
+   * Until the rebuilt index takes over after a deploy, the previous layout
+   * answers with its own fields (no `live`).
    */
   async suggest(
     query: string,
     category: string,
     limit: number = 15,
-    region?: string
+    region?: string,
+    opts: { minUses?: number } = {}
   ): Promise<{ text: string; count: number }[]> {
     return tracer.startActiveSpan('search.suggest', async (span) => {
       try {
         span.setAttribute('suggestion.category', category);
         span.setAttribute('suggestion.query', query);
+        const typed = query.trim();
+        const fields = await this.indexFields(ELASTIC_INDICES.SUGGESTIONS);
+        const current = fields.has('live');
 
-        const filters: any[] = [{ term: { category } }, { term: { isActive: true } }];
-        if (region) {
-          filters.push({ term: { region } });
+        const filters: any[] = [
+          { term: { category } },
+          current ? { term: { live: true } } : { term: { isActive: true } },
+        ];
+        if (region) filters.push({ term: { region } });
+        if (opts.minUses && current) {
+          filters.push({
+            bool: {
+              should: [{ range: { count: { gte: opts.minUses } } }, { term: { pinned: true } }],
+              minimum_should_match: 1,
+            },
+          });
         }
 
-        const esQuery =
-          query.length > 0
-            ? {
-                bool: {
-                  must: {
-                    match: {
-                      text: { query, analyzer: 'suggestion_search_analyzer' },
-                    },
-                  },
-                  filter: filters,
+        let esQuery: Record<string, unknown>;
+        if (!typed) {
+          esQuery = { bool: { filter: filters } };
+        } else if (!current) {
+          esQuery = {
+            bool: {
+              must: { match: { text: { query: typed, analyzer: 'suggestion_search_analyzer' } } },
+              filter: filters,
+            },
+          };
+        } else {
+          const should: any[] = [
+            { match: { text: { query: typed, operator: 'and', boost: 3 } } },
+            { match: { spellings: { query: typed, operator: 'and', boost: 2 } } },
+          ];
+          // Inside a word ("script" → JavaScript)
+          if (typed.length >= 3) {
+            should.push({ match: { 'text.infix': { query: typed, operator: 'and' } } });
+          }
+          // A typo away, only when there's enough to go on
+          if (typed.length >= 4) {
+            should.push({
+              match: {
+                'text.raw': {
+                  query: typed,
+                  fuzziness: 'AUTO',
+                  prefix_length: 1,
+                  operator: 'and',
+                  boost: 0.5,
                 },
-              }
-            : { bool: { filter: filters } };
+              },
+            });
+          }
+          esQuery = {
+            function_score: {
+              query: { bool: { filter: filters, should, minimum_should_match: 1 } },
+              functions: [
+                { filter: { term: { pinned: true } }, weight: 3 },
+                {
+                  field_value_factor: {
+                    field: 'count',
+                    modifier: 'log1p',
+                    factor: 0.5,
+                    missing: 0,
+                  },
+                },
+              ],
+              score_mode: 'sum',
+              boost_mode: 'sum',
+            },
+          };
+        }
+
+        const sort = typed
+          ? ['_score', { count: 'desc' }, { 'text.keyword': 'asc' }]
+          : current
+            ? [{ pinned: 'desc' }, { count: 'desc' }, { 'text.keyword': 'asc' }]
+            : [{ count: 'desc' }, { 'text.keyword': 'asc' }];
 
         const result = await (elasticClient.search as any)({
           index: ELASTIC_INDICES.SUGGESTIONS,
           query: esQuery,
           size: limit,
-          sort:
-            query.length > 0
-              ? ['_score', { count: 'desc' }]
-              : [{ count: 'desc' }, { 'text.keyword': 'asc' }],
+          sort,
           _source: ['text', 'count'],
         });
 
-        const hits = (result.hits?.hits || []).map((h: any) => ({
-          text: h._source.text,
-          count: h._source.count || 0,
-        }));
+        const seen = new Set<string>();
+        const hits: { text: string; count: number }[] = [];
+        for (const h of result.hits?.hits ?? []) {
+          const text = h._source?.text;
+          if (typeof text !== 'string') continue;
+          const k = text.toLowerCase();
+          if (seen.has(k)) continue;
+          seen.add(k);
+          hits.push({ text, count: h._source.count || 0 });
+        }
 
         span.setStatus({ code: SpanStatusCode.OK });
         span.end();
@@ -3860,328 +5492,133 @@ class SearchService {
         span.setStatus({ code: SpanStatusCode.ERROR });
         span.end();
         logger.error(`Suggestion error for category=${category}`, error);
-        return this._suggestFallbackStatic(query, category, limit);
+        return this._suggestFallback(query, category, limit, opts.minUses);
       }
     });
   }
 
   /**
-   * Fallback: filter static seed data when ES is unavailable.
+   * When the index can't answer: the catalogue itself (a slower match on
+   * the text), else the starter lists.
+   */
+  private async _suggestFallback(
+    query: string,
+    category: string,
+    limit: number,
+    minUses?: number
+  ): Promise<{ text: string; count: number }[]> {
+    const typed = query.trim();
+    try {
+      const rows = await prisma.suggestionEntry.findMany({
+        where: {
+          ...LIVE_ENTRY,
+          category,
+          ...(minUses ? { OR: [{ useCount: { gte: minUses } }, { pinned: true }] } : {}),
+          ...(typed
+            ? {
+                AND: [
+                  {
+                    OR: [
+                      { text: { contains: typed, mode: 'insensitive' } },
+                      {
+                        spellings: {
+                          some: { text: { contains: typed, mode: 'insensitive' } },
+                        },
+                      },
+                    ],
+                  },
+                ],
+              }
+            : {}),
+        },
+        orderBy: [{ pinned: 'desc' }, { useCount: 'desc' }, { text: 'asc' }],
+        take: limit,
+        select: { text: true, useCount: true },
+      });
+      if (rows.length > 0) return rows.map((r) => ({ text: r.text, count: r.useCount }));
+      // A list never brought in (no search engine to build it yet): the starter
+      // list. One that exists answers for itself, rejections and all.
+      const exists = await prisma.suggestionEntry.findFirst({
+        where: { category },
+        select: { id: true },
+      });
+      return exists ? [] : this._suggestFallbackStatic(typed, category, limit);
+    } catch (err) {
+      logger.warn('Suggestion catalogue fallback failed; using the starter lists', err);
+      return this._suggestFallbackStatic(typed, category, limit);
+    }
+  }
+
+  /**
+   * Last resort: the starter lists, as written in code.
    */
   private _suggestFallbackStatic(
     query: string,
     category: string,
     limit: number
   ): { text: string; count: number }[] {
+    const items: readonly string[] = SEED_SUGGESTIONS[category] || [];
+    if (items.length === 0) return [];
+    const filtered =
+      query.length > 0 ? filterStaticFuzzy([...items], query, limit) : items.slice(0, limit);
+    return filtered.map((text) => ({ text, count: 0 }));
+  }
+
+  /**
+   * Values read from what records hold (the search boxes' aggregations), as
+   * the suggestion lists allow: a rejected value is left out; another
+   * spelling an admin merged is left out when the value it belongs to is
+   * listed too (or that one's rejected). Values from people's profiles
+   * (`people`) show only when their entry is live or, for one the lists
+   * haven't counted yet, at least 2 people's documents have it. Never fails
+   * a suggestion: if the lists can't be read, the values as they were.
+   */
+  private async allowedByLists<T extends { text: string; count?: number }>(
+    list: SuggestionList,
+    items: T[],
+    opts: { people?: boolean } = {}
+  ): Promise<T[]> {
+    if (items.length === 0) return items;
+    let standings: Map<string, ValueStanding>;
     try {
-      // Dynamic import would be async; use require for sync fallback
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
-      const { SEED_SUGGESTIONS } = require('../data/seed-suggestions');
-      const items: string[] = SEED_SUGGESTIONS[category] || [];
-      if (items.length === 0) return [];
-      const filtered =
-        query.length > 0 ? filterStaticFuzzy(items, query, limit) : items.slice(0, limit);
-      return filtered.map((text) => ({ text, count: 0 }));
-    } catch {
-      return [];
-    }
-  }
-
-  /**
-   * Bulk-upsert multiple suggestions for a given category.
-   * Used by self-population hooks after indexing jobs/candidates/employers.
-   */
-  private async bulkUpsertSuggestions(
-    items: { category: string; text: string; region?: string; parentCategory?: string }[],
-    index: string = ELASTIC_INDICES.SUGGESTIONS
-  ): Promise<void> {
-    const validItems = items.filter((i) => i.text && i.text.trim().length >= 2);
-    if (validItems.length === 0) return;
-
-    const now = new Date().toISOString();
-    const operations: any[] = [];
-    for (const item of validItems) {
-      const cleanText = item.text.trim();
-      const id = `${item.category}:${cleanText.toLowerCase().replace(/[\s,]+/g, '_')}`;
-      operations.push({
-        update: { _index: index, _id: id },
-      });
-      operations.push({
-        script: {
-          source: 'ctx._source.count += 1; ctx._source.updatedAt = params.now',
-          params: { now },
-        },
-        upsert: {
-          text: cleanText,
-          category: item.category,
-          count: 1,
-          source: 'user',
-          isActive: true,
-          region: item.region || null,
-          parentCategory: item.parentCategory || null,
-          createdAt: now,
-          updatedAt: now,
-        },
-      });
-    }
-
-    // Bulk in chunks of 500 operations (250 items)
-    for (let i = 0; i < operations.length; i += 500) {
-      const chunk = operations.slice(i, i + 500);
-      await (elasticClient.bulk as any)({ operations: chunk }).catch((err: any) =>
-        logger.warn('Bulk suggestion upsert partial failure', err?.message)
+      standings = await standingsOf(
+        list,
+        items.map((i) => i.text)
       );
+    } catch (err) {
+      logger.debug(`Suggestion lists unread for ${list}`, err);
+      return items;
     }
-  }
-
-  /**
-   * Extract suggestion-worthy values from a job document and upsert into suggestions index.
-   */
-  private extractSuggestionsFromJob(job: any): { category: string; text: string }[] {
-    const items: { category: string; text: string }[] = [];
-    const C = SUGGESTION_CATEGORIES;
-
-    if (job.title) items.push({ category: C.JOB_TITLE, text: job.title });
-    if (job.location) items.push({ category: C.LOCATION, text: job.location });
-    if (job.industry) items.push({ category: C.INDUSTRY, text: job.industry });
-    if (job.department) items.push({ category: C.DEPARTMENT, text: job.department });
-    if (job.roleCategory) items.push({ category: C.ROLE_CATEGORY, text: job.roleCategory });
-
-    for (const skill of job.skillsRequired || []) {
-      items.push({ category: C.SKILL, text: skill });
-    }
-    for (const skill of job.niceToHaveSkills || []) {
-      items.push({ category: C.SKILL, text: skill });
-    }
-    for (const cert of job.certificationsRequired || []) {
-      items.push({ category: C.CERTIFICATION, text: cert });
-    }
-    for (const lang of job.languagesRequired || []) {
-      const langText = typeof lang === 'string' ? lang : lang?.language;
-      if (langText) items.push({ category: C.LANGUAGE, text: langText });
-    }
-    for (const perk of job.jobPerks || []) {
-      items.push({ category: C.BENEFIT, text: perk });
-    }
-    for (const spec of job.degreeSpecializations || []) {
-      items.push({ category: C.FIELD_OF_STUDY, text: spec });
-    }
-    for (const loc of job.additionalLocations || []) {
-      items.push({ category: C.LOCATION, text: loc });
-    }
-
-    return items;
-  }
-
-  /**
-   * Extract suggestion-worthy values from a candidate profile and upsert into suggestions index.
-   */
-  private extractSuggestionsFromCandidate(profile: any): { category: string; text: string }[] {
-    const items: { category: string; text: string }[] = [];
-    const C = SUGGESTION_CATEGORIES;
-
-    if (profile.currentRole) items.push({ category: C.ROLE_CATEGORY, text: profile.currentRole });
-    if (profile.currentCompany) items.push({ category: C.COMPANY, text: profile.currentCompany });
-    if (profile.currentLocation) {
-      items.push({ category: C.LOCATION, text: profile.currentLocation });
-    }
-    if (profile.currentIndustry) {
-      items.push({ category: C.INDUSTRY, text: profile.currentIndustry });
-    }
-    if (profile.currentDepartment) {
-      items.push({ category: C.DEPARTMENT, text: profile.currentDepartment });
-    }
-    if (profile.nationality) items.push({ category: C.NATIONALITY, text: profile.nationality });
-
-    for (const skill of profile.skills || []) {
-      items.push({ category: C.SKILL, text: skill });
-    }
-    for (const lang of profile.languages || []) {
-      items.push({ category: C.LANGUAGE, text: lang });
-    }
-    for (const hobby of profile.hobbies || []) {
-      items.push({ category: C.HOBBY, text: hobby });
-    }
-    for (const interest of profile.interests || []) {
-      items.push({ category: C.INTEREST, text: interest });
-    }
-
-    // Nested structures
-    for (const edu of (profile.education as any[]) || []) {
-      if (edu?.institution) {
-        const isSchool = edu.educationLevel === 'TENTH' || edu.educationLevel === 'TWELFTH';
-        items.push({ category: isSchool ? 'school' : C.INSTITUTION, text: edu.institution });
+    const listed = new Set(items.map((i) => suggestionKeyOf(i.text)));
+    return items.filter((item) => {
+      const standing = standings.get(suggestionKeyOf(item.text));
+      if (!standing) return !opts.people || (item.count ?? 0) >= LIVE_PEOPLE;
+      if (standing.status === 'REJECTED') return false;
+      if (standing.status === 'MERGED') {
+        return standing.live && !listed.has(suggestionKeyOf(standing.text));
       }
-      if (edu?.degree) items.push({ category: C.DEGREE, text: edu.degree });
-      if (edu?.fieldOfStudy) items.push({ category: C.FIELD_OF_STUDY, text: edu.fieldOfStudy });
-      if (edu?.specialization) items.push({ category: C.FIELD_OF_STUDY, text: edu.specialization });
-    }
-    for (const cert of (profile.certifications as any[]) || []) {
-      if (cert?.name) items.push({ category: C.CERTIFICATION, text: cert.name });
-    }
-    for (const ts of (profile.testScores as any[]) || []) {
-      if (ts?.testName) items.push({ category: C.TEST_SCORE, text: ts.testName });
-    }
-    for (const pub of (profile.publications as any[]) || []) {
-      if (pub?.publisher) items.push({ category: C.PUBLISHER, text: pub.publisher });
-    }
-    for (const vol of (profile.volunteerExperience as any[]) || []) {
-      if (vol?.cause) items.push({ category: C.VOLUNTEER_CAUSE, text: vol.cause });
-    }
-    for (const mem of (profile.professionalMemberships as any[]) || []) {
-      if (mem?.organization) items.push({ category: C.PROFESSIONAL_ORG, text: mem.organization });
-    }
-
-    return items;
-  }
-
-  /**
-   * Extract suggestion-worthy values from an employer profile and upsert into suggestions index.
-   */
-  private extractSuggestionsFromEmployer(company: any): { category: string; text: string }[] {
-    const items: { category: string; text: string }[] = [];
-    const C = SUGGESTION_CATEGORIES;
-
-    if (company.companyName) items.push({ category: C.COMPANY, text: company.companyName });
-    if (company.industry) items.push({ category: C.INDUSTRY, text: company.industry });
-    if (company.subIndustry) items.push({ category: C.SUB_INDUSTRY, text: company.subIndustry });
-    if (company.headquarters) items.push({ category: C.LOCATION, text: company.headquarters });
-
-    for (const skill of company.techStack || []) {
-      items.push({ category: C.SKILL, text: skill });
-    }
-    for (const benefit of company.benefits || []) {
-      items.push({ category: C.BENEFIT, text: benefit });
-    }
-    for (const value of company.coreValues || []) {
-      items.push({ category: C.CORE_VALUE, text: value });
-    }
-    for (const investor of company.investors || []) {
-      items.push({ category: C.INVESTOR, text: investor });
-    }
-    for (const product of company.productsServices || []) {
-      items.push({ category: C.PRODUCT_SERVICE, text: product });
-    }
-
-    return items;
-  }
-
-  /**
-   * Seed the suggestions index from static seed data + world cities. Returns
-   * the writes that succeeded and failed, so a rebuild can tell a failed seed
-   * from a finished one.
-   */
-  async seedSuggestions(index: string = ELASTIC_INDICES.SUGGESTIONS): Promise<WriteResult> {
-    return tracer.startActiveSpan('search.seedSuggestions', async (span) => {
-      try {
-        logger.info('Seeding suggestions index...');
-
-        // Import seed data
-        const { SEED_SUGGESTIONS } = await import('../data/seed-suggestions');
-
-        const operations: any[] = [];
-        const now = new Date().toISOString();
-
-        // Seed all categories from static data
-        for (const [category, items] of Object.entries(SEED_SUGGESTIONS)) {
-          for (const text of items as string[]) {
-            const cleanText = (text as string).trim();
-            if (cleanText.length < 1) continue;
-            const id = `${category}:${cleanText.toLowerCase().replace(/[\s,]+/g, '_')}`;
-            operations.push({ index: { _index: index, _id: id } });
-            operations.push({
-              text: cleanText,
-              category,
-              count: 0,
-              source: 'seed',
-              isActive: true,
-              region: category === 'location' ? 'IN' : null,
-              createdAt: now,
-              updatedAt: now,
-            });
-          }
-        }
-
-        // Seed Indian cities from local data copy
-        try {
-          const { INDIAN_CITIES } = await import('../data/indian-cities');
-          for (const text of INDIAN_CITIES as string[]) {
-            const cleanText = (text as string).trim();
-            if (cleanText.length < 1) continue;
-            const id = `location:${cleanText.toLowerCase().replace(/[\s,]+/g, '_')}`;
-            operations.push({ index: { _index: index, _id: id } });
-            operations.push({
-              text: cleanText,
-              category: 'location',
-              count: 0,
-              source: 'seed',
-              isActive: true,
-              region: 'IN',
-              createdAt: now,
-              updatedAt: now,
-            });
-          }
-          logger.info(
-            `Added ${(INDIAN_CITIES as string[]).length} Indian cities from frontend data`
-          );
-        } catch {
-          logger.warn('Frontend Indian cities data not found, using inline seed locations');
-        }
-
-        // Seed world cities
-        try {
-          const { WORLD_CITIES } = await import('../data/world-cities');
-          for (const city of WORLD_CITIES) {
-            const cleanText = city.text.trim();
-            if (cleanText.length < 1) continue;
-            const id = `location:${cleanText.toLowerCase().replace(/[\s,]+/g, '_')}`;
-            operations.push({ index: { _index: index, _id: id } });
-            operations.push({
-              text: cleanText,
-              category: 'location',
-              count: 0,
-              source: 'seed',
-              isActive: true,
-              region: city.region,
-              parentCategory: city.state || null,
-              createdAt: now,
-              updatedAt: now,
-            });
-          }
-        } catch {
-          logger.warn('World cities data not found, skipping international cities');
-        }
-
-        // Bulk index in chunks of 2000 (1000 items). Per-item errors count as
-        // failures too: a bulk request succeeds even when its items don't.
-        const result: WriteResult = { written: 0, failed: 0 };
-        for (let i = 0; i < operations.length; i += 2000) {
-          const chunk = operations.slice(i, i + 2000);
-          try {
-            const r = await bulkWrite(chunk, `${index} seed`);
-            result.written += r.written;
-            result.failed += r.failed;
-          } catch (err) {
-            result.failed += chunk.length / 2;
-            logger.warn('Seed suggestions bulk chunk failed', err);
-          }
-        }
-
-        logger.info(
-          `Seeded ${result.written} suggestions into ES` +
-            (result.failed ? ` (${result.failed} failed)` : '')
-        );
-        span.setAttribute('suggestions.seeded', result.written);
-        span.setStatus({ code: SpanStatusCode.OK });
-        return result;
-      } catch (error) {
-        logger.error('Failed to seed suggestions', error);
-        span.setStatus({ code: SpanStatusCode.ERROR });
-        throw error;
-      } finally {
-        span.end();
-      }
+      return opts.people ? standing.live || (item.count ?? 0) >= LIVE_PEOPLE : true;
     });
+  }
+
+  /** A search box's top-up from its list: live entries records use, for what's typed. */
+  private async listTopUp(
+    list: SuggestionList,
+    query: string,
+    limit: number
+  ): Promise<{ text: string; count: number }[]> {
+    if (limit <= 0) return [];
+    return this.suggest(query, list, limit, undefined, { minUses: 1 });
+  }
+
+  /** The contextual lists the forms show first (GET /search/suggest/groups). */
+  suggestionGroups(): Promise<Record<string, string[]>> {
+    return contextualLists();
+  }
+
+  /** The approved roles a job title names (GET /search/suggest/roles-for-title). */
+  rolesForTitle(title: string, limit?: number): Promise<string[]> {
+    return approvedRolesForTitle(title, limit);
   }
 
   // ─── Index lifecycle ────────────────────────────────────────────────
@@ -4200,9 +5637,17 @@ class SearchService {
     return this.syncIndices({ force: true });
   }
 
-  /** Rebuild the suggestions index (re-seed and recount) with no downtime. */
-  backfillSuggestions(): Promise<void> {
-    return this.syncIndices({ force: [ELASTIC_INDICES.SUGGESTIONS] });
+  /**
+   * The suggestion lists made whole again (nightly, and when an admin asks):
+   * any new starter data brought in, every record's values counted afresh
+   * (services/suggestions/catalog.ts reconcileAll), then the suggestions
+   * index rebuilt from the catalogue with no downtime.
+   */
+  async backfillSuggestions(): Promise<ReconcileResult> {
+    await importStarterData();
+    const result = await reconcileAll();
+    await this.syncIndices({ force: [ELASTIC_INDICES.SUGGESTIONS] });
+    return result;
   }
 
   /**
@@ -4257,6 +5702,7 @@ class SearchService {
         sync: {
           kind: 'job',
           write: (index, ids) => this.syncJobs(index, ids),
+          forget: (ids) => this.forgetListUses('JOB', ids),
           ids: async (afterId, take) =>
             (
               await prisma.jobPost.findMany({
@@ -4304,6 +5750,7 @@ class SearchService {
         sync: {
           kind: 'candidate',
           write: (index, ids) => this.syncCandidates(index, ids),
+          forget: (ids) => this.forgetListUses('CANDIDATE', ids),
           ids: async (afterId, take) =>
             (
               await prisma.candidateProfile.findMany({
@@ -4336,6 +5783,7 @@ class SearchService {
         sync: {
           kind: 'employer',
           write: (index, ids) => this.syncEmployers(index, ids),
+          forget: (ids) => this.forgetListUses('COMPANY', ids),
           ids: async (afterId, take) =>
             (
               await prisma.companyProfile.findMany({
@@ -4360,26 +5808,102 @@ class SearchService {
       {
         alias: ELASTIC_INDICES.SUGGESTIONS,
         body: this.suggestionsIndexBody(),
-        // The seed terms, then one count per open job, candidate and company:
-        // what live indexing accumulates, rebuilt from scratch.
+        // The live entries of the suggestion lists' catalogue
+        // (services/suggestions/catalog.ts), which an admin's change or a
+        // recount keeps in step through the SuggestionEntry trigger. The
+        // catalogue is made ready first: on the very first start that brings
+        // in the starter data and counts every record's values, while the
+        // previous index keeps answering.
         backfill: async (index) => {
-          const seeded = await this.seedSuggestions(index);
-          // Without the seed the new index would hold only the live terms:
-          // keep the current one serving instead.
-          if (seeded.written === 0 && seeded.failed > 0) {
-            throw new Error(`the suggestion seed failed (${seeded.failed} writes)`);
+          await ensureCatalogReady();
+          const written = await this.writeSuggestions(index, {});
+          // An empty catalogue would leave every list empty: keep the current index
+          if (written.written === 0) {
+            throw new Error('the suggestion catalogue has no live entries');
           }
-          const counted = await this.countSuggestions(index);
-          return {
-            written: seeded.written + counted.written,
-            failed: seeded.failed + counted.failed,
-          };
+          return written;
         },
         catchUp: async (index, since) => {
-          await this.countSuggestions(index, since);
+          await this.writeSuggestions(index, { updatedAt: { gte: since } });
+          // Rejected, merged or no longer used enough since: out of the index
+          await writeInBatches(
+            (afterId) =>
+              prisma.suggestionEntry.findMany({
+                where: {
+                  AND: [{ updatedAt: { gte: since } }, { NOT: LIVE_ENTRY }, afterIdWhere(afterId)],
+                },
+                select: { id: true },
+                orderBy: { id: 'asc' },
+                take: INDEX_BATCH_SIZE,
+              }),
+            (rows) => rows.map((r) => ({ delete: { _index: index, _id: r.id } })),
+            `${index} withdrawn suggestions`
+          );
+        },
+        keepIds: async (ids) =>
+          idSet(
+            await prisma.suggestionEntry.findMany({
+              where: { id: { in: ids }, ...LIVE_ENTRY },
+              select: { id: true },
+            })
+          ),
+        sync: {
+          kind: 'suggestion',
+          write: (index, ids) => this.writeSuggestions(index, { id: { in: ids } }),
+          ids: async (afterId, take) =>
+            (
+              await prisma.suggestionEntry.findMany({
+                where: { AND: [LIVE_ENTRY, afterIdWhere(afterId)] },
+                select: { id: true },
+                orderBy: { id: 'asc' },
+                take,
+              })
+            ).map((row) => row.id),
+          tags: async () => [SUGGESTIONS_TAG],
         },
       },
     ];
+  }
+
+  /** Write the documents of the live entries matching `where` into `index`, in batches. */
+  private writeSuggestions(
+    index: string,
+    where: Prisma.SuggestionEntryWhereInput
+  ): Promise<WriteResult> {
+    return writeInBatches(
+      (afterId) => liveEntriesPage(where, afterId, INDEX_BATCH_SIZE),
+      (rows) =>
+        rows.flatMap((row) => [{ index: { _index: index, _id: row.id } }, suggestionDocument(row)]),
+      `${index} suggestions`
+    );
+  }
+
+  /**
+   * What these records use, counted again for the suggestion lists (the live
+   * sync, after writing their documents). A failure is logged, never thrown:
+   * the nightly reconcile catches it up.
+   */
+  private async recordListUses(kind: OwnerKind, rows: OwnerRow[]): Promise<void> {
+    try {
+      await recordOwners(kind, rows);
+    } catch (err) {
+      logger.warn(`Suggestion lists: ${kind} values not counted`, {
+        rows: rows.length,
+        err: err instanceof Error ? err.message : err,
+      });
+    }
+  }
+
+  /** Records the sync dropped: their values no longer count (never throws). */
+  private async forgetListUses(kind: OwnerKind, ids: string[]): Promise<void> {
+    try {
+      await forgetOwners(kind, ids);
+    } catch (err) {
+      logger.warn(`Suggestion lists: ${kind} uses not forgotten`, {
+        ids: ids.length,
+        err: err instanceof Error ? err.message : err,
+      });
+    }
   }
 
   /**
@@ -4468,7 +5992,8 @@ class SearchService {
   }
 
   // Live sync (search-sync.ts): the current documents of these rows, in one
-  // bulk request. Autocomplete picks up their terms, as live indexing always has.
+  // bulk request. The suggestion lists then count what each record uses
+  // (services/suggestions/catalog.ts), people and jobs rather than saves.
 
   private async syncJobs(index: string, ids: string[]): Promise<WriteResult> {
     const jobs = await prisma.jobPost.findMany({
@@ -4483,7 +6008,7 @@ class SearchService {
       ]),
       `${index} sync`
     );
-    await this.bulkUpsertSuggestions(jobs.flatMap((job) => this.extractSuggestionsFromJob(job)));
+    await this.recordListUses('JOB', jobs as unknown as OwnerRow[]);
     return result;
   }
 
@@ -4499,9 +6024,7 @@ class SearchService {
       ]),
       `${index} sync`
     );
-    await this.bulkUpsertSuggestions(
-      profiles.flatMap((profile) => this.extractSuggestionsFromCandidate(profile))
-    );
+    await this.recordListUses('CANDIDATE', profiles as unknown as OwnerRow[]);
     return result;
   }
 
@@ -4516,61 +6039,8 @@ class SearchService {
       ]),
       `${index} sync`
     );
-    await this.bulkUpsertSuggestions(
-      companies.flatMap((company) => this.extractSuggestionsFromEmployer(company))
-    );
+    await this.recordListUses('COMPANY', companies as unknown as OwnerRow[]);
     return result;
-  }
-
-  /**
-   * Count the suggestion terms of open jobs, candidates and companies into
-   * `index` — all of them, or only rows changed since `since`.
-   */
-  private async countSuggestions(index: string, since?: Date): Promise<WriteResult> {
-    const changed = since ? { updatedAt: { gte: since } } : {};
-    let items = 0;
-    const each = async <T extends { id: string }>(
-      load: (afterId: string | undefined) => Promise<T[]>,
-      extract: (row: T) => { category: string; text: string }[]
-    ) => {
-      let afterId: string | undefined;
-      for (;;) {
-        const rows = await load(afterId);
-        if (rows.length === 0) break;
-        const batch = rows.flatMap(extract);
-        await this.bulkUpsertSuggestions(batch, index);
-        items += batch.length;
-        if (rows.length < INDEX_BATCH_SIZE) break;
-        afterId = rows[rows.length - 1].id;
-      }
-    };
-    const page = { orderBy: { id: 'asc' as const }, take: INDEX_BATCH_SIZE };
-
-    await each(
-      (afterId) =>
-        prisma.jobPost.findMany({
-          where: { AND: [changed, { status: JobStatus.OPEN }, afterIdWhere(afterId)] },
-          ...page,
-        }),
-      (job) => this.extractSuggestionsFromJob(job)
-    );
-    await each(
-      (afterId) =>
-        prisma.candidateProfile.findMany({
-          where: { AND: [changed, afterIdWhere(afterId)] },
-          ...page,
-        }),
-      (profile) => this.extractSuggestionsFromCandidate(profile)
-    );
-    await each(
-      (afterId) =>
-        prisma.companyProfile.findMany({
-          where: { AND: [changed, afterIdWhere(afterId)] },
-          ...page,
-        }),
-      (company) => this.extractSuggestionsFromEmployer(company)
-    );
-    return { written: items, failed: 0 };
   }
 }
 

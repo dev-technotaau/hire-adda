@@ -9,6 +9,7 @@ import { Role, CouponType, CouponStatus, CouponScope } from '@prisma/client';
 import { validate } from '../validators/validate';
 import { audit } from '../middleware/audit';
 import { billingAccount } from '../middleware/billing-account';
+import { richText } from '../middleware/rich-text';
 
 const validateBodySchema = z.object({
   code: z.string().min(3).max(40),
@@ -108,6 +109,8 @@ superAdminRouter.get(
 superAdminRouter.post(
   '/',
   requirePermission('billing.coupons.create'),
+  // Shown with the coupon as HTML
+  richText('page', ['descriptionHtml']),
   validate({ body: createCouponSchema }),
   audit('CREATE_COUPON', 'Coupon'),
   CouponController.createCoupon
@@ -115,6 +118,7 @@ superAdminRouter.post(
 superAdminRouter.patch(
   '/:id',
   requirePermission('billing.coupons.edit'),
+  richText('page', ['descriptionHtml']),
   validate({ params: idParamsSchema, body: updateCouponSchema }),
   audit('UPDATE_COUPON', 'Coupon'),
   CouponController.updateCoupon

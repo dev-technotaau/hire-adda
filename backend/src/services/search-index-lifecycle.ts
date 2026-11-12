@@ -67,6 +67,12 @@ export interface IndexKind {
     kind: string;
     /** Write the current documents of these rows, skipping any that don't qualify. */
     write(index: string, ids: string[]): Promise<WriteResult>;
+    /**
+     * These rows' documents were removed (the row is gone or no longer
+     * qualifies): forget what else the kind keeps about them (the values the
+     * suggestion lists count them for). Never throws.
+     */
+    forget?(ids: string[]): Promise<void>;
     /** Qualifying ids after `afterId`, in id order (for the integrity check). */
     ids(afterId: string | undefined, take: number): Promise<string[]>;
     /**

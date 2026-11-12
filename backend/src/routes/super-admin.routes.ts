@@ -19,8 +19,20 @@ import * as superAdminController from '../controllers/super-admin.controller';
 import * as adminController from '../controllers/admin.controller';
 import * as superAdminJobsController from '../controllers/super-admin-jobs.controller';
 import * as superAdminInsightsController from '../controllers/super-admin-insights.controller';
+import * as profileEditorController from '../controllers/super-admin-profile-editor.controller';
+// The schemas of the person's own profile pages (PUT /candidates/me, PUT /employers/me)
+import { updateCandidateProfileSchema as candidateOwnProfileSchema } from '../schemas/candidate.schema';
+import {
+  addOfficePhotoSchema,
+  officePhotoParamsSchema,
+  reorderOfficePhotosSchema,
+  updateCompanyProfileSchema as companyOwnProfileSchema,
+  updateOfficePhotoSchema,
+} from '../schemas/employer.schema';
+import { officePhotoUpload } from '../middleware/office-photo-upload';
 import { cache } from '../middleware/cache';
 import { superAdminCreateJobSchema, superAdminUpdateJobSchema } from '../schemas/job.schema';
+import { JOB_RICH_TEXT, richText } from '../middleware/rich-text';
 import {
   createAdminSchema,
   updateConfigSchema,
@@ -42,6 +54,8 @@ import {
   bulkNotifyUsersSchema,
   bulkSuspendUsersSchema,
   bulkActivateUsersSchema,
+  bulkUserIdsSchema,
+  bulkDeleteUsersSchema,
 } from '../schemas/super-admin.schema';
 
 const router = Router();
@@ -74,6 +88,24 @@ const upload = multer({
  * route whose `:id` is a User carries `denyAdminTargets` so a granted admin
  * cannot turn a user-management power against a colleague's account.
  */
+// A candidate's resume, as their own upload takes it (routes/candidate.routes.ts)
+const ALLOWED_RESUME_TYPES = [
+  'application/pdf',
+  'application/msword',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+];
+const resumeUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 5 * 1024 * 1024 },
+  fileFilter: (_req, file, cb) => {
+    if (ALLOWED_RESUME_TYPES.includes(file.mimetype)) {
+      cb(null, true);
+    } else {
+      cb(new Error(`Invalid file type. Allowed: ${ALLOWED_RESUME_TYPES.join(', ')}`));
+    }
+  },
+});
+
 router.use(protect);
 router.use(restrictTo(Role.ADMIN, Role.SUPER_ADMIN));
 router.use(requireMfaEnabled);
@@ -219,6 +251,7 @@ router.get('/jobs/:id', requirePermission('jobs.listing.view'), superAdminJobsCo
 router.post(
   '/jobs',
   requirePermission('jobs.authoring.create'),
+  richText('page', JOB_RICH_TEXT),
   validate(superAdminCreateJobSchema),
   audit('SUPER_ADMIN_JOB_CREATE', 'JobPost'),
   superAdminJobsController.createJob
@@ -226,6 +259,7 @@ router.post(
 router.put(
   '/jobs/:id',
   requirePermission('jobs.authoring.edit'),
+  richText('page', JOB_RICH_TEXT),
   validate(superAdminUpdateJobSchema),
   audit('SUPER_ADMIN_JOB_UPDATE', 'JobPost'),
   superAdminJobsController.updateJob
@@ -274,6 +308,140 @@ router.patch(
   adminController.updateCompanyProfile
 );
 
+// Everything the person edits on their own profile page, edited for them
+// (12 Nov 2026): the same schemas and services as PUT /candidates/me and PUT
+// /employers/me and their resume, photo, logo and cover routes, so the same
+// rules apply. The PATCH routes above (a subset of the fields) stay.
+router.get(
+  '/users/:id/candidate-profile/full',
+  requirePermission('users.candidates.profile.edit'),
+  denyAdminTargets,
+  profileEditorController.getCandidateProfile
+);
+router.put(
+  '/users/:id/candidate-profile/full',
+  requirePermission('users.candidates.profile.edit'),
+  denyAdminTargets,
+  validate(candidateOwnProfileSchema),
+  audit('UPDATE_CANDIDATE_PROFILE', 'CandidateProfile'),
+  profileEditorController.updateCandidateProfile
+);
+router.post(
+  '/users/:id/candidate-profile/resume',
+  requirePermission('users.candidates.profile.edit'),
+  denyAdminTargets,
+  resumeUpload.single('resume'),
+  audit('ADMIN_CANDIDATE_RESUME_UPLOAD', 'CandidateProfile'),
+  profileEditorController.uploadCandidateResume
+);
+router.delete(
+  '/users/:id/candidate-profile/resume',
+  requirePermission('users.candidates.profile.edit'),
+  denyAdminTargets,
+  audit('ADMIN_CANDIDATE_RESUME_DELETE', 'CandidateProfile'),
+  profileEditorController.deleteCandidateResume
+);
+router.post(
+  '/users/:id/candidate-profile/photo',
+  requirePermission('users.candidates.profile.avatar'),
+  denyAdminTargets,
+  upload.single('avatar'),
+  audit('UPLOAD_USER_AVATAR', 'User'),
+  profileEditorController.uploadCandidatePhoto
+);
+router.delete(
+  '/users/:id/candidate-profile/photo',
+  requirePermission('users.candidates.profile.avatar'),
+  denyAdminTargets,
+  audit('REMOVE_USER_AVATAR', 'User'),
+  profileEditorController.removeCandidatePhoto
+);
+router.get(
+  '/users/:id/company-profile/full',
+  requirePermission('users.employers.company.edit'),
+  denyAdminTargets,
+  profileEditorController.getCompanyProfile
+);
+router.put(
+  '/users/:id/company-profile/full',
+  requirePermission('users.employers.company.edit'),
+  denyAdminTargets,
+  validate(companyOwnProfileSchema),
+  audit('UPDATE_COMPANY_PROFILE', 'CompanyProfile'),
+  profileEditorController.updateCompanyProfile
+);
+router.post(
+  '/users/:id/company-profile/logo',
+  requirePermission('users.employers.company.logo'),
+  denyAdminTargets,
+  upload.single('logo'),
+  audit('ADMIN_COMPANY_LOGO_UPLOAD', 'CompanyProfile'),
+  profileEditorController.uploadCompanyLogo
+);
+router.delete(
+  '/users/:id/company-profile/logo',
+  requirePermission('users.employers.company.logo'),
+  denyAdminTargets,
+  audit('ADMIN_COMPANY_LOGO_REMOVE', 'CompanyProfile'),
+  profileEditorController.removeCompanyLogo
+);
+router.post(
+  '/users/:id/company-profile/cover-image',
+  requirePermission('users.employers.company.logo'),
+  denyAdminTargets,
+  upload.single('coverImage'),
+  audit('ADMIN_COMPANY_COVER_UPLOAD', 'CompanyProfile'),
+  profileEditorController.uploadCompanyCover
+);
+router.delete(
+  '/users/:id/company-profile/cover-image',
+  requirePermission('users.employers.company.logo'),
+  denyAdminTargets,
+  audit('ADMIN_COMPANY_COVER_REMOVE', 'CompanyProfile'),
+  profileEditorController.removeCompanyCover
+);
+// Office photos (12 Nov 2026): the company's images, so the logo and cover's
+// permission; seeing them comes with editing the company page too
+router.get(
+  '/users/:id/company-profile/office-photos',
+  requireAnyPermission('users.employers.company.edit', 'users.employers.company.logo'),
+  denyAdminTargets,
+  profileEditorController.listCompanyOfficePhotos
+);
+router.post(
+  '/users/:id/company-profile/office-photos',
+  requirePermission('users.employers.company.logo'),
+  denyAdminTargets,
+  officePhotoUpload,
+  validate(addOfficePhotoSchema),
+  audit('ADMIN_COMPANY_OFFICE_PHOTO_ADD', 'CompanyProfile'),
+  profileEditorController.addCompanyOfficePhoto
+);
+router.patch(
+  '/users/:id/company-profile/office-photos/order',
+  requirePermission('users.employers.company.logo'),
+  denyAdminTargets,
+  validate(reorderOfficePhotosSchema),
+  audit('ADMIN_COMPANY_OFFICE_PHOTO_REORDER', 'CompanyProfile'),
+  profileEditorController.reorderCompanyOfficePhotos
+);
+router.patch(
+  '/users/:id/company-profile/office-photos/:photoId',
+  requirePermission('users.employers.company.logo'),
+  denyAdminTargets,
+  validate(updateOfficePhotoSchema),
+  audit('ADMIN_COMPANY_OFFICE_PHOTO_EDIT', 'CompanyProfile'),
+  profileEditorController.updateCompanyOfficePhoto
+);
+router.delete(
+  '/users/:id/company-profile/office-photos/:photoId',
+  requirePermission('users.employers.company.logo'),
+  denyAdminTargets,
+  validate(officePhotoParamsSchema),
+  audit('ADMIN_COMPANY_OFFICE_PHOTO_REMOVE', 'CompanyProfile'),
+  profileEditorController.removeCompanyOfficePhoto
+);
+
 // Bulk operations
 router.post(
   '/users/bulk/export',
@@ -302,6 +470,35 @@ router.post(
   validate(bulkActivateUsersSchema),
   audit('BULK_ACTIVATE_USERS', 'User', { failuresOnly: true }),
   adminController.bulkActivateUsers
+);
+// The rest of what one account's actions do, for many (11 Nov 2026)
+router.post(
+  '/users/bulk/deactivate',
+  requirePermission('users.bulk.deactivate'),
+  validate(bulkUserIdsSchema),
+  audit('BULK_DEACTIVATE_USERS', 'User', { failuresOnly: true }),
+  adminController.bulkDeactivateUsers
+);
+router.post(
+  '/users/bulk/sign-out',
+  requirePermission('users.bulk.sign_out'),
+  validate(bulkUserIdsSchema),
+  audit('BULK_REVOKE_USER_SESSIONS', 'User', { failuresOnly: true }),
+  adminController.bulkSignOutUsers
+);
+router.post(
+  '/users/bulk/password-reset-link',
+  requirePermission('users.bulk.reset_link'),
+  validate(bulkUserIdsSchema),
+  audit('BULK_SEND_PASSWORD_RESET_LINKS', 'User', { failuresOnly: true }),
+  adminController.bulkSendPasswordResetLinks
+);
+router.post(
+  '/users/bulk/delete',
+  requirePermission('users.bulk.delete'),
+  validate(bulkDeleteUsersSchema),
+  audit('BULK_DELETE_USERS', 'User', { failuresOnly: true }),
+  adminController.bulkDeleteUsers
 );
 
 // ── Managed MFA ────────────────────────────────────────────────────────

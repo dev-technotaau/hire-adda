@@ -16,13 +16,14 @@
  */
 
 import Script from 'next/script';
-import { useConsent } from '@/lib/analytics/consent';
+import { useTagAllowed } from './use-tag-allowed';
 
 const LINKEDIN_PARTNER_ID = process.env.NEXT_PUBLIC_LINKEDIN_PARTNER_ID;
 
 export default function LinkedInInsight({ nonce }: { nonce?: string }) {
-  const { marketing } = useConsent();
-  if (!LINKEDIN_PARTNER_ID || !marketing) return null;
+  // Consent, not a staff console or token page, and not switched off by staff
+  const allowed = useTagAllowed('linkedin', 'marketing');
+  if (!LINKEDIN_PARTNER_ID || !allowed) return null;
 
   return (
     <>

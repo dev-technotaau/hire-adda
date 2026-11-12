@@ -71,6 +71,7 @@ export default function AuditRecordHistoryPage() {
         </div>
         <Card>
           <Input
+            type="search"
             placeholder="Search this record's history…"
             value={qInput}
             onChange={(e) => setQ(e.target.value)}

@@ -35,9 +35,10 @@ function looksLikeUuid(v: string): boolean {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 }
 
-async function resolveOrThrow(idOrSlug: string) {
+async function resolveOrThrow(idOrSlug: string, opts: { includeHidden?: boolean } = {}) {
   const ref = await resolveCompanyRef(
-    looksLikeUuid(idOrSlug) ? { id: idOrSlug } : { slug: idOrSlug }
+    looksLikeUuid(idOrSlug) ? { id: idOrSlug } : { slug: idOrSlug },
+    opts
   );
   if (!ref) throw new NotFoundError('Company not found');
   return ref;
@@ -65,7 +66,9 @@ export const unfollowCompany = async (req: Request, res: Response, next: NextFun
     const userId = authedUserId(req);
     const idOrSlug = String(req.params.idOrSlug || '');
     if (!idOrSlug) throw new BadRequestError('Company id or slug required');
-    const company = await resolveOrThrow(idOrSlug);
+    // A company that hid its page since (Settings → Privacy, or a review) can
+    // still be unfollowed from the Following list
+    const company = await resolveOrThrow(idOrSlug, { includeHidden: true });
     const status = await unfollowSvc(userId, company.id);
     res.status(200).json({ status: 'success', data: status });
   } catch (err) {

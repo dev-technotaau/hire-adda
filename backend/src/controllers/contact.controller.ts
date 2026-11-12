@@ -1,5 +1,6 @@
 import type { Request, Response, NextFunction } from 'express';
 import { contactService } from '../services/contact.service';
+import { trackServerEvent } from '../tracking/ingest';
 
 export const submitContactMessage = async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -16,6 +17,12 @@ export const submitContactMessage = async (req: Request, res: Response, next: Ne
     const contact = await contactService.submitMessage(
       { name, email, subject, message },
       { ip: req.ip, userAgent: req.get('user-agent') }
+    );
+    // Conversion: a lead from the contact form (src/tracking)
+    void trackServerEvent(
+      req.user?.id ?? null,
+      { name: 'generate_lead', params: { kind: 'contact' } },
+      { subject: 'contact', dedupeKey: `generate_lead:contact:${contact.id}` }
     );
     res.status(201).json({
       status: 'success',

@@ -7,6 +7,7 @@ import {
   sessionCookieOptions,
 } from '../../auth/_lib/config';
 import { attemptServerRefresh } from '../../auth/_lib/refresh';
+import { TRACKING_HEADER, trackingHeaderValue } from '../../auth/_lib/tracking-header';
 
 /**
  * Generic API proxy: /api/proxy/[...path]
@@ -85,6 +86,11 @@ async function proxyRequest(
   if (turnstile) headers.set('cf-turnstile-response', turnstile);
   const csrfToken = request.headers.get('x-csrf-token');
   if (csrfToken) headers.set('x-csrf-token', csrfToken);
+  // Conversion tracking: the visit's consent, ids and source, built from the
+  // browser's cookies, so a conversion the backend records (a job posted, a
+  // payment, an application) carries them (backend/src/tracking)
+  const tracking = trackingHeaderValue(request);
+  if (tracking) headers.set(TRACKING_HEADER, tracking);
 
   // Get request body
   let body: BodyInit | undefined;

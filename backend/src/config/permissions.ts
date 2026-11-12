@@ -363,7 +363,36 @@ export const PERMISSION_TREE: PermissionNode[] = [
             sensitive: true,
           },
           { segment: 'suspend', label: 'Bulk suspend', description: 'Suspend many accounts.' },
-          { segment: 'activate', label: 'Bulk activate', description: 'Reactivate many accounts.' },
+          {
+            segment: 'activate',
+            label: 'Bulk activate',
+            description: 'Reactivate many accounts: lift suspensions and deactivations.',
+          },
+          {
+            segment: 'deactivate',
+            label: 'Bulk deactivate',
+            description: 'Deactivate many accounts; each is signed out everywhere.',
+            sensitive: true,
+          },
+          {
+            segment: 'sign_out',
+            label: 'Bulk sign out',
+            description: 'Sign many accounts out of every device.',
+          },
+          {
+            segment: 'reset_link',
+            label: 'Bulk password reset links',
+            description:
+              'Email many candidates and employers a one-hour link to set a new password.',
+            sensitive: true,
+          },
+          {
+            segment: 'delete',
+            label: 'Bulk delete',
+            description:
+              'Permanently delete many accounts, with the same checks and clean-up as deleting one.',
+            sensitive: true,
+          },
         ],
       },
       {
@@ -1468,6 +1497,77 @@ export const PERMISSION_TREE: PermissionNode[] = [
     ],
   },
 
+  // ── Suggestion lists (11 Nov 2026) ───────────────────────────────────
+  // The values every typed field suggests and the contextual lists the
+  // forms show first (/super-admin/suggestions, services/suggestions).
+  {
+    segment: 'suggestions',
+    label: 'Suggestion lists',
+    description:
+      'The lists behind every typed field (skills, places, job titles, schools, companies…) and the contextual lists the forms show first.',
+    children: [
+      view('every suggestion list, its entries, who uses each entry and its history'),
+      {
+        segment: 'review',
+        label: 'Review',
+        description:
+          'Approve what people added (offered to everyone), reject it (offered to no one) or send it back to review.',
+      },
+      {
+        segment: 'edit',
+        label: 'Edit',
+        description:
+          'Add entries, rename them, pin them, merge spellings or undo a merge, and edit the contextual lists.',
+      },
+      remove('suggestion-list entries nothing uses'),
+      {
+        segment: 'records',
+        label: 'Change records',
+        description:
+          'When merging or renaming, also change the old spelling in the candidate profiles, companies and jobs that hold it.',
+        sensitive: true,
+      },
+      {
+        segment: 'rebuild',
+        label: 'Rebuild',
+        description: 'Read every profile, company and open job again and rebuild the lists now.',
+      },
+    ],
+  },
+
+  // ── Webhooks and API keys (/super-admin/webhooks, services/webhooks) ──
+  // Every company's webhook URLs and API keys. The /webhooks routes stay a
+  // self-service surface (see the note further down): this node is the
+  // staff page's.
+  {
+    segment: 'integrations',
+    label: 'Webhooks and API keys',
+    description:
+      "Every company's webhook URLs and API keys: how each URL is doing, its deliveries, and the limits they work within.",
+    children: [
+      view("every company's webhook URLs, their deliveries' outcomes and the API keys"),
+      {
+        segment: 'payloads',
+        label: 'What was sent',
+        description:
+          'Read what a delivery sent. Application messages hold candidates’ names and contact details.',
+        sensitive: true,
+      },
+      {
+        segment: 'manage',
+        label: 'Switch off and resend',
+        description:
+          "Switch a company's webhook URL off (the company can't switch it back on, and is told why) or on again, send a delivery again, and revoke an API key.",
+      },
+      {
+        segment: 'settings',
+        label: 'Limits',
+        description:
+          'The limits every company works within: URLs and keys per company, requests a minute, retries and how long deliveries are kept.',
+      },
+    ],
+  },
+
   // ── Resume watermark ─────────────────────────────────────────────────
   {
     segment: 'resume_watermark',
@@ -1673,6 +1773,24 @@ export const PERMISSION_TREE: PermissionNode[] = [
         label: 'Trending',
         description: 'Trending searches and job categories.',
       },
+      {
+        segment: 'search',
+        label: 'Search insights',
+        description:
+          'What people search for and open, what finds nothing, where searches go wrong, what turns into applications, and the search engine’s slowest searches (/super-admin/search-insights). Aggregates only, never who searched.',
+      },
+      {
+        segment: 'shares',
+        label: 'Job shares',
+        description:
+          'Every shared job link and what followed (/super-admin/job-shares): who shared which job and where, how often each link was opened and by whom, and the sign-ups, saves and applications that came after.',
+      },
+      {
+        segment: 'conversions',
+        label: 'Conversions & tracking',
+        description:
+          'Conversions, funnels and the steps people leave them at (sign-up, onboarding, posting a job, checkout, applying), forms, events, traffic sources and campaigns, and which tags load (/super-admin/conversions). Aggregates only, never who did what.',
+      },
       // Analytics exports are gated by `reports.exports.*` (the endpoints
       // live on the reports router), so a second `analytics.export` node
       // would be an inert duplicate. Deliberately absent.
@@ -1782,6 +1900,14 @@ export const PERMISSION_TREE: PermissionNode[] = [
         sensitive: true,
         children: [view('system configuration values'), edit('system configuration values')],
       },
+      {
+        segment: 'tracking',
+        label: 'Tags & conversion settings',
+        description:
+          'The Google Ads account and conversion labels, LinkedIn and X conversion ids, Meta Conversions API, GA4 server events, a switch per tag and how long tracking events are kept (/super-admin/conversions → Tags & settings).',
+        sensitive: true,
+        children: [view('tag and conversion settings'), edit('tag and conversion settings')],
+      },
       // No `maintenance` node: the switch is the `maintenanceMode` entry in
       // SystemConfig, read publicly via /feature-flags/client and written
       // through PATCH /super-admin/config — i.e. `platform.system_config.*`
@@ -1805,9 +1931,10 @@ export const PERMISSION_TREE: PermissionNode[] = [
         ],
       },
       // No `webhooks` node: /webhooks is a SELF-SERVICE surface — every
-      // handler scopes to `req.user.id`, so an admin there manages only
-      // their own endpoints, exactly as an employer does. There is no
-      // platform-wide webhook administration to delegate. (Razorpay's
+      // handler scopes to the caller (an employer's company, or an admin's
+      // own platform endpoints), so an admin there manages only their own
+      // endpoints. Platform-wide webhook administration is the staff page's
+      // `integrations.*` node (/super-admin/webhooks, 11 Nov 2026). (Razorpay's
       // inbound events are separate, under `billing.webhooks.*`.)
       //
       // Stronger reason it can never come back as-is: the router admits

@@ -35,6 +35,7 @@ export function sanitiseJobForPublic(job: any, opts: SanitiseOptions = {}): any 
   const {
     referenceCode: _referenceCode, // internal
     closedReason: _closedReason, // internal
+    closedNote: _closedNote, // why staff took it down: the employer's only
     lastExpirationWarning: _lastExpirationWarning, // internal
     ...safe
   } = stripJobContacts(job);
@@ -143,9 +144,25 @@ export function candidateContactChannels(job: any): Record<string, unknown> {
  */
 export function sanitiseJobForCandidate(job: any): any {
   if (!job) return job;
-  return maskConfidentialCompany(
-    withoutExternalApplyUrl({ ...stripJobContacts(job), ...candidateContactChannels(job) })
+  return maskUndisclosedSalary(
+    maskConfidentialCompany(
+      withoutExternalApplyUrl({ ...stripJobContacts(job), ...candidateContactChannels(job) })
+    )
   );
+}
+
+/**
+ * A job's pay as a candidate may see it (12 Nov 2026): when the employer
+ * chose not to disclose it (`salaryDisclosed: false`), the numbers go and
+ * `salaryNotDisclosed` says so, as `sanitiseJobForPublic` does for guests.
+ * For what a signed-in candidate's own endpoints return: job search,
+ * recommendations, saved and applied jobs, followed companies' jobs (the
+ * search kept the numbers: it filters on them). Other jobs pass unchanged.
+ */
+export function maskUndisclosedSalary<T>(job: T): T {
+  const row = job as unknown as Record<string, unknown> | null | undefined;
+  if (!row || row.salaryDisclosed !== false) return job;
+  return { ...row, salaryMin: null, salaryMax: null, salaryNotDisclosed: true } as unknown as T;
 }
 
 /** What a confidential posting shows in place of its employer. */
@@ -177,7 +194,12 @@ export function maskConfidentialCompany(job: any): any {
   } = job;
   masked.company = { ...CONFIDENTIAL_COMPANY };
   if (masked._highlight) {
-    const { companyName: _highlighted, ...highlight } = masked._highlight;
+    // The marked names would say who it is
+    const {
+      companyName: _highlighted,
+      clientCompanyName: _highlightedClient,
+      ...highlight
+    } = masked._highlight;
     masked._highlight = highlight;
   }
   return masked;
@@ -213,6 +235,14 @@ export function sanitiseCompanyForPublic(company: any): any {
     // Where the external jobs engine got the logo, its record ids, and the
     // super-admin who removed or replaced an image (ingest/companies/branding.ts)
     externalBranding: _branding,
+    // The street address and its exact map point (12 Nov 2026): the page
+    // shows the city, state and headquarters, never these, and the older
+    // GET /employers/:id/public leaves them out on purpose
+    addressLine1: _addressLine1,
+    addressLine2: _addressLine2,
+    pincode: _pincode,
+    latitude: _latitude,
+    longitude: _longitude,
     ...safe
   } = company;
   return safe;

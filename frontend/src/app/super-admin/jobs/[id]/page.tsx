@@ -8,11 +8,10 @@ import {
   Briefcase,
   MapPin,
   Eye,
+  Share2,
   Users,
   Clock,
-  AlertCircle,
   CheckCircle,
-  XCircle,
   Flag,
   Trash2,
   Building2,
@@ -30,6 +29,7 @@ import Button from '@/components/ui/Button';
 import Badge from '@/components/ui/Badge';
 import Skeleton from '@/components/ui/Skeleton';
 import Modal from '@/components/ui/Modal';
+import JobModerationActions from '@/components/admin/JobModerationActions';
 import Tag from '@/components/ui/Tag';
 import Input from '@/components/ui/Input';
 import Tabs from '@/components/ui/Tabs';
@@ -84,6 +84,7 @@ import AuditHistoryLink from '@/components/audit/AuditHistoryLink';
 import JobReviewNote from '@/components/admin/JobReviewNote';
 import ApplicationResumeButtons from '@/components/super-admin/ApplicationResumeButtons';
 import JobDetailsCard from '@/components/super-admin/details/JobDetailsCard';
+import JobSharesPanel from '@/components/super-admin/job-shares/JobSharesPanel';
 
 type BadgeVariant = 'success' | 'warning' | 'error' | 'info' | 'neutral';
 type TabKey = 'overview' | 'requirements' | 'applications' | 'activity';
@@ -129,9 +130,6 @@ export default function SuperAdminJobDetailPage() {
   const [activityPageSize, setActivityPageSize] = useUrlPageSize('activity.size', 20);
 
   // Modals
-  const [showApproveModal, setShowApproveModal] = useState(false);
-  const [showRejectModal, setShowRejectModal] = useState(false);
-  const [rejectReason, setRejectReason] = useState('');
   const [showFlagModal, setShowFlagModal] = useState(false);
   const [flagReason, setFlagReason] = useState('');
   const [showDeleteModal, setShowDeleteModal] = useState(false);
@@ -178,22 +176,11 @@ export default function SuperAdminJobDetailPage() {
     enabled: !!id && activeTab === 'activity',
   });
 
-  const moderateMutation = useMutation({
-    mutationFn: ({ status, reason }: { status: string; reason?: string }) =>
-      adminService.moderateJob(id, { status, reason }),
-    onSuccess: () => {
-      showToast.success('Job moderated successfully');
-      queryClient.invalidateQueries({ queryKey: ['admin', 'job-detail', id] });
-      queryClient.invalidateQueries({ queryKey: ['admin', 'jobs'] });
-      setShowApproveModal(false);
-      setShowRejectModal(false);
-      setRejectReason('');
-    },
-    onError: (err) => {
-      const error = err as unknown as ApiError;
-      showToast.error(error.message || 'Failed to moderate job');
-    },
-  });
+  // After a moderation change (JobModerationActions): this job and the lists
+  const refreshAfterModeration = () => {
+    queryClient.invalidateQueries({ queryKey: ['admin', 'job-detail', id] });
+    queryClient.invalidateQueries({ queryKey: ['admin', 'jobs'] });
+  };
 
   const flagMutation = useMutation({
     mutationFn: (reason: string) => adminService.flagJob(id, { reason }),
@@ -393,6 +380,10 @@ export default function SuperAdminJobDetailPage() {
                 <Eye className="h-4 w-4" /> {job.views} views
               </span>
               <span className="flex items-center gap-1.5">
+                <Share2 className="h-4 w-4" /> {job.shareCount ?? 0}{' '}
+                {(job.shareCount ?? 0) === 1 ? 'share' : 'shares'}
+              </span>
+              <span className="flex items-center gap-1.5">
                 <Users className="h-4 w-4" /> {job._applicationCount ?? 0} applications
               </span>
               <span className="flex items-center gap-1.5">
@@ -444,26 +435,8 @@ export default function SuperAdminJobDetailPage() {
                   Edit Job
                 </Button>
               </Link>
-              <Button
-                variant="outline"
-                size="sm"
-                leftIcon={<CheckCircle className="h-4 w-4" />}
-                onClick={() => setShowApproveModal(true)}
-                className="border-[var(--success)]/30 text-[var(--success)]"
-                tooltip="Approve this job"
-              >
-                Approve
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                leftIcon={<XCircle className="h-4 w-4" />}
-                onClick={() => setShowRejectModal(true)}
-                className="text-error border-error/30"
-                tooltip="Reject this job"
-              >
-                Reject
-              </Button>
+              {/* The moderation that fits its state (lib/job-moderation) */}
+              <JobModerationActions job={job} onChanged={refreshAfterModeration} />
               <Button
                 variant="ghost"
                 size="sm"
@@ -556,93 +529,6 @@ export default function SuperAdminJobDetailPage() {
             />
           )}
         </div>
-
-        {/* Approve Modal */}
-        <Modal
-          isOpen={showApproveModal}
-          onClose={() => setShowApproveModal(false)}
-          title="Approve Job"
-          size="sm"
-          footer={
-            <div className="flex justify-end gap-3">
-              <Button
-                variant="outline"
-                onClick={() => setShowApproveModal(false)}
-                tooltip="Cancel approval"
-              >
-                Cancel
-              </Button>
-              <Button
-                onClick={() => moderateMutation.mutate({ status: 'OPEN' })}
-                isLoading={moderateMutation.isPending}
-                tooltip="Confirm job approval"
-              >
-                Approve
-              </Button>
-            </div>
-          }
-        >
-          <div className="flex items-start gap-3">
-            <CheckCircle className="h-5 w-5 shrink-0 text-[var(--success)]" />
-            <p className="text-sm text-[var(--text-secondary)]">
-              Are you sure you want to approve{' '}
-              <span className="font-medium text-[var(--text)]">{job.title}</span>? The job will be
-              published and visible to candidates.
-            </p>
-          </div>
-        </Modal>
-
-        {/* Reject Modal */}
-        <Modal
-          isOpen={showRejectModal}
-          onClose={() => {
-            setShowRejectModal(false);
-            setRejectReason('');
-          }}
-          title="Reject Job"
-          size="sm"
-          footer={
-            <div className="flex justify-end gap-3">
-              <Button
-                variant="outline"
-                onClick={() => {
-                  setShowRejectModal(false);
-                  setRejectReason('');
-                }}
-                tooltip="Cancel rejection"
-              >
-                Cancel
-              </Button>
-              <Button
-                variant="destructive"
-                onClick={() => moderateMutation.mutate({ status: 'CLOSED', reason: rejectReason })}
-                isLoading={moderateMutation.isPending}
-                disabled={!rejectReason.trim()}
-                tooltip="Confirm job rejection"
-              >
-                Reject
-              </Button>
-            </div>
-          }
-        >
-          <div className="space-y-4">
-            <div className="flex items-start gap-3">
-              <AlertCircle className="text-error h-5 w-5 shrink-0" />
-              <p className="text-sm text-[var(--text-secondary)]">
-                You are about to reject{' '}
-                <span className="font-medium text-[var(--text)]">{job.title}</span>. The employer
-                will be notified.
-              </p>
-            </div>
-            <Input
-              label="Reason"
-              placeholder="Enter reason for rejection..."
-              value={rejectReason}
-              onChange={(e) => setRejectReason(e.target.value)}
-              required
-            />
-          </div>
-        </Modal>
 
         {/* Flag Modal */}
         <Modal
@@ -853,6 +739,9 @@ function OverviewTab({ job }: { job: Job }) {
         {/* The rest of the record: going live and closing, who posted it,
             search visibility, client and contact, walk-in, external source */}
         <JobDetailsCard job={job} />
+
+        {/* Its shared links and what followed (staff with analytics.shares) */}
+        <JobSharesPanel jobId={job.id} />
       </div>
 
       {/* Sidebar */}

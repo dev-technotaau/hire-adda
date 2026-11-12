@@ -39,6 +39,17 @@ export const uploadOptions = {
     ],
   } as UploadApiOptions,
 
+  // The company page's Gallery (services/company-office-photos.service.ts):
+  // the photo as taken, never cropped, at most 1600px on its longer side
+  companyOfficePhoto: {
+    folder: 'hire_adda/companies/office-photos',
+    allowed_formats: ['jpg', 'jpeg', 'png', 'webp'],
+    transformation: [
+      { width: 1600, height: 1600, crop: 'limit' },
+      { quality: 'auto', fetch_format: 'auto' },
+    ],
+  } as UploadApiOptions,
+
   resume: {
     folder: 'hire_adda/resumes',
     allowed_formats: ['pdf'],

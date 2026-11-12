@@ -261,6 +261,16 @@ const PLANS: CreatePlanInput[] = [
         included: true,
         displayOrder: 70,
       },
+      {
+        // Webhooks & API (services/webhooks/plan.ts reads it), 11 Nov 2026
+        key: 'feature.webhooks_api',
+        label: 'Webhooks & API',
+        description:
+          'Send hiring events to your own systems and read your jobs and applications through the API.',
+        kind: PlanFeatureKind.BOOLEAN,
+        included: true,
+        displayOrder: 80,
+      },
     ],
     resources: [
       { unit: ResourceUnit.JOB_POST, quantity: 1 },
@@ -347,6 +357,16 @@ const PLANS: CreatePlanInput[] = [
         included: true,
         displayOrder: 80,
       },
+      {
+        // Webhooks & API (services/webhooks/plan.ts reads it), 11 Nov 2026
+        key: 'feature.webhooks_api',
+        label: 'Webhooks & API',
+        description:
+          'Send hiring events to your own systems and read your jobs and applications through the API.',
+        kind: PlanFeatureKind.BOOLEAN,
+        included: true,
+        displayOrder: 90,
+      },
     ],
     resources: [
       { unit: ResourceUnit.JOB_POST, quantity: 3 },
@@ -421,6 +441,16 @@ const PLANS: CreatePlanInput[] = [
         countableLimit: 15,
         included: true,
         displayOrder: 50,
+      },
+      {
+        // Webhooks & API (services/webhooks/plan.ts reads it), 11 Nov 2026
+        key: 'feature.webhooks_api',
+        label: 'Webhooks & API',
+        description:
+          'Send hiring events to your own systems and read your jobs and applications through the API.',
+        kind: PlanFeatureKind.BOOLEAN,
+        included: true,
+        displayOrder: 45,
       },
     ],
     resources: [
@@ -500,6 +530,16 @@ const PLANS: CreatePlanInput[] = [
         included: true,
         displayOrder: 60,
       },
+      {
+        // Webhooks & API (services/webhooks/plan.ts reads it), 11 Nov 2026
+        key: 'feature.webhooks_api',
+        label: 'Webhooks & API',
+        description:
+          'Send hiring events to your own systems and read your jobs and applications through the API.',
+        kind: PlanFeatureKind.BOOLEAN,
+        included: true,
+        displayOrder: 55,
+      },
     ],
     resources: [
       { unit: ResourceUnit.CV_UNLOCK, quantity: 500, carryForwardCap: 200 },
@@ -551,7 +591,7 @@ const PLANS: CreatePlanInput[] = [
       },
       {
         key: 'feature.multi_seat',
-        label: 'Multiple User Access',
+        label: 'Team accounts with roles & permissions',
         kind: PlanFeatureKind.BOOLEAN,
         included: true,
         displayOrder: 30,
@@ -576,6 +616,16 @@ const PLANS: CreatePlanInput[] = [
         kind: PlanFeatureKind.BOOLEAN,
         included: true,
         displayOrder: 60,
+      },
+      {
+        // Webhooks & API (services/webhooks/plan.ts reads it), 11 Nov 2026
+        key: 'feature.webhooks_api',
+        label: 'Webhooks & API',
+        description:
+          'Send hiring events to your own systems and read your jobs and applications through the API.',
+        kind: PlanFeatureKind.BOOLEAN,
+        included: true,
+        displayOrder: 45,
       },
     ],
     resources: [],

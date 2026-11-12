@@ -7,8 +7,10 @@ import type { TeamPermission } from '../config/team-permissions';
 
 /**
  * How team events reach people: email (queued, never blocking the action),
- * an in-app note in the "team" category, and WhatsApp only through the two
- * approved team templates (invitation, handover; notification.service
+ * an in-app note in the "team" category (pushed too when it changes the
+ * person's access or waits on their answer), and WhatsApp only through the
+ * approved team templates (invitation, handover, and since 11 Nov 2026 a
+ * request to join: company-join-request.service; notification.service
  * checks the number and the person's settings).
  */
 
@@ -45,7 +47,11 @@ export async function sendTeamEmail(to: string, template: EmailTemplate): Promis
   }
 }
 
-/** An in-app note in the team category. Never throws. */
+/**
+ * An in-app note in the team category; with `push`, also a push to the
+ * person's browsers and devices (for what changes their access or needs an
+ * answer: since 11 Nov 2026). Never throws.
+ */
 export async function tellTeamUser(args: {
   userId: string;
   title: string;
@@ -53,6 +59,7 @@ export async function tellTeamUser(args: {
   link: string;
   type?: 'INFO' | 'SUCCESS' | 'WARNING' | 'ERROR';
   metadata?: Record<string, unknown>;
+  push?: boolean;
 }): Promise<void> {
   try {
     const { notificationService } = await import('./notification.service');
@@ -64,7 +71,7 @@ export async function tellTeamUser(args: {
       category: TEAM_NOTIFICATION_CATEGORY,
       link: args.link,
       metadata: args.metadata,
-      channels: ['in_app'],
+      channels: args.push ? ['in_app', 'fcm', 'web_push'] : ['in_app'],
     });
   } catch (err) {
     logger.warn('Team in-app note not sent', {
@@ -78,6 +85,9 @@ export async function tellTeamUser(args: {
  * The people who look after a company's team: its owner and every active
  * member who may manage the team (or invite, for invitation news; or hold
  * another permission, such as `services.manage` for hiring services news).
+ * Only members who can work in the company now: a seat the plan doesn't
+ * cover (its plan with team seats ended) is left out, as the dashboard is
+ * closed to them too.
  */
 export async function teamManagers(
   companyId: string,
@@ -94,6 +104,7 @@ export async function teamManagers(
       teamMembers: {
         where: { status: TeamMemberStatus.ACTIVE, userId: { not: null } },
         select: {
+          id: true,
           role: true,
           permissionGrants: true,
           permissionRevokes: true,
@@ -113,8 +124,14 @@ export async function teamManagers(
     isActive: boolean;
   }> = [];
   if (company.user) people.push(company.user);
+  const { coveredMemberSeats } = await import('./employer-context.service');
+  const covered =
+    company.userId && company.teamMembers.length
+      ? await coveredMemberSeats(companyId, company.userId)
+      : new Set<string>();
   for (const seat of company.teamMembers) {
     if (!seat.user || seat.user.id === company.userId) continue;
+    if (covered !== 'ALL' && !covered.has(seat.id)) continue;
     const role = seat.role === TeamRole.OWNER ? TeamRole.ADMIN : seat.role;
     if (effectivePermissions({ ...seat, role }).includes(permission)) people.push(seat.user);
   }

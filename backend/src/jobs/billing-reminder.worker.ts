@@ -8,7 +8,9 @@ import logger from '../config/logger';
  *
  * For every active subscription / entitlement, check if it falls into a
  * reminder window today and emit a multi-channel notification (deduped via
- * `BillingNotification`).
+ * `BillingNotification`). One-time plans that don't renew by themselves get
+ * their "it ends on…" reminders from services/plan-expiry-notices.ts, run
+ * at the end (11 Nov 2026).
  *
  * Notification content stays generic in Phase 4 — Phase 12/13 will polish
  * the templates with plan-specific copy + deeplink.
@@ -22,8 +24,6 @@ const REMINDER_WINDOWS: Array<{
   { days: 1, kind: BillingNotificationKind.REMINDER_1 },
 ];
 
-const CHANNELS = ['IN_APP', 'EMAIL', 'WHATSAPP', 'FCM'] as const;
-
 interface NotifyArgs {
   userId: string;
   refType: 'SUBSCRIPTION' | 'ENTITLEMENT';
@@ -31,61 +31,39 @@ interface NotifyArgs {
   kind: BillingNotificationKind;
   daysLeft: number;
   planName: string;
+  /** When it charges again (the subscription's next charge, the entitlement's end) */
+  renewsAt: Date;
 }
 
+/**
+ * One reminder through the billing notifications (deduped per user, kind,
+ * reference and channel). It renders the "renews automatically on…" email
+ * and WhatsApp (`autoRenews`). Until 11 Nov 2026 this wrote the dedup rows
+ * for email and WhatsApp itself and sent in-app and push only, which also
+ * kept the subscription worker's day-before reminder from going out.
+ */
 async function notify(args: NotifyArgs): Promise<void> {
   // Lazy import to avoid circular notification-service deps at boot
-  const { notificationService } = await import('../services/notification.service');
-
-  for (const channel of CHANNELS) {
-    // Atomic dedup — second send for same (user, kind, ref, channel) is a no-op
-    const existing = await prisma.billingNotification.findUnique({
-      where: {
-        userId_kind_refType_refId_channel: {
-          userId: args.userId,
-          kind: args.kind,
-          refType: args.refType,
-          refId: args.refId,
-          channel,
-        },
-      },
-    });
-    if (existing) continue;
-
-    try {
-      await prisma.billingNotification.create({
-        data: {
-          userId: args.userId,
-          kind: args.kind,
-          refType: args.refType,
-          refId: args.refId,
-          channel,
-        },
-      });
-    } catch {
-      // unique violation race — already sent
-      continue;
-    }
-  }
-
-  // Single dispatch via notification service (it picks per-user channels)
-  await notificationService
-    .send({
-      userId: args.userId,
-      title: `Your ${args.planName} plan renews in ${args.daysLeft} day${args.daysLeft === 1 ? '' : 's'}`,
-      message:
-        args.daysLeft === 1
-          ? `Tomorrow your ${args.planName} plan auto-renews. Manage auto-renew in your billing dashboard.`
-          : `Your ${args.planName} plan renews in ${args.daysLeft} days. Manage from billing → subscriptions.`,
-      type: 'INFO',
-      category: 'billing',
-      link:
-        args.refType === 'SUBSCRIPTION'
-          ? `/billing/subscriptions/${args.refId}`
-          : '/billing/orders',
-      channels: ['in_app', 'email', 'fcm', 'whatsapp'],
-    })
-    .catch((err) => logger.error('Billing reminder notification failed', { err }));
+  const { sendBillingNotification } = await import('../services/billing-notification.service');
+  await sendBillingNotification({
+    userId: args.userId,
+    kind: args.kind,
+    refType: args.refType,
+    refId: args.refId,
+    title: `Your ${args.planName} plan renews in ${args.daysLeft} day${args.daysLeft === 1 ? '' : 's'}`,
+    message:
+      args.daysLeft === 1
+        ? `Tomorrow your ${args.planName} plan auto-renews. Manage auto-renew in your billing dashboard.`
+        : `Your ${args.planName} plan renews in ${args.daysLeft} days. Manage from billing → subscriptions.`,
+    link:
+      args.refType === 'SUBSCRIPTION' ? `/billing/subscriptions/${args.refId}` : '/billing/orders',
+    metadata: {
+      planName: args.planName,
+      daysLeft: args.daysLeft,
+      autoRenews: true,
+      renewsAt: args.renewsAt.toISOString(),
+    },
+  }).catch((err) => logger.error('Billing reminder notification failed', { err }));
 }
 
 export async function handleBillingReminder(job: Job): Promise<{ sent: number }> {
@@ -112,6 +90,7 @@ export async function handleBillingReminder(job: Job): Promise<{ sent: number }>
           select: {
             id: true,
             userId: true,
+            nextChargeAt: true,
             plan: { select: { name: true } },
           },
           take: 500,
@@ -124,6 +103,7 @@ export async function handleBillingReminder(job: Job): Promise<{ sent: number }>
             kind,
             daysLeft: days,
             planName: s.plan.name,
+            renewsAt: s.nextChargeAt ?? windowStart,
           });
           sent += 1;
         }
@@ -138,6 +118,7 @@ export async function handleBillingReminder(job: Job): Promise<{ sent: number }>
           select: {
             id: true,
             userId: true,
+            validUntil: true,
             plan: { select: { name: true } },
           },
           take: 500,
@@ -150,10 +131,15 @@ export async function handleBillingReminder(job: Job): Promise<{ sent: number }>
             kind,
             daysLeft: days,
             planName: e.plan.name,
+            renewsAt: e.validUntil ?? windowStart,
           });
           sent += 1;
         }
       }
+
+      // One-time plans that don't renew: "it ends in N days" (7/3/1 ahead)
+      const { remindOneTimePlansEnding } = await import('../services/plan-expiry-notices');
+      sent += await remindOneTimePlansEnding(now);
     })(),
     new Promise<never>((_resolve, reject) =>
       setTimeout(() => reject(new Error('Billing reminder worker timeout after 120s')), TIMEOUT_MS)

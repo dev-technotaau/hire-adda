@@ -15,12 +15,16 @@ import { authNoticeFor, takeAuthNotice } from '@/lib/force-logout';
 import { ROLE_DASHBOARDS } from '@/constants/routes';
 import type { Role } from '@/types/auth';
 import { analytics } from '@/lib/analytics/track';
+import { sha256Hex } from '@/lib/analytics/catalog';
+import { loadTrackingConfig } from '@/lib/analytics/tracking-config';
+import AutoTracker from '@/components/analytics/AutoTracker';
 import { pushService } from '@/services/push.service';
 import { useFeatureFlags } from '@/hooks/use-feature-flags';
 import { usePresenceTracker } from '@/hooks/use-presence-tracker';
 import { QUERY_KEYS } from '@/constants/config';
-import { onFCMMessage, signOutFirebase } from '@/lib/firebase';
+import { signOutFirebase } from '@/lib/firebase';
 import { showToast } from '@/components/ui/Toast';
+import { toastNotificationOnce } from '@/lib/notification-toast';
 import MaintenancePage from '@/components/common/MaintenancePage';
 import RouteHistoryTracker from '@/components/support/RouteHistoryTracker';
 
@@ -201,6 +205,48 @@ function PresenceTracker({ children }: { children: ReactNode }) {
 
 function AnalyticsTracker({ children }: { children: ReactNode }) {
   const pathname = usePathname();
+  const userId = useAuthStore((s) => s.user?.id);
+  const role = useAuthStore((s) => s.user?.role);
+  const email = useAuthStore((s) => s.user?.email);
+  const mobile = useAuthStore((s) => s.user?.mobileNumber);
+  const firstName = useAuthStore((s) => s.user?.firstName);
+  const identified = useRef<string | null>(null);
+
+  // The tag settings (Google Ads labels, switched-off tags), once per page load
+  useEffect(() => {
+    void loadTrackingConfig();
+  }, []);
+
+  // Signed in: the tools that follow a person across devices learn who
+  // (GA4 user_id, Clarity, PostHog; hashed email and phone for the ad
+  // platforms' matching, with marketing consent). Signed out: forgotten.
+  useEffect(() => {
+    // Staff accounts are never profiled in the analytics or ad tools
+    const staff = role === 'ADMIN' || role === 'SUPER_ADMIN';
+    if (userId && !staff && identified.current !== userId) {
+      identified.current = userId;
+      void (async () => {
+        const [emailSha256, phoneSha256, externalIdSha256] = await Promise.all([
+          email ? sha256Hex(email.trim().toLowerCase()) : Promise.resolve(null),
+          mobile
+            ? sha256Hex(mobile.replace(/\D/g, '').replace(/^(\d{10})$/, '91$1'))
+            : Promise.resolve(null),
+          sha256Hex(userId),
+        ]);
+        analytics.identify({
+          userId,
+          role: role as 'CANDIDATE' | 'EMPLOYER' | 'ADMIN' | 'SUPER_ADMIN' | undefined,
+          ...(emailSha256 ? { emailSha256 } : {}),
+          ...(phoneSha256 ? { phoneSha256 } : {}),
+          ...(externalIdSha256 ? { externalIdSha256 } : {}),
+          ...(firstName ? { firstName } : {}),
+        });
+      })();
+    } else if (!userId && identified.current) {
+      identified.current = null;
+      analytics.reset();
+    }
+  }, [userId, role, email, mobile, firstName]);
 
   useEffect(() => {
     // Single call fans out to every consent-enabled provider —
@@ -214,52 +260,46 @@ function AnalyticsTracker({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
+/**
+ * Browser notifications for the signed-in account (services/push.service).
+ * Signed in, with permission already given: subscribe quietly (it never
+ * prompts on load; the bell and settings have the "Turn on" button). Signed
+ * out: this browser unsubscribes, so the next person on it doesn't get this
+ * account's notifications. A push that arrives while a tab has focus is
+ * shown by the page (public/sw.js hands it over) instead of the system.
+ */
 function PushNotificationRegistrar({ children }: { children: ReactNode }) {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+  const userId = useAuthStore((s) => s.user?.id);
+  const wasSignedIn = useRef(false);
 
   useEffect(() => {
-    if (isAuthenticated) {
-      pushService.requestPermissionAndSubscribe().catch(() => {
-        // Silent failure - push notifications are optional
-      });
+    if (isAuthenticated && userId) {
+      wasSignedIn.current = true;
+      void pushService.removeLegacyFcm();
+      void pushService.sync(userId);
+    } else if (!isAuthenticated && wasSignedIn.current) {
+      // Every sign-out path ends here (each also calls it before leaving the page)
+      wasSignedIn.current = false;
+      void pushService.forgetThisBrowser();
     }
-  }, [isAuthenticated]);
+  }, [isAuthenticated, userId]);
 
-  // Listen for foreground FCM messages and show toast
   useEffect(() => {
-    if (!isAuthenticated) return;
-
-    const unsubscribe = onFCMMessage((payload) => {
-      showToast.info(payload.title || 'New Notification', {
-        description: payload.body,
-      });
-    });
-
-    return () => {
-      if (unsubscribe) unsubscribe();
+    if (!isAuthenticated || typeof window === 'undefined' || !('serviceWorker' in navigator)) {
+      return;
+    }
+    const onMessage = (event: MessageEvent) => {
+      const data = event.data as { type?: string; title?: string; body?: string } | null;
+      if (data?.type !== 'PUSH_RECEIVED' || !data.title) return;
+      toastNotificationOnce(data.title, data.body ?? '');
+      const queryClient = getQueryClient();
+      queryClient.invalidateQueries({ queryKey: QUERY_KEYS.NOTIFICATIONS.UNREAD_COUNT });
+      queryClient.invalidateQueries({ queryKey: QUERY_KEYS.NOTIFICATIONS.LIST });
     };
+    navigator.serviceWorker.addEventListener('message', onMessage);
+    return () => navigator.serviceWorker.removeEventListener('message', onMessage);
   }, [isAuthenticated]);
-
-  // Send Firebase config to service worker for background messages
-  useEffect(() => {
-    if (typeof window === 'undefined' || !navigator.serviceWorker) return;
-
-    navigator.serviceWorker.ready
-      .then((registration) => {
-        registration.active?.postMessage({
-          type: 'FIREBASE_CONFIG',
-          config: {
-            apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY || '',
-            authDomain: process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN || '',
-            projectId: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || '',
-            storageBucket: process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET || '',
-            messagingSenderId: process.env.NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID || '',
-            appId: process.env.NEXT_PUBLIC_FIREBASE_APP_ID || '',
-          },
-        });
-      })
-      .catch(() => {});
-  }, []);
 
   return <>{children}</>;
 }
@@ -284,6 +324,7 @@ export default function Providers({ children }: { children: ReactNode }) {
               <AuthSyncListener>
                 <MaintenanceGate>
                   <AnalyticsTracker>
+                    <AutoTracker />
                     <SocketInitializer>
                       <PresenceTracker>
                         <PushNotificationRegistrar>{children}</PushNotificationRegistrar>

@@ -6,6 +6,7 @@ import Badge from '@/components/ui/Badge';
 import Tooltip from '@/components/ui/Tooltip';
 import { formatRelativeDate } from '@/lib/utils';
 import {
+  EDUCATION_LEVEL_LABELS,
   WORK_STATUS_LABELS,
   WORK_MODE_LABELS,
   NOTICE_PERIOD_LABELS,
@@ -13,6 +14,7 @@ import {
   SALARY_CURRENCY_LABELS,
 } from '@/constants/enums';
 import type { CandidateProfile } from '@/types/candidate';
+import { educationTitle } from '@/utils/education';
 
 interface CompareModalProps {
   isOpen: boolean;
@@ -224,17 +226,17 @@ export default function CompareModal({ isOpen, onClose, candidates, onRemove }: 
             <SectionHeader title="Education" />
             <CompareRow
               label="Highest Education"
-              values={candidates.map((c) => c.highestEducationLevel || '—')}
+              values={candidates.map((c) =>
+                c.highestEducationLevel
+                  ? EDUCATION_LEVEL_LABELS[c.highestEducationLevel] || c.highestEducationLevel
+                  : '—',
+              )}
             />
             <CompareRow
               label="Education Details"
               values={candidates.map((c) => {
-                const eduArray = c.education as Array<{ degree?: string; field?: string }> | null;
-                if (!eduArray || eduArray.length === 0) return '—';
-                const latest = eduArray[0];
-                return (
-                  `${latest.degree || ''} ${latest.field ? `in ${latest.field}` : ''}`.trim() || '—'
-                );
+                const latest = c.education?.[0];
+                return (latest && educationTitle(latest)) || '—';
               })}
             />
 

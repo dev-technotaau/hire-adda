@@ -1,11 +1,23 @@
 import { prisma } from '../config/prisma';
 import logger from '../config/logger';
 import { AppError } from '../middleware/error';
-import { CompanyIntegrityStatus, type CompanyProfile } from '@prisma/client';
-import { normalizeGstin, normalizeLegalCode, normalizeLlpin } from '../utils/legal-identity';
+import {
+  CompanyIntegrityStatus,
+  JobStatus,
+  type CompanyProfile,
+  type Prisma,
+} from '@prisma/client';
+import {
+  normalizeGstin,
+  normalizeLegalCode,
+  normalizeLlpin,
+  panTypeProblem,
+} from '../utils/legal-identity';
 import { companyDomainOf } from '../ingest/companies/resolve';
 import type { IdentityInput } from './company-identity.service';
-import { companyAccessWhere, findAccessibleCompany } from './employer-context.service';
+import { canWorkIn, companyAccessWhere, findAccessibleCompany } from './employer-context.service';
+import { SHARED_COUNT } from './job-share.service';
+import { canonicalizeForSave } from './suggestions/catalog';
 import { uploadImage, uploadOptions, deleteImage, extractPublicId } from '../config/cloudinary';
 import {} from '../kafka/producer';
 import { publishEvent } from '../kafka/producer';
@@ -212,10 +224,12 @@ export class EmployerService {
   /**
    * Get public company profile by CompanyProfile ID.
    * Excludes sensitive fields (GST, CIN, PAN, contact details, granular address).
+   * A hidden company (its owner turned off "Show company profile", a review
+   * hold, a merge) is not found, as on its /companies/{slug} page.
    */
   async getPublicProfile(companyId: string) {
-    const profile = await prisma.companyProfile.findUnique({
-      where: { id: companyId },
+    const profile = await prisma.companyProfile.findFirst({
+      where: { id: companyId, publicSearchable: true },
       select: {
         id: true,
         userId: true,
@@ -304,10 +318,14 @@ export class EmployerService {
       coverVariants: _cv,
       imageVariants: _iv,
       identityAcknowledged,
+      // Settings → Privacy: written as `publicSearchable` below
+      showCompanyProfile,
       ...rest
     } = data as any;
     const safeData = {
-      ...rest,
+      // Typed values in their lists' spelling (tech stack "reactjs" → "React",
+      // a merged spelling → its entry); never the company's own name
+      ...(await canonicalizeForSave('COMPANY', rest)),
       ...(socialLinks !== undefined ? { socialLinks: socialLinks ?? undefined } : {}),
       ...(structuredPerks !== undefined ? { structuredPerks: structuredPerks ?? undefined } : {}),
       ...(workplacePolicies !== undefined
@@ -348,7 +366,26 @@ export class EmployerService {
       integrityStatus: true,
       publicSearchable: true,
       integrityPrevPublic: true,
+      officePhotos: true,
     });
+
+    // Office photos (12 Nov 2026): a save keeps to the photos the company
+    // already has, so it can reorder, re-caption or drop them but never bring
+    // in a bare URL (photos come in through the upload, which checks them).
+    // No list leaves them as they are.
+    let droppedPhotoUrls: string[] = [];
+    if (Array.isArray(officePhotos)) {
+      const { officePhotoList, officePhotosFromProfileSave } =
+        await import('./company-office-photos.service');
+      const kept = officePhotosFromProfileSave(existing?.officePhotos, officePhotos);
+      const keptUrls = new Set(kept.map((p) => p.url));
+      droppedPhotoUrls = officePhotoList(existing?.officePhotos)
+        .filter((p) => !keptUrls.has(p.url))
+        .map((p) => p.url);
+      (safeData as Record<string, unknown>).officePhotos = kept;
+    } else {
+      delete (safeData as Record<string, unknown>).officePhotos;
+    }
 
     // Legal numbers in one form: upper-case, no spaces; a blank one is none
     // (as '' the unique GSTIN and CIN indexes let only one company hold it).
@@ -357,6 +394,12 @@ export class EmployerService {
     // seat), never the company's
     if (existing?.userId && existing.userId !== userId) {
       delete (safeData as Record<string, unknown>).notificationPreferences;
+    }
+    // A PAN, once given, can be corrected but not removed: every employer
+    // gives one (the onboarding and profile forms require it, and identity
+    // verification checks it). A blank one is no change.
+    if ('panNumber' in safeData && !safeData.panNumber && existing?.panNumber) {
+      delete (safeData as Record<string, unknown>).panNumber;
     }
     // Checked when they change (the forms send every field back, and a
     // profile from before these checks must stay editable)
@@ -378,6 +421,32 @@ export class EmployerService {
         throw fieldProblem(
           'panNumber',
           "The PAN doesn't match the one inside the GSTIN (characters 3–12)."
+        );
+      }
+    }
+    // Who holds the PAN fits the account (panTypeProblem): an individual's is
+    // personal, a company with a CIN has a company PAN, an LLP a firm's.
+    // Checked when one of the four changes, like the rest.
+    const idChanged = (field: 'cinNumber' | 'llpinNumber') =>
+      field in safeData && normalizedId(safeData[field]) !== normalizedId(existing?.[field]);
+    const accountTypeChanged =
+      'accountType' in safeData && safeData.accountType !== (existing?.accountType ?? null);
+    if (panChanged || accountTypeChanged || idChanged('cinNumber') || idChanged('llpinNumber')) {
+      const current = (field: 'panNumber' | 'cinNumber' | 'llpinNumber') =>
+        field in safeData ? safeData[field] : existing?.[field];
+      const problem = panTypeProblem({
+        pan: current('panNumber'),
+        accountType: 'accountType' in safeData ? safeData.accountType : existing?.accountType,
+        cin: current('cinNumber'),
+        llpin: current('llpinNumber'),
+      });
+      if (problem) {
+        throw fieldProblem(
+          'panNumber',
+          // Switching the account type (Settings) with the PAN as it is
+          accountTypeChanged && !panChanged
+            ? `${problem.message} Correct your company profile (Legal & Financial) first.`
+            : `${problem.message} ${problem.fix}`
         );
       }
     }
@@ -411,7 +480,27 @@ export class EmployerService {
     const changedIdentity = existing?.isVerified
       ? verifiedIdentityChange(existing, safeData)
       : null;
-    if (changedIdentity) safeData.isVerified = false;
+    // An individual or proprietor account becoming a company keeps the badge
+    // only if it already proves the company (GST, identity with the company's
+    // papers, or a company claim). An individual's identity verification
+    // proved the person: kept, it would put a badge on a company nobody
+    // checked. (A company becoming an individual keeps it: the switch needs a
+    // personal PAN, and a verified PAN can't change without losing the badge.)
+    const unprovenCompany =
+      !changedIdentity &&
+      Boolean(existing?.isVerified) &&
+      existing?.accountType === 'INDIVIDUAL' &&
+      safeData.accountType === 'COMPANY' &&
+      !(await (
+        await import('./verification.service')
+      ).verificationService.badgeProvesCompany(existing.userId ?? userId));
+    // Why the badge comes off with this save (one revocation, one notice)
+    const badgeRemoval = changedIdentity
+      ? `The ${changedIdentity} on the company profile changed. Verify the new details to get the badge back.`
+      : unprovenCompany
+        ? 'The account changed from Individual / Proprietor to Company / Business, and its verification proved the person, not the company. Verify the company (with GST, or with its PAN card and registration certificate) to get the badge back.'
+        : null;
+    if (badgeRemoval) safeData.isVerified = false;
 
     // ── Company integrity: does the new identity collide with another company? ──
     // Only what this save changes is checked, so a profile from before the
@@ -424,6 +513,26 @@ export class EmployerService {
       data: safeData,
       acknowledgedKeys: identityAcknowledged,
     });
+
+    // "Show company profile" (Settings → Privacy, 11 Nov 2026): the company's
+    // page, its place in the directory and in company search; its jobs stay
+    // listed. While a review hold or a restriction hides the company, the
+    // choice is kept for when it lifts (releaseHoldEffects restores
+    // integrityPrevPublic) and the company stays hidden until then.
+    const visibilityBefore = existing?.publicSearchable ?? true;
+    if (typeof showCompanyProfile === 'boolean') {
+      const held =
+        safeData.integrityStatus === CompanyIntegrityStatus.UNDER_REVIEW ||
+        (existing?.integrityStatus ?? CompanyIntegrityStatus.CLEAR) !==
+          CompanyIntegrityStatus.CLEAR;
+      if (held) {
+        safeData.integrityPrevPublic = showCompanyProfile;
+        safeData.publicSearchable = false;
+      } else {
+        safeData.publicSearchable = showCompanyProfile;
+        if (existing?.integrityPrevPublic != null) safeData.integrityPrevPublic = null;
+      }
+    }
 
     // Invariant: INDIVIDUAL accounts always hire DIRECT. The hiring-type
     // question is only shown to COMPANY accounts in the UI (onboarding +
@@ -484,9 +593,24 @@ export class EmployerService {
             ...(companySlug ? { slug: companySlug } : {}),
           },
         });
+    // The files of photos the save dropped
+    if (droppedPhotoUrls.length > 0) {
+      import('./company-office-photos.service')
+        .then(({ discardOfficePhotoFiles }) => discardOfficePhotoFiles(droppedPhotoUrls))
+        .catch(() => {});
+    }
     // The company's account (its owner): verification and registration
     // matches belong to it, whoever on the team made the change
     const companyOwnerId = existing?.userId ?? userId;
+
+    // Shown or hidden by the switch: search engines recrawl the page (gone, or
+    // back), as for a hidden unclaimed profile. The directory, company search
+    // and the page's caches follow through the live search sync.
+    if (typeof showCompanyProfile === 'boolean' && profile.publicSearchable !== visibilityBefore) {
+      Promise.all([import('../ingest/seo/ramp'), import('./indexnow.service')])
+        .then(([{ queueIndexNow }, { companyUrl }]) => queueIndexNow([companyUrl(profile.slug)]))
+        .catch(() => {});
+    }
 
     // Company integrity, after the save: a hold pauses the company's open jobs
     // before this returns (they mustn't stay live under a look-alike name),
@@ -510,15 +634,12 @@ export class EmployerService {
         .catch(() => {});
     }
 
-    if (changedIdentity) {
+    if (badgeRemoval) {
       try {
         const { verificationService } = await import('./verification.service');
-        await verificationService.revokeCompanyVerification(
-          companyOwnerId,
-          null,
-          `The ${changedIdentity} on the company profile changed. Verify the new details to get the badge back.`,
-          { badgeAlreadyRemoved: true }
-        );
+        await verificationService.revokeCompanyVerification(companyOwnerId, null, badgeRemoval, {
+          badgeAlreadyRemoved: true,
+        });
       } catch (err) {
         logger.warn('Verified company identity changed; approvals not revoked', {
           userId,
@@ -659,10 +780,13 @@ export class EmployerService {
 
     // Calculate views from all jobs this week
     const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
-    const viewsThisWeek = await prisma.jobPost.aggregate({
-      where: { companyId: companyProfile.id, updatedAt: { gte: weekAgo } },
-      _sum: { views: true },
-    });
+    const [viewsThisWeek, jobPerformance] = await Promise.all([
+      prisma.jobPost.aggregate({
+        where: { companyId: companyProfile.id, updatedAt: { gte: weekAgo } },
+        _sum: { views: true },
+      }),
+      this.dashboardJobPerformance(userId, companyProfile.id),
+    ]);
 
     return {
       totalJobs,
@@ -678,7 +802,55 @@ export class EmployerService {
         isVerified: company?.isVerified || false,
         gstNumber: company?.gstNumber || null,
       },
+      jobPerformance,
     };
+  }
+
+  /**
+   * The dashboard's Job Performance list and chart: the company's five jobs
+   * with the most applications, its live ones first, then the best of those
+   * that have been live (closed, expired, paused), each with its views,
+   * shares and applications. None for a team member who may not see the
+   * company's jobs (team permission `jobs.view`).
+   */
+  private async dashboardJobPerformance(userId: string, companyId: string) {
+    if (!(await canWorkIn(userId, companyId, 'jobs.view'))) return [];
+    const SHOWN = 5;
+    const select = {
+      id: true,
+      title: true,
+      views: true,
+      _count: { select: { applications: true, shares: SHARED_COUNT } },
+    } satisfies Prisma.JobPostSelect;
+    const orderBy: Prisma.JobPostOrderByWithRelationInput[] = [
+      { applications: { _count: 'desc' } },
+      { views: 'desc' },
+      { publishedAt: 'desc' },
+      { id: 'asc' },
+    ];
+    const live = await prisma.jobPost.findMany({
+      where: { companyId, status: JobStatus.OPEN },
+      orderBy,
+      take: SHOWN,
+      select,
+    });
+    const rest =
+      live.length < SHOWN
+        ? await prisma.jobPost.findMany({
+            // Been live once: a draft never put live has nothing to show
+            where: { companyId, status: { not: JobStatus.OPEN }, publishedAt: { not: null } },
+            orderBy,
+            take: SHOWN - live.length,
+            select,
+          })
+        : [];
+    return [...live, ...rest].map((j) => ({
+      jobId: j.id,
+      jobTitle: j.title,
+      views: j.views,
+      shares: j._count.shares,
+      applications: j._count.applications,
+    }));
   }
 
   /**

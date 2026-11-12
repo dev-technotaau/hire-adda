@@ -606,7 +606,9 @@ function ShortlistSection({
                 key={p.id}
                 className={cn(
                   'rounded-lg border p-3',
-                  p.blocksCompany ? 'border-red-200 bg-red-50' : 'border-[var(--border)]',
+                  p.blocksCompany || p.hiddenFromEmployers
+                    ? 'border-red-200 bg-red-50'
+                    : 'border-[var(--border)]',
                 )}
               >
                 <div className="flex flex-wrap items-start justify-between gap-2">
@@ -662,7 +664,13 @@ function ShortlistSection({
                     delivered.
                   </p>
                 )}
-                {!p.notes && !p.blocksCompany && (
+                {p.hiddenFromEmployers && !p.blocksCompany && (
+                  <p className="mt-2 text-xs font-medium text-red-700">
+                    Hid their profile from employers since (private, or resume search off). Remove
+                    them; they can&apos;t be delivered.
+                  </p>
+                )}
+                {!p.notes && !p.blocksCompany && !p.hiddenFromEmployers && (
                   <p className="mt-2 text-xs text-[var(--text-muted)]">
                     No note on why they fit yet.
                   </p>

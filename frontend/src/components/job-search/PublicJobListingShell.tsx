@@ -51,19 +51,29 @@ import AdvancedFilters, {
   type FilterSection,
 } from '@/components/ui/AdvancedFilters';
 import RadiusSlider from '@/components/jobs/RadiusSlider';
+import Select from '@/components/ui/Select';
+import { nearText, useNearLabel } from '@/lib/near-me';
 import PublicJobCard from './PublicJobCard';
 import LoginToContinueBanner from './LoginToContinueBanner';
 import InlineSignupCard from './InlineSignupCard';
 import SidebarSignupCard from './SidebarSignupCard';
 import StickyMobileBottomCta from './StickyMobileBottomCta';
+import CandidatePremiumCard from './CandidatePremiumCard';
+import JobsRelevancePrompt from './JobsRelevancePrompt';
+import { interstitialsAfter, SalaryFilterCta, WorkModeFilterCta } from './ListingInterstitials';
+import { reportSearchFeedback, type RelevanceRating } from '@/lib/search-analytics';
 import NarrowResultsCta from './NarrowResultsCta';
 import ExitIntentSaveSearchModal from './ExitIntentSaveSearchModal';
 import JobSearchHistoryChips from './JobSearchHistoryChips';
 import KeywordSyntaxHelp from './KeywordSyntaxHelp';
-import { publicJobsService } from '@/services/public-jobs.service';
+import { publicJobsService, type JobSearchCompanyRef } from '@/services/public-jobs.service';
+import { companyFilterSection, useEmployerChoice } from '@/components/jobs/CompanyFilterField';
 import { searchHistoryService } from '@/services/search-history.service';
 import { useAuthStore } from '@/store/auth.store';
-import { useSuggestLocations } from '@/hooks/use-search';
+import { useDidYouMean, useSuggestLocations } from '@/hooks/use-search';
+import SearchCorrectionNotice from '@/components/ui/SearchCorrectionNotice';
+import RelatedSearches from '@/components/ui/RelatedSearches';
+import { useSearchReporting } from '@/hooks/use-search-reporting';
 import { useStaticSuggestions } from '@/hooks/use-suggestions';
 import {
   useFieldHistory,
@@ -113,6 +123,8 @@ const FILTER_KEYS = [
   'qualification',
   'shiftType',
   'companyType',
+  // The Company filter: a company's id (a job card's logo or name sets it too)
+  'employer',
   'educationRequired',
   'salaryMin',
   'salaryMax',
@@ -124,6 +136,23 @@ const FILTER_KEYS = [
   'radiusKm',
   'sortBy',
 ] as const;
+
+/** The filters without "near me" (a place typed or picked instead, or Clear). */
+function withoutPoint(filters: Record<string, string>): Record<string, string> {
+  const next = { ...filters };
+  delete next.latitude;
+  delete next.longitude;
+  delete next.radiusKm;
+  // Nearest first needs a point
+  if (next.sortBy === 'distance') delete next.sortBy;
+  return next;
+}
+
+/** How "near me" results are ordered: best match (closer ones first among equals) or nearest */
+const NEAR_SORT_OPTIONS = [
+  { value: 'relevance', label: 'Best match' },
+  { value: 'distance', label: 'Nearest first' },
+];
 
 const DATE_POSTED_OPTIONS = [
   { value: '', label: 'Any time' },
@@ -220,12 +249,16 @@ export default function PublicJobListingShell({
   const router = useRouter();
   const searchParams = useSearchParams();
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+  const role = useAuthStore((s) => s.user?.role);
 
   // URL-driven filter state (with optional curated overrides).
   const [filters, setFilters] = useState<Record<string, string>>(() => ({
     ...(initialFilters ?? {}),
     ...paramsToFilters(searchParams ?? new URLSearchParams()),
   }));
+  // "Near me": the point jobs are measured from, and what it's called
+  const hasPoint = Boolean(filters.latitude && filters.longitude);
+  const nearPlace = useNearLabel(filters.latitude, filters.longitude);
   const [page, setPage] = useState<number>(() => Number(searchParams?.get('page') ?? '1') || 1);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   /**
@@ -265,16 +298,27 @@ export default function PublicJobListingShell({
       }),
     placeholderData: (prev) => prev,
   });
+  // A spelling the jobs know better, for words that found something (the
+  // server corrects words that found nothing itself: data.search)
+  const { data: didYouMeanData } = useDidYouMean(filters.q ?? '', 'jobs');
 
   const { data: industries } = useQuery({
     queryKey: ['public-job-industries'],
     queryFn: () => publicJobsService.industries(),
     staleTime: 10 * 60 * 1000,
   });
-  const filterSections = useMemo(
-    () => withOptions(FILTER_SECTIONS, 'industry', industries),
-    [industries],
+  // The Company filter, except on a company's own job pages (they show that company)
+  const companyFixed = Boolean(initialFilters?.company);
+  const { company: employerCompany, remember: rememberEmployer } = useEmployerChoice(
+    filters.employer,
+    data?.employer,
   );
+  const filterSections = useMemo(() => {
+    const sections = withOptions(FILTER_SECTIONS, 'industry', industries);
+    return companyFixed
+      ? sections
+      : [companyFilterSection(filters.employer, employerCompany, rememberEmployer), ...sections];
+  }, [industries, companyFixed, filters.employer, employerCompany, rememberEmployer]);
 
   // History recording moved into the keyword handlers (`handleKeywordSearch`
   // + `handleKeywordSelect`) so the chip carousel only gathers searches
@@ -337,13 +381,17 @@ export default function PublicJobListingShell({
 
   const activeFilterCount = useMemo(
     () =>
-      FILTER_SECTIONS.reduce((count, section) => {
-        if (section.type === 'range') {
-          if (filters[`${section.key}Min`] || filters[`${section.key}Max`]) return count + 1;
-          return count;
-        }
-        return filters[section.key] ? count + 1 : count;
-      }, 0),
+      FILTER_SECTIONS.reduce(
+        (count, section) => {
+          if (section.type === 'range') {
+            if (filters[`${section.key}Min`] || filters[`${section.key}Max`]) return count + 1;
+            return count;
+          }
+          return filters[section.key] ? count + 1 : count;
+        },
+        // The Company filter's section is built with its company's name, below
+        filters.employer ? 1 : 0,
+      ),
     [filters],
   );
 
@@ -385,9 +433,22 @@ export default function PublicJobListingShell({
 
   function handleLocationChange(v: string | string[]) {
     const val = Array.isArray(v) ? (v[0] ?? '') : v;
-    setFilters((prev) => ({ ...prev, location: val }));
+    setFilters((prev) =>
+      val ? withoutPoint({ ...prev, location: val }) : { ...prev, location: val },
+    );
     setPage(1);
     if (val && isAuthenticated) addLocationHistory.mutate(val);
+  }
+
+  // A place picked in the keyword box's suggestions ("pune"): where, not what
+  function handleKeywordPlace(place: string) {
+    setFilters((prev) => {
+      const next: Record<string, string> = withoutPoint({ ...prev, location: place });
+      delete next.q;
+      return next;
+    });
+    setPage(1);
+    if (isAuthenticated) addLocationHistory.mutate(place);
   }
 
   function handleExperienceChange(val: ExperienceValue | null) {
@@ -453,18 +514,35 @@ export default function PublicJobListingShell({
           delete next[section.key];
         }
       }
+      delete next.employer;
       return next;
     });
     setPage(1);
   }
 
-  function handleGeoLocation(lat: string, lng: string, cityName?: string) {
-    setFilters((prev) => ({
-      ...prev,
-      latitude: lat,
-      longitude: lng,
-      ...(cityName ? { location: cityName } : {}),
-    }));
+  // A job card's company logo or name: only that company's jobs, as the
+  // Company filter shows them, from the top of the list
+  function handleCompanyFilter(company: JobSearchCompanyRef) {
+    rememberEmployer(company);
+    setFilters((prev) => ({ ...prev, employer: company.id }));
+    setPage(1);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  // "Near me": jobs within the radius (25 km unless chosen) of the visitor's
+  // point (rounded to about 1 km), by distance alone. The place it's in is the
+  // radius control's label (lib/near-me), not a place filter.
+  function handleGeoLocation(lat: string, lng: string) {
+    setFilters((prev) => {
+      const next: Record<string, string> = {
+        ...prev,
+        latitude: lat,
+        longitude: lng,
+        radiusKm: prev.radiusKm || '25',
+      };
+      delete next.location;
+      return next;
+    });
     setPage(1);
   }
 
@@ -474,11 +552,15 @@ export default function PublicJobListingShell({
   }
 
   function handleClearGeo() {
+    setFilters((prev) => withoutPoint(prev));
+    setPage(1);
+  }
+
+  function handleNearSort(value: string) {
     setFilters((prev) => {
-      const next = { ...prev };
-      delete next.latitude;
-      delete next.longitude;
-      delete next.radiusKm;
+      const next: Record<string, string> = { ...prev };
+      if (value === 'distance') next.sortBy = 'distance';
+      else delete next.sortBy;
       return next;
     });
     setPage(1);
@@ -492,6 +574,17 @@ export default function PublicJobListingShell({
   }
 
   const items = data?.items ?? [];
+  // Search insights: each page of results shown, and each job opened from it
+  const openHandlers = useSearchReporting('JOBS', filters, {
+    ready: Boolean(data) && !isPlaceholderData && !isLoading,
+    page,
+    pageSize: 20,
+    total: data?.pagination.totalMatching ?? data?.pagination.total ?? 0,
+    query: filters.q,
+    location: filters.location,
+    correctedQuery: data?.search?.correctedQuery,
+    relaxed: data?.search?.relaxed,
+  });
   const total = data?.pagination.total ?? 0;
   const cap = data?.pagination.cap;
   const loginRequired = data?.pagination.loginRequired;
@@ -510,17 +603,56 @@ export default function PublicJobListingShell({
   const lastPage = data?.pagination.cursorRequired ? (maxPage ?? 1) : Math.max(totalPages, 1);
   if (data && !isPlaceholderData && page > lastPage) setPage(lastPage);
 
+  // What sits between the job cards, after so many of them: a salary filter
+  // suggestion, the relevance question (at the end of a shorter list), a
+  // work-mode suggestion, and for guests the signup card every 8.
+  const salaryOpen = !filters.salaryMin && !filters.salaryMax && !filters.salaryBucket;
+  const workModeOpen = !filters.workMode;
   const cards = useMemo(() => {
-    const out: Array<{ kind: 'job'; data: (typeof items)[number] } | { kind: 'inline-cta' }> = [];
+    const out: Array<
+      | { kind: 'job'; data: (typeof items)[number]; index: number }
+      | { kind: 'inline-cta' }
+      | { kind: 'salary' }
+      | { kind: 'relevance' }
+      | { kind: 'work-mode' }
+    > = [];
     items.forEach((it, i) => {
-      out.push({ kind: 'job', data: it });
+      out.push({ kind: 'job', data: it, index: i });
+      const shown = i + 1;
       // Interleave inline CTA every 8 cards for guests.
-      if (!isAuthenticated && (i + 1) % 8 === 0 && i !== items.length - 1) {
+      if (!isAuthenticated && shown % 8 === 0 && shown !== items.length) {
         out.push({ kind: 'inline-cta' });
+      }
+      for (const kind of interstitialsAfter(shown, items.length, {
+        salary: salaryOpen,
+        workMode: workModeOpen,
+      })) {
+        out.push({ kind });
       }
     });
     return out;
-  }, [items, isAuthenticated]);
+  }, [items, isAuthenticated, salaryOpen, workModeOpen]);
+
+  // A filter suggestion between the cards: applied as the filter panel would,
+  // from the top of the list
+  function applyQuickFilter(patch: Record<string, string>) {
+    setFilters((prev) => ({ ...prev, ...patch }));
+    setPage(1);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  // "How relevant do you find these jobs?": rates the search on screen
+  function handleRelevance(rating: RelevanceRating) {
+    reportSearchFeedback({
+      surface: 'JOBS',
+      filters,
+      rating,
+      query: filters.q,
+      location: filters.location,
+      resultCount: data?.pagination.totalMatching ?? data?.pagination.total ?? 0,
+      page,
+    });
+  }
 
   return (
     <div className="bg-[var(--bg)]">
@@ -554,6 +686,7 @@ export default function PublicJobListingShell({
                   defaultValue={filters.q ?? ''}
                   onSearch={handleKeywordSearch}
                   onSelect={handleKeywordSelect}
+                  onLocationSelect={handleKeywordPlace}
                   size="lg"
                   fullWidth
                 />
@@ -572,10 +705,11 @@ export default function PublicJobListingShell({
               />
               <div className="min-w-0 flex-1 sm:max-w-xs">
                 <AutoSuggest
-                  placeholder="City or remote"
+                  placeholder={hasPoint ? nearText(nearPlace) : 'City or remote'}
                   value={filters.location ?? ''}
                   onChange={handleLocationChange}
                   suggestions={locationOptions}
+                  serverMatched
                   isLoading={isLoadingLocations}
                   onInputChange={setLocationQuery}
                   allowCreate
@@ -596,14 +730,27 @@ export default function PublicJobListingShell({
                 <span className="rounded bg-[var(--bg-secondary)] px-1 py-0.5 font-mono">NOT</span>
                 <span>operators supported</span>
               </div>
-              <RadiusSlider
-                latitude={filters.latitude}
-                longitude={filters.longitude}
-                radiusKm={filters.radiusKm}
-                onLocationChange={handleGeoLocation}
-                onRadiusChange={handleRadiusChange}
-                onClear={handleClearGeo}
-              />
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
+                <RadiusSlider
+                  latitude={filters.latitude}
+                  longitude={filters.longitude}
+                  radiusKm={filters.radiusKm}
+                  onLocationChange={handleGeoLocation}
+                  onRadiusChange={handleRadiusChange}
+                  onClear={handleClearGeo}
+                />
+                {/* "Near me": best match (closer ones lead among equals) or nearest first */}
+                {hasPoint && (
+                  <Select
+                    options={NEAR_SORT_OPTIONS}
+                    value={filters.sortBy === 'distance' ? 'distance' : 'relevance'}
+                    onChange={handleNearSort}
+                    clearable={false}
+                    size="sm"
+                    className="w-36"
+                  />
+                )}
+              </div>
             </div>
           </Card>
 
@@ -680,6 +827,24 @@ export default function PublicJobListingShell({
 
           {/* Results column */}
           <div className="min-w-0">
+            {/* "Showing results for…", loosened words, or "Did you mean" */}
+            {!isPlaceholderData && (
+              <>
+                <SearchCorrectionNotice
+                  correction={data?.search}
+                  didYouMean={didYouMeanData?.data?.suggestion}
+                  query={filters.q}
+                  onSearch={handleKeywordSearch}
+                  noun="jobs"
+                  className="mb-3"
+                />
+                <RelatedSearches
+                  items={data?.related}
+                  onSearch={handleKeywordSearch}
+                  className="mb-3"
+                />
+              </>
+            )}
             <div className="mb-4 flex items-center justify-between gap-3">
               <p className="text-sm text-[var(--text-secondary)]">
                 {isLoading ? (
@@ -735,12 +900,27 @@ export default function PublicJobListingShell({
                     <li key={`cta-${i}`}>
                       <InlineSignupCard />
                     </li>
+                  ) : c.kind === 'salary' ? (
+                    <li key={`salary-${i}`} className="empty:hidden">
+                      <SalaryFilterCta onPick={(salaryMin) => applyQuickFilter({ salaryMin })} />
+                    </li>
+                  ) : c.kind === 'work-mode' ? (
+                    <li key={`work-mode-${i}`} className="empty:hidden">
+                      <WorkModeFilterCta onPick={(workMode) => applyQuickFilter({ workMode })} />
+                    </li>
+                  ) : c.kind === 'relevance' ? (
+                    <li key={`relevance-${i}`} className="empty:hidden">
+                      <JobsRelevancePrompt onAnswer={handleRelevance} />
+                    </li>
                   ) : (
-                    <li key={c.data.id}>
+                    <li key={c.data.id} {...openHandlers(c.data.id, c.index)}>
                       <PublicJobCard
                         job={c.data}
                         searchKeyword={filters.q}
                         isGuest={!isAuthenticated}
+                        userLat={hasPoint ? Number(filters.latitude) : undefined}
+                        userLng={hasPoint ? Number(filters.longitude) : undefined}
+                        onCompanyFilter={companyFixed ? undefined : handleCompanyFilter}
                       />
                     </li>
                   ),
@@ -775,20 +955,26 @@ export default function PublicJobListingShell({
             )}
           </div>
 
-          {/* Right-rail sidebar — guest CTAs */}
-          {!isAuthenticated && (
-            <div className="space-y-4">
-              <SidebarSignupCard />
-              {/* Niche-search CTA — visible only when filters narrow
-                  results below 10. Encourages saved-search alerts. */}
-              <NarrowResultsCta
-                resultCount={data?.pagination?.total ?? 0}
-                redirectIntent={
-                  typeof window !== 'undefined'
-                    ? window.location.pathname + window.location.search
-                    : undefined
-                }
-              />
+          {/* Right-rail sidebar: guests' signup card, then the Premium card
+              (guests, and candidates without it), then for guests the
+              niche-search alert. Kept in view while the list scrolls on
+              screens tall enough to hold it all. */}
+          {(!isAuthenticated || role === 'CANDIDATE') && (
+            <div className={isAuthenticated ? 'hidden lg:block' : undefined}>
+              <div className="space-y-4 lg:[@media(min-height:860px)]:sticky lg:[@media(min-height:860px)]:top-24">
+                {!isAuthenticated && <SidebarSignupCard />}
+                <CandidatePremiumCard />
+                {/* Niche-search CTA — visible only when filters narrow
+                    results below 10. Encourages saved-search alerts. */}
+                <NarrowResultsCta
+                  resultCount={data?.pagination?.total ?? 0}
+                  redirectIntent={
+                    typeof window !== 'undefined'
+                      ? window.location.pathname + window.location.search
+                      : undefined
+                  }
+                />
+              </div>
             </div>
           )}
         </div>

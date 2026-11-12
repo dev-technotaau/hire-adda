@@ -21,7 +21,10 @@ import { forgotPasswordSchema, type ForgotPasswordFormData } from '@/validators/
 import Tooltip from '@/components/ui/Tooltip';
 import { ROUTES } from '@/constants/routes';
 import { useOtpConfig } from '@/hooks/use-otp-config';
+import { readHandedOffEmail } from '@/lib/auth-email-handoff';
+import { errorCodeOf, formFailed, formSucceeded } from '@/lib/analytics/funnel';
 import type { ApiError } from '@/types/api';
+import { PRIVATE } from '@/lib/analytics/privacy';
 
 type Step = 'email' | 'otp' | 'success';
 
@@ -63,7 +66,8 @@ export default function ForgotPasswordPage() {
     formState: { errors },
   } = useForm<ForgotPasswordFormData>({
     resolver: zodResolver(forgotPasswordSchema),
-    defaultValues: { email: searchParams.get('email') || '' },
+    // From older links' ?email=, else what the sign-in form handed over
+    defaultValues: { email: searchParams.get('email') || readHandedOffEmail() },
   });
 
   // Resend countdown
@@ -84,6 +88,7 @@ export default function ForgotPasswordPage() {
       setStep('otp');
     } catch (err) {
       const error = err as ApiError;
+      formFailed('forgot_password', errorCodeOf(err), { step: 'email' });
       showToast.error(error.message || 'Failed to send reset code');
     } finally {
       setIsLoading(false);
@@ -107,14 +112,17 @@ export default function ForgotPasswordPage() {
 
   const handleResetPassword = async () => {
     if (otp.length !== otpConfig.LENGTH) {
+      formFailed('forgot_password', 'VALIDATION', { step: 'code' });
       showToast.error('Please enter the 6-digit verification code');
       return;
     }
     if (!newPassword) {
+      formFailed('forgot_password', 'VALIDATION', { step: 'code' });
       showToast.error('Please enter a new password');
       return;
     }
     if (newPassword !== confirmPassword) {
+      formFailed('forgot_password', 'VALIDATION', { step: 'code' });
       showToast.error('Passwords do not match');
       return;
     }
@@ -127,9 +135,11 @@ export default function ForgotPasswordPage() {
         confirmPassword,
       });
       setStep('success');
+      formSucceeded('forgot_password');
       showToast.success('Password reset successfully!');
     } catch (err) {
       const error = err as ApiError;
+      formFailed('forgot_password', errorCodeOf(err), { step: 'code' });
       showToast.error(error.message || 'Failed to reset password. The code may have expired.');
     } finally {
       setIsLoading(false);
@@ -176,7 +186,11 @@ export default function ForgotPasswordPage() {
                 </p>
               </div>
 
-              <form onSubmit={handleSubmit(onSubmitEmail)} className="space-y-4">
+              <form
+                onSubmit={handleSubmit(onSubmitEmail)}
+                className="space-y-4"
+                data-track-form="forgot_password"
+              >
                 <Input
                   label="Email Address"
                   type="email"
@@ -232,11 +246,14 @@ export default function ForgotPasswordPage() {
                 <h1 className="text-2xl font-bold text-[var(--text)]">Reset Password</h1>
                 <p className="mt-2 text-sm text-[var(--text-muted)]">
                   Enter the 6-digit code sent to{' '}
-                  <span className="font-medium text-[var(--text)]">{submittedEmail}</span>
+                  <span className="font-medium text-[var(--text)]" {...PRIVATE}>
+                    {submittedEmail}
+                  </span>
                 </p>
               </div>
 
               <form
+                data-track-form="forgot_password"
                 onSubmit={(e) => {
                   e.preventDefault();
                   handleResetPassword();

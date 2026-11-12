@@ -13,13 +13,14 @@
  */
 
 import Script from 'next/script';
-import { useConsent } from '@/lib/analytics/consent';
+import { useTagAllowed } from './use-tag-allowed';
 
 const CLARITY_ID = process.env.NEXT_PUBLIC_CLARITY_ID;
 
 export default function MicrosoftClarity({ nonce }: { nonce?: string }) {
-  const { analytics } = useConsent();
-  if (!CLARITY_ID || !analytics) return null;
+  // Consent, not a staff console or token page, and not switched off by staff
+  const allowed = useTagAllowed('clarity', 'analytics');
+  if (!CLARITY_ID || !allowed) return null;
 
   return (
     <Script id="microsoft-clarity" strategy="afterInteractive" nonce={nonce}>
@@ -27,7 +28,8 @@ export default function MicrosoftClarity({ nonce }: { nonce?: string }) {
           c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};
           t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;
           y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y);
-        })(window, document, "clarity", "script", "${CLARITY_ID}");`}
+        })(window, document, "clarity", "script", "${CLARITY_ID}");
+        window.clarity("consent");`}
     </Script>
   );
 }

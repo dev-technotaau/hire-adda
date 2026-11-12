@@ -15,6 +15,9 @@ import {
   BRAND,
 } from './_layout';
 
+/** User-entered text (an alert's name, a job title, a name) going into HTML. */
+const escapeText = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
 export const jobApplicationReceived = (
   candidateName: string,
   jobTitle: string,
@@ -287,17 +290,17 @@ export const jobClosedNotification = (
     `
         ${iconCircle('&#128276;', BRAND.warningLight)}
         ${heading('Position Closed')}
-        ${greeting(candidateName)}
-        ${paragraph(`The <strong>${jobTitle}</strong> position at <strong>${companyName}</strong> that you applied for has been closed by the employer.`)}
+        ${greeting(escapeText(candidateName))}
+        ${paragraph(`The <strong>${escapeText(jobTitle)}</strong> position at <strong>${escapeText(companyName)}</strong> that you applied for has closed and isn't taking applications any more.`)}
         ${paragraph("Don't worry — we're constantly finding new opportunities that match your profile. Keep your profile updated to receive the best matches.")}
         ${button('Browse Similar Jobs', `${BRAND.url}/candidate/jobs`)}
         ${divider()}
         ${smallText("You're receiving this because you applied for this position.")}
         ${signature()}
     `,
-    `The ${jobTitle} position at ${companyName} has been closed.`
+    `The ${escapeText(jobTitle)} position at ${escapeText(companyName)} has closed.`
   ),
-  text: `Hi ${candidateName}, the ${jobTitle} position at ${companyName} that you applied for has been closed. Browse similar jobs at ${BRAND.url}/candidate/jobs`,
+  text: `Hi ${candidateName}, the ${jobTitle} position at ${companyName} that you applied for has closed and isn't taking applications any more. Browse similar jobs at ${BRAND.url}/candidate/jobs`,
 });
 
 export const jobMatchFound = (
@@ -333,9 +336,6 @@ export const jobMatchFound = (
     text: `Hi ${candidateName}, ${jobTitle} at ${companyName} matches your profile (${scorePercent}% match). View details: ${BRAND.url}/candidate/jobs/${jobId}`,
   };
 };
-
-/** User-entered text (an alert's name) going into HTML. */
-const escapeText = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 /**
  * "12 new jobs matching "React in Pune"" — one wording for the email subject
@@ -564,3 +564,133 @@ export const applicationWithdrawn = (
   ),
   text: `Hi ${employerName}, ${candidateName} has withdrawn their application for ${jobTitle}. View other applicants at ${BRAND.url}/employer/applications`,
 });
+
+// =====================================================================
+// To the employer about a job's listing time and attention (11 Nov 2026).
+// The expiry warning, the expiry and the two nudges listed email as a
+// channel and sent none: they reached the employer in-app only.
+// =====================================================================
+
+/** The job's listing ends in a few days (sent once per job, with the first warning). */
+export const jobExpiringSoon = (args: {
+  name: string | null;
+  jobTitle: string;
+  daysLeft: number;
+  /** When it ends, as shown */
+  endsOn: string;
+  /** The job's page on the employer dashboard */
+  link: string;
+}): EmailTemplate => {
+  const title = escapeText(args.jobTitle);
+  const when = args.daysLeft <= 1 ? 'tomorrow' : `in ${args.daysLeft} days`;
+  return {
+    subject: `Your job "${args.jobTitle}" expires ${when}`,
+    html: emailLayout(
+      `
+        ${iconCircle('&#9203;', BRAND.warningLight)}
+        ${heading('Your job expires soon')}
+        ${greeting(escapeText(args.name || 'there'))}
+        ${paragraph(`<strong>${title}</strong> stops showing to candidates ${when}, on <strong>${escapeText(args.endsOn)}</strong>.`)}
+        ${paragraph("If its paid listing time runs longer, you can push its end date back on the job's edit page. Once it has ended, Clone on the job's page makes a draft copy to post again.")}
+        ${button('Open the job', args.link)}
+        ${smallText('Applications you already have stay on your dashboard after the job ends.')}
+        ${signature()}
+    `,
+      `${title} stops showing to candidates ${when}.`
+    ),
+    text: `Hi ${args.name || 'there'}, your job "${args.jobTitle}" stops showing to candidates ${when}, on ${args.endsOn}. If its paid listing time runs longer, push its end date back on the edit page; once it has ended, Clone makes a draft copy to post again. ${args.link}`,
+  };
+};
+
+/** The job's listing ended: its end date passed. */
+export const jobExpired = (args: {
+  name: string | null;
+  jobTitle: string;
+  /** The job's page on the employer dashboard */
+  link: string;
+}): EmailTemplate => {
+  const title = escapeText(args.jobTitle);
+  return {
+    subject: `Your job "${args.jobTitle}" has expired`,
+    html: emailLayout(
+      `
+        ${iconCircle('&#128197;', BRAND.warningLight)}
+        ${heading('Your job has expired')}
+        ${greeting(escapeText(args.name || 'there'))}
+        ${paragraph(`<strong>${title}</strong> reached its end date. Candidates can no longer find it or apply.`)}
+        ${paragraph('Applications you already have stay on your dashboard. To hire for it again, open the job and use Clone: it makes a draft copy you can post as a new job.')}
+        ${button('Open the job', args.link)}
+        ${signature()}
+    `,
+      `${title} reached its end date.`
+    ),
+    text: `Hi ${args.name || 'there'}, your job "${args.jobTitle}" reached its end date: candidates can no longer find it or apply. Applications you have stay on your dashboard; Clone makes a draft copy to post again. ${args.link}`,
+  };
+};
+
+/** A job live for a week has no applications yet: what usually helps. */
+export const jobNoApplicationsYet = (args: {
+  name: string | null;
+  jobTitle: string;
+  daysLive: number;
+  /** The job's page on the employer dashboard */
+  link: string;
+}): EmailTemplate => {
+  const title = escapeText(args.jobTitle);
+  return {
+    subject: `No applications yet for "${args.jobTitle}"`,
+    html: emailLayout(
+      `
+        ${iconCircle('&#128161;', BRAND.warningLight)}
+        ${heading('No applications yet')}
+        ${greeting(escapeText(args.name || 'there'))}
+        ${paragraph(`<strong>${title}</strong> has been live for ${args.daysLive} days without any applications.`)}
+        ${paragraph('Jobs that show a salary range, ask for fewer must-have skills, or take more locations usually hear from candidates sooner. You can change all of these on the job.')}
+        ${button('Open the job', args.link)}
+        ${signature()}
+    `,
+      `${title} has no applications after ${args.daysLive} days.`
+    ),
+    text: `Hi ${args.name || 'there'}, "${args.jobTitle}" has been live for ${args.daysLive} days without any applications. A salary range, fewer must-have skills or more locations usually help: ${args.link}`,
+  };
+};
+
+/** The employer hasn't signed in for a while and has live jobs (and maybe applicants waiting). */
+export const employerJobsWaiting = (args: {
+  name: string | null;
+  companyName: string;
+  openJobs: number;
+  /** Applications nobody has reviewed yet */
+  pendingApplications: number;
+  link: string;
+}): EmailTemplate => {
+  const company = escapeText(args.companyName);
+  const jobs = `${args.openJobs} live job${args.openJobs === 1 ? '' : 's'}`;
+  const waiting = args.pendingApplications;
+  const subject =
+    waiting > 0
+      ? `${waiting} applicant${waiting === 1 ? ' is' : 's are'} waiting for you on Hire Adda`
+      : `Your ${jobs} on Hire Adda ${args.openJobs === 1 ? 'is' : 'are'} still running`;
+  return {
+    subject,
+    html: emailLayout(
+      `
+        ${iconCircle(waiting > 0 ? '&#128101;' : '&#128188;', BRAND.bgMuted)}
+        ${heading(waiting > 0 ? 'Applicants are waiting' : 'Your jobs are still live')}
+        ${greeting(escapeText(args.name || 'there'))}
+        ${paragraph(
+          waiting > 0
+            ? `<strong>${company}</strong> has ${waiting} application${waiting === 1 ? '' : 's'} waiting for review across ${jobs}. The candidates are waiting to hear back.`
+            : `<strong>${company}</strong> has ${jobs} on Hire Adda. Reviewing or refreshing them keeps them in front of candidates.`
+        )}
+        ${button(waiting > 0 ? 'Review applications' : 'Open your jobs', args.link)}
+        ${signature()}
+    `,
+      waiting > 0 ? `${waiting} application(s) waiting for review.` : `${jobs} still running.`
+    ),
+    text:
+      waiting > 0
+        ? `Hi ${args.name || 'there'}, ${args.companyName} has ${waiting} application(s) waiting for review across ${jobs}: ${args.link}`
+        : `Hi ${args.name || 'there'}, ${args.companyName} has ${jobs} on Hire Adda. Reviewing or refreshing them keeps them in front of candidates: ${args.link}`,
+  };
+};

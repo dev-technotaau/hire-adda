@@ -21,9 +21,20 @@ export interface FilterSection {
   /** Display label */
   label: string;
   /** Type of control */
-  type: 'select' | 'multiselect' | 'range' | 'checkbox' | 'radio';
-  /** Options (for select, multiselect, checkbox, radio) */
+  type: 'select' | 'multiselect' | 'range' | 'checkbox' | 'radio' | 'custom';
+  /**
+   * Options (for select, multiselect, checkbox, radio). For `custom`, the
+   * label its value shows as in the active filter tags.
+   */
   options?: Record<string, string>;
+  /**
+   * `custom` only: the control itself, given the section's value and how to
+   * change it (a search box for values too many to list, like companies).
+   */
+  render?: (props: {
+    value: string | undefined;
+    onChange: (value: string | undefined) => void;
+  }) => ReactNode;
   /**
    * Multiselect only: each result holds one value of this, so several picks can
    * only mean "any of". No "all of / any of" switch, which would offer an empty
@@ -267,6 +278,8 @@ function FilterSectionBlock({
       {/* Section content */}
       {(!collapsible || isExpanded) && (
         <div className={cn(collapsible && 'mt-2')}>
+          {section.type === 'custom' && section.render?.({ value, onChange })}
+
           {section.type === 'select' && (
             <Select
               options={optionsWithCounts.map(({ key, label, count }) => ({

@@ -12,6 +12,7 @@ import { useAuth } from '@/hooks/use-auth';
 import { companyIdentityService } from '@/services/company-integrity.service';
 import type { ApiError } from '@/types/api';
 import { REPORT_REASONS, type ReportReason } from '@/types/company-integrity';
+import { errorCodeOf, formFailed, formSucceeded } from '@/lib/analytics/funnel';
 
 /**
  * "Report this company" on a company's page (company integrity): a fake
@@ -74,10 +75,12 @@ function ReportModal({
 
   const submit = async () => {
     if (!reason) {
+      formFailed('report', 'VALIDATION', { about: 'company' });
       showToast.error('Choose what is wrong');
       return;
     }
     if (!isAuthenticated && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim())) {
+      formFailed('report', 'VALIDATION', { about: 'company' });
       showToast.error('Enter your email so we can tell you we received the report');
       return;
     }
@@ -93,7 +96,9 @@ function ReportModal({
         token || undefined,
       );
       setSent(res.reference);
+      formSucceeded('report', { about: 'company', reason });
     } catch (err) {
+      formFailed('report', errorCodeOf(err), { about: 'company' });
       showToast.error((err as ApiError).message || 'The report could not be sent');
       // A Turnstile token works once
       setToken('');
@@ -108,6 +113,7 @@ function ReportModal({
       isOpen
       onClose={onClose}
       title={sent ? 'Thank you' : `Report ${companyName}`}
+      trackForm="report"
       footer={
         sent ? (
           <div className="flex justify-end">

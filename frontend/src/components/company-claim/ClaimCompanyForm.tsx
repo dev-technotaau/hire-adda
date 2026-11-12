@@ -57,6 +57,15 @@ import {
 } from '@/types/company-claim';
 import type { ApiError } from '@/types/api';
 import { CLAIM_ACCEPT, PLAIN, SignedInNotice, fileProblem, formatMb } from './claim-utils';
+import { analytics } from '@/lib/analytics/track';
+import {
+  errorCodeOf,
+  formFailed,
+  formSucceeded,
+  trackFunnelStep,
+  useFunnelStep,
+} from '@/lib/analytics/funnel';
+import { PRIVATE } from '@/lib/analytics/privacy';
 
 type Step = 'you' | 'company' | 'documents' | 'review';
 const STEPS: Array<{ key: Step; label: string; icon: typeof User }> = [
@@ -348,6 +357,8 @@ function Message({ title, body, action }: { title: string; body: string; action?
 
 function ClaimWizard({ context }: { context: ClaimContext }) {
   const [step, setStep] = useState<Step>('you');
+  // Conversion tracking: each step of the claim, and where employers leave
+  useFunnelStep('company_claim', step, { index: STEPS.findIndex((s) => s.key === step) });
   const [docs, setDocs] = useState<Partial<Record<DocKey, File>>>({});
   const [others, setOthers] = useState<File[]>([]);
   const [docErrors, setDocErrors] = useState<
@@ -533,8 +544,19 @@ function ClaimWizard({ context }: { context: ClaimContext }) {
     try {
       const result = await companyClaimService.submit(form, turnstileToken || undefined);
       setDone(result);
+      // Conversion: an employer lead (the API records it too, same key)
+      trackFunnelStep('company_claim', 'submitted');
+      formSucceeded('company_claim');
+      analytics.track(
+        { name: 'generate_lead', props: { kind: 'company_claim' } },
+        {
+          subject: 'company_claim',
+          ...(result?.id ? { dedupeKey: `generate_lead:company_claim:${result.id}` } : {}),
+        },
+      );
       if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err) {
+      formFailed('company_claim', errorCodeOf(err), { step: 'review' });
       const invalid = firstInvalidField(err);
       if (invalid?.field) {
         const field = invalid.field.split('.')[0];
@@ -647,6 +669,8 @@ function ClaimWizard({ context }: { context: ClaimContext }) {
 
         <form
           noValidate
+          data-track-form="company_claim"
+          {...PRIVATE}
           onSubmit={(e) => {
             e.preventDefault();
             if (step === 'review') void submit();

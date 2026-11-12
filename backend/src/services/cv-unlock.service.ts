@@ -169,6 +169,15 @@ export async function unlockContact(args: UnlockContactArgs): Promise<UnlockResu
     });
   }
 
+  // The company's webhooks: cv.unlocked, once per candidate (services/webhooks)
+  if (args.requesterRole !== 'ADMIN' && args.requesterRole !== 'SUPER_ADMIN') {
+    void import('./webhooks/emit')
+      .then(({ emitCvUnlocked }) =>
+        emitCvUnlocked({ employerUserId: args.employerUserId, candidateUserId })
+      )
+      .catch(() => {});
+  }
+
   return {
     email: candidate.email,
     phone: candidate.candidateProfile?.phone ?? candidate.mobileNumber ?? null,

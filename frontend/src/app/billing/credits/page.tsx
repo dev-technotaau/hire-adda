@@ -80,7 +80,10 @@ export default function CreditsDashboardPage() {
   }
 
   const ents = snapshot?.entitlements ?? [];
-  const totalsByUnit = snapshot?.resources ?? {};
+  // Seats aren't a credit that adds up across plans: the team's seats come
+  // from the largest plan with team seats (backend teamSeatAllowance) and
+  // show on the Team page; each plan's own count stays on its card below
+  const totals = Object.entries(snapshot?.resources ?? {}).filter(([unit]) => unit !== 'SEAT');
 
   return (
     <DashboardLayout>
@@ -122,13 +125,13 @@ export default function CreditsDashboardPage() {
         ) : (
           <>
             {/* Aggregated totals */}
-            {Object.keys(totalsByUnit).length > 0 && (
+            {totals.length > 0 && (
               <Card padding="lg" className="mt-6">
                 <h2 className="mb-3 text-base font-semibold text-[var(--text)]">
                   Total remaining (across all active plans)
                 </h2>
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-3">
-                  {Object.entries(totalsByUnit).map(([unit, r]) => {
+                  {totals.map(([unit, r]) => {
                     if (!r) return null;
                     const label =
                       UNIT_LABELS[unit as ResourceUnit] ?? unit.toLowerCase().replace(/_/g, ' ');

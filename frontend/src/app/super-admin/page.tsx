@@ -31,6 +31,7 @@ import {
   Wifi,
   Search,
   Eye,
+  Share2,
   RotateCcw,
   CheckCircle2,
   XCircle,
@@ -912,9 +913,15 @@ export default function SuperAdminDashboard() {
                             </p>
                           </div>
                         </div>
-                        <div className="flex items-center gap-1 text-xs text-[var(--text-muted)]">
-                          <Eye className="h-3.5 w-3.5" />
-                          {job.viewCount}
+                        <div className="flex shrink-0 items-center gap-3 text-xs text-[var(--text-muted)]">
+                          <span className="flex items-center gap-1" title="Views lately">
+                            <Eye className="h-3.5 w-3.5" />
+                            {job.viewCount}
+                          </span>
+                          <span className="flex items-center gap-1" title="Times shared">
+                            <Share2 className="h-3.5 w-3.5" />
+                            {job.shareCount ?? 0}
+                          </span>
                         </div>
                       </div>
                     ))}

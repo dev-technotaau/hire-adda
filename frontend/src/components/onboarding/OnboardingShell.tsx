@@ -7,6 +7,7 @@ import Logo from '@/components/common/Logo';
 import Button from '@/components/ui/Button';
 import Tooltip from '@/components/ui/Tooltip';
 import { cn } from '@/lib/utils';
+import { PRIVATE } from '@/lib/analytics/privacy';
 
 export interface OnboardingStep {
   key: string;
@@ -265,7 +266,11 @@ export default function OnboardingShell({
         </div>
 
         {/* Step Content */}
-        <div className="rounded-2xl border border-[var(--border)] bg-white p-5 shadow-sm sm:p-8">
+        {/* The step shows what the person entered: a placeholder in recordings */}
+        <div
+          className="rounded-2xl border border-[var(--border)] bg-white p-5 shadow-sm sm:p-8"
+          {...PRIVATE}
+        >
           {children}
         </div>
 

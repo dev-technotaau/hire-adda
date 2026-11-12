@@ -67,12 +67,14 @@
 # Legal + accessibility
 # ────────────────────────────────────────────────────────────────────
 
+- [Legal & Docs: every policy and docs page](https://hireadda.in/legal)
 - [Privacy](https://hireadda.in/privacy)
 - [Terms of Service](https://hireadda.in/terms)
 - [Refund Policy](https://hireadda.in/refund-policy)
 - [Cookie Policy](https://hireadda.in/cookie-policy)
 - [Disclaimer](https://hireadda.in/disclaimer)
 - [Accessibility Statement](https://hireadda.in/accessibility)
+- [Security & Vulnerability Disclosure](https://hireadda.in/security)
 
 # ────────────────────────────────────────────────────────────────────
 # Discovery + machine-readable resources

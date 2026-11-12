@@ -22,10 +22,11 @@
  *   Handover      the owner hands the company to an active member: the
  *                 company, its plan, credits and billing history move to
  *                 them; the previous owner stays as an Admin.
- *   Seats         a paid feature (feature.multi_seat). A plan's SEAT
- *                 resource caps the team (owner included); without one it is
- *                 unlimited. A member whose seat the plan doesn't cover
- *                 waits (employer-context.service seatCovered).
+ *   Seats         a paid feature (feature.multi_seat). The largest SEAT
+ *                 count among the plans with team seats caps the team (owner
+ *                 included); such a plan without one is unlimited
+ *                 (employer-context.service teamSeatAllowance). A member
+ *                 whose seat the plan doesn't cover waits (seatCovered).
  *   Support       Hire Adda's support team can change, suspend, reactivate
  *                 and remove members, withdraw invitations and move a
  *                 company to another member (`platform*`, the super-admin
@@ -69,6 +70,8 @@ import {
 import {
   getEmployerContext,
   inactiveSeatError,
+  membersCoveredBy,
+  teamSeatAllowance,
   type EmployerContext,
 } from './employer-context.service';
 import {
@@ -230,13 +233,12 @@ export async function seatSummary(companyId: string, ownerUserId: string): Promi
     }),
     getActiveEntitlementsForUser(ownerUserId),
   ]);
-  const multiSeat = Boolean(plan.features['feature.multi_seat']);
-  const seats = plan.resources.SEAT?.totalAllocated ?? 0;
+  const allowance = teamSeatAllowance(plan.entitlements);
   return {
     used: members + 1,
     pendingInvites,
-    limit: multiSeat ? (seats > 1 ? seats : null) : 1,
-    multiSeat,
+    limit: allowance.limit,
+    multiSeat: allowance.multiSeat,
   };
 }
 
@@ -250,15 +252,10 @@ export async function coveredSeatIds(
   ownerUserId: string,
   summary: SeatSummary
 ): Promise<Set<string> | 'ALL'> {
-  if (!summary.multiSeat) return new Set();
-  if (summary.limit === null) return 'ALL';
-  const rows = await prisma.employerTeamMember.findMany({
-    where: { companyId, status: { in: [S.ACTIVE, S.SUSPENDED] }, userId: { not: ownerUserId } },
-    orderBy: [{ joinedAt: 'asc' }, { id: 'asc' }],
-    take: Math.max(0, summary.limit - 1),
-    select: { id: true },
+  return membersCoveredBy(companyId, ownerUserId, {
+    multiSeat: summary.multiSeat,
+    limit: summary.limit,
   });
-  return new Set(rows.map((r) => r.id));
 }
 
 function assertMultiSeat(summary: SeatSummary): void {
@@ -277,9 +274,11 @@ function assertSeatsFree(summary: SeatSummary, extra: number): void {
   const free = summary.limit - summary.used - summary.pendingInvites;
   if (free < extra) {
     throw new AppError(
-      free <= 0
-        ? `All ${summary.limit} seats on the company's plan are taken (open invitations count). Withdraw an invitation, remove a member or add seats to the plan.`
-        : `Only ${free} seat${free === 1 ? '' : 's'} left on the company's plan (open invitations count).`,
+      summary.limit <= 1
+        ? "The company's plan has one seat, the owner's. Add seats to the plan to invite people."
+        : free <= 0
+          ? `All ${summary.limit} seats on the company's plan are taken (open invitations count). Withdraw an invitation, remove a member or add seats to the plan.`
+          : `Only ${free} seat${free === 1 ? '' : 's'} left on the company's plan (open invitations count).`,
       409,
       'SEAT_LIMIT_REACHED'
     );
@@ -592,6 +591,7 @@ async function sendInvitation(args: {
       message: `${displayName(inviter)} invited you as ${roleWithArticle(args.role)}.`,
       link: `/team/accept?token=${args.token}`,
       metadata: { companyId: args.ctx.companyId },
+      push: true,
     });
     await sendTeamWhatsapp(
       invitee.id,
@@ -2154,6 +2154,7 @@ async function tellOwnerOfPlatformChange(
       .join(' '),
     link: '/employer/team/activity',
     type: 'WARNING',
+    push: true,
   });
 }
 
@@ -2293,6 +2294,7 @@ async function changeSeatAccess(
         ? `You're now ${roleWithArticle(role)}.`
         : 'Your permissions were updated.',
       link: '/employer',
+      push: true,
     });
   }
   if (ctx.platform) {
@@ -2384,6 +2386,7 @@ async function suspendSeat(ctx: TeamActor, seat: EmployerTeamMember, reason?: st
           : "Ask the company's owner or an admin about it."),
       link: '/employer',
       type: 'WARNING',
+      push: true,
     });
   }
   if (ctx.platform) {
@@ -2476,6 +2479,7 @@ async function reactivateSeat(ctx: TeamActor, seat: EmployerTeamMember, reason?:
       message: 'You can work in the company again.',
       link: '/employer',
       type: 'SUCCESS',
+      push: true,
     });
   }
   if (ctx.platform) {
@@ -2611,6 +2615,7 @@ async function removeSeat(
         .join(' '),
       link: '/employer',
       type: 'WARNING',
+      push: true,
     });
   }
   if (ctx.platform) {
@@ -2964,6 +2969,7 @@ async function tellNewOwner(
     message: `${ctx.platform ? `${PLATFORM_NAME} made you the owner.` : `${displayName(handed.previous)} handed the company over to you.`}${handed.autopayStopped ? ' Autopay was switched off: set it up with your own payment method.' : ''}`,
     link: '/employer/team',
     type: 'SUCCESS',
+    push: true,
   });
   await sendTeamWhatsapp(
     handed.to,
@@ -3068,6 +3074,7 @@ export async function platformTransferOwnership(args: {
       message: `${PLATFORM_NAME} moved the company to ${displayName(handed.target)}. Reason: ${reason}`,
       link: '/employer',
       type: 'WARNING',
+      push: true,
     });
   }
   return {

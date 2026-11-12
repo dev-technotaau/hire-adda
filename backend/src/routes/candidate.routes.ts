@@ -97,6 +97,12 @@ router.post(
   candidateController.useGeneratedResume
 );
 router.get('/me/profile-views', restrictTo(Role.CANDIDATE), candidateController.getProfileViews);
+// My profile as an employer sees it (Profile → Preview as employer)
+router.get(
+  '/me/employer-view',
+  restrictTo(Role.CANDIDATE),
+  candidateController.getEmployerViewPreview
+);
 
 // Analytics
 router.get('/me/analytics', restrictTo(Role.CANDIDATE), candidateController.getAnalytics);

@@ -9,10 +9,17 @@ import type {
   UpdateCompanyRequest,
   EngagementMetrics,
   EmployerAnalytics,
+  OfficePhotoList,
+  OfficePhotoText,
 } from '@/types/employer';
 import type { CandidateProfile, CandidateSearchFilters } from '@/types/candidate';
 import type { JobApplication, ApplicationStatus } from '@/types/job';
 import type { UnlockResult } from '@/services/cv-unlock.service';
+import type {
+  CompanyJobsParams,
+  CompanyJobsResult,
+  CompanyPreviewResult,
+} from '@/services/public-companies.service';
 
 /**
  * Adding a candidate to a job (Shortlist or Select): the application, and the
@@ -78,6 +85,28 @@ export const employerService = {
     return res.data;
   },
 
+  /** The company page as candidates see it (Preview as candidate): the public page's data, fresh. */
+  async getCompanyPreview(): Promise<CompanyPreviewResult> {
+    const res = await api.get(API.EMPLOYERS.PREVIEW);
+    return res.data.data;
+  },
+
+  /** The preview's Jobs tab: the public tab's feed, for the company whether or not its page is public. */
+  async getCompanyPreviewJobs(params: CompanyJobsParams = {}): Promise<CompanyJobsResult> {
+    const cleaned: Record<string, string | number> = {};
+    for (const [k, v] of Object.entries(params)) {
+      if (v != null && v !== '') cleaned[k] = v;
+    }
+    const res = await api.get(API.EMPLOYERS.PREVIEW_JOBS, { params: cleaned });
+    return (
+      res.data.data ?? {
+        items: [],
+        pagination: { page: 1, limit: 10, total: 0, totalPages: 0 },
+        facets: { jobType: [], workMode: [], location: [], experienceLevel: [], department: [] },
+      }
+    );
+  },
+
   async getCompanyById(id: string): Promise<ApiResponse<CompanyProfile>> {
     const res = await api.get(API.EMPLOYERS.PUBLIC_PROFILE(id));
     return res.data;
@@ -101,6 +130,45 @@ export const employerService = {
 
   async removeLogo(): Promise<ApiResponse<null>> {
     const res = await api.delete(API.EMPLOYERS.LOGO);
+    return res.data;
+  },
+
+  // ── Office photos: the company page's Gallery (12 Nov 2026) ──
+
+  async getOfficePhotos(): Promise<ApiResponse<OfficePhotoList>> {
+    const res = await api.get(API.EMPLOYERS.OFFICE_PHOTOS);
+    return res.data;
+  },
+
+  async uploadOfficePhoto(
+    file: File,
+    meta: OfficePhotoText = {},
+  ): Promise<ApiResponse<OfficePhotoList>> {
+    const formData = new FormData();
+    if (meta.caption) formData.append('caption', meta.caption);
+    if (meta.location) formData.append('location', meta.location);
+    formData.append('photo', file);
+    const res = await api.post(API.EMPLOYERS.OFFICE_PHOTOS, formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+    return res.data;
+  },
+
+  async updateOfficePhoto(
+    id: string,
+    meta: OfficePhotoText,
+  ): Promise<ApiResponse<OfficePhotoList>> {
+    const res = await api.patch(API.EMPLOYERS.OFFICE_PHOTO(id), meta);
+    return res.data;
+  },
+
+  async reorderOfficePhotos(ids: string[]): Promise<ApiResponse<OfficePhotoList>> {
+    const res = await api.patch(API.EMPLOYERS.OFFICE_PHOTOS_ORDER, { ids });
+    return res.data;
+  },
+
+  async removeOfficePhoto(id: string): Promise<ApiResponse<OfficePhotoList>> {
+    const res = await api.delete(API.EMPLOYERS.OFFICE_PHOTO(id));
     return res.data;
   },
 
@@ -136,6 +204,26 @@ export const employerService = {
 
   async toggleSavedCandidate(candidateId: string): Promise<ApiResponse<{ saved: boolean }>> {
     const res = await api.post(API.EMPLOYERS.SAVE_CANDIDATE(candidateId));
+    return res.data;
+  },
+
+  /** Save many at once (user ids): never removes one already saved, as toggling would. */
+  async saveCandidates(
+    candidateUserIds: string[],
+  ): Promise<ApiResponse<{ saved: number; alreadySaved: number; skipped: number }>> {
+    const res = await api.post(API.EMPLOYERS.SAVED_CANDIDATES_BULK_SAVE, {
+      candidateIds: candidateUserIds,
+    });
+    return res.data;
+  },
+
+  /** Remove many from the saved list (user ids): never re-saves one already gone. */
+  async removeSavedCandidates(
+    candidateUserIds: string[],
+  ): Promise<ApiResponse<{ removed: number }>> {
+    const res = await api.post(API.EMPLOYERS.SAVED_CANDIDATES_BULK_REMOVE, {
+      candidateIds: candidateUserIds,
+    });
     return res.data;
   },
 

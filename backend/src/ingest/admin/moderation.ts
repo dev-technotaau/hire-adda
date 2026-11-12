@@ -22,11 +22,15 @@ async function linkFor(jobPostId: string) {
   return link;
 }
 
-/** Approve (publish again) or take down an external job from the admin Jobs page. */
+/**
+ * Approve (publish again) or take down an external job from the admin Jobs
+ * page. A takedown's reason goes on the record's note.
+ */
 export async function moderateExternalJob(
   jobPostId: string,
   status: JobStatus,
-  actorId: string | null
+  actorId: string | null,
+  reason: string | null = null
 ): Promise<JobPost> {
   const link = await linkFor(jobPostId);
   if (status === JobStatus.OPEN) {
@@ -40,7 +44,10 @@ export async function moderateExternalJob(
       reason: ExternalCloseReason.ADMIN_HIDDEN,
       state: ExternalJobState.SUPPRESSED,
       actorId,
-      note: `Set to ${status.toLowerCase()} from the admin Jobs page`,
+      note: (reason
+        ? `Taken down from the admin Jobs page: ${reason}`
+        : `Set to ${status.toLowerCase()} from the admin Jobs page`
+      ).slice(0, 500),
       feed: false,
     });
   }

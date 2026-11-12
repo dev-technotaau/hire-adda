@@ -41,6 +41,7 @@ import {
 // visual feel; the official LinkedIn "in" mark.
 import { FaLinkedinIn } from 'react-icons/fa6';
 import type { IconType } from 'react-icons';
+import { BRAND_COLOURS } from './brand-colours';
 
 /**
  * Canonical brand-icon registry. Centralising the brand-name → SVG
@@ -118,33 +119,8 @@ interface Props {
   brandColor?: boolean;
 }
 
-/**
- * Official brand colours from Simple Icons CDN. Keep the list short and
- * include only the brands we actually surface in brand-colour mode
- * (footer, share menus, social proof). Extend on demand.
- */
-const BRAND_COLOURS: Partial<Record<string, string>> = {
-  whatsapp: '#25D366',
-  x: '#000000',
-  twitter: '#000000', // alias resolves to X
-  facebook: '#1877F2',
-  instagram: '#E4405F',
-  youtube: '#FF0000',
-  linkedin: '#0A66C2',
-  github: '#181717',
-  medium: '#000000',
-  dribbble: '#EA4C89',
-  behance: '#1769FF',
-  stackoverflow: '#F58025',
-  google: '#4285F4',
-  telegram: '#26A5E4',
-  slack: '#4A154B',
-  discord: '#5865F2',
-  reddit: '#FF4500',
-  pinterest: '#E60023',
-  tiktok: '#000000',
-  threads: '#000000',
-};
+// The official brand colours live in ./brand-colours (a plain module, so
+// server components such as the footer can read them too).
 
 export default function BrandIcon({ name, className, size, title, brandColor }: Props) {
   const Icon = REGISTRY[name];

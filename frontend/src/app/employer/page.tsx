@@ -8,6 +8,7 @@ import {
   Briefcase,
   Users,
   Eye,
+  Share2,
   UserCheck,
   ArrowRight,
   TrendingUp,
@@ -233,6 +234,9 @@ export default function EmployerDashboard() {
   const notifications = notificationsData?.data?.items || [];
 
   const stats = dashboard?.data;
+  // Job Performance names the company's jobs: for people who may see them
+  // (the server sends none to anyone else)
+  const canSeeJobs = team.can('jobs.view');
 
   // Week-over-week change deltas for stat cards
   const weekDeltas = useMemo(() => {
@@ -632,10 +636,14 @@ export default function EmployerDashboard() {
                     {topJob.title}
                   </Link>
                 </Tooltip>
-                <div className="mt-3 grid grid-cols-2 gap-4 sm:grid-cols-4">
+                <div className="mt-3 grid grid-cols-2 gap-4 sm:grid-cols-5">
                   <div>
                     <p className="text-xs text-[var(--text-muted)]">Views</p>
                     <p className="text-lg font-bold text-[var(--text)]">{topJob.views}</p>
+                  </div>
+                  <div>
+                    <p className="text-xs text-[var(--text-muted)]">Shares</p>
+                    <p className="text-lg font-bold text-[var(--text)]">{topJob.shares ?? 0}</p>
                   </div>
                   <div>
                     <p className="text-xs text-[var(--text-muted)]">Applications</p>
@@ -867,7 +875,7 @@ export default function EmployerDashboard() {
           </div>
         </Card>
 
-        <div className="grid gap-6 lg:grid-cols-2">
+        <div className={`grid gap-6 ${canSeeJobs ? 'lg:grid-cols-2' : ''}`}>
           {/* Recent Applications */}
           <Card
             header={
@@ -927,49 +935,62 @@ export default function EmployerDashboard() {
             )}
           </Card>
 
-          {/* Job Performance */}
-          <Card
-            header={<h2 className="text-lg font-semibold text-[var(--text)]">Job Performance</h2>}
-          >
-            {isLoading ? (
-              <div className="space-y-4">
-                {Array.from({ length: 4 }).map((_, i) => (
-                  <Skeleton key={i} variant="card" />
-                ))}
-              </div>
-            ) : stats?.jobPerformance && stats.jobPerformance.length > 0 ? (
-              <div className="divide-y divide-[var(--border)]">
-                {stats.jobPerformance.map((job) => (
-                  <Tooltip key={job.jobId} content="View job performance details">
-                    <Link
-                      href={ROUTES.EMPLOYER.JOB_DETAIL(job.jobId)}
-                      className="-mx-2 flex items-center justify-between rounded-lg px-2 py-3 transition-colors first:pt-0 last:pb-0 hover:bg-[var(--bg-secondary)]"
-                    >
-                      <p className="truncate font-medium text-[var(--text)]">{job.jobTitle}</p>
-                      <div className="flex shrink-0 items-center gap-4 text-sm">
-                        <span className="flex items-center gap-1 text-[var(--text-muted)]">
-                          <Eye className="h-3.5 w-3.5" /> {job.views}
-                        </span>
-                        <span className="text-primary flex items-center gap-1">
-                          <Users className="h-3.5 w-3.5" /> {job.applications}
-                        </span>
-                      </div>
-                    </Link>
-                  </Tooltip>
-                ))}
-              </div>
-            ) : (
-              <EmptyState
-                icon={TrendingUp}
-                title="No jobs posted"
-                description="Post your first job to see performance data."
-              />
-            )}
-          </Card>
+          {/* Job Performance: its five jobs with the most applications, live ones
+              first (employer.service dashboardJobPerformance) */}
+          {canSeeJobs && (
+            <Card
+              header={<h2 className="text-lg font-semibold text-[var(--text)]">Job Performance</h2>}
+            >
+              {isLoading ? (
+                <div className="space-y-4">
+                  {Array.from({ length: 4 }).map((_, i) => (
+                    <Skeleton key={i} variant="card" />
+                  ))}
+                </div>
+              ) : stats?.jobPerformance && stats.jobPerformance.length > 0 ? (
+                <div className="divide-y divide-[var(--border)]">
+                  {stats.jobPerformance.map((job) => (
+                    <Tooltip key={job.jobId} content="View job performance details">
+                      {/* Each row is the only child of its tooltip, so its own
+                        padding (first:/last: would match every row) */}
+                      <Link
+                        href={ROUTES.EMPLOYER.JOB_DETAIL(job.jobId)}
+                        className="-mx-2 flex items-center justify-between gap-3 rounded-lg px-2 py-3 transition-colors hover:bg-[var(--bg-secondary)]"
+                      >
+                        <p className="min-w-0 truncate font-medium text-[var(--text)]">
+                          {job.jobTitle}
+                        </p>
+                        <div className="flex shrink-0 items-center gap-3 text-sm sm:gap-4">
+                          <span className="flex items-center gap-1 text-[var(--text-muted)]">
+                            <Eye className="h-3.5 w-3.5" /> {job.views}
+                          </span>
+                          <span
+                            className="flex items-center gap-1 text-[var(--text-muted)]"
+                            title="Times shared"
+                          >
+                            <Share2 className="h-3.5 w-3.5" /> {job.shares ?? 0}
+                          </span>
+                          <span className="text-primary flex items-center gap-1">
+                            <Users className="h-3.5 w-3.5" /> {job.applications}
+                          </span>
+                        </div>
+                      </Link>
+                    </Tooltip>
+                  ))}
+                </div>
+              ) : (
+                <EmptyState
+                  icon={TrendingUp}
+                  title="No live jobs yet"
+                  description="Put a job live to see its views, shares and applications here."
+                />
+              )}
+            </Card>
+          )}
         </div>
 
-        {/* Job Performance Chart (enhanced with hired + conversion) */}
-        {!isLoading && stats?.jobPerformance && stats.jobPerformance.length > 0 && (
+        {/* Job Performance Chart: the same five jobs */}
+        {canSeeJobs && !isLoading && stats?.jobPerformance && stats.jobPerformance.length > 0 && (
           <Card
             header={
               <div className="flex items-center gap-2">
@@ -982,11 +1003,14 @@ export default function EmployerDashboard() {
               data={stats.jobPerformance.map((job) => ({
                 name: job.jobTitle.length > 20 ? `${job.jobTitle.slice(0, 20)}...` : job.jobTitle,
                 views: job.views,
+                shares: job.shares ?? 0,
                 applications: job.applications,
               }))}
               xKey="name"
               bars={[
                 { key: 'views', color: '#6366F1', name: 'Views' },
+                // Orange between the two blues: told apart with colour blindness too
+                { key: 'shares', color: '#D97706', name: 'Shares' },
                 { key: 'applications', color: '#1E5CAF', name: 'Applications' },
               ]}
               height={300}
@@ -1017,6 +1041,9 @@ export default function EmployerDashboard() {
                       Views
                     </th>
                     <th className="pb-3 text-right font-medium text-[var(--text-secondary)]">
+                      Shares
+                    </th>
+                    <th className="pb-3 text-right font-medium text-[var(--text-secondary)]">
                       Applications
                     </th>
                     <th className="pb-3 text-right font-medium text-[var(--text-secondary)]">
@@ -1044,6 +1071,9 @@ export default function EmployerDashboard() {
                         </Tooltip>
                       </td>
                       <td className="py-3 text-right text-[var(--text-muted)]">{job.views}</td>
+                      <td className="py-3 text-right text-[var(--text-muted)]">
+                        {job.shares ?? 0}
+                      </td>
                       <td className="py-3 text-right text-[var(--text-muted)]">
                         {job.applications}
                       </td>

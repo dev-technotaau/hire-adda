@@ -14,6 +14,9 @@ import {
   smallText,
 } from './_layout';
 
+/** What someone typed (a quote form, a dispute reason), safe inside HTML. */
+const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
 // Inline info card (similar visual to infoBox, but takes raw HTML so we can
 // embed multi-line content like Order ID + Plan + Amount).
 const infoCard = (innerHtml: string): string => `
@@ -337,41 +340,41 @@ export const subscriptionGraceEmail = (args: {
 // =====================================================================
 // Expiry reminders — T-7 / T-3 / T-1
 // =====================================================================
-const expiryReminderEmail = (
-  daysLeft: number,
-  args: { name: string; planName: string; expiresAt: Date | string; renewUrl: string }
-): EmailTemplate => ({
+export interface ExpiryReminderArgs {
+  name: string;
+  planName: string;
+  expiresAt: Date | string;
+  renewUrl: string;
+  /**
+   * A one-time plan that doesn't renew by itself (11 Nov 2026,
+   * services/plan-expiry-notices.ts): buying it again starts a new plan
+   * beside it, so the note doesn't promise its unused credits carry over
+   */
+  oneTime?: boolean;
+}
+
+/** The reminder before a plan ends, with the days left (7, 3, 1, or the days actually left). */
+export const expiryReminderEmail = (daysLeft: number, args: ExpiryReminderArgs): EmailTemplate => ({
   subject: `${args.planName} expires in ${daysLeft} day${daysLeft === 1 ? '' : 's'}`,
   html: emailLayout(`
     ${iconCircle('&#9203;', daysLeft <= 1 ? '#fef2f2' : '#fff7ed')}
     ${heading(`Plan expires in ${daysLeft} day${daysLeft === 1 ? '' : 's'}`)}
     ${greeting(args.name)}
     ${(daysLeft <= 1 ? dangerBox : warningBox)(`Your <strong>${args.planName}</strong> plan expires on <strong>${fmtDate(args.expiresAt)}</strong>.`)}
-    ${paragraph('Renew now to keep your access uninterrupted and retain unused credits.')}
+    ${paragraph(
+      args.oneTime
+        ? 'It doesn’t renew by itself. Buy it again before then to keep using it without a break; credits left on it can be used until it expires.'
+        : 'Renew now to keep your access uninterrupted and retain unused credits.'
+    )}
     ${button('Renew Now', args.renewUrl)}
     ${signature()}
   `),
-  text: `${args.planName} expires in ${daysLeft} day(s) on ${fmtDate(args.expiresAt)}. Renew: ${args.renewUrl}`,
+  text: `${args.planName} expires in ${daysLeft} day(s) on ${fmtDate(args.expiresAt)}.${args.oneTime ? " It doesn't renew by itself." : ''} Renew: ${args.renewUrl}`,
 });
 
-export const expiry7DayEmail = (args: {
-  name: string;
-  planName: string;
-  expiresAt: Date | string;
-  renewUrl: string;
-}) => expiryReminderEmail(7, args);
-export const expiry3DayEmail = (args: {
-  name: string;
-  planName: string;
-  expiresAt: Date | string;
-  renewUrl: string;
-}) => expiryReminderEmail(3, args);
-export const expiry1DayEmail = (args: {
-  name: string;
-  planName: string;
-  expiresAt: Date | string;
-  renewUrl: string;
-}) => expiryReminderEmail(1, args);
+export const expiry7DayEmail = (args: ExpiryReminderArgs) => expiryReminderEmail(7, args);
+export const expiry3DayEmail = (args: ExpiryReminderArgs) => expiryReminderEmail(3, args);
+export const expiry1DayEmail = (args: ExpiryReminderArgs) => expiryReminderEmail(1, args);
 
 // =====================================================================
 // Plan upgraded — user moved from a lower plan to a higher one (immediate)
@@ -463,8 +466,8 @@ export const customPlanOfferEmail = (args: {
   html: emailLayout(`
     ${iconCircle('&#128221;', '#eef2ff')}
     ${heading('Custom Quote Ready')}
-    ${subtitle(`Tailored for ${args.companyName}`)}
-    ${greeting(args.name)}
+    ${subtitle(`Tailored for ${esc(args.companyName)}`)}
+    ${greeting(esc(args.name))}
     ${paragraph('Our team has prepared a tailored offer based on your hiring requirements.')}
     ${infoCard(`Total: <strong>${formatINR(args.totalPaise)}</strong> (incl. GST)<br/>Validity: <strong>${args.validityDays} days</strong><br/>CV Unlocks: <strong>${args.cvUnlocks}</strong><br/>Seats: <strong>${args.seats}</strong>`)}
     ${warningBox(`This offer is valid until <strong>${fmtDate(args.offerExpiresAt)}</strong>.`)}
@@ -512,9 +515,114 @@ export const quoteReceivedEmail = (args: {
   html: emailLayout(`
     ${iconCircle('&#128231;', '#eff6ff')}
     ${heading('New Enterprise Quote Request')}
-    ${infoCard(`Company: <strong>${args.companyName}</strong><br/>Contact: <strong>${args.contactPerson}</strong><br/>Email: ${args.email}<br/>Phone: ${args.phone}<br/>Need: ${args.hiringNeed}<br/>CV Count: <strong>${args.cvCount}</strong>`)}
+    ${infoCard(`Company: <strong>${esc(args.companyName)}</strong><br/>Contact: <strong>${esc(args.contactPerson)}</strong><br/>Email: ${esc(args.email)}<br/>Phone: ${esc(args.phone)}<br/>Need: ${esc(args.hiringNeed)}<br/>CV Count: <strong>${args.cvCount}</strong>`)}
     ${button('Open Quote', args.reviewUrl)}
     ${signature()}
   `),
   text: `[QUOTE] ${args.companyName} (${args.contactPerson}, ${args.email}, ${args.phone}). Need: ${args.hiringNeed}, ${args.cvCount} CVs. Review: ${args.reviewUrl}`,
+});
+
+// =====================================================================
+// An auto-renewing plan charges again soon (7, 3 and 1 day ahead). Not the
+// "expires… Renew now" reminder, which is for plans that don't renew by
+// themselves and asked subscribers to buy again (11 Nov 2026).
+// =====================================================================
+export const subscriptionRenewalUpcomingEmail = (args: {
+  name: string;
+  planName: string;
+  daysLeft: number;
+  renewsOn: Date | string;
+  manageUrl: string;
+}): EmailTemplate => {
+  const when = args.daysLeft <= 1 ? 'tomorrow' : `in ${args.daysLeft} days`;
+  return {
+    subject: `${args.planName} renews automatically ${when}`,
+    html: emailLayout(`
+    ${iconCircle('&#128260;', '#eff6ff')}
+    ${heading('Your plan renews soon')}
+    ${greeting(esc(args.name))}
+    ${infoCard(`Your <strong>${esc(args.planName)}</strong> subscription renews automatically on <strong>${fmtDate(args.renewsOn)}</strong>, with the payment method on it.`)}
+    ${paragraph('You don’t need to do anything. To change the payment method, or to turn auto-renew off before then, open your subscription.')}
+    ${button('Manage subscription', args.manageUrl)}
+    ${smallText('Turning auto-renew off keeps the plan until the end of the period you paid for.')}
+    ${signature()}
+  `),
+    text: `Your ${args.planName} subscription renews automatically on ${fmtDate(args.renewsOn)}. You don't need to do anything. Manage it or turn auto-renew off: ${args.manageUrl}`,
+  };
+};
+
+// =====================================================================
+// Staff alerts (super-admins): a chargeback, a refund request, a refund
+// the payment provider didn't complete. They listed email as a channel and
+// sent none until 11 Nov 2026.
+// =====================================================================
+
+/** A customer disputed a payment (chargeback): respond before the date. */
+export const disputeOpenedStaffEmail = (args: {
+  disputeId: string;
+  amountPaise: number;
+  reason: string;
+  /** When the response is due, as shown */
+  respondBy: string;
+  reviewUrl: string;
+}): EmailTemplate => ({
+  subject: `[DISPUTE] ${formatINR(args.amountPaise)} — respond by ${args.respondBy}`,
+  html: emailLayout(`
+    ${iconCircle('&#9888;', '#fef2f2')}
+    ${heading('New chargeback or dispute')}
+    ${infoCard(`Dispute: <strong>${esc(args.disputeId)}</strong><br/>Amount: <strong>${formatINR(args.amountPaise)}</strong><br/>Reason: ${esc(args.reason)}`)}
+    ${dangerBox(`Respond by <strong>${esc(args.respondBy)}</strong>: a dispute left unanswered is usually lost.`)}
+    ${button('Open the dispute', args.reviewUrl)}
+    ${signature()}
+  `),
+  text: `[DISPUTE] ${args.disputeId}: ${formatINR(args.amountPaise)}. Reason: ${args.reason}. Respond by ${args.respondBy}: ${args.reviewUrl}`,
+});
+
+/** A customer asked for a refund: decide it on the refund requests page. */
+export const refundRequestStaffEmail = (args: {
+  customerName: string;
+  planName: string;
+  amountPaise: number;
+  receiptNumber: string;
+  reason: string;
+  /** Asked inside the refund window; outside it the decision is goodwill */
+  withinWindow: boolean;
+  reviewUrl: string;
+}): EmailTemplate => ({
+  subject: `[REFUND REQUEST] ${formatINR(args.amountPaise)} — ${args.planName}`,
+  html: emailLayout(`
+    ${iconCircle('&#128176;', '#eff6ff')}
+    ${heading('New refund request')}
+    ${infoCard(`Customer: <strong>${esc(args.customerName)}</strong><br/>Plan: <strong>${esc(args.planName)}</strong><br/>Amount: <strong>${formatINR(args.amountPaise)}</strong><br/>Order: ${esc(args.receiptNumber)}<br/>Reason: ${esc(args.reason)}`)}
+    ${
+      args.withinWindow
+        ? paragraph('It was asked inside the refund window.')
+        : warningBox(
+            'It was asked <strong>outside</strong> the refund window: approving it is a goodwill decision.'
+          )
+    }
+    ${button('Review the request', args.reviewUrl)}
+    ${signature()}
+  `),
+  text: `[REFUND REQUEST] ${args.customerName}: ${formatINR(args.amountPaise)} for ${args.planName} (order ${args.receiptNumber}).${args.withinWindow ? '' : ' Outside the refund window.'} Reason: ${args.reason}. Review: ${args.reviewUrl}`,
+});
+
+/** The payment provider didn't complete a refund: retry it or contact the customer. */
+export const refundFailedStaffEmail = (args: {
+  planName: string;
+  amountPaise: number;
+  receiptNumber: string;
+  refundId: string;
+  reviewUrl: string;
+}): EmailTemplate => ({
+  subject: `[REFUND FAILED] ${formatINR(args.amountPaise)} — ${args.planName}`,
+  html: emailLayout(`
+    ${iconCircle('&#9888;', '#fef2f2')}
+    ${heading('A refund didn’t go through')}
+    ${infoCard(`Plan: <strong>${esc(args.planName)}</strong><br/>Amount: <strong>${formatINR(args.amountPaise)}</strong><br/>Order: ${esc(args.receiptNumber)}<br/>Refund: ${esc(args.refundId)}`)}
+    ${paragraph('The payment provider couldn’t complete it. Retry it from the payment’s page, or contact the customer. They have been told it’s delayed.')}
+    ${button('Open the payment', args.reviewUrl)}
+    ${signature()}
+  `),
+  text: `[REFUND FAILED] ${formatINR(args.amountPaise)} for ${args.planName} (order ${args.receiptNumber}, refund ${args.refundId}). Retry it or contact the customer: ${args.reviewUrl}`,
 });

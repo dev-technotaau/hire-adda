@@ -82,7 +82,10 @@ export async function handleReviewReminder(job: Job) {
             type: 'INFO',
             category: 'application',
             link: '/employer/applications',
-            channels: ['in_app', 'email', 'fcm', 'web_push'],
+            // No email here: the "applications awaiting" digest
+            // (recurring-digests.worker.ts) is that email, under the
+            // employer's digest settings. It listed email and sent none.
+            channels: ['in_app', 'fcm', 'web_push'],
           });
 
           reminded++;

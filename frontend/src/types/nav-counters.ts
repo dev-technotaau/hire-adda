@@ -8,7 +8,9 @@
 export type NavCounterKey =
   // Staff
   | 'verifications'
+  | 'gstRechecksDue'
   | 'jobsToReview'
+  | 'suggestionsToReview'
   | 'assistedHiring'
   | 'supportTickets'
   | 'hiringEnquiries'
@@ -71,8 +73,16 @@ export const NAV_COUNTER_META: Record<
     label: (c) => `${n(c, 'verification', 'verifications')} to review`,
     tone: 'attention',
   },
+  gstRechecksDue: {
+    label: (c) => `${n(c, 'verified GSTIN', 'verified GSTINs')} due a re-check`,
+    tone: 'attention',
+  },
   jobsToReview: {
     label: (c) => `${n(c, 'job', 'jobs')} waiting for review`,
+    tone: 'attention',
+  },
+  suggestionsToReview: {
+    label: (c) => `${n(c, 'value people added', 'values people added')} waiting for review`,
     tone: 'attention',
   },
   assistedHiring: {

@@ -45,6 +45,7 @@ import {
   RowCheckbox,
 } from '@/components/super-admin/email/bulk-ui';
 import type { EmailContactSet, EmailSubscribeStatus } from '@/types/email';
+import SearchField from '@/components/ui/SearchField';
 
 const STATUS_STYLE: Record<string, string> = {
   SUBSCRIBED: 'bg-emerald-100 text-emerald-700',
@@ -630,7 +631,7 @@ function ContactPickerModal({ set, onClose }: { set: EmailContactSet; onClose: (
 
         <div className="relative mb-3">
           <Search className="absolute top-2.5 left-2.5 h-4 w-4 text-[var(--text-muted)]" />
-          <input
+          <SearchField
             value={q}
             onChange={(e) => setQ(e.target.value)}
             placeholder="Search email or name…"

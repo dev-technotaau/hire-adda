@@ -8,6 +8,7 @@ import WhatsappOptInToggle from '@/components/common/WhatsappOptInToggle';
 import Badge from '@/components/ui/Badge';
 import Button from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
+import BrowserPushStatus from '@/components/notifications/BrowserPushStatus';
 import ConfirmDialog from '@/components/ui/ConfirmDialog';
 import RevokeOtherSessionsDialog from '@/components/auth/RevokeOtherSessionsDialog';
 import Input from '@/components/ui/Input';
@@ -25,16 +26,18 @@ import { usePasswordRules } from '@/hooks/use-security-config';
 import { formatRelativeDate } from '@/lib/utils';
 import { authService } from '@/services/auth.service';
 import { employerService } from '@/services/employer.service';
+import { verificationService } from '@/services/verification.service';
+import { isOpen } from '@/lib/verification';
+import { isValidPan } from '@/lib/legal-ids';
 import { teamService } from '@/services/team.service';
 import { useTeamContext } from '@/hooks/use-team-context';
 import { sessionService } from '@/services/session.service';
 import { webauthnService } from '@/services/webauthn.service';
-import { webhookService } from '@/services/webhook.service';
 import type { ApiError } from '@/types/api';
 import type { MfaSetupResponse, Session } from '@/types/auth';
 import type { WebAuthnCredential } from '@/types/webauthn';
-import type { WebhookDelivery, WebhookEndpoint } from '@/types/webhook';
-import { WEBHOOK_EVENTS } from '@/types/webhook';
+import WebhooksPanel from '@/components/integrations/WebhooksPanel';
+import ApiKeysPanel from '@/components/integrations/ApiKeysPanel';
 import { startRegistration } from '@simplewebauthn/browser';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ACCOUNT_TYPE_LABELS, HIRING_TYPE_LABELS } from '@/constants/enums';
@@ -43,8 +46,6 @@ import {
   Bell,
   Check,
   CheckCircle,
-  ChevronDown,
-  ChevronUp,
   Copy,
   Download,
   Eye,
@@ -59,14 +60,10 @@ import {
   Phone,
   Plus,
   Scale,
-  Send,
   Shield,
   Smartphone,
-  ToggleLeft,
-  ToggleRight,
   Trash2,
   User,
-  Webhook,
 } from 'lucide-react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
@@ -75,7 +72,7 @@ import { useEffect, useState } from 'react';
 const TABS = [
   { key: 'account', label: 'Account' },
   { key: 'security', label: 'Security' },
-  { key: 'webhooks', label: 'Webhooks' },
+  { key: 'webhooks', label: 'Webhooks & API' },
   { key: 'notifications', label: 'Notifications' },
   { key: 'privacy', label: 'Privacy' },
   { key: 'legal', label: 'Legal' },
@@ -160,6 +157,31 @@ function AccountInfoSection() {
   const [editingType, setEditingType] = useState(false);
   const [selectedAccountType, setSelectedAccountType] = useState(company?.accountType || '');
   const [selectedHiringType, setSelectedHiringType] = useState(company?.hiringType || '');
+  const [confirmSwitch, setConfirmSwitch] = useState(false);
+
+  // What a switch does to verification, said before it is saved
+  const { data: verificationData } = useQuery({
+    queryKey: QUERY_KEYS.VERIFICATIONS.MINE,
+    queryFn: () => verificationService.getMyVerifications(),
+    enabled: editingType,
+  });
+  const fromType = company?.accountType || null;
+  const toType = selectedAccountType || null;
+  const typeChanging = Boolean(toType) && toType !== fromType;
+  // Individual → Company: a badge that proved only the person comes off
+  // (the API does it; badgeProvesCompany says whether it would)
+  const removesBadge =
+    typeChanging &&
+    fromType === 'INDIVIDUAL' &&
+    toType === 'COMPANY' &&
+    Boolean(company?.isVerified) &&
+    verificationData?.summary?.company?.badgeProvesCompany === false;
+  const openRequest = (verificationData?.data ?? []).find(
+    (v) => (v.type === 'GST' || v.type === 'IDENTITY') && isOpen(v),
+  );
+  // Company → Individual needs a personal PAN (4th character P); the API refuses otherwise
+  const pan = (company?.panNumber || '').trim().toUpperCase();
+  const panBlocks = typeChanging && toType === 'INDIVIDUAL' && isValidPan(pan) && pan[3] !== 'P';
 
   const openEditType = () => {
     setSelectedAccountType(company?.accountType || '');
@@ -173,14 +195,28 @@ function AccountInfoSection() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: QUERY_KEYS.EMPLOYERS.COMPANY });
       queryClient.invalidateQueries({ queryKey: QUERY_KEYS.EMPLOYERS.COMPLETENESS });
-      showToast.success('Account type updated');
+      // The badge, and how a request under review is judged, may have changed
+      queryClient.invalidateQueries({ queryKey: QUERY_KEYS.VERIFICATIONS.MINE });
+      showToast.success(
+        removesBadge
+          ? 'Account type updated. Your Verified badge was removed: verify the company to get it back.'
+          : 'Account type updated',
+      );
+      setConfirmSwitch(false);
       setEditingType(false);
     },
     onError: (err) => {
       const apiErr = err as unknown as ApiError;
+      setConfirmSwitch(false);
       showToast.error(apiErr?.message || 'Failed to update account type');
     },
   });
+
+  const saveType = () =>
+    saveMutation.mutate({
+      accountType: selectedAccountType,
+      hiringType: selectedAccountType === 'INDIVIDUAL' ? 'DIRECT' : selectedHiringType,
+    });
 
   const handleSaveType = () => {
     if (!selectedAccountType) {
@@ -193,10 +229,16 @@ function AccountInfoSection() {
       showToast.error('Please select your hiring type');
       return;
     }
-    saveMutation.mutate({
-      accountType: selectedAccountType,
-      hiringType: selectedAccountType === 'INDIVIDUAL' ? 'DIRECT' : selectedHiringType,
-    });
+    if (panBlocks) {
+      showToast.error('Change the PAN on your company profile to your personal PAN first');
+      return;
+    }
+    // Taking the Verified badge off is asked first
+    if (removesBadge) {
+      setConfirmSwitch(true);
+      return;
+    }
+    saveType();
   };
 
   const hasChanged =
@@ -318,11 +360,62 @@ function AccountInfoSection() {
                 </div>
               </div>
             )}
+            {/* What the switch does, before it is saved */}
+            {typeChanging && (
+              <div className="space-y-2 text-sm">
+                {removesBadge && (
+                  <p className="flex items-start gap-2 rounded-md border border-[var(--warning)]/30 bg-[var(--warning-light)] p-2.5 text-[var(--warning-dark)]">
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                    <span>
+                      Switching to Company / Business removes your Verified badge: your verification
+                      proved you as an individual, not the company. You can then verify the company
+                      with GST, or with its PAN card and registration certificate. Until then, our
+                      team checks each new job before it goes live.
+                    </span>
+                  </p>
+                )}
+                {panBlocks && (
+                  <p className="flex items-start gap-2 rounded-md border border-[var(--warning)]/30 bg-[var(--warning-light)] p-2.5 text-[var(--warning-dark)]">
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                    <span>
+                      An individual or proprietor account uses a personal PAN, whose 4th character
+                      is P, but the PAN on your company profile has {pan[3]}.{' '}
+                      <Link
+                        href="/employer/profile?section=legal"
+                        className="font-medium underline underline-offset-2"
+                      >
+                        Change it on your company profile
+                      </Link>{' '}
+                      first.
+                    </span>
+                  </p>
+                )}
+                {toType === 'INDIVIDUAL' && !panBlocks && (
+                  <p className="text-[var(--text-muted)]">
+                    Individual and proprietor accounts hire directly, so your hiring type becomes
+                    Direct.
+                  </p>
+                )}
+                {toType === 'COMPANY' && !company?.isVerified && !openRequest && (
+                  <p className="text-[var(--text-muted)]">
+                    Verifying a company takes GST, or the company&apos;s PAN card and registration
+                    certificate (and, unless you own or direct it, a letter authorising you).
+                  </p>
+                )}
+                {openRequest && (
+                  <p className="text-[var(--text-muted)]">
+                    {toType === 'COMPANY'
+                      ? "Your verification request under review will be checked as a company's: our team may ask you to add the company's papers to it."
+                      : "Your verification request under review will be checked as an individual's."}
+                  </p>
+                )}
+              </div>
+            )}
             <div className="flex gap-2">
               <Button
                 size="sm"
                 onClick={handleSaveType}
-                disabled={!hasChanged || saveMutation.isPending}
+                disabled={!hasChanged || saveMutation.isPending || panBlocks}
                 isLoading={saveMutation.isPending}
               >
                 Save
@@ -342,6 +435,16 @@ function AccountInfoSection() {
           </div>
         )}
       </div>
+      <ConfirmDialog
+        isOpen={confirmSwitch}
+        onClose={() => setConfirmSwitch(false)}
+        onConfirm={saveType}
+        isLoading={saveMutation.isPending}
+        variant="warning"
+        title="Remove your Verified badge?"
+        message="Your verification proved you as an individual, not the company, so switching to Company / Business takes the Verified badge off your company page and jobs. You can verify the company afterwards with GST, or with its PAN card and registration certificate. Until then, our team checks each new job before it goes live."
+        confirmLabel="Switch and remove badge"
+      />
     </Card>
   );
 }
@@ -2265,370 +2368,16 @@ function ActiveSessionsSection() {
 // Webhooks Tab
 // ---------------------------------------------------------------------------
 
+/**
+ * Webhooks & API (11 Nov 2026): the company's webhook URLs and its API keys
+ * (components/integrations; backend services/webhooks). Shown to the owner and
+ * members with the Integrations permission.
+ */
 function WebhooksTab() {
-  const queryClient = useQueryClient();
-  const [showCreateModal, setShowCreateModal] = useState(false);
-  const [newUrl, setNewUrl] = useState('');
-  const [newDescription, setNewDescription] = useState('');
-  const [selectedEvents, setSelectedEvents] = useState<string[]>([]);
-  const [creating, setCreating] = useState(false);
-  const [copiedSecret, setCopiedSecret] = useState<string | null>(null);
-  const [expandedWebhook, setExpandedWebhook] = useState<string | null>(null);
-  const [testingId, setTestingId] = useState<string | null>(null);
-  const [deletingId, setDeletingId] = useState<string | null>(null);
-  const [confirmDeleteWebhookId, setConfirmDeleteWebhookId] = useState<string | null>(null);
-
-  const { data: webhooksResponse, isLoading } = useQuery({
-    queryKey: ['webhooks', 'list'],
-    queryFn: () => webhookService.list(),
-  });
-
-  const webhooks: WebhookEndpoint[] = webhooksResponse?.data?.items ?? [];
-
-  const handleCreate = async () => {
-    if (!newUrl || selectedEvents.length === 0) return;
-    setCreating(true);
-    try {
-      const res = await webhookService.create({
-        url: newUrl,
-        events: selectedEvents,
-        description: newDescription || undefined,
-      });
-      showToast.success('Webhook created');
-      if (res.data?.secret) {
-        setCopiedSecret(res.data.secret);
-      }
-      queryClient.invalidateQueries({ queryKey: ['webhooks', 'list'] });
-      setShowCreateModal(false);
-      setNewUrl('');
-      setNewDescription('');
-      setSelectedEvents([]);
-    } catch (err) {
-      const error = err as ApiError;
-      showToast.error(error.message || 'Failed to create webhook');
-    } finally {
-      setCreating(false);
-    }
-  };
-
-  const handleToggle = async (webhook: WebhookEndpoint) => {
-    try {
-      await webhookService.update(webhook.id, { isActive: !webhook.isActive });
-      queryClient.invalidateQueries({ queryKey: ['webhooks', 'list'] });
-    } catch (err) {
-      const error = err as ApiError;
-      showToast.error(error.message || 'Failed to update webhook');
-    }
-  };
-
-  const handleTest = async (id: string) => {
-    setTestingId(id);
-    try {
-      await webhookService.test(id);
-      showToast.success('Test webhook queued');
-    } catch (err) {
-      const error = err as ApiError;
-      showToast.error(error.message || 'Failed to send test');
-    } finally {
-      setTestingId(null);
-    }
-  };
-
-  const handleDelete = async (id: string) => {
-    setDeletingId(id);
-    setConfirmDeleteWebhookId(null);
-    try {
-      await webhookService.delete(id);
-      showToast.success('Webhook deleted');
-      queryClient.invalidateQueries({ queryKey: ['webhooks', 'list'] });
-    } catch (err) {
-      const error = err as ApiError;
-      showToast.error(error.message || 'Failed to delete webhook');
-    } finally {
-      setDeletingId(null);
-    }
-  };
-
-  const toggleEvent = (event: string) => {
-    setSelectedEvents((prev) =>
-      prev.includes(event) ? prev.filter((e) => e !== event) : [...prev, event],
-    );
-  };
-
   return (
     <div className="space-y-6">
-      <Card>
-        <div className="mb-4 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-blue-100">
-              <Webhook className="h-5 w-5 text-blue-600" />
-            </div>
-            <div>
-              <h3 className="text-lg font-semibold text-[var(--text)]">Webhooks</h3>
-              <p className="text-sm text-[var(--text-muted)]">
-                Receive real-time HTTP notifications for platform events.
-              </p>
-            </div>
-          </div>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setShowCreateModal(true)}
-            tooltip="Create a new webhook endpoint"
-          >
-            <Plus className="mr-1 h-4 w-4" />
-            Add Webhook
-          </Button>
-        </div>
-
-        {isLoading ? (
-          <div className="py-4 text-center text-sm text-[var(--text-muted)]">
-            Loading webhooks...
-          </div>
-        ) : webhooks.length > 0 ? (
-          <div className="space-y-3">
-            {webhooks.map((wh) => (
-              <div key={wh.id} className="rounded-lg border border-[var(--border)]">
-                <div className="flex items-center justify-between p-3">
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2">
-                      <p className="truncate text-sm font-medium text-[var(--text)]">{wh.url}</p>
-                      <span
-                        className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${wh.isActive ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-600'}`}
-                      >
-                        {wh.isActive ? 'Active' : 'Inactive'}
-                      </span>
-                    </div>
-                    <p className="mt-0.5 text-xs text-[var(--text-muted)]">
-                      {wh.events.length} events
-                      {wh.description && ` \u00B7 ${wh.description}`}
-                      {wh.lastTriggeredAt &&
-                        ` \u00B7 Last triggered ${formatRelativeDate(wh.lastTriggeredAt)}`}
-                    </p>
-                  </div>
-                  <div className="ml-2 flex items-center gap-1">
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => handleToggle(wh)}
-                      tooltip={wh.isActive ? 'Disable webhook' : 'Enable webhook'}
-                    >
-                      {wh.isActive ? (
-                        <ToggleRight className="h-4 w-4 text-green-600" />
-                      ) : (
-                        <ToggleLeft className="h-4 w-4 text-gray-400" />
-                      )}
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => handleTest(wh.id)}
-                      isLoading={testingId === wh.id}
-                      tooltip="Send test event"
-                    >
-                      <Send className="h-4 w-4" />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => setExpandedWebhook(expandedWebhook === wh.id ? null : wh.id)}
-                      tooltip="View deliveries"
-                    >
-                      {expandedWebhook === wh.id ? (
-                        <ChevronUp className="h-4 w-4" />
-                      ) : (
-                        <ChevronDown className="h-4 w-4" />
-                      )}
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => setConfirmDeleteWebhookId(wh.id)}
-                      isLoading={deletingId === wh.id}
-                      tooltip="Delete this webhook"
-                    >
-                      <Trash2 className="h-4 w-4 text-red-500" />
-                    </Button>
-                  </div>
-                </div>
-                {expandedWebhook === wh.id && <WebhookDeliveries webhookId={wh.id} />}
-              </div>
-            ))}
-          </div>
-        ) : (
-          <p className="py-4 text-center text-sm text-[var(--text-muted)]">
-            No webhooks configured. Create one to receive event notifications.
-          </p>
-        )}
-      </Card>
-
-      {/* Secret display */}
-      {copiedSecret && (
-        <Modal
-          isOpen={!!copiedSecret}
-          onClose={() => setCopiedSecret(null)}
-          title="Webhook Secret"
-          footer={
-            <Button onClick={() => setCopiedSecret(null)} tooltip="Close secret dialog">
-              Done
-            </Button>
-          }
-        >
-          <p className="mb-3 text-sm text-[var(--text-muted)]">
-            Copy this secret now. It will not be shown again.
-          </p>
-          <div className="flex items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg-secondary)] p-3">
-            <code className="flex-1 font-mono text-xs break-all text-[var(--text)]">
-              {copiedSecret}
-            </code>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                navigator.clipboard.writeText(copiedSecret);
-                showToast.success('Copied!');
-              }}
-              tooltip="Copy secret to clipboard"
-            >
-              <Copy className="h-4 w-4" />
-            </Button>
-          </div>
-        </Modal>
-      )}
-
-      {/* Create Webhook Modal */}
-      <Modal
-        isOpen={showCreateModal}
-        onClose={() => setShowCreateModal(false)}
-        title="Add Webhook"
-        footer={
-          <div className="flex justify-end gap-2">
-            <Button
-              variant="outline"
-              onClick={() => setShowCreateModal(false)}
-              tooltip="Cancel webhook creation"
-            >
-              Cancel
-            </Button>
-            <Button
-              onClick={handleCreate}
-              isLoading={creating}
-              disabled={!newUrl || selectedEvents.length === 0}
-              tooltip="Create webhook endpoint"
-            >
-              Create Webhook
-            </Button>
-          </div>
-        }
-      >
-        <div className="space-y-4">
-          <Input
-            label="Endpoint URL"
-            placeholder="https://example.com/webhook"
-            value={newUrl}
-            onChange={(e) => setNewUrl(e.target.value)}
-          />
-          <Input
-            label="Description (optional)"
-            placeholder="e.g., Production webhook"
-            value={newDescription}
-            onChange={(e) => setNewDescription(e.target.value)}
-          />
-          <div>
-            <p className="mb-2 text-sm font-medium text-[var(--text)]">Events</p>
-            <div className="space-y-2">
-              {/* Employers get only their own company's events (adminOnly: none of theirs). */}
-              {WEBHOOK_EVENTS.filter((event) => !event.adminOnly).map((event) => (
-                <label key={event.value} className="flex cursor-pointer items-center gap-2">
-                  <input
-                    type="checkbox"
-                    checked={selectedEvents.includes(event.value)}
-                    onChange={() => toggleEvent(event.value)}
-                    className="rounded border-[var(--border)]"
-                  />
-                  <span className="text-sm text-[var(--text)]">{event.label}</span>
-                </label>
-              ))}
-            </div>
-          </div>
-        </div>
-      </Modal>
-
-      <ConfirmDialog
-        isOpen={!!confirmDeleteWebhookId}
-        onClose={() => setConfirmDeleteWebhookId(null)}
-        onConfirm={() => confirmDeleteWebhookId && handleDelete(confirmDeleteWebhookId)}
-        title="Delete Webhook"
-        message="Are you sure you want to delete this webhook? It will stop receiving all event notifications."
-        confirmLabel="Delete"
-      />
-    </div>
-  );
-}
-
-function WebhookDeliveries({ webhookId }: { webhookId: string }) {
-  const { data, isLoading } = useQuery({
-    queryKey: ['webhooks', webhookId, 'deliveries'],
-    queryFn: () => webhookService.getDeliveries(webhookId),
-  });
-
-  const deliveries: WebhookDelivery[] = data?.data?.items ?? [];
-
-  if (isLoading) {
-    return (
-      <div className="border-t border-[var(--border)] p-3 text-center text-xs text-[var(--text-muted)]">
-        Loading deliveries...
-      </div>
-    );
-  }
-
-  if (deliveries.length === 0) {
-    return (
-      <div className="border-t border-[var(--border)] p-3 text-center text-xs text-[var(--text-muted)]">
-        No deliveries yet.
-      </div>
-    );
-  }
-
-  return (
-    <div className="border-t border-[var(--border)]">
-      <div className="overflow-x-auto">
-        {/* Scrolls sideways on a phone instead of running off the page */}
-        <table className="w-full text-xs">
-          <thead>
-            <tr className="border-b border-[var(--border)] bg-[var(--bg-secondary)]">
-              <th className="px-3 py-2 text-left font-medium text-[var(--text-secondary)]">
-                Event
-              </th>
-              <th className="px-3 py-2 text-left font-medium text-[var(--text-secondary)]">
-                Status
-              </th>
-              <th className="px-3 py-2 text-left font-medium text-[var(--text-secondary)]">
-                Attempt
-              </th>
-              <th className="px-3 py-2 text-left font-medium text-[var(--text-secondary)]">Time</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-[var(--border)]">
-            {deliveries.slice(0, 10).map((d) => (
-              <tr key={d.id}>
-                <td className="px-3 py-2 text-[var(--text)]">{d.event}</td>
-                <td className="px-3 py-2">
-                  <span
-                    className={`inline-flex items-center rounded-full px-1.5 py-0.5 text-xs font-medium ${d.success ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}
-                  >
-                    {d.success ? `${d.statusCode}` : d.error?.substring(0, 30) || 'Failed'}
-                  </span>
-                </td>
-                <td className="px-3 py-2 text-[var(--text-muted)]">{d.attempt}</td>
-                <td className="px-3 py-2 text-[var(--text-muted)]">
-                  {formatRelativeDate(d.createdAt)}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <WebhooksPanel />
+      <ApiKeysPanel />
     </div>
   );
 }
@@ -2738,20 +2487,16 @@ function NotificationsTab() {
     },
     {
       key: 'inAppNotifications' as const,
-      label: 'In-App Notifications',
-      description: 'See notifications inside the app notification center',
+      label: 'In-App Pop-ups',
+      description:
+        "Show a pop-up while you're on Hire Adda. The bell keeps every notification either way",
       icon: <Bell className="h-5 w-5" />,
     },
     {
-      key: 'fcmNotifications' as const,
-      label: 'Mobile Push Notifications',
-      description: 'Get push notifications on your mobile device',
-      icon: <Smartphone className="h-5 w-5" />,
-    },
-    {
       key: 'webPushNotifications' as const,
-      label: 'Web Push Notifications',
-      description: 'Get real-time push notifications in your browser',
+      label: 'Browser Notifications',
+      description:
+        "Alerts from your browser on this computer or phone, even when Hire Adda isn't open",
       icon: <Monitor className="h-5 w-5" />,
     },
     {
@@ -2804,6 +2549,9 @@ function NotificationsTab() {
           ))}
         </div>
 
+        {/* Whether THIS browser shows them: the switch above is the account's */}
+        <BrowserPushStatus />
+
         <div className="mt-8 border-t border-[var(--border)] pt-8">
           <DigestPreferences role="employer" value={digestPrefs} onChange={setDigestPrefs} />
         </div>
@@ -2830,29 +2578,37 @@ function NotificationsTab() {
 // ---------------------------------------------------------------------------
 
 function PrivacyTab() {
+  const queryClient = useQueryClient();
   const { data: companyData } = useQuery({
     queryKey: QUERY_KEYS.EMPLOYERS.COMPANY,
     queryFn: () => employerService.getCompany(),
   });
+  const company = companyData?.data;
 
+  // The company's choice: while a review hides the company, the one kept for
+  // when the review ends (backend employer.service)
+  const saved = company ? (company.integrityPrevPublic ?? company.publicSearchable ?? true) : true;
+  const held = Boolean(company?.integrityStatus && company.integrityStatus !== 'CLEAR');
   const [showCompany, setShowCompany] = useState(true);
-  const [showContact, setShowContact] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
 
   useEffect(() => {
-    const d = companyData?.data as unknown as Record<string, unknown> | undefined;
-    if (d) {
-      if (typeof d.showCompany === 'boolean') setShowCompany(d.showCompany);
-      if (typeof d.showContact === 'boolean') setShowContact(d.showContact);
-    }
-  }, [companyData]);
+    setShowCompany(saved);
+  }, [saved]);
 
   const handleSave = async () => {
     setIsSaving(true);
     try {
-      await employerService.updateCompany({ showCompany, showContact });
-      showToast.success('Privacy settings saved');
+      await employerService.updateCompany({ showCompanyProfile: showCompany });
+      await queryClient.invalidateQueries({ queryKey: QUERY_KEYS.EMPLOYERS.COMPANY });
+      showToast.success(
+        held
+          ? 'Saved. It applies once the review of your company ends'
+          : showCompany
+            ? 'Your company page is shown'
+            : 'Your company page is hidden',
+      );
     } catch (err) {
       const error = err as ApiError;
       showToast.error(error.message || 'Failed to save privacy settings');
@@ -2877,19 +2633,19 @@ function PrivacyTab() {
         </div>
 
         <div className="space-y-4">
-          <label className="flex cursor-pointer items-center justify-between rounded-lg border border-[var(--border)] p-4 transition-colors hover:bg-[var(--bg-secondary)]">
-            <div className="flex items-center gap-3">
-              <Eye className="h-5 w-5 text-[var(--text-muted)]" />
-              <div>
-                <p className="text-sm font-medium text-[var(--text)]">
-                  Show company profile to candidates
-                </p>
+          <label className="flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-[var(--border)] p-4 transition-colors hover:bg-[var(--bg-secondary)]">
+            <div className="flex min-w-0 items-center gap-3">
+              <Eye className="h-5 w-5 shrink-0 text-[var(--text-muted)]" />
+              <div className="min-w-0">
+                <p className="text-sm font-medium text-[var(--text)]">Show company profile</p>
                 <p className="text-xs text-[var(--text-muted)]">
-                  Allow candidates to view your company profile and details
+                  Your company page, and your company in the companies directory and company search.
+                  When off, the page is hidden from everyone and candidates can&apos;t follow your
+                  company. Your jobs stay listed and candidates can still apply.
                 </p>
               </div>
             </div>
-            <div className="relative">
+            <div className="relative shrink-0">
               <input
                 type="checkbox"
                 checked={showCompany}
@@ -2901,29 +2657,51 @@ function PrivacyTab() {
             </div>
           </label>
 
-          <label className="flex cursor-pointer items-center justify-between rounded-lg border border-[var(--border)] p-4 transition-colors hover:bg-[var(--bg-secondary)]">
-            <div className="flex items-center gap-3">
-              <Eye className="h-5 w-5 text-[var(--text-muted)]" />
-              <div>
-                <p className="text-sm font-medium text-[var(--text)]">
-                  Show contact information on job postings
-                </p>
-                <p className="text-xs text-[var(--text-muted)]">
-                  Display your contact details on published job listings
-                </p>
-              </div>
-            </div>
-            <div className="relative">
-              <input
-                type="checkbox"
-                checked={showContact}
-                onChange={() => setShowContact(!showContact)}
-                className="peer sr-only"
-              />
-              <div className="peer-checked:bg-primary peer-focus-visible:ring-primary h-6 w-11 rounded-full bg-[var(--border)] transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-offset-2" />
-              <div className="absolute top-0.5 left-0.5 h-5 w-5 rounded-full bg-white shadow-sm transition-transform peer-checked:translate-x-5" />
-            </div>
-          </label>
+          {held ? (
+            <p className="flex items-start gap-2 rounded-lg border border-[var(--border)] bg-[var(--warning-light)] p-3 text-xs text-[var(--text)]">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--warning-dark)]" />
+              Your company page is hidden while we review your company. What you choose here applies
+              once the review ends.
+            </p>
+          ) : (
+            saved &&
+            company?.slug && (
+              <Link
+                href={`/companies/${encodeURIComponent(company.slug)}`}
+                className="text-primary inline-flex text-sm font-medium hover:underline"
+              >
+                View your company page
+              </Link>
+            )
+          )}
+
+          {/* The contact on job pages has its own, working settings */}
+          <div className="flex items-start gap-3 rounded-lg bg-[var(--bg-secondary)] p-4">
+            <Phone className="mt-0.5 h-5 w-5 shrink-0 text-[var(--text-muted)]" />
+            <p className="text-xs text-[var(--text-secondary)]">
+              Contact details on your job pages are set in your{' '}
+              <Link
+                href={`${ROUTES.EMPLOYER.PROFILE}?section=contact`}
+                className="text-primary font-medium hover:underline"
+              >
+                company profile, Contact section
+              </Link>
+              : showing the hiring team on your job pages, and sharing contact details with
+              shortlisted candidates.
+            </p>
+          </div>
+        </div>
+
+        <div className="mt-6 flex justify-end">
+          <Button
+            variant="primary"
+            isLoading={isSaving}
+            disabled={!company || showCompany === saved}
+            onClick={handleSave}
+            tooltip="Save privacy settings"
+          >
+            Save Privacy Settings
+          </Button>
         </div>
       </Card>
 
@@ -2965,17 +2743,6 @@ function PrivacyTab() {
           Request Data Export
         </Button>
       </Card>
-
-      <div className="flex justify-end">
-        <Button
-          variant="primary"
-          isLoading={isSaving}
-          onClick={handleSave}
-          tooltip="Save privacy settings"
-        >
-          Save Privacy Settings
-        </Button>
-      </div>
     </div>
   );
 }

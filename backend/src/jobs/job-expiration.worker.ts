@@ -26,8 +26,11 @@ const LOCK_TTL_SECONDS = 600;
  * trigger notes the status change so the search sync removes the document and
  * bumps the job's cache tags within seconds.
  *
- * The owner hears about it in-app and by email. A company without an owner
- * (the unclaimed company profiles external jobs will bring) gets nothing.
+ * The owner hears about it in-app, by push, email and WhatsApp (the email
+ * and WhatsApp since 11 Nov 2026: it listed email and sent none), and the
+ * applicants still in the running are told the job closed. A company
+ * without an owner (the unclaimed company profiles external jobs will
+ * bring) gets nothing.
  */
 export async function handleJobExpiration(job: Job) {
   logger.info(`Processing job expiration check ${job.id}`);
@@ -65,7 +68,7 @@ async function expireDueJobs(): Promise<{ expired: number; batches: number; more
         salaryMax: true,
         industry: true,
         location: true,
-        company: { select: { userId: true } },
+        company: { select: { userId: true, companyName: true } },
       },
       orderBy: { expiresAt: 'asc' },
       take: BATCH_SIZE,
@@ -106,18 +109,16 @@ async function expireDueJobs(): Promise<{ expired: number; batches: number; more
     for (const expiredJob of due) {
       if (!endedIds.has(expiredJob.id)) continue;
       announceJobClosed(expiredJob, JobCloseReason.DEADLINE);
+      // Applicants still in the running hear it closed, as when the employer closes it
+      if (expiredJob.company) {
+        notificationService
+          .notifyJobClosed(expiredJob.id, expiredJob.title, expiredJob.company.companyName)
+          .catch(() => {});
+      }
       const ownerId = expiredJob.company?.userId;
       if (!ownerId) continue;
       notificationService
-        .send({
-          userId: ownerId,
-          title: 'Job Expired',
-          message: `Your job posting "${expiredJob.title}" has expired.`,
-          type: 'WARNING',
-          category: 'job',
-          link: `/employer/jobs/${expiredJob.id}`,
-          channels: ['in_app', 'email', 'fcm', 'web_push'],
-        })
+        .notifyJobExpired(ownerId, { id: expiredJob.id, title: expiredJob.title })
         .catch(() => {});
     }
 

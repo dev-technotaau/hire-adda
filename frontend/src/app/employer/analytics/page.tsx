@@ -671,6 +671,9 @@ export default function EmployerAnalyticsPage() {
                       Views
                     </th>
                     <th className="px-4 py-3 text-right font-medium text-[var(--text-secondary)]">
+                      Shares
+                    </th>
+                    <th className="px-4 py-3 text-right font-medium text-[var(--text-secondary)]">
                       Applications
                     </th>
                     <th className="px-4 py-3 text-right font-medium text-[var(--text-secondary)]">
@@ -692,6 +695,9 @@ export default function EmployerAnalyticsPage() {
                       </td>
                       <td className="px-4 py-3 text-right text-[var(--text-secondary)]">
                         {formatNumber(job.views)}
+                      </td>
+                      <td className="px-4 py-3 text-right text-[var(--text-secondary)]">
+                        {formatNumber(job.shares ?? 0)}
                       </td>
                       <td className="px-4 py-3 text-right text-[var(--text-secondary)]">
                         {formatNumber(job.applications)}

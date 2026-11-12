@@ -29,6 +29,7 @@ import { NotFoundError } from '../exceptions';
 import { listOrderBy, type ListSort } from '../utils/list-sort';
 import { ROLE_LABEL, effectivePermissions } from '../config/team-permissions';
 import { coveredSeatIds, keptOffMatcher, seatSummary } from './team.service';
+import { teamSeatAllowance, type SeatEntitlement } from './employer-context.service';
 
 const S = TeamMemberStatus;
 
@@ -198,12 +199,18 @@ export async function listTeams(args: ListTeamsArgs = {}) {
   const formerBy = count(formerGroups);
   const requestsBy = count(requestGroups);
   const lastBy = new Map(lastActivity.map((r) => [r.companyId, r._max.createdAt]));
-  const plans = new Map<string, { names: string[]; multiSeat: boolean; seats: number }>();
+  // Each owner's active plans, as the seat rule reads them (teamSeatAllowance)
+  const plans = new Map<string, { names: string[]; seats: SeatEntitlement[] }>();
   for (const e of ents) {
-    const p = plans.get(e.userId) ?? { names: [], multiSeat: false, seats: 0 };
+    const p = plans.get(e.userId) ?? { names: [], seats: [] };
     p.names.push(e.plan.name);
-    if (e.plan.features.length) p.multiSeat = true;
-    for (const r of e.resources) p.seats += r.allocated + r.carriedForward;
+    p.seats.push({
+      features: e.plan.features.map((f) => ({ key: f.key, included: true })),
+      resources: e.resources.map((r) => ({
+        unit: ResourceUnit.SEAT,
+        totalAllocated: r.allocated + r.carriedForward,
+      })),
+    });
     plans.set(e.userId, p);
   }
 
@@ -221,7 +228,8 @@ export async function listTeams(args: ListTeamsArgs = {}) {
     }
     const plan = plans.get(c.userId);
     const used = 1 + active + suspended;
-    const seatLimit = plan?.multiSeat ? (plan.seats > 1 ? plan.seats : null) : 1;
+    const allowance = teamSeatAllowance(plan?.seats ?? []);
+    const seatLimit = allowance.limit;
     return [
       {
         companyId: c.id,
@@ -243,7 +251,7 @@ export async function listTeams(args: ListTeamsArgs = {}) {
         totalSeats: used,
         ownerHasActivePlan: Boolean(plan),
         planNames: plan?.names ?? [],
-        multiSeat: Boolean(plan?.multiSeat),
+        multiSeat: allowance.multiSeat,
         seatLimit,
         /** More people than the plan covers (some members wait for a seat) */
         overLimit: used > 1 && seatLimit !== null && used > seatLimit,

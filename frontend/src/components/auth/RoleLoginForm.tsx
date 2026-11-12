@@ -43,6 +43,25 @@ import type { Role } from '@/types/auth';
 import type { ApiError } from '@/types/api';
 import type { FaqAudience, FaqPageContext } from '@/data/faqs';
 import { safeRedirectPath } from '@/lib/safe-redirect';
+import { handOffAuthEmail } from '@/lib/auth-email-handoff';
+import { analytics } from '@/lib/analytics/track';
+import {
+  errorCodeOf,
+  formFailed,
+  formSucceeded,
+  trackFunnelStep,
+  useFunnelStep,
+} from '@/lib/analytics/funnel';
+import { PRIVATE } from '@/lib/analytics/privacy';
+
+/** Conversion tracking: a sign-in that went through (the API records it too) */
+function signedIn(method: string, role: string): void {
+  // A staff account signing in here isn't a conversion
+  if (role === 'ADMIN' || role === 'SUPER_ADMIN') return;
+  trackFunnelStep('login', 'success');
+  formSucceeded('login');
+  analytics.track({ name: 'login', props: { method, role } });
+}
 
 type Step = 'email' | 'password' | 'mfa' | 'mfa-recovery';
 
@@ -127,6 +146,9 @@ export default function RoleLoginForm({
   // Past the password or passkey only the code is left: another way in, or a new account, would
   // just lead back to it.
   const askingForCode = step === 'mfa' || step === 'mfa-recovery';
+  // Conversion tracking: the form shown, the code asked for (src/tracking)
+  useFunnelStep('login', 'form');
+  useFunnelStep('login', step === 'mfa' ? 'mfa' : null);
 
   const {
     register,
@@ -150,6 +172,7 @@ export default function RoleLoginForm({
   // its submit event in this slot, hence `unknown`.)
   const onSubmit = async (data: LoginFormData, code?: unknown) => {
     setIsLoading(true);
+    trackFunnelStep('login', 'submitted');
     try {
       const loginData = {
         ...data,
@@ -172,12 +195,15 @@ export default function RoleLoginForm({
 
       showToast.success('Welcome back!');
       const userRole = res.data.user.role as Role;
+      signedIn(mfaRequired ? 'email_mfa' : 'email', userRole);
       router.push(redirect || ROLE_DASHBOARDS[userRole]);
     } catch (err) {
       const error = err as ApiError;
+      formFailed('login', errorCodeOf(err), { step: mfaRequired ? 'mfa' : 'password' });
       if (error.code === 'EMAIL_NOT_VERIFIED') {
-        const loginEmail = getValues('email');
-        router.push(`${ROUTES.AUTH.VERIFY_EMAIL}?email=${encodeURIComponent(loginEmail)}`);
+        // The email goes by sessionStorage: an address is seen by the tags
+        handOffAuthEmail(getValues('email'));
+        router.push(ROUTES.AUTH.VERIFY_EMAIL);
         return;
       }
       showToast.error(error.message || 'Login failed');
@@ -202,6 +228,7 @@ export default function RoleLoginForm({
 
   const handlePasskeyLogin = async () => {
     setPasskeyLoading(true);
+    trackFunnelStep('login', 'submitted');
     try {
       const optionsRes = await webauthnService.getAuthenticationOptions();
       const options = optionsRes.data;
@@ -229,10 +256,12 @@ export default function RoleLoginForm({
       broadcastLogin(authData.user);
       showToast.success('Welcome back!');
       const userRole = authData.user.role as Role;
+      signedIn('passkey', userRole);
       router.push(redirect || ROLE_DASHBOARDS[userRole]);
     } catch (err) {
       const error = err as Error;
       if (error.name !== 'NotAllowedError') {
+        formFailed('login', errorCodeOf(err), { step: 'passkey' });
         showToast.error(error.message || 'Passkey authentication failed');
       }
     } finally {
@@ -253,9 +282,11 @@ export default function RoleLoginForm({
       broadcastLogin(authData.user);
       showToast.success('Welcome back!');
       const userRole = authData.user.role as Role;
+      signedIn('passkey_mfa', userRole);
       router.push(redirect || ROLE_DASHBOARDS[userRole]);
     } catch (err) {
       const error = err as ApiError;
+      formFailed('login', errorCodeOf(err), { step: 'mfa' });
       // Expired, or too many wrong codes: the passkey step has to be redone.
       if (error.code === 'MFA_SESSION_EXPIRED') {
         setPasskeyMfaRequired(false);
@@ -310,10 +341,12 @@ export default function RoleLoginForm({
         broadcastLogin(user);
         showToast.success('MFA has been disabled. You are now logged in.');
         const userRole = user.role as Role;
+        signedIn('mfa_recovery', userRole);
         router.push(redirect || ROLE_DASHBOARDS[userRole]);
       }
     } catch (err) {
       const error = err as ApiError;
+      formFailed('login', errorCodeOf(err), { step: 'mfa_recovery' });
       showToast.error(error.message || 'Invalid or expired recovery code');
     } finally {
       setRecoveryLoading(false);
@@ -388,7 +421,7 @@ export default function RoleLoginForm({
         {/* <Divider label="OR" className="my-6" /> */}
 
         {/* Step-wise Form */}
-        <form onSubmit={handleFormSubmit}>
+        <form onSubmit={handleFormSubmit} data-track-form="login">
           <AnimatePresence mode="wait">
             {step === 'email' && (
               <motion.div
@@ -430,7 +463,9 @@ export default function RoleLoginForm({
               >
                 <div className="mb-4 flex items-center gap-2 rounded-lg bg-[var(--bg-secondary)] px-3 py-2">
                   <Mail className="h-4 w-4 text-[var(--text-muted)]" />
-                  <span className="text-sm text-[var(--text-secondary)]">{getValues('email')}</span>
+                  <span className="text-sm text-[var(--text-secondary)]" {...PRIVATE}>
+                    {getValues('email')}
+                  </span>
                   <Tooltip content="Change email address">
                     <button
                       type="button"
@@ -448,7 +483,8 @@ export default function RoleLoginForm({
                   <Checkbox label="Remember me" {...register('rememberMe')} />
                   <Tooltip content="Reset your password">
                     <Link
-                      href={`${ROUTES.AUTH.FORGOT_PASSWORD}?email=${encodeURIComponent(getValues('email') || '')}`}
+                      href={ROUTES.AUTH.FORGOT_PASSWORD}
+                      onClick={() => handOffAuthEmail(getValues('email'))}
                       className="text-primary hover:text-primary-hover text-sm whitespace-nowrap"
                     >
                       Forgot password?
@@ -617,7 +653,8 @@ export default function RoleLoginForm({
                     <div className="mt-2 text-right">
                       <Tooltip content="Reset your password">
                         <Link
-                          href={`${ROUTES.AUTH.FORGOT_PASSWORD}?email=${encodeURIComponent(getValues('email') || '')}`}
+                          href={ROUTES.AUTH.FORGOT_PASSWORD}
+                          onClick={() => handOffAuthEmail(getValues('email'))}
                           className="text-primary hover:text-primary-hover text-sm whitespace-nowrap"
                         >
                           Forgot password?

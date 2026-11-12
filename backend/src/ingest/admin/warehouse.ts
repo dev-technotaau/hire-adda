@@ -28,6 +28,7 @@ import {
 import { warehouseFilterSchema, warehouseWhere } from '../warehouse/filters';
 import { countsBy, pageArgs, paged, serialiseLink } from './util';
 import { withShownTitle } from '../pipeline/title';
+import { SHARED_COUNT } from '../../services/job-share.service';
 
 /**
  * The Warehouse page (free-routes §3.14): every fetched record with its
@@ -180,7 +181,10 @@ export async function recordDetail(id: string) {
           closedReason: true,
           externalApplyUrl: true,
           companyId: true,
-          _count: { select: { outboundClicks: true, savedBy: true, reports: true } },
+          // Links people shared (job-share.service), beside its views
+          _count: {
+            select: { outboundClicks: true, savedBy: true, reports: true, shares: SHARED_COUNT },
+          },
         },
       },
     },

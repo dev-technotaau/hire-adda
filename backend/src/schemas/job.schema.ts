@@ -235,7 +235,18 @@ export const createJobSchema = z.object({
         message: 'External apply URL is required when apply method is EXTERNAL_URL',
         path: ['externalApplyUrl'],
       }
-    ),
+    )
+    // Applications by email go to the contact email; without it candidates
+    // are told the address is unavailable
+    .refine((data) => data.applyMethod !== 'EMAIL' || Boolean(data.contactEmail?.trim()), {
+      message: 'A contact email is required when candidates apply by email',
+      path: ['contactEmail'],
+    })
+    // A walk-in job tells candidates where to go
+    .refine((data) => data.applyMethod !== 'WALK_IN' || Boolean(data.walkInVenue?.trim()), {
+      message: 'A walk-in venue is required when candidates apply by walking in',
+      path: ['walkInVenue'],
+    }),
 });
 
 // --- Update job schema ---
@@ -349,6 +360,28 @@ export const updateJobSchema = z.object({
       {
         message: 'External apply URL is required when apply method is EXTERNAL_URL',
         path: ['externalApplyUrl'],
+      }
+    )
+    // As on create, but only for a value the edit sends: a partial update
+    // that leaves the email or venue out keeps the saved one.
+    .refine(
+      (data) =>
+        data.applyMethod !== 'EMAIL' ||
+        data.contactEmail === undefined ||
+        Boolean(data.contactEmail.trim()),
+      {
+        message: 'A contact email is required when candidates apply by email',
+        path: ['contactEmail'],
+      }
+    )
+    .refine(
+      (data) =>
+        data.applyMethod !== 'WALK_IN' ||
+        data.walkInVenue === undefined ||
+        Boolean(data.walkInVenue.trim()),
+      {
+        message: 'A walk-in venue is required when candidates apply by walking in',
+        path: ['walkInVenue'],
       }
     ),
 });

@@ -44,6 +44,8 @@ export const API = {
   },
   CANDIDATES: {
     ME: '/candidates/me',
+    /** My profile as an employer sees it (?contact=locked|visible) */
+    EMPLOYER_VIEW: '/candidates/me/employer-view',
     DASHBOARD: '/candidates/me/dashboard',
     COMPLETENESS: '/candidates/me/completeness',
     RESUME: '/candidates/me/resume',
@@ -65,8 +67,15 @@ export const API = {
   EMPLOYERS: {
     DASHBOARD: '/employers/dashboard',
     ME: '/employers/me',
+    /** The company page as candidates see it, and its Jobs tab */
+    PREVIEW: '/employers/me/preview',
+    PREVIEW_JOBS: '/employers/me/preview/jobs',
     LOGO: '/employers/me/logo',
     COVER_IMAGE: '/employers/me/cover-image',
+    /** The company page's Gallery photos (12 Nov 2026) */
+    OFFICE_PHOTOS: '/employers/me/office-photos',
+    OFFICE_PHOTOS_ORDER: '/employers/me/office-photos/order',
+    OFFICE_PHOTO: (id: string) => `/employers/me/office-photos/${encodeURIComponent(id)}`,
     PROFILE_VIEWS: '/employers/me/profile-views',
     ENGAGEMENT_METRICS: '/employers/engagement-metrics',
     COMPLETENESS: '/employers/me/completeness',
@@ -76,6 +85,8 @@ export const API = {
     SAVE_CANDIDATE: (id: string) => `/saved-candidates/${id}/toggle`, // Matches saved-candidate.routes.ts
     SAVED_CANDIDATES: '/saved-candidates', // Matches saved-candidate.routes.ts
     SAVED_CANDIDATE_NOTES: (id: string) => `/saved-candidates/${id}/notes`,
+    SAVED_CANDIDATES_BULK_SAVE: '/saved-candidates/bulk-save',
+    SAVED_CANDIDATES_BULK_REMOVE: '/saved-candidates/bulk-remove',
     SHORTLIST_CANDIDATE: (candidateId: string) => `/employers/candidates/${candidateId}/shortlist`,
     SELECT_CANDIDATE: (candidateId: string) => `/employers/candidates/${candidateId}/select`,
     BULK_EXPORT_CANDIDATES: '/employers/candidates/bulk-export',
@@ -561,6 +572,13 @@ export const API = {
     REVOKE: (id: string) => `/verifications/${id}/revoke`,
     REVOKE_COMPANY: (userId: string) => `/verifications/company/${userId}/revoke`,
     APPROVERS: (id: string) => `/verifications/${id}/approvers`,
+    /** Super admins: verified companies due a GSTIN re-check */
+    GST_RECHECKS: '/verifications/gst-rechecks',
+    /** Super admins: re-check one with the registry (one paid lookup) */
+    GST_RECHECK_REGISTRY: (companyId: string) =>
+      `/verifications/gst-rechecks/${companyId}/registry`,
+    /** Super admins: record a re-check done by hand on the GST portal */
+    GST_RECHECK_MANUAL: (companyId: string) => `/verifications/gst-rechecks/${companyId}/manual`,
   },
   SAVED_SEARCHES: {
     CREATE: '/saved-searches',
@@ -572,6 +590,9 @@ export const API = {
     AUTOCOMPLETE: '/search/autocomplete',
     SUGGEST: '/search/suggest',
     SUGGEST_SKILLS: '/search/suggest/skills',
+    SUGGEST_SKILLS_FOR_TITLE: '/search/suggest/skills-for-title',
+    SUGGEST_ROLES_FOR_TITLE: '/search/suggest/roles-for-title',
+    SUGGEST_GROUPS: '/search/suggest/groups',
     SUGGEST_LOCATIONS: '/search/suggest/locations',
     SUGGEST_COMPANIES: '/search/suggest/companies',
     SUGGEST_TITLES: '/search/suggest/titles',
@@ -593,9 +614,35 @@ export const API = {
   },
   WEBHOOKS: {
     BASE: '/webhooks',
+    CATALOG: '/webhooks/catalog',
     DETAIL: (id: string) => `/webhooks/${id}`,
     DELIVERIES: (id: string) => `/webhooks/${id}/deliveries`,
+    DELIVERY: (id: string, deliveryId: string) => `/webhooks/${id}/deliveries/${deliveryId}`,
+    RESEND: (id: string, deliveryId: string) => `/webhooks/${id}/deliveries/${deliveryId}/resend`,
     TEST: (id: string) => `/webhooks/${id}/test`,
+    ROTATE_SECRET: (id: string) => `/webhooks/${id}/rotate-secret`,
+  },
+  /** A company's keys for the read-only integrations API (11 Nov 2026) */
+  API_KEYS: {
+    BASE: '/api-keys',
+    DETAIL: (id: string) => `/api-keys/${id}`,
+  },
+  /** Super Admin → Webhooks: every company's webhook URLs and API keys */
+  SUPER_ADMIN_WEBHOOKS: {
+    OVERVIEW: '/super-admin/webhooks/overview',
+    CATALOG: '/super-admin/webhooks/catalog',
+    ENDPOINTS: '/super-admin/webhooks/endpoints',
+    ENDPOINT: (id: string) => `/super-admin/webhooks/endpoints/${id}`,
+    DELIVERIES: (id: string) => `/super-admin/webhooks/endpoints/${id}/deliveries`,
+    DELIVERY: (id: string, deliveryId: string) =>
+      `/super-admin/webhooks/endpoints/${id}/deliveries/${deliveryId}`,
+    RESEND: (id: string, deliveryId: string) =>
+      `/super-admin/webhooks/endpoints/${id}/deliveries/${deliveryId}/resend`,
+    DISABLE: (id: string) => `/super-admin/webhooks/endpoints/${id}/disable`,
+    ENABLE: (id: string) => `/super-admin/webhooks/endpoints/${id}/enable`,
+    API_KEYS: '/super-admin/webhooks/api-keys',
+    REVOKE_KEY: (id: string) => `/super-admin/webhooks/api-keys/${id}/revoke`,
+    SETTINGS: '/super-admin/webhooks/settings',
   },
   CANDIDATES_EXTRA: {
     PARSE_RESUME: '/candidates/me/resume/parse',

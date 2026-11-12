@@ -8,6 +8,7 @@ import {
   Briefcase,
   MapPin,
   Eye,
+  Share2,
   Users,
   Star,
   Clock,
@@ -38,6 +39,7 @@ import JobContactVisibility from '@/components/jobs/JobContactVisibility';
 import JobMatchedCandidates from '@/components/jobs/JobMatchedCandidates';
 import JobReviewBanner from '@/components/jobs/JobReviewBanner';
 import JobReviewStatus from '@/components/jobs/JobReviewStatus';
+import JobShareButton from '@/components/jobs/JobShareButton';
 import { showToast } from '@/components/ui/Toast';
 import { jobService } from '@/services/job.service';
 import { useRecommendedCandidates } from '@/hooks/use-recommendations';
@@ -276,6 +278,10 @@ export default function JobDetailPage() {
                   <Eye className="h-4 w-4" /> {job.views} views
                 </span>
                 <span className="flex items-center gap-1.5">
+                  <Share2 className="h-4 w-4" /> {job.shareCount ?? 0}{' '}
+                  {(job.shareCount ?? 0) === 1 ? 'share' : 'shares'}
+                </span>
+                <span className="flex items-center gap-1.5">
                   <Users className="h-4 w-4" /> {job._applicationCount ?? 0} applications
                 </span>
                 <span className="flex items-center gap-1.5">
@@ -319,6 +325,13 @@ export default function JobDetailPage() {
               </div>
             </div>
             <div className="flex shrink-0 flex-wrap items-center gap-2">
+              {/* Share the live job's public page (lib/job-share.ts); none for a draft */}
+              <JobShareButton
+                job={job}
+                surface="EMPLOYER_JOB_PAGE"
+                variant="button"
+                buttonVariant="outline"
+              />
               {canSearchCandidates && (
                 <Tooltip content="Find candidates that match this job">
                   <Link
@@ -511,8 +524,8 @@ export default function JobDetailPage() {
             </Card>
           )}
 
-        {/* Quick Stats */}
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+        {/* Quick Stats (six: three a row, then one row on a wide screen) */}
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
           <Card>
             <div className="flex items-center gap-3">
               <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-[var(--info-light)]">
@@ -521,6 +534,17 @@ export default function JobDetailPage() {
               <div>
                 <p className="text-2xl font-bold text-[var(--text)]">{job.views}</p>
                 <p className="text-xs text-[var(--text-muted)]">Total Views</p>
+              </div>
+            </div>
+          </Card>
+          <Card>
+            <div className="flex items-center gap-3">
+              <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-[var(--info-light)]">
+                <Share2 className="text-primary h-5 w-5" />
+              </div>
+              <div>
+                <p className="text-2xl font-bold text-[var(--text)]">{job.shareCount ?? 0}</p>
+                <p className="text-xs text-[var(--text-muted)]">Shares</p>
               </div>
             </div>
           </Card>

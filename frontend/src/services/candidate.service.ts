@@ -16,9 +16,11 @@ import type {
   ResumeUploadResponse,
   ProfileBoostStatus,
   ActivateProfileBoostResponse,
+  CandidateEmployerViewPreview,
 } from '@/types/candidate';
 import type { Job } from '@/types/job';
 import type { ParsedResumeData, ResumeParseQuota, ResumeParseStart } from '@/types/resume-parse';
+import { analytics } from '@/lib/analytics/track';
 
 /**
  * Mirrors `backend/src/config/resume-templates.ts:ResumeTemplateConfig`.
@@ -42,6 +44,18 @@ export interface ResumeGenerateOptions {
 }
 
 export const candidateService = {
+  /**
+   * My profile as an employer's page shows it (Preview as employer): with
+   * the contact locked (the CV database) or visible (unlocked, or a company
+   * I applied to). Counts no profile view.
+   */
+  async getEmployerViewPreview(
+    contact: 'locked' | 'visible',
+  ): Promise<ApiResponse<CandidateEmployerViewPreview>> {
+    const res = await api.get(API.CANDIDATES.EMPLOYER_VIEW, { params: { contact } });
+    return res.data;
+  },
+
   async getProfile(): Promise<ApiResponse<CandidateProfile>> {
     const res = await api.get(API.CANDIDATES.ME);
     const body = res.data;
@@ -96,6 +110,8 @@ export const candidateService = {
     const res = await api.post(API.CANDIDATES.RESUME, formData, {
       headers: { 'Content-Type': 'multipart/form-data' },
     });
+    // Conversion: a resume uploaded (the API records it too)
+    analytics.track({ name: 'resume_uploaded', props: { type: file.type || 'unknown' } });
     const body = res.data;
     return {
       ...body,
@@ -248,6 +264,11 @@ export const candidateService = {
 
   async createJobAlert(data: CreateJobAlertRequest): Promise<ApiResponse<JobAlert>> {
     const res = await api.post(API.CANDIDATES_EXTRA.JOB_ALERTS, data);
+    // Conversion: a job alert set up (every page that makes one comes here)
+    analytics.track({
+      name: 'job_alert_created',
+      props: { frequency: String(data.frequency ?? 'unknown') },
+    });
     return res.data;
   },
 

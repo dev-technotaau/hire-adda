@@ -356,6 +356,7 @@ export default function CannedRepliesPage() {
 
         <Card>
           <Input
+            type="search"
             placeholder="Search title, shortcut or keyword…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}

@@ -9,11 +9,23 @@ import Input from '@/components/ui/Input';
 import ServerSuggestionInput from '@/components/ui/ServerSuggestionInput';
 import Select from '@/components/ui/Select';
 import Tag from '@/components/ui/Tag';
+import { useSkillsForTitle } from '@/hooks/use-suggestions';
 import type { ProfileSectionProps } from './types';
 import type { SkillWithProficiency, ITSkillEntry } from '@/types/candidate';
 
 export default function SkillsSection({ form, updateField }: ProfileSectionProps) {
   const [skillInput, setSkillInput] = useState('');
+
+  // The skills jobs for their role ask for most (their current role, else
+  // their latest one, else the first role they want), not yet added
+  const roleSkills = useSkillsForTitle(
+    form.currentRole?.trim() ||
+      (form.experience || []).find((e) => e.role?.trim())?.role ||
+      form.preferredRoleCategories?.[0] ||
+      '',
+  );
+  const added = new Set((form.skills || []).map((s) => s.toLowerCase()));
+  const skillsForRole = roleSkills.skills.filter((s) => !added.has(s.toLowerCase()));
 
   const addSkill = () => {
     const skill = skillInput.trim();
@@ -74,6 +86,7 @@ export default function SkillsSection({ form, updateField }: ProfileSectionProps
               <ServerSuggestionInput
                 category="skill"
                 placeholder="Add a skill (e.g. React, Python)"
+                contextual={skillsForRole}
                 value={skillInput}
                 onChange={setSkillInput}
                 onSelect={(val) => {

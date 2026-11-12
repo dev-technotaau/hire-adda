@@ -1,9 +1,12 @@
 import crypto from 'crypto';
 import path from 'path';
 import {
+  AccountType,
+  CompanyClaimRelationship,
   Prisma,
   Role,
   TeamMemberStatus,
+  VerificationDocumentKind,
   VerificationStatus,
   VerificationType,
 } from '@prisma/client';
@@ -21,7 +24,14 @@ import { publishEvent } from '../kafka/producer';
 import { KafkaTopics } from '../kafka/topics';
 import { checkGstin, gstinProblem, normalizeGstin } from '../utils/gstin';
 import { inspectDocument, forensicsOf, type DocumentForensics } from '../utils/document-forensics';
-import { legalIdentityChecks, type IdentityCheck } from '../utils/legal-identity';
+import {
+  PAN_PATTERN,
+  legalIdentityChecks,
+  normalizeLegalCode,
+  panTypeProblem,
+  registeredEntitySuffix,
+  type IdentityCheck,
+} from '../utils/legal-identity';
 import { isIdentityBlocked } from './company-identity.service';
 import { listOrderBy, type ListSort } from '../utils/list-sort';
 import { settleWorkItem, workItem } from './staff-work-items';
@@ -75,7 +85,66 @@ export const SLA_HOURS: Record<VerificationType, number> = {
 };
 
 /** These need a document; employment can be confirmed with the previous employer instead. */
-const DOCUMENT_REQUIRED: VerificationType[] = [GST, IDENTITY];
+// An employment check needs proof too (10 Nov 2026): employers see "Employment
+// verified at …", so a job is never verified on the candidate's word
+const DOCUMENT_REQUIRED: VerificationType[] = [GST, IDENTITY, EMPLOYMENT];
+/** A candidate's employment checks open at once (one per company). */
+const MAX_OPEN_EMPLOYMENT_CHECKS = 3;
+
+/** A company's Verified badge lasts this long, then it verifies again (verification-maintenance.ts). */
+export const VERIFICATION_VALID_DAYS = 730;
+/** A renewal request may be made this many days before the badge runs out. */
+export const RENEWAL_OPENS_DAYS = 60;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** When a badge granted at `verifiedAt` runs out (null: no date on record). */
+export function badgeExpiresAt(verifiedAt: Date | null | undefined): Date | null {
+  return verifiedAt ? new Date(verifiedAt.getTime() + VERIFICATION_VALID_DAYS * DAY_MS) : null;
+}
+
+/** A verified company within its renewal window may ask for verification again. */
+function renewalOpen(profile: { isVerified: boolean; verifiedAt: Date | null } | null): boolean {
+  const expires = profile?.isVerified ? badgeExpiresAt(profile.verifiedAt) : null;
+  return Boolean(expires && Date.now() >= expires.getTime() - RENEWAL_OPENS_DAYS * DAY_MS);
+}
+
+const { COMPANY_PAN, REGISTRATION_CERTIFICATE, AUTHORISATION_LETTER } = VerificationDocumentKind;
+
+/**
+ * The company's papers on a company account's identity request, by upload
+ * field (see companyProofRules). The request's own document, the person's
+ * ID, stays on the request.
+ */
+export const COMPANY_DOCUMENT_FIELDS = [
+  { field: 'companyPan', kind: COMPANY_PAN },
+  { field: 'registrationDocument', kind: REGISTRATION_CERTIFICATE },
+  { field: 'authorisationLetter', kind: AUTHORISATION_LETTER },
+] as const;
+
+/** Papers a government body issues: their forensics are judged more strictly (as for a claim). */
+const OFFICIAL_KINDS: VerificationDocumentKind[] = [COMPANY_PAN, REGISTRATION_CERTIFICATE];
+
+/**
+ * All of a request's files together, as for a company claim: each file may
+ * be 5 MB (the upload route), and the four on a company's identity request
+ * would otherwise come to 20 MB, the most the web proxies accept.
+ */
+const MAX_TOTAL_BYTES = 15 * 1024 * 1024;
+export type CompanyDocumentField = (typeof COMPANY_DOCUMENT_FIELDS)[number]['field'];
+/** The company's papers as uploaded, by field. */
+export type CompanyDocumentFiles = Partial<Record<CompanyDocumentField, Express.Multer.File>>;
+
+/** The requester's role at the company: the same choices as a company claim. */
+const COMPANY_ROLES: string[] = Object.values(CompanyClaimRelationship);
+/** Roles that must show a letter authorising them to act for the company. */
+const NEEDS_AUTHORISATION: string[] = [
+  CompanyClaimRelationship.AUTHORISED_SIGNATORY,
+  CompanyClaimRelationship.HR_TALENT,
+  CompanyClaimRelationship.EMPLOYEE,
+];
+/** Whether a role needs the authorisation letter (an unknown one does). */
+const needsAuthorisation = (role: unknown): boolean =>
+  typeof role !== 'string' || !COMPANY_ROLES.includes(role) || NEEDS_AUTHORISATION.includes(role);
 
 const DOCUMENT_FOLDER = 'verification-docs';
 /** How long a previous employer's confirm/deny link works. */
@@ -107,6 +176,8 @@ export const VERIFICATION_EVENT = {
   EMPLOYER_CONFIRMED: 'EMPLOYER_CONFIRMED',
   EMPLOYER_DENIED: 'EMPLOYER_DENIED',
   DOCUMENT_VIEWED: 'DOCUMENT_VIEWED',
+  /** The files were deleted under the retention rule (verification-maintenance.ts) */
+  DOCUMENTS_PURGED: 'DOCUMENTS_PURGED',
 } as const;
 
 const E = VERIFICATION_EVENT;
@@ -122,6 +193,7 @@ const REQUESTER_EVENTS = new Set<string>([
   E.EMPLOYER_CONTACTED,
   E.EMPLOYER_CONFIRMED,
   E.EMPLOYER_DENIED,
+  E.DOCUMENTS_PURGED,
 ]);
 
 /** Steps whose comments are written for the requester. */
@@ -145,7 +217,8 @@ const OUTCOME: Record<string, Outcome> = {
 /** Keys a requester may send for each type, with their maximum length. */
 const DATA_FIELDS: Record<VerificationType, Record<string, number>> = {
   GST: { gstNumber: 20, legalName: 200, notes: 1000 },
-  IDENTITY: { documentType: 30, fullName: 200, notes: 1000 },
+  // role: their role at the company, on a company account's request
+  IDENTITY: { documentType: 30, fullName: 200, role: 40, notes: 1000 },
   EMPLOYMENT: {
     companyName: 200,
     designation: 200,
@@ -198,6 +271,7 @@ function cleanSubmissionData(type: VerificationType, raw: unknown): Record<strin
   if (out.documentType && !(ID_DOCUMENT_TYPES as readonly string[]).includes(out.documentType)) {
     out.documentType = 'OTHER';
   }
+  if (out.role && !COMPANY_ROLES.includes(out.role)) delete out.role;
   if (out.hrEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(out.hrEmail)) delete out.hrEmail;
   return out;
 }
@@ -328,8 +402,189 @@ function documentKeyOf(row: { documentKey: string | null; documentUrl: string | 
   return row.documentKey ?? (row.documentUrl ? extractR2KeyFromUrl(row.documentUrl) : null);
 }
 
+// ── Proving the company ─────────────────────────────────────────────────
+
+/** The company profile fields the rules below read. */
+interface ProofProfile {
+  accountType: AccountType | null;
+  gstNumber: string | null;
+  panNumber: string | null;
+  cinNumber: string | null;
+  llpinNumber: string | null;
+}
+
+/**
+ * How an employer proves their company, from its profile:
+ *  - an individual or proprietor: identity (a personal ID), or GST;
+ *  - a company with a GSTIN on its profile: GST only (the REG-06
+ *    certificate proves the business, not just the person);
+ *  - a company without one: GST, or identity with the company's PAN card,
+ *    its registration certificate and, unless the requester owns or directs
+ *    it, a letter authorising them (the rules a company claim follows too).
+ * An account type never chosen counts as a company. Identity also needs a
+ * PAN on the profile that fits the account (identityPanProblem). An
+ * individual account named like a registered company is flagged to the
+ * reviewer (identityProof.registeredName), not refused.
+ */
+export function companyProofRules(profile: Pick<ProofProfile, 'accountType' | 'gstNumber'> | null) {
+  const company = profile?.accountType !== AccountType.INDIVIDUAL;
+  const gstin = normalizeGstin(profile?.gstNumber);
+  const hasGstin = Boolean(gstin) && !gstinProblem(gstin);
+  return {
+    company,
+    /** identity is not offered: the company has a GSTIN */
+    gstRequired: company && hasGstin,
+    /** identity needs the company's papers besides the person's ID */
+    companyDocuments: company && !hasGstin,
+  };
+}
+
+/**
+ * Why the profile's PAN stops an identity verification, or null. Identity
+ * verifies the PAN on the profile (one legal entity, one verified company),
+ * so it must be there, valid, and fit the account (panTypeProblem). Worded
+ * for either side: callers add what the reader should do.
+ */
+function identityPanProblem(profile: ProofProfile): { code: string; message: string } | null {
+  const pan = normalizeLegalCode(profile.panNumber);
+  if (!pan) {
+    return {
+      code: 'PAN_REQUIRED',
+      message: 'The company profile has no PAN, which identity verification checks.',
+    };
+  }
+  if (!PAN_PATTERN.test(pan)) {
+    return { code: 'PAN_INVALID', message: "The PAN on the company profile isn't a valid PAN." };
+  }
+  const type = panTypeProblem({
+    pan,
+    accountType: profile.accountType,
+    cin: profile.cinNumber,
+    llpin: profile.llpinNumber,
+  });
+  return type ? { code: 'PAN_TYPE_MISMATCH', message: type.message } : null;
+}
+
+/** A 400 the form shows next to the field. */
+function fieldError(field: string, message: string): AppError {
+  const err = new AppError(message, 400, 'VALIDATION_ERROR') as AppError & { details?: unknown };
+  err.details = [{ field, message, code: 'custom' }];
+  return err;
+}
+
+/**
+ * What a company account's identity request still lacks for the requester to
+ * send it: their role at the company, and the company's papers it would then
+ * hold (`present`: kinds already on the request plus this upload).
+ */
+function assertCompanyDocuments(role: unknown, present: Set<VerificationDocumentKind>): void {
+  if (typeof role !== 'string' || !COMPANY_ROLES.includes(role)) {
+    throw fieldError('role', 'Choose your role at the company.');
+  }
+  if (!present.has(COMPANY_PAN)) {
+    throw fieldError(
+      'companyPan',
+      "Attach the company's PAN card (the proprietor's, for a sole proprietorship)."
+    );
+  }
+  if (!present.has(REGISTRATION_CERTIFICATE)) {
+    throw fieldError(
+      'registrationDocument',
+      "Attach the company's certificate of incorporation or registration."
+    );
+  }
+  if (needsAuthorisation(role) && !present.has(AUTHORISATION_LETTER)) {
+    throw fieldError(
+      'authorisationLetter',
+      'Attach a letter on company letterhead, signed by a director, partner or the owner, authorising you to act for the company.'
+    );
+  }
+}
+
+/** The company papers a reviewer would still need before approving, or none. */
+function missingCompanyDocuments(role: unknown, present: Set<VerificationDocumentKind>): string[] {
+  const missing: string[] = [];
+  if (!present.has(COMPANY_PAN)) missing.push("the company's PAN card");
+  if (!present.has(REGISTRATION_CERTIFICATE)) {
+    missing.push("the company's certificate of incorporation or registration");
+  }
+  if (needsAuthorisation(role) && !present.has(AUTHORISATION_LETTER)) {
+    missing.push(
+      typeof role === 'string' && COMPANY_ROLES.includes(role)
+        ? 'a letter authorising the requester to act for the company'
+        : 'their role at the company (and, unless they own or direct it, a letter authorising them)'
+    );
+  }
+  return missing;
+}
+
+/** All of a request's files together within MAX_TOTAL_BYTES. */
+function assertTotalSize(files: Array<Express.Multer.File | undefined>): void {
+  const total = files.reduce((sum, f) => sum + (f?.size ?? 0), 0);
+  if (total > MAX_TOTAL_BYTES) {
+    throw fieldError(
+      'documents',
+      `Your documents add up to ${(total / 1024 / 1024).toFixed(1)} MB; together they can be at most ${MAX_TOTAL_BYTES / 1024 / 1024} MB. Use smaller files (a scan at 150 to 200 dpi is enough).`
+    );
+  }
+}
+
+interface StoredCompanyDocument {
+  kind: VerificationDocumentKind;
+  doc: StoredDocument;
+}
+
+/**
+ * Store the company's papers (scanned on the way in, like the request's own
+ * document); if one fails, the ones already stored are deleted.
+ */
+async function storeCompanyDocuments(
+  files: CompanyDocumentFiles
+): Promise<StoredCompanyDocument[]> {
+  const stored: StoredCompanyDocument[] = [];
+  try {
+    for (const { field, kind } of COMPANY_DOCUMENT_FIELDS) {
+      const file = files[field];
+      if (file) {
+        stored.push({ kind, doc: await storeDocument(file, OFFICIAL_KINDS.includes(kind)) });
+      }
+    }
+    return stored;
+  } catch (err) {
+    await Promise.all(stored.map((s) => discardDocument(s.doc.documentKey)));
+    throw err;
+  }
+}
+
+/** A stored company paper as its VerificationDocument row. */
+function companyDocumentRow({ kind, doc }: StoredCompanyDocument) {
+  return {
+    kind,
+    storageKey: doc.documentKey,
+    fileName: doc.documentName,
+    mimeType: doc.documentMimeType,
+    sizeBytes: doc.documentSize,
+    sha256: doc.documentSha256,
+    forensics: doc.documentForensics,
+  };
+}
+
+/**
+ * A request's company papers for the requester's view. The storage key is
+ * read only to tell whether the file still exists (toRequesterRow sends
+ * `available`, never the key); the hash isn't read at all.
+ */
+const REQUESTER_DOCUMENT_SELECT = {
+  kind: true,
+  fileName: true,
+  mimeType: true,
+  sizeBytes: true,
+  createdAt: true,
+  storageKey: true,
+} satisfies Prisma.VerificationDocumentSelect;
+
 /** `data` for reviewers: everything but the previous employer's link token. */
-function reviewerData(raw: unknown): Record<string, unknown> {
+export function reviewerData(raw: unknown): Record<string, unknown> {
   const data = requestData(raw);
   const contact = data.employmentContact;
   if (contact && typeof contact === 'object' && !Array.isArray(contact)) {
@@ -343,6 +598,39 @@ function reviewerData(raw: unknown): Record<string, unknown> {
 function requesterData(raw: unknown): Record<string, unknown> {
   const { employmentContact: _contact, ...rest } = requestData(raw);
   return rest;
+}
+
+/** A non-empty trimmed string, else null. */
+const plainText = (value: unknown): string | null =>
+  typeof value === 'string' && value.trim() ? value.trim() : null;
+
+/** A name compared without case, spacing or punctuation ("Ravi  Kumar." is "ravi kumar"). */
+const nameKey = (name: string) =>
+  name
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
+
+/** The full name on a user account (their email when they gave none). */
+const accountNameOf = (user: {
+  firstName: string | null;
+  lastName: string | null;
+  email: string;
+}) => [user.firstName, user.lastName].filter(Boolean).join(' ').trim() || user.email;
+
+/**
+ * A candidate's identity request: the name the ID has to carry is the
+ * account's, which employers see beside "ID verified" (and which, changed,
+ * withdraws the approval: revokeCandidateIdentity).
+ */
+function candidateIdentitySignal(request: SignalsSource): VerificationSignals['candidateIdentity'] {
+  const accountName = accountNameOf(request.user);
+  const typed = plainText(requestData(request.data).fullName);
+  return {
+    accountName,
+    nameOnDocument: typed,
+    nameDiffers: typed ? nameKey(typed) !== nameKey(accountName) : false,
+  };
 }
 
 type DocumentColumns = {
@@ -401,6 +689,16 @@ type RequesterSource = DocumentColumns & {
   createdAt: Date;
   updatedAt: Date;
   events?: Array<{ id: string; type: string; comments: string | null; createdAt: Date }>;
+  /** The company's papers (REQUESTER_DOCUMENT_SELECT) */
+  documents?: Array<{
+    kind: VerificationDocumentKind;
+    fileName: string;
+    mimeType: string;
+    sizeBytes: number;
+    createdAt: Date;
+    storageKey: string | null;
+  }>;
+  documentsPurgedAt: Date | null;
 };
 
 /** A request as its requester receives it: no internal fields, no reviewer identity. */
@@ -419,6 +717,17 @@ function toRequesterRow(row: RequesterSource) {
     documentName: row.documentName,
     documentMimeType: row.documentMimeType,
     documentSize: row.documentSize,
+    // Each opens through GET /verifications/:id/document?kind=…
+    documents: (row.documents ?? []).map((d) => ({
+      kind: d.kind,
+      fileName: d.fileName,
+      mimeType: d.mimeType,
+      sizeBytes: d.sizeBytes,
+      createdAt: d.createdAt,
+      // false once the retention rule deleted the file
+      available: Boolean(d.storageKey),
+    })),
+    documentsPurgedAt: row.documentsPurgedAt,
     revokedAt: row.revokedAt,
     revocationReason: row.revocationReason,
     resubmittedAt: row.resubmittedAt,
@@ -614,6 +923,95 @@ export interface VerificationSignals {
   } | null;
   /** What the attached file says about itself */
   forensics: DocumentForensics | null;
+  /** An employer's identity request: what it needs to prove (companyProofRules); null otherwise */
+  identityProof: {
+    /** A company account (not an individual or proprietor) */
+    company: boolean;
+    /** The company has a GSTIN on its profile: it is verified with GST, not identity */
+    gstRequired: boolean;
+    /** The company's papers are needed (a company without a GSTIN) */
+    documentsRequired: boolean;
+    /** Their role at the company, as they gave it */
+    role: string | null;
+    /** What an approval would still lack (empty: nothing) */
+    missing: string[];
+    /** Why the profile's PAN stops an approval (null: it doesn't) */
+    panProblem: string | null;
+    /**
+     * An individual or proprietor account whose name ends like a registered
+     * company's or LLP's ("Pvt Ltd", "LLP"): the ending, else null. Identity
+     * for an individual checks only a personal ID, so a company could pass
+     * as one; the reviewer is warned (registeredEntitySuffix).
+     */
+    registeredName: string | null;
+  } | null;
+  /** The company's papers: what each file says, and whether other accounts sent the same file */
+  documents: Array<{
+    kind: VerificationDocumentKind;
+    forensics: DocumentForensics | null;
+    sameFileElsewhere: number;
+  }>;
+  /**
+   * An employer's company request: whether a verified work email ties the
+   * account to the company's own website domain (null otherwise). A mailbox on
+   * the domain is something only someone inside the company holds.
+   */
+  workEmail: {
+    /** The requester's email domain */
+    domain: string | null;
+    verified: boolean;
+    freeMail: boolean;
+    disposable: boolean;
+    /** The website's domain on the company profile (null: no website) */
+    websiteDomain: string | null;
+    /** The requester's own address is on the website's domain (null: nothing to compare) */
+    matchesWebsite: boolean | null;
+    /** A verified address of the owner or a teammate is on the website's domain */
+    teamMatch: boolean;
+  } | null;
+  /** A candidate's identity request: whose name the ID has to carry (null otherwise) */
+  candidateIdentity: {
+    accountName: string;
+    /** What they typed as the name on the document (null: not given) */
+    nameOnDocument: string | null;
+    /** That typed name isn't the account's (case and spacing aside) */
+    nameDiffers: boolean;
+  } | null;
+  /** A candidate's employment request: what proves the job (null otherwise) */
+  employment: EmploymentSignal | null;
+}
+
+/** What proves a candidate's past job (signalsFor → employmentSignal). */
+export interface EmploymentSignal {
+  companyName: string | null;
+  designation: string | null;
+  hasDocument: boolean;
+  /** The former employer our team wrote to, and their reply */
+  contact: {
+    email: string;
+    domain: string | null;
+    freeMail: boolean;
+    disposable: boolean;
+    /** One of the candidate's own addresses */
+    candidatesOwn: boolean;
+    sentAt: string | null;
+    response: 'confirm' | 'deny' | null;
+    respondedAt: string | null;
+    comments: string | null;
+  } | null;
+  /** A company on Hire Adda by that name, with its website's domain */
+  companyOnSite: { companyName: string; slug: string | null; websiteDomain: string | null } | null;
+  /** The HR address is on that company's website domain (null: nothing to compare) */
+  contactMatchesCompany: boolean | null;
+  /** The jobs the candidate's own profile lists, to compare with */
+  profileExperience: Array<{
+    company: string | null;
+    role: string | null;
+    from: string | null;
+    to: string | null;
+  }>;
+  /** The claimed company is among them (null: no company claimed, or none listed) */
+  onProfile: boolean | null;
 }
 
 /** What signalsFor reads from a request (getVerificationDetail's query). */
@@ -622,10 +1020,19 @@ interface SignalsSource {
   userId: string;
   type: VerificationType;
   data: Prisma.JsonValue | null;
+  documentKey: string | null;
+  documentUrl: string | null;
   documentSha256: string | null;
   documentForensics: Prisma.JsonValue | null;
+  documents: Array<{
+    kind: VerificationDocumentKind;
+    sha256: string;
+    forensics: Prisma.JsonValue | null;
+  }>;
   user: {
     role: Role;
+    email: string;
+    firstName: string | null;
     lastName: string | null;
     createdAt: Date;
     isEmailVerified: boolean;
@@ -638,7 +1045,7 @@ interface SignalsSource {
       panNumber: string | null;
       cinNumber: string | null;
       llpinNumber: string | null;
-      accountType: string | null;
+      accountType: AccountType | null;
       state: string | null;
       foundedYear: number | null;
       integrityStatus: string;
@@ -668,14 +1075,27 @@ export class VerificationService {
     userId: string,
     type: VerificationType,
     file?: Express.Multer.File,
-    data?: unknown
+    data?: unknown,
+    /** A company account's identity request: the company's papers */
+    companyFiles: CompanyDocumentFiles = {}
   ) {
     const user = await prisma.user.findUnique({
       where: { id: userId },
       select: {
         role: true,
         companyProfile: {
-          select: { id: true, isVerified: true, integrityStatus: true, companyName: true },
+          select: {
+            id: true,
+            isVerified: true,
+            verifiedAt: true,
+            integrityStatus: true,
+            companyName: true,
+            accountType: true,
+            gstNumber: true,
+            panNumber: true,
+            cinNumber: true,
+            llpinNumber: true,
+          },
         },
       },
     });
@@ -702,7 +1122,9 @@ export class VerificationService {
         'NO_COMPANY_PROFILE'
       );
     }
-    if (companyRequest && user.companyProfile?.isVerified) {
+    // A verified company asks again only to renew, in its badge's last
+    // RENEWAL_OPENS_DAYS (the approval then starts a new two years)
+    if (companyRequest && user.companyProfile?.isVerified && !renewalOpen(user.companyProfile)) {
       throw new AppError('Your company is already verified.', 409, 'ALREADY_VERIFIED');
     }
     if (companyRequest && user.companyProfile?.integrityStatus === 'RESTRICTED') {
@@ -713,19 +1135,56 @@ export class VerificationService {
       );
     }
 
-    // One open request per type — and for an employer one company
-    // verification at a time, GST or identity.
-    const open = await prisma.verificationRequest.findFirst({
+    const cleaned = cleanSubmissionData(type, data);
+    const employmentCheck = user.role === Role.CANDIDATE && type === EMPLOYMENT;
+
+    // An employment check proves a job at a company, which employers then
+    // see: it has to name it
+    if (employmentCheck && !plainText(cleaned.companyName)) {
+      throw fieldError('companyName', 'Name the company you worked at.');
+    }
+
+    // A candidate's ID check stands until it is revoked: a second proves nothing new
+    if (user.role === Role.CANDIDATE && type === IDENTITY) {
+      const standing = await prisma.verificationRequest.findFirst({
+        where: { userId, type: IDENTITY, status: APPROVED, revokedAt: null },
+        select: { id: true },
+      });
+      if (standing) {
+        throw new AppError('Your ID is already verified.', 409, 'ALREADY_VERIFIED');
+      }
+    }
+
+    // One open request per type, and for an employer one company verification
+    // at a time (GST or identity). A candidate's jobs are each their own
+    // check: up to MAX_OPEN_EMPLOYMENT_CHECKS at once, one per company.
+    const open = await prisma.verificationRequest.findMany({
       where: {
         userId,
         type: { in: companyRequest ? COMPANY_TYPES : [type] },
         status: { in: OPEN_STATUSES },
       },
-      select: { status: true },
+      select: { status: true, data: true },
     });
-    if (open) {
+    if (open.length > 0 && employmentCheck) {
+      const company = nameKey(plainText(cleaned.companyName) ?? '');
+      if (open.some((o) => nameKey(plainText(requestData(o.data).companyName) ?? '') === company)) {
+        throw new AppError(
+          'A check for this company is already with our team. Update that request instead of starting a new one.',
+          409,
+          'OPEN_REQUEST_EXISTS'
+        );
+      }
+      if (open.length >= MAX_OPEN_EMPLOYMENT_CHECKS) {
+        throw new AppError(
+          `You have ${open.length} employment checks with our team already. Add another once one of them is decided.`,
+          409,
+          'OPEN_REQUEST_EXISTS'
+        );
+      }
+    } else if (open.length > 0) {
       throw new AppError(
-        open.status === REQUESTED_CHANGES
+        open.some((o) => o.status === REQUESTED_CHANGES)
           ? 'Your earlier request is waiting for the changes our team asked for. Update that request instead of starting a new one.'
           : 'A request like this is already being reviewed. We will let you know as soon as it is decided.',
         409,
@@ -733,19 +1192,62 @@ export class VerificationService {
       );
     }
 
-    const cleaned = cleanSubmissionData(type, data);
+    // An employer's identity request proves what the profile says the
+    // employer is (companyProofRules): a company with a GSTIN is verified
+    // with GST; a company without one sends its papers too; and the PAN on
+    // the profile, which identity verifies, must be there and fit.
+    const profile = user.companyProfile;
+    const identityRequest = companyRequest && type === IDENTITY && profile !== null;
+    const rules = identityRequest ? companyProofRules(profile) : null;
+    if (rules?.gstRequired) {
+      throw new AppError(
+        'Your company profile has a GSTIN, so your company is verified with GST: choose GST verification and attach the GST registration certificate (REG-06). If the GSTIN on your profile is wrong, correct it first.',
+        400,
+        'GST_VERIFICATION_REQUIRED'
+      );
+    }
+    if (identityRequest && profile) {
+      const panProblem = identityPanProblem(profile);
+      if (panProblem) {
+        throw new AppError(
+          `${panProblem.message} Update your company profile (Legal & Financial), then try again.`,
+          400,
+          panProblem.code
+        );
+      }
+    }
+    // Only a company account's identity request has a role and papers
+    if (!rules?.companyDocuments) delete cleaned.role;
+    const papers: CompanyDocumentFiles = rules?.companyDocuments ? companyFiles : {};
+
     if (type === GST) await this.assertGstinUsable(userId, cleaned.gstNumber ?? null);
     if (DOCUMENT_REQUIRED.includes(type) && !file) {
       throw new AppError(
         type === GST
           ? 'Attach your GST registration certificate.'
-          : 'Attach a government-issued photo ID.',
+          : type === EMPLOYMENT
+            ? 'Attach a document that proves the job: an offer letter, experience or relieving letter, or a payslip.'
+            : 'Attach a government-issued photo ID.',
         400,
         'DOCUMENT_REQUIRED'
       );
     }
+    if (rules?.companyDocuments) {
+      assertCompanyDocuments(
+        cleaned.role,
+        new Set(COMPANY_DOCUMENT_FIELDS.filter((f) => papers[f.field]).map((f) => f.kind))
+      );
+    }
+    assertTotalSize([file, ...COMPANY_DOCUMENT_FIELDS.map((f) => papers[f.field])]);
 
     const stored = file ? await storeDocument(file, type === GST) : null;
+    let storedPapers: StoredCompanyDocument[] = [];
+    try {
+      storedPapers = await storeCompanyDocuments(papers);
+    } catch (err) {
+      await discardDocument(stored?.documentKey);
+      throw err;
+    }
     const now = new Date();
     let request;
     try {
@@ -758,20 +1260,39 @@ export class VerificationService {
             data: cleaned,
             slaDeadline: slaFrom(now, type),
             ...(stored ?? {}),
+            ...(storedPapers.length > 0
+              ? { documents: { create: storedPapers.map(companyDocumentRow) } }
+              : {}),
           },
+          include: { documents: { select: REQUESTER_DOCUMENT_SELECT } },
         });
         await tx.verificationEvent.create({
           data: {
             requestId: created.id,
             actorId: userId,
             type: E.SUBMITTED,
-            metadata: stored ? { documentName: stored.documentName } : undefined,
+            metadata: stored
+              ? {
+                  documentName: stored.documentName,
+                  ...(storedPapers.length > 0
+                    ? {
+                        companyDocuments: storedPapers.map((p) => ({
+                          kind: p.kind,
+                          fileName: p.doc.documentName,
+                        })),
+                      }
+                    : {}),
+                }
+              : undefined,
           },
         });
         return created;
       });
     } catch (err) {
-      await discardDocument(stored?.documentKey);
+      await Promise.all([
+        discardDocument(stored?.documentKey),
+        ...storedPapers.map((p) => discardDocument(p.doc.documentKey)),
+      ]);
       throw err;
     }
 
@@ -806,12 +1327,30 @@ export class VerificationService {
     userId: string,
     requestId: string,
     file?: Express.Multer.File,
-    data?: unknown
+    data?: unknown,
+    /** A company account's identity request: new company papers (each replaces its kind) */
+    companyFiles: CompanyDocumentFiles = {}
   ) {
     const request = await prisma.verificationRequest.findUnique({
       where: { id: requestId },
       include: {
-        user: { select: { role: true, companyProfile: { select: { isVerified: true } } } },
+        user: {
+          select: {
+            role: true,
+            companyProfile: {
+              select: {
+                isVerified: true,
+                verifiedAt: true,
+                accountType: true,
+                gstNumber: true,
+                panNumber: true,
+                cinNumber: true,
+                llpinNumber: true,
+              },
+            },
+          },
+        },
+        documents: { select: { kind: true, storageKey: true } },
       },
     });
     if (!request || request.userId !== userId) {
@@ -824,25 +1363,72 @@ export class VerificationService {
         'NOT_AWAITING_CHANGES'
       );
     }
-    if (!file && data === undefined) {
+    const hasCompanyFiles = COMPANY_DOCUMENT_FIELDS.some((f) => companyFiles[f.field]);
+    if (!file && data === undefined && !hasCompanyFiles) {
       throw new AppError('Attach a new document or update the details.', 400, 'NOTHING_TO_UPDATE');
     }
     const companyRequest =
       request.user.role === Role.EMPLOYER && COMPANY_TYPES.includes(request.type);
-    if (companyRequest && request.user.companyProfile?.isVerified) {
+    if (
+      companyRequest &&
+      request.user.companyProfile?.isVerified &&
+      !renewalOpen(request.user.companyProfile)
+    ) {
       throw new AppError('Your company is already verified.', 409, 'ALREADY_VERIFIED');
     }
 
-    const nextData =
-      data === undefined
-        ? requestData(request.data)
-        : { ...requestData(request.data), ...cleanSubmissionData(request.type, data) };
+    // An employer's identity request: the same rules as a new one, against
+    // the profile as it is now. (A company that has since added a GSTIN can
+    // still send its update; the reviewer then rejects it and the employer
+    // asks for GST verification, rather than being stuck here.)
+    const profile = request.user.companyProfile;
+    const identityRequest = companyRequest && request.type === IDENTITY && profile !== null;
+    const rules = identityRequest ? companyProofRules(profile) : null;
+    if (identityRequest && profile) {
+      const panProblem = identityPanProblem(profile);
+      if (panProblem) {
+        throw new AppError(
+          `${panProblem.message} Update your company profile (Legal & Financial), then update this request.`,
+          400,
+          panProblem.code
+        );
+      }
+    }
+    const newDetails = data === undefined ? {} : cleanSubmissionData(request.type, data);
+    if (!rules?.companyDocuments) delete newDetails.role;
+    const nextData = { ...requestData(request.data), ...newDetails };
+    // An employment check names the company (employers see it)
+    if (request.type === EMPLOYMENT && !plainText(nextData.companyName)) {
+      throw fieldError('companyName', 'Name the company you worked at.');
+    }
+    const papers: CompanyDocumentFiles = rules?.companyDocuments ? companyFiles : {};
+    if (rules?.companyDocuments) {
+      assertCompanyDocuments(
+        nextData.role,
+        new Set([
+          ...request.documents.map((d) => d.kind),
+          ...COMPANY_DOCUMENT_FIELDS.filter((f) => papers[f.field]).map((f) => f.kind),
+        ])
+      );
+    }
     if (request.type === GST) {
       await this.assertGstinUsable(userId, normalizeGstin(nextData.gstNumber));
     }
+    assertTotalSize([file, ...COMPANY_DOCUMENT_FIELDS.map((f) => papers[f.field])]);
 
     const stored = file ? await storeDocument(file, request.type === GST) : null;
+    let storedPapers: StoredCompanyDocument[] = [];
+    try {
+      storedPapers = await storeCompanyDocuments(papers);
+    } catch (err) {
+      await discardDocument(stored?.documentKey);
+      throw err;
+    }
     const previousKey = stored ? documentKeyOf(request) : null;
+    // The papers these replace (one of each kind per request)
+    const replacedPaperKeys = request.documents
+      .filter((d) => storedPapers.some((p) => p.kind === d.kind))
+      .map((d) => d.storageKey);
     // Approvals already given in a chain were for the old details: start over
     const steps = chainSteps(request.approvalChain);
     const now = new Date();
@@ -873,6 +1459,15 @@ export class VerificationService {
         if (res.count === 0) {
           throw new AppError('This request was updated a moment ago.', 409, 'NOT_AWAITING_CHANGES');
         }
+        // Each new paper takes the place of the one of its kind
+        for (const paper of storedPapers) {
+          const row = companyDocumentRow(paper);
+          await tx.verificationDocument.upsert({
+            where: { requestId_kind: { requestId, kind: paper.kind } },
+            create: { requestId, ...row },
+            update: { ...row, createdAt: now },
+          });
+        }
         await tx.verificationEvent.create({
           data: {
             requestId,
@@ -882,22 +1477,36 @@ export class VerificationService {
               newDocument: Boolean(stored),
               detailsChanged: data !== undefined,
               ...(stored ? { documentName: stored.documentName } : {}),
+              ...(storedPapers.length > 0
+                ? {
+                    newCompanyDocuments: storedPapers.map((p) => ({
+                      kind: p.kind,
+                      fileName: p.doc.documentName,
+                    })),
+                  }
+                : {}),
             },
           },
         });
       });
     } catch (err) {
-      await discardDocument(stored?.documentKey);
+      await Promise.all([
+        discardDocument(stored?.documentKey),
+        ...storedPapers.map((p) => discardDocument(p.doc.documentKey)),
+      ]);
       throw err;
     }
-    // The replaced file is no longer evidence for anything
-    await discardDocument(previousKey);
+    // The replaced files are no longer evidence for anything
+    await Promise.all([discardDocument(previousKey), ...replacedPaperKeys.map(discardDocument)]);
 
     notifyReviewers(userId, request.type, requestId, true);
 
     const updated = await prisma.verificationRequest.findUniqueOrThrow({
       where: { id: requestId },
-      include: { events: { orderBy: { createdAt: 'asc' } } },
+      include: {
+        events: { orderBy: { createdAt: 'asc' } },
+        documents: { select: REQUESTER_DOCUMENT_SELECT },
+      },
     });
     return toRequesterRow(updated);
   }
@@ -1083,6 +1692,9 @@ export class VerificationService {
                 id: true,
                 panNumber: true,
                 gstNumber: true,
+                cinNumber: true,
+                llpinNumber: true,
+                accountType: true,
                 slug: true,
                 integrityStatus: true,
                 integrityReason: true,
@@ -1091,6 +1703,7 @@ export class VerificationService {
             },
           },
         },
+        documents: { select: { kind: true } },
       },
     });
     if (!request) {
@@ -1123,6 +1736,47 @@ export class VerificationService {
         400,
         'VERIFICATION_TYPE_NOT_ALLOWED'
       );
+    }
+    // An employer's identity request proves what its profile says the
+    // employer is (companyProofRules), checked against the profile as it is
+    // now: requests from before these rules, or a profile changed since,
+    // can't slip through.
+    const companyProfile = request.user.companyProfile;
+    const identityRules =
+      request.user.role === Role.EMPLOYER && request.type === IDENTITY && companyProfile
+        ? companyProofRules(companyProfile)
+        : null;
+    if (identityRules?.gstRequired && status !== REJECTED) {
+      throw new AppError(
+        status === APPROVED
+          ? 'This company has a GSTIN on its profile, so it is verified with GST, not identity. Reject this request: the employer can then ask for GST verification.'
+          : "This company has a GSTIN on its profile, so it is verified with GST, and changes to this identity request can't fix that. Reject it instead: the employer can then ask for GST verification.",
+        409,
+        'GST_VERIFICATION_REQUIRED'
+      );
+    }
+    if (identityRules && companyProfile && status === APPROVED) {
+      const panProblem = identityPanProblem(companyProfile);
+      if (panProblem) {
+        throw new AppError(
+          `${panProblem.message} Ask the employer for changes: they can correct their company profile and update this request.`,
+          409,
+          panProblem.code
+        );
+      }
+      if (identityRules.companyDocuments) {
+        const missing = missingCompanyDocuments(
+          requestData(request.data).role,
+          new Set(request.documents.map((d) => d.kind))
+        );
+        if (missing.length > 0) {
+          throw new AppError(
+            `A company account's identity verification also proves the company, and this request lacks ${missing.join(' and ')}. Ask the employer for changes: they can add ${missing.length > 1 ? 'them' : 'it'} to this request.`,
+            409,
+            'COMPANY_DOCUMENTS_REQUIRED'
+          );
+        }
+      }
     }
 
     // ── What approving changes on the company ──
@@ -1182,7 +1836,9 @@ export class VerificationService {
           'PAN_IN_USE'
         );
       }
-      companyUpdate = { isVerified: true };
+      // The badge, and its two years, start now (a renewal starts them again)
+      const badge = { isVerified: true, verifiedAt: new Date(), reverifyRemindedAt: null };
+      companyUpdate = badge;
       if (request.type === GST) {
         const gstin = normalizeGstin(requestData(request.data).gstNumber);
         const problem = gstinProblem(gstin);
@@ -1212,7 +1868,7 @@ export class VerificationService {
         }
         // The verified GSTIN becomes the company's; a missing PAN is the GSTIN's
         companyUpdate = {
-          isVerified: true,
+          ...badge,
           gstNumber: gstin,
           ...(profilePan ? {} : { panNumber: pan }),
         };
@@ -1551,9 +2207,36 @@ export class VerificationService {
           orderBy: { createdAt: 'asc' },
           select: { id: true, type: true, comments: true, createdAt: true },
         },
+        documents: { orderBy: { kind: 'asc' }, select: REQUESTER_DOCUMENT_SELECT },
       },
     });
     return rows.map(toRequesterRow);
+  }
+
+  /**
+   * Whether a verified company's badge proves the company itself, so it can
+   * stay when an individual or proprietor account becomes a company: granted
+   * by GST, by identity with the company's papers, or by a company claim (no
+   * approved request at all). An individual's identity verification proves
+   * the person only (employer.service removes the badge on that switch).
+   */
+  async badgeProvesCompany(ownerUserId: string): Promise<boolean> {
+    const approvals = await prisma.verificationRequest.findMany({
+      where: {
+        userId: ownerUserId,
+        type: { in: COMPANY_TYPES },
+        status: APPROVED,
+        revokedAt: null,
+      },
+      select: { type: true, data: true, documents: { select: { kind: true } } },
+    });
+    if (approvals.length === 0) return true;
+    return approvals.some(
+      (a) =>
+        a.type === GST ||
+        missingCompanyDocuments(requestData(a.data).role, new Set(a.documents.map((d) => d.kind)))
+          .length === 0
+    );
   }
 
   /** What the verification page needs besides the list: which types, and the company's state. */
@@ -1567,7 +2250,11 @@ export class VerificationService {
             companyName: true,
             accountType: true,
             gstNumber: true,
+            panNumber: true,
+            cinNumber: true,
+            llpinNumber: true,
             isVerified: true,
+            verifiedAt: true,
           },
         },
       },
@@ -1590,7 +2277,11 @@ export class VerificationService {
                 companyName: true,
                 accountType: true,
                 gstNumber: true,
+                panNumber: true,
+                cinNumber: true,
+                llpinNumber: true,
                 isVerified: true,
+                verifiedAt: true,
               },
             },
           },
@@ -1614,6 +2305,7 @@ export class VerificationService {
             select: { type: true, reviewedAt: true },
           })
         : null;
+      const rules = companyProofRules(profile);
       company = {
         hasProfile: Boolean(profile),
         companyName: profile?.companyName ?? null,
@@ -1624,6 +2316,24 @@ export class VerificationService {
         verifiedBy: approval ? { type: approval.type, at: approval.reviewedAt } : null,
         // A team member's view: the owner asks for verification
         teamSeat,
+        // A verified company: whether its badge proves the company itself, so
+        // it would survive a switch from Individual to Company (null: not verified)
+        badgeProvesCompany: profile?.isVerified ? await this.badgeProvesCompany(ownerId) : null,
+        // The badge lasts two years: when it was granted, when it runs out,
+        // and whether a renewal request can be made now
+        verifiedAt: profile?.isVerified ? (profile.verifiedAt ?? null) : null,
+        expiresAt: profile?.isVerified ? badgeExpiresAt(profile.verifiedAt) : null,
+        renewalOpen: !teamSeat && renewalOpen(profile ?? null),
+        // What proving the company takes (companyProofRules): the form offers
+        // only what can be approved, and asks for what it needs
+        proof: {
+          /** identity is not offered: the company has a GSTIN */
+          gstRequired: rules.gstRequired,
+          /** identity also needs the company's papers */
+          companyDocuments: rules.companyDocuments,
+          /** why the profile's PAN stops identity verification (null: it doesn't) */
+          identityPanProblem: profile ? (identityPanProblem(profile)?.message ?? null) : null,
+        },
       };
     }
     return {
@@ -1796,6 +2506,21 @@ export class VerificationService {
             },
           },
         },
+        // The company's papers. The storage key is read only to tell whether
+        // the file still exists; it never reaches the response.
+        documents: {
+          orderBy: { kind: 'asc' },
+          select: {
+            kind: true,
+            fileName: true,
+            mimeType: true,
+            sizeBytes: true,
+            sha256: true,
+            forensics: true,
+            createdAt: true,
+            storageKey: true,
+          },
+        },
       },
     });
     if (!request) throw new AppError('Verification request not found', 404);
@@ -1827,10 +2552,24 @@ export class VerificationService {
         : Promise.resolve([]),
     ]);
 
-    const { events, user, ...rest } = request;
+    const { events, user, documents, ...rest } = request;
     const { panNumber, ...company } = user.companyProfile ?? { panNumber: null };
     return {
-      request: toReviewerRow(rest, scope.canSeeDocuments),
+      request: {
+        ...toReviewerRow(rest, scope.canSeeDocuments),
+        // Each opens through GET /verifications/:id/document?kind=…, which
+        // checks the Documents grant (the name is withheld without it)
+        documents: documents.map((d) => ({
+          kind: d.kind,
+          fileName: scope.canSeeDocuments ? d.fileName : null,
+          mimeType: d.mimeType,
+          sizeBytes: d.sizeBytes,
+          createdAt: d.createdAt,
+          redacted: !scope.canSeeDocuments,
+          // false once the retention rule deleted the file
+          available: Boolean(d.storageKey),
+        })),
+      },
       user: {
         ...user,
         // The PAN itself stays in the profile; reviewers get its last four
@@ -1900,10 +2639,66 @@ export class VerificationService {
         })
       : 0;
 
+    // The company's papers: what each says, and whether another account sent it
+    const documents = await Promise.all(
+      request.documents.map(async (d) => ({
+        kind: d.kind,
+        forensics: forensicsOf(d.forensics),
+        sameFileElsewhere: await prisma.verificationDocument.count({
+          where: { sha256: d.sha256, request: { NOT: { userId: request.userId } } },
+        }),
+      }))
+    );
+
+    // An employer's identity request: what it has to prove, and what an
+    // approval would still lack (the same rules reviewVerification enforces)
+    const profile = request.user.companyProfile;
+    let identityProof: VerificationSignals['identityProof'] = null;
+    if (request.user.role === Role.EMPLOYER && request.type === IDENTITY && profile) {
+      const rules = companyProofRules(profile);
+      const role = requestData(request.data).role;
+      identityProof = {
+        company: rules.company,
+        gstRequired: rules.gstRequired,
+        documentsRequired: rules.companyDocuments,
+        role: typeof role === 'string' ? role : null,
+        missing: rules.companyDocuments
+          ? missingCompanyDocuments(role, new Set(request.documents.map((d) => d.kind)))
+          : [],
+        panProblem: identityPanProblem(profile)?.message ?? null,
+        registeredName: rules.company ? null : registeredEntitySuffix(profile.companyName),
+      };
+    }
+
+    const workEmail =
+      request.user.role === Role.EMPLOYER && profile && COMPANY_TYPES.includes(request.type)
+        ? await this.workEmailSignal(request.user, profile).catch(() => null)
+        : null;
+
+    // A candidate's: the name the ID has to carry, and what proves a job
+    const candidate = request.user.role === Role.CANDIDATE;
+    const candidateIdentity =
+      candidate && request.type === IDENTITY ? candidateIdentitySignal(request) : null;
+    const employment =
+      candidate && request.type === EMPLOYMENT
+        ? await this.employmentSignal(request).catch((err) => {
+            logger.warn('Verification employment signal failed', {
+              requestId: request.id,
+              err: err instanceof Error ? err.message : err,
+            });
+            return null;
+          })
+        : null;
+
     return {
       typeAllowedForRole: (ALLOWED_TYPES[request.user.role] ?? []).includes(request.type),
       gstin,
       sameDocumentElsewhere,
+      identityProof,
+      documents,
+      workEmail,
+      candidateIdentity,
+      employment,
       account: {
         ageDays: Math.floor((Date.now() - request.user.createdAt.getTime()) / 86_400_000),
         emailVerified: request.user.isEmailVerified,
@@ -1917,6 +2712,127 @@ export class VerificationService {
         return null;
       }),
       forensics: forensicsOf(request.documentForensics),
+    };
+  }
+
+  /**
+   * Whether a verified work email ties the account to the company's website:
+   * the requester's own address, or a verified one of the owner or a
+   * teammate (the domains "Connect your ATS" trusts, connect-ownership.ts).
+   */
+  private async workEmailSignal(
+    user: { email: string; isEmailVerified: boolean },
+    profile: { id: string; website: string | null }
+  ): Promise<VerificationSignals['workEmail']> {
+    const { emailDomainOf, isDisposableDomain, isFreeMailDomain } =
+      await import('../utils/email-domain');
+    const { companyDomainOf } = await import('../ingest/companies/resolve');
+    const { verifiedDomainsOf } = await import('../ingest/connect-ownership');
+    const domain = emailDomainOf(user.email);
+    const websiteDomain = companyDomainOf(profile.website);
+    // Registrable domains on both sides ("mail.acme.com" is acme.com)
+    const site = (d: string | null) => (d ? companyDomainOf(`https://${d}`) : null);
+    const teamDomains = websiteDomain ? await verifiedDomainsOf(profile.id) : [];
+    return {
+      domain,
+      verified: user.isEmailVerified,
+      freeMail: isFreeMailDomain(domain),
+      disposable: isDisposableDomain(domain),
+      websiteDomain,
+      matchesWebsite: websiteDomain && domain ? site(domain) === websiteDomain : null,
+      teamMatch: teamDomains.some((d) => site(d) === websiteDomain),
+    };
+  }
+
+  /**
+   * What proves a candidate's past job: the document, the former employer's
+   * reply and the address it came from, the company if it has a page on
+   * Hire Adda, and the jobs their own profile lists. Reviewers weigh these;
+   * the reply alone never decides (processEmployerResponse).
+   */
+  private async employmentSignal(request: SignalsSource): Promise<EmploymentSignal> {
+    const data = requestData(request.data);
+    const companyName = plainText(data.companyName);
+    const contactRaw =
+      data.employmentContact && typeof data.employmentContact === 'object'
+        ? (data.employmentContact as Record<string, unknown>)
+        : null;
+    const { emailDomainOf, isDisposableDomain, isFreeMailDomain } =
+      await import('../utils/email-domain');
+    const { companyDomainOf } = await import('../ingest/companies/resolve');
+    const profile = await prisma.candidateProfile.findUnique({
+      where: { userId: request.userId },
+      select: { experience: true, alternateEmail: true },
+    });
+    const own = [request.user.email, profile?.alternateEmail]
+      .filter((e): e is string => Boolean(e))
+      .map((e) => e.trim().toLowerCase());
+
+    let contact: EmploymentSignal['contact'] = null;
+    const contactEmail = plainText(contactRaw?.contactEmail);
+    if (contactRaw && contactEmail) {
+      const domain = emailDomainOf(contactEmail);
+      const action = contactRaw.responseAction;
+      contact = {
+        email: contactEmail,
+        domain,
+        freeMail: isFreeMailDomain(domain),
+        disposable: isDisposableDomain(domain),
+        candidatesOwn: own.includes(contactEmail.toLowerCase()),
+        sentAt: plainText(contactRaw.sentAt),
+        response:
+          contactRaw.responded === true && (action === 'confirm' || action === 'deny')
+            ? action
+            : null,
+        respondedAt: plainText(contactRaw.respondedAt),
+        comments: plainText(contactRaw.responseComments),
+      };
+    }
+
+    // The company, if a page by that name is on Hire Adda, and its website's domain
+    const onSite = companyName
+      ? await prisma.companyProfile.findFirst({
+          where: { companyName: { equals: companyName, mode: 'insensitive' }, mergedIntoId: null },
+          select: { companyName: true, slug: true, website: true },
+        })
+      : null;
+    const websiteDomain = onSite ? companyDomainOf(onSite.website) : null;
+    // Registrable domains on both sides ("mail.acme.com" is acme.com)
+    const site = (d: string) => companyDomainOf(`https://${d}`);
+
+    const listed: unknown[] = Array.isArray(profile?.experience) ? profile.experience : [];
+    const profileExperience = listed
+      .filter((e): e is Record<string, unknown> => Boolean(e) && typeof e === 'object')
+      .slice(0, 20)
+      .map((e) => ({
+        company: plainText(e.company),
+        role: plainText(e.role),
+        from: plainText(e.startDate),
+        to: e.isCurrent === true ? 'Present' : plainText(e.endDate),
+      }));
+    const squash = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+    const target = companyName ? squash(companyName) : '';
+    const onProfile =
+      target && profileExperience.length > 0
+        ? profileExperience.some((e) => {
+            const listed = e.company ? squash(e.company) : '';
+            return Boolean(listed) && (listed.includes(target) || target.includes(listed));
+          })
+        : null;
+
+    return {
+      companyName,
+      designation: plainText(data.designation),
+      // A file was sent (the hash outlives the file under the retention rule)
+      hasDocument: Boolean(request.documentKey || request.documentUrl || request.documentSha256),
+      contact,
+      companyOnSite: onSite
+        ? { companyName: onSite.companyName, slug: onSite.slug, websiteDomain }
+        : null,
+      contactMatchesCompany:
+        contact?.domain && websiteDomain ? site(contact.domain) === websiteDomain : null,
+      profileExperience,
+      onProfile,
     };
   }
 
@@ -2016,7 +2932,9 @@ export class VerificationService {
   async getDocumentFile(
     requestId: string,
     viewer: { id: string; role: Role },
-    scope: ReviewerScope | null
+    scope: ReviewerScope | null,
+    /** One of the company's papers instead of the request's own document */
+    kind?: VerificationDocumentKind
   ) {
     const request = await prisma.verificationRequest.findUnique({
       where: { id: requestId },
@@ -2027,7 +2945,11 @@ export class VerificationService {
         documentUrl: true,
         documentName: true,
         documentMimeType: true,
+        documentsPurgedAt: true,
         user: { select: { role: true } },
+        documents: kind
+          ? { where: { kind }, select: { storageKey: true, fileName: true, mimeType: true } }
+          : false,
       },
     });
     if (!request) throw new AppError('Verification request not found', 404);
@@ -2047,7 +2969,18 @@ export class VerificationService {
       }
     }
 
-    const key = documentKeyOf(request);
+    const paper = kind ? (request.documents?.[0] ?? null) : null;
+    if (kind && !paper) {
+      throw new AppError('This request has no such document.', 404, 'NO_DOCUMENT');
+    }
+    const key = paper ? paper.storageKey : documentKeyOf(request);
+    if (!key && request.documentsPurgedAt) {
+      throw new AppError(
+        `This document was deleted on ${request.documentsPurgedAt.toISOString().slice(0, 10)} under our retention rule: verification files are kept only as long as they are needed.`,
+        410,
+        'DOCUMENTS_PURGED'
+      );
+    }
     if (!key) throw new AppError('This request has no document.', 404, 'NO_DOCUMENT');
     let buffer: Buffer;
     try {
@@ -2058,6 +2991,17 @@ export class VerificationService {
         503,
         'DOCUMENT_UNAVAILABLE'
       );
+    }
+
+    if (paper) {
+      if (!isOwner) {
+        await prisma.verificationEvent
+          .create({
+            data: { requestId, actorId: viewer.id, type: E.DOCUMENT_VIEWED, metadata: { kind } },
+          })
+          .catch(() => {});
+      }
+      return { buffer, fileName: paper.fileName, mimeType: paper.mimeType };
     }
 
     const fileName =
@@ -2283,6 +3227,54 @@ export class VerificationService {
   }
 
   /**
+   * Withdraw a candidate's identity approvals that stand, automatically:
+   * the name on the account changed, so the ID checked no longer proves it
+   * (as a GSTIN or PAN change does for a company). Employers stop seeing
+   * "ID verified" and the Verified badge; the candidate is told why and can
+   * verify again. Returns how many were withdrawn.
+   */
+  async revokeCandidateIdentity(userId: string, reason: string): Promise<number> {
+    const active = await prisma.verificationRequest.findMany({
+      where: {
+        userId,
+        type: IDENTITY,
+        status: APPROVED,
+        revokedAt: null,
+        user: { role: Role.CANDIDATE },
+      },
+      select: { id: true },
+    });
+    if (active.length === 0) return 0;
+    const now = new Date();
+    await prisma.$transaction([
+      prisma.verificationRequest.updateMany({
+        where: { id: { in: active.map((r) => r.id) }, status: APPROVED, revokedAt: null },
+        data: { status: REJECTED, revokedAt: now, revokedBy: null, revocationReason: reason },
+      }),
+      prisma.verificationEvent.createMany({
+        data: active.map((r) => ({
+          requestId: r.id,
+          actorId: null,
+          type: E.REVOKED,
+          comments: reason,
+          metadata: { automatic: true },
+        })),
+      }),
+    ]);
+    notifyRequester(userId, IDENTITY, 'revoked', reason);
+    for (const r of active) {
+      publishEvent(KafkaTopics.VERIFICATION_REJECTED, userId, {
+        userId,
+        requestId: r.id,
+        status: REJECTED,
+        type: IDENTITY,
+        revoked: true,
+      }).catch(() => {});
+    }
+    return active.length;
+  }
+
+  /**
    * Send employment verification contact email
    */
   async sendEmploymentVerificationContact(
@@ -2299,7 +3291,15 @@ export class VerificationService {
   ) {
     const request = await prisma.verificationRequest.findUnique({
       where: { id: requestId },
-      include: { user: { select: { role: true } } },
+      include: {
+        user: {
+          select: {
+            role: true,
+            email: true,
+            candidateProfile: { select: { alternateEmail: true } },
+          },
+        },
+      },
     });
     if (!request) throw new AppError('Verification request not found', 404);
     if (request.type !== EMPLOYMENT || request.user.role !== Role.CANDIDATE) {
@@ -2310,6 +3310,29 @@ export class VerificationService {
     }
     if (!OPEN_STATUSES.includes(request.status)) {
       throw new AppError('This request has already been decided.', 409, 'NOT_OPEN');
+    }
+
+    // The candidate gives the HR address, so it may be one they control: never
+    // their own, nor a throwaway one. A personal mailbox is allowed (small
+    // firms use them) and flagged to reviewers (employmentSignal).
+    const { emailDomainOf, isDisposableDomain } = await import('../utils/email-domain');
+    const to = contactData.contactEmail.trim().toLowerCase();
+    const own = [request.user.email, request.user.candidateProfile?.alternateEmail]
+      .filter((e): e is string => Boolean(e))
+      .map((e) => e.trim().toLowerCase());
+    if (own.includes(to)) {
+      throw new AppError(
+        "That is the candidate's own email address. Write to the company's HR, at an address the company controls.",
+        400,
+        'CONTACT_IS_CANDIDATE'
+      );
+    }
+    if (isDisposableDomain(emailDomainOf(to))) {
+      throw new AppError(
+        "That is a throwaway email address. Write to the company's HR, at an address the company controls.",
+        400,
+        'DISPOSABLE_EMAIL'
+      );
     }
 
     // Only the token's hash is stored: the link in the email is the only copy
@@ -2411,20 +3434,20 @@ export class VerificationService {
     }
 
     const note = comments?.trim().slice(0, 2000) || null;
-    const newStatus = action === 'confirm' ? APPROVED : REJECTED;
     const now = new Date();
+    const companyName = typeof contact.companyName === 'string' ? contact.companyName : null;
 
+    // The reply is evidence, not the decision (10 Nov 2026): the address it
+    // went to came from the candidate, so a reviewer weighs it with the
+    // documents and decides. The request stays open; reviewers are told.
     await prisma.$transaction(async (tx) => {
       const res = await tx.verificationRequest.updateMany({
-        where: { id: request.id, status: { in: OPEN_STATUSES } },
+        where: {
+          id: request.id,
+          status: { in: OPEN_STATUSES },
+          NOT: { data: { path: ['employmentContact', 'responded'], equals: true } },
+        },
         data: {
-          status: newStatus,
-          reviewedAt: now,
-          adminComments:
-            note ||
-            (action === 'confirm'
-              ? 'Employment confirmed by previous employer'
-              : 'Employment denied by previous employer'),
           data: {
             ...data,
             employmentContact: {
@@ -2438,11 +3461,7 @@ export class VerificationService {
         },
       });
       if (res.count === 0) {
-        throw new AppError(
-          'Our team has already completed this verification. Thank you.',
-          409,
-          'NOT_OPEN'
-        );
+        throw new AppError('This verification has already been responded to', 400);
       }
       await tx.verificationEvent.create({
         data: {
@@ -2450,27 +3469,30 @@ export class VerificationService {
           type: action === 'confirm' ? E.EMPLOYER_CONFIRMED : E.EMPLOYER_DENIED,
           comments: note,
           metadata: {
-            companyName: typeof contact.companyName === 'string' ? contact.companyName : null,
+            companyName,
+            contactEmail: typeof contact.contactEmail === 'string' ? contact.contactEmail : null,
           },
         },
       });
     });
 
-    // Notify the candidate (multi-channel with proper email)
-    notifyRequester(
-      request.userId,
-      EMPLOYMENT,
-      action === 'confirm' ? 'approved' : 'rejected',
-      note
-    );
-    settleWorkItem('verification', request.id);
-    publishEvent(
-      action === 'confirm' ? KafkaTopics.VERIFICATION_APPROVED : KafkaTopics.VERIFICATION_REJECTED,
-      request.userId,
-      { userId: request.userId, requestId: request.id, status: newStatus, type: EMPLOYMENT }
-    ).catch(() => {});
+    void import('./notification.service')
+      .then(({ notificationService }) =>
+        notificationService.notifyReviewersEmployerResponded(
+          request.userId,
+          request.id,
+          action,
+          companyName
+        )
+      )
+      .catch((err) =>
+        logger.warn('Employer response notification failed', {
+          requestId: request.id,
+          err: err instanceof Error ? err.message : err,
+        })
+      );
 
-    return { action, status: newStatus };
+    return { action, status: request.status };
   }
 
   /**

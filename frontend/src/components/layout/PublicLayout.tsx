@@ -49,6 +49,7 @@ import WhatsAppFloatingButton from '@/components/common/WhatsAppFloatingButton';
 import { useAuthStore } from '@/store/auth.store';
 import { useUIStore } from '@/store/ui.store';
 import ApplyReturnPrompt from '@/components/candidate/ApplyReturnPrompt';
+import { InAppChromeContext, type InAppRole } from './InAppAwareLink';
 
 interface PublicLayoutProps {
   children: React.ReactNode;
@@ -115,18 +116,24 @@ function PublicChrome({
   );
 }
 
-function InAppChrome({ children }: { children: React.ReactNode }) {
+function InAppChrome({ children, role }: { children: React.ReactNode; role: InAppRole }) {
   return (
-    <div className="flex min-h-dvh flex-1 flex-col bg-[var(--bg-secondary)]">
-      <DashboardHeader />
-      <MobileSidebar />
-      <div className="flex flex-1">
-        <Sidebar />
-        <main className="flex flex-1 flex-col overflow-x-hidden p-4 sm:p-6 lg:p-8">{children}</main>
+    // The page's breadcrumbs and "Back to …" links go to the dashboard's own
+    // pages, not the public ones (InAppAwareLink)
+    <InAppChromeContext.Provider value={role}>
+      <div className="flex min-h-dvh flex-1 flex-col bg-[var(--bg-secondary)]">
+        <DashboardHeader />
+        <MobileSidebar />
+        <div className="flex flex-1">
+          <Sidebar />
+          <main className="flex flex-1 flex-col overflow-x-hidden p-4 sm:p-6 lg:p-8">
+            {children}
+          </main>
+        </div>
+        {/* Back from an employer's site: "Did you apply?" (candidates only) */}
+        <ApplyReturnPrompt />
       </div>
-      {/* Back from an employer's site: "Did you apply?" (candidates only) */}
-      <ApplyReturnPrompt />
-    </div>
+    </InAppChromeContext.Provider>
   );
 }
 
@@ -161,10 +168,11 @@ export default function PublicLayout({ children, inAppForLoggedIn }: PublicLayou
     isPricingRoute || isCompanyDetailRoute || isVendorsRoute || Boolean(inAppForLoggedIn);
   // ADMIN / SUPER_ADMIN have their own portals — they shouldn't see the
   // candidate/employer sidebar chrome on these surfaces.
-  const isInAppRole = user?.role === 'CANDIDATE' || user?.role === 'EMPLOYER';
+  const inAppRole: InAppRole | null =
+    user?.role === 'CANDIDATE' || user?.role === 'EMPLOYER' ? user.role : null;
 
-  if (wantsInApp && isInAppRole) {
-    return <InAppChrome>{children}</InAppChrome>;
+  if (wantsInApp && inAppRole) {
+    return <InAppChrome role={inAppRole}>{children}</InAppChrome>;
   }
 
   // Suppress the footer mega-section on `/pricing/employer` only. The

@@ -43,6 +43,30 @@ export type LanguageReadWrite = 'READ' | 'WRITE' | 'SPEAK' | 'READ_WRITE' | 'REA
 export type OpenToWorkStatus = 'ACTIVELY_LOOKING' | 'OPEN_TO_OFFERS' | 'NOT_LOOKING';
 export type VehicleType = 'BIKE' | 'CAR' | 'SCOOTER';
 
+/** A past job whose employment was verified (backend candidate-trust.ts). */
+export interface VerifiedEmployment {
+  companyName: string | null;
+  designation: string | null;
+  /** As the candidate gave them ("Jan 2022") */
+  from: string | null;
+  to: string | null;
+  /** The company's HR confirmed it through our link (else our team checked the documents) */
+  confirmedByEmployer: boolean;
+  verifiedAt: string | null;
+}
+
+/**
+ * The candidate's own profile as an employer's page shows it (Profile →
+ * Preview as employer; backend candidate.service getEmployerViewPreview),
+ * plus who can open it at all.
+ */
+export type CandidateEmployerViewPreview = CandidateProfile & {
+  preview: {
+    profileVisibility: 'EMPLOYERS' | 'PRIVATE';
+    resumeSearchable: boolean;
+  };
+};
+
 export interface CandidateProfile {
   id: string;
   userId: string;
@@ -53,6 +77,28 @@ export interface CandidateProfile {
    * candidate-own and legacy responses.
    */
   contactUnlocked?: boolean;
+  /**
+   * Employer views (search cards, detail): Candidate Premium's Verified
+   * badge, shown only on an ID check that stands
+   */
+  hasVerifiedBadge?: boolean;
+  hasProfileBoost?: boolean;
+  /** Employer views: an identity check that stands ("ID verified"), Premium or not */
+  idVerified?: boolean;
+  /** Employer views: the past jobs whose employment was verified */
+  verifiedEmployments?: VerifiedEmployment[];
+  /**
+   * Employer views (12 Nov 2026): the candidate's age in whole years. An
+   * employer gets this instead of the date of birth, which comes back null
+   * for them, as do the marital status and reservation category.
+   */
+  age?: number | null;
+  /**
+   * A CV search result's matches: each field's text with <mark> around the
+   * matched words, and passages of the history (experienceText,
+   * educationText, certificationText). Only on search results.
+   */
+  _highlight?: Record<string, string[] | undefined>;
   headline: string | null;
   pronouns: string | null;
   gender: Gender | null;
@@ -449,7 +495,9 @@ export interface UpdateCandidateRequest {
     fcmNotifications?: boolean;
     webPushNotifications?: boolean;
   };
-  profileVisibility?: 'public' | 'registered' | 'private';
+  /** Settings → Privacy: every employer with the CV database, or only those applied to */
+  profileVisibility?: 'EMPLOYERS' | 'PRIVATE';
+  /** "Allow employers to search your resume" */
   resumeSearchable?: boolean;
 }
 
@@ -594,6 +642,8 @@ export interface CandidateSearchFilters {
   hasResume?: string;
   verifiedMobile?: string;
   verifiedEmail?: string;
+  /** "true": only candidates whose ID check stands */
+  idVerified?: string;
   registeredAfter?: string;
   modifiedAfter?: string;
   education?: string;

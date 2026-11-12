@@ -204,6 +204,10 @@ class WorkerLeaderManager {
       createReviewAggregateWorker(),
     ];
     instrumentWorkers(this.workers);
+    // Webhooks v2 reads its own queue: v1's held secrets in its jobs (once)
+    void import('../services/webhooks/deliver')
+      .then(({ clearLegacyQueueOnce }) => clearLegacyQueueOnce())
+      .catch(() => {});
     // Long-running IMAP IDLE poller (not a BullMQ Worker) — bounces + replies.
     // Best-effort and self-guarded (no-op until IMAP is configured).
     startEmailImapPoller();

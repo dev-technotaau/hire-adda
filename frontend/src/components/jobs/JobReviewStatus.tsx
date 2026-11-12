@@ -18,17 +18,18 @@ import type { Job } from '@/types/job';
 import type { ApiError } from '@/types/api';
 
 /**
- * Where a job stands with our team's review (backend
- * services/job-review.service.ts), for the employer's job page and edit form:
- * waiting (with a way to take it back), not approved (with the reason), or
- * taken back. Nothing for a job that never went to review or went live.
+ * Where a job stands with our team, for the employer's job page and edit
+ * form. Review (backend services/job-review.service.ts): waiting (with a way
+ * to take it back), not approved (with the reason), or taken back. And a live
+ * job our team took down, with the reason (admin.service, 11 Nov 2026).
+ * Nothing otherwise.
  */
 export default function JobReviewStatus({
   job,
   canManage,
   showEditLink = true,
 }: {
-  job: Pick<Job, 'id' | 'status' | 'review'>;
+  job: Pick<Job, 'id' | 'status' | 'review' | 'closedReason' | 'closedNote' | 'closedAt'>;
   canManage: boolean;
   /** Off on the edit form itself */
   showEditLink?: boolean;
@@ -145,6 +146,30 @@ export default function JobReviewStatus({
             </Button>
           </Link>
         )}
+      </div>
+    );
+  }
+
+  // Taken down while it was live: the employer can't reopen a closed job, so
+  // the way back is a copy (Clone on the job's page)
+  if (job.status === 'CLOSED' && job.closedReason === 'CLOSED_BY_ADMIN' && job.closedNote) {
+    return (
+      <div className="flex flex-col gap-3 rounded-xl border border-[var(--error)]/30 bg-[var(--error-light)] p-4 text-sm sm:flex-row sm:items-start">
+        <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-[var(--error)]" aria-hidden />
+        <div className="min-w-0 flex-1 text-[var(--text)]">
+          <p className="font-semibold">
+            Taken down by our team{job.closedAt ? ` on ${formatDate(job.closedAt)}` : ''}
+          </p>
+          <p className="mt-1 break-words text-[var(--text-secondary)]">
+            <span className="font-medium text-[var(--text)]">Why: </span>
+            {job.closedNote}
+          </p>
+          <p className="mt-1 text-[var(--text-secondary)]">
+            Candidates can no longer find it or apply. To post it again, use Clone on this
+            job&apos;s page: it makes a draft copy you can fix and post. If you think this was a
+            mistake, contact support.
+          </p>
+        </div>
       </div>
     );
   }

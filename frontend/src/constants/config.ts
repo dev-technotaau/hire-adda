@@ -132,6 +132,7 @@ export const QUERY_KEYS = {
     DASHBOARD: ['employers', 'dashboard'],
     COMPANY: ['employers', 'company'],
     COMPLETENESS: ['employers', 'completeness'],
+    OFFICE_PHOTOS: ['employers', 'office-photos'],
     PROFILE_VIEWS: ['employers', 'profile-views'],
     SAVED_CANDIDATES: ['employers', 'saved-candidates'],
     APPLICATIONS: ['employers', 'applications'],
@@ -217,6 +218,7 @@ export const QUERY_KEYS = {
     ALL: (filters: Record<string, unknown>) => ['verifications', 'all', filters],
     STATS: ['verifications', 'stats'],
     DETAIL: (id: string) => ['verifications', 'detail', id],
+    GST_RECHECKS: ['verifications', 'gst-rechecks'],
   },
   SAVED_SEARCHES: {
     LIST: (type?: string) => ['saved-searches', 'list', type],

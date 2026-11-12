@@ -10,6 +10,12 @@ interface SuggestionInputProps {
   value: string;
   onChange: (value: string) => void;
   suggestions: readonly string[];
+  /**
+   * Shown when the field is focused and still empty (the suggestions that
+   * fit what was chosen before it, e.g. the degree's branches). Without it
+   * the list opens only once something is typed.
+   */
+  emptySuggestions?: readonly string[];
   onSelect?: (value: string) => void;
   error?: string;
   helperText?: string;
@@ -25,6 +31,7 @@ export default function SuggestionInput({
   value,
   onChange,
   suggestions,
+  emptySuggestions,
   onSelect,
   error,
   helperText,
@@ -46,7 +53,7 @@ export default function SuggestionInput({
   const filtered =
     value.trim().length >= 1
       ? suggestions.filter((s) => s.toLowerCase().includes(value.toLowerCase())).slice(0, 8)
-      : [];
+      : (emptySuggestions ?? []).slice(0, 12);
 
   const showDropdown = isOpen && filtered.length > 0;
   // max-h-48 = 192px + padding; flip up if not enough room below

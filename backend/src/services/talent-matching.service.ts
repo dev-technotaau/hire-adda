@@ -672,17 +672,27 @@ export const talentMatchingService = {
           functions.push({ filter: { term: { preferredJobType: jobPost.type } }, weight: 1 });
         }
 
+        // Only candidates employers may find: not private, resume search on
+        // (candidate-visibility.ts; a document from before the field stays in,
+        // and the caller reads the profiles again from the database)
+        const matches = {
+          bool: {
+            should,
+            minimum_should_match: 1,
+            must_not: [{ term: { searchable: false } }],
+          },
+        };
         const searchQuery =
           functions.length > 0
             ? {
                 function_score: {
-                  query: { bool: { should, minimum_should_match: 1 } },
+                  query: matches,
                   functions,
                   score_mode: 'sum',
                   boost_mode: 'multiply',
                 },
               }
-            : { bool: { should, minimum_should_match: 1 } };
+            : matches;
 
         const result = await (elasticClient.search as any)({
           index: ELASTIC_INDICES.CANDIDATES,
@@ -726,7 +736,14 @@ export const talentMatchingService = {
     location: string | null;
   }): Promise<Array<{ candidateId: string; matchScore: number }>> {
     try {
-      const where: any = {};
+      // Only candidates employers may find (candidate-visibility.ts
+      // DISCOVERABLE_CANDIDATE, kept in step; not imported, as this file
+      // imports config only and job.service imports it)
+      const where: any = {
+        user: { isActive: true, isSuspended: false },
+        profileVisibility: 'EMPLOYERS',
+        resumeSearchable: true,
+      };
 
       const orConditions: any[] = [];
       if (jobPost.skills.length > 0) {

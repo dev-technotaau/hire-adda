@@ -482,12 +482,18 @@ function PlatformTab({
                       <Ban className="mr-1 h-3 w-3" /> Asked not to be shown to {company}
                     </Badge>
                   )}
+                  {c.hiddenFromEmployers && !c.blocksCompany && (
+                    <Badge variant="error" size="sm">
+                      <Ban className="mr-1 h-3 w-3" /> Hidden from employers (private, or resume
+                      search off)
+                    </Badge>
+                  )}
                 </div>
               </div>
               <Button
                 size="sm"
                 variant={isAdded ? 'ghost' : 'outline'}
-                disabled={isAdded || c.blocksCompany || busy !== null}
+                disabled={isAdded || c.blocksCompany || c.hiddenFromEmployers || busy !== null}
                 isLoading={busy === c.userId}
                 leftIcon={isAdded ? <Check className="h-4 w-4" /> : undefined}
                 onClick={() => onAdd(c.userId, { candidateUserId: c.userId }, c.name)}
@@ -732,6 +738,13 @@ export function EditProfileModal({
             <AlertTriangle className="mr-1 inline h-4 w-4" />
             This candidate has asked not to be shown to this company. Remove them from the
             shortlist; they can&apos;t be delivered.
+          </Notice>
+        )}
+        {profile.hiddenFromEmployers && !profile.blocksCompany && (
+          <Notice tone="error">
+            <AlertTriangle className="mr-1 inline h-4 w-4" />
+            This candidate has since hidden their profile from employers (made it private, or turned
+            off resume search). Remove them from the shortlist; they can&apos;t be delivered.
           </Notice>
         )}
         <ProfileFields form={form} set={set} lockedIdentity={fromAccount} />

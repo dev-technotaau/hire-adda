@@ -8,6 +8,7 @@ import Input from '@/components/ui/Input';
 import Textarea from '@/components/ui/Textarea';
 import ServerSuggestionInput from '@/components/ui/ServerSuggestionInput';
 import DatePicker from '@/components/ui/DatePicker';
+import { testScoreHintFor } from '@/constants/profile-suggestions';
 import type { ProfileSectionProps } from './types';
 import type { CourseCompletionEntry, TestScoreEntry } from '@/types/candidate';
 
@@ -153,8 +154,10 @@ export default function CoursesSection({ form, updateField }: ProfileSectionProp
                     onChange={(val) => updateTestScore(i, { testName: val })}
                     required
                   />
+                  {/* In the test's own format: GRE out of 340, CAT as a percentile… */}
                   <Input
                     label="Score"
+                    placeholder={testScoreHintFor(test.testName)}
                     value={test.score}
                     onChange={(e) => updateTestScore(i, { score: e.target.value })}
                     required

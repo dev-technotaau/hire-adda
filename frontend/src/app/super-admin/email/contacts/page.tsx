@@ -42,6 +42,7 @@ import {
 } from '@/components/super-admin/email/bulk-ui';
 import { parseEmailContactsFile, type EmailImportRow } from '@/lib/parse-contacts-email';
 import type { EmailContact, EmailSubscribeStatus, EmailSegment } from '@/types/email';
+import SearchField from '@/components/ui/SearchField';
 
 const STATUS_STYLE: Record<string, string> = {
   SUBSCRIBED: 'bg-emerald-100 text-emerald-700',
@@ -315,7 +316,7 @@ export default function SuperAdminEmailContactsPage() {
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative w-full sm:w-auto">
             <Search className="absolute top-2.5 left-2.5 h-4 w-4 text-[var(--text-muted)]" />
-            <input
+            <SearchField
               value={q}
               onChange={(e) => {
                 setQ(e.target.value);

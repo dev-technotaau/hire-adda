@@ -322,7 +322,9 @@ export const ticketService = {
       | { type: 'assign'; assignedToId: string | null }
       | { type: 'status'; status: TicketStatus }
       | { type: 'priority'; priority: TicketPriority }
-      | { type: 'spam' },
+      | { type: 'category'; category: TicketCategory }
+      | { type: 'spam' }
+      | { type: 'notSpam' },
   ): Promise<ApiResponse<{ updated: number; skipped: Array<{ id: string; reason: string }> }>> {
     const res = await api.post(API.TICKETS.BULK, { ids, action });
     return res.data;

@@ -58,9 +58,12 @@ import {
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { safeRedirectPath } from '@/lib/safe-redirect';
+import { analytics } from '@/lib/analytics/track';
+import { errorCodeOf, formFailed, formSucceeded, useFunnelStep } from '@/lib/analytics/funnel';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useQuery } from '@tanstack/react-query';
+import { PRIVATE } from '@/lib/analytics/privacy';
 
 /** `company`: the employer's company matches one already on Hire Adda (company integrity). */
 type Step = 'info' | 'company' | 'password' | 'verify' | 'success';
@@ -112,6 +115,11 @@ export default function RoleRegisterForm({
   // internally to keep the form logic byte-identical to the legacy combined
   // page during extraction (just one less degree of freedom).
   const activeTab = role;
+  // Conversion tracking: each step shown, and where people leave (src/tracking)
+  const funnel = activeTab === 'EMPLOYER' ? 'register_employer' : 'register_candidate';
+  useFunnelStep(funnel, step, {
+    index: ['info', 'company', 'password', 'verify', 'success'].indexOf(step),
+  });
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
@@ -207,6 +215,12 @@ export default function RoleRegisterForm({
 
       // Tokens are set as httpOnly cookies by the BFF — just store user
       const verifiedUser = res.data.user;
+      // Conversion: the sign-up confirmed (the API records it too, same key)
+      formSucceeded(funnel);
+      analytics.track(
+        { name: 'email_verified', props: { role: verifiedUser.role } },
+        { dedupeKey: `email_verified:${verifiedUser.id}` },
+      );
       storeLogin(verifiedUser);
       broadcastLogin(verifiedUser);
       const userRole = verifiedUser.role as Role;
@@ -228,11 +242,22 @@ export default function RoleRegisterForm({
       }, 1500);
     } catch (err) {
       const error = err as ApiError;
+      formFailed(funnel, errorCodeOf(err), { step: 'verify' });
       showToast.error(error.message || 'Invalid or expired verification code.');
     } finally {
       setIsVerifying(false);
     }
-  }, [otp, otpConfig.LENGTH, storeLogin, router, searchParams, intent, inviteOpen, inviteToken]);
+  }, [
+    otp,
+    otpConfig.LENGTH,
+    storeLogin,
+    router,
+    searchParams,
+    intent,
+    inviteOpen,
+    inviteToken,
+    funnel,
+  ]);
 
   const handleResendOtp = async () => {
     const email = watch('email');
@@ -255,7 +280,10 @@ export default function RoleRegisterForm({
     const fields: Array<keyof RegisterFormData> = ['firstName', 'lastName', 'email'];
     if (activeTab === 'EMPLOYER') fields.push('companyName');
     const valid = await trigger(fields);
-    if (!valid) return;
+    if (!valid) {
+      formFailed(funnel, 'VALIDATION', { step: 'info' });
+      return;
+    }
     if (activeTab !== 'EMPLOYER' || inviteOpen) {
       setStep('password');
       return;
@@ -318,6 +346,8 @@ export default function RoleRegisterForm({
     const valid = await trigger(['password', 'confirmPassword', 'acceptTerms']);
     if (valid) {
       onSubmit(watch());
+    } else {
+      formFailed(funnel, 'VALIDATION', { step: 'password' });
     }
   };
 
@@ -326,7 +356,7 @@ export default function RoleRegisterForm({
     const joining = data.role === 'EMPLOYER' && intent === 'JOIN' && joinTarget;
     const byInvitation = data.role === 'EMPLOYER' && inviteOpen;
     try {
-      await registerUser(
+      const created = await registerUser(
         {
           firstName: data.firstName,
           lastName: data.lastName,
@@ -358,6 +388,25 @@ export default function RoleRegisterForm({
         },
         turnstileToken || undefined,
       );
+      // Conversion: the account is made (the API records it too, same key,
+      // so the ad platforms count it once)
+      const newUserId = created?.data?.user?.id;
+      analytics.track(
+        {
+          name: 'sign_up',
+          props: {
+            method: 'email',
+            role: data.role,
+            ...(data.role === 'EMPLOYER'
+              ? { intent: byInvitation ? 'INVITE' : joining ? 'JOIN' : 'NEW' }
+              : {}),
+          },
+        },
+        {
+          ...(newUserId ? { dedupeKey: `sign_up:${newUserId}` } : {}),
+          userData: { email: data.email, phone: data.mobileNumber || null },
+        },
+      );
       showToast.success(
         byInvitation && invitation
           ? `Account created! Confirm your email and you join ${invitation.company.name}.`
@@ -387,6 +436,7 @@ export default function RoleRegisterForm({
         setDifferentBusiness(false);
         setStep('company');
       }
+      formFailed(funnel, errorCodeOf(err), { step: 'password' });
       showToast.error(error.message || 'Registration failed');
     } finally {
       setIsLoading(false);
@@ -458,7 +508,7 @@ export default function RoleRegisterForm({
           </div>
         )}
 
-        <form onSubmit={handleFormSubmit}>
+        <form onSubmit={handleFormSubmit} data-track-form={funnel}>
           <AnimatePresence mode="wait">
             {step === 'info' && (
               <motion.div
@@ -839,7 +889,9 @@ export default function RoleRegisterForm({
                   <h3 className="text-lg font-semibold text-[var(--text)]">Verify Your Email</h3>
                   <p className="mt-2 text-sm text-[var(--text-secondary)]">
                     Enter the 6-digit code we sent to{' '}
-                    <span className="font-medium text-[var(--text)]">{watch('email')}</span>
+                    <span className="font-medium text-[var(--text)]" {...PRIVATE}>
+                      {watch('email')}
+                    </span>
                   </p>
                 </div>
 

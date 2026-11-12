@@ -3,6 +3,7 @@ import { formatDate } from '@/lib/utils';
 import { openDocumentInNewTab } from '@/lib/open-document';
 import type {
   IdDocumentType,
+  VerificationDocumentKind,
   VerificationRequest,
   VerificationStatus,
   VerificationType,
@@ -24,12 +25,40 @@ export const VERIFICATION_TYPE_LABELS: Record<VerificationType, string> = {
 
 export const ID_DOCUMENT_OPTIONS: Array<{ value: IdDocumentType; label: string }> = [
   { value: 'PAN', label: 'PAN card' },
-  { value: 'AADHAAR', label: 'Aadhaar card' },
+  { value: 'AADHAAR', label: 'Aadhaar card (masked)' },
   { value: 'PASSPORT', label: 'Passport' },
   { value: 'DRIVING_LICENCE', label: 'Driving licence' },
   { value: 'VOTER_ID', label: 'Voter ID' },
   { value: 'OTHER', label: 'Other government ID' },
 ];
+
+/**
+ * Aadhaar is sent masked: only the last 4 digits of the number show (UIDAI's
+ * masked Aadhaar). We don't need the full number and shouldn't keep it.
+ * Shown under the document picker when Aadhaar is chosen.
+ */
+export const MASKED_AADHAAR_GUIDANCE = {
+  title: 'Send a masked Aadhaar',
+  body: 'Only the last 4 digits of the Aadhaar number should be visible. Download a masked Aadhaar from myAadhaar (uidai.gov.in: Download Aadhaar, tick "Do you want a masked Aadhaar?"), or cover the first 8 digits on your copy before you upload it. Your name, photo and address should stay readable.',
+  linkLabel: 'Open myAadhaar',
+  link: 'https://myaadhaar.uidai.gov.in/',
+} as const;
+
+/**
+ * How long verification files are kept (backend verification-maintenance.ts
+ * RETENTION). The files are deleted; the request and its history stay.
+ */
+export const VERIFICATION_FILE_RETENTION = {
+  /** A request turned down: after the decision */
+  rejectedDays: 90,
+  /** An approval withdrawn: after the revocation */
+  revokedDays: 180,
+  /** An approval a newer one replaced (a renewal): after the newer approval */
+  supersededDays: 90,
+} as const;
+
+/** The retention rule in one sentence, for the forms' privacy note. */
+export const RETENTION_SENTENCE = `We keep verification files only while they're needed: a request we turn down loses its files after ${VERIFICATION_FILE_RETENTION.rejectedDays} days, a withdrawn verification after ${VERIFICATION_FILE_RETENTION.revokedDays} days, and an approval a newer one replaces ${VERIFICATION_FILE_RETENTION.supersededDays} days after the newer approval.`;
 
 /** A revoked approval reads REJECTED in the data; people see "Revoked". */
 export type DisplayStatus = VerificationStatus | 'REVOKED';
@@ -111,6 +140,7 @@ export const EVENT_LABELS: Record<string, string> = {
   EMPLOYER_CONFIRMED: 'Previous employer confirmed the employment',
   EMPLOYER_DENIED: 'Previous employer denied the employment',
   DOCUMENT_VIEWED: 'Document opened',
+  DOCUMENTS_PURGED: 'Files deleted under the retention rule (the record stays)',
 };
 
 export const eventVariant = (type: string): BadgeVariant =>
@@ -127,6 +157,17 @@ export const eventVariant = (type: string): BadgeVariant =>
  * (there is no storage link to hand out); the tab is opened first because a
  * popup opened after an await is blocked.
  */
-export async function openVerificationDocument(id: string): Promise<void> {
-  await openDocumentInNewTab(() => verificationService.getDocumentBlob(id));
+export async function openVerificationDocument(
+  id: string,
+  /** One of a company's papers instead of the request's own document */
+  kind?: VerificationDocumentKind,
+): Promise<void> {
+  await openDocumentInNewTab(() => verificationService.getDocumentBlob(id, kind));
 }
+
+/** A company's papers on a company account's identity request (short, for buttons and lists). */
+export const COMPANY_DOCUMENT_LABEL: Record<VerificationDocumentKind, string> = {
+  COMPANY_PAN: 'Company PAN card',
+  REGISTRATION_CERTIFICATE: 'Registration certificate',
+  AUTHORISATION_LETTER: 'Authorisation letter',
+};

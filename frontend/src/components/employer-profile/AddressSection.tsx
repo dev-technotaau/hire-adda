@@ -1,14 +1,12 @@
 import { useState } from 'react';
-import { MapPin, Globe, Plus } from 'lucide-react';
+import { MapPin, Plus } from 'lucide-react';
 import Input from '@/components/ui/Input';
-import Select, { type SelectOption } from '@/components/ui/Select';
 import Button from '@/components/ui/Button';
 import Tag from '@/components/ui/Tag';
 import ServerSuggestionInput from '@/components/ui/ServerSuggestionInput';
-import { INDIAN_STATES } from '@/constants/suggestions';
+import AddressRegionFields from '@/components/ui/AddressRegionFields';
+import { postalCodeProblem } from '@/utils/address';
 import type { EmployerProfileSectionProps } from './types';
-
-const stateOptions: SelectOption[] = INDIAN_STATES.map((s) => ({ value: s, label: s }));
 
 export default function AddressSection({
   form,
@@ -43,36 +41,19 @@ export default function AddressSection({
           onChange={(e) => updateField('addressLine2', e.target.value)}
         />
       </div>
-      <div className="grid gap-4 sm:grid-cols-3">
-        <ServerSuggestionInput
-          category="location"
-          label="City"
-          placeholder="e.g. Bangalore"
-          value={form.city || ''}
-          onChange={(v) => updateField('city', v)}
-          onSelect={(v) => updateField('city', v)}
-        />
-        <Select
-          label="State"
-          options={stateOptions}
-          value={form.state || ''}
-          onChange={(v) => updateField('state', v)}
-          placeholder="Select state"
-          searchable
-        />
-        <Input
-          label="Pincode"
-          placeholder="e.g. 560001"
-          value={form.pincode || ''}
-          onChange={(e) => updateField('pincode', e.target.value)}
-        />
-      </div>
-      <ServerSuggestionInput
-        category="country"
-        label="Country"
-        value={form.country || 'India'}
-        onChange={(v) => updateField('country', v)}
-        onSelect={(v) => updateField('country', v)}
+      {/* Country first: it decides the state list and the pincode's format */}
+      <AddressRegionFields
+        country={form.country || 'India'}
+        city={form.city || ''}
+        state={form.state || ''}
+        pincode={form.pincode || ''}
+        onChange={(patch) => {
+          if (patch.country !== undefined) updateField('country', patch.country);
+          if (patch.city !== undefined) updateField('city', patch.city);
+          if (patch.state !== undefined) updateField('state', patch.state);
+          if (patch.pincode !== undefined) updateField('pincode', patch.pincode);
+        }}
+        pincodeError={postalCodeProblem(form.pincode || '', form.country) ?? undefined}
       />
 
       {/* Office Locations */}

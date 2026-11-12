@@ -196,6 +196,7 @@ export default function AssistedHiringModal({ isOpen, onClose, candidates, onAdd
             request’s shortlist. The employer sees them only when the shortlist is delivered.
           </p>
           <Input
+            type="search"
             value={q}
             onChange={(e) => setQ(e.target.value)}
             placeholder="Find a request: reference, role or company"

@@ -16,6 +16,11 @@ import {
   isValidWebUrl,
   normalizeUrl,
 } from '@/lib/form-fields';
+import {
+  EXPERIENCE_LEVEL_LABELS,
+  EXPERIENCE_LEVEL_YEARS,
+  experienceLevelsForJobType,
+} from '@/constants/enums';
 import type {
   CreateJobRequest,
   ScreeningQuestionInput,
@@ -30,7 +35,12 @@ export type JobFormSection = 'basics' | 'description' | 'compensation' | 'skills
 export interface JobFormProblem {
   section: JobFormSection;
   message: string;
+  /** The field it's about, when the step shows it further down (to scroll to it) */
+  field?: string;
 }
+
+/** A check's finding: the message, with the field when it names one. */
+type Finding = string | { message: string; field: string } | null;
 
 /**
  * Optional dropdowns that can be cleared. On edit a cleared one is sent as
@@ -88,6 +98,7 @@ const SECTION_FIELDS: Record<JobFormSection, readonly string[]> = {
     'shiftType',
     'walkInStartDate',
     'walkInEndDate',
+    'walkInVenue',
     'contactEmail',
     'contactPhone',
     'contactPersonDesignation',
@@ -147,7 +158,7 @@ export function findJobFormProblem(
   form: UpdateJobRequest,
   opts: { sections?: readonly JobFormSection[]; requireOpenings?: boolean } = {},
 ): JobFormProblem | null {
-  const checks: Array<[JobFormSection, () => string | null]> = [
+  const checks: Array<[JobFormSection, () => Finding]> = [
     [
       'basics',
       () => {
@@ -163,7 +174,12 @@ export function findJobFormProblem(
           ]) ??
           checkNumber('Number of openings', form.numberOfOpenings, { min: 1, int: true }) ??
           checkNumber('Min experience', form.experienceMin, { min: 0, int: true }) ??
-          checkNumber('Max experience', form.experienceMax, { min: 0, int: true })
+          checkNumber('Max experience', form.experienceMax, { min: 0, int: true }) ??
+          (form.experienceMin != null &&
+          form.experienceMax != null &&
+          form.experienceMin > form.experienceMax
+            ? 'Min experience must not be more than max experience'
+            : null)
         );
       },
     ],
@@ -181,16 +197,33 @@ export function findJobFormProblem(
         if (form.salaryMax != null && form.salaryMax <= 0) return 'Max salary must be more than 0';
         if (form.isWalkIn) {
           if (form.walkInStartDate && !isValidDate(form.walkInStartDate))
-            return 'Enter a valid walk-in start date';
+            return { message: 'Enter a valid walk-in start date', field: 'walkInStartDate' };
           if (form.walkInEndDate && !isValidDate(form.walkInEndDate))
-            return 'Enter a valid walk-in end date';
+            return { message: 'Enter a valid walk-in end date', field: 'walkInEndDate' };
         }
+        // Applying by walking in needs somewhere to walk in to, and applying
+        // by email an address (the job's contact email)
+        if (form.applyMethod === 'WALK_IN' && !form.walkInVenue?.trim())
+          return {
+            message: 'Enter the walk-in venue: candidates apply by walking in',
+            field: 'walkInVenue',
+          };
         const email = form.contactEmail?.trim();
-        if (email && !isValidEmail(email)) return 'Enter a valid contact email';
-        return checkLengths([
-          ['Contact phone', form.contactPhone, 20],
+        if (form.applyMethod === 'EMAIL' && !email)
+          return {
+            message: 'Enter the contact email: candidates apply by email to it',
+            field: 'contactEmail',
+          };
+        if (email && !isValidEmail(email))
+          return { message: 'Enter a valid contact email', field: 'contactEmail' };
+        const phoneError = checkLengths([['Contact phone', form.contactPhone, 20]]);
+        if (phoneError) return { message: phoneError, field: 'contactPhone' };
+        const designationError = checkLengths([
           ['Contact designation', form.contactPersonDesignation, 200],
         ]);
+        return designationError
+          ? { message: designationError, field: 'contactPersonDesignation' }
+          : null;
       },
     ],
     [
@@ -213,26 +246,105 @@ export function findJobFormProblem(
           return text !== '' && (text.length < 3 || text.length > 500);
         });
         if (badQuestion >= 0)
-          return `Screening question ${badQuestion + 1} must be 3 to 500 characters`;
+          return {
+            message: `Screening question ${badQuestion + 1} must be 3 to 500 characters`,
+            field: 'screeningQuestions',
+          };
         if (cleanScreeningQuestions(questions).length > 20)
-          return 'Add at most 20 screening questions';
+          return { message: 'Add at most 20 screening questions', field: 'screeningQuestions' };
         if (form.applyMethod === 'EXTERNAL_URL') {
           const url = normalizeUrl(form.externalApplyUrl);
-          if (!url) return 'Enter the external apply URL';
-          if (!isValidWebUrl(url)) return 'Enter a valid external apply URL, e.g. https://…';
+          if (!url) return { message: 'Enter the external apply URL', field: 'externalApplyUrl' };
+          if (!isValidWebUrl(url))
+            return {
+              message: 'Enter a valid external apply URL, e.g. https://…',
+              field: 'externalApplyUrl',
+            };
         }
         if (form.scheduledPublishAt && !isValidDate(form.scheduledPublishAt))
-          return 'Enter a valid publish date';
+          return { message: 'Enter a valid publish date', field: 'scheduledPublishAt' };
         return null;
       },
     ],
   ];
   for (const [section, check] of checks) {
     if (opts.sections && !opts.sections.includes(section)) continue;
-    const message = check();
-    if (message) return { section, message };
+    const finding = check();
+    if (finding) {
+      return typeof finding === 'string' ? { section, message: finding } : { section, ...finding };
+    }
   }
   return null;
+}
+
+// ── Locations the plan allows ───────────────────────────────────────────────
+
+/**
+ * Over the plan's locations: `count` additional locations when the job may
+ * list `maxExtra` (null: no limit). The backend refuses it (402
+ * LOCATIONS_LIMIT_EXCEEDED, services/job-credit.ts).
+ */
+export function extraLocationsProblem(count: number, maxExtra: number | null): string | null {
+  if (maxExtra == null || count <= maxExtra) return null;
+  return maxExtra === 0
+    ? 'Your plan lists a job in one location. Remove the additional locations, or upgrade your plan.'
+    : `Your plan allows ${maxExtra} additional location${maxExtra === 1 ? '' : 's'} for this job. Remove ${count - maxExtra}, or upgrade your plan.`;
+}
+
+// ── Experience level and years ──────────────────────────────────────────────
+
+export interface ExperienceRange {
+  min: number;
+  max: number;
+}
+
+/**
+ * The years a newly chosen level fills in: its usual range, when the range is
+ * still empty or is the one a level filled before. A range that was typed
+ * stays (null).
+ */
+export function experienceRangeFor(
+  level: string | null | undefined,
+  current: { min?: number | null; max?: number | null },
+  lastFilled: ExperienceRange | null,
+): ExperienceRange | null {
+  const range = level ? EXPERIENCE_LEVEL_YEARS[level] : undefined;
+  if (!range) return null;
+  const min = current.min ?? 0;
+  const max = current.max ?? null;
+  const empty = min === 0 && max === null;
+  const filledBefore = lastFilled !== null && min === lastFilled.min && max === lastFilled.max;
+  return empty || filledBefore ? range : null;
+}
+
+/**
+ * Under the level: the years it usually means, and a warning when the range
+ * set is outside them ("Senior" with 0–1 years).
+ */
+export function experienceLevelHint(
+  level: string | null | undefined,
+  min: number | null | undefined,
+  max: number | null | undefined,
+): string | undefined {
+  const range = level ? EXPERIENCE_LEVEL_YEARS[level] : undefined;
+  if (!level || !range) return undefined;
+  const name = EXPERIENCE_LEVEL_LABELS[level] ?? level;
+  const usual = `${name} usually means ${range.min}–${range.max} years`;
+  const outside = (max != null && max < range.min) || (min != null && min > range.max);
+  return outside ? `${usual}; the years set are outside that` : usual;
+}
+
+/** The levels a job type takes (an internship: Fresher or Entry); a level saved before stays listed. */
+export function experienceLevelOptionsFor(
+  type: string | null | undefined,
+  current: string | null | undefined,
+): { value: string; label: string }[] {
+  const keys = experienceLevelsForJobType(type);
+  const options = keys.map((value) => ({ value, label: EXPERIENCE_LEVEL_LABELS[value] ?? value }));
+  if (current && !keys.includes(current)) {
+    options.push({ value: current, label: EXPERIENCE_LEVEL_LABELS[current] ?? current });
+  }
+  return options;
 }
 
 /** A picker's local "yyyy-MM-ddTHH:mm" (or a date) as the ISO timestamp the API wants. */
@@ -283,6 +395,10 @@ export function buildJobPayload(
   }
   if (form.title !== undefined) payload.title = form.title.trim();
   if (form.contactEmail !== undefined) payload.contactEmail = form.contactEmail.trim();
+  // The work mode decides "remote" (the job search's Remote filter), and a
+  // walk-in application shows the walk-in details
+  if (form.workMode !== undefined) payload.isRemote = form.workMode === 'REMOTE';
+  if (form.applyMethod === 'WALK_IN') payload.isWalkIn = true;
   payload.externalApplyUrl =
     form.applyMethod === 'EXTERNAL_URL'
       ? normalizeUrl(form.externalApplyUrl)
@@ -303,19 +419,34 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const dayTime = (d: Date) => d.toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
 
 /**
- * The longest job validity of the active plans (feature.job_validity: Free 7
- * days, Standard 15, Premium 30), as the backend reads it. The day count is
- * on each entitlement's features (countableLimit), not on snapshot.features.
- * Null: no plan sets a limit.
+ * The highest limit the active plans set for a countable feature, as the
+ * backend reads it (services/job-credit.ts jobPlanRules). The count is on each
+ * entitlement's features (countableLimit), not on snapshot.features. Null: no
+ * plan sets a limit.
  */
+function planLimitOf(snapshot: EntitlementSnapshot | undefined | null, key: string): number | null {
+  const limits = (snapshot?.entitlements ?? [])
+    .flatMap((e) => e.features ?? [])
+    .filter((f) => f.key === key && f.included && f.countableLimit != null)
+    .map((f) => f.countableLimit as number);
+  return limits.length > 0 ? Math.max(...limits) : null;
+}
+
+/** The longest job validity (feature.job_validity: Free 7 days, Standard 15, Premium 30). */
 export function planValidityDaysOf(
   snapshot: EntitlementSnapshot | undefined | null,
 ): number | null {
-  const limits = (snapshot?.entitlements ?? [])
-    .flatMap((e) => e.features ?? [])
-    .filter((f) => f.key === 'feature.job_validity' && f.countableLimit != null)
-    .map((f) => f.countableLimit as number);
-  return limits.length > 0 ? Math.max(...limits) : null;
+  return planLimitOf(snapshot, 'feature.job_validity');
+}
+
+/**
+ * The locations a job may list, the main one included (feature.job_locations:
+ * the Free plan's 1; the paid job plans set none). Null: no limit.
+ */
+export function planLocationsCapOf(
+  snapshot: EntitlementSnapshot | undefined | null,
+): number | null {
+  return planLimitOf(snapshot, 'feature.job_locations');
 }
 
 /**

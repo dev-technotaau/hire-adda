@@ -52,9 +52,12 @@ import { cvUnlockService, type UnlockResult } from '@/services/cv-unlock.service
 import UnlockContactButton from '@/components/billing/UnlockContactButton';
 import {
   PipelineUnlockNote,
+  addCandidatesToJob,
+  bulkPipelineMessage,
   isOutOfCvUnlocks,
   pipelineOutcome,
 } from '@/components/billing/PipelineUnlockNote';
+import Modal from '@/components/ui/Modal';
 import { useUpgradeModal } from '@/components/billing/UpgradeModal';
 import { useEntitlements } from '@/hooks/use-entitlements';
 import { jobService } from '@/services/job.service';
@@ -65,6 +68,7 @@ import { formatRelativeDate } from '@/lib/utils';
 import { formatSalaryAsLPA } from '@/utils/format';
 import type { CandidateProfile } from '@/types/candidate';
 import type { ApiError } from '@/types/api';
+import SearchField from '@/components/ui/SearchField';
 
 export default function SavedCandidatesPage() {
   // On a team: shortlisting or selecting for a job moves applicants ("Manage
@@ -90,6 +94,9 @@ export default function SavedCandidatesPage() {
   const [jobPickerOpen, setJobPickerOpen] = useState(false);
   const [jobPickerAction, setJobPickerAction] = useState<'shortlist' | 'select'>('shortlist');
   const [jobPickerCandidateId, setJobPickerCandidateId] = useState('');
+  // The bulk bar's "Shortlist to a job": the picker adds all of these
+  const [jobPickerBulkIds, setJobPickerBulkIds] = useState<string[] | null>(null);
+  const [confirmBulkRemove, setConfirmBulkRemove] = useState(false);
   const [jobSearch, setJobSearch] = useState('');
   const [actionedCandidates, setActionedCandidates] = useState<
     Record<string, 'shortlisted' | 'selected'>
@@ -98,6 +105,22 @@ export default function SavedCandidatesPage() {
   const { data, isLoading } = useQuery({
     queryKey: [...QUERY_KEYS.EMPLOYERS.SAVED_CANDIDATES, page, pageSize],
     queryFn: () => employerService.getSavedCandidates(page, pageSize),
+  });
+
+  // Remove only, never a toggle: one already gone isn't saved again
+  const bulkRemoveMutation = useMutation({
+    mutationFn: (ids: string[]) => employerService.removeSavedCandidates(ids),
+    onSuccess: (res, ids) => {
+      const removed = res.data?.removed ?? ids.length;
+      queryClient.invalidateQueries({ queryKey: QUERY_KEYS.EMPLOYERS.SAVED_CANDIDATES });
+      showToast.success(`${removed} candidate${removed === 1 ? '' : 's'} removed from saved`);
+      setCompareIds((prev) => prev.filter((id) => !ids.includes(id)));
+      setConfirmBulkRemove(false);
+      clearSelection();
+    },
+    onError: (err) => {
+      showToast.error((err as unknown as ApiError).message || 'Failed to update list');
+    },
   });
 
   const toggleSaveMutation = useMutation({
@@ -187,8 +210,35 @@ export default function SavedCandidatesPage() {
     },
   });
 
+  // The bulk bar's "Shortlist to a job": each selected candidate in turn, as
+  // their card's Shortlist would (a CV unlock for each locked contact)
+  const bulkShortlistMutation = useMutation({
+    mutationFn: ({ ids, jobId }: { ids: string[]; jobId: string }) =>
+      addCandidatesToJob(ids, jobId, 'shortlist'),
+    onSuccess: (r) => {
+      setJobPickerOpen(false);
+      setJobPickerBulkIds(null);
+      if (r.added.length > 0) {
+        setActionedCandidates((prev) => ({
+          ...prev,
+          ...Object.fromEntries(r.added.map((id) => [id, 'shortlisted' as const])),
+        }));
+      }
+      if (Object.keys(r.contacts).length > 0) {
+        setUnlockedMap((prev) => ({ ...prev, ...r.contacts }));
+      }
+      if (r.unlocksUsed > 0) void refetchEntitlements();
+      const msg = bulkPipelineMessage(r, 'shortlist');
+      if (msg.ok) showToast.success(msg.text);
+      else showToast.error(msg.text);
+      if (r.outOfUnlocks > 0) upgrade.open({ feature: 'feature.cv_db_access' });
+      if (r.added.length > 0) clearSelection();
+    },
+  });
+
   const openJobPicker = (candidateId: string, action: 'shortlist' | 'select') => {
     setJobPickerCandidateId(candidateId);
+    setJobPickerBulkIds(null);
     setJobPickerAction(action);
     setJobSearch('');
     setJobPickerOpen(true);
@@ -219,6 +269,19 @@ export default function SavedCandidatesPage() {
     !unlockedMap[jobPickerCandidateId],
   );
   const pagination = data?.data;
+  // The bulk bar's Shortlist acts on the selected candidates on this page, as
+  // its Unlock does: their cards say whose contacts are locked
+  const selectedOnPage = candidates.filter((c) => selectedIds.has(c.id));
+  const bulkLockedCount = (jobPickerBulkIds ?? []).filter((id) => {
+    const c = candidates.find((x) => x.id === id);
+    return Boolean(c && c.contactUnlocked === false && !unlockedMap[id]);
+  }).length;
+  const openBulkShortlist = () => {
+    setJobPickerBulkIds(selectedOnPage.map((c) => c.id));
+    setJobPickerAction('shortlist');
+    setJobSearch('');
+    setJobPickerOpen(true);
+  };
 
   const selectAll = useCallback(() => {
     setSelectedIds(new Set(candidates.map((c) => c.id)));
@@ -329,6 +392,23 @@ export default function SavedCandidatesPage() {
                 </span>
               </div>
               <div className="flex flex-wrap items-center gap-2">
+                {canPipeline && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={openBulkShortlist}
+                    disabled={selectedOnPage.length === 0 || bulkShortlistMutation.isPending}
+                    isLoading={bulkShortlistMutation.isPending}
+                    tooltip={
+                      selectedOnPage.length === 0
+                        ? 'Select candidates on this page to shortlist them'
+                        : 'Shortlist the selected candidates for one of your jobs'
+                    }
+                  >
+                    <Star className="mr-1.5 h-4 w-4" />
+                    Shortlist to a job
+                  </Button>
+                )}
                 {canUnlock && (
                   <PremiumLockBadge feature="feature.bulk_download" variant="inline">
                     <Button
@@ -372,6 +452,17 @@ export default function SavedCandidatesPage() {
                     </Button>
                   </PremiumLockBadge>
                 )}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setConfirmBulkRemove(true)}
+                  disabled={bulkRemoveMutation.isPending}
+                  className="text-error border-error/30"
+                  tooltip="Remove the selected candidates from your saved list"
+                >
+                  <BookmarkX className="mr-1.5 h-4 w-4" />
+                  Remove from saved
+                </Button>
                 <Button
                   variant="ghost"
                   size="sm"
@@ -455,7 +546,9 @@ export default function SavedCandidatesPage() {
             >
               <div className="flex items-center justify-between border-b border-[var(--border)] p-4">
                 <h3 className="text-lg font-semibold text-[var(--text)]">
-                  {jobPickerAction === 'shortlist' ? 'Shortlist' : 'Select'} for Job
+                  {jobPickerBulkIds
+                    ? `Shortlist ${jobPickerBulkIds.length} candidate${jobPickerBulkIds.length === 1 ? '' : 's'} for a job`
+                    : `${jobPickerAction === 'shortlist' ? 'Shortlist' : 'Select'} for Job`}
                 </h3>
                 <Tooltip content="Close">
                   <button
@@ -469,16 +562,27 @@ export default function SavedCandidatesPage() {
               </div>
               <div className="p-4">
                 <PipelineUnlockNote
-                  locked={pickerLocked}
+                  locked={jobPickerBulkIds ? bulkLockedCount > 0 : pickerLocked}
+                  lockedCount={jobPickerBulkIds ? bulkLockedCount : 1}
                   onBuy={() => {
                     setJobPickerOpen(false);
                     upgrade.open({ feature: 'feature.cv_db_access' });
                   }}
                 />
+                {jobPickerBulkIds && selectedIds.size > jobPickerBulkIds.length && (
+                  <p className="mb-3 text-xs text-[var(--text-muted)]">
+                    Only the {jobPickerBulkIds.length} selected on this page are added. Shortlist
+                    the others from their page.
+                  </p>
+                )}
+                {bulkShortlistMutation.isPending && (
+                  <p className="mb-3 text-xs text-[var(--text-muted)]">
+                    Adding them one at a time…
+                  </p>
+                )}
                 <div className="relative mb-3">
                   <Search className="absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />
-                  <input
-                    type="text"
+                  <SearchField
                     placeholder="Search your jobs..."
                     value={jobSearch}
                     onChange={(e) => setJobSearch(e.target.value)}
@@ -497,7 +601,12 @@ export default function SavedCandidatesPage() {
                         <button
                           type="button"
                           onClick={() => {
-                            if (jobPickerAction === 'shortlist') {
+                            if (jobPickerBulkIds) {
+                              bulkShortlistMutation.mutate({
+                                ids: jobPickerBulkIds,
+                                jobId: job.id,
+                              });
+                            } else if (jobPickerAction === 'shortlist') {
                               shortlistMutation.mutate({
                                 candidateId: jobPickerCandidateId,
                                 jobId: job.id,
@@ -509,7 +618,11 @@ export default function SavedCandidatesPage() {
                               });
                             }
                           }}
-                          disabled={shortlistMutation.isPending || selectMutation.isPending}
+                          disabled={
+                            shortlistMutation.isPending ||
+                            selectMutation.isPending ||
+                            bulkShortlistMutation.isPending
+                          }
                           className="flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-left text-sm hover:bg-[var(--bg-secondary)] disabled:opacity-50"
                         >
                           <div>
@@ -533,6 +646,34 @@ export default function SavedCandidatesPage() {
             </div>
           </div>
         )}
+
+        {/* Bulk remove: a confirm, as it acts on many at once */}
+        <Modal
+          isOpen={confirmBulkRemove}
+          onClose={() => setConfirmBulkRemove(false)}
+          title="Remove from saved"
+          size="sm"
+          footer={
+            <div className="flex justify-end gap-3">
+              <Button variant="outline" onClick={() => setConfirmBulkRemove(false)}>
+                Cancel
+              </Button>
+              <Button
+                variant="destructive"
+                onClick={() => bulkRemoveMutation.mutate(Array.from(selectedIds))}
+                isLoading={bulkRemoveMutation.isPending}
+                disabled={selectedIds.size === 0}
+              >
+                Remove {selectedIds.size}
+              </Button>
+            </div>
+          }
+        >
+          <p className="text-sm text-[var(--text-secondary)]">
+            Remove {selectedIds.size} selected candidate{selectedIds.size === 1 ? '' : 's'} from
+            your saved list? You can save them again from Find Candidates.
+          </p>
+        </Modal>
 
         {/* Comparison Features */}
         <CompareBar

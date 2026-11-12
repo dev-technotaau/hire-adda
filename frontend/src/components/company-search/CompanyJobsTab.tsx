@@ -36,6 +36,7 @@ import {
   publicCompaniesService,
   type CompanyJobsResult,
 } from '@/services/public-companies.service';
+import { employerService } from '@/services/employer.service';
 import { JOB_TYPE_LABELS, WORK_MODE_LABELS, EXPERIENCE_LEVEL_LABELS } from '@/constants/enums';
 import { Briefcase, Filter as FilterIcon, X } from 'lucide-react';
 
@@ -65,6 +66,12 @@ interface CompanyJobsTabProps {
   isGuest?: boolean;
   /** Default page size — defaults to 10. Users can override via the per-page selector (`?limit=`). */
   limit?: number;
+  /**
+   * Where the jobs come from: the public feed by slug, or (the employer's
+   * own "Preview as candidate") the same feed by their company, public or
+   * not (`/employers/me/preview/jobs`).
+   */
+  source?: 'public' | 'preview';
 }
 
 const FILTER_PARAMS = [
@@ -102,6 +109,7 @@ export default function CompanyJobsTab({
   company,
   isGuest,
   limit = 10,
+  source = 'public',
 }: CompanyJobsTabProps) {
   const router = useRouter();
   const pathname = usePathname();
@@ -122,13 +130,15 @@ export default function CompanyJobsTab({
   const pageSize = Math.max(1, Number(searchParams?.get('limit') ?? '') || limit);
 
   const { data, isLoading, isFetching } = useQuery<CompanyJobsResult>({
-    queryKey: ['company-jobs', slug, filters, page, pageSize],
+    queryKey: ['company-jobs', source, slug, filters, page, pageSize],
     queryFn: () =>
-      publicCompaniesService.companyJobs(slug, {
-        ...filters,
-        page,
-        limit: pageSize,
-      }),
+      source === 'preview'
+        ? employerService.getCompanyPreviewJobs({ ...filters, page, limit: pageSize })
+        : publicCompaniesService.companyJobs(slug, {
+            ...filters,
+            page,
+            limit: pageSize,
+          }),
     staleTime: 60 * 1000,
   });
 
@@ -204,6 +214,7 @@ export default function CompanyJobsTab({
         {hasAnyFilter && (
           <button
             type="button"
+            data-preview-allow
             onClick={clearAll}
             className="text-primary inline-flex items-center gap-1 text-xs font-semibold hover:underline"
           >
@@ -216,7 +227,7 @@ export default function CompanyJobsTab({
       {/* Filter pill groups — only render groups with ≥2 distinct
           values so single-option facets don't clutter the UI. */}
       {visibleGroups.length > 0 && (
-        <div className="mb-4 space-y-3">
+        <div className="mb-4 space-y-3" data-preview-allow>
           {visibleGroups.map((g) => {
             const buckets = facets?.[g.key] ?? [];
             const active = filters[g.key];
@@ -307,7 +318,7 @@ export default function CompanyJobsTab({
       {/* Pagination + per-page selector — visible whenever jobs exist so
           the selector never vanishes when a large size yields one page. */}
       {pagination && pagination.total > 0 && (
-        <div className="mt-6">
+        <div className="mt-6" data-preview-allow>
           <Pagination
             currentPage={pagination.page}
             totalPages={pagination.totalPages}

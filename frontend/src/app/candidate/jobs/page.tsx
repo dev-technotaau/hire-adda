@@ -1,12 +1,11 @@
 'use client';
 
-import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
+import { Fragment, useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import {
   Filter,
   Briefcase,
   Star,
-  Sparkles,
   WandSparkles,
   Bell,
   LayoutList,
@@ -25,6 +24,16 @@ import Skeleton from '@/components/ui/Skeleton';
 import EmptyState from '@/components/ui/EmptyState';
 import Tooltip from '@/components/ui/Tooltip';
 import SearchBar from '@/components/ui/SearchBar';
+import SearchCorrectionNotice from '@/components/ui/SearchCorrectionNotice';
+import RelatedSearches from '@/components/ui/RelatedSearches';
+import { useSearchReporting } from '@/hooks/use-search-reporting';
+import { reportSearchFeedback, type RelevanceRating } from '@/lib/search-analytics';
+import JobsRelevancePrompt from '@/components/job-search/JobsRelevancePrompt';
+import {
+  interstitialsAfter,
+  SalaryFilterCta,
+  WorkModeFilterCta,
+} from '@/components/job-search/ListingInterstitials';
 import KeywordSyntaxHelp from '@/components/job-search/KeywordSyntaxHelp';
 import { useActionTrigger } from '@/hooks/use-action-trigger';
 import AutoSuggest from '@/components/ui/AutoSuggest';
@@ -53,7 +62,12 @@ import {
   type FilterSection,
   type FacetBucket,
 } from '@/components/ui/AdvancedFilters';
-import { publicJobsService, type IndustryOption } from '@/services/public-jobs.service';
+import {
+  publicJobsService,
+  type IndustryOption,
+  type JobSearchCompanyRef,
+} from '@/services/public-jobs.service';
+import { companyFilterSection, useEmployerChoice } from '@/components/jobs/CompanyFilterField';
 import { showToast } from '@/components/ui/Toast';
 import {
   useJobSearch,
@@ -90,6 +104,7 @@ import {
 } from '@/constants/enums';
 
 import RadiusSlider from '@/components/jobs/RadiusSlider';
+import { nearText, rememberPointLabel, roundCoordinate, useNearLabel } from '@/lib/near-me';
 import CompareBar from '@/components/jobs/CompareBar';
 import CompareModal from '@/components/jobs/CompareModal';
 import SwipeableCard from '@/components/jobs/SwipeableCard';
@@ -529,6 +544,8 @@ const FILTER_URL_KEYS = [
   'genderPreference',
   'diversityTags',
   'noticePeriodPreference',
+  // The Company filter: a company's id (a job card's logo or name sets it too)
+  'employer',
   'latitude',
   'longitude',
   'radiusKm',
@@ -640,6 +657,22 @@ export default function JobSearchPage() {
 
   const jobs: Job[] = data?.data?.items || [];
   const pagination = data?.data;
+  // Search insights: each page of results shown, and each job opened from it
+  const openHandlers = useSearchReporting(
+    'CANDIDATE_JOBS',
+    filters as unknown as Record<string, unknown>,
+    {
+      ready: Boolean(data) && !isLoading,
+      page: Number(filters.page) || 1,
+      pageSize: Number(filters.limit) || PAGINATION.JOBS_PER_PAGE,
+      total: pagination?.total ?? 0,
+      query: filters.keyword,
+      location: filters.location,
+      correctedQuery: pagination?.search?.correctedQuery,
+      relaxed: pagination?.search?.relaxed,
+      personalized: pagination?.personalized,
+    },
+  );
   const facets: SearchFacets = (data?.data as unknown as { facets?: SearchFacets })?.facets || {};
   const { data: industries } = useQuery({
     queryKey: ['public-job-industries'],
@@ -738,22 +771,38 @@ export default function JobSearchPage() {
   }, [dismissedIds]);
 
   // ── Derived ──
+  // The Company filter: named by the search's answer, or by the company just picked
+  const { company: employerCompany, remember: rememberEmployer } = useEmployerChoice(
+    filters.employer,
+    (data?.data as unknown as { employer?: JobSearchCompanyRef | null })?.employer,
+  );
+  const companySection = useMemo(
+    () => companyFilterSection(filters.employer, employerCompany, rememberEmployer),
+    [filters.employer, employerCompany, rememberEmployer],
+  );
   const filterSections = useMemo(
-    () => buildFilterSections(facets, industries),
-    [facets, industries],
+    () => [companySection, ...buildFilterSections(facets, industries)],
+    [companySection, facets, industries],
   );
   const flatFilterSections = useMemo(
-    () => withOptions(FLAT_FILTER_SECTIONS, 'industry', industries),
-    [industries],
+    () => [companySection, ...withOptions(FLAT_FILTER_SECTIONS, 'industry', industries)],
+    [companySection, industries],
   );
 
   const activeFilterCount =
     Object.entries(filters).filter(
       ([key, val]) =>
         val &&
-        !['page', 'limit', 'sortBy', 'keyword', 'location', 'postedAfter', 'postedBefore'].includes(
-          key,
-        ),
+        ![
+          'page',
+          'limit',
+          'sortBy',
+          'personalized',
+          'keyword',
+          'location',
+          'postedAfter',
+          'postedBefore',
+        ].includes(key),
     ).length + (postedDays ? 1 : 0);
 
   const filterValues = useMemo(() => {
@@ -794,6 +843,7 @@ export default function JobSearchPage() {
       salaryBucket,
       experienceBucket,
       locationFacet: filters.location,
+      employer: filters.employer,
     };
   }, [filters]);
 
@@ -853,14 +903,18 @@ export default function JobSearchPage() {
   const userLat = filters.latitude ? Number(filters.latitude) : undefined;
   const userLng = filters.longitude ? Number(filters.longitude) : undefined;
 
-  // Sort: add "distance" when location is present
+  // Sort: "Nearest First" when there's a point to measure from ("near me" or
+  // the map's area); a place name alone has none
+  const hasPoint = Boolean(filters.latitude && filters.longitude);
   const sortOptions = useMemo(() => {
     const base = [...SORT_OPTIONS];
-    if (filters.location) {
+    if (hasPoint) {
       base.push({ value: 'distance', label: 'Nearest First' });
     }
     return base;
-  }, [filters.location]);
+  }, [hasPoint]);
+  // Where "near me" measures from, for the location box ("Near Koramangala, Bengaluru")
+  const nearPlace = useNearLabel(filters.latitude, filters.longitude);
 
   // Visible jobs (excluding dismissed)
   const visibleJobs = useMemo(
@@ -889,25 +943,72 @@ export default function JobSearchPage() {
     setFilters((prev) => ({ ...prev, keyword: item.text || undefined, page: '1' }));
   }, []);
 
+  // A place picked in the keyword box's suggestions ("pune"): where, not what
+  const handleKeywordPlace = useCallback(
+    (place: string) => {
+      setKeyword('');
+      setFilters((prev) => ({ ...prev, keyword: undefined, location: place, page: '1' }));
+      addLocationHistory.mutate(place);
+    },
+    [addLocationHistory],
+  );
+
   const handleLocationChange = useCallback(
     (value: string | string[]) => {
       const loc = typeof value === 'string' ? value : value[0] || '';
-      setFilters((prev) => ({ ...prev, location: loc || undefined, page: '1' }));
+      setFilters((prev) => {
+        const next = { ...prev, location: loc || undefined, page: '1' };
+        // A place typed or picked is where to search instead of "near me"
+        if (loc) {
+          delete next.latitude;
+          delete next.longitude;
+          delete next.radiusKm;
+          if (next.sortBy === 'distance') delete next.sortBy;
+        }
+        return next;
+      });
       if (loc) addLocationHistory.mutate(loc);
     },
     [addLocationHistory],
   );
 
-  const handleGeoLocation = useCallback((lat: string, lng: string, cityName?: string) => {
-    setFilters((prev) => ({
-      ...prev,
-      latitude: lat,
-      longitude: lng,
-      radiusKm: prev.radiusKm || '25',
-      location: cityName || prev.location,
-      page: '1',
-    }));
-    if (cityName) setLocationQuery(cityName);
+  // "Near me": jobs within the radius of the person's point (rounded to about
+  // 1 km), by distance alone. The place it's in is the radius control's label
+  // (lib/near-me), not a place filter: a place and a radius together found
+  // nothing beyond that place's name.
+  const handleGeoLocation = useCallback((lat: string, lng: string) => {
+    setFilters((prev) => {
+      const next = {
+        ...prev,
+        latitude: lat,
+        longitude: lng,
+        radiusKm: prev.radiusKm || '25',
+        page: '1',
+      };
+      delete next.location;
+      return next;
+    });
+    setLocationQuery('');
+  }, []);
+
+  // The map's "Search this area": the same, around the map's centre, named so
+  // the radius control doesn't call it the person's location
+  const handleSearchArea = useCallback((lat: number, lng: number, radiusKm: number) => {
+    const latitude = roundCoordinate(lat);
+    const longitude = roundCoordinate(lng);
+    rememberPointLabel(latitude, longitude, 'the map area');
+    setFilters((prev) => {
+      const next = {
+        ...prev,
+        latitude,
+        longitude,
+        radiusKm: String(Math.max(1, radiusKm)),
+        page: '1',
+      };
+      delete next.location;
+      return next;
+    });
+    setLocationQuery('');
   }, []);
 
   const handleRadiusChange = useCallback((radiusKm: string) => {
@@ -920,6 +1021,8 @@ export default function JobSearchPage() {
       delete next.latitude;
       delete next.longitude;
       delete next.radiusKm;
+      // Nearest first needs a point
+      if (next.sortBy === 'distance') delete next.sortBy;
       next.page = '1';
       return next;
     });
@@ -1002,6 +1105,40 @@ export default function JobSearchPage() {
     setFilters((prev) => ({ ...prev, page: String(page) }));
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
+
+  // Between the job cards (as on the public listing): a salary or work-mode
+  // suggestion, applied as the filter panel would, from the top of the list
+  const salaryOpen = !filters.salaryMin && !filters.salaryMax;
+  const workModeOpen = !filters.workMode;
+  const applyQuickFilter = useCallback((patch: Partial<JobSearchFilters>) => {
+    setFilters((prev) => ({ ...prev, ...patch, page: '1' }));
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
+  // "How relevant do you find these jobs?": rates the search on screen (the
+  // filters and surface the page reports it with)
+  const handleRelevance = (rating: RelevanceRating) => {
+    reportSearchFeedback({
+      surface: 'CANDIDATE_JOBS',
+      filters: filters as unknown as Record<string, unknown>,
+      rating,
+      query: filters.keyword,
+      location: filters.location,
+      resultCount: pagination?.total ?? 0,
+      page: Number(filters.page) || 1,
+    });
+  };
+
+  // A job card's company logo or name: only that company's jobs, as the
+  // Company filter shows them, from the top of the list
+  const handleCompanyFilter = useCallback(
+    (company: JobSearchCompanyRef) => {
+      rememberEmployer(company);
+      setFilters((prev) => ({ ...prev, employer: company.id, page: '1' }));
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+    [rememberEmployer],
+  );
 
   const handlePageSizeChange = (size: number) => {
     setFilters((prev) => ({ ...prev, limit: String(size), page: '1' }));
@@ -1123,6 +1260,7 @@ export default function JobSearchPage() {
                 defaultValue={keyword}
                 onSearch={handleKeywordSearch}
                 onSelect={handleKeywordSelect}
+                onLocationSelect={handleKeywordPlace}
                 size="lg"
                 fullWidth
               />
@@ -1141,10 +1279,11 @@ export default function JobSearchPage() {
             />
             <div className="flex-1 sm:max-w-xs">
               <AutoSuggest
-                placeholder="City or remote"
+                placeholder={hasPoint ? nearText(nearPlace) : 'City or remote'}
                 value={filters.location || ''}
                 onChange={handleLocationChange}
                 suggestions={locationOptions}
+                serverMatched
                 isLoading={isLoadingLocations}
                 onInputChange={setLocationQuery}
                 allowCreate
@@ -1176,22 +1315,20 @@ export default function JobSearchPage() {
             />
           </div>
 
-          {/* Did you mean? */}
-          {didYouMean && didYouMean !== keyword && (
-            <div className="mt-3 flex items-center gap-2 text-sm">
-              <Sparkles className="h-4 w-4 text-[var(--warning)]" />
-              <span className="text-[var(--text-secondary)]">Did you mean:</span>
-              <Tooltip content={`Search for "${didYouMean}" instead`}>
-                <button
-                  type="button"
-                  onClick={() => handleKeywordSearch(didYouMean)}
-                  className="text-primary cursor-pointer font-medium hover:underline"
-                >
-                  {didYouMean}
-                </button>
-              </Tooltip>
-            </div>
-          )}
+          {/* "Showing results for…", loosened words, or "Did you mean" */}
+          <SearchCorrectionNotice
+            correction={data?.data?.search}
+            didYouMean={didYouMean}
+            query={filters.keyword ?? keyword}
+            onSearch={handleKeywordSearch}
+            noun="jobs"
+            className="mt-3"
+          />
+          <RelatedSearches
+            items={data?.data?.related}
+            onSearch={handleKeywordSearch}
+            className="mt-3"
+          />
         </Card>
 
         {/* ── Date Posted Pills ── */}
@@ -1366,6 +1503,40 @@ export default function JobSearchPage() {
               </div>
             </div>
 
+            {/* Personal ranking: on for the best-match order, and theirs to turn off */}
+            {(filters.sortBy || 'relevance') === 'relevance' &&
+              (data?.data?.personalized || filters.personalized === 'false') && (
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--text-secondary)]">
+                  <WandSparkles className="text-primary h-3.5 w-3.5" aria-hidden />
+                  {data?.data?.personalized ? (
+                    <>
+                      <span>
+                        Best matches ranked for your profile: your skills, places and experience
+                        first.
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleFilterChange('personalized', 'false')}
+                        className="text-primary font-medium hover:underline"
+                      >
+                        Show without
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <span>Best matches without your profile.</span>
+                      <button
+                        type="button"
+                        onClick={() => handleFilterChange('personalized', '')}
+                        className="text-primary font-medium hover:underline"
+                      >
+                        Rank for my profile
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
+
             {/* Result summary (mobile) */}
             {resultSummary && (
               <p className="text-sm text-[var(--text-muted)] xl:hidden">{resultSummary}</p>
@@ -1437,6 +1608,7 @@ export default function JobSearchPage() {
                       >
                         <CandidateCompactJobCard
                           job={job}
+                          onCompanyFilter={handleCompanyFilter}
                           candidateSkills={candidateSkills}
                           userLat={userLat}
                           userLng={userLng}
@@ -1461,17 +1633,10 @@ export default function JobSearchPage() {
                       savedJobIds={savedJobIds}
                       onSaveJob={handleSaveJob}
                       onSelectJob={setSelectedJobId}
-                      onSearchArea={(lat, lng, radiusKm) => {
-                        setFilters((prev) => ({
-                          ...prev,
-                          latitude: String(lat),
-                          longitude: String(lng),
-                          radiusKm: String(radiusKm),
-                          page: '1',
-                        }));
-                      }}
+                      onSearchArea={handleSearchArea}
                       userLat={userLat}
                       userLng={userLng}
+                      radiusKm={filters.radiusKm ? Number(filters.radiusKm) : undefined}
                     />
                   </div>
                 </div>
@@ -1483,17 +1648,10 @@ export default function JobSearchPage() {
                     savedJobIds={savedJobIds}
                     onSaveJob={handleSaveJob}
                     onSelectJob={setSelectedJobId}
-                    onSearchArea={(lat, lng, radiusKm) => {
-                      setFilters((prev) => ({
-                        ...prev,
-                        latitude: String(lat),
-                        longitude: String(lng),
-                        radiusKm: String(radiusKm),
-                        page: '1',
-                      }));
-                    }}
+                    onSearchArea={handleSearchArea}
                     userLat={userLat}
                     userLng={userLng}
+                    radiusKm={filters.radiusKm ? Number(filters.radiusKm) : undefined}
                   />
                   <div
                     data-lenis-prevent
@@ -1507,6 +1665,7 @@ export default function JobSearchPage() {
                       >
                         <CandidateCompactJobCard
                           job={job}
+                          onCompanyFilter={handleCompanyFilter}
                           candidateSkills={candidateSkills}
                           userLat={userLat}
                           userLng={userLng}
@@ -1534,12 +1693,13 @@ export default function JobSearchPage() {
                       </Card>
                     ))
                   ) : visibleJobs.length > 0 ? (
-                    visibleJobs.map((job) => {
+                    visibleJobs.map((job, index) => {
                       const card =
                         viewMode === 'compact' ? (
                           <CandidateCompactJobCard
                             key={job.id}
                             job={job}
+                            onCompanyFilter={handleCompanyFilter}
                             searchKeyword={keyword}
                             candidateSkills={candidateSkills}
                             userLat={userLat}
@@ -1556,6 +1716,7 @@ export default function JobSearchPage() {
                           <CandidateJobCard
                             key={job.id}
                             job={job}
+                            onCompanyFilter={handleCompanyFilter}
                             searchKeyword={keyword}
                             candidateSkills={candidateSkills}
                             userLat={userLat}
@@ -1571,16 +1732,44 @@ export default function JobSearchPage() {
                             onToggleCompare={() => handleToggleCompare(job.id)}
                           />
                         );
-                      return isTouchDevice ? (
-                        <SwipeableCard
-                          key={job.id}
-                          onSave={() => handleSaveJob(job.id)}
-                          onDismiss={() => handleDismissJob(job.id)}
-                        >
-                          {card}
-                        </SwipeableCard>
-                      ) : (
-                        <div key={job.id}>{card}</div>
+                      const after = interstitialsAfter(index + 1, visibleJobs.length, {
+                        salary: salaryOpen,
+                        workMode: workModeOpen,
+                      });
+                      return (
+                        <Fragment key={job.id}>
+                          {isTouchDevice ? (
+                            <div {...openHandlers(job.id, index)}>
+                              <SwipeableCard
+                                onSave={() => handleSaveJob(job.id)}
+                                onDismiss={() => handleDismissJob(job.id)}
+                              >
+                                {card}
+                              </SwipeableCard>
+                            </div>
+                          ) : (
+                            <div {...openHandlers(job.id, index)}>{card}</div>
+                          )}
+                          {/* The salary or work-mode suggestion, or the relevance
+                              question, as on the public listing */}
+                          {after.map((slot) => (
+                            <div key={slot} className="empty:hidden">
+                              {slot === 'salary' ? (
+                                <SalaryFilterCta
+                                  onPick={(salaryMin) =>
+                                    applyQuickFilter({ salaryMin, salaryMax: undefined })
+                                  }
+                                />
+                              ) : slot === 'work-mode' ? (
+                                <WorkModeFilterCta
+                                  onPick={(workMode) => applyQuickFilter({ workMode })}
+                                />
+                              ) : (
+                                <JobsRelevancePrompt onAnswer={handleRelevance} />
+                              )}
+                            </div>
+                          ))}
+                        </Fragment>
                       );
                     })
                   ) : (
@@ -1632,6 +1821,7 @@ export default function JobSearchPage() {
                         <CandidateCompactJobCard
                           key={job.id}
                           job={job}
+                          onCompanyFilter={handleCompanyFilter}
                           candidateSkills={candidateSkills}
                           userLat={userLat}
                           userLng={userLng}
@@ -1648,6 +1838,7 @@ export default function JobSearchPage() {
                         <CandidateJobCard
                           key={job.id}
                           job={job}
+                          onCompanyFilter={handleCompanyFilter}
                           candidateSkills={candidateSkills}
                           userLat={userLat}
                           userLng={userLng}

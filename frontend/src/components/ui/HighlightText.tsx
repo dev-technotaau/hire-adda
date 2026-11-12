@@ -1,40 +1,26 @@
 'use client';
 
+import SearchHighlight from './SearchHighlight';
+
 interface HighlightTextProps {
   text: string;
+  /** The words searched for: each marked where a word starts with it */
   highlight?: string;
+  /** What the search itself marked in this field, when the result came with it */
+  marked?: string[] | string | null;
   className?: string;
 }
 
-export default function HighlightText({ text, highlight, className = '' }: HighlightTextProps) {
-  if (!highlight || !highlight.trim()) {
-    return <span className={className}>{text}</span>;
-  }
-
-  const terms = highlight
-    .split(/[\s,]+/)
-    .filter((t) => t.length > 1)
-    .map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
-
-  if (terms.length === 0) {
-    return <span className={className}>{text}</span>;
-  }
-
-  const regex = new RegExp(`(${terms.join('|')})`, 'gi');
-  const testRegex = new RegExp(`^(${terms.join('|')})$`, 'i');
-  const parts = text.split(regex);
-
-  return (
-    <span className={className}>
-      {parts.map((part, i) =>
-        testRegex.test(part) ? (
-          <mark key={i} className="rounded-sm bg-yellow-200/80 px-0.5 text-inherit">
-            {part}
-          </mark>
-        ) : (
-          <span key={i}>{part}</span>
-        ),
-      )}
-    </span>
-  );
+/**
+ * Text with the searched words marked. Operators and excluded words aren't
+ * marked ("-php" doesn't light up PHP), and a word is marked where it
+ * starts, not inside another ("java" in "JavaScript" is, in "Kajava" isn't).
+ */
+export default function HighlightText({
+  text,
+  highlight,
+  marked,
+  className = '',
+}: HighlightTextProps) {
+  return <SearchHighlight text={text} marked={marked} query={highlight} className={className} />;
 }

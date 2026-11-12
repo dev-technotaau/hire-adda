@@ -12,6 +12,7 @@ import { assertPermission, hasPermission } from '../middleware/require-permissio
 import { sendDocument } from '../utils/send-document';
 import { AppError } from '../middleware/error';
 import { readListSort } from '../utils/list-sort';
+import { trackServerEvent } from '../tracking/ingest';
 
 /**
  * Help desk tickets. Staff identity on a ticket is the reply permission;
@@ -71,6 +72,12 @@ export const createTicket = async (req: Request, res: Response, next: NextFuncti
       attachmentKinds: req.body.attachmentKinds,
       context: submissionContext(req),
     });
+    // Tracking: a signed-in person's support ticket (src/tracking)
+    void trackServerEvent(
+      req.user!.id,
+      { name: 'support_ticket', params: { kind: String(req.body.category ?? 'other') } },
+      { subject: String(req.body.category ?? 'other').slice(0, 64) }
+    );
     res.status(201).json({
       status: 'success',
       message: `Ticket ${ticket.ticketNumber} created successfully`,
@@ -104,6 +111,12 @@ export const createGuestTicket = async (req: Request, res: Response, next: NextF
       attachmentKinds: req.body.attachmentKinds,
       context: submissionContext(req),
     });
+    // Conversion: a guest writing to support is a lead (src/tracking)
+    void trackServerEvent(
+      null,
+      { name: 'generate_lead', params: { kind: 'support_ticket' } },
+      { subject: 'support_ticket', dedupeKey: `generate_lead:support_ticket:${ticket.id}` }
+    );
     res.status(201).json({
       status: 'success',
       message: `Your ticket ${ticket.ticketNumber} has been created. We will respond within 24 hours.`,
@@ -344,12 +357,17 @@ export const convertToEnquiry = async (req: Request, res: Response, next: NextFu
 /** Bulk actions: each kind needs its own permission, and each ticket its own access check. */
 export const bulkUpdate = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const action = req.body.action as { type: 'assign' | 'status' | 'priority' | 'spam' };
+    const action = req.body.action as {
+      type: 'assign' | 'status' | 'priority' | 'category' | 'spam' | 'notSpam';
+    };
+    // The same permission as each ticket's own button
     const needs: Record<typeof action.type, string> = {
       assign: 'support.tickets.assign',
       status: 'support.tickets.status',
       priority: 'support.tickets.triage',
+      category: 'support.tickets.triage',
       spam: 'support.tickets.spam',
+      notSpam: 'support.tickets.spam',
     };
     await assertPermission(req, needs[action.type]);
     const result = await ticketService.bulkUpdate(

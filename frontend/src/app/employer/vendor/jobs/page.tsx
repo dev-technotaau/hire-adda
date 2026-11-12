@@ -46,6 +46,7 @@ import {
 import { ROUTES } from '@/constants/routes';
 import type { ApiError } from '@/types/api';
 import { jobPostedAt } from '@/lib/utils';
+import JobShareButton from '@/components/jobs/JobShareButton';
 
 /**
  * Vendor job board — hiring requirements from OTHER employers. Each
@@ -394,10 +395,18 @@ export default function VendorJobBoardPage() {
               <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
                 <div className="flex-1">
                   <Input
+                    type="search"
                     label="Keyword"
                     placeholder="Job title, skill or company"
                     value={keyword}
                     onChange={(e) => setKeyword(e.target.value)}
+                    // The search applies on Search: clearing applies at once
+                    onClear={() => {
+                      const next = { keyword: '', location: location.trim() };
+                      setApplied(next);
+                      setShownApplied(next);
+                      setPage(1);
+                    }}
                     leftIcon={<Search className="h-4 w-4" />}
                   />
                 </div>
@@ -590,7 +599,7 @@ export default function VendorJobBoardPage() {
                             </div>
                           )}
 
-                          <div className="mt-3 flex items-center gap-3 border-t border-[var(--border)] pt-3">
+                          <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-[var(--border)] pt-3">
                             <Link
                               href={ROUTES.PUBLIC.JOB_DETAIL(job.slug)}
                               target="_blank"
@@ -607,6 +616,8 @@ export default function VendorJobBoardPage() {
                                 Company page <ExternalLink className="h-3 w-3" />
                               </Link>
                             )}
+                            {/* Pass the posting on to candidates (lib/job-share.ts) */}
+                            <JobShareButton job={job} surface="VENDOR_JOBS" variant="text" />
                           </div>
                         </div>
                       </div>

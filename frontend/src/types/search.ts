@@ -45,6 +45,20 @@ export interface SearchResultHighlight {
   [field: string]: string[];
 }
 
+/**
+ * A search that found nothing as typed and was run again (the search pages):
+ * with the words corrected ("Showing results for full stack developer"), or
+ * with any of them when nothing had them all.
+ */
+export interface SearchCorrection {
+  /** What was searched instead of the words typed */
+  correctedQuery?: string;
+  /** The words typed */
+  originalQuery?: string;
+  /** Nothing had every word: these results have some of them */
+  relaxed: boolean;
+}
+
 export interface JobSearchResult {
   _score: number;
   _highlight: SearchResultHighlight;

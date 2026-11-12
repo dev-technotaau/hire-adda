@@ -75,8 +75,16 @@ import {
   emailFolderDeleteSchema,
   emailMailboxForwardSchema,
 } from '../schemas/email.schema';
+import { richText } from '../middleware/rich-text';
 
 const router = Router();
+
+// Email HTML keeps its formatting (middleware/rich-text: tables, images and
+// styles stay, scripts and handlers go): templates, snippets, the settings
+// footer, thread replies and webmail. Without these every tag was stripped.
+const templateHtml = richText('email', ['htmlBody']);
+const messageHtml = richText('email', ['html']);
+const footerHtml = richText('email', ['footerHtml']);
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 8 * 1024 * 1024 } });
 // Personal-mail attachments get more headroom than template assets (Gmail-like).
 const mailUpload = multer({
@@ -127,12 +135,14 @@ router.get('/templates', ctrl.listTemplates);
 router.get('/templates/:id', ctrl.getTemplate);
 router.post(
   '/templates',
+  templateHtml,
   validate(emailTemplateCreateSchema),
   audit('EMAIL_TEMPLATE_CREATE', 'EmailTemplate'),
   ctrl.createTemplate
 );
 router.put(
   '/templates/:id',
+  templateHtml,
   validate(emailTemplateUpdateSchema),
   audit('EMAIL_TEMPLATE_UPDATE', 'EmailTemplate'),
   ctrl.updateTemplate
@@ -160,12 +170,13 @@ router.post(
   audit('EMAIL_TEMPLATE_BULK_DUPLICATE', 'EmailTemplate'),
   ctrl.bulkDuplicateTemplates
 );
-router.post('/templates/preview', validate(emailPreviewSchema), ctrl.previewTemplate);
-router.post('/templates/lint', ctrl.lintTemplateHandler);
-router.post('/templates/plain-text', ctrl.plainText);
+router.post('/templates/preview', templateHtml, validate(emailPreviewSchema), ctrl.previewTemplate);
+router.post('/templates/lint', templateHtml, ctrl.lintTemplateHandler);
+router.post('/templates/plain-text', templateHtml, ctrl.plainText);
 router.post(
   '/templates/test',
   emailSendLimiter,
+  templateHtml,
   validate(emailTestSendSchema),
   audit('EMAIL_TEMPLATE_TEST', 'EmailTemplate'),
   ctrl.testSendTemplate
@@ -186,12 +197,14 @@ router.post(
 router.get('/snippets', ctrl.listSnippets);
 router.post(
   '/snippets',
+  messageHtml,
   validate(emailSnippetSchema),
   audit('EMAIL_SNIPPET_CREATE', 'EmailSnippet'),
   ctrl.createSnippet
 );
 router.put(
   '/snippets/:id',
+  messageHtml,
   validate(emailSnippetUpdateSchema),
   audit('EMAIL_SNIPPET_UPDATE', 'EmailSnippet'),
   ctrl.updateSnippet
@@ -532,6 +545,7 @@ router.post('/undo/:id', audit('EMAIL_BULK_UNDO', 'EmailBulkUndo'), ctrl.restore
 router.get('/settings', ctrl.getSettings);
 router.put(
   '/settings',
+  footerHtml,
   validate(emailSettingsSchema),
   audit('EMAIL_SETTINGS_UPDATE', 'EmailSettings'),
   ctrl.updateSettings
@@ -583,12 +597,14 @@ router.post(
 router.post(
   '/threads/:id/reply',
   emailSendLimiter,
+  messageHtml,
   validate(emailReplySchema),
   audit('EMAIL_THREAD_REPLY', 'EmailThread'),
   ctrl.replyThread
 );
 router.post(
   '/threads/:id/schedule',
+  messageHtml,
   validate(emailScheduleReplySchema),
   audit('EMAIL_THREAD_SEND_SCHEDULE', 'EmailThread'),
   ctrl.scheduleThreadReply
@@ -719,11 +735,17 @@ router.post(
 router.post(
   '/mailbox/accounts/:id/send',
   emailSendLimiter,
+  messageHtml,
   validate(emailMailboxSendSchema),
   audit('EMAIL_MAILBOX_SEND', 'EmailAccount'),
   mbox.sendMessage
 );
-router.post('/mailbox/accounts/:id/draft', validate(emailMailboxDraftSchema), mbox.saveDraft);
+router.post(
+  '/mailbox/accounts/:id/draft',
+  messageHtml,
+  validate(emailMailboxDraftSchema),
+  mbox.saveDraft
+);
 router.post(
   '/mailbox/accounts/:id/attachments',
   mailUpload.single('file'),

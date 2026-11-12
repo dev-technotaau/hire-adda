@@ -1,3 +1,6 @@
+import type { CSSProperties } from 'react';
+import BrandIcon from '@/components/common/BrandIcon';
+import { brandColour } from '@/components/common/brand-colours';
 import Logo from '@/components/common/Logo';
 import ManageCookiesButton from '@/components/common/ManageCookiesButton';
 import PaymentMethodsBar from '@/components/common/PaymentMethodsBar';
@@ -5,6 +8,7 @@ import TrustBadges from '@/components/common/TrustBadges';
 import Tooltip from '@/components/ui/Tooltip';
 import FooterMegaSection from '@/components/layout/FooterMegaSection';
 import { ROUTES } from '@/constants/routes';
+import { SOCIAL_LINKS } from '@/constants/seo';
 import Link from 'next/link';
 
 const footerLinks = {
@@ -192,10 +196,33 @@ export default function Footer({ hideMegaSection = false }: FooterProps) {
           <TrustBadges />
         </div>
 
-        {/* Bottom bar */}
-        <div className="mt-10 flex flex-col items-center justify-between gap-4 border-t border-[var(--border)] pt-8 sm:flex-row">
+        {/* Bottom bar: the logo, Hire Adda's social profiles, the copyright.
+            Stacked and centred on phones; one row from md up. */}
+        <div className="mt-10 flex flex-col items-center gap-5 border-t border-[var(--border)] pt-8 md:flex-row md:justify-between">
           <Logo size="md" />
-          <p className="text-sm text-[var(--text-muted)]">
+          <nav aria-label="Hire Adda on social media">
+            <ul className="flex items-center gap-3">
+              {SOCIAL_LINKS.map((social) => (
+                <li key={social.brand}>
+                  <Tooltip content={`Follow Hire Adda on ${social.label}`}>
+                    {/* The brand's mark in its colour; on hover the circle
+                        takes the brand colour and the mark turns white */}
+                    <a
+                      href={social.href}
+                      target="_blank"
+                      rel="me noopener noreferrer"
+                      aria-label={`Hire Adda on ${social.label} (opens in a new tab)`}
+                      style={{ '--brand': brandColour(social.brand) } as CSSProperties}
+                      className="flex h-10 w-10 items-center justify-center rounded-full border border-[var(--border)] bg-white text-[var(--brand)] shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:border-[var(--brand)] hover:bg-[var(--brand)] hover:text-white hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] motion-reduce:transition-none motion-reduce:hover:translate-y-0"
+                    >
+                      <BrandIcon name={social.brand} className="h-[18px] w-[18px]" />
+                    </a>
+                  </Tooltip>
+                </li>
+              ))}
+            </ul>
+          </nav>
+          <p className="text-center text-sm text-[var(--text-muted)]">
             &copy; {new Date().getFullYear()} Hire Adda. All rights reserved.
           </p>
         </div>

@@ -1,5 +1,6 @@
 'use client';
 
+import { useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
@@ -16,8 +17,11 @@ import {
   CAREER_BREAK_TYPE_LABELS,
   OPEN_TO_WORK_LABELS,
   EXPERIENCE_LEVEL_LABELS,
+  EXPERIENCE_LEVEL_YEARS,
   JOB_TYPE_LABELS,
   SALARY_CURRENCY_LABELS,
+  experienceLevelForYears,
+  getFunctionalAreaOptions,
 } from '@/constants/enums';
 import type { ProfileSectionProps } from './types';
 import type { ExperienceEntry, UpdateCandidateRequest } from '@/types/candidate';
@@ -41,6 +45,18 @@ export default function ExperienceSection({ form, updateField }: ProfileSectionP
   // Hidden values are NOT cleared from the form (the user may later flip
   // back to EMPLOYED, and we don't want to silently nuke their data).
   const showCurrentEmployment = form.workStatus === 'EMPLOYED';
+
+  // The level a candidate's years usually mean, until they pick one themselves
+  const [suggestedLevel, setSuggestedLevel] = useState<string | null>(null);
+  const years = form.experienceYears ?? 0;
+  const level = form.experienceLevel ?? '';
+  const usual = level ? EXPERIENCE_LEVEL_YEARS[level] : undefined;
+  const levelHint =
+    level && level === suggestedLevel && years > 0
+      ? `Suggested for ${years} years: change it if another fits better`
+      : usual && years > 0 && (years < usual.min || years > usual.max)
+        ? `${EXPERIENCE_LEVEL_LABELS[level] ?? level} usually means ${usual.min}–${usual.max} years`
+        : undefined;
 
   const addExperience = () => {
     const newExp: ExperienceEntry = { company: '', role: '', startDate: '' };
@@ -86,7 +102,16 @@ export default function ExperienceSection({ form, updateField }: ProfileSectionP
             label="Total Experience (years)"
             type="number"
             value={form.experienceYears?.toString() || '0'}
-            onChange={(e) => updateField('experienceYears', parseInt(e.target.value) || 0)}
+            onChange={(e) => {
+              const years = parseInt(e.target.value) || 0;
+              updateField('experienceYears', years);
+              // The level these years usually mean, until one is picked
+              if (!form.experienceLevel || form.experienceLevel === suggestedLevel) {
+                const level = experienceLevelForYears(years);
+                setSuggestedLevel(level);
+                updateField('experienceLevel', level as UpdateCandidateRequest['experienceLevel']);
+              }
+            }}
           />
           <Select
             label="Experience Level"
@@ -96,6 +121,7 @@ export default function ExperienceSection({ form, updateField }: ProfileSectionP
               updateField('experienceLevel', v as UpdateCandidateRequest['experienceLevel'])
             }
             placeholder="Select level"
+            helperText={levelHint}
           />
           {showCurrentEmployment && (
             <>
@@ -128,11 +154,14 @@ export default function ExperienceSection({ form, updateField }: ProfileSectionP
               value={form.currentDepartment || ''}
               onChange={(val) => updateField('currentDepartment', val)}
             />
-            <ServerSuggestionInput
-              category="department"
+            {/* The jobs' own list, so a candidate's area matches jobs in it */}
+            <Select
               label="Functional Area"
+              options={getFunctionalAreaOptions(form.functionalArea)}
               value={form.functionalArea || ''}
-              onChange={(val) => updateField('functionalArea', val)}
+              onChange={(v) => updateField('functionalArea', v)}
+              placeholder="Select functional area"
+              searchable
             />
           </div>
         )}

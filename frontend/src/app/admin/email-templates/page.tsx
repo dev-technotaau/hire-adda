@@ -11,6 +11,7 @@ import Tooltip from '@/components/ui/Tooltip';
 import { useUrlSearch } from '@/hooks/use-url-state';
 import api from '@/lib/api';
 import { API } from '@/constants/api';
+import SearchField from '@/components/ui/SearchField';
 
 interface EmailTemplate {
   key: string;
@@ -121,8 +122,7 @@ export default function EmailTemplatesPage() {
               <>
                 <div className="relative mb-3">
                   <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />
-                  <input
-                    type="text"
+                  <SearchField
                     value={filter}
                     onChange={(e) => setFilter(e.target.value)}
                     placeholder="Search templates…"

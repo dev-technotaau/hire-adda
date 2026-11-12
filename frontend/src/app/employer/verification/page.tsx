@@ -17,6 +17,7 @@ import {
   History,
   Lock,
   PencilLine,
+  RefreshCw,
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import IntegrityBanner from '@/components/company-integrity/IntegrityBanner';
@@ -40,19 +41,23 @@ import { QUERY_KEYS, FILE_LIMITS } from '@/constants/config';
 import { formatDate } from '@/lib/utils';
 import { gstinProblem } from '@/lib/legal-ids';
 import {
+  COMPANY_DOCUMENT_LABEL,
   ID_DOCUMENT_OPTIONS,
+  RETENTION_SENTENCE,
   STATUS_META,
   VERIFICATION_TYPE_LABELS,
   displayStatus,
   isOpen,
   type DisplayStatus,
 } from '@/lib/verification';
+import MaskedAadhaarNote from '@/components/verification/MaskedAadhaarNote';
 import type {
   IdDocumentType,
   VerificationRequest,
   VerificationSummary,
   VerificationType,
 } from '@/types/verification';
+import { CLAIM_RELATIONSHIP_LABEL, type ClaimRelationship } from '@/types/company-claim';
 import type { ApiError } from '@/types/api';
 
 /**
@@ -68,6 +73,12 @@ const DOCUMENT_ACCEPT = {
   'image/webp': ['.webp'],
 };
 
+/**
+ * All of a request's files together: the API's limit (as for a company
+ * claim); four 5 MB files would reach the 20 MB the web proxies accept.
+ */
+const MAX_TOTAL_BYTES = 15 * 1024 * 1024;
+
 /** The two kinds that verify a company. */
 const COMPANY_TYPES: VerificationType[] = ['GST', 'IDENTITY'];
 
@@ -79,20 +90,47 @@ const STATUS_ICON: Record<DisplayStatus, typeof CheckCircle> = {
   REVOKED: XCircle,
 };
 
-const typeOptions = [
-  {
-    value: 'GST',
-    label: 'GST registration',
-    description:
-      'For a GST-registered business. You need your GSTIN and the GST registration certificate (REG-06).',
-  },
-  {
-    value: 'IDENTITY',
-    label: 'Identity (individual employers)',
-    description:
-      'For an individual or proprietor without GST registration. You need a government-issued ID such as your PAN card.',
-  },
-];
+/**
+ * The ways to verify, as the company's profile allows (the API's
+ * companyProofRules): GST for any business; identity for an individual or
+ * proprietor, or, with the company's papers, for a company without a GSTIN.
+ * A company with a GSTIN is verified with GST only.
+ */
+function typeOptionsFor(company: VerificationSummary['company']) {
+  const individual = company?.accountType === 'INDIVIDUAL';
+  return [
+    {
+      value: 'GST',
+      label: 'GST registration',
+      description:
+        'For a GST-registered business. You need your GSTIN and the GST registration certificate (REG-06).',
+    },
+    ...(company?.proof?.gstRequired
+      ? []
+      : [
+          individual
+            ? {
+                value: 'IDENTITY',
+                label: 'Identity (individuals and proprietors)',
+                description:
+                  'For an individual or proprietor without GST registration. You need a government-issued photo ID, such as your PAN card.',
+              }
+            : {
+                value: 'IDENTITY',
+                label: 'Identity and company documents',
+                description:
+                  "For a company without GST registration. You need your government-issued photo ID, the company's PAN card, its certificate of incorporation or registration and, unless you're its founder, owner, director or partner, a letter authorising you.",
+              },
+        ]),
+  ];
+}
+
+/** Your role at the company: the same choices as a company claim. */
+const ROLE_OPTIONS = (Object.keys(CLAIM_RELATIONSHIP_LABEL) as ClaimRelationship[]).map(
+  (value) => ({ value, label: CLAIM_RELATIONSHIP_LABEL[value] }),
+);
+/** Roles that must show a letter authorising them to act for the company. */
+const NEEDS_AUTHORISATION: string[] = ['AUTHORISED_SIGNATORY', 'HR_TALENT', 'EMPLOYEE'];
 
 type FormState = { mode: 'new' } | { mode: 'resubmit'; request: VerificationRequest };
 
@@ -110,10 +148,14 @@ export default function VerificationPage() {
   const summary = data?.summary;
   const company = summary?.company ?? null;
   const openRequest = verifications.find((v) => COMPANY_TYPES.includes(v.type) && isOpen(v));
+  // The badge lasts two years; from 60 days before it runs out, a verified
+  // company can renew (the API's renewalOpen, never for a team seat)
+  const renewing = Boolean(company?.isVerified && company.renewalOpen);
   // A team member sees the owner's company; the owner asks for verification
   const canStart = Boolean(
-    company?.hasProfile && !company.teamSeat && !company.isVerified && !openRequest,
+    company?.hasProfile && !company.teamSeat && (!company.isVerified || renewing) && !openRequest,
   );
+  const startLabel = renewing ? 'Renew verification' : 'Get verified';
 
   const startUpdate = (request: VerificationRequest) => {
     setForm({ mode: 'resubmit', request });
@@ -136,10 +178,16 @@ export default function VerificationPage() {
           {!form && canStart && (
             <Button
               onClick={() => setForm({ mode: 'new' })}
-              leftIcon={<ShieldCheck className="h-4 w-4" />}
-              tooltip="Submit a new verification request"
+              leftIcon={
+                renewing ? <RefreshCw className="h-4 w-4" /> : <ShieldCheck className="h-4 w-4" />
+              }
+              tooltip={
+                renewing
+                  ? 'Send a renewal request to keep the Verified badge'
+                  : 'Submit a new verification request'
+              }
             >
-              Get verified
+              {startLabel}
             </Button>
           )}
         </div>
@@ -161,6 +209,7 @@ export default function VerificationPage() {
             key={form.mode === 'resubmit' ? form.request.id : 'new'}
             form={form}
             summary={summary}
+            renewing={renewing}
             onDone={() => setForm(null)}
           />
         )}
@@ -182,7 +231,7 @@ export default function VerificationPage() {
                 <RequestRow
                   key={v.id}
                   request={v}
-                  canUpdate={!company?.isVerified}
+                  canUpdate={!company?.isVerified || renewing}
                   onUpdate={startUpdate}
                 />
               ))}
@@ -199,7 +248,7 @@ export default function VerificationPage() {
                     size="sm"
                     tooltip="Submit a new verification request"
                   >
-                    Get verified
+                    {startLabel}
                   </Button>
                 ) : undefined
               }
@@ -229,6 +278,9 @@ function CompanyStatusCard({
   onStart: () => void;
   onUpdate: (request: VerificationRequest) => void;
 }) {
+  // "Now" for the badge's end date, fixed for the render (React purity)
+  const [renderedAt] = useState(() => Date.now());
+
   if (company && !company.hasProfile) {
     return (
       <Card>
@@ -273,20 +325,45 @@ function CompanyStatusCard({
 
   if (company?.isVerified) {
     const via = company.verifiedBy;
+    const on = company.verifiedAt ?? via?.at ?? null;
+    const expiresAt = company.expiresAt ?? null;
+    const ranOut = expiresAt ? new Date(expiresAt).getTime() <= renderedAt : false;
     return (
       <Card>
         <div className="flex items-start gap-3">
           <BadgeCheck className="mt-0.5 h-7 w-7 shrink-0 text-[var(--success)]" />
-          <div className="flex-1">
+          <div className="min-w-0 flex-1">
             <p className="font-semibold text-[var(--text)]">
               {company.companyName || 'Your company'} is verified
             </p>
             <p className="mt-1 text-sm text-[var(--text-muted)]">
               {via
-                ? `Verified through ${via.type === 'GST' ? 'GST' : 'identity'} verification${via.at ? ` on ${formatDate(via.at)}` : ''}.`
-                : 'Verified by Hire Adda.'}{' '}
-              The Verified badge shows on your company page and on every job you post.
+                ? `Verified through ${via.type === 'GST' ? 'GST' : 'identity'} verification`
+                : 'Verified by Hire Adda'}
+              {on ? ` on ${formatDate(on)}` : ''}. The Verified badge shows on your company page and
+              on every job you post.
             </p>
+            {expiresAt && (
+              <p className="mt-1 text-sm text-[var(--text-secondary)]">
+                <span className="font-medium">
+                  {ranOut ? 'Ran out on' : 'Valid until'} {formatDate(expiresAt)}.
+                </span>{' '}
+                Verified companies verify again every two years, and can renew from 60 days before
+                the badge runs out.
+              </p>
+            )}
+
+            {company.renewalOpen && (
+              <RenewalState
+                expiresAt={expiresAt}
+                ranOut={ranOut}
+                openRequest={openRequest}
+                showStart={showStart}
+                onStart={onStart}
+                onUpdate={onUpdate}
+              />
+            )}
+
             <p className="mt-2 flex items-start gap-1.5 text-xs text-[var(--text-muted)]">
               <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
               Changing the GSTIN or PAN on your company profile takes the badge off until the new
@@ -379,13 +456,101 @@ function CompanyStatusCard({
   );
 }
 
+/**
+ * A verified company within 60 days of its badge running out (or past it,
+ * while the daily check hasn't taken it off yet): where its renewal stands.
+ */
+function RenewalState({
+  expiresAt,
+  ranOut,
+  openRequest,
+  showStart,
+  onStart,
+  onUpdate,
+}: {
+  expiresAt: string | null;
+  ranOut: boolean;
+  openRequest: VerificationRequest | undefined;
+  showStart: boolean;
+  onStart: () => void;
+  onUpdate: (request: VerificationRequest) => void;
+}) {
+  if (openRequest?.status === 'PENDING') {
+    return (
+      <div className="mt-3 flex items-start gap-2 rounded-md border border-[var(--border)] bg-[var(--bg-secondary)] p-3 text-sm text-[var(--text-secondary)]">
+        <Clock className="mt-0.5 h-4 w-4 shrink-0 text-[var(--warning)]" />
+        <p>
+          Your renewal is with our team
+          {openRequest.slaDeadline
+            ? `, and we aim to decide by ${formatDate(openRequest.slaDeadline, 'MMM dd, yyyy, h:mm a')}`
+            : ''}
+          . The badge stays on while we review it.
+        </p>
+      </div>
+    );
+  }
+
+  if (openRequest?.status === 'REQUESTED_CHANGES') {
+    return (
+      <div className="mt-3 rounded-md border border-[var(--info)]/30 bg-[var(--info-light)] p-3 text-sm">
+        <p className="font-medium text-[var(--text)]">
+          Our team asked for a few changes to your renewal
+        </p>
+        {openRequest.adminComments && (
+          <p className="mt-1 whitespace-pre-line text-[var(--text-secondary)]">
+            {openRequest.adminComments}
+          </p>
+        )}
+        <Button
+          size="sm"
+          className="mt-2"
+          leftIcon={<PencilLine className="h-4 w-4" />}
+          onClick={() => onUpdate(openRequest)}
+          tooltip="Make the requested changes and resubmit"
+        >
+          Update request
+        </Button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="mt-3 rounded-md border border-[var(--warning)]/30 bg-[var(--warning-light)] p-3 text-sm text-[var(--warning-dark)]">
+      <p className="font-medium">
+        {ranOut
+          ? 'Your verification has run out'
+          : `Renew your verification before ${expiresAt ? formatDate(expiresAt) : 'it runs out'}`}
+      </p>
+      <p className="mt-1">
+        {ranOut
+          ? 'Send a renewal now to keep the badge: it stays on while we review it. Without one, it comes off in the next few days.'
+          : `Send a renewal with current documents, the same way you verified. The badge stays on while we review it; without a renewal it comes off after ${expiresAt ? formatDate(expiresAt) : 'that date'}.`}
+      </p>
+      {showStart && (
+        <Button
+          size="sm"
+          className="mt-2"
+          leftIcon={<RefreshCw className="h-4 w-4" />}
+          onClick={onStart}
+          tooltip="Send a renewal request to keep the Verified badge"
+        >
+          Renew verification
+        </Button>
+      )}
+    </div>
+  );
+}
+
 function VerificationForm({
   form,
   summary,
+  renewing,
   onDone,
 }: {
   form: FormState;
   summary: VerificationSummary;
+  /** A verified company renewing its badge (two-yearly) */
+  renewing: boolean;
   onDone: () => void;
 }) {
   const queryClient = useQueryClient();
@@ -393,8 +558,10 @@ function VerificationForm({
   const existingData = existing?.data ?? {};
   const company = summary.company;
 
+  const proof = company?.proof;
   const [type, setType] = useState<VerificationType>(
-    existing?.type ?? (company?.accountType === 'INDIVIDUAL' ? 'IDENTITY' : 'GST'),
+    existing?.type ??
+      (!proof?.gstRequired && company?.accountType === 'INDIVIDUAL' ? 'IDENTITY' : 'GST'),
   );
   const [gstNumber, setGstNumber] = useState(
     text(existingData.gstNumber) || company?.gstNumber || '',
@@ -407,19 +574,54 @@ function VerificationForm({
   const [notes, setNotes] = useState(text(existingData.notes));
   const [documentFile, setDocumentFile] = useState<File | null>(null);
   const [gstError, setGstError] = useState<string | undefined>();
+  // A company account's identity request: their role, and the company's papers
+  const [role, setRole] = useState(text(existingData.role));
+  const [companyPanFile, setCompanyPanFile] = useState<File | null>(null);
+  const [registrationFile, setRegistrationFile] = useState<File | null>(null);
+  const [letterFile, setLetterFile] = useState<File | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
   const gstLive = gstNumber.length === 15 ? (gstinProblem(gstNumber) ?? undefined) : undefined;
+  const papersNeeded = type === 'IDENTITY' && Boolean(proof?.companyDocuments);
+  // Unknown role: the letter may be needed (as the API decides)
+  const letterNeeded = papersNeeded && (!role || NEEDS_AUTHORISATION.includes(role));
+  const attached = new Set((existing?.documents ?? []).map((d) => d.kind));
+  // Identity verifies the PAN on the profile: it has to be there and fit
+  const panBlocked = type === 'IDENTITY' ? (proof?.identityPanProblem ?? null) : null;
+  const clearFieldError = (field: string) =>
+    setFieldErrors((current) => {
+      if (!(field in current)) return current;
+      const next = { ...current };
+      delete next[field];
+      return next;
+    });
 
   const submitMutation = useMutation({
     mutationFn: () => {
       const details: Record<string, unknown> =
         type === 'GST'
           ? { gstNumber, legalName: legalName.trim() || undefined }
-          : { documentType, fullName: fullName.trim() || undefined };
+          : {
+              documentType,
+              fullName: fullName.trim() || undefined,
+              ...(papersNeeded ? { role } : {}),
+            };
       if (notes.trim()) details.notes = notes.trim();
+      const papers = papersNeeded
+        ? {
+            companyPan: companyPanFile ?? undefined,
+            registrationDocument: registrationFile ?? undefined,
+            authorisationLetter: letterFile ?? undefined,
+          }
+        : undefined;
       return existing
-        ? verificationService.resubmitVerification(existing.id, details, documentFile || undefined)
-        : verificationService.requestVerification(type, details, documentFile || undefined);
+        ? verificationService.resubmitVerification(
+            existing.id,
+            details,
+            documentFile || undefined,
+            papers,
+          )
+        : verificationService.requestVerification(type, details, documentFile || undefined, papers);
     },
     onSuccess: () => {
       showToast.success(
@@ -435,6 +637,12 @@ function VerificationForm({
         : [];
       const gstField = fieldErrors.find((d) => d.field === 'gstNumber');
       if (gstField?.message) setGstError(gstField.message);
+      // The role and the files: shown under their fields
+      const shown: Record<string, string> = {};
+      for (const d of fieldErrors) {
+        if (d.field && d.message && d.field !== 'gstNumber') shown[d.field] = d.message;
+      }
+      if (Object.keys(shown).length > 0) setFieldErrors(shown);
       showToast.error(error.message || 'Failed to submit verification request');
     },
   });
@@ -448,12 +656,50 @@ function VerificationForm({
         return;
       }
     }
+    if (panBlocked) {
+      showToast.error(panBlocked);
+      return;
+    }
     if (!existing && !documentFile) {
-      showToast.error(
+      const message =
         type === 'GST'
           ? 'Attach your GST registration certificate'
-          : 'Attach a government-issued photo ID',
-      );
+          : 'Attach a government-issued photo ID';
+      setFieldErrors({ document: message });
+      showToast.error(message);
+      return;
+    }
+    if (papersNeeded) {
+      const problems: Record<string, string> = {};
+      if (!role) problems.role = 'Choose your role at the company';
+      if (!companyPanFile && !attached.has('COMPANY_PAN')) {
+        problems.companyPan = "Attach the company's PAN card";
+      }
+      if (!registrationFile && !attached.has('REGISTRATION_CERTIFICATE')) {
+        problems.registrationDocument =
+          "Attach the company's certificate of incorporation or registration";
+      }
+      if (letterNeeded && role && !letterFile && !attached.has('AUTHORISATION_LETTER')) {
+        problems.authorisationLetter = 'Attach the letter authorising you to act for the company';
+      }
+      const first = Object.values(problems)[0];
+      if (first) {
+        setFieldErrors(problems);
+        showToast.error(first);
+        return;
+      }
+    }
+    // All the files together, as the API allows (the web proxies stop at 20 MB)
+    const total = [
+      documentFile,
+      ...(papersNeeded ? [companyPanFile, registrationFile, letterFile] : []),
+    ]
+      .filter((f): f is File => Boolean(f))
+      .reduce((sum, f) => sum + f.size, 0);
+    if (total > MAX_TOTAL_BYTES) {
+      const message = `Your documents add up to ${(total / 1024 / 1024).toFixed(1)} MB; together they can be at most ${MAX_TOTAL_BYTES / 1024 / 1024} MB. Use smaller files (a scan at 150 to 200 dpi is enough).`;
+      setFieldErrors({ documents: message });
+      showToast.error(message);
       return;
     }
     submitMutation.mutate();
@@ -462,8 +708,18 @@ function VerificationForm({
   return (
     <Card>
       <h2 className="mb-1 text-lg font-semibold text-[var(--text)]">
-        {existing ? 'Update your verification request' : 'Verify your company'}
+        {existing
+          ? 'Update your verification request'
+          : renewing
+            ? 'Renew your verification'
+            : 'Verify your company'}
       </h2>
+      {renewing && !existing && (
+        <p className="text-sm text-[var(--text-muted)]">
+          Send current documents, the same way you verified. Your Verified badge stays on while we
+          review the renewal, and its approval starts a new two years.
+        </p>
+      )}
       {existing?.adminComments && (
         <p className="mb-4 rounded-md bg-[var(--bg-secondary)] p-2.5 text-sm whitespace-pre-line text-[var(--text-secondary)]">
           <span className="font-medium">What our team asked for: </span>
@@ -476,17 +732,53 @@ function VerificationForm({
             {VERIFICATION_TYPE_LABELS[existing.type]}
           </p>
         ) : (
-          <RadioGroup
-            name="verification-type"
-            options={typeOptions.filter((o) =>
-              summary.allowedTypes.includes(o.value as VerificationType),
+          <>
+            {proof?.gstRequired && (
+              <p className="text-sm text-[var(--text-muted)]">
+                Your company profile has a GSTIN, so your company is verified with GST: the GST
+                certificate proves the business itself.
+              </p>
             )}
-            value={type}
-            onChange={(val) => {
-              setType(val as VerificationType);
-              setDocumentFile(null);
-            }}
-          />
+            <RadioGroup
+              name="verification-type"
+              options={typeOptionsFor(company).filter((o) =>
+                summary.allowedTypes.includes(o.value as VerificationType),
+              )}
+              value={type}
+              onChange={(val) => {
+                setType(val as VerificationType);
+                setDocumentFile(null);
+                setCompanyPanFile(null);
+                setRegistrationFile(null);
+                setLetterFile(null);
+                setFieldErrors({});
+              }}
+            />
+          </>
+        )}
+
+        {existing?.type === 'IDENTITY' && proof?.gstRequired && (
+          <p className="flex items-start gap-1.5 rounded-md border border-[var(--warning)]/30 bg-[var(--warning-light)] p-2.5 text-sm text-[var(--warning-dark)]">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+            Your company profile now has a GSTIN, so your company is verified with GST rather than
+            identity. Our team will close this request when they see your update, and you can then
+            ask for GST verification.
+          </p>
+        )}
+
+        {panBlocked && (
+          <div className="flex items-start gap-2 rounded-md border border-[var(--warning)]/30 bg-[var(--warning-light)] p-3 text-sm text-[var(--warning-dark)]">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+            <div>
+              <p>{panBlocked} Identity verification checks the PAN on your company profile.</p>
+              <Link
+                href="/employer/profile?section=legal"
+                className="mt-1 inline-block font-medium underline underline-offset-2"
+              >
+                Update your company profile
+              </Link>
+            </div>
+          </div>
         )}
 
         {type === 'GST' ? (
@@ -522,28 +814,141 @@ function VerificationForm({
               maxLength={200}
               onChange={(e) => setFullName(e.target.value)}
             />
+            {documentType === 'AADHAAR' && <MaskedAadhaarNote className="sm:col-span-2" />}
           </div>
         )}
 
         <FileUpload
           label={
             existing
-              ? 'New document (optional if the details above were the problem)'
+              ? papersNeeded
+                ? 'New photo ID (optional if it was fine)'
+                : 'New document (optional if the details above were the problem)'
               : type === 'GST'
                 ? 'GST registration certificate'
-                : 'Photo ID'
+                : papersNeeded
+                  ? 'Your photo ID'
+                  : 'Photo ID'
           }
           accept={DOCUMENT_ACCEPT}
           maxSize={FILE_LIMITS.RESUME_MAX_SIZE}
-          onDrop={(files) => setDocumentFile(files[0] || null)}
+          onDrop={(files) => {
+            setDocumentFile(files[0] || null);
+            clearFieldError('document');
+          }}
           files={documentFile ? [documentFile] : []}
           onRemove={() => setDocumentFile(null)}
+          error={fieldErrors.document}
         />
+
+        {papersNeeded && (
+          <div className="space-y-4 rounded-lg border border-[var(--border)] p-4">
+            <div>
+              <p className="text-sm font-semibold text-[var(--text)]">The company</p>
+              <p className="mt-0.5 text-xs text-[var(--text-muted)]">
+                Identity verification for a company proves the company as well as you, the same way
+                as claiming a company page.
+              </p>
+            </div>
+            <Select
+              label="Your role at the company"
+              required
+              placeholder="Choose your role"
+              options={ROLE_OPTIONS}
+              value={role}
+              error={fieldErrors.role}
+              onChange={(val) => {
+                setRole(val);
+                clearFieldError('role');
+                clearFieldError('authorisationLetter');
+              }}
+            />
+            <div>
+              <FileUpload
+                label={
+                  attached.has('COMPANY_PAN')
+                    ? 'New company PAN card (optional if it was fine)'
+                    : "The company's PAN card"
+                }
+                accept={DOCUMENT_ACCEPT}
+                maxSize={FILE_LIMITS.RESUME_MAX_SIZE}
+                onDrop={(files) => {
+                  setCompanyPanFile(files[0] || null);
+                  clearFieldError('companyPan');
+                  clearFieldError('documents');
+                }}
+                files={companyPanFile ? [companyPanFile] : []}
+                onRemove={() => setCompanyPanFile(null)}
+                error={fieldErrors.companyPan}
+              />
+              <p className="mt-1 text-xs text-[var(--text-muted)]">
+                The PAN on your company profile, on the company&apos;s card (the proprietor&apos;s,
+                for a sole proprietorship).
+              </p>
+            </div>
+            <div>
+              <FileUpload
+                label={
+                  attached.has('REGISTRATION_CERTIFICATE')
+                    ? 'New certificate of incorporation or registration (optional if it was fine)'
+                    : 'Certificate of incorporation or registration'
+                }
+                accept={DOCUMENT_ACCEPT}
+                maxSize={FILE_LIMITS.RESUME_MAX_SIZE}
+                onDrop={(files) => {
+                  setRegistrationFile(files[0] || null);
+                  clearFieldError('registrationDocument');
+                }}
+                files={registrationFile ? [registrationFile] : []}
+                onRemove={() => setRegistrationFile(null)}
+                error={fieldErrors.registrationDocument}
+              />
+              <p className="mt-1 text-xs text-[var(--text-muted)]">
+                The MCA certificate of incorporation, an LLP certificate, a partnership deed, or a
+                Udyam or shop and establishment registration.
+              </p>
+            </div>
+            {(letterNeeded || attached.has('AUTHORISATION_LETTER')) && (
+              <div>
+                <FileUpload
+                  label={
+                    attached.has('AUTHORISATION_LETTER')
+                      ? 'New authorisation letter (optional if it was fine)'
+                      : 'Authorisation letter'
+                  }
+                  accept={DOCUMENT_ACCEPT}
+                  maxSize={FILE_LIMITS.RESUME_MAX_SIZE}
+                  onDrop={(files) => {
+                    setLetterFile(files[0] || null);
+                    clearFieldError('authorisationLetter');
+                  }}
+                  files={letterFile ? [letterFile] : []}
+                  onRemove={() => setLetterFile(null)}
+                  error={fieldErrors.authorisationLetter}
+                />
+                <p className="mt-1 text-xs text-[var(--text-muted)]">
+                  On company letterhead, signed by a director, partner or the owner, naming you and
+                  saying you may act for the company on Hire Adda. Not needed if you are its
+                  founder, owner, director or partner.
+                </p>
+              </div>
+            )}
+          </div>
+        )}
+
         <p className="flex items-start gap-1.5 text-xs text-[var(--text-muted)]">
           <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-          PDF, JPG, PNG or WebP, up to 5 MB. Your document is stored privately and only our
-          verification team can open it.
+          <span>
+            PDF, JPG, PNG or WebP, up to 5 MB each{papersNeeded ? ' and 15 MB in all' : ''}. Your
+            documents are stored privately and only our verification team can open them.{' '}
+            {RETENTION_SENTENCE}
+          </span>
         </p>
+        {fieldErrors.documents && (
+          <p className="text-xs text-[var(--error)]" role="alert">
+            {fieldErrors.documents}
+          </p>
+        )}
 
         <Textarea
           label="Anything our reviewers should know (optional)"
@@ -635,6 +1040,13 @@ function RequestRow({
                 {v.revocationReason}
               </p>
             )}
+            {v.documentsPurgedAt && (
+              <p className="mt-2 flex items-start gap-1.5 text-xs text-[var(--text-muted)]">
+                <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                Its files were deleted on {formatDate(v.documentsPurgedAt)}: we keep verification
+                files only while they&apos;re needed. The request and its history stay.
+              </p>
+            )}
             <div className="mt-3 flex flex-wrap gap-2">
               {v.status === 'REQUESTED_CHANGES' && canUpdate && (
                 <Button
@@ -646,7 +1058,23 @@ function RequestRow({
                   Update request
                 </Button>
               )}
-              {v.hasDocument && <VerificationDocumentButton requestId={v.id} />}
+              {v.hasDocument && (
+                <VerificationDocumentButton
+                  requestId={v.id}
+                  label={(v.documents?.length ?? 0) > 0 ? 'Photo ID' : 'View document'}
+                />
+              )}
+              {/* A company's papers on an identity request (gone once deleted) */}
+              {(v.documents ?? [])
+                .filter((d) => d.available !== false)
+                .map((d) => (
+                  <VerificationDocumentButton
+                    key={d.kind}
+                    requestId={v.id}
+                    kind={d.kind}
+                    label={COMPANY_DOCUMENT_LABEL[d.kind]}
+                  />
+                ))}
               {(v.events?.length ?? 0) > 0 && (
                 <Button
                   size="sm"

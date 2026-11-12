@@ -34,10 +34,14 @@ import {
   GenderPreference as GenderPreferences,
 } from '@prisma/client';
 import { enumCondition, textPicksOf } from '../lib/filter-picks';
-import { searchService } from './search.service';
+import { placeSpellings, searchService, type CandidateSearchPrefs } from './search.service';
+import { SHARED_COUNT } from './job-share.service';
+import { canonicalizeForSave } from './suggestions/catalog';
+import { resolveIndiaPlace } from '../ingest/geo/india-places';
 import {
   candidateContactChannels,
   maskConfidentialCompany,
+  maskUndisclosedSalary,
   sanitiseJobForCandidate,
   sanitiseJobForPublic,
   stripJobContacts,
@@ -53,10 +57,12 @@ import { PAGINATION } from '@/constants';
 import {} from '../kafka/producer';
 import { publishEvent } from '../kafka/producer';
 import { KafkaTopics } from '../kafka/topics';
-import { trackEvent, getClientId } from './analytics.service';
+import { trackServerEvent } from '../tracking/ingest';
 import { notificationService } from './notification.service';
 import { JobCloseReason, statusChangePatch } from '../utils/job-publish';
 import { assertAppliesOnPlatform } from '../utils/apply-guard';
+import { isCompanyId, normaliseCompanyId } from '../utils/company-id';
+import { applicantBand, COUNTED_APPLICATION } from '../utils/applicant-band';
 import { moderationService } from './moderation.service';
 import { talentMatchingService } from './talent-matching.service';
 import { withLock } from '../utils/distributed-lock';
@@ -256,6 +262,8 @@ interface JobSearchFilters {
   listedBefore?: string;
   /** "Easy apply on Hire Adda": only jobs that take applications here */
   easyApply?: boolean;
+  /** The Company filter (12 Nov 2026): one company's jobs, by its id */
+  employer?: string;
 }
 
 /**
@@ -303,8 +311,14 @@ export async function closeJobIfFilled(jobId: string): Promise<boolean> {
   const closed = await prisma.jobPost.update({
     where: { id: jobId },
     data: { status: JobStatus.CLOSED, closedReason: JobCloseReason.FILLED, closedAt: new Date() },
+    include: { company: { select: { companyName: true } } },
   });
   announceJobClosed(closed, JobCloseReason.FILLED);
+  // The applicants still in the running hear it closed (11 Nov 2026: only
+  // the employer's Close told them)
+  notificationService
+    .notifyJobClosed(closed.id, closed.title, closed.company?.companyName ?? 'the company')
+    .catch(() => {});
 
   return true;
 }
@@ -343,6 +357,40 @@ export function announceJobClosed(
 }
 
 /**
+ * The webhooks a job's status change sends (services/webhooks, 11 Nov 2026),
+ * besides job.updated and job.closed: job.posted when a draft goes live for
+ * the first time (posting a job live announces it by itself), job.paused, and
+ * job.reopened when a paused, closed or expired job goes live again.
+ */
+export function announceStatusWebhooks(
+  jobId: string,
+  before: string | null | undefined,
+  after: string,
+  firstLive: boolean
+): void {
+  if (!before || before === after) return;
+  void import('./webhooks/emit')
+    .then(({ emitJobEvent }) => {
+      // A draft going live is a job posted (a draft's publishedAt is set when
+      // it is made, so `firstLive` alone would miss it)
+      if (after === JobStatus.OPEN && (before === JobStatus.DRAFT || firstLive)) {
+        return emitJobEvent('job.posted', jobId);
+      }
+      if (after === JobStatus.PAUSED && before === JobStatus.OPEN) {
+        return emitJobEvent('job.paused', jobId, { previousStatus: before });
+      }
+      if (
+        after === JobStatus.OPEN &&
+        (before === JobStatus.PAUSED || before === JobStatus.CLOSED || before === JobStatus.EXPIRED)
+      ) {
+        return emitJobEvent('job.reopened', jobId, { previousStatus: before });
+      }
+      return undefined;
+    })
+    .catch(() => {});
+}
+
+/**
  * External jobs (origin EXTERNAL) come from their source through the ingest
  * engine, which would overwrite a direct edit on its next sync. They are
  * edited from the External Jobs console instead, where an edited field is
@@ -374,24 +422,84 @@ function assertNotSynced(job: { origin: JobOrigin }): void {
 }
 
 /**
- * Who hears about a job's applicants: the company's owner, and the team
- * member who posted it while they still work in the company.
+ * Who hears about a job: the company's owner, and the team member who posted
+ * it while they can work in the company and their role shows what the notice
+ * is about (`permission`: applicants by default, as the notices name them).
+ * A member whose seat the plan no longer covers (it ended), who was
+ * suspended or who can't see applicants isn't told.
  */
-async function jobRecipients(job: {
-  companyId: string;
-  createdById?: string | null;
-  company: { userId: string | null };
-}): Promise<string[]> {
+async function jobRecipients(
+  job: {
+    companyId: string;
+    createdById?: string | null;
+    company: { userId: string | null };
+  },
+  permission: 'applications.view' | 'jobs.view' = 'applications.view'
+): Promise<string[]> {
   const out = new Set<string>();
   if (job.company.userId) out.add(job.company.userId);
   if (
     job.createdById &&
     !out.has(job.createdById) &&
-    (await worksInCompany(job.createdById, job.companyId))
+    (await canWorkIn(job.createdById, job.companyId, permission))
   ) {
     out.add(job.createdById);
   }
   return [...out];
+}
+
+/**
+ * What a candidate's profile says about the jobs they want, for personal
+ * ranking (search.service personalFunctions): skills, the places they want
+ * or live in (under every name they go by), years of experience when the
+ * profile states some, work modes, job types, functional area and
+ * industries. Null without a profile or anything to rank by.
+ */
+async function personalPrefs(userId: string): Promise<CandidateSearchPrefs | null> {
+  const profile = await prisma.candidateProfile.findUnique({
+    where: { userId },
+    select: {
+      skills: true,
+      preferredLocations: true,
+      currentLocation: true,
+      experienceYears: true,
+      preferredJobType: true,
+      preferredWorkMode: true,
+      functionalArea: true,
+      preferredIndustries: true,
+    },
+  });
+  if (!profile) return null;
+  const typedPlaces = [...profile.preferredLocations, profile.currentLocation ?? '']
+    .map((p) => p.trim())
+    .filter(Boolean)
+    .slice(0, 8);
+  const places = [...new Set(typedPlaces.flatMap((p) => placeSpellings(p)))].slice(0, 20);
+  const cities = [
+    ...new Set(
+      typedPlaces.map((p) => resolveIndiaPlace(p)?.city).filter((c): c is string => Boolean(c))
+    ),
+  ];
+  const prefs: CandidateSearchPrefs = {
+    skills: [...new Set(profile.skills.map((s) => s.trim()).filter(Boolean))].slice(0, 30),
+    places,
+    cities,
+    experienceYears: profile.experienceYears > 0 ? profile.experienceYears : null,
+    jobTypes: profile.preferredJobType,
+    workModes: profile.preferredWorkMode,
+    functionalArea: profile.functionalArea?.trim() || null,
+    industries: profile.preferredIndustries.map((i) => i.trim()).filter(Boolean),
+  };
+  const anything =
+    prefs.skills.length +
+      prefs.places.length +
+      prefs.jobTypes.length +
+      prefs.workModes.length +
+      prefs.industries.length >
+      0 ||
+    prefs.experienceYears !== null ||
+    prefs.functionalArea !== null;
+  return anything ? prefs : null;
 }
 
 export class JobService {
@@ -620,9 +728,11 @@ export class JobService {
      *  the days it asks for, and the plan whose credit sending it spends */
     review?: { days: ReviewDays; rules: Awaited<ReturnType<typeof jobPlanRules>> };
   }): Promise<{ job: any; suggestedFilters: any; inReview: boolean }> {
+    // Typed values in their lists' spelling (skills "reactjs" → "React", a
+    // merged spelling → its entry); never the title: services/suggestions
+    const data = await canonicalizeForSave('JOB', params.data);
     const {
       companyId,
-      data,
       expiresAt,
       isFeatured,
       isPremium,
@@ -699,6 +809,19 @@ export class JobService {
     // made here to tie the credit to it; the credit goes back if the job
     // isn't approved, or if writing it fails.
     const reviewJobId = review ? randomUUID() : null;
+
+    // A job posted without an industry takes its company's: the job search's
+    // Industry filter reads the job's own, and would miss it.
+    const industry =
+      jobData.industry?.trim() ||
+      (
+        await prisma.companyProfile.findUnique({
+          where: { id: companyId },
+          select: { industry: true },
+        })
+      )?.industry ||
+      undefined;
+
     const creditLedgerId =
       review && reviewJobId && consumeQuota && notifyUserId
         ? await spendReviewCredit(notifyUserId, review.rules, {
@@ -721,7 +844,11 @@ export class JobService {
           salaryMax: jobData.salaryMax ? Number(jobData.salaryMax) : undefined,
           experienceMin: jobData.experienceMin ? Number(jobData.experienceMin) : 0,
           experienceMax: jobData.experienceMax ? Number(jobData.experienceMax) : undefined,
-          isRemote: Boolean(jobData.isRemote),
+          industry,
+          // The work mode decides "remote" (the search's Remote filter), and
+          // walk-in applications show the walk-in details
+          isRemote: jobData.workMode ? jobData.workMode === 'REMOTE' : Boolean(jobData.isRemote),
+          isWalkIn: jobData.applyMethod === 'WALK_IN' ? true : jobData.isWalkIn,
           expiresAt,
           jobCreditAt,
           paidUntil,
@@ -840,7 +967,7 @@ export class JobService {
         skills: data.skillsRequired || [],
         salary_min: data.salaryMin ? Number(data.salaryMin) : null,
         salary_max: data.salaryMax ? Number(data.salaryMax) : null,
-        industry: data.industry || null,
+        industry: industry ?? null,
         location: data.location || null,
       });
     }
@@ -874,11 +1001,13 @@ export class JobService {
       })();
     }
 
-    // GA4: track job_posted (attributed to the actor — employer or super-admin)
-    trackEvent(getClientId(actorUserId), {
-      name: 'job_posted',
-      params: { job_id: job.id, job_type: data.type },
-    }).catch(() => {});
+    // Conversion: job_posted, once per job (attributed to the actor — employer
+    // or staff; a staff member's isn't a conversion and goes to no ad platform)
+    void trackServerEvent(
+      actorUserId,
+      { name: 'job_posted', params: { job_id: job.id, job_type: data.type } },
+      { dedupeKey: `job_posted:${job.id}`, subject: data.type ?? null }
+    );
 
     // Notify the employer/company owner (email + in-app). A job waiting for
     // review: staff are told it's there, and the employer that it's with them.
@@ -965,6 +1094,9 @@ export class JobService {
             description: true,
             isVerified: true,
             userId: true,
+            // false: the company's page is hidden (its owner's choice, or a
+            // review), so the job page names the company without linking it
+            publicSearchable: true,
             ...RECRUITER_COMPANY_SELECT,
           },
         },
@@ -1016,9 +1148,16 @@ export class JobService {
     // Track in trending sorted set (fire-and-forget)
     trackJobView(id).catch(() => {});
 
-    const _hiredCount = await prisma.jobApplication.count({
-      where: { jobId: id, status: 'HIRED' },
-    });
+    // Hired so far, and how many have applied as a band ("20+"; the header
+    // shows it). None for an external job: people apply on the employer's site.
+    const [_hiredCount, applicants] = await Promise.all([
+      prisma.jobApplication.count({
+        where: { jobId: id, status: 'HIRED' },
+      }),
+      job.origin === JobOrigin.EXTERNAL
+        ? Promise.resolve(null)
+        : prisma.jobApplication.count({ where: { jobId: id, ...COUNTED_APPLICATION } }),
+    ]);
 
     // The company's contact fields only feed the hiring team and the Call-HR
     // flag, then leave the payload: a job record carries no company contact,
@@ -1061,6 +1200,7 @@ export class JobService {
       ...jobRow,
       company: companyWithReviews,
       _hiredCount,
+      applicantsBand: applicants === null ? null : applicantBand(applicants),
       hiringTeam,
       directHrContact,
       external,
@@ -1068,7 +1208,12 @@ export class JobService {
     if (canSeeFullRecord) {
       // Its latest review before going live (a job from a company that isn't
       // verified, job-review.service.ts): waiting, or sent back with a reason
-      const review = job.origin === JobOrigin.NATIVE ? await latestReviewOf(job.id) : null;
+      // How many times it was shared (job-share.service), beside its views.
+      // The hiring team and staff only: never in the public payload.
+      const [review, shareCount] = await Promise.all([
+        job.origin === JobOrigin.NATIVE ? latestReviewOf(job.id) : Promise.resolve(null),
+        prisma.jobShare.count({ where: { jobId: job.id, status: 'SHARED' } }).catch(() => 0),
+      ]);
       // Admins edit an external job through its warehouse record (edits there
       // are locked against syncs), so they get its id.
       const admin = viewer?.role === Role.ADMIN || viewer?.role === Role.SUPER_ADMIN;
@@ -1076,10 +1221,11 @@ export class JobService {
         ? {
             ...result,
             review,
+            shareCount,
             externalLinkId: job.externalLink?.id ?? null,
             externalSourceUrl: job.externalLink?.sourceUrl ?? null,
           }
-        : { ...result, review };
+        : { ...result, review, shareCount };
     }
 
     const publicJob = sanitiseJobForPublic(result, { authenticated: !!viewer });
@@ -1093,10 +1239,25 @@ export class JobService {
   /**
    * Search Jobs with Filters (Elasticsearch + Prisma Fallback)
    */
-  async searchJobs(filters: JobSearchFilters) {
+  async searchJobs(
+    filters: JobSearchFilters,
+    /**
+     * `correct`: a search that finds nothing is retried with the words
+     * corrected, else any of them (the search page; never job alerts).
+     * `personalizeFor`: a signed-in candidate's user id; jobs that fit their
+     * profile rank higher in the best-match order (the search page only).
+     */
+    options: { correct?: boolean; personalizeFor?: string } = {}
+  ) {
     const page = filters.page || PAGINATION.DEFAULT_PAGE;
     const limit = filters.limit || PAGINATION.DEFAULT_LIMIT;
     const skip = (page - 1) * limit;
+
+    // The Company filter names a company by its id; anything else names none
+    if (filters.employer !== undefined && !isCompanyId(filters.employer)) {
+      return { jobs: [], pagination: { total: 0, page, limit, pages: 0 }, facets: {} };
+    }
+    const employer = filters.employer ? normaliseCompanyId(filters.employer) : undefined;
 
     // 1. Try Elasticsearch — use ES whenever any filter is set (not just keyword/location)
     const ignoreKeys = new Set(['page', 'limit', 'sortBy']);
@@ -1105,17 +1266,54 @@ export class JobService {
     );
     if (hasSearchCriteria) {
       try {
-        const { hits, total, facets } = await searchService.searchJobs(filters.keyword, {
-          ...filters,
-          from: skip,
-          size: limit,
+        const esFilters: Record<string, unknown> = { ...filters, from: skip, size: limit };
+        // One company's jobs, as the index files them (a confidential job under none)
+        delete esFilters.employer;
+        if (employer) esFilters.companyId = employer;
+        // A place as the index files it, as the public search reads it:
+        // "Bangalore" finds Bengaluru's jobs, a district or a state every town
+        // in it, "Delhi NCR" its cities, and jobs naming it among their other
+        // locations (public-jobs.service locationFilters)
+        if (filters.location && !(filters as { cities?: unknown }).cities) {
+          const { locationFilters } = await import('./public-jobs.service');
+          const placed = locationFilters(filters.location, await searchService.jobPlacesIndexed());
+          delete esFilters.location;
+          Object.assign(esFilters, placed);
+        }
+        const personalize = options.personalizeFor
+          ? await personalPrefs(options.personalizeFor)
+          : null;
+        const {
+          hits,
+          total,
+          facets,
+          correctedQuery,
+          originalQuery,
+          relaxed,
+          relatedSearches,
+          personalized,
+        } = await searchService.searchJobs(filters.keyword, esFilters, {
+          correct: options.correct,
+          personalize,
         });
 
         return {
           // Results reach the public search and job-alert emails.
-          jobs: hits.map((hit: any) => maskConfidentialCompany(stripJobContacts(hit))),
+          // Pay the employer didn't disclose leaves too (the index kept it to filter on)
+          jobs: hits.map((hit: any) =>
+            maskUndisclosedSalary(maskConfidentialCompany(stripJobContacts(hit)))
+          ),
           pagination: { total, page, limit, pages: Math.ceil(total / limit) },
           facets: facets || {},
+          // The words found nothing as typed: what was searched instead
+          search:
+            correctedQuery || relaxed
+              ? { correctedQuery, originalQuery, relaxed: relaxed === true }
+              : undefined,
+          // Titles that stand out among the matches ("related searches")
+          related: relatedSearches?.length ? relatedSearches : undefined,
+          // Ranked for the candidate's profile
+          personalized: personalized === true ? true : undefined,
         };
       } catch (error) {
         logger.warn('Elasticsearch failed, falling back to database search', error);
@@ -1127,6 +1325,11 @@ export class JobService {
     // The database doesn't know an external job's surfaces: a surface-limited
     // query (alerts, homepage…) falls back to native jobs only.
     if (filters.easyApply) where.applyMethod = 'IN_PLATFORM';
+    // One company's jobs; a confidential posting never shows under its company
+    if (employer) {
+      where.companyId = employer;
+      where.isConfidential = false;
+    }
     if (filters.origin === 'EXTERNAL') where.origin = JobOrigin.EXTERNAL;
     else if (filters.origin === 'NATIVE' || filters.surface) where.origin = JobOrigin.NATIVE;
 
@@ -1153,7 +1356,13 @@ export class JobService {
       ];
     }
     if (filters.isRemote) {
-      where.isRemote = true;
+      // The switch or the work mode (they were two controls on the posting form)
+      const remote = { OR: [{ isRemote: true }, { workMode: WorkModes.REMOTE }] };
+      where.AND = Array.isArray(where.AND)
+        ? [...where.AND, remote]
+        : where.AND
+          ? [where.AND, remote]
+          : [remote];
     }
     if (filters.workMode) {
       where.workMode = enumCondition(filters.workMode, WorkModes);
@@ -1283,7 +1492,9 @@ export class JobService {
     ]);
 
     const jobs = rawJobs.map(({ applications, ...job }) =>
-      maskConfidentialCompany(stripJobContacts({ ...job, _hiredCount: applications.length }))
+      maskUndisclosedSalary(
+        maskConfidentialCompany(stripJobContacts({ ...job, _hiredCount: applications.length }))
+      )
     );
 
     return {
@@ -1449,11 +1660,12 @@ export class JobService {
       })();
     }
 
-    // GA4: track application_submitted
-    trackEvent(getClientId(userId), {
-      name: 'application_submitted',
-      params: { job_id: jobId },
-    }).catch(() => {});
+    // Conversion: application_submitted, once per application (src/tracking)
+    void trackServerEvent(
+      userId,
+      { name: 'application_submitted', params: { job_id: jobId } },
+      { role: 'CANDIDATE', dedupeKey: `application_submitted:${application.id}` }
+    );
 
     // Notify employer about the new application
     const jobWithCompany = await prisma.jobPost.findUnique({
@@ -1569,16 +1781,19 @@ export class JobService {
       prisma.jobApplication.count({ where }),
     ]);
 
-    // Strip raw R2 URLs — employers must use the signed download endpoint
-    const items = applications.map((app) => ({
-      ...app,
-      resumeSnapshot: app.resumeSnapshot ? true : null,
-      candidate: {
-        ...app.candidate,
-        resume: app.candidate.resume ? true : null,
-        generatedResumeUrl: app.candidate.generatedResumeUrl ? true : null,
-      },
-    }));
+    // Strip raw R2 URLs — employers must use the signed download endpoint;
+    // add each applicant's verifications ("ID verified", verified jobs)
+    const items = await withApplicantTrust(
+      applications.map((app) => ({
+        ...app,
+        resumeSnapshot: app.resumeSnapshot ? true : null,
+        candidate: {
+          ...app.candidate,
+          resume: app.candidate.resume ? true : null,
+          generatedResumeUrl: app.candidate.generatedResumeUrl ? true : null,
+        },
+      }))
+    );
 
     const totalPages = Math.ceil(total / cappedLimit) || 1;
     return { items, total, page, limit: cappedLimit, totalPages, hasMore: page < totalPages };
@@ -1771,6 +1986,7 @@ export class JobService {
       publishEvent(KafkaTopics.APPLICATION_STATUS_CHANGED, applicationId, {
         applicationId,
         status,
+        previousStatus: application.status,
         jobId: application.job.id,
         candidateId: application.candidateId,
       });
@@ -1836,7 +2052,7 @@ export class JobService {
           await closeJobIfFilled(application.job.id).catch((err) =>
             logger.error('Auto-close after hire failed', err)
           );
-          for (const recipient of await jobRecipients(application.job)) {
+          for (const recipient of await jobRecipients(application.job, 'jobs.view')) {
             notificationService
               .notifyAllOpeningsFilled(
                 recipient,
@@ -2093,6 +2309,7 @@ export class JobService {
     publishEvent(KafkaTopics.APPLICATION_STATUS_CHANGED, applicationId, {
       applicationId,
       status: 'WITHDRAWN',
+      previousStatus: application.status,
       jobId: application.jobId,
     });
 
@@ -2119,7 +2336,8 @@ export class JobService {
       prisma.jobPost.findMany({
         where,
         include: {
-          _count: { select: { applications: true } },
+          // Links people shared (job-share.service), shown beside its views
+          _count: { select: { applications: true, shares: SHARED_COUNT } },
           applications: { where: { status: 'HIRED' }, select: { id: true } },
           // Its latest review before going live: waiting, or sent back with
           // a reason (the list's badges)
@@ -2134,6 +2352,7 @@ export class JobService {
     const jobs = rawJobs.map(({ applications, reviews, ...job }) => ({
       ...job,
       _hiredCount: applications.length,
+      shareCount: job._count.shares,
       review: reviewSummary(reviews[0]),
     }));
     return {
@@ -2432,10 +2651,12 @@ export class JobService {
    */
   private async _persistJobUpdate(
     jobId: string,
-    data: any,
+    input: any,
     actorUserId: string,
     closeReason: JobCloseReason
   ) {
+    // Typed values in their lists' spelling; never the title (services/suggestions)
+    const data = await canonicalizeForSave('JOB', input);
     // Extract screening questions for separate handling. The day pickers
     // (job-review.service.ts) aren't columns.
     const {
@@ -2453,6 +2674,14 @@ export class JobService {
     if (updateData.scheduledPublishAt) {
       updateData.scheduledPublishAt = new Date(updateData.scheduledPublishAt);
     }
+
+    // The work mode decides "remote" (the search's Remote filter reads it);
+    // a cleared work mode isn't remote. Walk-in applications show the
+    // walk-in details.
+    if (updateData.workMode !== undefined) {
+      updateData.isRemote = updateData.workMode === 'REMOTE';
+    }
+    if (updateData.applyMethod === 'WALK_IN') updateData.isWalkIn = true;
 
     // Making a job confidential re-derives its slug (the public /jobs/{slug}
     // URL) without the company name, keeping the same short id.
@@ -2475,9 +2704,29 @@ export class JobService {
     // new. Closing records when and why; reopening clears that (task 0.4).
     const statusPatch = await statusChangePatch(jobId, updateData.status, closeReason);
     Object.assign(updateData, statusPatch);
+    // The status before, for the webhooks a status change sends (below)
+    const statusBefore =
+      updateData.status !== undefined
+        ? (await prisma.jobPost.findUnique({ where: { id: jobId }, select: { status: true } }))
+            ?.status
+        : undefined;
 
     const updated = await prisma.jobPost.update({ where: { id: jobId }, data: updateData });
-    if (statusPatch.closedReason) announceJobClosed(updated, closeReason, actorUserId);
+    if (statusPatch.closedReason) {
+      announceJobClosed(updated, closeReason, actorUserId);
+      // Closed from the edit form (employer or staff): the applicants still in
+      // the running hear it, as with the Close button (deactivateJob)
+      const company = updated.companyId
+        ? await prisma.companyProfile.findUnique({
+            where: { id: updated.companyId },
+            select: { companyName: true },
+          })
+        : null;
+      notificationService
+        .notifyJobClosed(jobId, updated.title, company?.companyName ?? 'the company')
+        .catch(() => {});
+    }
+    announceStatusWebhooks(jobId, statusBefore, updated.status, Boolean(statusPatch.publishedAt));
 
     // Replace screening questions if provided (delete all + recreate)
     if (sqInput !== undefined) {
@@ -2598,10 +2847,8 @@ export class JobService {
     // job.closed event + out of Cloud Talent
     announceJobClosed(updated, JobCloseReason.BY_EMPLOYER, userId);
 
-    // GA4: track job_closed
-    trackEvent(getClientId(userId), { name: 'job_closed', params: { job_id: jobId } }).catch(
-      () => {}
-    );
+    // Tracking: job_closed (src/tracking)
+    void trackServerEvent(userId, { name: 'job_closed', params: { job_id: jobId } });
 
     // Notify applicants (email + in-app)
     notificationService.notifyJobClosed(jobId, job.title, job.company.companyName).catch(() => {});
@@ -2740,24 +2987,32 @@ export class JobService {
   }
 
   /**
+   * The candidate being shortlisted or selected for a job, by their profile
+   * id (search results, a candidate's page) or their user id (the saved list,
+   * whose items carry the user id as `id`). Only the profile id was taken
+   * before, so the saved list's Shortlist and Select found no one.
+   */
+  private async pipelineCandidate(candidateRef: string) {
+    const candidate = await prisma.candidateProfile.findFirst({
+      where: { OR: [{ id: candidateRef }, { userId: candidateRef }] },
+      select: { id: true, userId: true },
+    });
+    if (!candidate) throw new AppError('Candidate not found', 404);
+    return candidate;
+  }
+
+  /**
    * Employer shortlists a candidate for a specific job
    */
-  async shortlistCandidateForJob(
-    employerUserId: string,
-    candidateProfileId: string,
-    jobId: string
-  ) {
+  async shortlistCandidateForJob(employerUserId: string, candidateRef: string, jobId: string) {
     const job = await prisma.jobPost.findFirst({
       where: { id: jobId, company: companyAccessWhere(employerUserId) },
       include: { company: { select: { companyName: true, userId: true } } },
     });
     if (!job) throw new AppError('Job not found or access denied', 404);
 
-    const candidate = await prisma.candidateProfile.findUnique({
-      where: { id: candidateProfileId },
-      select: { id: true, userId: true },
-    });
-    if (!candidate) throw new AppError('Candidate not found', 404);
+    const candidate = await this.pipelineCandidate(candidateRef);
+    const candidateProfileId = candidate.id;
     // Not a candidate kept away from this employer (deactivated, suspended or
     // hiding from its company), unless they applied to one of its jobs
     // (candidate-visibility.ts): shortlisting must not undo their choice
@@ -2806,6 +3061,7 @@ export class JobService {
       publishEvent(KafkaTopics.APPLICATION_STATUS_CHANGED, application.id, {
         applicationId: application.id,
         status: 'SHORTLISTED',
+        previousStatus: existing?.status ?? null,
         jobId,
         candidateId: candidateProfileId,
       });
@@ -2837,18 +3093,15 @@ export class JobService {
   /**
    * Employer selects a candidate for a specific job
    */
-  async selectCandidateForJob(employerUserId: string, candidateProfileId: string, jobId: string) {
+  async selectCandidateForJob(employerUserId: string, candidateRef: string, jobId: string) {
     const job = await prisma.jobPost.findFirst({
       where: { id: jobId, company: companyAccessWhere(employerUserId) },
       include: { company: { select: { companyName: true, userId: true } } },
     });
     if (!job) throw new AppError('Job not found or access denied', 404);
 
-    const candidate = await prisma.candidateProfile.findUnique({
-      where: { id: candidateProfileId },
-      select: { id: true, userId: true },
-    });
-    if (!candidate) throw new AppError('Candidate not found', 404);
+    const candidate = await this.pipelineCandidate(candidateRef);
+    const candidateProfileId = candidate.id;
     // Not a candidate kept away from this employer (deactivated, suspended or
     // hiding from its company), unless they applied to one of its jobs
     // (candidate-visibility.ts): shortlisting must not undo their choice
@@ -2893,6 +3146,7 @@ export class JobService {
       publishEvent(KafkaTopics.APPLICATION_STATUS_CHANGED, application.id, {
         applicationId: application.id,
         status: 'SELECTED',
+        previousStatus: existing?.status ?? null,
         jobId,
         candidateId: candidateProfileId,
       });
@@ -2993,10 +3247,33 @@ export class JobService {
     ]);
 
     return {
-      applications,
+      applications: await withApplicantTrust(applications),
       pagination: { total, page, limit: cappedLimit, pages: Math.ceil(total / cappedLimit) },
     };
   }
+}
+
+/**
+ * Each applicant's verifications as employers see them (candidate-trust.ts):
+ * "ID verified" and the verified jobs, on the application's candidate.
+ * Best-effort: without them if the lookup fails.
+ */
+async function withApplicantTrust<T extends { candidate: { userId: string } }>(apps: T[]) {
+  const { candidateTrustFor } = await import('./candidate-trust');
+  const trust = await candidateTrustFor(apps.map((a) => a.candidate.userId)).catch(
+    () => new Map<string, never>()
+  );
+  return apps.map((a) => {
+    const t = trust.get(a.candidate.userId);
+    return {
+      ...a,
+      candidate: {
+        ...a.candidate,
+        idVerified: Boolean(t?.idVerified),
+        verifiedEmployments: t?.verifiedEmployments ?? [],
+      },
+    };
+  });
 }
 
 export const jobService = new JobService();

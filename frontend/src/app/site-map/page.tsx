@@ -395,6 +395,21 @@ const SECTIONS: Section[] = [
         description: 'How our crawler reads careers pages, and how to opt out',
       },
       {
+        label: 'For Developers',
+        href: '/developers',
+        description: 'Connect your own systems: webhooks and the integrations API',
+      },
+      {
+        label: 'Webhooks',
+        href: '/developers/webhooks',
+        description: 'Get your company’s events on your own server as they happen',
+      },
+      {
+        label: 'Integrations API',
+        href: '/developers/api',
+        description: 'Read your jobs and applications from your own systems',
+      },
+      {
         label: 'Employer Dashboard',
         href: '/employer',
         description: 'Overview of jobs, applicants and team',
@@ -475,6 +490,11 @@ const SECTIONS: Section[] = [
     description: 'Terms that govern your use of Hire Adda and explain how we handle your data.',
     links: [
       {
+        label: 'Legal & Docs',
+        href: '/legal',
+        description: 'Every policy and docs page in one place',
+      },
+      {
         label: 'Privacy Policy',
         href: '/privacy',
         description: 'How we collect, use and protect your data',
@@ -499,6 +519,11 @@ const SECTIONS: Section[] = [
         label: 'Disclaimer',
         href: '/disclaimer',
         description: 'Limitations of content and liability',
+      },
+      {
+        label: 'Security',
+        href: '/security',
+        description: 'How we protect you, and how to report a vulnerability',
       },
     ],
   },

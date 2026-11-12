@@ -85,12 +85,14 @@
 - [Vendor profile](https://hireadda.in/vendors/{slug})                — Per-agency profile with industries + leads
 
 ### Legal + accessibility
+- [Legal & Docs](https://hireadda.in/legal)         — Every policy and docs page in one place (legal, security, developer docs, feeds)
 - [Privacy](https://hireadda.in/privacy)              — Data-handling policy
 - [Terms](https://hireadda.in/terms)                  — Terms of service
 - [Refund Policy](https://hireadda.in/refund-policy)  — 2-day candidate refund window
 - [Cookie Policy](https://hireadda.in/cookie-policy)
 - [Disclaimer](https://hireadda.in/disclaimer)
 - [Accessibility](https://hireadda.in/accessibility)  — WCAG 2.1 AA commitment
+- [Security](https://hireadda.in/security)            — How we protect accounts and data; vulnerability disclosure policy
 
 ## Pages off-limits to AI retrieval
 

@@ -14,6 +14,7 @@
 import Link from 'next/link';
 import { CheckCircle2, Minus } from 'lucide-react';
 import Badge from '@/components/ui/Badge';
+import BadgeFeatureNote from '@/components/billing/BadgeFeatureNote';
 import { PLAN_CATEGORY_LABELS, type PlanCategory } from '@/types/billing';
 import type {
   EntitlementStatus,
@@ -245,6 +246,7 @@ export function FeatureList({ features }: { features: ResolvedFeature[] }) {
             <span className={f.included ? 'text-[var(--text)]' : 'text-[var(--text-muted)]'}>
               {f.label}
               {value && <span className="text-[var(--text-muted)]"> — {value}</span>}
+              {f.included && <BadgeFeatureNote featureKey={f.key} />}
             </span>
           </li>
         );

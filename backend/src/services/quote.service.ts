@@ -5,7 +5,8 @@
  *   2. All super-admins are notified across channels (email, WA, push, in-app)
  *   3. Super-admin reviews the queue, contacts the employer
  *   4. Super-admin builds a custom plan offer (price + validity + cv unlocks
- *      + seats + features) — creates a hidden Plan + CustomPlanOffer row
+ *      + seats + features) — creates a hidden Plan + CustomPlanOffer row.
+ *      The hidden Plan carries CV Enterprise's features (enterpriseOfferFeatures)
  *   5. Offer link is emailed to the employer
  *   6. Employer accepts → backend creates a normal Order against the hidden
  *      Plan → standard Razorpay checkout takes over
@@ -17,6 +18,7 @@ import {
   CustomPlanOfferStatus,
   PlanCategory,
   PlanBillingCycle,
+  PlanFeatureKind,
   PlanStatus,
   Role,
   type QuoteRequest,
@@ -27,7 +29,7 @@ import { env } from '../config/env';
 import { AppError, NotFoundError, ConflictError, BadRequestError } from '../exceptions';
 import logger from '../config/logger';
 import { workItem } from './staff-work-items';
-import { istDate } from '../utils/ist-time';
+import { istDate, istTime } from '../utils/ist-time';
 
 // =====================================================================
 // Submit a quote (employer-facing)
@@ -99,20 +101,29 @@ async function notifySuperAdminsOfQuote(quote: QuoteRequest): Promise<void> {
     select: { id: true },
   });
   if (superAdmins.length === 0) return;
-  const { notificationService } = await import('./notification.service');
+  // Through the billing notifications (QUOTE_RECEIVED): in-app, push, the
+  // email and WhatsApp `billing_quote_received`. Until 11 Nov 2026 it listed
+  // email and WhatsApp here and sent neither.
+  const { sendBillingNotification } = await import('./billing-notification.service');
   for (const admin of superAdmins) {
-    await notificationService
-      .send({
-        userId: admin.id,
-        title: `New CV Enterprise quote: ${quote.companyName}`,
-        message: `${quote.contactPerson} (${quote.email}) wants ${quote.requiredCvCount ?? 'custom'} CV access. SLA ${quote.slaDueAt?.toISOString() ?? '24h'}.`,
-        type: 'INFO',
-        category: 'billing',
-        link: `/super-admin/billing/quotes/${quote.id}`,
-        metadata: workItem('quote', quote.id),
-        channels: ['in_app', 'email', 'fcm', 'whatsapp'],
-      })
-      .catch((err) => logger.error('Quote notification failed', { adminId: admin.id, err }));
+    await sendBillingNotification({
+      userId: admin.id,
+      kind: 'QUOTE_RECEIVED',
+      refType: 'QUOTE',
+      refId: quote.id,
+      title: `New CV Enterprise quote: ${quote.companyName}`,
+      message: `${quote.contactPerson} (${quote.email}) wants ${quote.requiredCvCount ?? 'custom'} CV access. Respond by ${quote.slaDueAt ? istTime(quote.slaDueAt) : 'within 24 hours'}.`,
+      link: `/super-admin/billing/quotes/${quote.id}`,
+      metadata: {
+        ...workItem('quote', quote.id),
+        companyName: quote.companyName,
+        contactPerson: quote.contactPerson,
+        contactEmail: quote.email,
+        contactPhone: quote.phone,
+        hiringNeed: quote.hiringNeed ?? '',
+        cvCount: quote.requiredCvCount ?? 0,
+      },
+    }).catch((err) => logger.error('Quote notification failed', { adminId: admin.id, err }));
   }
 }
 
@@ -224,6 +235,77 @@ export async function rejectQuote(quoteId: string, reason?: string): Promise<Quo
 // Custom plan offers
 // =====================================================================
 
+/** The public CV Enterprise plan: what an offer sells, priced per company. */
+const ENTERPRISE_TEMPLATE_CODE = 'CVDB_ENTERPRISE';
+
+/** An offer sells a number of unlocks (its CV_UNLOCK), never unlimited ones. */
+const NOT_ON_OFFERS = new Set(['feature.cv_unlock_unlimited', 'feature.cv_unlock']);
+
+type OfferFeature = Omit<Prisma.PlanFeatureCreateWithoutPlanInput, 'id'>;
+
+/** CV Enterprise's features as seed-plans.ts defines them, for a database without the plan. */
+const ENTERPRISE_FEATURES_FALLBACK: OfferFeature[] = [
+  { key: 'feature.cv_db_access', label: 'CV Database Access', displayOrder: 5 },
+  { key: 'feature.search_unlimited', label: 'Unlimited Search Results', displayOrder: 20 },
+  { key: 'feature.multi_seat', label: 'Team accounts with roles & permissions', displayOrder: 30 },
+  { key: 'feature.bulk_download', label: 'Bulk CV Download', displayOrder: 40 },
+  { key: 'feature.webhooks_api', label: 'Webhooks & API', displayOrder: 45 },
+  { key: 'feature.dedicated_support', label: 'Dedicated Support', displayOrder: 50 },
+  { key: 'feature.contact_sales', label: 'Contact Sales Team', displayOrder: 60 },
+].map((f) => ({ ...f, kind: PlanFeatureKind.BOOLEAN, included: true }));
+
+/**
+ * The features of an offer's plan (11 Nov 2026): CV Enterprise's, as that
+ * plan stands (database access, unlimited search with every filter, team
+ * seats, bulk download, webhooks & API, support), except unlimited unlocks: the offer sells
+ * `cvUnlocks` of them, shown as a countable feature. Entitlements read a
+ * plan's features (planGate, seatCovered), and before this an offer's plan
+ * had none: a company that paid one couldn't search the CV database, unlock
+ * contacts, add its team or download in bulk. An offer of one seat is a
+ * single-user plan.
+ */
+export async function enterpriseOfferFeatures(args: {
+  cvUnlocks: number;
+  seats: number;
+}): Promise<OfferFeature[]> {
+  const template = await prisma.plan.findUnique({
+    where: { code: ENTERPRISE_TEMPLATE_CODE },
+    select: { features: { orderBy: { displayOrder: 'asc' } } },
+  });
+  const base: OfferFeature[] = template?.features.length
+    ? template.features.map((f) => ({
+        key: f.key,
+        label: f.label,
+        kind: f.kind,
+        countableLimit: f.countableLimit,
+        enumValue: f.enumValue,
+        textValue: f.textValue,
+        included: f.included,
+        displayOrder: f.displayOrder,
+        description: f.description,
+      }))
+    : ENTERPRISE_FEATURES_FALLBACK;
+  const seats = Math.max(1, Math.floor(args.seats));
+  const features = base
+    .filter((f) => !NOT_ON_OFFERS.has(f.key))
+    .map((f) =>
+      f.key !== 'feature.multi_seat'
+        ? f
+        : seats > 1
+          ? { ...f, label: `Team accounts for ${seats} people, with roles & permissions` }
+          : { ...f, key: 'feature.single_seat', label: 'Single User Access' }
+    );
+  features.push({
+    key: 'feature.cv_unlock',
+    label: `Access to ${args.cvUnlocks.toLocaleString('en-IN')} Database CVs`,
+    kind: PlanFeatureKind.COUNTABLE,
+    countableLimit: args.cvUnlocks,
+    included: true,
+    displayOrder: 10,
+  });
+  return features;
+}
+
 export interface CreateOfferInput {
   quoteRequestId: string;
   basePricePaise: number;
@@ -251,6 +333,10 @@ export async function createCustomPlanOffer(
 
   const planCode = `ENT_${quote.id.slice(0, 8).toUpperCase()}`;
   const planSlug = `enterprise-${quote.id.slice(0, 8)}`;
+  const features = await enterpriseOfferFeatures({
+    cvUnlocks: input.cvUnlocks,
+    seats: input.seats ?? 1,
+  });
 
   const result = await prisma.$transaction(async (tx) => {
     // Create a hidden, custom Plan that the user-only Order will reference
@@ -286,6 +372,8 @@ export async function createCustomPlanOffer(
             { unit: 'SEAT', quantity: input.seats ?? 1 },
           ],
         },
+        // What the company may do with it: CV Enterprise's features
+        features: { create: features },
       },
     });
 
@@ -317,7 +405,7 @@ export async function createCustomPlanOffer(
   // Guest quotes have no account to ping — the sales team contacts them
   // out-of-band via the email/phone captured on the form.
   if (quote.userId) {
-    notifyEmployerOfOffer(quote.userId, result.offer, result.plan).catch((err) =>
+    notifyEmployerOfOffer(quote.userId, result.offer, result.plan, quote.companyName).catch((err) =>
       logger.error('Custom offer notification failed', err)
     );
   } else {
@@ -334,24 +422,36 @@ export async function createCustomPlanOffer(
   return result;
 }
 
+/**
+ * The customer's offer, through the billing notifications (CUSTOM_PLAN_OFFER):
+ * in-app, push, the offer email and WhatsApp `billing_custom_quote_ready`.
+ * Until 11 Nov 2026 it listed email and WhatsApp here and sent neither.
+ */
 async function notifyEmployerOfOffer(
   userId: string,
   offer: CustomPlanOffer,
-  plan: Plan
+  plan: Plan,
+  companyName: string
 ): Promise<void> {
-  const { notificationService } = await import('./notification.service');
-  await notificationService.send({
+  const { sendBillingNotification } = await import('./billing-notification.service');
+  await sendBillingNotification({
     userId,
+    kind: 'CUSTOM_PLAN_OFFER',
+    refType: 'OFFER',
+    refId: offer.id,
     title: 'Your enterprise plan offer is ready',
     message: `Custom plan for ₹${offer.basePricePaise / 100} · ${offer.cvUnlocks} CV unlocks · ${offer.validityDays} days validity. Accept and pay anytime before ${offer.expiresAt ? istDate(offer.expiresAt) : '7 days'}.`,
-    type: 'INFO',
-    category: 'billing',
     link: `/billing/quote/${offer.quoteRequestId}`,
     metadata: {
       offerId: offer.id,
       planCode: plan.code,
+      companyName,
+      totalPaise: offer.basePricePaise,
+      validityDays: offer.validityDays,
+      cvUnlocks: offer.cvUnlocks,
+      seats: offer.seats,
+      ...(offer.expiresAt ? { offerExpiresAt: offer.expiresAt.toISOString() } : {}),
     },
-    channels: ['in_app', 'email', 'fcm', 'whatsapp'],
   });
 }
 

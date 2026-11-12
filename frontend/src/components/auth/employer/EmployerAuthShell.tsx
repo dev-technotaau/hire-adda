@@ -3,6 +3,7 @@ import { Briefcase, Check } from 'lucide-react';
 import EmployerAuthHeader from './EmployerAuthHeader';
 import EmployerHeroVideo from './EmployerHeroVideo';
 import EmployerOfferings from './EmployerOfferings';
+import EmployerTeamsIntegrations from './EmployerTeamsIntegrations';
 import EmployerHiringSimple from './EmployerHiringSimple';
 import EmployerAuthCta from './EmployerAuthCta';
 import TestimonialCarousel from '@/components/common/TestimonialCarousel';
@@ -92,6 +93,9 @@ export default function EmployerAuthShell({ mode, children }: EmployerAuthShellP
 
       {/* ── What Hire Adda offers (employer plans grid) ── */}
       <EmployerOfferings />
+
+      {/* ── Teams & integrations: Connect your ATS, Webhooks & API, hiring teams ── */}
+      <EmployerTeamsIntegrations />
 
       {/* ── Hiring made simple for every business ── */}
       <EmployerHiringSimple />

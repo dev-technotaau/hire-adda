@@ -12,6 +12,7 @@ import type {
   HrContactChannel,
   HrContactReveal,
 } from '@/types/job';
+import { analytics } from '@/lib/analytics/track';
 
 export const jobService = {
   async searchJobs(filters: JobSearchFilters): Promise<PaginatedResponse<Job>> {
@@ -71,6 +72,9 @@ export const jobService = {
 
   async toggleSaveJob(id: string): Promise<ApiResponse<{ saved: boolean }>> {
     const res = await api.post(API.JOBS.SAVE(id));
+    if ((res.data as ApiResponse<{ saved: boolean }>)?.data?.saved) {
+      analytics.track({ name: 'job_save', props: { jobId: id } });
+    }
     return res.data;
   },
 

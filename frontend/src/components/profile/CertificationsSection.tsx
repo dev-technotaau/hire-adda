@@ -7,10 +7,14 @@ import Tooltip from '@/components/ui/Tooltip';
 import Input from '@/components/ui/Input';
 import ServerSuggestionInput from '@/components/ui/ServerSuggestionInput';
 import DatePicker from '@/components/ui/DatePicker';
+import { issuerSuggestionsFor } from '@/constants/profile-suggestions';
+import { useSuggestionGroups } from '@/hooks/use-suggestion-groups';
 import type { ProfileSectionProps } from './types';
 import type { CertificationEntry } from '@/types/candidate';
 
 export default function CertificationsSection({ form, updateField }: ProfileSectionProps) {
+  // Contextual lists as admins keep them (re-renders when they load)
+  useSuggestionGroups();
   const addCertification = () => {
     const newCert: CertificationEntry = { name: '', issuer: '' };
     updateField('certifications', [...(form.certifications || []), newCert]);
@@ -72,10 +76,14 @@ export default function CertificationsSection({ form, updateField }: ProfileSect
                   onChange={(val) => updateCertification(i, { name: val })}
                   required
                 />
-                <Input
+                {/* The body that issues this certification comes first */}
+                <ServerSuggestionInput
+                  category="company"
                   label="Issuing Organization"
+                  placeholder={`e.g. ${issuerSuggestionsFor(cert.name)[0] ?? 'Amazon Web Services'}`}
+                  contextual={issuerSuggestionsFor(cert.name)}
                   value={cert.issuer}
-                  onChange={(e) => updateCertification(i, { issuer: e.target.value })}
+                  onChange={(val) => updateCertification(i, { issuer: val })}
                   required
                 />
               </div>

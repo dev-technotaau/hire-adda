@@ -2,8 +2,7 @@
 
 import { Check } from 'lucide-react';
 import Tooltip from '@/components/ui/Tooltip';
-import { useAuthStore } from '@/store/auth.store';
-import { useEntitlements } from '@/hooks/use-entitlements';
+import { useCandidateBadge } from '@/hooks/use-candidate-badge';
 
 interface Props {
   /**
@@ -14,11 +13,10 @@ interface Props {
    */
   children: React.ReactNode;
   /**
-   * Override the verified check. When omitted, the wrapper reads the
-   * live auth store + entitlement snapshot and shows the tick only for
-   * CANDIDATE-role users with `feature.candidate_verified_badge` active.
-   * Pass explicit `true`/`false` on surfaces that already know (e.g.
-   * employer viewing a saved candidate's avatar).
+   * Override the verified check. When omitted, the tick shows for the
+   * signed-in candidate whose Verified badge shows: Candidate Premium on an
+   * ID check that stands (useCandidateBadge). Pass explicit `true`/`false`
+   * on surfaces that already know (e.g. an employer viewing a candidate).
    */
   verified?: boolean;
   /**
@@ -53,14 +51,11 @@ const SIZES = {
  * primitive.
  */
 export default function AvatarWithVerified({ children, verified, size = 'md' }: Props) {
-  const user = useAuthStore((s) => s.user);
-  const { hasFeature } = useEntitlements();
+  const own = useCandidateBadge();
 
-  // Resolved verification state — explicit prop wins, else derive from
-  // the live auth + entitlement snapshot, scoped to CANDIDATEs since
-  // only candidates get the Premium verified badge.
-  const isVerified =
-    verified ?? (user?.role === 'CANDIDATE' && hasFeature('feature.candidate_verified_badge'));
+  // Explicit prop wins; else the signed-in candidate's own badge, which
+  // needs Candidate Premium and an ID check that stands
+  const isVerified = verified ?? own.showsBadge;
 
   if (!isVerified) {
     // Hot-path — no badge to show, return children naked so callers
@@ -73,7 +68,7 @@ export default function AvatarWithVerified({ children, verified, size = 'md' }: 
   return (
     <span className="relative inline-flex shrink-0">
       {children}
-      <Tooltip content="Verified candidate">
+      <Tooltip content="Verified: ID checked by Hire Adda">
         <span
           aria-label="Verified"
           // Halo: white ring lifts the tick off the avatar edge so it

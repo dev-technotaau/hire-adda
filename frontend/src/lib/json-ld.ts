@@ -29,6 +29,7 @@
  */
 
 import { OG_IMAGE_VARIANTS } from '@/constants/og-images';
+import { SEO_CONFIG } from '@/constants/seo';
 
 // ═══════════════════════════════════════════════════════════════════════
 // 0.  Core constants + types
@@ -96,7 +97,7 @@ export function organizationSchema(): JsonLd {
     slogan: 'Where Talent Meets Opportunity',
     description:
       "India's leading job portal and recruitment platform. Find top jobs, hire the best talent, and build your career with Hire Adda.",
-    foundingDate: '2024',
+    foundingDate: '2026-04',
     knowsAbout: [
       'Job Search',
       'Recruitment',
@@ -187,14 +188,8 @@ export function organizationSchema(): JsonLd {
         },
       },
     ],
-    sameAs: [
-      // Populate when social profiles go live — drives "Profiles" card in SERP.
-      // 'https://www.linkedin.com/company/hireadda',
-      // 'https://twitter.com/hireadda',
-      // 'https://www.facebook.com/hireadda',
-      // 'https://www.instagram.com/hireadda',
-      // 'https://www.youtube.com/@hireadda',
-    ],
+    // The official profiles (constants/seo.ts) — the "Profiles" card in search results
+    sameAs: [...SEO_CONFIG.socialProfiles],
   };
 }
 

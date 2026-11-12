@@ -106,6 +106,7 @@ export default function Filters({ options, value, onChange, sort, onSort, open, 
     <section className="space-y-3 rounded-xl border border-[var(--border)] bg-white p-4">
       <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto_auto]">
         <Input
+          type="search"
           value={value.q ?? ''}
           onChange={(e) => set('q', e.target.value)}
           placeholder={options.can.private ? 'Name, email or phone' : 'Name'}

@@ -22,6 +22,8 @@ import WhatsAppChannelCta from '@/components/common/WhatsAppChannelCta';
 import SmoothScroll from '@/components/common/SmoothScroll';
 import CookieConsent from '@/components/common/CookieConsent';
 import KeyboardShortcuts from '@/components/common/KeyboardShortcuts';
+import JobShareDialog from '@/components/jobs/JobShareDialog';
+import JobShareTracker from '@/components/jobs/JobShareTracker';
 import OfflineBanner from '@/components/common/OfflineBanner';
 import TopLoadingBar from '@/components/common/TopLoadingBar';
 import WebVitals from '@/components/common/WebVitals';
@@ -429,7 +431,11 @@ export default async function RootLayout({
         <meta name="designer" content={SEO_CONFIG.author} />
 
         {/* ── Pinterest Rich Pins (article/product) ── */}
-        <meta property="article:publisher" content={`${process.env.NEXT_PUBLIC_APP_URL}/about`} />
+        {/* Facebook reads the publisher as its page; until one is set, the About page */}
+        <meta
+          property="article:publisher"
+          content={realOrUndef(SEO_CONFIG.fbPage) ?? `${process.env.NEXT_PUBLIC_APP_URL}/about`}
+        />
 
         {/* ── Site-wide date signals ──
             Sites that don't use the per-page Open Graph article:*
@@ -596,6 +602,11 @@ export default async function RootLayout({
               consumes React Query (sidebar prefs + entitlements). It renders a
               fixed overlay, so its position in the tree is otherwise irrelevant. */}
           <KeyboardShortcuts />
+          {/* Job share links (lib/job-share.ts): the one share dialog every
+              share button opens, and the follower of shared links (`?ref=`
+              opens, and sign-ins after them). Neither renders in the page. */}
+          <JobShareDialog />
+          <JobShareTracker />
         </Providers>
         <WebVitals />
         {/* ── Analytics providers ────────────────────────────────────

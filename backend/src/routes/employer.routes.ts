@@ -7,13 +7,28 @@ import * as jobTemplateController from '../controllers/job-template.controller';
 import * as jobController from '../controllers/job.controller';
 import { Role } from '@prisma/client';
 import { validate } from '../validators/validate';
-import { updateCompanyProfileSchema } from '../schemas/employer.schema';
+import {
+  addOfficePhotoSchema,
+  officePhotoParamsSchema,
+  reorderOfficePhotosSchema,
+  updateCompanyProfileSchema,
+  updateOfficePhotoSchema,
+} from '../schemas/employer.schema';
+import { officePhotoUpload } from '../middleware/office-photo-upload';
 import { createJobTemplateSchema, updateJobTemplateSchema } from '../schemas/job-template.schema';
 import { audit } from '../middleware/audit';
 import { cache } from '../middleware/cache';
+import { SEARCH_TAGS } from '../services/cache-tags';
 import { exportLimiter } from '../middleware/rate-limit';
 import { planGate } from '../middleware/plan-gate';
 import { requireTeamPermission, requireTeamSeat } from '../middleware/team-permission';
+import { JOB_RICH_TEXT, richText } from '../middleware/rich-text';
+
+/** A job template keeps its editor fields' formatting (middleware/rich-text). */
+const jobTemplateRichText = richText(
+  'page',
+  JOB_RICH_TEXT.map((field) => `templateData.${field}`)
+);
 
 const router = Router();
 
@@ -35,7 +50,13 @@ const upload = multer({
 });
 
 // --- Public routes (no auth required) ---
-router.get('/:id/public', cache({ ttl: 300 }), employerController.getPublicCompany);
+// Tagged with the company search, which the live sync bumps on a company's
+// change: a company hidden by its owner is gone within seconds, not 5 minutes
+router.get(
+  '/:id/public',
+  cache({ ttl: 300, tags: () => [SEARCH_TAGS.employers] }),
+  employerController.getPublicCompany
+);
 
 // All routes require authentication and EMPLOYER role. The company is the
 // one the employer works in (theirs, or their team's); team members need
@@ -54,6 +75,9 @@ router.get(
 
 router.get('/me/completeness', requireTeamSeat, employerController.getProfileCompleteness);
 router.get('/me', requireTeamSeat, employerController.getMyCompany);
+// The company page as candidates see it (Company profile → Preview as candidate)
+router.get('/me/preview', requireTeamSeat, employerController.getMyCompanyPreview);
+router.get('/me/preview/jobs', requireTeamSeat, employerController.getMyCompanyPreviewJobs);
 router.put(
   '/me',
   requireTeamPermission('company.edit'),
@@ -87,6 +111,40 @@ router.delete(
   requireTeamPermission('company.edit'),
   audit('COMPANY_COVER_REMOVE', 'CompanyProfile'),
   employerController.removeCoverImage
+);
+
+// Office photos, the company page's Gallery (12 Nov 2026,
+// services/company-office-photos.service.ts). Anyone on the team sees them;
+// changing them is "Edit the company page", as for the logo and cover.
+router.get('/me/office-photos', requireTeamSeat, employerController.listOfficePhotos);
+router.post(
+  '/me/office-photos',
+  requireTeamPermission('company.edit'),
+  officePhotoUpload,
+  validate(addOfficePhotoSchema),
+  audit('COMPANY_OFFICE_PHOTO_ADD', 'CompanyProfile'),
+  employerController.addOfficePhoto
+);
+router.patch(
+  '/me/office-photos/order',
+  requireTeamPermission('company.edit'),
+  validate(reorderOfficePhotosSchema),
+  audit('COMPANY_OFFICE_PHOTO_REORDER', 'CompanyProfile'),
+  employerController.reorderOfficePhotos
+);
+router.patch(
+  '/me/office-photos/:photoId',
+  requireTeamPermission('company.edit'),
+  validate(updateOfficePhotoSchema),
+  audit('COMPANY_OFFICE_PHOTO_EDIT', 'CompanyProfile'),
+  employerController.updateOfficePhoto
+);
+router.delete(
+  '/me/office-photos/:photoId',
+  requireTeamPermission('company.edit'),
+  validate(officePhotoParamsSchema),
+  audit('COMPANY_OFFICE_PHOTO_REMOVE', 'CompanyProfile'),
+  employerController.removeOfficePhoto
 );
 
 router.get(
@@ -184,6 +242,7 @@ router.get(
 router.post(
   '/job-templates',
   requireTeamPermission('jobs.manage'),
+  jobTemplateRichText,
   validate(createJobTemplateSchema),
   audit('JOB_TEMPLATE_CREATE', 'JobTemplate'),
   jobTemplateController.createTemplate
@@ -191,6 +250,7 @@ router.post(
 router.put(
   '/job-templates/:id',
   requireTeamPermission('jobs.manage'),
+  jobTemplateRichText,
   validate(updateJobTemplateSchema),
   audit('JOB_TEMPLATE_UPDATE', 'JobTemplate'),
   jobTemplateController.updateTemplate

@@ -45,6 +45,12 @@ export const companySlugTag = (slug: string) => `company-slug:${slug}`;
 export const PLANS_TAG = 'plans';
 /** Curated listings: the mega-menu, the footer and the landing pages they feed */
 export const CURATED_TAG = 'curated';
+/**
+ * The suggestion lists (services/suggestions): every suggest endpoint's
+ * answer, bumped by the live sync once an entry's change reaches the index
+ * (an admin's approval, rejection, merge or edit; a recount).
+ */
+export const SUGGESTIONS_TAG = 'suggestions';
 
 /**
  * The current versions of `tags`, as one key fragment ("v3.0.12"), or null

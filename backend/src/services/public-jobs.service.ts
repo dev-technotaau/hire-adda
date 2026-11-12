@@ -11,6 +11,7 @@
 import { prisma } from '../config/prisma';
 import {
   searchService,
+  type JobSearchCompany,
   type LandingFacets,
   type LandingFacetsSpec,
   type SearchScope,
@@ -38,6 +39,8 @@ import {
 import { LISTED_COMPANY_WHERE, companyIdsWithOpenJobs } from './curated-companies';
 import { districtKey, placeLevelOf } from '../ingest/geo/india-districts';
 import { hasOperatorChars, parseMultiValue } from '../lib/operator-parser';
+import { isCompanyId, normaliseCompanyId } from '../utils/company-id';
+import { applicantBand, COUNTED_APPLICATION } from '../utils/applicant-band';
 
 export interface PublicJobSearchInput {
   /** Free-text. */
@@ -62,6 +65,12 @@ export interface PublicJobSearchInput {
   location?: string;
   /** One company's jobs, by the company page's slug */
   company?: string;
+  /**
+   * The job search's Company filter (12 Nov 2026): one company's jobs, by its
+   * id. Any company with jobs in the search, unlike `company`, which only
+   * takes a listed company's page (and keeps its SEO landing pages as they were).
+   */
+  employer?: string;
   experienceMin?: number;
   experienceMax?: number;
   /** These six and `industry` take a sidebar's several picks (lib/filter-picks.ts). */
@@ -78,6 +87,13 @@ export interface PublicJobSearchInput {
   salaryMin?: number;
   salaryMax?: number;
   postedAfter?: string;
+  /**
+   * "Near me" (11 Nov 2026): jobs within `radiusKm` (25 by default) of this
+   * point, by distance alone. Both or neither.
+   */
+  latitude?: number;
+  longitude?: number;
+  radiusKm?: number;
   sortBy?: 'relevance' | 'date' | 'salary' | 'salary_asc' | 'distance';
   page?: number;
   limit?: number;
@@ -94,6 +110,12 @@ export interface PublicJobSearchInput {
    */
   serverRender?: boolean;
   /**
+   * A search that finds nothing is retried: the words corrected, else any of
+   * them, and the answer says so (`search`). The search page only; internal
+   * counts and audits must see "nothing" as nothing.
+   */
+  correct?: boolean;
+  /**
    * Where the list is shown (homepage, trending, related, companyPages,
    * rssFeeds, landingCounts…): external jobs appear only where their source
    * allows (external-jobs-free-routes-scope.md §3.8).
@@ -106,6 +128,9 @@ export interface PublicJobSearchInput {
   /** "Easy apply on Hire Adda": only jobs that take applications here */
   easyApply?: boolean;
 }
+
+/** "Near me" without a radius chosen */
+const NEAR_ME_RADIUS_KM = 25;
 
 const GUEST_RESULT_CAP = 30;
 const MAX_PAGE_SIZE = 30;
@@ -140,18 +165,36 @@ export async function searchPublicJobs(input: PublicJobSearchInput) {
   // from/size; page/limit were passed alone until Oct 2026, so every page
   // returned page 1.
   const plan = await publicSearchPlan(input);
+  const near =
+    input.latitude !== undefined && input.longitude !== undefined
+      ? {
+          latitude: input.latitude,
+          longitude: input.longitude,
+          radiusKm: input.radiusKm ?? NEAR_ME_RADIUS_KM,
+        }
+      : null;
   const filters: Record<string, unknown> = {
     page,
     limit,
     from: searchAfter ? 0 : (page - 1) * limit,
     size: limit,
-    sortBy: input.sortBy ?? 'relevance',
+    // Nearest first needs a point; without one it is the usual order
+    sortBy: input.sortBy === 'distance' && !near ? 'relevance' : (input.sortBy ?? 'relevance'),
     ...(searchAfter ? { searchAfter } : {}),
     ...plan.filters,
+    // Within the radius of the visitor's point (searchJobs geo_distance)
+    ...(near ?? {}),
   };
 
-  const result = await searchService.searchJobs(input.query || '', filters, { scope: plan.scope });
-  return finishPublicSearch(result, input, { page, limit, capExempt, maxPage });
+  const result = await searchService.searchJobs(input.query || '', filters, {
+    scope: plan.scope,
+    correct: input.correct,
+  });
+  const finished = await finishPublicSearch(result, input, { page, limit, capExempt, maxPage });
+  // The Company filter's chip names the company, also on a link opened afresh
+  return input.employer !== undefined
+    ? { ...finished, employer: await employerSummary(input.employer) }
+    : finished;
 }
 
 /**
@@ -185,6 +228,52 @@ export async function landingFacetsFor(
 
 const COMPANY_ID_TTL_MS = 10 * 60_000;
 const companyIds = new Map<string, { at: number; id: string | null }>();
+
+export interface EmployerSummary {
+  id: string;
+  name: string;
+  logo: string | null;
+}
+
+const employers = new Map<string, { at: number; summary: EmployerSummary | null }>();
+
+/**
+ * The company a Company filter names, for its chip (kept for 10 minutes), or
+ * null when there's no such company. Its name and logo are what its job cards
+ * already show, so a company that hides its page is named too; it has no link.
+ */
+export async function employerSummary(id: string): Promise<EmployerSummary | null> {
+  if (!isCompanyId(id)) return null;
+  const key = normaliseCompanyId(id);
+  const held = employers.get(key);
+  if (held && Date.now() - held.at < COMPANY_ID_TTL_MS) return held.summary;
+  const row = await prisma.companyProfile.findUnique({
+    where: { id: key },
+    select: { id: true, companyName: true, logo: true },
+  });
+  const summary = row?.companyName
+    ? { id: row.id, name: row.companyName, logo: row.logo ?? null }
+    : null;
+  if (employers.size > 5_000) employers.clear();
+  employers.set(key, { at: Date.now(), summary });
+  return summary;
+}
+
+/**
+ * Companies hiring on the job search, for its Company filter: those whose
+ * public jobs match the words typed (two letters or more), else those with the
+ * most jobs. The same jobs `/jobs` shows, so picking one never shows nothing.
+ */
+export async function jobSearchCompanies(q: string, limit = 8): Promise<JobSearchCompany[]> {
+  const name = q.trim().slice(0, 100);
+  const plan = await publicSearchPlan({});
+  const result = await searchService.searchJobs(
+    '',
+    { ...plan.filters, ...(name.length >= 2 ? { companyNameMatch: name } : {}) },
+    { scope: plan.scope, companies: { size: Math.min(Math.max(limit, 1), 20) } }
+  );
+  return result.companies ?? [];
+}
 
 /** A listed company's id by its page's slug (kept for 10 minutes), or null. */
 async function listedCompanyId(slug: string): Promise<string | null> {
@@ -256,7 +345,7 @@ export const LANDING_REGIONS: ReadonlyArray<{ slug: string; label: string; citie
  * as well as the one typed. External jobs say "Bengaluru" and "Gurugram" while
  * people (and employers on Hire Adda) still write "Bangalore" and "Gurgaon".
  */
-function locationFilters(
+export function locationFilters(
   location: string,
   placesIndexed: boolean
 ): {
@@ -381,6 +470,13 @@ async function publicSearchPlan(
     if (!companyId) return nothing;
     filters.companyId = companyId;
   }
+  // The Company filter: one company's jobs, by id (on a company's own page, that company)
+  if (input.employer !== undefined) {
+    if (!isCompanyId(input.employer)) return nothing;
+    const employer = normaliseCompanyId(input.employer);
+    if (filters.companyId !== undefined && filters.companyId !== employer) return nothing;
+    filters.companyId = employer;
+  }
 
   // Operator-aware skills parsing — `,` AND (default), `|` OR, `!` NOT.
   if (asked.skills) {
@@ -473,6 +569,18 @@ async function finishPublicSearch(
         ? { nextCursor: (result as { nextCursor?: string | null }).nextCursor ?? null }
         : {}),
     },
+    // Titles that stand out among the matches ("related searches")
+    ...(result.relatedSearches?.length ? { related: result.relatedSearches } : {}),
+    // The words found nothing as typed: what was searched instead
+    ...(result.correctedQuery || result.relaxed
+      ? {
+          search: {
+            correctedQuery: result.correctedQuery,
+            originalQuery: result.originalQuery,
+            relaxed: result.relaxed === true,
+          },
+        }
+      : {}),
   };
 }
 
@@ -531,6 +639,9 @@ export async function getPublicJobBySlug(slug: string, authenticated = false) {
           isVerified: true,
           companyType: true,
           website: true,
+          // false: the company's page is hidden (its owner's choice, or a
+          // review), so the job page names the company without linking it
+          publicSearchable: true,
           // Read for the hiring team and Call-HR flag; the sanitiser strips them.
           ...RECRUITER_COMPANY_SELECT,
         },
@@ -660,9 +771,18 @@ export async function getPublicJobBySlug(slug: string, authenticated = false) {
     logger.warn('public-jobs.related fetch failed', err);
   }
 
+  // How many have applied, as a band ("20+"), never the exact number; none
+  // for an external job (people apply on the employer's site)
+  const applicantsBand = external
+    ? null
+    : applicantBand(
+        await prisma.jobApplication.count({ where: { jobId: job.id, ...COUNTED_APPLICATION } })
+      );
+
   const sanitisedJob = sanitiseJobForPublic(
     {
       ...jobRow,
+      applicantsBand,
       // An external job shows its attribution, not a hiring team.
       hiringTeam: external ? null : hiringTeamFor(job),
       directHrContact: external ? false : directHrContactAvailable(job),

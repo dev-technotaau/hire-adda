@@ -241,10 +241,15 @@ export default function QuoteDetailPage() {
                   <Field label="Seats">
                     <input
                       type="number"
+                      min={1}
                       value={offer.seats}
                       onChange={(e) => setOffer({ ...offer, seats: parseInt(e.target.value, 10) })}
                       className="w-full rounded-lg border border-[var(--border)] px-3 py-2 text-sm"
                     />
+                    {/* Backend teamSeatAllowance: the count includes the owner */}
+                    <p className="mt-1 text-xs text-[var(--text-muted)]">
+                      People in all, the owner included: 1 is the owner alone.
+                    </p>
                   </Field>
                   <div className="col-span-full">
                     <Field label="Offer expires at (default 7 days)">

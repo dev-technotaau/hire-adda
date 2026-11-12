@@ -21,6 +21,9 @@ import PlanVisualBand from '@/components/billing/plan-visuals';
 import { getPlanTier, getPlanTierVisual } from '@/components/billing/plan-theme';
 import { isMultiQuantityPlan, MAX_PLAN_PURCHASE_QUANTITY } from '@/constants/billing';
 import type { ApiError } from '@/types/api';
+import BadgeFeatureNote from '@/components/billing/BadgeFeatureNote';
+import { analytics } from '@/lib/analytics/track';
+import { formFailed, formSucceeded, trackFunnelStep } from '@/lib/analytics/funnel';
 
 type CheckoutPhase =
   | 'loading'
@@ -78,6 +81,17 @@ export default function CheckoutPage() {
         }
         setPlan(p);
         setPhase('ready');
+        // Conversion tracking: the checkout page shown for this plan
+        trackFunnelStep('checkout', 'checkout', { props: { plan: p.code } });
+        analytics.track(
+          { name: 'begin_checkout', props: { planCode: p.code, valueInr: p.basePricePaise / 100 } },
+          {
+            subject: p.code,
+            value: p.basePricePaise / 100,
+            currency: 'INR',
+            items: [{ id: p.code, name: p.name, price: p.basePricePaise / 100, quantity: 1 }],
+          },
+        );
       } catch (err) {
         const apiErr = err as unknown as ApiError;
         setError(apiErr?.message ?? 'Failed to load plan');
@@ -104,6 +118,11 @@ export default function CheckoutPage() {
           metadata: { source: 'web_checkout' },
         });
         if (subResponse.razorpay.shortUrl) {
+          // Off to Razorpay's subscription page; the payment is counted by the
+          // API when Razorpay confirms it (subscription.charged)
+          trackFunnelStep('checkout', 'payment', {
+            props: { plan: plan.code, subscription: true },
+          });
           window.location.href = subResponse.razorpay.shortUrl;
           return;
         }
@@ -136,6 +155,7 @@ export default function CheckoutPage() {
     }
 
     setPhase('opening');
+    trackFunnelStep('checkout', 'payment', { props: { plan: plan.code } });
     let success;
     try {
       // Prefill contact so Razorpay skips its own "verify mobile" step.
@@ -164,10 +184,13 @@ export default function CheckoutPage() {
       });
     } catch (err) {
       if (err instanceof Error && err.message === 'CHECKOUT_DISMISSED') {
+        // Closed the payment window: the funnel shows where they stopped
+        formFailed('checkout', 'PAYMENT_DISMISSED', { plan: plan.code });
         setPhase('ready');
         return;
       }
       const fail = err as RazorpayCheckoutFailure;
+      formFailed('checkout', 'PAYMENT_FAILED', { plan: plan.code });
       setError(fail?.error?.description ?? 'Payment failed. Please try again.');
       setPhase('error');
       return;
@@ -181,6 +204,37 @@ export default function CheckoutPage() {
         razorpay_signature: success.razorpay_signature,
       });
       if (result.status === 'PAID') {
+        // Conversion: a purchase (the API records it too, same key)
+        const paid = response.razorpay.amount / 100;
+        trackFunnelStep('checkout', 'success', { props: { plan: plan.code } });
+        formSucceeded('checkout', { plan: plan.code });
+        analytics.track(
+          {
+            name: 'purchase',
+            props: {
+              orderId: response.order.id,
+              planCode: plan.code,
+              valueInr: paid,
+              currency: response.razorpay.currency || 'INR',
+              quantity: response.order.quantity ?? 1,
+            },
+          },
+          {
+            dedupeKey: `purchase:${response.order.id}`,
+            subject: plan.code,
+            value: paid,
+            currency: response.razorpay.currency || 'INR',
+            items: [
+              {
+                id: plan.code,
+                name: plan.name,
+                price: paid / Math.max(1, response.order.quantity ?? 1),
+                quantity: Math.max(1, response.order.quantity ?? 1),
+              },
+            ],
+            userData: { email: user.email, phone: user.mobileNumber },
+          },
+        );
         setPhase('success');
         router.replace(`/billing/orders/${response.order.id}?from=checkout`);
         return;
@@ -271,7 +325,10 @@ export default function CheckoutPage() {
                         className={`mt-0.5 h-4 w-4 flex-none ${planVisual.text}`}
                         aria-hidden="true"
                       />
-                      <span className="text-[var(--text)]">{f.label}</span>
+                      <span className="text-[var(--text)]">
+                        {f.label}
+                        <BadgeFeatureNote featureKey={f.key} />
+                      </span>
                     </li>
                   ))}
               </ul>

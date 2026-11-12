@@ -1,9 +1,18 @@
 import type { Request, Response, NextFunction } from 'express';
-import { verificationService, type ReviewerScope } from '../services/verification.service';
+import {
+  verificationService,
+  type CompanyDocumentFiles,
+  type ReviewerScope,
+} from '../services/verification.service';
 import { AppError } from '../middleware/error';
 import { assertPermission, hasPermission } from '../middleware/require-permission';
 import prisma from '../config/prisma';
-import { Role, VerificationStatus, VerificationType } from '@prisma/client';
+import {
+  Role,
+  VerificationDocumentKind,
+  VerificationStatus,
+  VerificationType,
+} from '@prisma/client';
 import { AuditService } from '../services/audit.service';
 import { sendDocument } from '../utils/send-document';
 import { readListSort } from '../utils/list-sort';
@@ -99,6 +108,25 @@ async function requesterId(req: Request): Promise<string> {
 /**
  * Request Verification
  */
+/**
+ * The uploads by field (the route's `documentUpload`): the request's own
+ * document, and a company account's papers for an identity request.
+ */
+function uploadedFiles(req: Request): {
+  document?: Express.Multer.File;
+  company: CompanyDocumentFiles;
+} {
+  const files = (req.files ?? {}) as Record<string, Express.Multer.File[] | undefined>;
+  return {
+    document: files.document?.[0],
+    company: {
+      companyPan: files.companyPan?.[0],
+      registrationDocument: files.registrationDocument?.[0],
+      authorisationLetter: files.authorisationLetter?.[0],
+    },
+  };
+}
+
 export const requestVerification = async (req: Request, res: Response, next: NextFunction) => {
   try {
     if (!req.user) {
@@ -111,11 +139,13 @@ export const requestVerification = async (req: Request, res: Response, next: Nex
       throw new AppError('Invalid verification type', 400);
     }
 
+    const files = uploadedFiles(req);
     const request = await verificationService.requestVerification(
       await requesterId(req),
       type as VerificationType,
-      req.file,
-      data
+      files.document,
+      data,
+      files.company
     );
 
     res.status(201).json({
@@ -133,11 +163,13 @@ export const requestVerification = async (req: Request, res: Response, next: Nex
 export const resubmitVerification = async (req: Request, res: Response, next: NextFunction) => {
   try {
     if (!req.user) throw new AppError('Not authorized', 401);
+    const files = uploadedFiles(req);
     const request = await verificationService.resubmitVerification(
       await requesterId(req),
       paramId(req),
-      req.file,
-      req.body?.data
+      files.document,
+      req.body?.data,
+      files.company
     );
     res.status(200).json({ status: 'success', data: { request } });
   } catch (error) {
@@ -364,13 +396,81 @@ export const getVerificationDocument = async (req: Request, res: Response, next:
     if (!req.user) throw new AppError('Not authorized', 401);
     const requestId = paramId(req);
     const isAdmin = req.user.role === Role.ADMIN || req.user.role === Role.SUPER_ADMIN;
+    // One of the company's papers (validated by verificationDocumentSchema)
+    const kind =
+      typeof req.query.kind === 'string' &&
+      (Object.values(VerificationDocumentKind) as string[]).includes(req.query.kind)
+        ? (req.query.kind as VerificationDocumentKind)
+        : undefined;
     const file = await verificationService.getDocumentFile(
       requestId,
       { id: isAdmin ? req.user.id : await requesterId(req), role: req.user.role as Role },
-      isAdmin ? await reviewerScope(req) : null
+      isAdmin ? await reviewerScope(req) : null,
+      kind
     );
-    if (isAdmin) auditVerification(req, 'VERIFICATION_DOCUMENT_VIEW', requestId, {});
+    if (isAdmin) {
+      auditVerification(req, 'VERIFICATION_DOCUMENT_VIEW', requestId, kind ? { kind } : {});
+    }
     sendDocument(res, file);
+  } catch (error) {
+    next(error);
+  }
+};
+
+/** The company a GST re-check route is about (validated as a UUID by the route's schema). */
+const companyParam = (req: Request): string => {
+  const id = req.params.companyId;
+  if (typeof id !== 'string') throw new AppError('Invalid company ID', 400);
+  return id;
+};
+
+/**
+ * Super admin: verified companies due a GSTIN re-check, with the registry's
+ * stored answer for each. Nothing is looked up here.
+ */
+export const getGstRechecks = async (_req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { listGstRechecksDue, GST_RECHECK_DAYS } =
+      await import('../services/gst-recheck.service');
+    const { registryConfigured, GST_PORTAL_SEARCH_URL } =
+      await import('../services/legal-registry.service');
+    const items = await listGstRechecksDue();
+    res.status(200).json({
+      status: 'success',
+      data: {
+        items,
+        recheckDays: GST_RECHECK_DAYS,
+        registryConfigured: registryConfigured(),
+        portalUrl: GST_PORTAL_SEARCH_URL,
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/** Super admin: re-check one company's GSTIN with the registry (one paid lookup). */
+export const gstRecheckRegistry = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    if (!req.user) throw new AppError('Not authorized', 401);
+    const { recheckWithRegistry } = await import('../services/gst-recheck.service');
+    const result = await recheckWithRegistry(companyParam(req), req.user.id);
+    res.status(200).json({ status: 'success', data: result });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/** Super admin: record a GSTIN re-check done by hand on the GST portal. */
+export const gstRecheckManual = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    if (!req.user) throw new AppError('Not authorized', 401);
+    const { recordManualRecheck } = await import('../services/gst-recheck.service');
+    const recheck = await recordManualRecheck(companyParam(req), req.user.id, {
+      status: req.body.status,
+      note: req.body.note,
+    });
+    res.status(201).json({ status: 'success', data: { recheck } });
   } catch (error) {
     next(error);
   }

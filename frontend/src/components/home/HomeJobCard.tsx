@@ -38,6 +38,7 @@ import { experienceText, isExternalJob, jobTypeKnown, sourceLogoOf } from '@/lib
 import SourceLogo from '@/components/jobs/SourceLogo';
 import type { PublicJobCardData } from '@/components/job-search/PublicJobCard';
 import ExternalApplyLink from '@/components/jobs/ExternalApplyLink';
+import JobShareButton from '@/components/jobs/JobShareButton';
 
 interface Props {
   job: PublicJobCardData;
@@ -240,36 +241,44 @@ export default function HomeJobCard({ job, isGuest }: Props) {
         )}
       </div>
 
-      {/* Footer — apply / view (pinned to the bottom for equal-height cards) */}
-      <div className="mt-auto border-t border-[var(--border)] pt-4">
-        {external ? (
-          // Through /go/job: it logs the click and checks the job is still open.
-          <ExternalApplyLink
-            jobId={job.id}
-            surface="card"
-            source={job.sourceLabel}
-            className="hover:bg-primary flex w-full items-center justify-center gap-1.5 rounded-lg border border-[var(--border)] px-4 py-2 text-sm font-medium text-[var(--text)] transition-colors hover:border-transparent hover:text-white"
-          >
-            <ExternalLink className="h-3.5 w-3.5" />
-            Apply on employer&apos;s site
-          </ExternalApplyLink>
-        ) : canQuickApply ? (
-          <Button
-            size="sm"
-            fullWidth
-            onClick={handleApply}
-            leftIcon={<Send className="h-3.5 w-3.5" />}
-          >
-            {guest ? 'Sign in to apply' : 'Quick Apply'}
-          </Button>
-        ) : (
-          <Link
-            href={href}
-            className="hover:bg-primary flex w-full items-center justify-center gap-1.5 rounded-lg border border-[var(--border)] px-4 py-2 text-sm font-medium text-[var(--text)] transition-colors hover:border-transparent hover:text-white"
-          >
-            {job.applyMethod === 'EXTERNAL_URL' ? 'View & apply' : 'View job'}
-          </Link>
-        )}
+      {/* Footer — apply / view (pinned to the bottom for equal-height cards),
+          and share beside it (the header stays the title's) */}
+      <div className="mt-auto flex items-center gap-2 border-t border-[var(--border)] pt-4">
+        <div className="min-w-0 flex-1">
+          {external ? (
+            // Through /go/job: it logs the click and checks the job is still open.
+            <ExternalApplyLink
+              jobId={job.id}
+              surface="card"
+              source={job.sourceLabel}
+              className="hover:bg-primary flex w-full items-center justify-center gap-1.5 rounded-lg border border-[var(--border)] px-4 py-2 text-sm font-medium text-[var(--text)] transition-colors hover:border-transparent hover:text-white"
+            >
+              <ExternalLink className="h-3.5 w-3.5" />
+              Apply on employer&apos;s site
+            </ExternalApplyLink>
+          ) : canQuickApply ? (
+            <Button
+              size="sm"
+              fullWidth
+              onClick={handleApply}
+              leftIcon={<Send className="h-3.5 w-3.5" />}
+            >
+              {guest ? 'Sign in to apply' : 'Quick Apply'}
+            </Button>
+          ) : (
+            <Link
+              href={href}
+              className="hover:bg-primary flex w-full items-center justify-center gap-1.5 rounded-lg border border-[var(--border)] px-4 py-2 text-sm font-medium text-[var(--text)] transition-colors hover:border-transparent hover:text-white"
+            >
+              {job.applyMethod === 'EXTERNAL_URL' ? 'View & apply' : 'View job'}
+            </Link>
+          )}
+        </div>
+        <JobShareButton
+          job={job}
+          surface="HOME"
+          className="flex-none border border-[var(--border)]"
+        />
       </div>
     </div>
   );

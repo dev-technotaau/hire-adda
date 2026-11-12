@@ -516,6 +516,28 @@ export const getCandidateProfile = async (
 };
 
 /**
+ * GET /candidates/me/employer-view?contact=locked|visible — the candidate's
+ * own profile as an employer's page shows it: with the contact locked (an
+ * employer in the CV database) or visible (one who unlocked it, or one they
+ * applied to). Counts no profile view.
+ */
+export const getEmployerViewPreview = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    if (!req.user) throw new AppError('Not authorized', 401);
+    const data = await candidateService.getEmployerViewPreview(req.user.id, {
+      contactUnlocked: req.query.contact === 'visible',
+    });
+    res.status(200).json({ status: 'success', data });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
  * Get Profile Views (who viewed my profile)
  */
 export const getProfileViews = async (
@@ -646,6 +668,8 @@ export const searchCandidates = async (req: Request, res: Response, next: NextFu
         q.verifiedMobile === 'true' ? true : q.verifiedMobile === 'false' ? false : undefined,
       verifiedEmail:
         q.verifiedEmail === 'true' ? true : q.verifiedEmail === 'false' ? false : undefined,
+      // Only candidates whose identity check stands (candidate-trust.ts)
+      idVerified: q.idVerified === 'true' ? true : undefined,
       registeredAfter: typeof q.registeredAfter === 'string' ? q.registeredAfter : undefined,
       modifiedAfter: typeof q.modifiedAfter === 'string' ? q.modifiedAfter : undefined,
       education: typeof q.education === 'string' ? q.education : undefined,
@@ -668,7 +692,8 @@ export const searchCandidates = async (req: Request, res: Response, next: NextFu
       filters.keyword || '',
       filters,
       req.user?.id,
-      req.user?.role
+      req.user?.role,
+      { correct: true }
     );
 
     const total = result.pagination?.total ?? result.candidates.length;
@@ -683,6 +708,8 @@ export const searchCandidates = async (req: Request, res: Response, next: NextFu
         limit: pg.limit,
         totalPages: pg.pages,
         hasMore: pg.page < pg.pages,
+        // "Showing results for…": the words as corrected or loosened
+        ...(result.search ? { search: result.search } : {}),
       },
     });
   } catch (error) {

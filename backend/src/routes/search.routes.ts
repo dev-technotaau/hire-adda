@@ -1,5 +1,5 @@
-import { Router } from 'express';
-import { protect } from '../middleware/auth';
+import { Router, type NextFunction, type Request, type Response } from 'express';
+import { optionalAuth, protect } from '../middleware/auth';
 import { searchLimiter } from '../middleware/rate-limit';
 import { cache } from '../middleware/cache';
 import { etagCache } from '../middleware/etag';
@@ -15,8 +15,31 @@ import {
   fieldHistoryBody,
 } from '../validators/search.validators';
 import * as searchController from '../controllers/search.controller';
+import { SUGGESTIONS_TAG } from '../services/cache-tags';
 
 const router = Router();
+
+/**
+ * Who's asking, only where it matters: suggestions and corrections made from
+ * candidates' profiles go to employers and staff (seesCandidates). Job and
+ * company ones stay anonymous, without a session lookup per keystroke.
+ */
+const aboutCandidates = (req: Request) =>
+  req.query.type === 'candidates' || req.query.index === 'candidates';
+const signedInForCandidates = (req: Request, res: Response, next: NextFunction) =>
+  aboutCandidates(req) ? optionalAuth(req, res, next) : next();
+/** Cached apart for those who may see candidates' suggestions and those who may not. */
+const audienceKey = (req: Request) =>
+  aboutCandidates(req)
+    ? `${req.originalUrl}::${searchController.seesCandidates(req) ? 'staff' : 'public'}`
+    : req.originalUrl;
+
+/**
+ * Suggestions depend on the suggestion lists as admins keep them
+ * (services/suggestions): a change there bumps this tag, so a cached answer
+ * never outlives it.
+ */
+const listsTag = () => [SUGGESTIONS_TAG];
 
 // Apply search-specific rate limiter (60 req/min)
 router.use(searchLimiter);
@@ -25,8 +48,9 @@ router.use(searchLimiter);
 router.get(
   '/autocomplete',
   validate({ query: autocompleteQuery }),
+  signedInForCandidates,
   etagCache({ ttl: 300 }),
-  cache({ ttl: 300 }),
+  cache({ ttl: 300, keyGenerator: audienceKey, tags: listsTag }),
   searchController.autocomplete
 );
 // Address-bar suggestions for browsers that added Hire Adda as a search engine
@@ -40,43 +64,65 @@ router.get(
     next();
   },
   etagCache({ ttl: 300 }),
-  cache({ ttl: 300 }),
+  cache({ ttl: 300, tags: listsTag }),
   searchController.openSearchSuggestions
 );
 router.get(
   '/suggest',
   validate({ query: unifiedSuggestQuery }),
-  cache({ ttl: 600 }),
+  cache({ ttl: 600, tags: listsTag }),
   searchController.suggest
+);
+// The contextual lists the forms show first, as admins keep them
+router.get(
+  '/suggest/groups',
+  cache({ ttl: 600, tags: listsTag }),
+  searchController.suggestionGroups
+);
+// The approved roles a job title names (the job forms' role suggestions)
+router.get(
+  '/suggest/roles-for-title',
+  validate({ query: suggestQuery }),
+  cache({ ttl: 3600, tags: listsTag }),
+  searchController.suggestRolesForTitle
 );
 router.get(
   '/suggest/skills',
   validate({ query: suggestQuery }),
-  cache({ ttl: 600 }),
+  cache({ ttl: 600, tags: listsTag }),
   searchController.suggestSkills
+);
+// The skills jobs with this title ask for most (job posting; a candidate's role).
+// Titles repeat across forms, so the answer is kept an hour.
+router.get(
+  '/suggest/skills-for-title',
+  validate({ query: suggestQuery }),
+  cache({ ttl: 3600, tags: listsTag }),
+  searchController.suggestSkillsForTitle
 );
 router.get(
   '/suggest/locations',
   validate({ query: suggestQuery }),
-  cache({ ttl: 600 }),
+  cache({ ttl: 600, tags: listsTag }),
   searchController.suggestLocations
 );
 router.get(
   '/suggest/companies',
   validate({ query: suggestQuery }),
-  cache({ ttl: 600 }),
+  cache({ ttl: 600, tags: listsTag }),
   searchController.suggestCompanies
 );
 router.get(
   '/suggest/titles',
   validate({ query: suggestQuery }),
-  cache({ ttl: 600 }),
+  cache({ ttl: 600, tags: listsTag }),
   searchController.suggestJobTitles
 );
 router.get(
   '/did-you-mean',
   validate({ query: didYouMeanQuery }),
-  cache({ ttl: 300 }),
+  signedInForCandidates,
+  cache({ ttl: 300, keyGenerator: audienceKey }),
   searchController.didYouMean
 );
 router.get(

@@ -7,6 +7,7 @@ import { cn } from '@/lib/utils';
 import { useEntitlements } from '@/hooks/use-entitlements';
 import { formatPaise, PLAN_BILLING_LABELS, type Plan } from '@/types/billing';
 import { isMultiQuantityPlan } from '@/constants/billing';
+import BadgeFeatureNote from '@/components/billing/BadgeFeatureNote';
 import PlanVisualBand, { PlanParticles } from '@/components/billing/plan-visuals';
 import { getPlanTier, getPlanTierVisual } from '@/components/billing/plan-theme';
 
@@ -343,7 +344,10 @@ export default function PlanCard({
             >
               <Check className="h-3 w-3" strokeWidth={3} />
             </span>
-            <span className="text-[var(--text)]">{f.label}</span>
+            <span className="text-[var(--text)]">
+              {f.label}
+              <BadgeFeatureNote featureKey={f.key} />
+            </span>
           </li>
         ))}
       </ul>

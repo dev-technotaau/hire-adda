@@ -15,7 +15,13 @@ import Select, { type SelectOption } from '@/components/ui/Select';
 import Button from '@/components/ui/Button';
 import Tag from '@/components/ui/Tag';
 import ServerSuggestionInput from '@/components/ui/ServerSuggestionInput';
-import { COMPANY_TYPE_LABELS, getSubIndustriesForIndustry } from '@/constants/enums';
+import {
+  COMPANY_TYPE_LABELS,
+  companySizeForCount,
+  getSubIndustriesForIndustry,
+} from '@/constants/enums';
+import { notYetAdded, specialtySuggestionsFor } from '@/constants/company-suggestions';
+import { useSuggestionGroups } from '@/hooks/use-suggestion-groups';
 import type { UpdateCompanyRequest } from '@/types/employer';
 import type { EmployerProfileSectionProps } from './types';
 
@@ -41,7 +47,10 @@ export default function CompanyInfoSection({
   removeFromArray,
   isIndividual,
 }: EmployerProfileSectionProps) {
+  // Contextual lists as admins keep them (re-renders when they load)
+  useSuggestionGroups();
   const [specialtyInput, setSpecialtyInput] = useState('');
+  const sizeForCount = companySizeForCount(form.employeeCount);
 
   return (
     <div className="space-y-4">
@@ -108,9 +117,14 @@ export default function CompanyInfoSection({
         </p>
         <div className="flex gap-2">
           <div className="flex-1">
+            {/* The industry's own areas come first */}
             <ServerSuggestionInput
               category="skill"
               placeholder="e.g. Cloud Computing, DevOps"
+              contextual={notYetAdded(
+                specialtySuggestionsFor(form.industry, form.subIndustry),
+                form.specialties,
+              )}
               value={specialtyInput}
               onChange={setSpecialtyInput}
               onSelect={(v) => addToArray('specialties', v, setSpecialtyInput)}
@@ -148,15 +162,24 @@ export default function CompanyInfoSection({
             value={form.companySize || ''}
             onChange={(v) => updateField('companySize', v)}
             placeholder="Select size"
+            helperText={
+              sizeForCount && form.companySize && form.companySize !== sizeForCount
+                ? `${form.employeeCount} employees is ${sizeForCount}`
+                : undefined
+            }
           />
           <Input
             label="Employee Count"
             type="number"
             placeholder="e.g. 250"
             value={form.employeeCount?.toString() || ''}
-            onChange={(e) =>
-              updateField('employeeCount', e.target.value ? Number(e.target.value) : undefined)
-            }
+            onChange={(e) => {
+              const count = e.target.value ? Number(e.target.value) : undefined;
+              updateField('employeeCount', count);
+              // The size band follows the count
+              const band = companySizeForCount(count);
+              if (band) updateField('companySize', band);
+            }}
             leftIcon={<UsersIcon className="h-4 w-4" />}
           />
         </div>

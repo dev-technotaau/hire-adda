@@ -331,10 +331,13 @@ export const authService = {
     return res.data;
   },
 
-  async updateProfile(data: {
-    firstName: string;
-    lastName: string;
-  }): Promise<ApiResponse<{ user: User }>> {
+  async updateProfile(data: { firstName: string; lastName: string }): Promise<
+    ApiResponse<{
+      user: User;
+      /** A candidate's verified ID was withdrawn: the name changed */
+      idVerificationRemoved?: boolean;
+    }>
+  > {
     try {
       const res = await axios.patch('/api/auth/me/profile', data, { withCredentials: true });
       return res.data;

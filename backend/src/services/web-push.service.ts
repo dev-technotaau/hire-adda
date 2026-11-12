@@ -9,12 +9,19 @@ interface PushSubscriptionData {
   };
 }
 
+/** How long a push service keeps the push for an offline device, and how urgent it is */
+export interface WebPushSendOptions {
+  TTL?: number;
+  urgency?: 'very-low' | 'low' | 'normal' | 'high';
+}
+
 export const sendWebPushNotification = async (
   subscription: PushSubscriptionData,
-  payload: string | Buffer | null
+  payload: string | Buffer | null,
+  options?: WebPushSendOptions
 ): Promise<any> => {
   try {
-    const result = await webpush.sendNotification(subscription, payload);
+    const result = await webpush.sendNotification(subscription, payload, options);
     logger.info(`Web Push sent to ${subscription.endpoint.substring(0, 50)}...`);
     return result;
   } catch (error: any) {

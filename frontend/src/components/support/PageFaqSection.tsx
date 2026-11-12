@@ -34,6 +34,7 @@ import {
   type LocaleCode,
 } from '@/data/faqs';
 import { useFaqLocale } from '@/hooks/use-faq-locale';
+import SearchField from '@/components/ui/SearchField';
 
 interface PageFaqSectionProps {
   pageContext: FaqPageContext;
@@ -153,18 +154,20 @@ export default function PageFaqSection({
           <div className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-[var(--text-muted)]">
             <Search className="h-4 w-4" />
           </div>
-          <input
-            type="search"
+          <SearchField
             placeholder="Search this section..."
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             className="focus:border-primary focus:ring-primary/20 w-full rounded-lg border border-[var(--border)] bg-white py-2 pr-10 pl-9 text-sm text-[var(--text)] placeholder:text-[var(--text-muted)] focus:ring-2 focus:outline-none"
             aria-label="Search this FAQ section"
           />
-          <span className="text-primary pointer-events-none absolute top-1/2 right-3 inline-flex -translate-y-1/2 items-center gap-1 text-[10px] font-medium">
-            <Sparkles className="h-3 w-3" />
-            AI
-          </span>
+          {/* Gives way to the clear (X) button once there's text */}
+          {!query && (
+            <span className="text-primary pointer-events-none absolute top-1/2 right-3 inline-flex -translate-y-1/2 items-center gap-1 text-[10px] font-medium">
+              <Sparkles className="h-3 w-3" />
+              AI
+            </span>
+          )}
         </div>
 
         <div className="space-y-2">

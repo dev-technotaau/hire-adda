@@ -13,6 +13,13 @@ interface ServerSuggestionInputProps {
   minChars?: number;
   /** Max results to fetch (default 15) */
   limit?: number;
+  /**
+   * Suggestions that fit what was chosen before this field (an education
+   * entry's degrees for its level, a degree's branches…): listed first, and
+   * shown as soon as the empty field is focused. The category's own
+   * suggestions follow, so anything can still be typed.
+   */
+  contextual?: readonly string[];
   // All SuggestionInput props except `suggestions`
   label?: string;
   placeholder?: string;
@@ -32,6 +39,7 @@ export default function ServerSuggestionInput({
   region,
   minChars = 0,
   limit = 15,
+  contextual,
   value,
   onChange,
   ...rest
@@ -46,12 +54,27 @@ export default function ServerSuggestionInput({
     minChars,
   });
 
+  // The fitting ones first, then the rest without repeats
+  const merged =
+    contextual && contextual.length > 0
+      ? (() => {
+          const seen = new Set(contextual.map((s) => s.toLowerCase()));
+          return [...contextual, ...suggestions.filter((s) => !seen.has(s.toLowerCase()))];
+        })()
+      : suggestions;
+
   const handleChange = (v: string) => {
     setQuery(v);
     onChange(v);
   };
 
   return (
-    <SuggestionInput {...rest} value={value} onChange={handleChange} suggestions={suggestions} />
+    <SuggestionInput
+      {...rest}
+      value={value}
+      onChange={handleChange}
+      suggestions={merged}
+      emptySuggestions={contextual}
+    />
   );
 }

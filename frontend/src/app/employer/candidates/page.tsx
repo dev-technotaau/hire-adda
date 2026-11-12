@@ -20,7 +20,6 @@ import {
   Activity,
   Bookmark,
   Star,
-  Sparkles,
   WandSparkles,
   Locate,
   Loader2,
@@ -44,6 +43,7 @@ import { useTeamContext } from '@/hooks/use-team-context';
 import PlanGate from '@/components/billing/PlanGate';
 import PremiumLockBadge from '@/components/billing/PremiumLockBadge';
 import VerifiedBadge from '@/components/billing/VerifiedBadge';
+import CandidateTrustChips from '@/components/verification/CandidateTrustChips';
 import BrandIcon from '@/components/common/BrandIcon';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
@@ -55,6 +55,9 @@ import DatePicker from '@/components/ui/DatePicker';
 import EmptyState from '@/components/ui/EmptyState';
 import Tooltip from '@/components/ui/Tooltip';
 import SearchBar from '@/components/ui/SearchBar';
+import SearchCorrectionNotice from '@/components/ui/SearchCorrectionNotice';
+import { useSearchReporting } from '@/hooks/use-search-reporting';
+import KeywordSyntaxHelp from '@/components/job-search/KeywordSyntaxHelp';
 import AutoSuggest from '@/components/ui/AutoSuggest';
 import ServerAutoSuggest from '@/components/ui/ServerAutoSuggest';
 import AdvancedFilters, {
@@ -67,6 +70,8 @@ import { cvUnlockService, type UnlockResult } from '@/services/cv-unlock.service
 import UnlockContactButton from '@/components/billing/UnlockContactButton';
 import {
   PipelineUnlockNote,
+  addCandidatesToJob,
+  bulkPipelineMessage,
   isOutOfCvUnlocks,
   pipelineOutcome,
 } from '@/components/billing/PipelineUnlockNote';
@@ -113,12 +118,15 @@ import {
   EXPERIENCE_LEVEL_LABELS,
   EDUCATION_LEVEL_LABELS,
   FUNCTIONAL_AREA_LABELS,
-  DRIVING_LICENSE_TYPE_LABELS,
+  CANDIDATE_DRIVING_LICENSE_LABELS,
+  functionalAreaLabel,
 } from '@/constants/enums';
 import Input from '@/components/ui/Input';
 import Select from '@/components/ui/Select';
 import { formatRelativeDate, cn } from '@/lib/utils';
 import HighlightText from '@/components/ui/HighlightText';
+import { SearchSnippet, firstSnippetField } from '@/components/ui/SearchHighlight';
+import { markedValues, valueMatches } from '@/lib/search-highlight';
 import PresenceIndicator from '@/components/ui/PresenceIndicator';
 import SwipeableCard from '@/components/jobs/SwipeableCard';
 import RadiusSlider from '@/components/jobs/RadiusSlider';
@@ -127,6 +135,7 @@ import CompareModal from '@/components/candidates/CompareModal';
 import type { CandidateSearchFilters, CandidateProfile } from '@/types/candidate';
 import type { ApiError, SearchFacets } from '@/types/api';
 import dynamic from 'next/dynamic';
+import SearchField from '@/components/ui/SearchField';
 
 const CandidateMapView = dynamic(() => import('@/components/candidates/MapView'), { ssr: false });
 
@@ -295,6 +304,13 @@ function buildCandidateFilterSections(facets: SearchFacets): FilterSection[] {
     // Row 6: Verification
     { key: 'verifiedEmail', label: 'Email Verified', type: 'select', options: YES_NO_LABELS },
     { key: 'verifiedMobile', label: 'Mobile Verified', type: 'select', options: YES_NO_LABELS },
+    // Candidates whose government ID our team checked (backend candidate-trust.ts)
+    {
+      key: 'idVerified',
+      label: 'ID Verified',
+      type: 'select',
+      options: { true: 'ID-verified only' },
+    },
 
     // Row 7: Professional Details (NEW - with facets)
     {
@@ -315,7 +331,8 @@ function buildCandidateFilterSections(facets: SearchFacets): FilterSection[] {
       key: 'drivingLicenseType',
       label: 'Driving License',
       type: 'select',
-      options: DRIVING_LICENSE_TYPE_LABELS,
+      // A candidate's own licence: "None", not a job's "Not Required"
+      options: CANDIDATE_DRIVING_LICENSE_LABELS,
       facets: facets.drivingLicenseType,
     },
     {
@@ -379,7 +396,10 @@ function buildCandidateFilterSections(facets: SearchFacets): FilterSection[] {
             key: 'functionalArea',
             label: 'Functional Area',
             type: 'multiselect' as const,
-            options: Object.fromEntries(facets.functionalArea.map((b) => [b.key, b.key])),
+            // Codes since candidates pick from the jobs' list; older typed ones as written
+            options: Object.fromEntries(
+              facets.functionalArea.map((b) => [b.key, functionalAreaLabel(b.key)]),
+            ),
             facets: facets.functionalArea,
             collapsible: true,
             defaultOpen: false,
@@ -516,7 +536,8 @@ export default function CandidateSearchPage() {
   // the stripped payload after an unlock.
   const [unlockedMap, setUnlockedMap] = useState<Record<string, UnlockResult>>({});
   const [bulkUnlocking, setBulkUnlocking] = useState(false);
-  const [bulkActionOpen, setBulkActionOpen] = useState(false);
+  // The bulk bar's "Shortlist to a job": the job picker adds all of these
+  const [jobPickerBulkIds, setJobPickerBulkIds] = useState<string[] | null>(null);
   const [compareIds, setCompareIds] = useState<string[]>([]);
   const [showCompare, setShowCompare] = useState(false);
 
@@ -661,6 +682,7 @@ export default function CandidateSearchPage() {
 
   const openJobPicker = (candidateId: string, action: 'shortlist' | 'select') => {
     setJobPickerCandidateId(candidateId);
+    setJobPickerBulkIds(null);
     setJobPickerAction(action);
     setJobSearch('');
     setJobPickerOpen(true);
@@ -709,18 +731,47 @@ export default function CandidateSearchPage() {
     },
   });
 
+  // Save only: it used to toggle each one, so any already saved were removed
   const bulkSaveMutation = useMutation({
-    mutationFn: async (candidateIds: string[]) => {
-      const promises = candidateIds.map((id) => employerService.toggleSavedCandidate(id));
-      return Promise.all(promises);
-    },
-    onSuccess: () => {
+    mutationFn: (candidateUserIds: string[]) => employerService.saveCandidates(candidateUserIds),
+    onSuccess: (res) => {
       queryClient.invalidateQueries({ queryKey: QUERY_KEYS.EMPLOYERS.SAVED_CANDIDATES });
-      showToast.success('Candidates saved!');
+      const { saved = 0, alreadySaved = 0, skipped = 0 } = res.data ?? {};
+      const parts = [`${saved} candidate${saved === 1 ? '' : 's'} saved`];
+      if (alreadySaved > 0) parts.push(`${alreadySaved} already saved`);
+      if (skipped > 0) parts.push(`${skipped} can't be saved`);
+      showToast.success(parts.join(' · '));
       clearSelection();
     },
-    onError: () => {
-      showToast.error('Failed to save some candidates');
+    onError: (err) => {
+      // The server says why (no plan to keep candidates, say)
+      showToast.error((err as unknown as ApiError).message || 'Failed to save candidates');
+    },
+  });
+
+  // The bulk bar's "Shortlist to a job": each selected candidate in turn, as
+  // their card's Shortlist would (a CV unlock for each locked contact)
+  const bulkShortlistMutation = useMutation({
+    mutationFn: ({ ids, jobId }: { ids: string[]; jobId: string }) =>
+      addCandidatesToJob(ids, jobId, 'shortlist'),
+    onSuccess: (r) => {
+      setJobPickerOpen(false);
+      setJobPickerBulkIds(null);
+      if (r.added.length > 0) {
+        setActionedCandidates((prev) => ({
+          ...prev,
+          ...Object.fromEntries(r.added.map((id) => [id, 'shortlisted' as const])),
+        }));
+      }
+      if (Object.keys(r.contacts).length > 0) {
+        setUnlockedMap((prev) => ({ ...prev, ...r.contacts }));
+      }
+      if (r.unlocksUsed > 0) void refetchEntitlements();
+      const msg = bulkPipelineMessage(r, 'shortlist');
+      if (msg.ok) showToast.success(msg.text);
+      else showToast.error(msg.text);
+      if (r.outOfUnlocks > 0) upgrade.open({ feature: 'feature.cv_db_access' });
+      if (r.added.length > 0) clearSelection();
     },
   });
 
@@ -790,6 +841,21 @@ export default function CandidateSearchPage() {
   const candidates = data?.data?.items || [];
   const pagination = data?.data;
   const facets: SearchFacets = (data?.data as unknown as { facets?: SearchFacets })?.facets || {};
+  // Search insights: each page of results shown, and each profile opened from it
+  const openHandlers = useSearchReporting(
+    'CANDIDATES',
+    filters as unknown as Record<string, unknown>,
+    {
+      ready: Boolean(data) && !isLoading,
+      page: Number(filters.page) || 1,
+      pageSize: Number(filters.limit) || PAGINATION.CANDIDATES_PER_PAGE,
+      total: pagination?.total ?? 0,
+      query: filters.keyword,
+      location: filters.location,
+      correctedQuery: pagination?.search?.correctedQuery,
+      relaxed: pagination?.search?.relaxed,
+    },
+  );
 
   const filterSections = useMemo(() => buildCandidateFilterSections(facets), [facets]);
 
@@ -828,6 +894,21 @@ export default function CandidateSearchPage() {
     pickerCandidate.contactUnlocked === false &&
     !unlockedMap[jobPickerCandidateId],
   );
+  // The bulk bar's Shortlist acts on the selected candidates shown here
+  // (results and recommendations), as its Unlock does: their cards say whose
+  // contacts are locked
+  const shownCandidates = [...candidates, ...recommendedCandidates];
+  const selectedShown = shownCandidates.filter((c) => selectedIds.has(c.id));
+  const bulkLockedCount = (jobPickerBulkIds ?? []).filter((id) => {
+    const c = shownCandidates.find((x) => x.id === id);
+    return Boolean(c && c.contactUnlocked === false && !unlockedMap[id]);
+  }).length;
+  const openBulkShortlist = () => {
+    setJobPickerBulkIds(selectedShown.map((c) => c.id));
+    setJobPickerAction('shortlist');
+    setJobSearch('');
+    setJobPickerOpen(true);
+  };
 
   // ── Field history hooks (must be before handlers that reference them) ──
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
@@ -857,6 +938,16 @@ export default function CandidateSearchPage() {
         page: '1',
       }));
       if (loc) addLocationHistory.mutate(loc);
+    },
+    [addLocationHistory],
+  );
+
+  // A place picked in the keyword box's suggestions ("pune"): where, not what
+  const handleKeywordPlace = useCallback(
+    (place: string) => {
+      setKeyword('');
+      setFilters((prev) => ({ ...prev, keyword: undefined, location: place, page: '1' }));
+      addLocationHistory.mutate(place);
     },
     [addLocationHistory],
   );
@@ -1121,6 +1212,7 @@ export default function CandidateSearchPage() {
       isVeteran: filters.isVeteran,
       verifiedEmail: filters.verifiedEmail,
       verifiedMobile: filters.verifiedMobile,
+      idVerified: filters.idVerified,
       keywordOperator: filters.keywordOperator,
       educationLevel: filters.educationLevel,
       itSkill: filters.itSkill,
@@ -1300,15 +1392,22 @@ export default function CandidateSearchPage() {
           {/* Search Bar */}
           <Card>
             <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
-              <SearchBar
-                placeholder="Skills, designation, or company..."
-                searchType="candidates"
-                defaultValue={keyword}
-                onSearch={handleKeywordSearch}
-                size="lg"
-                fullWidth
-                className="flex-1"
-              />
+              <div className="relative min-w-0 flex-1">
+                <SearchBar
+                  placeholder="Skills, designation, or company..."
+                  searchType="candidates"
+                  defaultValue={keyword}
+                  onSearch={handleKeywordSearch}
+                  onLocationSelect={handleKeywordPlace}
+                  size="lg"
+                  fullWidth
+                />
+                {/* Operator syntax: skill:react, -company:wipro, "machine learning".
+                    Hidden while there are words, where the clear (×) button sits. */}
+                <div className="absolute top-1/2 right-2 -translate-y-1/2">
+                  <KeywordSyntaxHelp surface="candidates" hidden={Boolean(keyword?.trim())} />
+                </div>
+              </div>
               <ExperienceSelect
                 value={experienceValue}
                 onChange={handleExperienceChange}
@@ -1321,6 +1420,7 @@ export default function CandidateSearchPage() {
                   value={filters.location || ''}
                   onChange={handleLocationChange}
                   suggestions={locationOptions}
+                  serverMatched
                   isLoading={isLoadingLocations}
                   onInputChange={setLocationQuery}
                   allowCreate
@@ -1389,20 +1489,15 @@ export default function CandidateSearchPage() {
               ))}
             </div>
 
-            {/* Did you mean? */}
-            {didYouMean && didYouMean !== keyword && (
-              <div className="mt-3 flex items-center gap-2 text-sm">
-                <Sparkles className="h-4 w-4 text-[var(--warning)]" />
-                <span className="text-[var(--text-secondary)]">Did you mean:</span>
-                <button
-                  type="button"
-                  onClick={() => handleKeywordSearch(didYouMean)}
-                  className="text-primary font-medium hover:underline"
-                >
-                  {didYouMean}
-                </button>
-              </div>
-            )}
+            {/* "Showing results for…", loosened words, or "Did you mean" */}
+            <SearchCorrectionNotice
+              correction={data?.data?.search}
+              didYouMean={didYouMean}
+              query={filters.keyword ?? keyword}
+              onSearch={handleKeywordSearch}
+              noun="candidates"
+              className="mt-3"
+            />
           </Card>
 
           {/* ── Main layout: filter SIDEBAR (left) + results (right).
@@ -2307,14 +2402,10 @@ export default function CandidateSearchPage() {
                       <Button
                         variant="outline"
                         size="sm"
-                        onClick={() => {
-                          const userIds = candidates
-                            .filter((c) => selectedIds.has(c.id))
-                            .map((c) => c.userId);
-                          bulkSaveMutation.mutate(userIds);
-                        }}
-                        disabled={bulkSaveMutation.isPending}
-                        tooltip="Save selected"
+                        onClick={() => bulkSaveMutation.mutate(selectedShown.map((c) => c.userId))}
+                        disabled={selectedShown.length === 0 || bulkSaveMutation.isPending}
+                        isLoading={bulkSaveMutation.isPending}
+                        tooltip="Save the selected candidates (ones already saved stay saved)"
                       >
                         <Bookmark className="mr-1.5 h-4 w-4" />
                         Save All
@@ -2323,11 +2414,17 @@ export default function CandidateSearchPage() {
                         <Button
                           variant="outline"
                           size="sm"
-                          onClick={() => setBulkActionOpen(true)}
-                          tooltip="Shortlist selected"
+                          onClick={openBulkShortlist}
+                          disabled={selectedShown.length === 0 || bulkShortlistMutation.isPending}
+                          isLoading={bulkShortlistMutation.isPending}
+                          tooltip={
+                            selectedShown.length === 0
+                              ? 'Select candidates shown here to shortlist them'
+                              : 'Shortlist the selected candidates for one of your jobs'
+                          }
                         >
                           <UserCheck className="mr-1.5 h-4 w-4" />
-                          Shortlist
+                          Shortlist to a job
                         </Button>
                       )}
                       {canUnlock && (
@@ -2402,7 +2499,7 @@ export default function CandidateSearchPage() {
                       </Card>
                     ))
                   ) : candidates.length > 0 ? (
-                    candidates.map((candidate) => {
+                    candidates.map((candidate, index) => {
                       const card =
                         viewMode === 'compact' ? (
                           <CompactCandidateCard
@@ -2455,18 +2552,21 @@ export default function CandidateSearchPage() {
                         );
 
                       return isTouchDevice ? (
-                        <SwipeableCard
-                          key={candidate.id}
-                          enabled={true}
-                          onSave={() => toggleSaveMutation.mutate(candidate.userId)}
-                          onDismiss={() => {
-                            // Track dismissed candidate (optional analytics)
-                          }}
-                        >
-                          {card}
-                        </SwipeableCard>
+                        <div key={candidate.id} {...openHandlers(candidate.id, index)}>
+                          <SwipeableCard
+                            enabled={true}
+                            onSave={() => toggleSaveMutation.mutate(candidate.userId)}
+                            onDismiss={() => {
+                              // Track dismissed candidate (optional analytics)
+                            }}
+                          >
+                            {card}
+                          </SwipeableCard>
+                        </div>
                       ) : (
-                        <div key={candidate.id}>{card}</div>
+                        <div key={candidate.id} {...openHandlers(candidate.id, index)}>
+                          {card}
+                        </div>
                       );
                     })
                   ) : (
@@ -2583,7 +2683,9 @@ export default function CandidateSearchPage() {
                   >
                     <div className="flex items-center justify-between border-b border-[var(--border)] p-4">
                       <h3 className="text-lg font-semibold text-[var(--text)]">
-                        {jobPickerAction === 'shortlist' ? 'Shortlist' : 'Select'} for Job
+                        {jobPickerBulkIds
+                          ? `Shortlist ${jobPickerBulkIds.length} candidate${jobPickerBulkIds.length === 1 ? '' : 's'} for a job`
+                          : `${jobPickerAction === 'shortlist' ? 'Shortlist' : 'Select'} for Job`}
                       </h3>
                       <Tooltip content="Close">
                         <button
@@ -2597,16 +2699,27 @@ export default function CandidateSearchPage() {
                     </div>
                     <div className="p-4">
                       <PipelineUnlockNote
-                        locked={pickerLocked}
+                        locked={jobPickerBulkIds ? bulkLockedCount > 0 : pickerLocked}
+                        lockedCount={jobPickerBulkIds ? bulkLockedCount : 1}
                         onBuy={() => {
                           setJobPickerOpen(false);
                           upgrade.open({ feature: 'feature.cv_db_access' });
                         }}
                       />
+                      {jobPickerBulkIds && selectedIds.size > jobPickerBulkIds.length && (
+                        <p className="mb-3 text-xs text-[var(--text-muted)]">
+                          Only the {jobPickerBulkIds.length} selected candidates shown here are
+                          added. Shortlist the others where they show.
+                        </p>
+                      )}
+                      {bulkShortlistMutation.isPending && (
+                        <p className="mb-3 text-xs text-[var(--text-muted)]">
+                          Adding them one at a time…
+                        </p>
+                      )}
                       <div className="relative mb-3">
                         <Search className="absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />
-                        <input
-                          type="text"
+                        <SearchField
                           placeholder="Search your jobs..."
                           value={jobSearch}
                           onChange={(e) => setJobSearch(e.target.value)}
@@ -2625,7 +2738,12 @@ export default function CandidateSearchPage() {
                               <button
                                 type="button"
                                 onClick={() => {
-                                  if (jobPickerAction === 'shortlist') {
+                                  if (jobPickerBulkIds) {
+                                    bulkShortlistMutation.mutate({
+                                      ids: jobPickerBulkIds,
+                                      jobId: job.id,
+                                    });
+                                  } else if (jobPickerAction === 'shortlist') {
                                     shortlistMutation.mutate({
                                       candidateId: jobPickerCandidateId,
                                       jobId: job.id,
@@ -2637,7 +2755,11 @@ export default function CandidateSearchPage() {
                                     });
                                   }
                                 }}
-                                disabled={shortlistMutation.isPending || selectMutation.isPending}
+                                disabled={
+                                  shortlistMutation.isPending ||
+                                  selectMutation.isPending ||
+                                  bulkShortlistMutation.isPending
+                                }
                                 className="flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-left text-sm hover:bg-[var(--bg-secondary)] disabled:opacity-50"
                               >
                                 <div>
@@ -2692,6 +2814,14 @@ export default function CandidateSearchPage() {
     </DashboardLayout>
   );
 }
+
+/** The parts of a candidate's history a CV search shows a matched passage of, in order. */
+const HISTORY_MATCH_FIELDS = ['experienceText', 'certificationText', 'educationText'];
+const HISTORY_MATCH_LABELS: Record<string, string> = {
+  experienceText: 'Experience',
+  certificationText: 'Certifications',
+  educationText: 'Education',
+};
 
 function CandidateCard({
   candidate,
@@ -2760,6 +2890,16 @@ function CandidateCard({
       ? Math.round((skillMatchCount / requiredSkills.size) * 100)
       : 0;
 
+  // What the search matched: a passage of their history, and the skills
+  // first (so a match isn't hidden in "+3")
+  const historyMatch = firstSnippetField(candidate._highlight, HISTORY_MATCH_FIELDS);
+  const markedSkills = markedValues(candidate._highlight?.['skills.text']);
+  const skillMatches = (skill: string) => valueMatches(skill, markedSkills, searchKeyword);
+  const shownSkills = [
+    ...(candidate.skills ?? []).filter(skillMatches),
+    ...(candidate.skills ?? []).filter((s) => !skillMatches(s)),
+  ];
+
   return (
     <Card
       className={cn(
@@ -2802,22 +2942,40 @@ function CandidateCard({
               href={ROUTES.EMPLOYER.CANDIDATE_DETAIL(candidate.id)}
               className="hover:text-primary flex items-center gap-2 font-semibold text-[var(--text)] hover:underline"
             >
-              <HighlightText text={name} highlight={searchKeyword} />
-              <PresenceIndicator userId={candidate.userId} />
-              <VerifiedBadge
-                isVerified={Boolean(
-                  (candidate as unknown as { hasVerifiedBadge?: boolean }).hasVerifiedBadge,
-                )}
-                size="sm"
+              <HighlightText
+                text={name}
+                marked={candidate._highlight?.fullName}
+                highlight={searchKeyword}
               />
+              <PresenceIndicator userId={candidate.userId} />
+              <VerifiedBadge isVerified={Boolean(candidate.hasVerifiedBadge)} size="sm" />
             </Link>
             {candidate.headline && (
               <p className="text-sm text-[var(--text-secondary)]">
-                <HighlightText text={candidate.headline} highlight={searchKeyword} />
+                <HighlightText
+                  text={candidate.headline}
+                  marked={candidate._highlight?.headline}
+                  highlight={searchKeyword}
+                />
+              </p>
+            )}
+            {/* Where the search found the words in their history */}
+            {historyMatch && (
+              <p className="mt-1 line-clamp-2 text-xs text-[var(--text-secondary)]">
+                <span className="font-medium text-[var(--text-muted)]">
+                  {HISTORY_MATCH_LABELS[historyMatch.field]}:{' '}
+                </span>
+                <SearchSnippet marked={historyMatch.marked} />
               </p>
             )}
             {/* Special Badges */}
             <div className="mt-2 flex flex-wrap gap-1.5">
+              {/* What their verifications show: ID verified, verified jobs */}
+              <CandidateTrustChips
+                idVerified={candidate.idVerified}
+                hasVerifiedBadge={candidate.hasVerifiedBadge}
+                verifiedEmployments={candidate.verifiedEmployments}
+              />
               {candidate.noticePeriod === 'IMMEDIATE' && (
                 <Badge variant="success" size="sm">
                   ⚡ Immediate Joiner
@@ -2847,7 +3005,12 @@ function CandidateCard({
             <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[var(--text-muted)]">
               {candidate.currentLocation && (
                 <span className="flex items-center gap-1">
-                  <MapPin className="h-3.5 w-3.5" /> {candidate.currentLocation}
+                  <MapPin className="h-3.5 w-3.5" />{' '}
+                  <HighlightText
+                    text={candidate.currentLocation}
+                    marked={candidate._highlight?.currentLocation}
+                    highlight={searchKeyword}
+                  />
                 </span>
               )}
               <span className="flex items-center gap-1">
@@ -2855,11 +3018,22 @@ function CandidateCard({
               </span>
               {candidate.currentCompany && (
                 <span className="flex items-center gap-1">
-                  <Building2 className="h-3.5 w-3.5" /> {candidate.currentCompany}
+                  <Building2 className="h-3.5 w-3.5" />{' '}
+                  <HighlightText
+                    text={candidate.currentCompany}
+                    marked={candidate._highlight?.currentCompany}
+                    highlight={searchKeyword}
+                  />
                 </span>
               )}
               {candidate.currentRole && (
-                <span className="flex items-center gap-1">{candidate.currentRole}</span>
+                <span className="flex items-center gap-1">
+                  <HighlightText
+                    text={candidate.currentRole}
+                    marked={candidate._highlight?.currentRole}
+                    highlight={searchKeyword}
+                  />
+                </span>
               )}
             </div>
 
@@ -2921,27 +3095,17 @@ function CandidateCard({
               </div>
             )}
 
-            {(candidate.skills?.length ?? 0) > 0 && (
+            {shownSkills.length > 0 && (
               <div className="mt-2 flex flex-wrap gap-1">
-                {candidate.skills.slice(0, 6).map((skill) => {
-                  const isMatch =
-                    searchKeyword &&
-                    searchKeyword
-                      .toLowerCase()
-                      .split(/[\s,]+/)
-                      .some((t) => t.length > 1 && skill.toLowerCase().includes(t));
-                  return (
-                    <Tag
-                      key={skill}
-                      label={skill}
-                      size="sm"
-                      variant={isMatch ? 'success' : 'primary'}
-                    />
-                  );
-                })}
-                {candidate.skills.length > 6 && (
-                  <Tag label={`+${candidate.skills.length - 6}`} size="sm" />
-                )}
+                {shownSkills.slice(0, 6).map((skill) => (
+                  <Tag
+                    key={skill}
+                    label={skill}
+                    size="sm"
+                    variant={skillMatches(skill) ? 'success' : 'primary'}
+                  />
+                ))}
+                {shownSkills.length > 6 && <Tag label={`+${shownSkills.length - 6}`} size="sm" />}
               </div>
             )}
           </div>
@@ -3271,6 +3435,14 @@ function CompactCandidateCard({
       ? Math.round((skillMatchCount / requiredSkills.size) * 100)
       : 0;
 
+  // The skills the search matched first (so a match isn't hidden in "+3")
+  const markedSkills = markedValues(candidate._highlight?.['skills.text']);
+  const skillMatches = (skill: string) => valueMatches(skill, markedSkills, searchKeyword);
+  const shownSkills = [
+    ...(candidate.skills ?? []).filter(skillMatches),
+    ...(candidate.skills ?? []).filter((s) => !skillMatches(s)),
+  ];
+
   return (
     <Card
       className={cn(
@@ -3316,15 +3488,14 @@ function CompactCandidateCard({
                 href={ROUTES.EMPLOYER.CANDIDATE_DETAIL(candidate.id)}
                 className="hover:text-primary truncate font-semibold text-[var(--text)] hover:underline"
               >
-                <HighlightText text={name} highlight={searchKeyword} />
+                <HighlightText
+                  text={name}
+                  marked={candidate._highlight?.fullName}
+                  highlight={searchKeyword}
+                />
               </Link>
               <PresenceIndicator userId={candidate.userId} />
-              <VerifiedBadge
-                isVerified={Boolean(
-                  (candidate as unknown as { hasVerifiedBadge?: boolean }).hasVerifiedBadge,
-                )}
-                size="sm"
-              />
+              <VerifiedBadge isVerified={Boolean(candidate.hasVerifiedBadge)} size="sm" />
               {candidate.workStatus && WORK_STATUS_LABELS[candidate.workStatus] && (
                 <Badge
                   variant={candidate.workStatus === 'ACTIVELY_LOOKING' ? 'success' : 'neutral'}
@@ -3336,11 +3507,21 @@ function CompactCandidateCard({
             </div>
             {candidate.headline && (
               <p className="truncate text-xs text-[var(--text-secondary)]">
-                <HighlightText text={candidate.headline} highlight={searchKeyword} />
+                <HighlightText
+                  text={candidate.headline}
+                  marked={candidate._highlight?.headline}
+                  highlight={searchKeyword}
+                />
               </p>
             )}
             {/* Special Badges (Compact) */}
             <div className="mt-1 flex flex-wrap gap-1">
+              <CandidateTrustChips
+                compact
+                idVerified={candidate.idVerified}
+                hasVerifiedBadge={candidate.hasVerifiedBadge}
+                verifiedEmployments={candidate.verifiedEmployments}
+              />
               {candidate.noticePeriod === 'IMMEDIATE' && (
                 <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[9px] font-medium text-emerald-700">
                   ⚡ Immediate
@@ -3360,7 +3541,12 @@ function CompactCandidateCard({
             <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[10px] text-[var(--text-muted)]">
               {candidate.currentLocation && (
                 <span className="flex items-center gap-0.5">
-                  <MapPin className="h-3 w-3" /> {candidate.currentLocation}
+                  <MapPin className="h-3 w-3" />{' '}
+                  <HighlightText
+                    text={candidate.currentLocation}
+                    marked={candidate._highlight?.currentLocation}
+                    highlight={searchKeyword}
+                  />
                 </span>
               )}
               <span className="flex items-center gap-0.5">
@@ -3368,7 +3554,12 @@ function CompactCandidateCard({
               </span>
               {candidate.currentCompany && (
                 <span className="flex items-center gap-0.5">
-                  <Building2 className="h-3 w-3" /> {candidate.currentCompany}
+                  <Building2 className="h-3 w-3" />{' '}
+                  <HighlightText
+                    text={candidate.currentCompany}
+                    marked={candidate._highlight?.currentCompany}
+                    highlight={searchKeyword}
+                  />
                 </span>
               )}
               {candidate.noticePeriod && (
@@ -3395,22 +3586,14 @@ function CompactCandidateCard({
                 {skillMatchCount}/{requiredSkills.size} match
               </span>
             )}
-            {candidate.skills?.slice(0, 4).map((skill) => {
-              const isMatch =
-                searchKeyword &&
-                searchKeyword
-                  .toLowerCase()
-                  .split(/[\s,]+/)
-                  .some((t) => t.length > 1 && skill.toLowerCase().includes(t));
-              return (
-                <Tag
-                  key={skill}
-                  label={skill}
-                  size="sm"
-                  variant={isMatch ? 'success' : 'primary'}
-                />
-              );
-            })}
+            {shownSkills.slice(0, 4).map((skill) => (
+              <Tag
+                key={skill}
+                label={skill}
+                size="sm"
+                variant={skillMatches(skill) ? 'success' : 'primary'}
+              />
+            ))}
             {(candidate.skills?.length || 0) > 4 && (
               <span className="text-[10px] text-[var(--text-muted)]">
                 +{candidate.skills!.length - 4}

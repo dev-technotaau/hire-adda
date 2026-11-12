@@ -16,6 +16,7 @@ import { authService } from '@/services/auth.service';
 import { createResetPasswordSchema, type ResetPasswordFormData } from '@/validators/auth';
 import Tooltip from '@/components/ui/Tooltip';
 import { ROUTES } from '@/constants/routes';
+import { errorCodeOf, formFailed, formSucceeded } from '@/lib/analytics/funnel';
 import { usePasswordRules } from '@/hooks/use-security-config';
 import type { ApiError } from '@/types/api';
 
@@ -57,9 +58,11 @@ export default function ResetPasswordPage() {
         confirmPassword: data.confirmPassword,
       });
       setIsSuccess(true);
+      formSucceeded('reset_password');
       showToast.success('Password reset successfully!');
     } catch (err) {
       const error = err as ApiError;
+      formFailed('reset_password', errorCodeOf(err));
       showToast.error(error.message || 'Failed to reset password');
     } finally {
       setIsLoading(false);
@@ -118,7 +121,11 @@ export default function ResetPasswordPage() {
                 </p>
               </div>
 
-              <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+              <form
+                onSubmit={handleSubmit(onSubmit)}
+                className="space-y-4"
+                data-track-form="reset_password"
+              >
                 <input type="hidden" {...register('token')} />
 
                 <Input

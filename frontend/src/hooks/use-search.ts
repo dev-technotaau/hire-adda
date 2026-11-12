@@ -15,12 +15,19 @@ const KEYS = {
   POPULAR: ['search', 'popular'],
 };
 
-export function useAutocomplete(query: string, type: 'jobs' | 'candidates' | 'all' = 'all') {
+export function useAutocomplete(
+  query: string,
+  type: 'jobs' | 'candidates' | 'companies' | 'all' = 'all',
+) {
   return useQuery({
     queryKey: KEYS.AUTOCOMPLETE(query, type),
     queryFn: () => searchService.autocomplete(query, type),
     enabled: query.length >= 2,
     staleTime: 30 * 1000,
+    // The last suggestions stay while the next load (no flash of "Searching…"
+    // on every letter); Enter still searches what's typed, not them
+    placeholderData: (prev, prevQuery) =>
+      prevQuery?.queryKey[3] === type && query.length >= 2 ? prev : undefined,
   });
 }
 
@@ -60,7 +67,7 @@ export function useSuggestJobTitles(query: string) {
   });
 }
 
-export function useDidYouMean(query: string, index: 'jobs' | 'candidates' = 'jobs') {
+export function useDidYouMean(query: string, index: 'jobs' | 'candidates' | 'companies' = 'jobs') {
   return useQuery({
     queryKey: KEYS.DID_YOU_MEAN(query, index),
     queryFn: () => searchService.didYouMean(query, index),

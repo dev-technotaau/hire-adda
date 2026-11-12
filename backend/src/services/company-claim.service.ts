@@ -1310,6 +1310,9 @@ export async function completeOnboarding(args: {
               ? { userId, claimStatus: CompanyClaimStatus.OWNED, seoIndexable: true }
               : {}),
             isVerified: true,
+            // The badge's two years start now (verification-maintenance.ts)
+            verifiedAt: now,
+            reverifyRemindedAt: null,
             // Proven by the claim: any identity hold ends with it
             integrityStatus: 'CLEAR',
             integrityReason: null,
@@ -1596,12 +1599,13 @@ async function afterCompletion(
       title: `Claim ${reference} completed`,
       message: `${done.company.companyName} is now ${done.created ? 'owned' : 'held'} by its verified representative.`,
     });
-    const { trackEvent, getClientId } = await import('./analytics.service');
+    const { trackServerEvent } = await import('../tracking/ingest');
     if (done.created) {
-      trackEvent(getClientId(user.id), {
-        name: 'sign_up',
-        params: { method: 'company_claim', role: user.role },
-      }).catch(() => {});
+      void trackServerEvent(
+        user.id,
+        { name: 'sign_up', params: { method: 'company_claim', role: user.role } },
+        { role: user.role, dedupeKey: `sign_up:${user.id}` }
+      );
     }
   } catch (err) {
     logger.error('Company claim follow-up failed', {

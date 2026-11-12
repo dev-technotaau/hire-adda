@@ -106,6 +106,7 @@ export default function JobDetailsCard({ job }: { job: Job }) {
         { label: 'Hired elsewhere (recorded)', value: detailNumber(job.offlineHiresCount ?? 0) },
         { label: 'Applications', value: detailNumber(job._applicationCount ?? 0) },
         { label: 'Views', value: detailNumber(job.views ?? 0) },
+        { label: 'Shares', value: detailNumber(job.shareCount ?? 0) },
         { label: 'Reference code', value: job.referenceCode },
       ],
     },

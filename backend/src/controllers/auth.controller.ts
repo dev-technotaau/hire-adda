@@ -12,6 +12,7 @@ import { publishEvent } from '../kafka/producer';
 import { KafkaTopics } from '../kafka/topics';
 import { setTokenCookies, clearTokenCookies, COOKIE_NAMES } from '../utils/cookie-helpers';
 import { runSignInChecks } from '../utils/sign-in-checks';
+import { trackServerEvent } from '../tracking/ingest';
 
 // Helper to get client info
 const getClientInfo = (req: Request) => ({
@@ -191,6 +192,12 @@ export const verifyEmail = async (
     const result = await authService.verifyEmail(token, req.headers['user-agent'], req.ip);
     // A new account's first device: remembered, not announced
     runSignInChecks(result.user.id, req);
+    // Conversion: the sign-up's email confirmed, once (src/tracking)
+    void trackServerEvent(
+      result.user.id,
+      { name: 'email_verified' },
+      { role: result.user.role, dedupeKey: `email_verified:${result.user.id}` }
+    );
 
     // Set httpOnly cookies (BFF will also handle this, but belt-and-suspenders)
     setTokenCookies(res, result.accessToken, result.refreshToken, true, result.sessionId);
@@ -522,6 +529,11 @@ export const mfaRecoveryVerify = async (
     const { userAgent, ipAddress } = getClientInfo(req);
     const result = await mfaService.verifyMfaRecovery(email, otp, userAgent, ipAddress);
     runSignInChecks(result.user.id, req);
+    void trackServerEvent(
+      result.user.id,
+      { name: 'login', params: { method: 'mfa_recovery' } },
+      { role: result.user.role }
+    );
 
     // Set httpOnly cookies
     setTokenCookies(res, result.accessToken, result.refreshToken, true, result.sessionId);
@@ -715,6 +727,20 @@ export const socialCallback = async (
     );
     runSignInChecks(user.id, req);
 
+    // Conversion: a Google or LinkedIn sign-up (an account made in the last
+    // few minutes, counted once) or sign-in (src/tracking)
+    const method = /\/linkedin\//.test(req.originalUrl) ? 'linkedin' : 'google';
+    const created = (user as { createdAt?: Date }).createdAt;
+    if (created && Date.now() - new Date(created).getTime() < 10 * 60 * 1000) {
+      void trackServerEvent(
+        user.id,
+        { name: 'sign_up', params: { method, role: user.role } },
+        { role: user.role, dedupeKey: `sign_up:${user.id}` }
+      );
+    } else {
+      void trackServerEvent(user.id, { name: 'login', params: { method } }, { role: user.role });
+    }
+
     // Set httpOnly cookies (works when backend and frontend share a domain)
     setTokenCookies(res, accessToken, refreshToken, true, sessionId);
 
@@ -756,6 +782,11 @@ export const completeMfaChallenge = async (
     const tokens = await authService.generateTokens(user, userAgent, ipAddress);
     runSignInChecks(user.id, req);
     setTokenCookies(res, tokens.accessToken, tokens.refreshToken, true, tokens.sessionId);
+    void trackServerEvent(
+      user.id,
+      { name: 'login', params: { method: 'provider_mfa' } },
+      { role: user.role }
+    );
 
     publishEvent(KafkaTopics.USER_LOGIN, user.id, {
       userId: user.id,
@@ -1031,6 +1062,10 @@ export const updateProfile = async (
     if (!req.user) throw new AppError('Not authorized', 401);
 
     const { firstName, lastName } = req.body;
+    const before = await prisma.user.findUnique({
+      where: { id: req.user.id },
+      select: { firstName: true, lastName: true },
+    });
 
     const updatedUser = await prisma.user.update({
       where: { id: req.user.id },
@@ -1052,10 +1087,42 @@ export const updateProfile = async (
       },
     });
 
+    // A candidate's verified ID proved the old name: a different one (case,
+    // spacing and punctuation aside) withdraws it, and employers stop seeing
+    // "ID verified" and the Verified badge until a new ID check is approved
+    let idVerificationRemoved = false;
+    if (updatedUser.role === 'CANDIDATE' && before) {
+      const key = (f: string | null, l: string | null) =>
+        `${f ?? ''} ${l ?? ''}`
+          .toLowerCase()
+          .replace(/[^\p{L}\p{N}]+/gu, ' ')
+          .trim();
+      if (
+        key(before.firstName, before.lastName) !== key(updatedUser.firstName, updatedUser.lastName)
+      ) {
+        const { verificationService } = await import('../services/verification.service');
+        idVerificationRemoved =
+          (await verificationService
+            .revokeCandidateIdentity(
+              updatedUser.id,
+              'The name on your account changed, and your verified ID shows the old one. Verify your ID again to show "ID verified" (and, with Candidate Premium, the Verified badge).'
+            )
+            .catch((err) => {
+              logger.error('ID verification not withdrawn after a name change', {
+                userId: updatedUser.id,
+                err: err instanceof Error ? err.message : err,
+              });
+              return 0;
+            })) > 0;
+      }
+    }
+
     res.status(200).json({
       status: 'success',
-      data: { user: updatedUser },
-      message: 'Profile updated successfully',
+      data: { user: updatedUser, idVerificationRemoved },
+      message: idVerificationRemoved
+        ? 'Profile updated. Your ID verification was removed because your name changed: verify your ID again.'
+        : 'Profile updated successfully',
     });
   } catch (error) {
     next(error);

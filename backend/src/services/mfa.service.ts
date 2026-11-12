@@ -32,6 +32,52 @@ const TRUSTED_DEVICE_DAYS = 30;
 const PENDING_SETUP_SECONDS = 30 * 60;
 const pendingSetupKey = (userId: string) => `mfa:setup:${userId}`;
 
+/**
+ * WhatsApp `two_factor_changed` to the account's verified number. Security
+ * news, so straight to the queue like the other 2FA sends; fire-and-forget,
+ * never throws. Used since 11 Nov 2026 for an email recovery that turns 2FA
+ * off (the one alert that reaches the phone if the inbox was taken) and for
+ * new backup codes.
+ */
+async function sendTwoFactorWhatsapp(userId: string, state: string, method: string): Promise<void> {
+  try {
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { isWhatsappVerified: true, whatsappNumber: true, mobileNumber: true },
+    });
+    const target = user?.isWhatsappVerified ? user.whatsappNumber || user.mobileNumber : null;
+    if (!target) return;
+    const { twoFactorChangedWhatsapp } = await import('../templates/whatsapp');
+    const { whatsappQueue } = await import('../jobs/whatsapp.queue');
+    const tmpl = twoFactorChangedWhatsapp(state, method);
+    await whatsappQueue.add('send-whatsapp', {
+      to: target,
+      templateName: tmpl.templateName,
+      components: tmpl.components,
+    });
+  } catch (err) {
+    logger.error('Failed to enqueue WhatsApp two_factor_changed', err);
+  }
+}
+
+/**
+ * The same change in the bell and pushed to the account's devices (since
+ * 11 Nov 2026: email and WhatsApp went alone before, while a password change
+ * went everywhere). Fire-and-forget.
+ */
+function tellTwoFactorChange(
+  userId: string,
+  title: string,
+  message: string,
+  type: 'INFO' | 'WARNING' = 'WARNING'
+): void {
+  void import('./notification.service')
+    .then(({ notificationService }) =>
+      notificationService.notifySecurityChange(userId, { title, message, type })
+    )
+    .catch(() => {});
+}
+
 /** How long MFA recovery waits after "forgot password" sets a new password. */
 const RECOVERY_HOLD_HOURS = 24;
 
@@ -187,6 +233,12 @@ export const enableMfa = async (
       mobileNumber: true,
     },
   });
+  tellTwoFactorChange(
+    userId,
+    'Two-factor sign-in turned on',
+    "Two-factor sign-in is now on for your account. If this wasn't you, change your password.",
+    'INFO'
+  );
   if (enabledUser?.isEmailVerified) {
     void import('../templates/email/security')
       .then(({ twoFactorEnabled }) => {
@@ -306,6 +358,11 @@ export const disableMfa = async (
       mobileNumber: true,
     },
   });
+  tellTwoFactorChange(
+    userId,
+    'Two-factor sign-in turned off',
+    "Two-factor sign-in was turned off for your account. If this wasn't you, change your password and turn it back on."
+  );
   if (disabledUser?.isEmailVerified) {
     void import('../templates/email/security')
       .then(({ twoFactorDisabled }) => {
@@ -504,6 +561,13 @@ export const regenerateBackupCodes = async (
       })
       .catch(() => {});
   }
+  tellTwoFactorChange(
+    userId,
+    'New backup codes created',
+    "New two-factor backup codes were created for your account, and the old ones stopped working. If this wasn't you, change your password."
+  );
+  // "Two-factor authentication was changed on your account (new backup codes)"
+  void sendTwoFactorWhatsapp(userId, 'changed', 'new backup codes');
 
   return { success: true, backupCodes };
 };
@@ -803,6 +867,13 @@ export const verifyMfaRecovery = async (
   } catch {
     // ignore
   }
+  tellTwoFactorChange(
+    updatedUser.id,
+    'Two-factor sign-in turned off',
+    "Two-factor sign-in was turned off with an email recovery code and the account was signed in. If this wasn't you, change your password and turn it back on."
+  );
+  // And on WhatsApp: if someone took the inbox, the phone still hears it
+  void sendTwoFactorWhatsapp(updatedUser.id, 'disabled', 'email recovery code');
 
   AuditService.log({
     action: 'MFA_RECOVERY_COMPLETED',

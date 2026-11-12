@@ -1,7 +1,19 @@
 import api from '@/lib/api';
 import { API } from '@/constants/api';
 import { buildQueryString } from '@/lib/utils';
-import type { ApiResponse, ListSortParams, PaginatedResponse } from '@/types/api';
+import { fileDateStamp, saveFile } from '@/lib/save-file';
+import type { ApiResponse, ListSortParams, PaginatedData, PaginatedResponse } from '@/types/api';
+import type {
+  CandidateProfile,
+  UpdateCandidateRequest,
+  VerifiedEmployment,
+} from '@/types/candidate';
+import type {
+  CompanyProfile,
+  OfficePhotoList,
+  OfficePhotoText,
+  UpdateCompanyRequest,
+} from '@/types/employer';
 import type {
   AdminStats,
   RecentActivity,
@@ -694,7 +706,20 @@ export const adminService = {
     userId: string,
     page?: number,
     limit?: number,
-  ): Promise<PaginatedResponse<VerificationRequest>> {
+  ): Promise<
+    ApiResponse<
+      PaginatedData<VerificationRequest> & {
+        /** A candidate's: what employers see from their verifications (null otherwise) */
+        candidate: {
+          idVerified: boolean;
+          verifiedEmployments: VerifiedEmployment[];
+          /** On Candidate Premium (the badge's plan) */
+          premium: boolean;
+          hasVerifiedBadge: boolean;
+        } | null;
+      }
+    >
+  > {
     const qs = buildQueryString({ page, limit });
     const res = await api.get(`/super-admin/users/${userId}/verifications${qs}`);
     return res.data;
@@ -728,12 +753,181 @@ export const adminService = {
     return res.data;
   },
 
-  async bulkExportUsers(
-    userIds: string[],
-    format: 'csv' | 'xlsx' = 'csv',
-  ): Promise<ApiResponse<{ count: number }>> {
-    const res = await api.post('/super-admin/users/bulk/export', { userIds, format });
+  // ── Full profile editors (12 Nov 2026): everything the candidate edits on
+  // their profile page, or the employer on their company profile page, with
+  // the same API rules. `meta.contactHidden`: this staff member may not see
+  // the private contact fields, so they're left out (and kept on save).
+
+  async getCandidateProfileFull(
+    userId: string,
+  ): Promise<ApiResponse<CandidateProfile> & { meta?: { contactHidden?: boolean } }> {
+    const res = await api.get(`/super-admin/users/${userId}/candidate-profile/full`);
     return res.data;
+  },
+
+  async updateCandidateProfileFull(
+    userId: string,
+    data: UpdateCandidateRequest,
+  ): Promise<ApiResponse<CandidateProfile>> {
+    const res = await api.put(`/super-admin/users/${userId}/candidate-profile/full`, data);
+    return res.data;
+  },
+
+  async uploadCandidateResume(
+    userId: string,
+    file: File,
+  ): Promise<ApiResponse<{ resume: string; resumeOriginalName?: string | null }>> {
+    const formData = new FormData();
+    formData.append('resume', file);
+    const res = await api.post(`/super-admin/users/${userId}/candidate-profile/resume`, formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+    return res.data;
+  },
+
+  async deleteCandidateResume(
+    userId: string,
+    type: 'uploaded' | 'generated' | 'both' = 'both',
+  ): Promise<ApiResponse<null>> {
+    const res = await api.delete(
+      `/super-admin/users/${userId}/candidate-profile/resume?type=${type}`,
+    );
+    return res.data;
+  },
+
+  async uploadCandidatePhoto(userId: string, file: File): Promise<ApiResponse<{ url: string }>> {
+    const formData = new FormData();
+    formData.append('avatar', file);
+    const res = await api.post(`/super-admin/users/${userId}/candidate-profile/photo`, formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+    return res.data;
+  },
+
+  async removeCandidatePhoto(userId: string): Promise<ApiResponse<null>> {
+    const res = await api.delete(`/super-admin/users/${userId}/candidate-profile/photo`);
+    return res.data;
+  },
+
+  async getCompanyProfileFull(
+    userId: string,
+  ): Promise<ApiResponse<CompanyProfile> & { meta?: { contactHidden?: boolean } }> {
+    const res = await api.get(`/super-admin/users/${userId}/company-profile/full`);
+    return res.data;
+  },
+
+  async updateCompanyProfileFull(
+    userId: string,
+    data: UpdateCompanyRequest,
+  ): Promise<ApiResponse<CompanyProfile>> {
+    const res = await api.put(`/super-admin/users/${userId}/company-profile/full`, data);
+    return res.data;
+  },
+
+  async uploadCompanyLogo(userId: string, file: File): Promise<ApiResponse<{ logo: string }>> {
+    const formData = new FormData();
+    formData.append('logo', file);
+    const res = await api.post(`/super-admin/users/${userId}/company-profile/logo`, formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+    return res.data;
+  },
+
+  async removeCompanyLogo(userId: string): Promise<ApiResponse<null>> {
+    const res = await api.delete(`/super-admin/users/${userId}/company-profile/logo`);
+    return res.data;
+  },
+
+  async uploadCompanyCover(
+    userId: string,
+    file: File,
+  ): Promise<ApiResponse<{ coverImage: string }>> {
+    const formData = new FormData();
+    formData.append('coverImage', file);
+    const res = await api.post(
+      `/super-admin/users/${userId}/company-profile/cover-image`,
+      formData,
+      { headers: { 'Content-Type': 'multipart/form-data' } },
+    );
+    return res.data;
+  },
+
+  async removeCompanyCover(userId: string): Promise<ApiResponse<null>> {
+    const res = await api.delete(`/super-admin/users/${userId}/company-profile/cover-image`);
+    return res.data;
+  },
+
+  // A company's office photos, as the employer manages them (12 Nov 2026)
+
+  async getCompanyOfficePhotos(userId: string): Promise<ApiResponse<OfficePhotoList>> {
+    const res = await api.get(`/super-admin/users/${userId}/company-profile/office-photos`);
+    return res.data;
+  },
+
+  async uploadCompanyOfficePhoto(
+    userId: string,
+    file: File,
+    meta: OfficePhotoText = {},
+  ): Promise<ApiResponse<OfficePhotoList>> {
+    const formData = new FormData();
+    if (meta.caption) formData.append('caption', meta.caption);
+    if (meta.location) formData.append('location', meta.location);
+    formData.append('photo', file);
+    const res = await api.post(
+      `/super-admin/users/${userId}/company-profile/office-photos`,
+      formData,
+      { headers: { 'Content-Type': 'multipart/form-data' } },
+    );
+    return res.data;
+  },
+
+  async updateCompanyOfficePhoto(
+    userId: string,
+    photoId: string,
+    meta: OfficePhotoText,
+  ): Promise<ApiResponse<OfficePhotoList>> {
+    const res = await api.patch(
+      `/super-admin/users/${userId}/company-profile/office-photos/${encodeURIComponent(photoId)}`,
+      meta,
+    );
+    return res.data;
+  },
+
+  async reorderCompanyOfficePhotos(
+    userId: string,
+    ids: string[],
+  ): Promise<ApiResponse<OfficePhotoList>> {
+    const res = await api.patch(
+      `/super-admin/users/${userId}/company-profile/office-photos/order`,
+      { ids },
+    );
+    return res.data;
+  },
+
+  async removeCompanyOfficePhoto(
+    userId: string,
+    photoId: string,
+  ): Promise<ApiResponse<OfficePhotoList>> {
+    const res = await api.delete(
+      `/super-admin/users/${userId}/company-profile/office-photos/${encodeURIComponent(photoId)}`,
+    );
+    return res.data;
+  },
+
+  /**
+   * The selected users as a CSV or Excel file, saved as a download (11 Nov
+   * 2026: it used to answer "export queued" and send nothing). Resolves with
+   * how many accounts are in it.
+   */
+  async bulkExportUsers(userIds: string[], format: 'csv' | 'xlsx' = 'csv'): Promise<number> {
+    const res = await api.post(
+      '/super-admin/users/bulk/export',
+      { userIds, format },
+      { responseType: 'blob', timeout: 90_000 },
+    );
+    saveFile(res.data as Blob, `hire-adda-users-${fileDateStamp()}.${format}`);
+    const count = Number(res.headers?.['x-export-count']);
+    return Number.isFinite(count) && count > 0 ? count : userIds.length;
   },
 
   async bulkNotifyUsers(
@@ -752,8 +946,43 @@ export const adminService = {
     return res.data;
   },
 
+  /** Lifts suspensions and deactivations, as activating one account does. */
   async bulkActivateUsers(userIds: string[]): Promise<ApiResponse<{ count: number }>> {
     const res = await api.post('/super-admin/users/bulk/activate', { userIds });
+    return res.data;
+  },
+
+  /** Each account inactive, signed out everywhere and told. */
+  async bulkDeactivateUsers(userIds: string[]): Promise<ApiResponse<{ count: number }>> {
+    const res = await api.post('/super-admin/users/bulk/deactivate', { userIds });
+    return res.data;
+  },
+
+  /** Every session of each account ends. */
+  async bulkSignOutUsers(userIds: string[]): Promise<ApiResponse<{ count: number }>> {
+    const res = await api.post('/super-admin/users/bulk/sign-out', { userIds });
+    return res.data;
+  },
+
+  /** A one-hour reset link to each active candidate and employer (others skipped). */
+  async bulkSendPasswordResetLinks(
+    userIds: string[],
+  ): Promise<ApiResponse<{ count: number; skipped: number }>> {
+    const res = await api.post('/super-admin/users/bulk/password-reset-link', { userIds });
+    return res.data;
+  },
+
+  /**
+   * Deletes up to 25 accounts (the API's limit per request: each takes the full
+   * clean-up); refused ones come back with the reason.
+   */
+  async bulkDeleteUsers(userIds: string[]): Promise<
+    ApiResponse<{
+      count: number;
+      refused: Array<{ id: string; email: string; reason: string }>;
+    }>
+  > {
+    const res = await api.post('/super-admin/users/bulk/delete', { userIds });
     return res.data;
   },
 

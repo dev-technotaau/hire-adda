@@ -89,6 +89,7 @@ export default function AuditPersonActivityPage() {
         <Card>
           <div className="grid gap-3 sm:grid-cols-3">
             <Input
+              type="search"
               placeholder="Search their activity…"
               value={qInput}
               onChange={(e) => setQ(e.target.value)}

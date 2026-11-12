@@ -330,6 +330,7 @@ export default function AuditLogsPage() {
               <div className="space-y-4">
                 <div className="grid gap-3 lg:grid-cols-[1fr_auto]">
                   <Input
+                    type="search"
                     placeholder="Search: an action, a person, an id, an IP, a reason or anything in the details…"
                     value={qInput}
                     onChange={(e) => setQ(e.target.value)}

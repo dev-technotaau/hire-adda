@@ -1,15 +1,16 @@
 import { prisma } from '../config/prisma';
 import logger from '../config/logger';
 import { AppError } from '../middleware/error';
-import type { CandidateProfile } from '@prisma/client';
+import { CandidateProfileVisibility, type CandidateProfile } from '@prisma/client';
 import { uploadImage, uploadOptions, deleteImage, extractPublicId } from '../config/cloudinary';
 import { searchService } from './search.service';
 import { PAGINATION } from '@/constants';
 import {} from '../kafka/producer';
 import { publishEvent } from '../kafka/producer';
 import { KafkaTopics } from '../kafka/topics';
-import { trackEvent, getClientId } from './analytics.service';
+import { trackServerEvent } from '../tracking/ingest';
 import { moderationService } from './moderation.service';
+import { canonicalizeForSave } from './suggestions/catalog';
 import {
   assertCandidateOpenTo,
   companyNameFor,
@@ -17,6 +18,13 @@ import {
   withoutHiddenCandidates,
 } from './candidate-visibility';
 import { meterCandidateResults } from './search-metering';
+import {
+  CANDIDATE_BADGE_FEATURE,
+  candidateTrustFor,
+  idVerifiedCandidateIds,
+  verifiedBadgeHolders,
+  type VerifiedEmployment,
+} from './candidate-trust';
 
 export class CandidateService {
   /**
@@ -49,7 +57,10 @@ export class CandidateService {
   /**
    * Create or Update Candidate Profile
    */
-  async updateProfile(userId: string, data: Partial<CandidateProfile>) {
+  async updateProfile(userId: string, input: Partial<CandidateProfile>) {
+    // Typed values in their lists' spelling ("reactjs" → "React", a merged
+    // spelling → the entry it belongs to): services/suggestions/catalog.ts
+    const data = await canonicalizeForSave('CANDIDATE', input);
     // Content moderation screening for text fields
     const screenableFields = [data.bio, data.headline].filter(Boolean).join(' ');
     if (screenableFields) {
@@ -86,12 +97,13 @@ export class CandidateService {
         data: { profileCompleteness: completeness.percentage },
       });
 
-      // GA4: track profile_completed when 100%
+      // Conversion: profile_completed when 100%, once (src/tracking)
       if (completeness.percentage >= 100) {
-        trackEvent(getClientId(userId), {
-          name: 'profile_completed',
-          params: { completeness: 100 },
-        }).catch(() => {});
+        void trackServerEvent(
+          userId,
+          { name: 'profile_completed', params: { completeness: 100 } },
+          { role: 'CANDIDATE', dedupeKey: `profile_completed:${userId}` }
+        );
       }
     }
 
@@ -161,8 +173,8 @@ export class CandidateService {
       include: { user: true },
     });
 
-    // GA4: track resume_uploaded
-    trackEvent(getClientId(userId), { name: 'resume_uploaded' }).catch(() => {});
+    // Conversion: resume_uploaded (src/tracking)
+    void trackServerEvent(userId, { name: 'resume_uploaded' }, { role: 'CANDIDATE' });
 
     // Publish Kafka event
     publishEvent(KafkaTopics.RESUME_UPLOADED, userId, { userId }).catch(() => {});
@@ -325,11 +337,12 @@ export class CandidateService {
       include: { user: true },
     });
 
-    // GA4: track resume_deleted
-    trackEvent(getClientId(userId), {
-      name: 'resume_deleted',
-      params: { resumeType },
-    }).catch(() => {});
+    // Tracking: resume_deleted (src/tracking)
+    void trackServerEvent(
+      userId,
+      { name: 'resume_deleted', params: { resumeType } },
+      { role: 'CANDIDATE' }
+    );
 
     // Publish Kafka event
     publishEvent(KafkaTopics.PROFILE_UPDATED, userId, {
@@ -379,6 +392,8 @@ export class CandidateService {
       hasResume?: boolean;
       verifiedMobile?: boolean;
       verifiedEmail?: boolean;
+      /** Only candidates whose identity check stands (candidate-trust.ts) */
+      idVerified?: boolean;
       registeredAfter?: string;
       modifiedAfter?: string;
       education?: string;
@@ -411,7 +426,12 @@ export class CandidateService {
      */
     searcherUserId?: string,
     /** Searcher's role — ADMIN/SUPER_ADMIN skip metering + contact paywall. */
-    searcherRole?: string
+    searcherRole?: string,
+    /**
+     * `correct`: a search that finds nothing is retried with the words
+     * corrected, else any of them (the search page; never digests).
+     */
+    options: { correct?: boolean } = {}
   ) {
     const page = filters.page || PAGINATION.DEFAULT_PAGE;
     const cappedLimit = Math.min(filters.limit || PAGINATION.DEFAULT_LIMIT, PAGINATION.MAX_LIMIT);
@@ -525,6 +545,23 @@ export class CandidateService {
       return out.map(toCandidateCard);
     };
 
+    // "ID-verified only": the candidates whose identity check stands, read
+    // from the requests now (candidate-trust.ts). A saved search replays its
+    // filters as stored, so the string form counts too.
+    const idVerifiedOnly =
+      (filters.idVerified as unknown) === true || (filters.idVerified as unknown) === 'true';
+    let onlyUserIds: string[] | undefined;
+    if (idVerifiedOnly) {
+      onlyUserIds = await idVerifiedCandidateIds();
+      if (onlyUserIds.length === 0) {
+        return {
+          candidates: [],
+          pagination: { total: 0, page, limit: cappedLimit, pages: 1, cap: resultCap },
+          facets: {},
+        };
+      }
+    }
+
     // 1. Try Elasticsearch — only when actual search criteria exist (not just page/limit/sortBy)
     const ignoreKeys = new Set(['page', 'limit', 'sortBy']);
     const hasSearchCriteria = Object.entries(filters).some(
@@ -532,15 +569,20 @@ export class CandidateService {
     );
     if (query || hasSearchCriteria) {
       try {
-        const { hits, total, facets } = await searchService.searchCandidates(
-          query || filters.keyword,
-          {
-            ...filters,
-            from: skip,
-            size: cappedLimit,
-            hiddenFromCompany: hiddenFromCompany ?? undefined,
-          }
-        );
+        const { hits, total, facets, correctedQuery, originalQuery, relaxed } =
+          await searchService.searchCandidates(
+            query || filters.keyword,
+            {
+              ...filters,
+              from: skip,
+              size: cappedLimit,
+              hiddenFromCompany: hiddenFromCompany ?? undefined,
+              // Private profiles and those with the resume search off
+              discoverableOnly: !isPrivilegedSearcher,
+              onlyUserIds,
+            },
+            { correct: options.correct }
+          );
 
         // The ES `_source` doesn't carry the profile image, so the hit
         // serialiser returns user.avatar = null and every result card falls
@@ -580,6 +622,11 @@ export class CandidateService {
             cap: resultCap,
           },
           facets,
+          // The words found nothing as typed: what was searched instead
+          search:
+            correctedQuery || relaxed
+              ? { correctedQuery, originalQuery, relaxed: relaxed === true }
+              : undefined,
         };
       } catch (error) {
         logger.warn('Elasticsearch candidate search failed, falling back to DB', error);
@@ -588,11 +635,16 @@ export class CandidateService {
 
     // 2. Prisma DB fallback — used when no search criteria or when ES fails
     {
-      // Employers see live accounts only (candidate-visibility.ts); the
-      // filters below add to `user.is`
+      // Employers find live accounts only, whose profile isn't private and
+      // who let employers search their resume (candidate-visibility.ts
+      // DISCOVERABLE_CANDIDATE); the filters below add to `user.is`
       const where: any = isPrivilegedSearcher
         ? {}
-        : { user: { is: { isActive: true, isSuspended: false } } };
+        : {
+            user: { is: { isActive: true, isSuspended: false } },
+            profileVisibility: CandidateProfileVisibility.EMPLOYERS,
+            resumeSearchable: true,
+          };
 
       if (filters.keyword) {
         const kw = filters.keyword;
@@ -754,6 +806,9 @@ export class CandidateService {
       }
       if (filters.careerBreakType) {
         where.careerBreakType = filters.careerBreakType;
+      }
+      if (onlyUserIds) {
+        where.userId = { in: onlyUserIds };
       }
 
       const [candidates, total] = await prisma.$transaction([
@@ -1129,47 +1184,13 @@ export class CandidateService {
       privileged?: boolean;
     }
   ) {
-    const profile = await prisma.candidateProfile.findFirst({
-      where: { OR: [{ id: idOrUserId }, { userId: idOrUserId }] },
-      include: {
-        user: {
-          select: {
-            id: true,
-            firstName: true,
-            lastName: true,
-            email: true,
-            avatar: true,
-            isEmailVerified: true,
-            isMobileVerified: true,
-            isWhatsappVerified: true,
-            mobileNumber: true,
-            whatsappNumber: true,
-            lastActiveAt: true,
-          },
-        },
-      },
-    });
-    if (!profile) throw new AppError('Candidate not found', 404);
+    const profile = await loadProfileForViewer(idOrUserId);
 
     // An employer opens a candidate only if they may (candidate-visibility.ts):
     // not a deactivated or suspended account, nor one hiding from its
     // company, unless they applied to one of its jobs. Staff open anyone.
     const employerView = requester?.role === 'EMPLOYER';
     if (employerView) await assertCandidateOpenTo(requester.id, profile.userId);
-
-    // Resolve Premium markers (verified badge, profile boost) so employers
-    // see the trust signal on candidate detail. Best-effort — if the
-    // entitlement service errors we still return the profile.
-    let hasVerifiedBadge = false;
-    let hasProfileBoost = false;
-    try {
-      const { getActiveEntitlementsForUser } = await import('./entitlement.service');
-      const snapshot = await getActiveEntitlementsForUser(profile.userId);
-      hasVerifiedBadge = Boolean(snapshot.features['feature.candidate_verified_badge']);
-      hasProfileBoost = Boolean(snapshot.features['feature.candidate_profile_boost']);
-    } catch {
-      /* non-critical */
-    }
 
     // Contact paywall — email/phone are what a CV_UNLOCK buys. Visible
     // only to admins, unlimited-unlock plans, prior unlockers, or
@@ -1190,42 +1211,30 @@ export class CandidateService {
       }
     }
 
-    // Strip raw R2 URLs — employers must use the signed download endpoint
+    return shapeProfileForViewer(profile, { employerView, contactUnlocked });
+  }
+
+  /**
+   * The candidate's own profile as an employer sees it (Profile → Preview
+   * as employer, 11 Nov 2026): the same shaping the employer's page gets
+   * (`getCandidatePublicProfile`), with the contact locked (an employer in
+   * the CV database who hasn't unlocked it) or visible (one who unlocked it,
+   * or one the candidate applied to). No profile view is counted. `preview`
+   * says who can open the profile at all: its visibility setting and
+   * whether the CV database search shows it.
+   */
+  async getEmployerViewPreview(userId: string, opts: { contactUnlocked: boolean }) {
+    const profile = await loadProfileForViewer(userId);
+    const shaped = await shapeProfileForViewer(profile, {
+      employerView: true,
+      contactUnlocked: opts.contactUnlocked,
+    });
     return {
-      ...profile,
-      // What an employer never gets, unlocked or not (9 Nov 2026): the
-      // passport, the home address and exact location, the companies the
-      // candidate hides from, the raw parsed resume and their notification
-      // settings. The employer's profile page shows none of them.
-      ...(employerView
-        ? {
-            passportNumber: null,
-            passportExpiryDate: null,
-            addressLine1: null,
-            addressLine2: null,
-            pincode: null,
-            latitude: null,
-            longitude: null,
-            blockedCompanies: [],
-            parsedResumeData: null,
-            notificationPreferences: null,
-          }
-        : {}),
-      ...(contactUnlocked
-        ? {}
-        : {
-            phone: null,
-            alternatePhone: null,
-            alternateEmail: null,
-          }),
-      resume: profile.resume ? true : null,
-      generatedResumeUrl: profile.generatedResumeUrl ? true : null,
-      user: contactUnlocked
-        ? profile.user
-        : { ...profile.user, email: null, mobileNumber: null, whatsappNumber: null },
-      hasVerifiedBadge,
-      hasProfileBoost,
-      contactUnlocked,
+      ...shaped,
+      preview: {
+        profileVisibility: profile.profileVisibility,
+        resumeSearchable: profile.resumeSearchable,
+      },
     };
   }
 
@@ -1376,13 +1385,17 @@ export class CandidateService {
     // Fire-and-forget GA4 ping — the dashboard ProfileBoostCard refresh
     // shouldn't block on analytics health. The structured audit log
     // entry comes from the audit() middleware on the route.
-    trackEvent(getClientId(userId), {
-      name: 'candidate_profile_boost_activated',
-      params: {
-        days_spent: requested,
-        remaining_boost_days: consumeResult.remaining,
+    void trackServerEvent(
+      userId,
+      {
+        name: 'candidate_profile_boost_activated',
+        params: {
+          days_spent: requested,
+          remaining_boost_days: consumeResult.remaining,
+        },
       },
-    }).catch(() => {});
+      { role: 'CANDIDATE' }
+    );
 
     logger.info('candidate.profile_boost_activated', {
       userId,
@@ -1503,20 +1516,37 @@ function stripAdvancedFilters<T extends Record<string, unknown>>(filters: T): T 
   return cleaned as T;
 }
 
+/** What a candidate card carries about trust and Premium. */
+interface CardMarkers {
+  /** Candidate Premium's Verified badge: the plan AND an identity check that stands */
+  hasVerifiedBadge: boolean;
+  hasProfileBoost: boolean;
+  /** An identity check that stands (shown on its own, Premium or not) */
+  idVerified: boolean;
+  /** The past jobs whose employment was verified */
+  verifiedEmployments: VerifiedEmployment[];
+}
+
+const NO_MARKERS: CardMarkers = {
+  hasVerifiedBadge: false,
+  hasProfileBoost: false,
+  idVerified: false,
+  verifiedEmployments: [],
+};
+
 /**
- * Adds `hasVerifiedBadge` (and `hasProfileBoost`) booleans to each candidate
- * row in a list. Uses a single batch query against the entitlement service
- * — safe at any list size. Best-effort: any failure just leaves the flags
- * as `false` rather than blowing up the search.
+ * Adds each candidate row's markers (CardMarkers) to a list: a few batch
+ * queries, safe at any list size. Best-effort: any failure leaves them off
+ * rather than failing the search.
  */
 async function enrichWithVerifiedBadge<
   T extends { userId?: string | null; user?: { id?: string } | null },
->(rows: T[]): Promise<(T & { hasVerifiedBadge: boolean; hasProfileBoost: boolean })[]> {
+>(rows: T[]): Promise<(T & CardMarkers)[]> {
   const userIds = rows
     .map((r) => r.userId ?? r.user?.id ?? null)
     .filter((v): v is string => typeof v === 'string');
   if (userIds.length === 0) {
-    return rows.map((r) => ({ ...r, hasVerifiedBadge: false, hasProfileBoost: false }));
+    return rows.map((r) => ({ ...r, ...NO_MARKERS, verifiedEmployments: [] }));
   }
   try {
     // Boost badge needs TWO checks (matches search ranking gate in
@@ -1525,8 +1555,10 @@ async function enrichWithVerifiedBadge<
     // (i.e. they've actually activated a day from the BOOST_DAYS pool).
     const now = new Date();
     const { getUsersWithFeature } = await import('./entitlement.service');
+    const trust = await candidateTrustFor(userIds);
     const [verifiedSet, boostFeatureSet, activeBoostRows] = await Promise.all([
-      getUsersWithFeature(userIds, 'feature.candidate_verified_badge'),
+      // The Verified badge: Candidate Premium on an identity check that stands
+      verifiedBadgeHolders(trust),
       getUsersWithFeature(userIds, 'feature.candidate_profile_boost'),
       prisma.candidateProfile.findMany({
         where: { userId: { in: userIds }, profileBoostActiveUntil: { gt: now } },
@@ -1536,15 +1568,165 @@ async function enrichWithVerifiedBadge<
     const activeBoostSet = new Set(activeBoostRows.map((r) => r.userId));
     return rows.map((r) => {
       const uid = r.userId ?? r.user?.id ?? '';
+      const t = trust.get(uid);
       return {
         ...r,
         hasVerifiedBadge: verifiedSet.has(uid),
         hasProfileBoost: boostFeatureSet.has(uid) && activeBoostSet.has(uid),
+        idVerified: Boolean(t?.idVerified),
+        verifiedEmployments: t?.verifiedEmployments ?? [],
       };
     });
   } catch {
-    return rows.map((r) => ({ ...r, hasVerifiedBadge: false, hasProfileBoost: false }));
+    return rows.map((r) => ({ ...r, ...NO_MARKERS, verifiedEmployments: [] }));
   }
 }
 
 export const candidateService = new CandidateService();
+
+/** A candidate profile with what any viewer's page shows of the account. */
+async function loadProfileForViewer(idOrUserId: string) {
+  const profile = await prisma.candidateProfile.findFirst({
+    where: { OR: [{ id: idOrUserId }, { userId: idOrUserId }] },
+    include: {
+      user: {
+        select: {
+          id: true,
+          firstName: true,
+          lastName: true,
+          email: true,
+          avatar: true,
+          isEmailVerified: true,
+          isMobileVerified: true,
+          isWhatsappVerified: true,
+          mobileNumber: true,
+          whatsappNumber: true,
+          lastActiveAt: true,
+        },
+      },
+    },
+  });
+  if (!profile) throw new AppError('Candidate not found', 404);
+  return profile;
+}
+
+/** Whole years from a date of birth to today; null without one, or for one that can't be right. */
+function ageFrom(dob: Date | string | null | undefined, now = new Date()): number | null {
+  if (!dob) return null;
+  const born = new Date(dob);
+  if (Number.isNaN(born.getTime())) return null;
+  let age = now.getFullYear() - born.getFullYear();
+  const months = now.getMonth() - born.getMonth();
+  if (months < 0 || (months === 0 && now.getDate() < born.getDate())) age -= 1;
+  return age >= 0 && age < 120 ? age : null;
+}
+
+/** Each entry of a JSON list without the given keys (anything that isn't an object stays as it is). */
+function withoutEntryKeys(list: unknown, keys: string[]): unknown {
+  if (!Array.isArray(list)) return list;
+  return list.map((entry) => {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return entry;
+    const copy = { ...(entry as Record<string, unknown>) };
+    for (const key of keys) delete copy[key];
+    return copy;
+  });
+}
+
+/** Work history without what each job paid (an employer sees current and expected pay). */
+const withoutPastPay = (experience: unknown) => withoutEntryKeys(experience, ['annualCtc']);
+
+/** Referees by name, role and relationship, without their email and phone. */
+const refereesWithoutContact = (references: unknown) =>
+  withoutEntryKeys(references, ['email', 'phone']);
+
+/** Extra resumes by name only, never their raw file link. */
+const withoutFileLinks = (files: unknown) => withoutEntryKeys(files, ['url']);
+
+/**
+ * A candidate profile as a viewer's page shows it: what their verifications
+ * prove, the Verified badge and boost, and for an employer what it never
+ * gets (passport, address, hidden companies…), the contact only when it is
+ * unlocked for them, and never the raw file URLs.
+ */
+async function shapeProfileForViewer(
+  profile: Awaited<ReturnType<typeof loadProfileForViewer>>,
+  { employerView, contactUnlocked }: { employerView: boolean; contactUnlocked: boolean }
+) {
+  // What the candidate's verifications show (candidate-trust.ts): "ID
+  // verified", the verified jobs, and Premium's Verified badge, which shows
+  // only on an identity check that stands. Best-effort: a failed lookup
+  // still returns the profile, without them.
+  let idVerified = false;
+  let verifiedEmployments: VerifiedEmployment[] = [];
+  try {
+    const trust = (await candidateTrustFor([profile.userId])).get(profile.userId);
+    idVerified = Boolean(trust?.idVerified);
+    verifiedEmployments = trust?.verifiedEmployments ?? [];
+  } catch {
+    /* non-critical */
+  }
+  let hasVerifiedBadge = false;
+  let hasProfileBoost = false;
+  try {
+    const { getActiveEntitlementsForUser } = await import('./entitlement.service');
+    const snapshot = await getActiveEntitlementsForUser(profile.userId);
+    hasVerifiedBadge = idVerified && Boolean(snapshot.features[CANDIDATE_BADGE_FEATURE]);
+    hasProfileBoost = Boolean(snapshot.features['feature.candidate_profile_boost']);
+  } catch {
+    /* non-critical */
+  }
+
+  // Strip raw R2 URLs — employers must use the signed download endpoint
+  return {
+    ...profile,
+    // What an employer never gets, unlocked or not (9 Nov 2026): the
+    // passport, the home address and exact location, the companies the
+    // candidate hides from, the raw parsed resume and their notification
+    // settings. The employer's profile page shows none of them.
+    // 12 Nov 2026, the same for the date of birth (the age below stands in
+    // for it), marital status, reservation category and what each past job
+    // paid; and extra resumes go by name only, since a raw file link would
+    // hand out the CV and the contact on it.
+    ...(employerView
+      ? {
+          passportNumber: null,
+          passportExpiryDate: null,
+          addressLine1: null,
+          addressLine2: null,
+          pincode: null,
+          latitude: null,
+          longitude: null,
+          blockedCompanies: [],
+          parsedResumeData: null,
+          notificationPreferences: null,
+          dob: null,
+          maritalStatus: null,
+          category: null,
+          experience: withoutPastPay(profile.experience),
+          additionalResumes: withoutFileLinks(profile.additionalResumes),
+        }
+      : {}),
+    ...(contactUnlocked
+      ? {}
+      : {
+          phone: null,
+          alternatePhone: null,
+          alternateEmail: null,
+          // A referee's email and phone unlock with the candidate's own
+          // contact (12 Nov 2026); before, any employer who could open the
+          // profile saw them
+          references: refereesWithoutContact(profile.references),
+        }),
+    age: ageFrom(profile.dob),
+    resume: profile.resume ? true : null,
+    generatedResumeUrl: profile.generatedResumeUrl ? true : null,
+    user: contactUnlocked
+      ? profile.user
+      : { ...profile.user, email: null, mobileNumber: null, whatsappNumber: null },
+    hasVerifiedBadge,
+    hasProfileBoost,
+    idVerified,
+    verifiedEmployments,
+    contactUnlocked,
+  };
+}

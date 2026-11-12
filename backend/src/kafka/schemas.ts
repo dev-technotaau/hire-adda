@@ -89,7 +89,7 @@ const companyProfileUpdatedSchema = baseEventSchema
 
 const searchPerformedSchema = baseEventSchema
   .extend({
-    searchType: z.enum(['jobs', 'candidates']),
+    searchType: z.enum(['jobs', 'candidates', 'companies']),
   })
   .passthrough();
 

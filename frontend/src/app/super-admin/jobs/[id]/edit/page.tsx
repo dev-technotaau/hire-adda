@@ -33,7 +33,6 @@ import {
   JOB_TYPE_LABELS,
   WORK_MODE_LABELS,
   SHIFT_TYPE_LABELS,
-  EXPERIENCE_LEVEL_LABELS,
   EDUCATION_LEVEL_LABELS,
   SALARY_TYPE_LABELS,
   URGENCY_LEVEL_LABELS,
@@ -46,10 +45,22 @@ import {
   SPECIFIC_DEGREE_LABELS,
   DIVERSITY_TAG_OPTIONS,
   getDegreesForLevel,
+  getPgLevelOptions,
+  getUgLevelOptions,
 } from '@/constants/enums';
+import { hrDesignationSuggestions } from '@/constants/company-suggestions';
+import { useJobFieldSuggestions } from '@/hooks/use-job-field-suggestions';
 import { formatSalaryAsLPA, jobLanguageName } from '@/utils/format';
 import { saveErrorMessage } from '@/lib/form-fields';
-import { buildJobPayload, findJobFormProblem, toLocalDateTime } from '@/lib/job-form';
+import {
+  buildJobPayload,
+  experienceLevelHint,
+  experienceLevelOptionsFor,
+  experienceRangeFor,
+  findJobFormProblem,
+  toLocalDateTime,
+  type ExperienceRange,
+} from '@/lib/job-form';
 import type { UpdateJobRequest, UpdateJobPayload, ScreeningQuestionInput } from '@/types/job';
 import type { ApiError } from '@/types/api';
 
@@ -60,7 +71,6 @@ function toSelectOptions(labels: Record<string, string>): SelectOption[] {
 const jobTypeOptions = toSelectOptions(JOB_TYPE_LABELS);
 const workModeOptions = toSelectOptions(WORK_MODE_LABELS);
 const shiftTypeOptions = toSelectOptions(SHIFT_TYPE_LABELS);
-const experienceLevelOptions = toSelectOptions(EXPERIENCE_LEVEL_LABELS);
 const educationLevelOptions = toSelectOptions(EDUCATION_LEVEL_LABELS);
 const salaryTypeOptions = toSelectOptions(SALARY_TYPE_LABELS);
 const urgencyLevelOptions = toSelectOptions(URGENCY_LEVEL_LABELS);
@@ -282,6 +292,26 @@ export default function EditJobPage() {
   const handleChange = (field: keyof UpdateJobRequest, value: unknown) => {
     if (!claimEdit()) return;
     setForm((prev) => ({ ...prev, [field]: value }));
+  };
+
+  // What the earlier answers suggest for later fields (skills for the title…)
+  const hints = useJobFieldSuggestions(form);
+
+  // A level fills in its usual years only while they're empty (a saved job
+  // keeps its own), or still the ones it filled
+  const filledRange = useRef<ExperienceRange | null>(null);
+  const chooseExperienceLevel = (level: string) => {
+    handleChange('experienceLevel', level);
+    const range = experienceRangeFor(
+      level,
+      { min: form.experienceMin, max: form.experienceMax },
+      filledRange.current,
+    );
+    if (range) {
+      handleChange('experienceMin', range.min);
+      handleChange('experienceMax', range.max);
+      filledRange.current = range;
+    }
   };
 
   type ArrayFieldKey =
@@ -536,10 +566,15 @@ export default function EditJobPage() {
               <div className="grid gap-4 sm:grid-cols-2">
                 <Select
                   label="Experience Level"
-                  options={experienceLevelOptions}
+                  options={experienceLevelOptionsFor(form.type, form.experienceLevel)}
                   value={form.experienceLevel || ''}
-                  onChange={(val) => handleChange('experienceLevel', val)}
+                  onChange={chooseExperienceLevel}
                   placeholder="Select level"
+                  helperText={experienceLevelHint(
+                    form.experienceLevel,
+                    form.experienceMin,
+                    form.experienceMax,
+                  )}
                 />
                 <Select
                   label="Education Required"
@@ -563,7 +598,9 @@ export default function EditJobPage() {
               <div className="grid gap-4 sm:grid-cols-2">
                 <ServerAutoSuggest
                   label="Preferred Education Field"
-                  placeholder="e.g. Computer Science, MBA"
+                  placeholder={`e.g. ${hints.educationFields[0] ?? 'Computer Science'}`}
+                  contextual={hints.educationFields}
+                  contextualLabel="For the education asked for"
                   value={form.preferredEducationField || ''}
                   onChange={(v) => handleChange('preferredEducationField', v as string)}
                   category="field_of_study"
@@ -571,7 +608,10 @@ export default function EditJobPage() {
                 />
                 <ServerAutoSuggest
                   label="Role Category"
-                  placeholder="e.g. Engineering, Marketing"
+                  placeholder="e.g. Data Analyst, Backend Developer"
+                  helperText="The standard role, without seniority: it matches candidates who want this role"
+                  contextual={hints.roles}
+                  contextualLabel="From the job title"
                   value={form.roleCategory || ''}
                   onChange={(v) => handleChange('roleCategory', v as string)}
                   category="role_category"
@@ -627,14 +667,14 @@ export default function EditJobPage() {
               <div className="grid gap-4 sm:grid-cols-2">
                 <Select
                   label="UG Required"
-                  options={educationLevelOptions}
+                  options={getUgLevelOptions(form.ugRequired)}
                   value={form.ugRequired || ''}
                   onChange={(val) => handleChange('ugRequired', val)}
                   placeholder="Select UG level"
                 />
                 <Select
                   label="PG Required"
-                  options={educationLevelOptions}
+                  options={getPgLevelOptions(form.pgRequired)}
                   value={form.pgRequired || ''}
                   onChange={(val) => handleChange('pgRequired', val)}
                   placeholder="Select PG level"
@@ -682,7 +722,9 @@ export default function EditJobPage() {
               </div>
               <ServerAutoSuggest
                 label="Degree Specializations"
-                placeholder="e.g. Computer Science, Electronics"
+                placeholder={`e.g. ${hints.educationFields.slice(0, 2).join(', ') || 'Computer Science, Electronics'}`}
+                contextual={hints.educationFields}
+                contextualLabel="For the degrees accepted"
                 multiple
                 allowCreate
                 value={form.degreeSpecializations || []}
@@ -757,7 +799,13 @@ export default function EditJobPage() {
                   label="Job Type"
                   options={jobTypeOptions}
                   value={form.type || ''}
-                  onChange={(val) => handleChange('type', val || undefined)}
+                  onChange={(val) => {
+                    handleChange('type', val || undefined);
+                    // An internship is for freshers and entry level
+                    if (val === 'INTERNSHIP' && form.experienceLevel !== 'ENTRY') {
+                      chooseExperienceLevel('FRESHER');
+                    }
+                  }}
                   placeholder="Select job type"
                   clearable={false}
                 />
@@ -765,7 +813,11 @@ export default function EditJobPage() {
                   label="Work Mode"
                   options={workModeOptions}
                   value={form.workMode || ''}
-                  onChange={(val) => handleChange('workMode', val || undefined)}
+                  onChange={(val) => {
+                    handleChange('workMode', val || undefined);
+                    // "Remote" is the work mode: the job search's Remote filter
+                    handleChange('isRemote', val === 'REMOTE');
+                  }}
                   placeholder="Select work mode"
                   // Required when posting (it's a search filter), so it can't
                   // be cleared here either.
@@ -780,11 +832,6 @@ export default function EditJobPage() {
                 />
               </div>
               <div className="grid gap-4 sm:grid-cols-2">
-                <Switch
-                  label="Remote position"
-                  checked={form.isRemote || false}
-                  onChange={() => handleChange('isRemote', !form.isRemote)}
-                />
                 <Switch
                   label="Relocation assistance offered"
                   checked={form.relocationAssistance || false}
@@ -812,10 +859,15 @@ export default function EditJobPage() {
               />
               <Switch
                 label="Walk-in interview"
-                checked={form.isWalkIn || false}
+                // Candidates who apply by walking in need these details
+                description={
+                  form.applyMethod === 'WALK_IN' ? 'On: candidates apply by walking in' : undefined
+                }
+                checked={form.isWalkIn || form.applyMethod === 'WALK_IN'}
+                disabled={form.applyMethod === 'WALK_IN'}
                 onChange={() => handleChange('isWalkIn', !form.isWalkIn)}
               />
-              {form.isWalkIn && (
+              {(form.isWalkIn || form.applyMethod === 'WALK_IN') && (
                 <div className="space-y-4 rounded-lg border border-[var(--border)] p-4">
                   <p className="text-sm font-medium text-[var(--text)]">Walk-in Details</p>
                   <div className="grid gap-4 sm:grid-cols-2">
@@ -876,11 +928,14 @@ export default function EditJobPage() {
                   value={form.contactPerson || ''}
                   onChange={(e) => handleChange('contactPerson', e.target.value)}
                 />
-                <Input
+                {/* HR and hiring designations first */}
+                <ServerSuggestionInput
+                  category="role_category"
                   label="Contact Person Designation"
                   placeholder="e.g. HR Manager"
+                  contextual={hrDesignationSuggestions()}
                   value={form.contactPersonDesignation || ''}
-                  onChange={(e) => handleChange('contactPersonDesignation', e.target.value)}
+                  onChange={(v) => handleChange('contactPersonDesignation', v)}
                 />
                 <Input
                   label="Contact Email"
@@ -1003,9 +1058,13 @@ export default function EditJobPage() {
               Skills & Certifications
             </h2>
             <div className="space-y-4">
+              {/* The skills jobs with this title ask for most come first */}
               <ServerAutoSuggest
                 label="Required Skills"
                 placeholder="e.g. React, TypeScript"
+                contextual={hints.requiredSkills}
+                contextualLabel={hints.skillsLabel}
+                contextualLoading={hints.skillsLoading}
                 multiple
                 allowCreate
                 required
@@ -1017,6 +1076,9 @@ export default function EditJobPage() {
               <ServerAutoSuggest
                 label="Nice-to-Have Skills"
                 placeholder="e.g. GraphQL, Docker"
+                contextual={hints.niceToHaveSkills}
+                contextualLabel={hints.skillsLabel}
+                contextualLoading={hints.skillsLoading}
                 multiple
                 allowCreate
                 value={form.niceToHaveSkills || []}
@@ -1301,8 +1363,23 @@ export default function EditJobPage() {
                   label="Apply Method"
                   options={applyMethodOptions}
                   value={form.applyMethod || 'IN_PLATFORM'}
-                  onChange={(val) => handleChange('applyMethod', val || 'IN_PLATFORM')}
+                  onChange={(val) => {
+                    handleChange('applyMethod', val || 'IN_PLATFORM');
+                    // Walking in needs the walk-in details (date, venue…)
+                    if (val === 'WALK_IN') handleChange('isWalkIn', true);
+                  }}
                   clearable={false}
+                  helperText={
+                    form.applyMethod === 'EMAIL'
+                      ? form.contactEmail?.trim()
+                        ? `Applications are emailed to ${form.contactEmail.trim()} (the contact email)`
+                        : 'Add a contact email above: applications are emailed to it'
+                      : form.applyMethod === 'WALK_IN'
+                        ? form.walkInVenue?.trim()
+                          ? `Candidates walk in at ${form.walkInVenue.trim()}`
+                          : 'Add the walk-in venue above'
+                        : undefined
+                  }
                 />
               </div>
               {form.applyMethod === 'EXTERNAL_URL' && (

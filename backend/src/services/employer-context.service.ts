@@ -191,35 +191,98 @@ export async function getEmployerContext(userId: string): Promise<EmployerContex
   };
 }
 
+/** The plan feature that gives a company team seats (CV Enterprise). */
+export const MULTI_SEAT_FEATURE = 'feature.multi_seat';
+
+/** What the seat rule reads of an active plan: its features and its resources. */
+export interface SeatEntitlement {
+  features: ReadonlyArray<{ key: string; included: boolean }>;
+  resources: ReadonlyArray<{ unit: string; totalAllocated: number }>;
+}
+
+export interface TeamSeatAllowance {
+  /** Some active plan includes team seats */
+  multiSeat: boolean;
+  /** Seats in all, the owner's included; null: no cap */
+  limit: number | null;
+}
+
 /**
- * Whether the company's plan covers a member's seat: the plan includes team
- * seats (feature.multi_seat) and the seat fits under its SEAT cap. The owner
- * holds one seat; members hold theirs in the order they joined, suspended
- * ones included (they keep their seat). A plan without a cap (SEAT of 1 or
- * none) covers everyone. Nothing is stored: renewing the plan, adding seats
- * or removing someone gives the seat back at once.
+ * The team seats a company's active plans give (11 Nov 2026). Only plans
+ * with team seats (`feature.multi_seat`) count:
+ *   - one without a seat count gives seats without a cap (CV Enterprise as
+ *     staff grant it);
+ *   - otherwise the largest seat count among them, the owner's seat
+ *     included. Not their sum: a renewal bought before the plan ends is
+ *     active alongside it and would double the team. A count of 1 is one
+ *     seat (the owner's).
+ * Single-user plans (CV Lite, CV Pro: one seat each) neither cap a team nor
+ * add to it. Before this, seat counts were summed across every plan and a
+ * total of 1 meant no cap, so a CV Lite bought beside an Enterprise plan
+ * could shrink the team.
  */
-export async function seatCovered(
+export function teamSeatAllowance(entitlements: readonly SeatEntitlement[]): TeamSeatAllowance {
+  let multiSeat = false;
+  let limit = 1;
+  for (const ent of entitlements) {
+    if (!ent.features.some((f) => f.key === MULTI_SEAT_FEATURE && f.included)) continue;
+    const seats = ent.resources.find((r) => r.unit === 'SEAT');
+    if (!seats) return { multiSeat: true, limit: null };
+    multiSeat = true;
+    limit = Math.max(limit, seats.totalAllocated);
+  }
+  return { multiSeat, limit: multiSeat ? limit : 1 };
+}
+
+/**
+ * The member seats (not the owner's) an allowance covers: none without team
+ * seats, all without a cap, else the earliest joiners, suspended members
+ * included (they keep their seat).
+ */
+export async function membersCoveredBy(
   companyId: string,
   ownerUserId: string,
-  seatId: string
-): Promise<boolean> {
-  const { getActiveEntitlementsForUser } = await import('./entitlement.service');
-  const plan = await getActiveEntitlementsForUser(ownerUserId);
-  if (!plan.features['feature.multi_seat']) return false;
-  const cap = plan.resources.SEAT?.totalAllocated ?? 0;
-  if (cap <= 1) return true;
-  const covered = await prisma.employerTeamMember.findMany({
+  allowance: TeamSeatAllowance
+): Promise<Set<string> | 'ALL'> {
+  if (!allowance.multiSeat) return new Set();
+  if (allowance.limit === null) return 'ALL';
+  if (allowance.limit <= 1) return new Set();
+  const rows = await prisma.employerTeamMember.findMany({
     where: {
       companyId,
       status: { in: [TeamMemberStatus.ACTIVE, TeamMemberStatus.SUSPENDED] },
       userId: { not: ownerUserId },
     },
     orderBy: [{ joinedAt: 'asc' }, { id: 'asc' }],
-    take: cap - 1,
+    take: allowance.limit - 1,
     select: { id: true },
   });
-  return covered.some((s) => s.id === seatId);
+  return new Set(rows.map((r) => r.id));
+}
+
+/** The member seats the company's plans cover now. */
+export async function coveredMemberSeats(
+  companyId: string,
+  ownerUserId: string
+): Promise<Set<string> | 'ALL'> {
+  const { getActiveEntitlementsForUser } = await import('./entitlement.service');
+  const plan = await getActiveEntitlementsForUser(ownerUserId);
+  return membersCoveredBy(companyId, ownerUserId, teamSeatAllowance(plan.entitlements));
+}
+
+/**
+ * Whether the company's plan covers a member's seat (`teamSeatAllowance`):
+ * the owner holds one seat; members hold theirs in the order they joined,
+ * suspended ones included. Nothing is stored: renewing the plan, adding
+ * seats or removing someone gives the seat back at once.
+ */
+export async function seatCovered(
+  companyId: string,
+  ownerUserId: string,
+  seatId: string
+): Promise<boolean> {
+  const covered = await coveredMemberSeats(companyId, ownerUserId);
+  return covered === 'ALL' || covered.has(seatId);
 }
 
 /**

@@ -10,7 +10,7 @@ import { getContactVisibilitySet } from '../services/cv-unlock.service';
 import { blocksCompany } from '../utils/blocked-companies';
 import {
   CANDIDATE_CARD_SELECT,
-  LIVE_CANDIDATE,
+  DISCOVERABLE_CANDIDATE,
   toCandidateCard,
   withContactPaywall,
 } from '../services/candidate-visibility';
@@ -236,8 +236,9 @@ export const getRecommendedCandidates = async (
 
     const [profiles, applied] = await Promise.all([
       prisma.candidateProfile.findMany({
-        // Only accounts that are live: a deactivated or suspended one can't be contacted
-        where: { id: { in: candidateIds }, user: { isActive: true, isSuspended: false } },
+        // Only accounts that are live (a deactivated or suspended one can't be
+        // contacted) and that employers may find: not private, resume search on
+        where: { id: { in: candidateIds }, ...DISCOVERABLE_CANDIDATE },
         select: {
           id: true,
           userId: true,
@@ -395,10 +396,11 @@ export const getRecommendedCandidatesForEmployer = async (
     // Every match (the service returns at most 20), so the ones left out
     // below don't leave the list short
     const profiles = await prisma.candidateProfile.findMany({
-      // Only accounts that are live: a deactivated or suspended one can't be contacted
+      // Only accounts that are live (a deactivated or suspended one can't be
+      // contacted) and that employers may find: not private, resume search on
       where: {
         id: { in: recommendations.map((r) => r.candidateId) },
-        ...LIVE_CANDIDATE,
+        ...DISCOVERABLE_CANDIDATE,
       },
       select: CANDIDATE_CARD_SELECT,
     });

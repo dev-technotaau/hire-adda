@@ -354,6 +354,8 @@ export interface TrendingJob {
   location: string;
   company: { companyName: string; logo: string | null };
   viewCount: number;
+  /** How many times it was shared (job shares) */
+  shareCount?: number;
 }
 
 export interface TrendingSearch {

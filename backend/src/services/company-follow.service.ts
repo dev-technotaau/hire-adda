@@ -26,18 +26,24 @@ export interface FollowStatus {
 /**
  * Resolve a slug or id to a {companyId, companyUserId, companyName}.
  * Used by the controller layer to accept either form on the route.
+ * A hidden company (its owner turned off "Show company profile", or it is
+ * under review) is not found, unless `includeHidden`: its followers can
+ * still unfollow it.
  */
-export async function resolveCompanyRef(ref: {
-  id?: string;
-  slug?: string;
-}): Promise<{ id: string; userId: string | null; companyName: string } | null> {
+export async function resolveCompanyRef(
+  ref: {
+    id?: string;
+    slug?: string;
+  },
+  opts: { includeHidden?: boolean } = {}
+): Promise<{ id: string; userId: string | null; companyName: string } | null> {
   if (!ref.id && !ref.slug) return null;
   const company = await prisma.companyProfile.findFirst({
     where: ref.id ? { id: ref.id } : { slug: ref.slug },
     select: { id: true, userId: true, companyName: true, publicSearchable: true },
   });
   if (!company) return null;
-  if (!company.publicSearchable) return null;
+  if (!company.publicSearchable && !opts.includeHidden) return null;
   return { id: company.id, userId: company.userId, companyName: company.companyName };
 }
 
@@ -195,6 +201,9 @@ export async function listFollowedCompanies(input: ListFollowedCompaniesInput) {
             state: true,
             headquarters: true,
             companyType: true,
+            // false: the company hid its page since (its owner's choice, or
+            // a review): the card stays, without a link to the page
+            publicSearchable: true,
           },
         },
       },

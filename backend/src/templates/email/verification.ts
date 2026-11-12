@@ -75,10 +75,14 @@ export function verificationDecisionEmail(args: {
   link: string;
   /** The decision is about a company's verified badge */
   companyBadge: boolean;
+  /** A candidate's: what employers now see (or no longer see) on their profile */
+  candidateNote?: string | null;
 }): EmailTemplate {
   const name = esc(args.name || 'there');
   const label = esc(args.typeLabel);
   const note = args.comments ? esc(args.comments) : null;
+  const seen = args.candidateNote ? paragraph(esc(args.candidateNote)) : '';
+  const seenText = args.candidateNote ? ` ${args.candidateNote}` : '';
 
   switch (args.outcome) {
     case 'approved':
@@ -95,13 +99,14 @@ export function verificationDecisionEmail(args: {
               ? 'Your company now shows the <strong>Verified</strong> badge on its company page and on every job you post.'
               : `Your <strong>${label}</strong> verification has been approved.`
           )}
+          ${seen}
           ${note ? paragraph(`<strong>Note from our team:</strong> ${note}`) : ''}
           ${button('View verification', args.link)}
           ${signature()}
         `,
           `Your ${label} verification is approved.`
         ),
-        text: `Hi ${args.name || 'there'}, your ${args.typeLabel} verification is approved.${args.companyBadge ? ' Your company now shows the Verified badge.' : ''}${args.comments ? ` Note: ${args.comments}` : ''} ${args.link}`,
+        text: `Hi ${args.name || 'there'}, your ${args.typeLabel} verification is approved.${args.companyBadge ? ' Your company now shows the Verified badge.' : ''}${seenText}${args.comments ? ` Note: ${args.comments}` : ''} ${args.link}`,
       };
     case 'changes_requested':
       return {
@@ -133,13 +138,14 @@ export function verificationDecisionEmail(args: {
           ${dangerBox(
             `${args.companyBadge ? 'Your company no longer shows the <strong>Verified</strong> badge.' : `Your <strong>${label}</strong> verification was withdrawn.`}${note ? ` <strong>Reason:</strong> ${note}` : ''}`
           )}
+          ${seen}
           ${paragraph('You can submit a new verification request from your verification page. If you think this is a mistake, write to support@hireadda.in.')}
           ${button('Open verification', args.link)}
           ${signature()}
         `,
           `Your ${label} verification was revoked.`
         ),
-        text: `Hi ${args.name || 'there'}, your ${args.typeLabel} verification was revoked.${args.comments ? ` Reason: ${args.comments}` : ''} You can submit a new request: ${args.link}`,
+        text: `Hi ${args.name || 'there'}, your ${args.typeLabel} verification was revoked.${args.comments ? ` Reason: ${args.comments}` : ''}${seenText} You can submit a new request: ${args.link}`,
       };
     default:
       return {
@@ -161,4 +167,35 @@ export function verificationDecisionEmail(args: {
         text: `Hi ${args.name || 'there'}, your ${args.typeLabel} verification could not be approved.${args.comments ? ` Reason: ${args.comments}` : ''} You can submit a new request: ${args.link}`,
       };
   }
+}
+
+/**
+ * To a verified company's owner: the Verified badge lasts two years, and this
+ * one runs out soon (services/verification-maintenance.ts).
+ */
+export function verificationRenewalEmail(args: {
+  name: string | null;
+  /** "12 March 2028" */
+  expiresOn: string;
+  link: string;
+}): EmailTemplate {
+  const name = esc(args.name || 'there');
+  const expiresOn = esc(args.expiresOn);
+  return {
+    subject: `Renew your company verification before ${args.expiresOn}`,
+    html: emailLayout(
+      `
+      ${iconCircle('&#9200;', BRAND.warningLight)}
+      ${heading('Time to renew your verification')}
+      ${subtitle(`Your company's Verified badge runs out on ${expiresOn}.`)}
+      ${greeting(name)}
+      ${warningBox(`Verified companies verify again every two years. Send a new verification request before <strong>${expiresOn}</strong> to keep the <strong>Verified</strong> badge on your company page and jobs without a break.`)}
+      ${paragraph('It takes the same documents as before: your GST certificate, or for a company without GST, its PAN card and registration certificate. If the badge runs out first, our team checks each new job before it goes live until you are verified again.')}
+      ${button('Renew verification', args.link)}
+      ${signature()}
+    `,
+      `Your Verified badge runs out on ${expiresOn}.`
+    ),
+    text: `Hi ${args.name || 'there'}, your company's Verified badge runs out on ${args.expiresOn}. Verified companies verify again every two years: send a new verification request before then to keep the badge. ${args.link}`,
+  };
 }

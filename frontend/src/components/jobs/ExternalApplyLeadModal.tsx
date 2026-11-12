@@ -15,6 +15,7 @@ import {
   setApplyLeadCookie,
   type ApplyLeadDetails,
 } from '@/lib/apply-lead';
+import { formFailed, formSucceeded } from '@/lib/analytics/funnel';
 
 interface Props {
   onClose: () => void;
@@ -47,11 +48,14 @@ export default function ExternalApplyLeadModal({ onClose, onContinue, returnTo }
     e?.preventDefault();
     const found = applyLeadErrors(details);
     if (Object.keys(found).length > 0) {
+      formFailed('external_apply_lead', 'VALIDATION', { fields: Object.keys(found).length });
       setErrors(found);
       return;
     }
     rememberApplyLead(details);
     setApplyLeadCookie(details);
+    // The apply itself is counted by ExternalApplyLink (job_apply_external)
+    formSucceeded('external_apply_lead');
     onContinue();
   };
 
@@ -75,7 +79,12 @@ export default function ExternalApplyLeadModal({ onClose, onContinue, returnTo }
         </>
       }
     >
-      <form onSubmit={submit} noValidate className="space-y-4">
+      <form
+        onSubmit={submit}
+        noValidate
+        className="space-y-4"
+        data-track-form="external_apply_lead"
+      >
         <p className="text-sm text-[var(--text-secondary)]">
           Tell us who you are, then we&apos;ll take you to the employer&apos;s site to finish your
           application.

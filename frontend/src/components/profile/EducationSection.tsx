@@ -1,6 +1,7 @@
 'use client';
 
 import { Plus, Trash2 } from 'lucide-react';
+import { useSuggestionGroups } from '@/hooks/use-suggestion-groups';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Tooltip from '@/components/ui/Tooltip';
@@ -12,13 +13,22 @@ import {
   COURSE_TYPE_LABELS,
   GRADE_TYPE_LABELS,
   EDUCATION_LEVEL_LABELS,
-  SPECIFIC_DEGREE_LABELS,
-  EDUCATION_BOARD_LABELS,
   TWELFTH_STREAM_LABELS,
+  getBoardsForLevel,
   getDegreesForLevel,
   getLevelsAtOrBelow,
+  getMediumsFor,
 } from '@/constants/enums';
 import { INDIAN_STATES } from '@/constants/suggestions';
+import {
+  branchPlaceholderFor,
+  branchSuggestionsFor,
+  degreePlaceholderFor,
+  degreeSuggestionsFor,
+  gradePlaceholderFor,
+  specializationPlaceholderFor,
+  specializationSuggestionsFor,
+} from '@/constants/education-suggestions';
 import { resetEducationEntryForLevel } from '@/utils/education';
 import type { ProfileSectionProps } from './types';
 import type { EducationEntry, UpdateCandidateRequest } from '@/types/candidate';
@@ -28,6 +38,8 @@ function toSelectOptions(labels: Record<string, string>): SelectOption[] {
 }
 
 export default function EducationSection({ form, updateField }: ProfileSectionProps) {
+  // Contextual lists as admins keep them (re-renders when they load)
+  useSuggestionGroups();
   const addEducation = () => {
     const newEd: EducationEntry = {
       educationLevel: '',
@@ -156,6 +168,11 @@ export default function EducationSection({ form, updateField }: ProfileSectionPr
                     : 'institution'
                 }
                 label="Institution"
+                placeholder={
+                  edu.educationLevel === 'TENTH' || edu.educationLevel === 'TWELFTH'
+                    ? 'e.g. Delhi Public School'
+                    : 'e.g. IIT Bombay'
+                }
                 value={edu.institution}
                 onChange={(val) => updateEducation(i, { institution: val })}
                 required
@@ -164,7 +181,7 @@ export default function EducationSection({ form, updateField }: ProfileSectionPr
                 {edu.educationLevel === 'TENTH' || edu.educationLevel === 'TWELFTH' ? (
                   <Select
                     label="Board"
-                    options={toSelectOptions(EDUCATION_BOARD_LABELS)}
+                    options={getBoardsForLevel(edu.educationLevel, edu.degree)}
                     value={edu.degree}
                     onChange={(val) =>
                       updateEducation(i, {
@@ -175,18 +192,22 @@ export default function EducationSection({ form, updateField }: ProfileSectionPr
                     placeholder="Select board"
                   />
                 ) : (
+                  // The degrees this level offers come first
                   <ServerSuggestionInput
                     category="degree"
                     label="Degree"
+                    placeholder={degreePlaceholderFor(edu.educationLevel)}
+                    contextual={degreeSuggestionsFor(edu.educationLevel)}
                     value={edu.degree}
                     onChange={(val) => updateEducation(i, { degree: val })}
                     required
                   />
                 )}
                 {edu.educationLevel === 'TENTH' ? (
+                  // The language the school taught in (12th takes a stream)
                   <Select
                     label="Medium"
-                    options={toSelectOptions(TWELFTH_STREAM_LABELS)}
+                    options={getMediumsFor(edu.field)}
                     value={edu.field}
                     onChange={(val) => updateEducation(i, { field: val as string })}
                     placeholder="Select medium (optional)"
@@ -200,9 +221,12 @@ export default function EducationSection({ form, updateField }: ProfileSectionPr
                     placeholder="Select stream"
                   />
                 ) : (
+                  // The branches the degree offers come first
                   <ServerSuggestionInput
                     category="field_of_study"
-                    label="Field of Study"
+                    label="Branch / Major"
+                    placeholder={branchPlaceholderFor(edu.degree)}
+                    contextual={branchSuggestionsFor(edu.degree)}
                     value={edu.field}
                     onChange={(val) => updateEducation(i, { field: val })}
                     required
@@ -234,7 +258,7 @@ export default function EducationSection({ form, updateField }: ProfileSectionPr
                 />
               </div>
               {edu.educationLevel !== 'TENTH' && edu.educationLevel !== 'TWELFTH' && (
-                <div className="grid gap-3 sm:grid-cols-3">
+                <div className="grid gap-3 sm:grid-cols-2">
                   <Select
                     label="Course Type"
                     options={toSelectOptions(COURSE_TYPE_LABELS)}
@@ -244,28 +268,32 @@ export default function EducationSection({ form, updateField }: ProfileSectionPr
                     }
                     placeholder="Select type"
                   />
+                  {/* The branch's specializations come first */}
                   <ServerSuggestionInput
                     category="field_of_study"
                     label="Specialization"
+                    contextual={specializationSuggestionsFor(edu.field)}
                     value={edu.specialization || ''}
                     onChange={(v) => updateEducation(i, { specialization: v })}
                     onSelect={(v) => updateEducation(i, { specialization: v })}
-                    placeholder="e.g. Machine Learning"
-                  />
-                  <Select
-                    label="Grade Type"
-                    options={toSelectOptions(GRADE_TYPE_LABELS)}
-                    value={edu.gradeType || ''}
-                    onChange={(v) =>
-                      updateEducation(i, { gradeType: v as EducationEntry['gradeType'] })
-                    }
-                    placeholder="Select type"
+                    placeholder={specializationPlaceholderFor(edu.field)}
                   />
                 </div>
               )}
-              <div className="grid gap-3 sm:grid-cols-2">
+              {/* Every level, as in onboarding: the grade's example follows the type */}
+              <div className="grid gap-3 sm:grid-cols-3">
+                <Select
+                  label="Grade Type"
+                  options={toSelectOptions(GRADE_TYPE_LABELS)}
+                  value={edu.gradeType || ''}
+                  onChange={(v) =>
+                    updateEducation(i, { gradeType: v as EducationEntry['gradeType'] })
+                  }
+                  placeholder="Select type"
+                />
                 <Input
                   label="Grade/GPA"
+                  placeholder={gradePlaceholderFor(edu.gradeType)}
                   value={edu.grade || ''}
                   onChange={(e) => updateEducation(i, { grade: e.target.value })}
                 />

@@ -358,6 +358,7 @@ export default function ApplicationMonitoringPage() {
           <div className="flex flex-col gap-4 sm:flex-row sm:items-end">
             <div className="flex-1">
               <Input
+                type="search"
                 placeholder="Search by candidate, job title..."
                 value={keyword}
                 onChange={(e) => {

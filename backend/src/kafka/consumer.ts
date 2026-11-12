@@ -160,14 +160,14 @@ async function handleJobPosted(data: any): Promise<void> {
 async function handleApplicationSubmitted(data: any): Promise<void> {
   // Notification is already sent via notificationService.notifyNewApplication()
   // in job.service.ts (multi-channel: in_app, fcm, web_push, email).
-  // This handler only logs; webhooks/BigQuery are dispatched by routeByEventType.
+  // This handler only logs; BigQuery is streamed by routeByEventType and webhooks go from publishEvent.
   logger.info(`Application submitted event processed: ${data.applicationId}`);
 }
 
 async function handleApplicationStatusChanged(data: any): Promise<void> {
   // Notification is already sent via notificationService.notifyApplicationStatusChange()
   // in job.service.ts (multi-channel: in_app, fcm, web_push, email, whatsapp).
-  // This handler only logs; webhooks/BigQuery are dispatched by routeByEventType.
+  // This handler only logs; BigQuery is streamed by routeByEventType and webhooks go from publishEvent.
   logger.info(`Application status changed event processed: ${data.applicationId} → ${data.status}`);
 }
 
@@ -175,33 +175,15 @@ async function handleProfileUpdated(data: any): Promise<void> {
   // Matching is queued by candidateService.updateProfile itself (debounced per
   // candidate). Queuing it here too ran it twice for every save, and the two
   // runs could race into duplicate digests. This handler only logs;
-  // webhooks/BigQuery are dispatched by routeByEventType.
+  // BigQuery is streamed by routeByEventType; webhooks go from publishEvent.
   logger.info(`Profile updated event processed: ${data.userId}`);
 }
 
-/**
- * Dispatch webhook events for relevant Kafka topics (fire-and-forget).
+/*
+ * Webhooks are no longer sent from here (11 Nov 2026): `publishEvent` sends
+ * them where the event happens (services/webhooks/emit.ts), whether or not
+ * Kafka takes it. Sending them here as well would deliver each event twice.
  */
-async function dispatchWebhook(eventType: string, data: any): Promise<void> {
-  const eventMap: Record<string, string> = {
-    [KafkaTopics.JOB_POSTED]: 'job.posted',
-    [KafkaTopics.JOB_UPDATED]: 'job.updated',
-    [KafkaTopics.JOB_CLOSED]: 'job.closed',
-    [KafkaTopics.APPLICATION_SUBMITTED]: 'application.submitted',
-    [KafkaTopics.APPLICATION_STATUS_CHANGED]: 'application.status_changed',
-    [KafkaTopics.PROFILE_UPDATED]: 'candidate.profile_updated',
-    [KafkaTopics.COMPANY_PROFILE_UPDATED]: 'company.profile_updated',
-    [KafkaTopics.COMPANY_VERIFIED]: 'company.verified',
-    [KafkaTopics.VERIFICATION_APPROVED]: 'verification.approved',
-    [KafkaTopics.VERIFICATION_REJECTED]: 'verification.rejected',
-  };
-
-  const webhookEvent = eventMap[eventType];
-  if (webhookEvent) {
-    const { webhookService } = await import('../services/webhook.service');
-    webhookService.dispatch(webhookEvent, data).catch(() => {});
-  }
-}
 
 /**
  * Route a message to the appropriate handler based on the eventType field.
@@ -272,8 +254,7 @@ function pushToEventBuffer(eventType: string, topic: string, key: string | null)
 }
 
 async function routeByEventType(eventType: string, data: any): Promise<void> {
-  // Dispatch webhook events (fire-and-forget)
-  dispatchWebhook(eventType, data).catch(() => {});
+  // Webhooks: sent by publishEvent itself (services/webhooks/emit.ts)
   // Stream to BigQuery (fire-and-forget)
   streamToBigQuery(eventType, data).catch(() => {});
 

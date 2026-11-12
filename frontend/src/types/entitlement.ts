@@ -87,6 +87,8 @@ export const FEATURE_KEYS = {
   CONTACT_DETAILS: 'feature.contact_details',
   BULK_DOWNLOAD: 'feature.bulk_download',
   MULTI_SEAT: 'feature.multi_seat',
+  /** Webhooks & API keys (backend services/webhooks/plan.ts) */
+  WEBHOOKS_API: 'feature.webhooks_api',
   TOP_LISTING_BOOST: 'feature.top_listing_boost',
   TOP_SEARCH_VISIBILITY: 'feature.top_search_visibility',
   UNLIMITED_APPLICATIONS: 'feature.unlimited_applications',

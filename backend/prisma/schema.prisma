@@ -109,6 +109,7 @@ model User {
   // Verifications
   verificationRequests  VerificationRequest[] @relation("UserVerifications")
   reviewedVerifications VerificationRequest[] @relation("AdminReviews")
+  gstRechecksDone       GstRecheck[]          @relation("GstRechecksDone")
   verificationEvents    VerificationEvent[]   @relation("VerificationEventActor")
 
   // Notifications, Drafts, Devices
@@ -243,6 +244,10 @@ model User {
   externalApplyLeads   ExternalApplyLead[]
   jobReports           JobReport[]           @relation("JobReportsFiled")
 
+  // Job links they shared, and the shared links they opened
+  jobShares      JobShare[]      @relation("JobShareSharer")
+  jobShareEvents JobShareEvent[] @relation("JobShareEventUser")
+
   @@index([email])
   @@index([role])
   @@index([emailVerificationToken])
@@ -283,8 +288,10 @@ model Session {
   updatedAt  DateTime @default(now()) @updatedAt
   lastSeenAt DateTime @default(now())
 
-  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
-  refreshTokens RefreshToken[]
+  user              User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  refreshTokens     RefreshToken[]
+  pushSubscriptions PushSubscription[]
+  deviceTokens      DeviceToken[]
 
   @@index([userId])
   @@index([isActive])
@@ -766,6 +773,14 @@ enum GenderPreference {
   OTHER
 }
 
+/// Who may see a candidate's profile (CandidateProfile.profileVisibility)
+enum CandidateProfileVisibility {
+  /// Every employer with access to the CV database
+  EMPLOYERS
+  /// Only the employers the candidate applied to
+  PRIVATE
+}
+
 enum DrivingLicenseType {
   NONE
   TWO_WHEELER
@@ -926,6 +941,15 @@ model CandidateProfile {
   isVeteran          Boolean             @default(false)
   blockedCompanies   String[]            @default([])
 
+  // Who may see the profile (Settings → Privacy, 11 Nov 2026;
+  // services/candidate-visibility.ts). PRIVATE: only the employers the
+  // candidate applied to, and out of every employer search and suggestion.
+  profileVisibility CandidateProfileVisibility @default(EMPLOYERS)
+  /// "Allow employers to search your resume": off keeps the candidate out of
+  /// the CV search, similar candidates, recommendations and Assisted Hiring
+  /// shortlists; employers they applied to, saved or unlocked keep them
+  resumeSearchable  Boolean                    @default(true)
+
   // Skills & Education (JSON for flexibility)
   skills                  String[]
   languages               String[]
@@ -1067,12 +1091,20 @@ model CompanyProfile {
   stockTicker      String? // Stock exchange ticker symbol
 
   // Registration & Verification
-  gstNumber   String? @unique
-  cinNumber   String? @unique // Corporate Identity Number (India)
-  panNumber   String?
-  llpinNumber String? // LLP Identification Number (MCA, format AAA-9999)
-  tanNumber   String? // Tax Deduction Account Number (format AAAA99999A)
-  isVerified  Boolean @default(false)
+  gstNumber          String?      @unique
+  cinNumber          String?      @unique // Corporate Identity Number (India)
+  panNumber          String?
+  llpinNumber        String? // LLP Identification Number (MCA, format AAA-9999)
+  tanNumber          String? // Tax Deduction Account Number (format AAAA99999A)
+  isVerified         Boolean      @default(false)
+  /// When the current Verified badge was granted (an approval or a company
+  /// claim). It lasts two years, then the company verifies again
+  /// (services/verification-maintenance.ts).
+  verifiedAt         DateTime?
+  /// The "renew your verification" reminder for the current badge went out
+  reverifyRemindedAt DateTime?
+  /// Re-checks of its GSTIN after verification (super-admin decided)
+  gstRechecks        GstRecheck[]
 
   // Company integrity (services/company-integrity.service.ts). UNDER_REVIEW:
   // its identity collides with a verified company and is being checked, so
@@ -1193,6 +1225,9 @@ model CompanyProfile {
   identityCasesAsSubject CompanyIdentityCase[] @relation("IdentityCaseSubject")
   identityCasesAsMatched CompanyIdentityCase[] @relation("IdentityCaseMatched")
   joinRequests           CompanyJoinRequest[]
+  // Integrations (11 Nov 2026, services/webhooks): the company's webhook URLs and API keys
+  webhookEndpoints       WebhookEndpoint[]
+  apiKeys                ApiKey[]
 
   @@index([userId])
   @@index([origin, claimStatus])
@@ -1364,6 +1399,10 @@ model JobPost {
 
   // Lifecycle
   closedReason          String? // "EXPIRED", "FILLED", "CANCELLED"
+  /// Why staff took the live job down (closedReason CLOSED_BY_ADMIN, 11 Nov
+  /// 2026): told to the employer, shown on their job page. Never public.
+  /// Cleared when the job goes live again.
+  closedNote            String?   @db.Text
   closedAt              DateTime?
   expiresAt             DateTime?
   lastExpirationWarning DateTime? // Last time an expiration warning was sent
@@ -1420,6 +1459,9 @@ model JobPost {
   changeEvents         IngestChangeEvent[]
   /// Each time it was sent for review before going live (newest last)
   reviews              JobReview[]
+  /// Links to it that people shared (JobShare); counted here, never a column
+  /// on this table (a JobPost write would re-sync search)
+  shares               JobShare[]
 
   @@index([origin, status])
   @@index([sourceId, status])
@@ -1646,12 +1688,18 @@ model VerificationRequest {
   resubmittedAt     DateTime?
   resubmissionCount Int       @default(0)
 
+  /// The files were deleted under the retention rule (the row, hashes and
+  /// details stay; services/verification-maintenance.ts)
+  documentsPurgedAt DateTime?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  user     User                @relation("UserVerifications", fields: [userId], references: [id], onDelete: Cascade)
-  reviewer User?               @relation("AdminReviews", fields: [reviewedBy], references: [id], onDelete: SetNull)
-  events   VerificationEvent[]
+  user      User                   @relation("UserVerifications", fields: [userId], references: [id], onDelete: Cascade)
+  reviewer  User?                  @relation("AdminReviews", fields: [reviewedBy], references: [id], onDelete: SetNull)
+  events    VerificationEvent[]
+  // A company account's identity verification: the company's own papers
+  documents VerificationDocument[]
 
   @@index([userId])
   @@index([status])
@@ -1660,6 +1708,77 @@ model VerificationRequest {
   @@index([priority])
   @@index([status, slaDeadline])
   @@index([documentSha256])
+}
+
+/// What an extra verification document is. The request's own document (the
+/// GST certificate, or the person's ID) stays on VerificationRequest.
+enum VerificationDocumentKind {
+  /// The company's PAN card (a sole proprietorship's is the proprietor's)
+  COMPANY_PAN
+  /// Certificate of incorporation or registration (MCA, LLP, partnership
+  /// deed, Udyam, shop and establishment…)
+  REGISTRATION_CERTIFICATE
+  /// On company letterhead, signed by a director, partner or the owner,
+  /// authorising the requester to act for the company
+  AUTHORISATION_LETTER
+}
+
+/// The company's papers on a company account's identity verification: its
+/// PAN card, its registration certificate and, unless the requester owns or
+/// directs it, a letter authorising them (the rules a company claim follows
+/// too).
+model VerificationDocument {
+  id         String                   @id @default(uuid())
+  requestId  String
+  kind       VerificationDocumentKind
+  /// Private R2 object key; never sent to a client (the API sends the file
+  /// itself). Null once the file is deleted under the retention rule.
+  storageKey String?
+  fileName   String
+  mimeType   String
+  sizeBytes  Int
+  /// The same file sent from another account is flagged to reviewers
+  sha256     String
+  /// What the file itself says (utils/document-forensics.ts), for reviewers
+  forensics  Json?
+  createdAt  DateTime                 @default(now())
+
+  request VerificationRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+
+  /// One of each kind per request: a resubmission replaces it
+  @@unique([requestId, kind])
+  @@index([sha256])
+}
+
+/// How a verified company's GSTIN was re-checked
+enum GstRecheckMethod {
+  /// The registry API (a paid lookup a super admin chose to run)
+  REGISTRY
+  /// By hand on the GST portal, recorded by a super admin
+  MANUAL
+}
+
+/// A re-check of a verified company's GSTIN. A daily job lists the companies
+/// due one (verification-maintenance.ts) and alerts super admins; it never
+/// calls the paid registry itself. A super admin then checks each, by API or
+/// by hand.
+model GstRecheck {
+  id          String           @id @default(uuid())
+  companyId   String
+  gstin       String
+  method      GstRecheckMethod
+  /// The registry's words ("Active", "Cancelled"…) or what the super admin found
+  status      String?
+  /// Whether the registration is active (null: couldn't tell)
+  active      Boolean?
+  note        String?
+  checkedById String?
+  createdAt   DateTime         @default(now())
+
+  company   CompanyProfile @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  checkedBy User?          @relation("GstRechecksDone", fields: [checkedById], references: [id], onDelete: SetNull)
+
+  @@index([companyId, createdAt])
 }
 
 /// One step in a verification request's history: submitted, decided, revoked,
@@ -2369,13 +2488,228 @@ model SearchHistory {
   @@index([searchType, lastSeenAt])
 }
 
+/// A search people saw, and each result they opened from it (search
+/// insights, 10 Nov 2026). The search pages send them as people browse
+/// (services/search-events.service.ts); staff read them only in aggregate at
+/// /super-admin/search-insights. Kept 180 days (search-history sweep).
+model SearchEvent {
+  id             String             @id @default(uuid())
+  kind           SearchEventKind
+  /// One search as shown, all its pages; its clicks carry the same id
+  searchId       String
+  surface        SearchEventSurface
+  /// Lower case and trimmed, at most 200 characters; null when browsing
+  query          String?
+  location       String?
+  /// SEARCH: results found (after any correction); CLICK: null
+  resultCount    Int?
+  page           Int?
+  /// The words searched instead, when the typed ones found nothing
+  correctedQuery String?
+  /// Nothing had every word: results matched some of them
+  relaxed        Boolean            @default(false)
+  /// Ranked for the signed-in candidate's profile
+  personalized   Boolean            @default(false)
+  /// CLICK: the job, candidate profile or company opened
+  resultId       String?
+  /// CLICK: its place in the results (1 = first, counting earlier pages)
+  position       Int?
+  /// FEEDBACK: how relevant the results felt ("How relevant do you find these
+  /// jobs?"): 1 not useful, 2 neutral, 3 very useful
+  rating         Int?
+  /// Null when the person declined analytics, or for a guest without a session
+  userId         String?
+  sessionId      String?
+  createdAt      DateTime           @default(now())
+
+  @@index([kind, createdAt])
+  @@index([surface, kind, createdAt])
+  @@index([searchId])
+  @@index([query])
+  @@index([resultId])
+}
+
+/// Hire Adda's own measurement (conversion tracking, 12 Nov 2026): funnel
+/// steps, forms, calls and conversions, kept first-party so ad blockers and
+/// a declined third-party tag never hide them (src/tracking). The browser
+/// sends WEB rows through the BFF beacon route (/api/track); the API records
+/// SERVER rows itself where it knows for certain (a sign-up, a payment).
+/// Staff read them at /super-admin/conversions. Raw rows are kept for the
+/// days set there (TrackingSetting `retention`, 180 by default).
+model TrackingEvent {
+  id          String   @id @default(uuid())
+  /// The catalogue's name: sign_up, funnel_step, form_submit, call_click…
+  name        String
+  /// conversion | funnel | form | engagement (src/tracking/catalog.ts)
+  category    String
+  /// The funnel or form it belongs to, the lead's kind, the plan bought…
+  subject     String?
+  /// The funnel step, the form field left or the error code, the link's place…
+  step        String?
+  stepIndex   Int?
+  /// The browser, by a first-party cookie: only with analytics consent
+  visitorId   String?
+  /// The visit (or, without consent, the open page): what funnels count by
+  sessionId   String?
+  userId      String?
+  role        String?
+  /// WEB (the browser) or SERVER (the API; what conversion totals count)
+  source      String   @default("WEB")
+  /// Server events once per thing (`purchase:<orderId>`): retries can't double them
+  dedupeKey   String?  @unique
+  /// The page, without its query string
+  path        String?
+  /// The referring site's host only
+  referrer    String?
+  /// The visit's first touch (no personal data): campaign parameters, the
+  /// kind of ad click id, where the visit landed
+  utmSource   String?
+  utmMedium   String?
+  utmCampaign String?
+  utmTerm     String?
+  utmContent  String?
+  clickIdType String?
+  landingPath String?
+  /// mobile | tablet | desktop, from the user agent
+  device      String?
+  value       Decimal? @db.Decimal(14, 2)
+  currency    String?
+  /// A few flat values the catalogue allows for the event (never personal data)
+  props       Json?
+  createdAt   DateTime @default(now())
+
+  @@index([name, createdAt])
+  @@index([category, createdAt])
+  @@index([subject, name, createdAt])
+  @@index([sessionId])
+  @@index([visitorId])
+  @@index([userId, createdAt])
+  @@index([source, name, createdAt])
+  @@index([createdAt])
+}
+
+/// Conversion-tracking settings staff keep at /super-admin/conversions (12 Nov
+/// 2026): Google Ads conversion ID and labels, LinkedIn and X conversion ids,
+/// the Meta Conversions API, how long raw events are kept. One row per key
+/// (src/tracking/settings.ts); secrets are stored encrypted.
+model TrackingSetting {
+  key       String   @id
+  value     Json
+  updatedBy String?
+  updatedAt DateTime @updatedAt
+}
+
+/// SEARCH: a page of results shown; CLICK: a result opened; FEEDBACK: how
+/// relevant the results felt, answered on the page (12 Nov 2026)
+enum SearchEventKind {
+  SEARCH
+  CLICK
+  FEEDBACK
+}
+
+/// Where a search was made: the public job search, a signed-in candidate's,
+/// an employer's CV search, the company directory
+enum SearchEventSurface {
+  JOBS
+  CANDIDATE_JOBS
+  CANDIDATES
+  COMPANIES
+}
+
+/// A job link someone shared (10 Nov 2026): one row per link made, its code
+/// the `ref` in the address (`/jobs/{slug}?ref={code}`). What followed is
+/// in JobShareEvent (opens, sign-ins) and, for applications, saves and apply
+/// click-outs, in their own tables (services/job-share.service.ts).
+model JobShare {
+  id            String         @id @default(uuid())
+  /// The link's `ref`: 10 letters and digits, made in the sharer's browser
+  code          String         @unique
+  jobId         String
+  /// The account that shared; null for a guest
+  sharerId      String?
+  /// Their role then (CANDIDATE, EMPLOYER, ADMIN, SUPER_ADMIN)
+  sharerRole    String?
+  /// A guest's monthly anonymous id (ingest/privacy anonIdFor): tells their
+  /// own opens apart. Null when they declined analytics.
+  sharerAnonId  String?
+  /// WHATSAPP, LINKEDIN, X, FACEBOOK, TELEGRAM, EMAIL, COPY_LINK or NATIVE
+  /// (the device's share sheet)
+  channel       String
+  /// Where the button was (JOB_PAGE, JOB_CARD, SAVED_JOBS, EMPLOYER_JOBS…)
+  surface       String
+  /// CANCELLED: the share sheet was opened and closed without sharing
+  status        JobShareStatus @default(SHARED)
+  /// The shared link this person arrived through (passing the job on)
+  parentId      String?
+  /// Opens by anyone but the sharer, and the first and latest
+  openCount     Int            @default(0)
+  firstOpenedAt DateTime?
+  lastOpenedAt  DateTime?
+  createdAt     DateTime       @default(now())
+
+  job      JobPost         @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  sharer   User?           @relation("JobShareSharer", fields: [sharerId], references: [id], onDelete: SetNull)
+  parent   JobShare?       @relation("JobShareChain", fields: [parentId], references: [id], onDelete: SetNull)
+  children JobShare[]      @relation("JobShareChain")
+  events   JobShareEvent[]
+
+  @@index([jobId, createdAt])
+  @@index([sharerId, createdAt])
+  @@index([createdAt])
+  @@index([parentId])
+  @@index([sharerAnonId])
+}
+
+/// What happened to a shared link: each open, and a sign-up or sign-in
+/// after one. Kept 2 years (jobs/search-history.worker.ts).
+model JobShareEvent {
+  id           String            @id @default(uuid())
+  shareId      String
+  kind         JobShareEventKind
+  /// The person's account: signed in when they opened it, or when they
+  /// signed in afterwards
+  userId       String?
+  /// A guest's monthly anonymous id; null when they declined analytics
+  anonId       String?
+  /// Links a guest's open to their sign-in later; kept in their browser only
+  /// when they accepted analytics cookies
+  visitorToken String?
+  /// The sharer opening their own link (left out of every count)
+  self         Boolean           @default(false)
+  /// mobile or desktop
+  device       String?
+  /// The site the link was opened from, when the browser says
+  referrerHost String?
+  createdAt    DateTime          @default(now())
+
+  share JobShare @relation(fields: [shareId], references: [id], onDelete: Cascade)
+  user  User?    @relation("JobShareEventUser", fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([shareId, kind, createdAt])
+  @@index([kind, createdAt])
+  @@index([userId, createdAt])
+  @@index([anonId, createdAt])
+  @@index([visitorToken])
+}
+
+enum JobShareStatus {
+  SHARED
+  CANCELLED
+}
+
+enum JobShareEventKind {
+  OPEN
+  SIGNED_UP
+  SIGNED_IN
+}
+
 /// A search document waiting to be refreshed. Database triggers on JobPost,
 /// CandidateProfile, CompanyProfile and User write one note per changed row,
 /// whoever changes it (migration 20261012180000_search_sync_queue); the worker
 /// leader applies and clears them (services/search-sync.ts). A row changed
 /// again before then keeps a single note, with a new `seq`.
 model SearchSyncQueue {
-  /// 'job', 'candidate' or 'employer'
+  /// 'job', 'candidate', 'employer' or 'suggestion'
   kind      String
   entityId  String
   seq       BigInt   @default(autoincrement())
@@ -2383,6 +2717,139 @@ model SearchSyncQueue {
 
   @@id([kind, entityId])
   @@index([seq])
+}
+
+// --- Suggestion lists (11 Nov 2026) ---
+// The values every typed field suggests (skills, places, job titles, schools…),
+// one list per category: the starter lists, what people and job feeds use,
+// and what admins create, review, merge and edit (/super-admin/suggestions).
+// The `suggestions` search index is built from here (services/suggestions).
+
+/// One value of a suggestion list
+model SuggestionEntry {
+  id           String            @id @default(uuid())
+  /// The list: skill, location, job_title… (services/suggestions/text.ts)
+  category     String
+  /// As offered
+  text         String
+  /// The same value however it's written (suggestionKeyOf): one entry per value per list
+  key          String
+  status       SuggestionStatus  @default(PENDING)
+  source       SuggestionSource
+  /// A merged entry is another spelling of this one: its uses count there, and typing it saves that
+  mergedIntoId String?
+  mergedInto   SuggestionEntry?  @relation("SuggestionMerge", fields: [mergedIntoId], references: [id], onDelete: SetNull)
+  spellings    SuggestionEntry[] @relation("SuggestionMerge")
+  /// Places: the country code ('IN') and the state or region
+  region       String?
+  parent       String?
+  /// Listed ahead of other matches
+  pinned       Boolean           @default(false)
+
+  /// Who uses it now, each counted once (SuggestionUse): candidates
+  candidateCount Int       @default(0)
+  /// Companies run by people (not the ones job feeds created)
+  companyCount   Int       @default(0)
+  /// Open jobs, native and external
+  jobCount       Int       @default(0)
+  /// Of those, the external jobs and the companies job feeds created
+  feedCount      Int       @default(0)
+  /// Candidates and companies run by people: who the "2 people" rule counts
+  peopleCount    Int       @default(0)
+  /// Everyone using it: people, open jobs and feed-made companies
+  useCount       Int       @default(0)
+  /// Offered to everyone: approved, or waiting with 2+ people or an open job using it
+  live           Boolean   @default(false)
+  /// When a record last started using it
+  lastUsedAt     DateTime?
+
+  reviewedById String?
+  reviewedAt   DateTime?
+  reviewNote   String?
+  createdById  String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  uses       SuggestionUse[]       @relation("SuggestionUseCounted")
+  rawUses    SuggestionUse[]       @relation("SuggestionUseWritten")
+  groupItems SuggestionGroupItem[]
+
+  @@unique([category, key])
+  @@index([category, live, useCount])
+  @@index([status, source, createdAt])
+  @@index([mergedIntoId])
+  @@index([updatedAt])
+}
+
+/// A record using a list's value: a candidate, a company or an open job, each counted once
+model SuggestionUse {
+  ownerKind  SuggestionOwnerKind
+  ownerId    String
+  /// The field it's in (services/suggestions/fields.ts)
+  field      String
+  /// The entry its spelling is
+  rawEntryId String
+  rawEntry   SuggestionEntry     @relation("SuggestionUseWritten", fields: [rawEntryId], references: [id], onDelete: Cascade)
+  /// The entry it counts for: the one a merged spelling belongs to, else the same
+  entryId    String
+  entry      SuggestionEntry     @relation("SuggestionUseCounted", fields: [entryId], references: [id], onDelete: Cascade)
+  /// An external job or a company a job feed created: not a person
+  fromFeed   Boolean             @default(false)
+  createdAt  DateTime            @default(now())
+
+  @@id([ownerKind, ownerId, field, rawEntryId])
+  @@index([entryId, ownerKind])
+  @@index([rawEntryId])
+}
+
+/// An entry of a contextual list: the degrees a level offers, a certification's issuers…
+model SuggestionGroupItem {
+  /// The list's key (data/suggestion-groups.ts)
+  groupKey  String
+  entryId   String
+  entry     SuggestionEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  position  Int
+  createdAt DateTime        @default(now())
+
+  @@id([groupKey, entryId])
+  @@index([groupKey, position])
+  @@index([entryId])
+}
+
+/// A starter value, spelling or contextual list already brought in: never brought in again,
+/// so what admins delete, reject or rename stays as they left it
+model SuggestionSeedMark {
+  /// 'entry:<list>:<key>', 'alias:<list>:<key>' or 'group:<key>'
+  key       String   @id
+  createdAt DateTime @default(now())
+}
+
+enum SuggestionStatus {
+  /// Not reviewed: offered to others once 2 people or an open job use it
+  PENDING
+  /// Offered to everyone
+  APPROVED
+  /// Offered to no one
+  REJECTED
+  /// Another spelling of `mergedInto`
+  MERGED
+}
+
+enum SuggestionSource {
+  /// The starter lists
+  SEED
+  /// Added by an admin
+  ADMIN
+  /// First used by a candidate, an employer or a job they posted
+  USER
+  /// First used by an external job or a company a job feed created
+  JOB_FEED
+}
+
+enum SuggestionOwnerKind {
+  CANDIDATE
+  COMPANY
+  JOB
 }
 
 // --- Profile Views ---
@@ -2466,11 +2933,17 @@ model PushSubscription {
   p256dh    String
   auth      String
   userAgent String?
+  /// The sign-in this browser subscribed under: ending that session deletes
+  /// the subscription (session.service endSessions), so a signed-out browser
+  /// stops getting the account's notifications. Null: subscribed before 11 Nov 2026.
+  sessionId String?
   createdAt DateTime @default(now())
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  session Session? @relation(fields: [sessionId], references: [id], onDelete: Cascade)
 
   @@index([userId])
+  @@index([sessionId])
 }
 
 // --- Device Tokens (FCM) ---
@@ -2481,12 +2954,16 @@ model DeviceToken {
   token      String   @unique
   platform   String? // "android", "ios", "web"
   deviceName String?
+  /// The sign-in the device registered under: ending that session deletes the token
+  sessionId  String?
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  session Session? @relation(fields: [sessionId], references: [id], onDelete: Cascade)
 
   @@index([userId])
+  @@index([sessionId])
 }
 
 // --- Job-Candidate Match Notifications (Tracking multi-channel notifications) ---
@@ -2546,44 +3023,138 @@ model WebAuthnCredential {
 
 // --- Webhook Endpoints ---
 
+/// An HTTPS URL Hire Adda sends events to (services/webhooks, v2 11 Nov 2026).
+/// A company's endpoints belong to the company: everyone there with the
+/// Integrations permission sees and manages them. A staff endpoint (no
+/// company) receives every company's events.
 model WebhookEndpoint {
   id              String    @id @default(cuid())
+  /// Who added it
   userId          String
   url             String
+  /// The signing secret, encrypted (utils/encryption); rows from before v2 hold it in plain text
   secret          String
   events          String[]
+  /// The company's own switch
   isActive        Boolean   @default(true)
   description     String?
+  /// Failed delivery attempts in a row (0 after any success)
   failureCount    Int       @default(0)
   lastTriggeredAt DateTime?
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
+  /// The company whose events it receives; null for a staff (platform) endpoint
+  companyId               String?
+  /// The secret's last 4 characters, to tell secrets apart
+  secretHint              String?
+  /// The secret before the last rotation (encrypted): messages carry a signature with it too until it expires
+  previousSecret          String?
+  previousSecretExpiresAt DateTime?
+  secretRotatedAt         DateTime?
+  /// When the current run of failures began (null while deliveries succeed)
+  failingSince            DateTime?
+  lastSuccessAt           DateTime?
+  lastFailureAt           DateTime?
+  /// The last failure's short reason; the receiver's reply is never kept
+  lastError               String?
+  /// Switched off after too many failures; switching it back on clears it
+  autoDisabledAt          DateTime?
+  /// Switched off by Hire Adda staff; only staff can switch it back on
+  staffDisabledAt         DateTime?
+  staffDisabledById       String?
+  staffDisabledReason     String?
+
   user       User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  company    CompanyProfile?   @relation(fields: [companyId], references: [id], onDelete: Cascade)
   deliveries WebhookDelivery[]
 
   @@index([userId])
   @@index([isActive])
+  @@index([companyId])
 }
 
 // --- Webhook Deliveries ---
 
+/// One event sent to one endpoint, with its attempts (v2). Rows from before
+/// v2 are one per attempt and have no status.
 model WebhookDelivery {
   id         String   @id @default(cuid())
   webhookId  String
   event      String
+  /// What was sent (the message's data); deleted with the row after the retention period
   payload    Json
   statusCode Int?
+  /// Rows from before v2 only: the receiver's reply (no longer kept)
   response   String?
   success    Boolean  @default(false)
+  /// Attempts made
   attempt    Int      @default(1)
   error      String?
   createdAt  DateTime @default(now())
+
+  status        WebhookDeliveryStatus?
+  /// The event's id ("evt_…"): the same for every endpoint the event went to
+  eventId       String?
+  companyId     String?
+  nextAttemptAt DateTime?
+  lastAttemptAt DateTime?
+  completedAt   DateTime?
+  durationMs    Int?
+  /// Held by one sender until then
+  lockedUntil   DateTime?
+  /// A test sent from the settings, not a real event
+  isTest        Boolean                @default(false)
+  /// Sent again from this delivery
+  resendOfId    String?
+  /// Who asked for a test or a resend
+  requestedById String?
 
   webhook WebhookEndpoint @relation(fields: [webhookId], references: [id], onDelete: Cascade)
 
   @@index([webhookId])
   @@index([createdAt])
+  @@index([status, nextAttemptAt])
+  @@index([webhookId, createdAt])
+  @@index([eventId])
+  @@index([companyId, createdAt])
+}
+
+enum WebhookDeliveryStatus {
+  /// Waiting for its first attempt
+  PENDING
+  /// An attempt failed; another is due at nextAttemptAt
+  RETRYING
+  SUCCEEDED
+  /// Every attempt failed
+  FAILED
+  /// Not sent: the endpoint was switched off or deleted, or the plan ended
+  CANCELLED
+}
+
+/// A key for the read-only integrations API (/api/v1/integrations, 11 Nov
+/// 2026). Shown once when made; only its SHA-256 is kept.
+model ApiKey {
+  id          String    @id @default(cuid())
+  companyId   String
+  name        String
+  /// The start of the key ("ha_live_ab12"), to tell keys apart
+  prefix      String
+  keyHash     String    @unique
+  scopes      String[]
+  createdById String?
+  lastUsedAt  DateTime?
+  lastUsedIp  String?
+  expiresAt   DateTime?
+  revokedAt   DateTime?
+  revokedById String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  company CompanyProfile @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId])
+  @@index([revokedAt])
 }
 
 model ContactMessage {

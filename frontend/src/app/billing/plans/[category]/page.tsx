@@ -47,6 +47,7 @@ import { planService } from '@/services/plan.service';
 import { ROUTES } from '@/constants/routes';
 import { PLAN_BILLING_LABELS, formatPaise } from '@/types/billing';
 import type { ResolvedEntitlement, ResourceUnit } from '@/types/entitlement';
+import FunnelStepMarker from '@/components/analytics/FunnelStepMarker';
 
 /** One pooled row per resource unit across every holding in the category. */
 interface PooledResource {
@@ -176,6 +177,8 @@ export default function PlanCategoryPage() {
 
   return (
     <DashboardLayout>
+      {/* Conversion tracking: the checkout funnel's first step */}
+      <FunnelStepMarker funnel="checkout" step="plans" index={0} />
       <div className="mx-auto max-w-5xl space-y-6 px-4 py-10">
         <Link
           href={ROUTES.BILLING.MY_PLANS}

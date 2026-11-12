@@ -20,16 +20,20 @@ import { audit } from '../middleware/audit';
 import { planGate } from '../middleware/plan-gate';
 import { hrContactRevealLimiter } from '../middleware/rate-limit';
 import { requireTeamPermission } from '../middleware/team-permission';
+import { JOB_RICH_TEXT, richText } from '../middleware/rich-text';
 
 const router = Router();
 
 // Public: Search jobs (cached 60s — high-volume, query-string based, ETag for 304).
 // Tagged: any applied job change makes the cached pages stale at once.
+// A signed-in candidate's best-match order fits their profile, so a caller
+// who is signed in is cached apart (perUser); guests share the entry.
 router.get(
   '/',
   validate(searchJobsSchema),
+  optionalAuth,
   etagCache({ ttl: 60 }),
-  cache({ ttl: 60, tags: () => [SEARCH_TAGS.jobs] }),
+  cache({ ttl: 60, tags: () => [SEARCH_TAGS.jobs], perUser: true }),
   jobController.searchJobs
 );
 
@@ -152,6 +156,7 @@ router.put(
   protect,
   restrictTo(Role.EMPLOYER),
   requireTeamPermission('jobs.manage'),
+  richText('page', JOB_RICH_TEXT),
   validate(updateJobSchema),
   audit('JOB_UPDATE', 'JobPost'),
   jobController.updateJob
@@ -186,6 +191,7 @@ router.post(
     minResource: { unit: 'JOB_POST', amount: 1 },
     skipForRoles: ['SUPER_ADMIN', 'ADMIN'],
   }),
+  richText('page', JOB_RICH_TEXT),
   validate(createJobSchema),
   audit('JOB_CREATE', 'JobPost'),
   jobController.createJob

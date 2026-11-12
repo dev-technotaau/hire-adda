@@ -64,7 +64,9 @@ export function createOnboardingDripWorker(): Worker<OnboardingDripData> {
             type: 'INFO',
             category: 'onboarding',
             link: tmpl.link,
-            channels: ['in_app', 'email', 'fcm', 'web_push'],
+            // No push (11 Nov 2026): tips are no reason to interrupt, and push can
+            // only be turned off as a whole, losing the alerts that matter
+            channels: ['in_app', 'email'],
             emailOptions: {
               to: user.email,
               subject: tmpl.subject,

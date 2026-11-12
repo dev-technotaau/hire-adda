@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { VerificationType, VerificationStatus } from '@prisma/client';
+import { VerificationDocumentKind, VerificationType, VerificationStatus } from '@prisma/client';
 
 /**
  * The request's details. A multipart form (the document rides along) sends
@@ -90,6 +90,35 @@ export const revokeCompanyVerificationSchema = z.object({
 });
 
 export const verificationIdSchema = z.object({ params: idParams });
+
+const companyParams = z.object({ companyId: z.string().uuid() });
+
+/** A super admin re-checks a verified company's GSTIN with the registry (a paid lookup). */
+export const gstRecheckRegistrySchema = z.object({ params: companyParams });
+
+/** A super admin records a GSTIN re-check done by hand on the GST portal. */
+export const gstRecheckManualSchema = z.object({
+  params: companyParams,
+  body: z.object({
+    status: z.enum(['ACTIVE', 'CANCELLED', 'SUSPENDED', 'NOT_FOUND', 'OTHER'], {
+      error: 'Choose what the GST portal says',
+    }),
+    note: z
+      .string()
+      .trim()
+      .max(1000)
+      .regex(/^[^<>]*$/, 'Remove < and > characters')
+      .optional(),
+  }),
+});
+
+/** A request's document; `kind` opens one of a company's papers instead. */
+export const verificationDocumentSchema = z.object({
+  params: idParams,
+  query: z.object({
+    kind: z.nativeEnum(VerificationDocumentKind, { error: 'Unknown document' }).optional(),
+  }),
+});
 
 export const setSlaDeadlineSchema = z.object({
   body: z.object({

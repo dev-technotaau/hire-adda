@@ -129,7 +129,11 @@ export function jobPostingInputFor(job: PublicJob, url: string): JobPostingInput
         : (employmentTypeFor(job.type) ?? 'FULL_TIME'),
     hiringOrganization: {
       name: employer,
-      url: job.company?.slug ? `/companies/${job.company.slug}` : undefined,
+      // Not a hidden company's page (its owner hid it, or it's under review)
+      url:
+        job.company?.slug && job.company.publicSearchable !== false
+          ? `/companies/${job.company.slug}`
+          : undefined,
       logo: job.company?.logo ?? undefined,
       sameAs: job.company?.website ? [job.company.website] : undefined,
     },

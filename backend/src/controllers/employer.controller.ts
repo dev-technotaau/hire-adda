@@ -107,6 +107,8 @@ export const searchCandidates = async (req: Request, res: Response, next: NextFu
         q.verifiedMobile === 'true' ? true : q.verifiedMobile === 'false' ? false : undefined,
       verifiedEmail:
         q.verifiedEmail === 'true' ? true : q.verifiedEmail === 'false' ? false : undefined,
+      // Only candidates whose identity check stands (candidate-trust.ts)
+      idVerified: q.idVerified === 'true' ? true : undefined,
       registeredAfter: typeof q.registeredAfter === 'string' ? q.registeredAfter : undefined,
       modifiedAfter: typeof q.modifiedAfter === 'string' ? q.modifiedAfter : undefined,
       education: typeof q.education === 'string' ? q.education : undefined,
@@ -140,7 +142,8 @@ export const searchCandidates = async (req: Request, res: Response, next: NextFu
       filters.keyword || '',
       filters,
       req.user.id,
-      req.user.role
+      req.user.role,
+      { correct: true }
     );
 
     const total = result.pagination?.total ?? result.candidates.length;
@@ -155,6 +158,8 @@ export const searchCandidates = async (req: Request, res: Response, next: NextFu
         limit: pg.limit,
         totalPages: pg.pages,
         hasMore: pg.page < pg.pages,
+        // "Showing results for…": the words as corrected or loosened
+        ...(result.search ? { search: result.search } : {}),
         facets: result.facets || {},
       },
     });
@@ -178,6 +183,47 @@ export const getMyCompany = async (req: Request, res: Response, next: NextFuncti
       status: 'success',
       data: profile,
     });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * GET /employers/me/preview — the company's page as candidates see it
+ * (Company profile → Preview as candidate): the public page's own data,
+ * fresh, whether or not the page is public just now.
+ */
+export const getMyCompanyPreview = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    if (!req.user) throw new AppError('Not authorized', 401);
+    const { getCompanyPreview } = await import('../services/public-companies.service');
+    res.status(200).json({ status: 'success', data: await getCompanyPreview(req.user.id) });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/** GET /employers/me/preview/jobs — the preview's Jobs tab (the public tab's filters). */
+export const getMyCompanyPreviewJobs = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    if (!req.user) throw new AppError('Not authorized', 401);
+    const q = req.query;
+    const text = (v: unknown) => (typeof v === 'string' && v ? v : undefined);
+    const count = (v: unknown) => {
+      const n = Number(v);
+      return Number.isFinite(n) && n > 0 ? Math.floor(n) : undefined;
+    };
+    const { getCompanyPreviewJobs } = await import('../services/public-companies.service');
+    const data = await getCompanyPreviewJobs(req.user.id, {
+      jobType: text(q.jobType),
+      workMode: text(q.workMode),
+      location: text(q.location),
+      experienceLevel: text(q.experienceLevel),
+      department: text(q.department),
+      page: count(q.page),
+      limit: count(q.limit),
+    });
+    res.status(200).json({ status: 'success', data });
   } catch (error) {
     next(error);
   }
@@ -307,6 +353,74 @@ export const removeCoverImage = async (req: Request, res: Response, next: NextFu
       status: 'success',
       message: 'Cover image removed successfully',
     });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// ── Office photos (12 Nov 2026): the company page's Gallery ──────────────
+
+/** GET /employers/me/office-photos: the photos, and what an upload may be */
+export const listOfficePhotos = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    if (!req.user) throw new AppError('Not authorized', 401);
+    const { listOfficePhotos: list } = await import('../services/company-office-photos.service');
+    res.status(200).json({ status: 'success', data: await list(req.user.id) });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/** POST /employers/me/office-photos: one photo (multipart `photo`) with its caption and place */
+export const addOfficePhoto = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    if (!req.user) throw new AppError('Not authorized', 401);
+    const { addOfficePhoto: add } = await import('../services/company-office-photos.service');
+    const data = await add(req.user.id, req.file, {
+      caption: req.body?.caption,
+      location: req.body?.location,
+    });
+    res.status(201).json({ status: 'success', message: 'Photo added', data });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/** PATCH /employers/me/office-photos/:photoId: its caption or place */
+export const updateOfficePhoto = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    if (!req.user) throw new AppError('Not authorized', 401);
+    const { updateOfficePhoto: update } = await import('../services/company-office-photos.service');
+    const data = await update(req.user.id, req.params.photoId as string, {
+      caption: req.body?.caption,
+      location: req.body?.location,
+    });
+    res.status(200).json({ status: 'success', message: 'Photo updated', data });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/** PATCH /employers/me/office-photos/order: the photos in a new order */
+export const reorderOfficePhotos = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    if (!req.user) throw new AppError('Not authorized', 401);
+    const { reorderOfficePhotos: reorder } =
+      await import('../services/company-office-photos.service');
+    const data = await reorder(req.user.id, req.body.ids as string[]);
+    res.status(200).json({ status: 'success', message: 'Photos reordered', data });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/** DELETE /employers/me/office-photos/:photoId */
+export const removeOfficePhoto = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    if (!req.user) throw new AppError('Not authorized', 401);
+    const { removeOfficePhoto: remove } = await import('../services/company-office-photos.service');
+    const data = await remove(req.user.id, req.params.photoId as string);
+    res.status(200).json({ status: 'success', message: 'Photo removed', data });
   } catch (error) {
     next(error);
   }
@@ -592,7 +706,8 @@ export const getCandidateMatchScore = async (
  * Candidates like this one (Elasticsearch "more like this"). Part of the CV
  * database, so the route checks its plan, and sent like search results
  * (9 Nov 2026): what a card shows, contacts through the paywall, live
- * accounts only, never a candidate hiding from the company
+ * accounts only, never a candidate hiding from the company, nor (11 Nov) one
+ * whose profile is private or whose resume search is off
  * (candidate-visibility.ts). Before, it sent the raw index documents,
  * contacts included, to any employer.
  */
@@ -649,7 +764,8 @@ export const getSimilarCandidates = async (
               },
             },
           ],
-          ...(keptAway ? { must_not: [keptAway] } : {}),
+          // Nor anyone private or with the resume search off
+          must_not: [{ term: { searchable: false } }, ...(keptAway ? [keptAway] : [])],
         },
       },
     });
@@ -659,7 +775,7 @@ export const getSimilarCandidates = async (
     const rank = new Map(ids.map((id, i) => [id, i]));
     const rows = ids.length
       ? await prisma.candidateProfile.findMany({
-          where: { id: { in: ids }, ...visibility.LIVE_CANDIDATE },
+          where: { id: { in: ids }, ...visibility.DISCOVERABLE_CANDIDATE },
           select: visibility.CANDIDATE_CARD_SELECT,
         })
       : [];

@@ -8,11 +8,10 @@ import {
   Search,
   Building2,
   Eye,
+  Share2,
   Calendar,
   CheckCircle,
-  XCircle,
   Flag,
-  AlertCircle,
   Users,
   Trash2,
 } from 'lucide-react';
@@ -27,6 +26,7 @@ import Pagination from '@/components/ui/Pagination';
 import Skeleton from '@/components/ui/Skeleton';
 import EmptyState from '@/components/ui/EmptyState';
 import Modal from '@/components/ui/Modal';
+import JobModerationActions from '@/components/admin/JobModerationActions';
 import Tabs from '@/components/ui/Tabs';
 import { showToast } from '@/components/ui/Toast';
 import JobReviewQueue from '@/components/admin/JobReviewQueue';
@@ -98,8 +98,6 @@ export default function JobModerationPage() {
   const [dateTo, setDateTo] = useUrlDate('to');
 
   // Modals
-  const [rejectTarget, setRejectTarget] = useState<any>(null);
-  const [rejectReason, setRejectReason] = useState('');
   const [flagTarget, setFlagTarget] = useState<any>(null);
   const [flagReason, setFlagReason] = useState('');
   const [deleteTarget, setDeleteTarget] = useState<any>(null);
@@ -121,20 +119,7 @@ export default function JobModerationPage() {
   const jobs = data?.data?.items || [];
   const pagination = data?.data;
 
-  const moderateMutation = useMutation({
-    mutationFn: ({ id, status, reason }: { id: string; status: string; reason?: string }) =>
-      adminService.moderateJob(id, { status, reason }),
-    onSuccess: () => {
-      showToast.success('Job moderated successfully');
-      queryClient.invalidateQueries({ queryKey: ['admin', 'jobs'] as const });
-      setRejectTarget(null);
-      setRejectReason('');
-    },
-    onError: (err) => {
-      const error = err as unknown as ApiError;
-      showToast.error(error.message || 'Failed to moderate job');
-    },
-  });
+  const refreshJobs = () => queryClient.invalidateQueries({ queryKey: ['admin', 'jobs'] as const });
 
   const flagMutation = useMutation({
     mutationFn: ({ id, reason }: { id: string; reason: string }) =>
@@ -163,15 +148,6 @@ export default function JobModerationPage() {
       showToast.error(error.message || 'Failed to delete job');
     },
   });
-
-  const handleApprove = (job: any) => {
-    moderateMutation.mutate({ id: job.id, status: 'OPEN' });
-  };
-
-  const handleReject = () => {
-    if (!rejectTarget || !rejectReason.trim()) return;
-    moderateMutation.mutate({ id: rejectTarget.id, status: 'CLOSED', reason: rejectReason.trim() });
-  };
 
   const handleFlag = () => {
     if (!flagTarget || !flagReason.trim()) return;
@@ -217,6 +193,7 @@ export default function JobModerationPage() {
               <div className="flex flex-col gap-4 sm:flex-row sm:items-end">
                 <div className="flex-1">
                   <Input
+                    type="search"
                     placeholder="Search jobs by title or company..."
                     value={keyword}
                     onChange={(e) => {
@@ -313,6 +290,11 @@ export default function JobModerationPage() {
                               {job.views ?? 0} views
                             </span>
                             <span className="flex items-center gap-1">
+                              <Share2 className="h-3 w-3" />
+                              {job.shareCount ?? 0}{' '}
+                              {(job.shareCount ?? 0) === 1 ? 'share' : 'shares'}
+                            </span>
+                            <span className="flex items-center gap-1">
                               <Users className="h-3 w-3" />
                               {job._applicationCount ?? 0} applications
                             </span>
@@ -337,26 +319,8 @@ export default function JobModerationPage() {
                               </Button>
                             </Link>
                           </Tooltip>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            tooltip="Approve this job listing"
-                            leftIcon={<CheckCircle className="h-3.5 w-3.5" />}
-                            onClick={() => handleApprove(job)}
-                            disabled={moderateMutation.isPending}
-                          >
-                            Approve
-                          </Button>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            tooltip="Reject this job listing"
-                            leftIcon={<XCircle className="h-3.5 w-3.5" />}
-                            onClick={() => setRejectTarget(job)}
-                            className="text-error border-error/30 hover:bg-[var(--error-light)]"
-                          >
-                            Reject
-                          </Button>
+                          {/* The moderation that fits its state (lib/job-moderation) */}
+                          <JobModerationActions job={job} compact onChanged={refreshJobs} />
                           <Button
                             variant="ghost"
                             size="sm"
@@ -407,58 +371,6 @@ export default function JobModerationPage() {
             )}
           </>
         )}
-
-        {/* Reject Modal */}
-        <Modal
-          isOpen={!!rejectTarget}
-          onClose={() => {
-            setRejectTarget(null);
-            setRejectReason('');
-          }}
-          title="Reject Job"
-          size="sm"
-          footer={
-            <div className="flex justify-end gap-3">
-              <Button
-                variant="outline"
-                tooltip="Cancel rejection"
-                onClick={() => {
-                  setRejectTarget(null);
-                  setRejectReason('');
-                }}
-              >
-                Cancel
-              </Button>
-              <Button
-                variant="destructive"
-                tooltip="Confirm job rejection"
-                onClick={handleReject}
-                isLoading={moderateMutation.isPending}
-                disabled={!rejectReason.trim()}
-              >
-                Reject
-              </Button>
-            </div>
-          }
-        >
-          <div className="space-y-4">
-            <div className="flex items-start gap-3">
-              <AlertCircle className="text-error h-5 w-5 shrink-0" />
-              <p className="text-sm text-[var(--text-secondary)]">
-                You are about to reject{' '}
-                <span className="font-medium text-[var(--text)]">{rejectTarget?.title}</span>. The
-                employer will be notified.
-              </p>
-            </div>
-            <Input
-              label="Reason"
-              placeholder="Enter reason for rejection..."
-              value={rejectReason}
-              onChange={(e) => setRejectReason(e.target.value)}
-              required
-            />
-          </div>
-        </Modal>
 
         {/* Flag Modal */}
         <Modal

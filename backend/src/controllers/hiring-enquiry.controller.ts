@@ -2,6 +2,7 @@ import type { Request, Response, NextFunction } from 'express';
 import type { Role } from '@prisma/client';
 import { hiringEnquiryService, type EnquiryActor } from '../services/hiring-enquiry.service';
 import { readListSort } from '../utils/list-sort';
+import { trackServerEvent } from '../tracking/ingest';
 
 /** Hiring enquiries: the public form, an employer's own list, and the team's pipeline. */
 
@@ -24,6 +25,12 @@ export const createEnquiry = async (req: Request, res: Response, next: NextFunct
         context: { ...(req.body.context ?? {}), userAgent: req.get('user-agent'), ip: req.ip },
       },
       req.user ? { id: req.user.id, role: req.user.role as Role } : null
+    );
+    // Conversion: a lead from the hiring enquiry form (src/tracking)
+    void trackServerEvent(
+      req.user?.id ?? null,
+      { name: 'generate_lead', params: { kind: 'hiring_enquiry' } },
+      { subject: 'hiring_enquiry', dedupeKey: `generate_lead:hiring_enquiry:${enquiry.id}` }
     );
     res.status(201).json({
       status: 'success',

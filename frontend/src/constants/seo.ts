@@ -27,6 +27,25 @@ export function realOrUndef(value: string | undefined | null): string | undefine
   return isPlaceholder(value) ? undefined : value!;
 }
 
+/**
+ * Hire Adda's official social profiles, as the public footer shows them
+ * (`brand` is the BrandIcon name). Also the start of the Organization
+ * structured data's `sameAs` (SEO_CONFIG.socialProfiles below).
+ *
+ * Every email's footer shows the same profiles from its own list (backend
+ * templates/email/_layout.ts `SOCIAL_PROFILES`), with icons drawn by
+ * scripts/generate-email-social-icons.mjs: change them together.
+ */
+export const SOCIAL_LINKS = [
+  { brand: 'linkedin', label: 'LinkedIn', href: 'https://www.linkedin.com/company/hire-adda' },
+  { brand: 'x', label: 'X', href: 'https://x.com/HireAdda' },
+  { brand: 'facebook', label: 'Facebook', href: 'https://www.facebook.com/HireAdda' },
+  { brand: 'instagram', label: 'Instagram', href: 'https://www.instagram.com/hireadda' },
+] as const;
+
+/** The WhatsApp channel (the WhatsApp CTA, the mobile button and the candidate sign-up use it too) */
+export const WHATSAPP_CHANNEL_URL = 'https://whatsapp.com/channel/0029Vb7CVhWLdQebO4oa5G2G';
+
 export const SEO_CONFIG = {
   // ── Brand ───────────────────────────────────────────────────────────
   siteName: 'Hire Adda',
@@ -53,9 +72,20 @@ export const SEO_CONFIG = {
   backgroundColor: '#FFFFFF',
 
   // ── Social handles ──────────────────────────────────────────────────
-  twitterHandle: '@hireadda',
-  fbAppId: 'REPLACE_WITH_REAL_ID', // Meta Developer → App Dashboard → App ID
-  fbPage: 'REPLACE_WITH_REAL_ID', // Full URL, e.g. 'https://www.facebook.com/hireadda'
+  twitterHandle: '@HireAdda',
+  fbAppId: '987064414045833', // Meta Developer → App Dashboard → App ID
+  fbPage: 'https://www.facebook.com/HireAdda', // Full URL of the Facebook page
+
+  /**
+   * Hire Adda's official profiles: the Organization structured data's
+   * `sameAs` (Google's "Profiles" on the brand result).
+   */
+  socialProfiles: [
+    ...SOCIAL_LINKS.map((s) => s.href),
+    // The same X account under its old address
+    'https://twitter.com/HireAdda',
+    WHATSAPP_CHANNEL_URL,
+  ],
 
   // ── Verification IDs — all detected by scripts/validate-structured-data.mjs
   // while still set to REPLACE_WITH_REAL_ID. Populate as each account is linked.
@@ -64,7 +94,7 @@ export const SEO_CONFIG = {
     bing: 'EBDFBE5D1DEF42A491D7B9391A636C39', // Bing Webmaster → `msvalidate.01` value
     yandex: '93fdd397728b3ddc', // Yandex Webmaster → meta content value
     pinterest: 'd48fc1f32fcc73aef3817076dd8f557f', // Pinterest → domain claim token
-    facebook: 'REPLACE_WITH_REAL_ID', // Meta Business → domain verification
+    facebook: 'ajbv694i2vehda0wkkxil1l5565rbp', // Meta Business → domain verification
     baidu: 'REPLACE_WITH_REAL_ID', // Baidu webmaster (China market)
     norton:
       'AJVDSXU2P0-XMHO8JLCSIMMY2HKHM24GQFY2VFR6O-QZJAEH467-COACZQQ3ZRLA7ROUS1F3-38TI3FESK631H5PV2AW9YFZXZNZBMIA219AQ4TGPT3OPNL9LLPVM73I', // Norton safe-web verification

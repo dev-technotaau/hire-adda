@@ -17,6 +17,7 @@ import JsonLd from '@/components/seo/JsonLd';
 import { breadcrumbSchema, graph, serviceSchema } from '@/lib/json-ld';
 import { GENERIC_HELPLINE_HOURS, resolveEmployerHelpline } from '@/constants/support';
 import { Building2 } from 'lucide-react';
+import FunnelStepMarker from '@/components/analytics/FunnelStepMarker';
 
 // Public pricing page → shared toll-free helpline (not the dashboard-only
 // dedicated employer line), so the schema matches what the page renders.
@@ -94,6 +95,8 @@ export default async function EmployerPricingPage({
 
   return (
     <PublicLayout>
+      {/* Conversion tracking: the checkout funnel's first step */}
+      <FunnelStepMarker funnel="checkout" step="plans" index={0} />
       <JsonLd id="jsonld-pricing-employer-service" data={employerServiceJsonLd} />
       {/* First-login full-screen welcome — only after the onboarding
           wizard redirects here. Self-gates per (user, role) via
