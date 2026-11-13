@@ -8,6 +8,7 @@ import {
 } from '../../auth/_lib/config';
 import { attemptServerRefresh } from '../../auth/_lib/refresh';
 import { TRACKING_HEADER, trackingHeaderValue } from '../../auth/_lib/tracking-header';
+import { visitorIpOf } from '../../auth/_lib/visitor-ip';
 
 /**
  * Generic API proxy: /api/proxy/[...path]
@@ -58,6 +59,9 @@ async function proxyRequest(
   // Forward client headers
   const forwarded = request.headers.get('x-forwarded-for') || request.headers.get('x-real-ip');
   if (forwarded) headers.set('x-forwarded-for', forwarded);
+  // The in-cluster nginx's rate limit is per visitor by this (visitor-ip.ts)
+  const visitor = visitorIpOf(request.headers);
+  if (visitor) headers.set('x-real-ip', visitor);
   const ua = request.headers.get('user-agent');
   if (ua) headers.set('user-agent', ua);
   const fingerprint = request.headers.get('x-device-fingerprint');

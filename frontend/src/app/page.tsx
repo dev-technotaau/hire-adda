@@ -9,6 +9,7 @@ import { SEO_CONFIG } from '@/constants/seo';
 import Button from '@/components/ui/Button';
 import Tooltip from '@/components/ui/Tooltip';
 import {
+  faqPageSchema,
   graph,
   siteNavigationSchema,
   webPageSchema,
@@ -28,6 +29,7 @@ import {
   GraduationCap,
   Headphones,
   Lock,
+  MapPin,
   Megaphone,
   PenTool,
   Search,
@@ -95,12 +97,50 @@ export const metadata: Metadata = buildMetadata({
 });
 
 /**
+ * The FAQ in section 9 (FaqAccordion), declared before the JSON-LD below
+ * so its FAQPage lists the very questions the page shows (13 Nov 2026).
+ */
+const faqs = [
+  {
+    question: 'Is Hire Adda free for job seekers?',
+    answer:
+      'Yes, Hire Adda is completely free for job seekers. You can create a profile, search for jobs, apply to unlimited positions, and access career insights at no cost whatsoever.',
+  },
+  {
+    question: 'How does the AI-powered job matching work?',
+    answer:
+      'Our matching engine analyzes your profile, skills, experience, and preferences, then uses machine learning algorithms to rank and recommend jobs that best fit your career goals. The more you use the platform, the smarter the recommendations become.',
+  },
+  {
+    question: 'Are all employers verified on the platform?',
+    answer:
+      'Yes, every employer on Hire Adda undergoes a verification process that includes document checks and business validation. Verified employers display a blue badge on their profile, giving you confidence that the job listings are legitimate.',
+  },
+  {
+    question: 'How can I post a job as an employer?',
+    answer:
+      'Register as an employer, complete your company profile, and submit it for verification. Once verified, you can post jobs from your dashboard. We offer a free plan with up to 3 active job postings, and premium plans for unlimited access and advanced features.',
+  },
+  {
+    question: 'What makes Hire Adda different from other job portals?',
+    answer:
+      'Hire Adda combines AI-powered matching, verified employers, real-time analytics, and multi-channel notifications (email, push, WhatsApp) in one platform. Our focus on trust, technology, and user experience sets us apart from traditional job boards.',
+  },
+  {
+    question: 'Can I track my application status in real-time?',
+    answer:
+      'Absolutely. Your dashboard shows real-time status updates for every application you submit. You will also receive instant notifications via email, push, or WhatsApp when an employer views your profile or shortlists you.',
+  },
+];
+
+/**
  * Homepage structured-data graph — emitted as a single `@graph` so Google
  * sees the entity cross-references (WebPage belongs to WebSite, about
  * Organization). Keeps payload compact vs. 4 separate <script> tags.
  *
  * Layout.tsx already ships Organization + WebSite + WebApplication
- * sitewide; here we add the homepage-specific WebPage + primary nav.
+ * sitewide; here we add the homepage-specific WebPage + primary nav, and
+ * the FAQ the page shows (13 Nov 2026).
  */
 const homeJsonLd = graph(
   webPageSchema({
@@ -149,6 +189,9 @@ const homeJsonLd = graph(
     inLanguage: 'en-IN',
     potentialAction: { '@id': ORGANIZATION_ID },
   },
+  // The FAQ in section 9, question for question (FaqAccordion keeps every
+  // answer in the page HTML, so the markup describes what readers see)
+  faqPageSchema(faqs),
 );
 
 // ---------------------------------------------------------------------------
@@ -160,19 +203,31 @@ const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api';
 interface PublicStats {
   activeJobs: number;
   companies: number;
+  /** Cities and towns with open jobs (13 Nov 2026: shown in place of candidates) */
+  cities: number;
+  /** Job roles with open jobs (13 Nov 2026: shown in place of applications) */
+  roles: number;
   candidates: number;
   /** Applications submitted — a fully on-platform action, so always accurate. */
   applications: number;
 }
 
-const EMPTY_STATS: PublicStats = { activeJobs: 0, companies: 0, candidates: 0, applications: 0 };
+const EMPTY_STATS: PublicStats = {
+  activeJobs: 0,
+  companies: 0,
+  cities: 0,
+  roles: 0,
+  candidates: 0,
+  applications: 0,
+};
 
 async function fetchPublicStats(): Promise<PublicStats> {
   try {
     const res = await fetch(`${API_URL}/public/stats`, { next: { revalidate: 600 } });
     if (!res.ok) return EMPTY_STATS;
     const json = await res.json();
-    return json.data ?? EMPTY_STATS;
+    // Over the defaults: a count the answer lacks is 0, never undefined
+    return { ...EMPTY_STATS, ...(json.data ?? {}) };
   } catch {
     return EMPTY_STATS;
   }
@@ -374,39 +429,6 @@ const trustBadges = [
   { src: '/icons/payments/make-in-india.svg', label: 'Make in India', sub: 'Built in India' },
 ];
 
-const faqs = [
-  {
-    question: 'Is Hire Adda free for job seekers?',
-    answer:
-      'Yes, Hire Adda is completely free for job seekers. You can create a profile, search for jobs, apply to unlimited positions, and access career insights at no cost whatsoever.',
-  },
-  {
-    question: 'How does the AI-powered job matching work?',
-    answer:
-      'Our matching engine analyzes your profile, skills, experience, and preferences, then uses machine learning algorithms to rank and recommend jobs that best fit your career goals. The more you use the platform, the smarter the recommendations become.',
-  },
-  {
-    question: 'Are all employers verified on the platform?',
-    answer:
-      'Yes, every employer on Hire Adda undergoes a verification process that includes document checks and business validation. Verified employers display a blue badge on their profile, giving you confidence that the job listings are legitimate.',
-  },
-  {
-    question: 'How can I post a job as an employer?',
-    answer:
-      'Register as an employer, complete your company profile, and submit it for verification. Once verified, you can post jobs from your dashboard. We offer a free plan with up to 3 active job postings, and premium plans for unlimited access and advanced features.',
-  },
-  {
-    question: 'What makes Hire Adda different from other job portals?',
-    answer:
-      'Hire Adda combines AI-powered matching, verified employers, real-time analytics, and multi-channel notifications (email, push, WhatsApp) in one platform. Our focus on trust, technology, and user experience sets us apart from traditional job boards.',
-  },
-  {
-    question: 'Can I track my application status in real-time?',
-    answer:
-      'Absolutely. Your dashboard shows real-time status updates for every application you submit. You will also receive instant notifications via email, push, or WhatsApp when an employer views your profile, shortlists you, or schedules an interview.',
-  },
-];
-
 // ---------------------------------------------------------------------------
 // Page Component
 // ---------------------------------------------------------------------------
@@ -493,8 +515,8 @@ export default async function Home() {
                   {formatNumber(stats.companies)} Companies
                 </span>
                 <span className="flex items-center gap-1.5">
-                  <Users className="h-4 w-4 text-[var(--success)]" />{' '}
-                  {formatNumber(stats.candidates)} Candidates
+                  <MapPin className="h-4 w-4 text-[var(--success)]" /> {formatNumber(stats.cities)}{' '}
+                  Cities
                 </span>
                 <span className="flex items-center gap-1.5">
                   <Shield className="h-4 w-4 text-[var(--success)]" /> Verified & Secure

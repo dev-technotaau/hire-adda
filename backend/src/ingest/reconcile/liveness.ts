@@ -1,5 +1,5 @@
 import type { Prisma } from '@prisma/client';
-import { ExternalJobState, JobSourceCategory, LivenessStatus } from '@prisma/client';
+import { ExternalJobState, JobSourceCategory, JobSourceKind, LivenessStatus } from '@prisma/client';
 import { prisma } from '../../config/prisma';
 import { redis } from '../../config/redis';
 import logger from '../../config/logger';
@@ -34,8 +34,10 @@ function tracksClicks(source: {
  *
  * A robots-checked GET of the apply link, following up to three redirects,
  * paced per host. GONE on a 404 or 410, a redirect to the careers home page,
- * a JobPosting that has expired or vanished from a page that had one, or
- * wording such as "no longer accepting applications". Two GONE results at
+ * a JobPosting that has expired, or wording such as "no longer accepting
+ * applications". A job read from its own page's JobPosting (Workday, careers
+ * sites: readsPostingPages) is checked on that page instead, and its posting
+ * decides: there means open, gone means closed. Two GONE results at
  * least an hour apart close the job (LINK_GONE). Paid tracking links are
  * never checked (they would count as clicks). A daily budget caps the checks.
  *
@@ -46,6 +48,35 @@ function tracksClicks(source: {
 
 const GONE_TEXT =
   /(no longer (accepting|available|open)|position (has been|is) (filled|closed)|job (has )?(expired|closed)|this (job|position|vacancy) (is|has been) (closed|filled|removed)|(job|page|posting) (not found|no longer exists)|applications (are )?closed|we('| a)re no longer hiring for this)/i;
+
+/**
+ * Whether a source's jobs are read from the JobPosting on their own page
+ * (sourceUrl): Workday sites, and careers sites read page by page (JSON-LD
+ * `sites` and `sitemap` modes; a JSON feed has no pages). For these the job's
+ * own page decides (13 Nov 2026): its posting still there, and not past its
+ * end date, means open, whatever else the page says; no posting left means
+ * closed. Wording misleads both ways. Workday and some careers sites leave a
+ * closed job's address up empty, or send it to their search page, with
+ * nothing to catch (NXP, Novartis, Dassault Systèmes, Infineon), while others
+ * carry "no longer available" on every open job's page, in a script, a hidden
+ * template or the description (Aon, Principal, OpenText, Cisco: 41 open jobs
+ * closed and reopened in 30 days). The connectors read a page the same way
+ * (readJobPage: no posting, gone).
+ */
+function readsPostingPages(source: { kind: JobSourceKind; config: Prisma.JsonValue }): boolean {
+  if (source.kind === JobSourceKind.WORKDAY_SITEMAP) return true;
+  if (source.kind !== JobSourceKind.JSONLD) return false;
+  return (source.config as { mode?: unknown } | null)?.mode !== 'feed';
+}
+
+/** Check a record's job: on the page its posting was read from, else at its apply link. */
+function probeLink(
+  link: { applyUrl: string; sourceUrl: string },
+  source: { kind: JobSourceKind; config: Prisma.JsonValue }
+): Promise<{ result: LivenessResult; detail: string }> {
+  const postingPage = readsPostingPages(source);
+  return probeUrl(postingPage ? link.sourceUrl : link.applyUrl, { postingRequired: postingPage });
+}
 const RECHECK_AFTER_MS = 60 * 60_000;
 const BUDGET_KEY = (day: string) => `ingest:liveness:budget:${day}`;
 
@@ -67,8 +98,15 @@ async function takeBudget(): Promise<boolean> {
 
 export type LivenessResult = 'LIVE' | 'GONE' | 'UNKNOWN';
 
-/** Check one URL. */
-export async function probeUrl(url: string): Promise<{ result: LivenessResult; detail: string }> {
+/**
+ * Check one URL. With `postingRequired`, the URL is the page the job was read
+ * from and its posting decides (readsPostingPages): there and not expired,
+ * LIVE; gone, GONE. The page's wording isn't read then.
+ */
+export async function probeUrl(
+  url: string,
+  opts: { postingRequired?: boolean } = {}
+): Promise<{ result: LivenessResult; detail: string }> {
   const original = new URL(url);
   const res = await ingestHttp.request(url, {
     accept: 'text/html,application/xhtml+xml',
@@ -94,6 +132,11 @@ export async function probeUrl(url: string): Promise<{ result: LivenessResult; d
       return { result: 'GONE', detail: 'validThrough has passed' };
     }
   }
+  if (opts.postingRequired) {
+    return postings.length > 0
+      ? { result: 'LIVE', detail: `HTTP ${res.status}: the job is on its page` }
+      : { result: 'GONE', detail: 'The job page no longer carries the job' };
+  }
   if (GONE_TEXT.test(res.body.slice(0, 200_000))) {
     return { result: 'GONE', detail: 'The page says the job is closed' };
   }
@@ -117,7 +160,7 @@ export async function checkLink(linkId: string): Promise<LivenessResult | null> 
   if (!(await takeBudget())) return null;
   let outcome: { result: LivenessResult; detail: string };
   try {
-    outcome = await probeUrl(link.applyUrl);
+    outcome = await probeLink(link, link.source);
   } catch (err) {
     outcome = { result: 'UNKNOWN', detail: err instanceof Error ? err.message : String(err) };
   }
@@ -253,10 +296,11 @@ export async function sampleDeadLinks(): Promise<
     for (const { id } of sample) {
       const link = await prisma.externalJobLink.findUnique({
         where: { id },
-        select: { applyUrl: true },
+        select: { applyUrl: true, sourceUrl: true },
       });
       if (!link) continue;
-      const { result } = await probeUrl(link.applyUrl).catch(() => ({
+      // Checked as the liveness check does, so the rate counts the same jobs dead
+      const { result } = await probeLink(link, source).catch(() => ({
         result: 'UNKNOWN' as LivenessResult,
       }));
       if (result === 'UNKNOWN') continue;

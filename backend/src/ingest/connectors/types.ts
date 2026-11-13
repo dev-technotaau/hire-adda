@@ -52,11 +52,15 @@ export interface FetchContext {
   workDir: string;
 }
 
-/** A fetch that failed: the run ends FAILED or PARTIAL, and nothing closes. */
+/**
+ * A fetch that failed: the run ends FAILED or PARTIAL, and nothing closes.
+ * `empty`: a board listed nothing while jobs of its own are live here
+ * (runner/execute.ts).
+ */
 export class FetchError extends Error {
   constructor(
     message: string,
-    public readonly outcome: IngestOutcome | 'parse_error' | 'not_found' | 'config',
+    public readonly outcome: IngestOutcome | 'parse_error' | 'not_found' | 'config' | 'empty',
     public readonly status = 0,
     public readonly retryAfterMs?: number
   ) {

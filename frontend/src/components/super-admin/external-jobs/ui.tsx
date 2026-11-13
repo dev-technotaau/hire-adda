@@ -785,6 +785,16 @@ export function Field({
 
 export const inputCls =
   'h-9 w-full rounded-lg border border-[var(--border)] bg-white px-3 text-sm disabled:bg-[var(--bg-secondary)] disabled:text-[var(--text-muted)]';
+
+/**
+ * A text or number field in a filter row, `width` wide (13 Nov 2026).
+ * `inputCls` carries `w-full` for forms, and a width added to it as plain text
+ * lost to it, so every filter field took a whole line. On a phone the field
+ * stretches to fill its line, as FilterSelect does.
+ */
+export function filterInputCls(width: string): string {
+  return cn(inputCls, width, 'max-w-full max-sm:grow');
+}
 export const textareaCls =
   'w-full rounded-lg border border-[var(--border)] bg-white px-3 py-2 text-sm disabled:bg-[var(--bg-secondary)]';
 

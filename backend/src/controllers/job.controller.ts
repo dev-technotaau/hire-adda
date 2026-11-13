@@ -118,7 +118,11 @@ export const searchJobs = async (req: Request, res: Response, next: NextFunction
     // they turned it off (?personalized=false)
     const personalizeFor =
       req.user?.role === 'CANDIDATE' && q.personalized !== 'false' ? req.user.id : undefined;
-    const result = await jobService.searchJobs(filters, { correct: true, personalizeFor });
+    const result = await jobService.searchJobs(filters, {
+      correct: true,
+      personalizeFor,
+      nameCompanies: true,
+    });
 
     res.status(200).json({
       status: 'success',
@@ -128,6 +132,14 @@ export const searchJobs = async (req: Request, res: Response, next: NextFunction
         ...(result.search ? { search: result.search } : {}),
         ...(result.related ? { related: result.related } : {}),
         ...(result.personalized ? { personalized: true } : {}),
+        // The listed company the words name, with its open jobs ("… has no open jobs right now")
+        ...('namedCompany' in result && result.namedCompany
+          ? { namedCompany: result.namedCompany }
+          : {}),
+        // Found nothing: what the words find with no filter (search insights)
+        ...('wordsAlone' in result && typeof result.wordsAlone === 'number'
+          ? { wordsAlone: result.wordsAlone }
+          : {}),
         facets: result.facets || {},
         // The Company filter's chip names the company, also on a link opened afresh
         ...(filters.employer ? { employer: await employerSummary(filters.employer) } : {}),

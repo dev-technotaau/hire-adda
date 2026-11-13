@@ -34,6 +34,16 @@ export interface PaginatedData<T> {
   related?: string[];
   /** A signed-in candidate's job search: the best matches are ranked for their profile */
   personalized?: boolean;
+  /** Searches that found nothing: what the words find alone, with no filter (search insights) */
+  wordsAlone?: number;
+  /** Job searches: the listed company the words name, with its open jobs (types/search.ts NamedCompany) */
+  namedCompany?: {
+    id: string;
+    name: string;
+    slug: string | null;
+    logo: string | null;
+    openJobs: number;
+  };
 }
 
 export type PaginatedResponse<T> = ApiResponse<PaginatedData<T>>;

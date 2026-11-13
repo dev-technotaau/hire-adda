@@ -10,6 +10,7 @@ import {
   organizationSchema,
   employerAggregateRatingSchema,
   companySchema,
+  imageGallerySchema,
 } from '@/lib/json-ld';
 import { generateMetadata as buildMetadata } from '@/components/common/SEO';
 // Helper + type live in a non-'use client' module so this server
@@ -101,9 +102,32 @@ export default async function CompanyDetailPage({
       : {}),
   });
 
+  // The office photos, on the Gallery tab that shows them (13 Nov 2026).
+  // ImageGallery is a page type, so it describes that view, at its own
+  // address; the other tabs don't show the photos and don't carry it.
+  const officePhotos =
+    activeTab === 'gallery' && Array.isArray(company.officePhotos)
+      ? (
+          company.officePhotos as Array<{ url?: string; caption?: string; location?: string }>
+        ).filter((p): p is { url: string; caption?: string; location?: string } => Boolean(p?.url))
+      : [];
+
   const jsonLd = graph(
     organizationSchema(),
     companyEntity,
+    ...(officePhotos.length > 0
+      ? [
+          imageGallerySchema({
+            url: `/companies/${slug}?tab=gallery`,
+            name: `${company.companyName} office photos`,
+            // Each caption as the page shows it: caption · location
+            images: officePhotos.map((p) => ({
+              url: p.url,
+              caption: [p.caption, p.location].filter(Boolean).join(' · ') || undefined,
+            })),
+          }),
+        ]
+      : []),
     webPageSchema({
       url: `/companies/${slug}`,
       name: `${company.companyName} — Hire Adda`,

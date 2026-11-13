@@ -40,6 +40,7 @@ import {
   RUN_STATUS_LABEL,
   TRIGGER_LABEL,
 } from '@/components/super-admin/external-jobs/labels';
+import DatePicker from '@/components/ui/DatePicker';
 
 const R = ROUTES.SUPER_ADMIN;
 
@@ -655,11 +656,14 @@ function ScheduleRerunModal({ runId, onClose }: { runId: string; onClose: () => 
     >
       <div className="space-y-4">
         <Field label="When (IST)">
-          <input
-            type="datetime-local"
-            className={inputCls}
+          <DatePicker
+            mode="datetime"
             value={at}
-            onChange={(e) => setAt(e.target.value)}
+            onChange={setAt}
+            clearable
+            ariaLabel="When (IST)"
+            inputSize="sm"
+            className="h-9"
           />
         </Field>
         <Field label="Note">

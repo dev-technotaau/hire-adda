@@ -11,6 +11,7 @@ import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import { ArrowLeft } from 'lucide-react';
 import PublicLayout from '@/components/layout/PublicLayout';
+import Breadcrumbs from '@/components/common/Breadcrumbs';
 import ReviewForm from '@/components/reviews/ReviewForm';
 import { companyReviewService } from '@/services/company-review.service';
 import { useListHref } from '@/hooks/use-url-state';
@@ -71,6 +72,24 @@ export default function WriteReviewForCompanyPage() {
         ) : (
           <div className="rounded-md border border-[var(--border)] bg-[var(--bg-secondary)] p-8 text-center text-sm text-[var(--text-muted)]">
             Loading company…
+          </div>
+        )}
+
+        {/* Breadcrumbs — bottom placement, as on the reviews page (13 Nov
+            2026). Their BreadcrumbList JSON-LD comes from the server layout
+            (layout.tsx), so it is in the page HTML; this trail needs the
+            company, which the page loads in the browser. */}
+        {initialCompany?.slug === slug && (
+          <div className="mt-10 border-t border-[var(--border)] pt-4">
+            <Breadcrumbs
+              items={[
+                { name: 'Companies', href: '/companies' },
+                { name: initialCompany.companyName, href: `/companies/${slug}` },
+                { name: 'Reviews', href: `/companies/${slug}/reviews` },
+                { name: 'Write a review' },
+              ]}
+              withSchema={false}
+            />
           </div>
         )}
       </div>

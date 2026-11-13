@@ -25,6 +25,7 @@ import EmptyState from '@/components/ui/EmptyState';
 import Tooltip from '@/components/ui/Tooltip';
 import SearchBar from '@/components/ui/SearchBar';
 import SearchCorrectionNotice from '@/components/ui/SearchCorrectionNotice';
+import CompanyNoJobsNotice from '@/components/job-search/CompanyNoJobsNotice';
 import RelatedSearches from '@/components/ui/RelatedSearches';
 import { useSearchReporting } from '@/hooks/use-search-reporting';
 import { reportSearchFeedback, type RelevanceRating } from '@/lib/search-analytics';
@@ -671,6 +672,7 @@ export default function JobSearchPage() {
       correctedQuery: pagination?.search?.correctedQuery,
       relaxed: pagination?.search?.relaxed,
       personalized: pagination?.personalized,
+      wordsAlone: pagination?.wordsAlone,
     },
   );
   const facets: SearchFacets = (data?.data as unknown as { facets?: SearchFacets })?.facets || {};
@@ -951,6 +953,17 @@ export default function JobSearchPage() {
       addLocationHistory.mutate(place);
     },
     [addLocationHistory],
+  );
+
+  // "Jobs at …" picked in the keyword box's suggestions: that company's jobs,
+  // as the Company filter shows them; its name leaves the words
+  const handleKeywordCompany = useCallback(
+    (company: JobSearchCompanyRef) => {
+      rememberEmployer(company);
+      setKeyword('');
+      setFilters((prev) => ({ ...prev, keyword: undefined, employer: company.id, page: '1' }));
+    },
+    [rememberEmployer],
   );
 
   const handleLocationChange = useCallback(
@@ -1261,6 +1274,7 @@ export default function JobSearchPage() {
                 onSearch={handleKeywordSearch}
                 onSelect={handleKeywordSelect}
                 onLocationSelect={handleKeywordPlace}
+                onCompanySelect={handleKeywordCompany}
                 size="lg"
                 fullWidth
               />
@@ -1315,6 +1329,8 @@ export default function JobSearchPage() {
             />
           </div>
 
+          {/* The words name a company with none open: "… has no open jobs right now" */}
+          <CompanyNoJobsNotice company={data?.data?.namedCompany} className="mt-3" />
           {/* "Showing results for…", loosened words, or "Did you mean" */}
           <SearchCorrectionNotice
             correction={data?.data?.search}

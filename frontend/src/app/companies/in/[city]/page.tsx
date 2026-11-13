@@ -9,6 +9,7 @@ import { generateMetadata as buildMetadata } from '@/components/common/SEO';
 import { displayName, isIndia } from '@/lib/job-slug-resolver';
 import { landingWorthIndexing } from '@/lib/landing-index';
 import { fetchCompanyTotal } from '@/lib/public-counts';
+import { companyLandingItemList } from '@/lib/company-landing-list';
 
 export const revalidate = 300;
 
@@ -36,6 +37,8 @@ export default async function CompanyByCityPage({ params }: { params: Promise<{ 
   // India is every company: the directory itself.
   if (isIndia(city)) permanentRedirect('/companies');
   const label = displayName(city);
+  // One set of filters for the listing and the ItemList of what it lists first
+  const filters = { location: label };
 
   const jsonLd = graph(
     collectionPageSchema({
@@ -49,13 +52,19 @@ export default async function CompanyByCityPage({ params }: { params: Promise<{ 
       { name: 'Companies', url: '/companies' },
       { name: label, url: `/companies/in/${city}` },
     ]),
+    // The companies the page lists first, as /companies names its top ten
+    ...(await companyLandingItemList({
+      url: `/companies/in/${city}`,
+      name: `Companies in ${label}`,
+      filters,
+    })),
   );
 
   return (
     <PublicLayout>
       <JsonLd id="jsonld-companies-city" data={jsonLd} />
       <PublicCompanyListingShell
-        initialFilters={{ location: label }}
+        initialFilters={filters}
         heroH1={`Companies in ${label}`}
         heroSubtitle={`Companies hiring in ${label}`}
         seoIntro={`Hire Adda lists companies hiring in ${label} across IT, sales, marketing, finance, healthcare, manufacturing and more. See each company's open jobs and profile, and apply for free.`}

@@ -14,16 +14,45 @@ import Breadcrumbs from '@/components/common/Breadcrumbs';
 import JsonLd from '@/components/seo/JsonLd';
 import {
   breadcrumbSchema,
+  faqPageSchema,
   graph,
   webPageSchema,
   reviewSchema,
   employerAggregateRatingSchema,
 } from '@/lib/json-ld';
 import { generateMetadata as buildMetadata } from '@/components/common/SEO';
+import FaqSection from '@/components/common/FaqSection';
 import { companySlugTag } from '@/lib/cache-tags';
 import ReviewsClient from './ReviewsClient';
 
 export const revalidate = 300;
+
+/**
+ * Questions about reviews. One list for both the FAQ the page shows and its
+ * FAQPage JSON-LD (13 Nov 2026), so the two can't drift apart.
+ */
+const REVIEW_FAQS: ReadonlyArray<{ question: string; answer: string }> = [
+  {
+    question: 'Is reviewing on Hire Adda anonymous?',
+    answer:
+      'Yes. Your name and account are never shown with your review, to visitors or to the company. Our moderation team can see who posted it, to deal with abuse.',
+  },
+  {
+    question: 'Who can submit a company review?',
+    answer:
+      "Anyone who works or has worked at the company, signed in or not. You can't review your own company, and each account can have one review per company.",
+  },
+  {
+    question: 'How is the overall rating calculated?',
+    answer:
+      'Average of all approved review overall scores (1–5). Reviews flagged or removed by moderation are excluded.',
+  },
+  {
+    question: 'Can I delete my review later?',
+    answer:
+      "Yes, if you posted it from a candidate account: open My reviews in your dashboard and delete it there. Reviews posted without signing in can't be deleted.",
+  },
+];
 
 interface CompanyDetailLite {
   company: {
@@ -226,44 +255,8 @@ export default async function CompanyReviewsPage({
         datePublished: new Date(r.createdAt).toISOString().slice(0, 10),
       }),
     ),
-    {
-      '@context': 'https://schema.org',
-      '@type': 'FAQPage',
-      mainEntity: [
-        {
-          '@type': 'Question',
-          name: 'Is reviewing on Hire Adda anonymous?',
-          acceptedAnswer: {
-            '@type': 'Answer',
-            text: 'Yes — reviews are submitted anonymously. Your identity is never shown alongside your review.',
-          },
-        },
-        {
-          '@type': 'Question',
-          name: 'Who can submit a company review?',
-          acceptedAnswer: {
-            '@type': 'Answer',
-            text: 'Anyone — current employees, former employees, or candidates with experience. One review per company per user.',
-          },
-        },
-        {
-          '@type': 'Question',
-          name: 'How is the overall rating calculated?',
-          acceptedAnswer: {
-            '@type': 'Answer',
-            text: 'Average of all approved review overall scores (1–5). Reviews flagged or removed by moderation are excluded.',
-          },
-        },
-        {
-          '@type': 'Question',
-          name: 'Can I delete my review later?',
-          acceptedAnswer: {
-            '@type': 'Answer',
-            text: 'Yes — logged-in users can delete their own reviews from the candidate review history page.',
-          },
-        },
-      ],
-    },
+    // The FAQ the page shows (FaqSection below), built from the same list
+    faqPageSchema(REVIEW_FAQS),
   ];
 
   return (
@@ -276,6 +269,14 @@ export default async function CompanyReviewsPage({
           companyLogo={company.logo}
           initialStats={stats as InitialStats | null}
           appOrigin={appOrigin}
+        />
+
+        {/* FAQ — the questions the FAQPage JSON-LD above lists, shown
+            (13 Nov 2026). Server-rendered, every answer in the HTML. */}
+        <FaqSection
+          variant="plain"
+          faqs={REVIEW_FAQS}
+          className="mt-10 border-t border-[var(--border)] pt-8"
         />
 
         {/* Breadcrumbs — bottom placement. Schema is part of the

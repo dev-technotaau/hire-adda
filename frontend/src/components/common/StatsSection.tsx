@@ -7,16 +7,17 @@ import { API } from '@/constants/api';
 interface PublicStats {
   activeJobs: number;
   companies: number;
-  candidates: number;
-  /** Applications submitted — a fully on-platform action, so always accurate. */
-  applications: number;
+  /** Cities and towns with open jobs */
+  cities: number;
+  /** Job roles with open jobs */
+  roles: number;
 }
 
 const fallbackStats: PublicStats = {
   activeJobs: 0,
   companies: 0,
-  candidates: 0,
-  applications: 0,
+  cities: 0,
+  roles: 0,
 };
 
 function formatNumber(n: number): string {
@@ -30,22 +31,19 @@ export default function StatsSection({ variant = 'inline' }: { variant?: 'inline
   useEffect(() => {
     api
       .get(API.PUBLIC_STATS)
-      .then((res) => setStats(res.data?.data ?? fallbackStats))
+      // Over the defaults, so a count the answer lacks shows 0+, never "undefined+"
+      .then((res) => setStats({ ...fallbackStats, ...(res.data?.data ?? {}) }))
       .catch(() => {});
   }, []);
 
   const items = [
     { label: 'Active Jobs', value: formatNumber(stats.activeJobs), color: 'text-primary' },
     { label: 'Companies', value: formatNumber(stats.companies), color: 'text-secondary' },
-    { label: 'Candidates', value: formatNumber(stats.candidates), color: 'text-accent' },
-    {
-      // Was "Successful Placements", which counted applications marked HIRED.
-      // The final hire happens off-platform so that status is rarely set and
-      // the figure was misleading. Applications are created on-platform.
-      label: variant === 'card' ? 'Applications Submitted' : 'Applications',
-      value: formatNumber(stats.applications),
-      color: 'text-primary',
-    },
+    // Cities and job roles with open jobs, counted and refreshed like the two
+    // above (GET /public/stats). They replaced candidates and applications
+    // submitted on 13 Nov 2026.
+    { label: 'Cities', value: formatNumber(stats.cities), color: 'text-accent' },
+    { label: 'Job Roles', value: formatNumber(stats.roles), color: 'text-primary' },
   ];
 
   if (variant === 'card') {

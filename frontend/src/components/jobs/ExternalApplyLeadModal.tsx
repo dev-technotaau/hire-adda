@@ -6,6 +6,7 @@ import { ExternalLink, Mail, MapPin, User } from 'lucide-react';
 import Modal from '@/components/ui/Modal';
 import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
+import PhoneInput from '@/components/ui/PhoneInput';
 import { ROUTES } from '@/constants/routes';
 import {
   APPLY_LEAD_LIMITS,
@@ -30,9 +31,10 @@ interface Props {
 
 /**
  * A guest's details before they apply on the employer's site (lib/apply-lead.ts):
- * name, email and, if they like, where they are. Filled with what this
- * browser gave last time. Signing in instead skips it: a candidate's details
- * come from their account.
+ * name, email and, if they like, a mobile number (the sitewide PhoneInput with
+ * its country-code picker, checked as every optional phone field is) and where
+ * they are. Filled with what this browser gave last time. Signing in instead
+ * skips it: a candidate's details come from their account.
  */
 export default function ExternalApplyLeadModal({ onClose, onContinue, returnTo }: Props) {
   // Mounted only when asked for, so the saved details are read then
@@ -112,6 +114,15 @@ export default function ExternalApplyLeadModal({ onClose, onContinue, returnTo }
           onChange={(e) => set('email')(e.target.value)}
           error={errors.email}
           leftIcon={<Mail className="h-4 w-4" />}
+        />
+        <PhoneInput
+          label="Mobile number (optional)"
+          name="mobile"
+          autoComplete="tel"
+          placeholder="9876xxxxxx"
+          value={details.mobile}
+          onValueChange={set('mobile')}
+          error={errors.mobile}
         />
         <Input
           label="Location (optional)"

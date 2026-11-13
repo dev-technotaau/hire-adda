@@ -10,6 +10,12 @@
  *
  * Mounted from the plan detail page (per payment) and from the order detail
  * page, both of which pass the same `orderId`.
+ *
+ * Self-service (13 Nov 2026): while the backend's REFUND_SELF_SERVICE_ENABLED
+ * is off (eligibility `selfService`), customers don't raise requests here: an
+ * eligible order offers the help desk ("Refunds & cancellations") instead, and
+ * our team starts the refund. The history, withdrawing a request still pending
+ * from before, and the explanations stay as they were.
  */
 
 import { useState } from 'react';
@@ -22,6 +28,8 @@ import Modal from '@/components/ui/Modal';
 import Textarea from '@/components/ui/Textarea';
 import Spinner from '@/components/ui/Spinner';
 import { showToast } from '@/components/ui/Toast';
+import ContactModal from '@/components/support/ContactModal';
+import { useAuthStore } from '@/store/auth.store';
 import { refundRequestService } from '@/services/refund-request.service';
 import { useBillingAccess } from '@/hooks/use-billing-access';
 import { formatPaise } from '@/types/billing';
@@ -82,8 +90,11 @@ interface Props {
 export default function RefundRequestPanel({ orderId }: Props) {
   // On a company's team, refunds need "Buy and manage plans"
   const { canManage } = useBillingAccess();
+  const role = useAuthStore((s) => s.user?.role);
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
+  // The help desk form, while customers don't raise requests themselves
+  const [contactOpen, setContactOpen] = useState(false);
   const [reason, setReason] = useState('');
 
   const eligibilityKey = ['billing', 'refund-eligibility', orderId];
@@ -142,6 +153,8 @@ export default function RefundRequestPanel({ orderId }: Props) {
 
   const latest = requests[0];
   const canRequest = eligibility?.canRequest ?? false;
+  // Off unless the API says customers raise requests themselves
+  const selfService = eligibility?.selfService === true;
   const reasonTooShort = reason.trim().length < MIN_REASON;
 
   return (
@@ -210,9 +223,21 @@ export default function RefundRequestPanel({ orderId }: Props) {
       {/* ---- Action / explanation ---- */}
       {canRequest && canManage ? (
         <div className="flex flex-wrap items-center gap-3">
-          <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
-            Request a refund
-          </Button>
+          {selfService ? (
+            <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
+              Request a refund
+            </Button>
+          ) : (
+            // Self-service off: asked for through the help desk, started by our team
+            <>
+              <p className="text-sm text-[var(--text-secondary)]">
+                Want a refund? Our support team handles refund requests.
+              </p>
+              <Button variant="outline" size="sm" onClick={() => setContactOpen(true)}>
+                Contact support
+              </Button>
+            </>
+          )}
           <p className="text-xs text-[var(--text-muted)]">
             Up to {formatPaise(eligibility?.refundablePaise ?? 0)} refundable
             {eligibility?.withinWindow
@@ -232,6 +257,16 @@ export default function RefundRequestPanel({ orderId }: Props) {
           </p>
         )
       )}
+
+      {/* ---- The help desk, pre-set to refunds, with this order's page on the ticket ---- */}
+      <ContactModal
+        isOpen={contactOpen}
+        onClose={() => setContactOpen(false)}
+        defaultCategory="REFUND"
+        title="Ask for a refund"
+        audience={role === 'EMPLOYER' ? 'employer' : role === 'CANDIDATE' ? 'candidate' : 'all'}
+        pageContext={`/billing/orders/${orderId}`}
+      />
 
       {/* ---- Request modal ---- */}
       <Modal

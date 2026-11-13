@@ -79,6 +79,9 @@ export default function ToolbarPopover({
     const onDown = (e: MouseEvent) => {
       const target = e.target as Node;
       if (triggerRef.current?.contains(target) || panelRef.current?.contains(target)) return;
+      // A control's own popover, portalled outside the panel (the date
+      // picker's calendar in a date filter), is still part of the panel
+      if (target instanceof Element && target.closest('[data-floating-layer]')) return;
       setPlace(null);
     };
     const reposition = (e: Event) => {

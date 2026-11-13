@@ -7,6 +7,7 @@ import Input from '@/components/ui/Input';
 import Select from '@/components/ui/Select';
 import TagField from '@/components/super-admin/candidate-data/TagField';
 import type { CandidateFilters, CandidateSort, DeskOptions } from '@/types/candidate-data';
+import DatePicker from '@/components/ui/DatePicker';
 
 type Flag = 'relocate' | 'servingNotice' | 'hasCv' | 'emailVerified' | 'mobileVerified';
 type Many =
@@ -63,7 +64,7 @@ const toNumber = (v: string): number | undefined => {
   return Number.isFinite(n) && n >= 0 ? n : undefined;
 };
 
-/** An instant as the local day an <input type="date"> shows. */
+/** An instant as the local day the date picker shows (yyyy-MM-dd). */
 const localDay = (iso?: string) => {
   if (!iso) return '';
   const d = new Date(iso);
@@ -285,17 +286,21 @@ export default function Filters({ options, value, onChange, sort, onSort, open, 
           <div>
             <label className="text-xs font-medium text-[var(--text-secondary)]">Signed up</label>
             <div className="mt-1 grid grid-cols-2 gap-2">
-              <Input
-                type="date"
+              <DatePicker
                 value={localDay(value.registeredFrom)}
-                onChange={(e) => set('registeredFrom', dayStart(e.target.value))}
-                aria-label="Signed up from"
+                onChange={(v) => set('registeredFrom', dayStart(v))}
+                clearable
+                ariaLabel="Signed up from"
+                placeholder="From"
+                containerClassName="min-w-0"
               />
-              <Input
-                type="date"
+              <DatePicker
                 value={localDay(value.registeredTo)}
-                onChange={(e) => set('registeredTo', dayEnd(e.target.value))}
-                aria-label="Signed up until"
+                onChange={(v) => set('registeredTo', dayEnd(v))}
+                clearable
+                ariaLabel="Signed up until"
+                placeholder="Until"
+                containerClassName="min-w-0"
               />
             </div>
           </div>

@@ -2510,6 +2510,17 @@ model SearchEvent {
   relaxed        Boolean            @default(false)
   /// Ranked for the signed-in candidate's profile
   personalized   Boolean            @default(false)
+  /// SEARCH: the filters it ran with besides its words and place, a landing
+  /// page's own included ({"company":"meesho","role":"logistics",
+  /// "experienceMin":"0"}); {} for none. Null on rows recorded before 12 Nov
+  /// 2026, or sent by a page older than that.
+  filters        Json?
+  /// SEARCH that found nothing: what its words found alone, with no filter.
+  /// 0: the words are the gap; more: the filters left nothing.
+  wordsAlone     Int?
+  /// SEARCH: the page the results were shown on, its path without the query
+  /// ("/companies/capgemini/jobs/work-from-home-jobs"). Null before 12 Nov 2026.
+  path           String?
   /// CLICK: the job, candidate profile or company opened
   resultId       String?
   /// CLICK: its place in the results (1 = first, counting earlier pages)
@@ -8175,6 +8186,9 @@ model ExternalApplyLead {
   /// Lower-cased
   email     String
   location  String?
+  /// A guest's from the apply form (optional), or a candidate's: their account's,
+  /// else their profile's, else their alternate number (13 Nov 2026). E.164
+  mobileNumber String?
   /// Where the last click came from (card, detail, ...)
   surface   String?
   clicks    Int      @default(1)

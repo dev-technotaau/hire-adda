@@ -83,6 +83,15 @@ export interface UserListItem {
     /** Hires for itself (DIRECT) or for clients (CONSULTANCY) */
     hiringType?: 'DIRECT' | 'CONSULTANCY' | null;
   } | null;
+  /**
+   * An employer who owns no company but is on another company's team: that
+   * company, with its type (the list sends it; null otherwise)
+   */
+  teamCompany?: {
+    companyName: string;
+    accountType: 'COMPANY' | 'INDIVIDUAL' | null;
+    hiringType: 'DIRECT' | 'CONSULTANCY' | null;
+  } | null;
 }
 
 export interface UserDetail extends UserListItem {
@@ -112,7 +121,14 @@ export interface UserDetail extends UserListItem {
     title: string | null;
     joinedAt: string | null;
     revokedAt: string | null;
-    company: { id: string; companyName: string; slug: string | null };
+    company: {
+      id: string;
+      companyName: string;
+      slug: string | null;
+      /** The company's type, as its owner set it (older APIs don't send it) */
+      accountType?: 'COMPANY' | 'INDIVIDUAL' | null;
+      hiringType?: 'DIRECT' | 'CONSULTANCY' | null;
+    };
   }>;
 }
 

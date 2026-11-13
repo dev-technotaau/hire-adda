@@ -131,6 +131,41 @@ const anonymous = () => {
   }
 };
 
+/** Not a filter: the words and place (reported apart), paging, order, and where the person is. */
+const NOT_A_FILTER = new Set([
+  'q',
+  'keyword',
+  'location',
+  'page',
+  'limit',
+  'cursor',
+  'from',
+  'size',
+  'sortBy',
+  'latitude',
+  'longitude',
+  'personalized',
+]);
+const MAX_FILTERS = 30;
+
+/**
+ * The filters a search ran with besides its words and place, a landing
+ * page's own included ("company", "role"), as search insights show them
+ * ("meesho · Ludhiana · Meesho › Logistics · 0–1 yrs"). A "near me" search
+ * is kept as `nearMe` and its radius, never the point.
+ */
+export function searchFiltersOf(filters: Record<string, unknown>): Record<string, string> {
+  const kept: Record<string, string> = {};
+  for (const [name, raw] of Object.entries(filters)) {
+    if (NOT_A_FILTER.has(name) || raw === undefined || raw === null || raw === '') continue;
+    const value = (Array.isArray(raw) ? raw.join(',') : String(raw)).trim().slice(0, 200);
+    if (value && /^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(name)) kept[name] = value;
+  }
+  if (filters.latitude && filters.longitude) kept.nearMe = 'true';
+  else delete kept.radiusKm;
+  return Object.fromEntries(Object.entries(kept).slice(0, MAX_FILTERS));
+}
+
 /** A page of results was shown (once per search and page in a page load). */
 export function reportSearchShown(e: {
   surface: SearchSurface;
@@ -142,6 +177,10 @@ export function reportSearchShown(e: {
   correctedQuery?: string | null;
   relaxed?: boolean;
   personalized?: boolean;
+  /** The filters it ran with besides its words and place (searchFiltersOf) */
+  filters?: Record<string, string>;
+  /** Found nothing: what its words find alone, with no filter (the response's `wordsAlone`) */
+  wordsAlone?: number | null;
 }): void {
   if (!e.searchId) return;
   const k = `${e.searchId}:${e.page}`;
@@ -159,6 +198,12 @@ export function reportSearchShown(e: {
       correctedQuery: e.correctedQuery || undefined,
       relaxed: e.relaxed === true,
       personalized: e.personalized === true,
+      filters: e.filters ?? {},
+      ...(typeof e.wordsAlone === 'number' && e.resultCount === 0
+        ? { wordsAlone: Math.max(0, Math.round(e.wordsAlone)) }
+        : {}),
+      // The page the results are on ("/companies/meesho/jobs"), without its query
+      path: window.location.pathname.slice(0, 200),
       anonymous: anonymous(),
     },
   ]);

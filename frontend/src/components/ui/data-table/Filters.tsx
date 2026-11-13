@@ -6,6 +6,14 @@ import { cn } from '@/lib/utils';
 import { columnLabel, facetOptions, filterKind, isFilterActive, valueLabel } from './logic';
 import type { DataTableColumn, FilterState, FilterValue } from './types';
 import SearchField from '@/components/ui/SearchField';
+import DatePicker from '@/components/ui/DatePicker';
+
+/** A 'yyyy-MM-dd' filter bound as the local day it names, for the other field's limit. */
+function asDay(value: string | undefined): Date | undefined {
+  if (!value) return undefined;
+  const d = new Date(`${value}T00:00:00`);
+  return Number.isNaN(d.getTime()) ? undefined : d;
+}
 
 const inputClass =
   'h-8 w-full min-w-0 rounded-md border border-[var(--border)] bg-white px-2 text-sm text-[var(--text)] focus:border-primary focus:outline-none';
@@ -173,35 +181,41 @@ export function FiltersPanel<T>({
                 />
               </div>
             ) : kind === 'date' ? (
+              // The site's date picker (its calendar is a floating layer the
+              // toolbar popover lets clicks through to)
               <div className="flex items-center gap-2">
-                <input
-                  type="date"
+                <DatePicker
                   value={f?.kind === 'date' ? (f.from ?? '') : ''}
-                  max={f?.kind === 'date' ? f.to : undefined}
-                  onChange={(e) =>
+                  maxDate={asDay(f?.kind === 'date' ? f.to : undefined)}
+                  onChange={(v) =>
                     onChange(col.id, {
                       kind: 'date',
-                      from: e.target.value || undefined,
+                      from: v || undefined,
                       to: f?.kind === 'date' ? f.to : undefined,
                     })
                   }
-                  aria-label={`${label} from`}
-                  className={inputClass}
+                  clearable
+                  ariaLabel={`${label} from`}
+                  placeholder="From"
+                  inputSize="sm"
+                  containerClassName="min-w-0 flex-1"
                 />
                 <span className="text-[var(--text-muted)]">–</span>
-                <input
-                  type="date"
+                <DatePicker
                   value={f?.kind === 'date' ? (f.to ?? '') : ''}
-                  min={f?.kind === 'date' ? f.from : undefined}
-                  onChange={(e) =>
+                  minDate={asDay(f?.kind === 'date' ? f.from : undefined)}
+                  onChange={(v) =>
                     onChange(col.id, {
                       kind: 'date',
                       from: f?.kind === 'date' ? f.from : undefined,
-                      to: e.target.value || undefined,
+                      to: v || undefined,
                     })
                   }
-                  aria-label={`${label} to`}
-                  className={inputClass}
+                  clearable
+                  ariaLabel={`${label} to`}
+                  placeholder="To"
+                  inputSize="sm"
+                  containerClassName="min-w-0 flex-1"
                 />
               </div>
             ) : (

@@ -19,7 +19,7 @@ import { Loader2, ScanSearch } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import Tabs from '@/components/ui/Tabs';
 import Select from '@/components/ui/Select';
-import Input from '@/components/ui/Input';
+import DateRangeFilter from '@/components/ui/DateRangeFilter';
 import Overview, { SURFACE_LABEL } from '@/components/super-admin/search-insights/Overview';
 import {
   OpenedTab,
@@ -186,20 +186,15 @@ export default function SearchInsightsPage() {
                 className="w-44"
               />
               {period === 'custom' && (
-                <>
-                  <Input
-                    type="date"
-                    value={customFrom}
-                    onChange={(e) => setCustomFrom(e.target.value)}
-                    aria-label="From"
-                  />
-                  <Input
-                    type="date"
-                    value={customTo}
-                    onChange={(e) => setCustomTo(e.target.value)}
-                    aria-label="Until"
-                  />
-                </>
+                <DateRangeFilter
+                  from={customFrom}
+                  to={customTo}
+                  onFromChange={setCustomFrom}
+                  onToChange={setCustomTo}
+                  fromLabel="From"
+                  toLabel="Until"
+                  inputSize="md"
+                />
               )}
             </div>
           )}

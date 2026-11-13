@@ -100,7 +100,10 @@ docker compose exec -T mailserver setup alias add help@hireadda.in support@hirea
 # External jobs: takedown requests (3-hour SLA) and the crawler's contact address.
 docker compose exec -T mailserver setup alias add takedown@hireadda.in support@hireadda.in
 docker compose exec -T mailserver setup alias add bot@hireadda.in support@hireadda.in
-log "Aliases created (postmaster, abuse, webmaster → admin; info, contact, help, takedown, bot → support)"
+# The contact in /ai.txt and /llms.txt, and the RSS feed's author (added 12 Nov 2026).
+docker compose exec -T mailserver setup alias add engineering@hireadda.in admin@hireadda.in
+docker compose exec -T mailserver setup alias add jobs@hireadda.in support@hireadda.in
+log "Aliases created (postmaster, abuse, webmaster, engineering → admin; info, contact, help, takedown, bot, jobs → support)"
 
 # ── Step 5: Generate DKIM keys ──
 log "Step 5: Generating DKIM keys..."

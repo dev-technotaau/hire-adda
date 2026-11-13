@@ -66,6 +66,11 @@ export interface RefundEligibility {
   windowEndsAt: string | null;
   /** The open request on this order, if the customer already raised one. */
   existingRequest: RefundRequest | null;
+  /**
+   * Whether customers raise requests themselves (env REFUND_SELF_SERVICE_ENABLED).
+   * Off: the page offers the help desk instead, and the API refuses a request.
+   */
+  selfService: boolean;
 }
 
 /**
@@ -107,6 +112,7 @@ export async function getRefundEligibility(
     windowDays,
     windowEndsAt: null,
     existingRequest: null,
+    selfService: env.REFUND_SELF_SERVICE_ENABLED,
   };
 
   // An open request blocks a second one — otherwise a customer could queue

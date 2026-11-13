@@ -10,6 +10,7 @@ import { JOB_TYPE_LABELS } from '@/constants/enums';
 import { xjService } from '@/services/super-admin-external-jobs.service';
 import type { InboundJob, InboundResult, SourceDetail } from '@/types/external-jobs';
 import { Field, Notice, fmtDateTime, inputCls, textareaCls, useAct } from './ui';
+import DatePicker from '@/components/ui/DatePicker';
 
 const R = ROUTES.SUPER_ADMIN;
 
@@ -356,19 +357,23 @@ export function ManualTab({ detail, canRun }: { detail: SourceDetail; canRun: bo
               />
             </Field>
             <Field label="Posted on">
-              <input
-                type="date"
-                className={inputCls}
+              <DatePicker
                 value={j.postedAt}
-                onChange={(e) => set(i, { postedAt: e.target.value })}
+                onChange={(v) => set(i, { postedAt: v })}
+                clearable
+                ariaLabel="Posted on"
+                inputSize="sm"
+                className="h-9"
               />
             </Field>
             <Field label="Last date to apply">
-              <input
-                type="date"
-                className={inputCls}
+              <DatePicker
                 value={j.expiresAt}
-                onChange={(e) => set(i, { expiresAt: e.target.value })}
+                onChange={(v) => set(i, { expiresAt: v })}
+                clearable
+                ariaLabel="Last date to apply"
+                inputSize="sm"
+                className="h-9"
               />
             </Field>
             <Field label="Salary from (INR)">

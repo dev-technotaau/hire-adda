@@ -64,7 +64,8 @@ function DaysTable({ rows }: { rows: SearchInsightsSummary['byDay'] }) {
           <thead className="sticky top-0 bg-[var(--bg-secondary)]">
             <tr>
               <th className={th}>Day</th>
-              <th className={`${th} text-right`}>Searches</th>
+              <th className={`${th} text-right`}>Results pages</th>
+              <th className={`${th} text-right`}>With words</th>
               <th className={`${th} text-right`}>Opened something</th>
               <th className={`${th} text-right`}>Found nothing</th>
             </tr>
@@ -74,6 +75,9 @@ function DaysTable({ rows }: { rows: SearchInsightsSummary['byDay'] }) {
               <tr key={r.day} className="border-t border-[var(--border)]">
                 <td className={td}>{dayLabel(r.day)}</td>
                 <td className={`${td} text-right tabular-nums`}>{fmtNum(r.searches)}</td>
+                <td className={`${td} text-right tabular-nums`}>
+                  {r.wordSearches === undefined ? '—' : fmtNum(r.wordSearches)}
+                </td>
                 <td className={`${td} text-right tabular-nums`}>{fmtNum(r.clicked)}</td>
                 <td className={`${td} text-right tabular-nums`}>{fmtNum(r.zeroResults)}</td>
               </tr>
@@ -98,25 +102,65 @@ export default function Overview({ data }: { data: SearchInsightsSummary }) {
     .filter((p) => ['1', '2', '3'].includes(p.position))
     .reduce((sum, p) => sum + p.clicks, 0);
   const rescued = data.correctedSearches + data.relaxedSearches;
+  // Searches with words and pages browsed without, apart (an older API has neither)
+  const split =
+    data.wordSearches === undefined
+      ? null
+      : {
+          words: data.wordSearches,
+          wordsNothing: data.wordSearchesNothing ?? 0,
+          wordsNothingRate: data.wordNothingRate ?? null,
+          browsed: data.browsedPages ?? data.searches - data.wordSearches,
+          browsedNothing: data.browsedPagesNothing ?? 0,
+          browsedNothingRate: data.browsedNothingRate ?? null,
+        };
 
   return (
     <div className="space-y-6">
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Stat
-          label="Searches"
+          label="Results pages shown"
           value={fmtNum(data.searches)}
-          sub={`by ${fmtNum(data.searchers)} ${data.searchers === 1 ? 'person' : 'people'}`}
+          sub={
+            split
+              ? `${fmtNum(split.words)} ${split.words === 1 ? 'search' : 'searches'} with words · ${fmtNum(split.browsed)} ${split.browsed === 1 ? 'page' : 'pages'} browsed`
+              : `by ${fmtNum(data.searchers)} ${data.searchers === 1 ? 'person' : 'people'}`
+          }
+        />
+        <Stat
+          label="Identified people"
+          value={fmtNum(data.searchers)}
+          sub={
+            data.unidentifiedSearches === undefined
+              ? 'signed in, or a guest with a search session'
+              : `${fmtNum(data.unidentifiedSearches)} more ${data.unidentifiedSearches === 1 ? 'search' : 'searches'} by visitors not identified (declined analytics, or no session)`
+          }
         />
         <Stat
           label="Opened something"
           value={fmtPct(data.clickRate)}
-          sub={`${fmtNum(data.clickedSearches)} searches · ${fmtNum(data.clicks)} results opened`}
+          sub={`${fmtNum(data.clickedSearches)} of them · ${fmtNum(data.clicks)} results opened`}
         />
-        <Stat
-          label="Found nothing"
-          value={fmtPct(data.zeroResultRate)}
-          sub={`${fmtNum(data.zeroResultSearches)} searches with no results at all`}
-        />
+        {split ? (
+          <>
+            <Stat
+              label="Searches with words: found nothing"
+              value={fmtPct(split.wordsNothingRate)}
+              sub={`${fmtNum(split.wordsNothing)} of ${fmtNum(split.words)}, with the filters searched with them`}
+            />
+            <Stat
+              label="Pages browsed: showed nothing"
+              value={fmtPct(split.browsedNothingRate)}
+              sub={`${fmtNum(split.browsedNothing)} of ${fmtNum(split.browsed)}: empty landing pages, or filters chosen`}
+            />
+          </>
+        ) : (
+          <Stat
+            label="Found nothing"
+            value={fmtPct(data.zeroResultRate)}
+            sub={`${fmtNum(data.zeroResultSearches)} searches with no results at all`}
+          />
+        )}
         <Stat
           label="Rescued by the search"
           value={fmtNum(rescued)}
@@ -154,8 +198,8 @@ export default function Overview({ data }: { data: SearchInsightsSummary }) {
       </div>
 
       <Panel
-        title="Searches by day"
-        note="Each search counted once, however many pages were looked at. Days in India time."
+        title="Results pages by day"
+        note="Each search, or page browsed without words, counted once however many of its pages were looked at. Days in India time."
       >
         {days.length ? (
           <>
@@ -164,7 +208,7 @@ export default function Overview({ data }: { data: SearchInsightsSummary }) {
               xKey="label"
               height={260}
               bars={[
-                { key: 'searches', color: SERIES_SEARCHES, name: 'Searches' },
+                { key: 'searches', color: SERIES_SEARCHES, name: 'Results pages' },
                 { key: 'clicked', color: STATUS_GOOD, name: 'Opened something' },
                 { key: 'zeroResults', color: STATUS_CRITICAL, name: 'Found nothing' },
               ]}
@@ -217,13 +261,15 @@ export default function Overview({ data }: { data: SearchInsightsSummary }) {
         <Panel title="By search" note="Each place people search, side by side.">
           {data.bySurface.length ? (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[420px]">
+              <table className="w-full min-w-[600px]">
                 <thead>
                   <tr className="border-b border-[var(--border)]">
                     <th className={th}>Search</th>
-                    <th className={`${th} text-right`}>Searches</th>
+                    <th className={`${th} text-right`}>Results pages</th>
+                    <th className={`${th} text-right`}>With words</th>
                     <th className={`${th} text-right`}>Opened something</th>
-                    <th className={`${th} text-right`}>Found nothing</th>
+                    <th className={`${th} text-right`}>Words found nothing</th>
+                    <th className={`${th} text-right`}>Browsed, showed nothing</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -231,9 +277,17 @@ export default function Overview({ data }: { data: SearchInsightsSummary }) {
                     <tr key={s.surface} className="border-b border-[var(--border)] last:border-0">
                       <td className={td}>{SURFACE_LABEL[s.surface] ?? s.surface}</td>
                       <td className={`${td} text-right tabular-nums`}>{fmtNum(s.searches)}</td>
+                      <td className={`${td} text-right tabular-nums`}>
+                        {s.wordSearches === undefined ? '—' : fmtNum(s.wordSearches)}
+                      </td>
                       <td className={`${td} text-right tabular-nums`}>{fmtPct(s.clickRate)}</td>
                       <td className={`${td} text-right tabular-nums`}>
-                        {fmtPct(s.zeroResultRate)}
+                        {s.wordSearches === undefined
+                          ? fmtPct(s.zeroResultRate)
+                          : fmtPct(s.wordNothingRate ?? null)}
+                      </td>
+                      <td className={`${td} text-right tabular-nums`}>
+                        {s.wordSearches === undefined ? '—' : fmtPct(s.browsedNothingRate ?? null)}
                       </td>
                     </tr>
                   ))}

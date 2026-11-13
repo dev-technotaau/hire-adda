@@ -19,7 +19,7 @@ import { Loader2, Target } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import Tabs from '@/components/ui/Tabs';
 import Select from '@/components/ui/Select';
-import Input from '@/components/ui/Input';
+import DateRangeFilter from '@/components/ui/DateRangeFilter';
 import Overview from '@/components/super-admin/conversions/Overview';
 import { FunnelDetail, FunnelList } from '@/components/super-admin/conversions/Funnels';
 import Forms from '@/components/super-admin/conversions/Forms';
@@ -219,20 +219,15 @@ export default function ConversionsPage() {
               className="w-full sm:w-44"
             />
             {period === 'custom' && (
-              <>
-                <Input
-                  type="date"
-                  value={customFrom}
-                  onChange={(e) => setCustomFrom(e.target.value)}
-                  aria-label="From"
-                />
-                <Input
-                  type="date"
-                  value={customTo}
-                  onChange={(e) => setCustomTo(e.target.value)}
-                  aria-label="Until"
-                />
-              </>
+              <DateRangeFilter
+                from={customFrom}
+                to={customTo}
+                onFromChange={setCustomFrom}
+                onToChange={setCustomTo}
+                fromLabel="From"
+                toLabel="Until"
+                inputSize="md"
+              />
             )}
           </div>
         </div>

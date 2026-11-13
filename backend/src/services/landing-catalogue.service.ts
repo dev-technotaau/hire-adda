@@ -1008,6 +1008,37 @@ async function catalogueIndex(): Promise<CatalogueIndex> {
   return loading;
 }
 
+/** The last counts read from a built catalogue, for a pod that has none yet */
+const STAT_COUNTS_KEY = 'job-landings:stat-counts';
+
+/**
+ * How many cities and towns have open jobs, and how many job roles do, each
+ * with a page of its own: the homepage's and About's counters (GET
+ * /public/stats, cached like its jobs and companies counts; 13 Nov 2026). From
+ * the catalogue, which is rebuilt every hour. A pod that hasn't read a built
+ * one yet (the first minutes after it starts) answers with the last counts;
+ * null when none were ever kept.
+ */
+export async function landingStatCounts(): Promise<{ cities: number; roles: number } | null> {
+  const index = await catalogueIndex();
+  const cities = index.byKind.get('city')?.length ?? 0;
+  const roles = index.byKind.get('role')?.length ?? 0;
+  if (cities > 0 && roles > 0) {
+    redis.set(STAT_COUNTS_KEY, JSON.stringify({ cities, roles })).catch(() => undefined);
+    return { cities, roles };
+  }
+  try {
+    const raw = await redis.get(STAT_COUNTS_KEY);
+    const last = raw ? (JSON.parse(raw) as { cities?: unknown; roles?: unknown }) : null;
+    if (last && typeof last.cities === 'number' && typeof last.roles === 'number') {
+      return { cities: last.cities, roles: last.roles };
+    }
+  } catch {
+    // Redis unreadable: what this pod has, below
+  }
+  return cities > 0 || roles > 0 ? { cities, roles } : null;
+}
+
 /** When the catalogue was built, or null before the first build (the sitemap's lastmod). */
 export async function landingsBuiltAt(): Promise<string | null> {
   return redis.get(BUILT_AT_KEY).catch(() => null);

@@ -17,6 +17,7 @@ import {
 } from 'recharts';
 import { ArrowDownRight, ArrowUpRight, Download, Minus } from 'lucide-react';
 import Button from '@/components/ui/Button';
+import DateRangeFilter from '@/components/ui/DateRangeFilter';
 import { PERM } from '@/constants/permissions';
 import { FUNCTIONAL_AREA_LABELS } from '@/constants/enums';
 import { useUrlDate, useUrlParam, useUrlSearch } from '@/hooks/use-url-state';
@@ -42,7 +43,7 @@ import {
   fmtNum,
   fmtPct,
   humanise,
-  inputCls,
+  filterInputCls,
   saveBlob,
   useAct,
   useCan,
@@ -209,24 +210,7 @@ export default function AnalyticsPage() {
           ))}
         </div>
         {preset === 'custom' && (
-          <>
-            <input
-              type="date"
-              aria-label="From"
-              className={`${inputCls} w-40`}
-              value={from}
-              max={to}
-              onChange={(e) => setFrom(e.target.value)}
-            />
-            <input
-              type="date"
-              aria-label="To"
-              className={`${inputCls} w-40`}
-              value={to}
-              min={from}
-              onChange={(e) => setTo(e.target.value)}
-            />
-          </>
+          <DateRangeFilter from={from} to={to} onFromChange={setFrom} onToChange={setTo} />
         )}
         <FilterSelect
           value={routeId}
@@ -268,7 +252,7 @@ export default function AnalyticsPage() {
         <input
           aria-label="City"
           placeholder="City"
-          className={`${inputCls} w-32`}
+          className={filterInputCls('w-32')}
           value={city}
           onChange={(e) => setCity(e.target.value)}
         />

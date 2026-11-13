@@ -82,6 +82,8 @@ declare global {
       __loaded?: boolean;
       init?: (key: string, opts: Record<string, unknown>) => void;
     };
+    /** PostHog started without cookies: no analytics consent when the page loaded (components/analytics/PostHog.tsx) */
+    __haPosthogCookieless?: boolean;
 
     /** Adobe Analytics / Launch */
     _satellite?: {

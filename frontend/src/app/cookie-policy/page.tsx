@@ -18,7 +18,7 @@ const cookieJsonLd = graph(
     name: 'Cookie Policy',
     description:
       'How Hire Adda uses cookies — essential, functional, analytical, and marketing categories — and how you can manage them.',
-    dateModified: '2026-11-12',
+    dateModified: '2026-11-13',
     speakableCssSelectors: ['h1'],
   }),
   breadcrumbSchema([
@@ -41,17 +41,22 @@ const sections = [
   {
     title: 'Types of Cookies We Use',
     content:
-      'We use the following categories of cookies: (a) Strictly Necessary Cookies — essential for you to navigate our platform and use its features, such as accessing secure areas and maintaining your session. These cannot be disabled. (b) Functional Cookies — remember your preferences (such as language, location, and display settings) to provide a personalized experience. (c) Analytics Cookies — help us understand how visitors interact with our platform by collecting and reporting information anonymously using tools such as Google Analytics 4, Google Tag Manager, Microsoft Clarity, Contentsquare, PostHog, Adobe Analytics and Cloudflare Web Analytics, and our own measurement of sign-ups, forms and other conversions. (d) Marketing Cookies — used to deliver advertisements relevant to you and measure the effectiveness of our advertising campaigns. These may be set by our advertising partners: Google Ads, Meta (Facebook and Instagram), LinkedIn, Microsoft Advertising, X, TikTok, Pinterest, Reddit, Quora and Snapchat.',
+      'We use the following categories of cookies: (a) Strictly Necessary Cookies — essential for you to navigate our platform and use its features, such as accessing secure areas and maintaining your session. These cannot be disabled. (b) Functional Cookies — remember your preferences (such as language, location, and display settings) to provide a personalized experience. (c) Analytics Cookies — help us understand how visitors interact with our platform using tools such as Google Analytics 4, Google Tag Manager, Microsoft Clarity, Contentsquare, PostHog and Adobe Analytics, and our own measurement of sign-ups, forms and other conversions. Some measurement uses no cookies at all; it is described under "Measurement Without Cookies" below. (d) Marketing Cookies — used to deliver advertisements relevant to you and measure the effectiveness of our advertising campaigns. These may be set by our advertising partners: Google Ads, Meta (Facebook and Instagram), LinkedIn, Microsoft Advertising, X, TikTok, Pinterest, Reddit, Quora and Snapchat.',
   },
   {
     title: 'Cookie Consent and Management',
     content:
-      'When you first visit Hire Adda, you will see a cookie consent banner that allows you to accept or customize your cookie preferences. You can change your preferences at any time through the cookie settings accessible from the footer of our website. You can also control cookies through your browser settings. Most browsers allow you to block or delete cookies, but doing so may affect the functionality of our platform. Note that strictly necessary cookies cannot be disabled as they are required for the platform to function properly.',
+      'When you first visit Hire Adda, a banner asks whether you allow analytics cookies and marketing cookies: you can accept all, reject all, or choose each kind. Optional cookies stay off until you choose, and not choosing counts as declining. We keep your choice for 12 months in the "ha_cookie_consent" cookie, together with the date of the version of this policy you chose under. When we change this policy materially, for example to add a new analytics or advertising service, we ask again anyone who had allowed something, and nothing optional runs until they answer; a refusal stays a refusal. You can change your choice at any time from Manage Cookies at the bottom of every page. When you withdraw a kind of cookie, we delete the cookies those services set on our website and reload the page so that they stop; cookies they set on their own websites can only be deleted through your browser. If your browser sends a Do Not Track or Global Privacy Control signal, we treat it as declining optional cookies and do not show the banner; you can still allow them from Manage Cookies, and the choice you save there is the one we follow. You can also control cookies through your browser settings. Most browsers allow you to block or delete cookies, but doing so may affect the functionality of our platform. Note that strictly necessary cookies cannot be disabled as they are required for the platform to function properly.',
   },
   {
     title: 'Third-Party Cookies',
     content:
-      'Some cookies on our platform are set by third-party services that appear on our pages. We use services from Google (Analytics, Tag Manager, Ads, reCAPTCHA), Microsoft (Clarity and Advertising), Contentsquare, PostHog, Adobe, Cloudflare (security, performance and web analytics), Firebase (authentication and push notifications), the advertising platforms named above, and social media platforms (for login and sharing features). Analytics services load only if you allow analytics cookies, and advertising services only if you allow marketing cookies. These third parties may use cookies to collect information about your online activities across different websites. We do not control these third-party cookies. Please refer to the respective privacy policies of these third parties for more information about their cookie practices.',
+      'Some cookies on our platform are set by third-party services that appear on our pages. We use services from Google (Analytics, Tag Manager, Ads, reCAPTCHA), Microsoft (Clarity and Advertising), Contentsquare, PostHog, Adobe, Cloudflare (security, performance and web analytics), Firebase (authentication and push notifications), the advertising platforms named above, and social media platforms (for login and sharing features). Analytics services load only if you allow analytics cookies, and advertising services only if you allow marketing cookies, except the measurement without cookies described below. These third parties may use cookies to collect information about your online activities across different websites. We do not control these third-party cookies. Please refer to the respective privacy policies of these third parties for more information about their cookie practices.',
+  },
+  {
+    title: 'Measurement Without Cookies',
+    content:
+      'Two services count visits without cookies and without storing anything on your device, whether or not you allow cookies, unless your browser sends a Do Not Track or Global Privacy Control signal and you have not chosen otherwise. Cloudflare Web Analytics counts page views, the referring website, the type of device and browser, and how fast our pages load. If you have not allowed analytics cookies, PostHog counts the pages you visit and steps such as signing up or applying, using an identifier that its servers compute from a one-way hash of your IP address, your browser and our domain combined with a value that changes every day, so it cannot recognise you on another day or link your visits to you. Neither of them records your screen or receives your name, email address or phone number.',
   },
   {
     title: 'Local Storage and Similar Technologies',
@@ -61,7 +66,7 @@ const sections = [
   {
     title: 'How We Measure Sign-ups and Other Conversions',
     content:
-      'To understand which pages, campaigns and advertisements bring people who sign up, apply, post jobs, contact us or buy a plan, and where people give up along the way, we keep our own record of these steps. If you allow analytics or marketing cookies, our first-party cookie "ha_trk" keeps, for up to 30 minutes of inactivity, a random session identifier and where your visit came from (the campaign tags in the link you followed, the referring website, the type of advertising click, and the landing page), never your name, email address, phone number or what you type into forms. If you do not choose, or you decline, or your browser sends Do Not Track or Global Privacy Control, we only count these steps without anything that identifies you or your visit beyond the page you are on. If you allow marketing cookies, when you sign up, apply for a job, post a job, send us a form or buy a plan we tell the advertising platforms that showed you our advertisement, so that they can measure it; for this we may share, directly from our servers as well as from your browser, an identifier of the event and a one-way hashed (SHA-256) form of your email address and phone number, which those platforms use only to match the event to their own users. You can change your choice at any time from Manage Cookies in the footer.',
+      'To understand which pages, campaigns and advertisements bring people who sign up, apply, post jobs, contact us or buy a plan, and where people give up along the way, we keep our own record of these steps. If you allow analytics or marketing cookies, our first-party cookie "ha_trk" keeps, for up to 30 minutes of inactivity, a random session identifier and where your visit came from (the campaign tags in the link you followed, the referring website, the type of advertising click, and the landing page), never your name, email address, phone number or what you type into forms. If you do not choose, or you decline, or your browser sends Do Not Track or Global Privacy Control and you have not allowed cookies yourself, we only count these steps without anything that identifies you or your visit beyond the page you are on. If you allow marketing cookies, when you sign up, apply for a job, post a job, send us a form or buy a plan we tell the advertising platforms that showed you our advertisement, so that they can measure it; for this we may share, directly from our servers as well as from your browser, an identifier of the event and a one-way hashed (SHA-256) form of your email address and phone number, which those platforms use only to match the event to their own users. You can change your choice at any time from Manage Cookies in the footer.',
   },
   {
     title: 'Data Collected Through Cookies',
@@ -93,7 +98,7 @@ export default function CookiePolicyPage() {
             </h1>
             <p className="mt-4 text-[var(--text-secondary)]">
               Last updated:{' '}
-              <time dateTime="2026-11-12" className="font-medium">
+              <time dateTime="2026-11-13" className="font-medium">
                 November 2026
               </time>
             </p>
@@ -131,9 +136,9 @@ export default function CookiePolicyPage() {
             <div className="mt-10 border-t border-[var(--border)] pt-6">
               <p className="text-sm text-[var(--text-muted)]">
                 This Cookie Policy is effective as of February 1, 2026. Opportunity Makers Group is
-                a sole proprietorship (proprietor: Harpreet Kaur) registered under the laws of India
-                with its registered office in Chandigarh. By continuing to use our platform, you
-                consent to the use of cookies as described in this policy.
+                a sole proprietorship registered under the laws of India with its registered office
+                in Chandigarh. Optional cookies are used only with your consent, which you can give
+                or withdraw at any time from Manage Cookies at the bottom of every page.
               </p>
             </div>
           </div>

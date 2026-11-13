@@ -56,6 +56,12 @@ export const ROUTE_EXEMPTIONS: Record<string, Record<string, string>> = {
     'DELETE /search-history/:id': "Removes one of the person's own recent searches",
     'POST /search-history/migrate':
       "Moves a visitor's recent searches to their account on signing in",
+    'POST /search-events':
+      'Search insights telemetry: a page of results shown, a result opened, a relevance answer (always 202; counted, not audited)',
+    'POST /job-shares':
+      'Job share telemetry: a link shared, a shared link opened, a sign-in after one (always 202; counted, not audited)',
+    'POST /track':
+      "Conversion tracking: the pages' funnel steps, form events, clicks and conversions (always 202; counted, not audited)",
   },
   'recommendation.routes.ts': {
     'POST /jobs/:jobId/dismiss': "Hides a suggested job from the person's own suggestions",

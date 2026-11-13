@@ -15,6 +15,7 @@
  * quote or bracket can't fail a search, and code names keep their symbols
  * ("c++", "c#", ".net", "node.js", "full-stack" are words, not operators).
  */
+import { joinedNameForms } from './company-name';
 
 /** Longest query read; the rest is ignored (a pasted job description, say). */
 export const MAX_QUERY_LENGTH = 200;
@@ -244,6 +245,11 @@ export interface SearchFields {
   exactKeyword?: string;
   /** The fields "scope:value" searches, by the scope's names ("skill", "skills") */
   scopes?: Record<string, string[]>;
+  /**
+   * Name fields where words typed apart may be written together: "JP Morgan"
+   * finds "JPMorgan Chase" (lib/company-name.ts joinedNameForms).
+   */
+  joined?: string[];
 }
 
 type Clause = Record<string, unknown>;
@@ -254,7 +260,10 @@ type Clause = Record<string, unknown>;
  *  2. all of them in one main field;
  *  3. every word somewhere, a typo forgiven in longer words;
  *  4. most of them (all when there are two or fewer) anywhere;
- *  5. the same, forgiving typos.
+ *  5. the same, forgiving typos;
+ *  6. where the search has name fields (`joined`), words typed apart written
+ *     together there ("jp morgan" → "JPMorgan Chase"), any other word typed
+ *     anywhere.
  * A result must meet one of them, so "web developer" doesn't bring every job
  * that only says "developer". `requireAll` makes 4 and 5 ask for every word.
  * Then, only adding to a result that already matched: the whole name typed
@@ -318,6 +327,33 @@ export function relevanceQuery(
         boost: 3,
       },
     });
+  }
+  if (fields.joined?.length) {
+    for (const { form, rest } of joinedNameForms(words)) {
+      const named = { multi_match: { query: form, type: 'best_fields', fields: fields.joined } };
+      core.push(
+        rest.length === 0
+          ? { multi_match: { ...named.multi_match, boost: 4 } }
+          : {
+              bool: {
+                must: [
+                  named,
+                  ...rest.map((w) => ({
+                    multi_match: {
+                      query: w,
+                      type: 'best_fields',
+                      fields: fields.all,
+                      fuzziness: TYPO_FUZZINESS,
+                      prefix_length: 1,
+                      max_expansions: 20,
+                    },
+                  })),
+                ],
+                boost: 4,
+              },
+            }
+      );
+    }
   }
   const boosts: Clause[] = [];
   if (fields.exactKeyword) {

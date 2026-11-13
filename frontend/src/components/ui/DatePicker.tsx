@@ -23,7 +23,15 @@ import {
   getMonth,
 } from 'date-fns';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Calendar, ChevronLeft, ChevronRight, ChevronUp, ChevronDown, Clock } from 'lucide-react';
+import {
+  Calendar,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
+  ChevronDown,
+  Clock,
+  X,
+} from 'lucide-react';
 import { cn } from '@/lib/utils';
 import Tooltip from './Tooltip';
 
@@ -51,7 +59,20 @@ interface DatePickerProps {
   disabled?: boolean;
   minDate?: Date;
   maxDate?: Date;
+  /** Classes for the field box itself (its height, its text) */
   className?: string;
+  /**
+   * Classes for the picker as a whole (its width in a row of filters:
+   * `w-40 max-sm:flex-1`). Without them it fills its parent, as before.
+   */
+  containerClassName?: string;
+  /**
+   * Offer to empty the field (an × in it, and Clear in the calendar), for a
+   * date that may be left unset, such as a filter's. It sends an empty string.
+   */
+  clearable?: boolean;
+  /** What the field is called when it shows no label ("Changed from") */
+  ariaLabel?: string;
   id?: string;
 }
 
@@ -136,6 +157,9 @@ export default function DatePicker({
   minDate,
   maxDate,
   className,
+  containerClassName,
+  clearable = false,
+  ariaLabel,
   id,
 }: DatePickerProps) {
   const [isOpen, setIsOpen] = useState(false);
@@ -341,6 +365,13 @@ export default function DatePicker({
       onChange(format(today, 'yyyy-MM-dd'));
       setIsOpen(false);
     }
+  };
+
+  // Empty the field (clearable)
+  const clear = () => {
+    onChange('');
+    setSelectedDate(null);
+    setIsOpen(false);
   };
 
   // Calendar grid
@@ -639,6 +670,9 @@ export default function DatePicker({
           style={popoverStyle}
           // Scrolls inside when the screen is short (a phone in landscape)
           data-lenis-prevent
+          // A layer of the control that opened it, though portalled: a panel
+          // that closes on clicks outside itself lets these through
+          data-floating-layer
           className="rounded-xl border border-[var(--border)] bg-white p-3 shadow-lg"
         >
           {viewMode === 'days' && renderDays()}
@@ -682,6 +716,15 @@ export default function DatePicker({
                 {mode === 'year' ? 'This Year' : mode === 'month' ? 'This Month' : 'Today'}
               </button>
             )}
+            {clearable && value && (
+              <button
+                type="button"
+                onClick={clear}
+                className="mt-1 w-full rounded-lg py-1.5 text-xs font-medium text-[var(--text-muted)] transition-colors hover:text-[var(--text)]"
+              >
+                Clear
+              </button>
+            )}
           </div>
         </motion.div>
       </AnimatePresence>,
@@ -698,41 +741,70 @@ export default function DatePicker({
           ? 'Select date & time'
           : 'Select date';
 
+  const showClear = clearable && Boolean(value) && !disabled;
+
   return (
-    <div className="w-full" ref={containerRef}>
+    <div className={cn('w-full', containerClassName)} ref={containerRef}>
       {label && (
         <label htmlFor={inputId} className="mb-1.5 block text-sm font-medium text-[var(--text)]">
           {label}
           {required && <span className="text-error ml-0.5">*</span>}
         </label>
       )}
-      <div
-        ref={inputRef}
-        role="button"
-        tabIndex={disabled ? -1 : 0}
-        id={inputId}
-        onClick={() => !disabled && setIsOpen((o) => !o)}
-        onKeyDown={handleKeyDown}
-        className={cn(
-          'relative flex w-full cursor-pointer items-center rounded-lg border border-[var(--border)] bg-white text-[var(--text)] transition-colors duration-200',
-          'focus:border-primary focus:ring-primary/20 focus:ring-2 focus:outline-none',
-          'disabled:cursor-not-allowed disabled:bg-[var(--bg-secondary)] disabled:opacity-60',
-          error && 'border-error focus:border-error focus:ring-error/20',
-          disabled && 'cursor-not-allowed bg-[var(--bg-secondary)] opacity-60',
-          sizeStyles[inputSize],
-          leftIcon && 'pl-10',
-          className,
+      <div className="relative">
+        <div
+          ref={inputRef}
+          role="button"
+          tabIndex={disabled ? -1 : 0}
+          id={inputId}
+          aria-label={
+            ariaLabel ? (displayValue ? `${ariaLabel}: ${displayValue}` : ariaLabel) : undefined
+          }
+          aria-expanded={isOpen}
+          onClick={() => !disabled && setIsOpen((o) => !o)}
+          onKeyDown={handleKeyDown}
+          className={cn(
+            'relative flex w-full cursor-pointer items-center rounded-lg border border-[var(--border)] bg-white text-[var(--text)] transition-colors duration-200',
+            'focus:border-primary focus:ring-primary/20 focus:ring-2 focus:outline-none',
+            'disabled:cursor-not-allowed disabled:bg-[var(--bg-secondary)] disabled:opacity-60',
+            error && 'border-error focus:border-error focus:ring-error/20',
+            disabled && 'cursor-not-allowed bg-[var(--bg-secondary)] opacity-60',
+            sizeStyles[inputSize],
+            leftIcon && 'pl-10',
+            className,
+          )}
+        >
+          {leftIcon && (
+            <div className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-[var(--text-muted)]">
+              {leftIcon}
+            </div>
+          )}
+          <span className={cn('flex-1 truncate', !displayValue && 'text-[var(--text-muted)]')}>
+            {displayValue || placeholder || defaultPlaceholder}
+          </span>
+          {/* Room for the clear button, which sits over it */}
+          {showClear && <span aria-hidden="true" className="w-6 shrink-0" />}
+          <Calendar className="ml-2 h-4 w-4 shrink-0 text-[var(--text-muted)]" />
+        </div>
+        {showClear && (
+          // Not a <button>: inside a <label> (a form field's wrapper) a click
+          // on the label would press the first button in it, clearing the date
+          <span
+            role="button"
+            tabIndex={0}
+            onClick={clear}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                clear();
+              }
+            }}
+            aria-label={`Clear ${ariaLabel ?? label ?? 'the date'}`}
+            className="focus-visible:ring-primary/40 absolute top-1/2 right-9 -translate-y-1/2 cursor-pointer rounded p-0.5 text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-secondary)] hover:text-[var(--text)] focus-visible:ring-2 focus-visible:outline-none"
+          >
+            <X className="h-3.5 w-3.5" />
+          </span>
         )}
-      >
-        {leftIcon && (
-          <div className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-[var(--text-muted)]">
-            {leftIcon}
-          </div>
-        )}
-        <span className={cn('flex-1 truncate', !displayValue && 'text-[var(--text-muted)]')}>
-          {displayValue || placeholder || defaultPlaceholder}
-        </span>
-        <Calendar className="ml-2 h-4 w-4 shrink-0 text-[var(--text-muted)]" />
       </div>
 
       {error && <p className="text-error mt-1 text-sm">{error}</p>}

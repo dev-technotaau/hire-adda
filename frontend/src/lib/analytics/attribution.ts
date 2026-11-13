@@ -342,7 +342,10 @@ export function touchVisit(pathname?: string): VisitContext {
   const marketing = hasMarketingConsent();
 
   if (!analytics && !marketing) {
-    // Nothing kept: one id for this page load
+    // Nothing kept: a visit cookie left from a consent that no longer stands
+    // (withdrawn, or asked again after a policy change) goes too
+    if (Cookies.get(COOKIE)) clearTrackingStorage();
+    // One id for this page load
     if (!pageVisit.sid) pageVisit.sid = newId();
     const isNew = pageVisit.isNew;
     pageVisit.isNew = false;

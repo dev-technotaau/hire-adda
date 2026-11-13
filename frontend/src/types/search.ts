@@ -4,6 +4,24 @@ export interface AutocompleteResult {
   text: string;
   type: SuggestionType;
   count?: number;
+  /** A company hiring (a job search box's suggestions): its id, for "Jobs at …" */
+  id?: string;
+  /** …and its logo */
+  logo?: string | null;
+}
+
+/**
+ * The listed company a job search's words name (the response's
+ * `namedCompany`): with no open jobs, the results say so and link its page.
+ */
+export interface NamedCompany {
+  id: string;
+  name: string;
+  /** Its page: /companies/{slug} */
+  slug: string | null;
+  logo: string | null;
+  /** Its jobs anyone can find, whatever else the search asks */
+  openJobs: number;
 }
 
 export interface SuggestionItem {

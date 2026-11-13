@@ -685,21 +685,43 @@ export default function SuperAdminUsersPage() {
       // employer said in onboarding, read live (a change in Settings shows)
       id: 'employerType',
       header: 'Employer type',
-      value: (user) =>
-        user.role === 'EMPLOYER' && user.companyProfile
-          ? employerTypeText(user.companyProfile.accountType, user.companyProfile.hiringType)
-          : null,
+      // Someone on another company's team owns no company: the team's
+      // company's type, marked as theirs (13 Nov 2026)
+      value: (user) => {
+        if (user.role !== 'EMPLOYER') return null;
+        if (user.companyProfile) {
+          return employerTypeText(user.companyProfile.accountType, user.companyProfile.hiringType);
+        }
+        return user.teamCompany
+          ? `${employerTypeText(user.teamCompany.accountType, user.teamCompany.hiringType)} (on ${user.teamCompany.companyName}'s team)`
+          : null;
+      },
       headerClassName: th,
       cellClassName: 'px-4 py-3',
-      cell: (user) =>
-        user.role === 'EMPLOYER' && user.companyProfile ? (
-          <EmployerTypeTags
-            accountType={user.companyProfile.accountType}
-            hiringType={user.companyProfile.hiringType}
-          />
-        ) : (
-          <span className="text-[var(--text-muted)]">—</span>
-        ),
+      cell: (user) => {
+        if (user.role === 'EMPLOYER' && user.companyProfile) {
+          return (
+            <EmployerTypeTags
+              accountType={user.companyProfile.accountType}
+              hiringType={user.companyProfile.hiringType}
+            />
+          );
+        }
+        if (user.role === 'EMPLOYER' && user.teamCompany) {
+          return (
+            <div className="space-y-1">
+              <EmployerTypeTags
+                accountType={user.teamCompany.accountType}
+                hiringType={user.teamCompany.hiringType}
+              />
+              <p className="text-xs text-[var(--text-muted)]">
+                On {user.teamCompany.companyName}&apos;s team
+              </p>
+            </div>
+          );
+        }
+        return <span className="text-[var(--text-muted)]">—</span>;
+      },
     },
     {
       id: 'status',

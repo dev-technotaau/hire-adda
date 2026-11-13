@@ -14,7 +14,7 @@
  */
 import { currentVisit, newId, safePath, touchVisit } from './attribution';
 import { FIRST_PARTY_EVENTS } from './catalog';
-import { hasAnalyticsConsent, hasMarketingConsent, readConsent } from './consent';
+import { consentStatus, hasAnalyticsConsent, hasMarketingConsent } from './consent';
 import { trackingConfig } from './tracking-config';
 
 const ENDPOINT = '/api/track';
@@ -50,15 +50,13 @@ const isBrowser = () => typeof window !== 'undefined';
 const isStaffPath = (path: string) =>
   STAFF_PREFIXES.some((p) => path === p || path.startsWith(`${p}/`));
 
+/**
+ * The visit's consent as the reports name it: unset (not chosen, or asked
+ * again after a policy change), signal (not chosen, the browser sends Do Not
+ * Track or Global Privacy Control), all, analytics, marketing or none.
+ */
 function consentLabel(): string {
-  if (typeof document === 'undefined' || !document.cookie.includes('ha_cookie_consent=')) {
-    return 'unset';
-  }
-  const c = readConsent();
-  if (c.analytics && c.marketing) return 'all';
-  if (c.analytics) return 'analytics';
-  if (c.marketing) return 'marketing';
-  return 'none';
+  return consentStatus();
 }
 
 function send(events: Queued[]): void {
@@ -129,9 +127,9 @@ export function sendFirstParty(event: FirstPartyEvent): void {
 }
 
 /**
- * The tags that loaded on this page. Google's tags and Meta's pixel are
- * counted only once their script ran (an ad blocker stops them); the others
- * once their loader is on the page.
+ * The tags that loaded on this page. Google's tags, Meta's pixel and
+ * Cloudflare's beacon are counted only once their script ran (an ad blocker
+ * stops them); the others once their loader is on the page.
  */
 function loadedTags(): string[] {
   const w = window as unknown as Record<string, unknown>;
@@ -146,6 +144,8 @@ function loadedTags(): string[] {
   if (has('_uxa') && has('CS_CONF')) tags.push('contentsquare');
   if ((w.posthog as { __loaded?: boolean } | undefined)?.__loaded) tags.push('posthog');
   if (has('_satellite')) tags.push('adobe');
+  // Cloudflare Web Analytics: its beacon sets this once it has run (12 Nov 2026)
+  if (has('__cfBeacon')) tags.push('cloudflare');
   if (typeof (w.fbq as { callMethod?: unknown } | undefined)?.callMethod === 'function') {
     tags.push('meta');
   }

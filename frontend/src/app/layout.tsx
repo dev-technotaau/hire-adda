@@ -619,8 +619,11 @@ export default async function RootLayout({
 
             Bucket: analytics
               GoogleAnalytics (GA4) · MicrosoftClarity · Contentsquare
-              (formerly Hotjar) · PostHog · CloudflareAnalytics ·
-              AdobeAnalytics
+              (formerly Hotjar) · PostHog · AdobeAnalytics
+            No consent needed (keeps nothing on the device; off with Do
+            Not Track / GPC unless the visitor chose otherwise)
+              CloudflareAnalytics · PostHog without cookies, for visits
+              without analytics consent
             Bucket: marketing
               FacebookPixel · LinkedInInsight · PinterestTag ·
               RedditPixel · TwitterPixel · TikTokPixel · QuoraPixel ·

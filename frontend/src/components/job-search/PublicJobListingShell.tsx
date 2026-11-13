@@ -34,7 +34,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
-import { Search, Loader2, Filter as FilterIcon, SlidersHorizontal, Sparkles } from 'lucide-react';
+import {
+  Search,
+  Loader2,
+  Filter as FilterIcon,
+  SlidersHorizontal,
+  Sparkles,
+  X,
+} from 'lucide-react';
 import Pagination from '@/components/ui/Pagination';
 import Card from '@/components/ui/Card';
 import Skeleton from '@/components/ui/Skeleton';
@@ -72,6 +79,7 @@ import { searchHistoryService } from '@/services/search-history.service';
 import { useAuthStore } from '@/store/auth.store';
 import { useDidYouMean, useSuggestLocations } from '@/hooks/use-search';
 import SearchCorrectionNotice from '@/components/ui/SearchCorrectionNotice';
+import CompanyNoJobsNotice from '@/components/job-search/CompanyNoJobsNotice';
 import RelatedSearches from '@/components/ui/RelatedSearches';
 import { useSearchReporting } from '@/hooks/use-search-reporting';
 import { useStaticSuggestions } from '@/hooks/use-suggestions';
@@ -91,6 +99,20 @@ import {
 import { cn } from '@/lib/utils';
 import type { AutocompleteResult } from '@/types/search';
 
+/**
+ * A landing page's own filter that no control shows (its company, its role),
+ * as a chip the visitor can remove: it names the filter, and the page that
+ * shows the same jobs without it.
+ */
+export interface PresetChip {
+  /** The filter in `initialFilters` it stands for */
+  key: 'company' | 'role';
+  /** What it says: "Meesho", "Logistics" */
+  label: string;
+  /** The page without it: "/companies/meesho/jobs/in/ludhiana-district" */
+  without: string;
+}
+
 interface Props {
   /** Initial filter preset from a curated landing slug (e.g. role+city). */
   initialFilters?: Record<string, string>;
@@ -100,6 +122,12 @@ interface Props {
   heroSubtitle?: string;
   /** When true, render an SEO-friendly intro paragraph above the results. */
   seoIntro?: string;
+  /**
+   * The page's own company and role, shown as removable chips (12 Nov 2026):
+   * visitors could search a company's logistics page for minutes without
+   * seeing they were inside it.
+   */
+  presetChips?: PresetChip[];
 }
 
 const FILTER_KEYS = [
@@ -245,6 +273,7 @@ export default function PublicJobListingShell({
   heroH1,
   heroSubtitle,
   seoIntro,
+  presetChips,
 }: Props) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -520,6 +549,27 @@ export default function PublicJobListingShell({
     setPage(1);
   }
 
+  // A landing page's own company or role removed: the page that shows the
+  // same jobs without it, with everything the visitor chose here carried over
+  function handleRemovePreset(chip: PresetChip) {
+    const kept = filtersToParams(filters, 1, initialFilters);
+    kept.delete(chip.key);
+    const qs = kept.toString();
+    router.push(qs ? `${chip.without}?${qs}` : chip.without);
+  }
+
+  // "Jobs at …" picked in the keyword box's suggestions: that company's jobs,
+  // as the Company filter shows them; its name leaves the words
+  function handleKeywordCompany(company: JobSearchCompanyRef) {
+    rememberEmployer(company);
+    setFilters((prev) => {
+      const next: Record<string, string> = { ...prev, employer: company.id };
+      delete next.q;
+      return next;
+    });
+    setPage(1);
+  }
+
   // A job card's company logo or name: only that company's jobs, as the
   // Company filter shows them, from the top of the list
   function handleCompanyFilter(company: JobSearchCompanyRef) {
@@ -584,6 +634,7 @@ export default function PublicJobListingShell({
     location: filters.location,
     correctedQuery: data?.search?.correctedQuery,
     relaxed: data?.search?.relaxed,
+    wordsAlone: data?.wordsAlone,
   });
   const total = data?.pagination.total ?? 0;
   const cap = data?.pagination.cap;
@@ -687,6 +738,7 @@ export default function PublicJobListingShell({
                   onSearch={handleKeywordSearch}
                   onSelect={handleKeywordSelect}
                   onLocationSelect={handleKeywordPlace}
+                  onCompanySelect={companyFixed ? undefined : handleKeywordCompany}
                   size="lg"
                   fullWidth
                 />
@@ -753,6 +805,30 @@ export default function PublicJobListingShell({
               </div>
             </div>
           </Card>
+
+          {/* The page's own company and role: shown, and each removable */}
+          {presetChips && presetChips.length > 0 && (
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <span className="text-xs text-[var(--text-secondary)]">This page shows only</span>
+              {presetChips.map((chip) => (
+                <span
+                  key={chip.key}
+                  className="text-primary inline-flex max-w-full min-w-0 items-center gap-1 rounded-full border border-[var(--primary-light)] bg-[var(--primary-light)] py-1 pr-1 pl-3 text-xs font-medium"
+                >
+                  <span className="truncate">{chip.label}</span>
+                  <button
+                    type="button"
+                    onClick={() => handleRemovePreset(chip)}
+                    aria-label={`Remove “${chip.label}”: show jobs without it`}
+                    title={`Show jobs without “${chip.label}”`}
+                    className="hover:text-primary inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[var(--text-secondary)] transition-colors hover:bg-white"
+                  >
+                    <X className="h-3.5 w-3.5" aria-hidden />
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
 
           {/* Date-posted pill row */}
           <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -830,6 +906,8 @@ export default function PublicJobListingShell({
             {/* "Showing results for…", loosened words, or "Did you mean" */}
             {!isPlaceholderData && (
               <>
+                {/* The words name a company with none open: "… has no open jobs right now" */}
+                <CompanyNoJobsNotice company={data?.namedCompany} className="mb-3" />
                 <SearchCorrectionNotice
                   correction={data?.search}
                   didYouMean={didYouMeanData?.data?.suggestion}

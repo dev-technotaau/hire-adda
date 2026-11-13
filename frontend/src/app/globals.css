@@ -787,3 +787,285 @@ html.lenis body {
 body[data-support-capturing] .fixed:has(> .support-capture-hide) {
   visibility: hidden;
 }
+
+/* ───────────────────────────────────────────────────────────────────────
+   Toasts (components/ui/Toast.tsx, 13 Nov 2026)
+
+   Sonner runs them (stacking, swipe, the countdown); each toast is a
+   `.ha-toast` card inside Sonner's list item, in one of five tones.
+   ─────────────────────────────────────────────────────────────────────── */
+.ha-toast {
+  --ha-tone: var(--primary);
+  --ha-tone-soft: var(--primary-light);
+  position: relative;
+  box-sizing: border-box;
+  width: var(--width);
+  overflow: hidden;
+  border: 1px solid rgb(15 23 42 / 0.09);
+  border-radius: 14px;
+  background: #fff;
+  color: var(--text);
+  font-family: var(--font-inter), Inter, system-ui, sans-serif;
+  box-shadow:
+    0 1px 2px rgb(15 23 42 / 0.05),
+    0 6px 16px -4px rgb(15 23 42 / 0.12),
+    0 18px 40px -12px rgb(15 23 42 / 0.2);
+  transition:
+    box-shadow 0.2s ease,
+    border-color 0.2s ease;
+}
+.ha-toast:hover {
+  border-color: rgb(15 23 42 / 0.14);
+  box-shadow:
+    0 1px 2px rgb(15 23 42 / 0.06),
+    0 10px 24px -6px rgb(15 23 42 / 0.16),
+    0 24px 48px -12px rgb(15 23 42 / 0.24);
+}
+/* Phones: Sonner sizes its item to the screen (its own 600px breakpoint); the card fills it */
+@media (max-width: 600px) {
+  .ha-toast {
+    width: 100%;
+  }
+}
+.ha-toast[data-tone='success'] {
+  --ha-tone: var(--success-dark);
+  --ha-tone-soft: var(--success-light);
+}
+.ha-toast[data-tone='error'] {
+  --ha-tone: var(--error-dark);
+  --ha-tone-soft: var(--error-light);
+}
+.ha-toast[data-tone='warning'] {
+  --ha-tone: var(--warning-dark);
+  --ha-tone-soft: var(--warning-light);
+}
+/* The tone's accent down the left edge (it also shows on the toasts stacked behind) */
+.ha-toast::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 3px;
+  background: var(--ha-tone);
+  transition: background-color 0.3s ease;
+}
+.ha-toast > * {
+  transition: opacity 0.3s ease;
+}
+
+.ha-toast-icon {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 9999px;
+  background: var(--ha-tone-soft);
+  color: var(--ha-tone);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--ha-tone-soft) 45%, transparent);
+  animation: ha-toast-icon-in 0.5s cubic-bezier(0.34, 1.56, 0.64, 1) 0.06s both;
+}
+/* An error's icon shakes once it's in; a success's tick draws itself */
+.ha-toast[data-tone='error'] .ha-toast-icon svg {
+  animation: ha-toast-shake 0.45s ease-in-out 0.45s;
+}
+.ha-toast[data-tone='success'] .ha-toast-icon svg path {
+  stroke-dasharray: 26;
+  stroke-dashoffset: 26;
+  animation: ha-toast-draw 0.42s ease-out 0.22s forwards;
+}
+
+/* The same toast again: ×2, ×3 */
+.ha-toast-count {
+  display: inline-flex;
+  align-items: center;
+  height: 1.125rem;
+  margin-left: 0.375rem;
+  padding: 0 0.375rem;
+  border-radius: 9999px;
+  background: var(--ha-tone-soft);
+  color: var(--ha-tone);
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  vertical-align: 1px;
+  animation: ha-toast-bump 0.35s ease-out;
+}
+
+/* Copy and dismiss */
+.ha-toast-icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 0.5rem;
+  color: var(--text-muted);
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+.ha-toast-icon-button:hover {
+  background: var(--bg-secondary);
+  color: var(--text);
+}
+.ha-toast-icon-button:focus-visible,
+.ha-toast-action:focus-visible,
+.ha-toast-cancel:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+/* An action (Undo, Retry…) and its alternative */
+.ha-toast-action,
+.ha-toast-cancel {
+  display: inline-flex;
+  align-items: center;
+  height: 2rem;
+  padding: 0 0.75rem;
+  border-radius: 0.5rem;
+  font-size: 13px;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease,
+    transform 0.1s ease;
+}
+.ha-toast-action {
+  background: var(--primary);
+  color: #fff;
+  font-weight: 600;
+}
+.ha-toast-action:hover {
+  background: var(--primary-hover);
+}
+.ha-toast-cancel {
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+.ha-toast-cancel:hover {
+  background: var(--bg-secondary);
+  color: var(--text);
+}
+.ha-toast-action:active,
+.ha-toast-cancel:active {
+  transform: scale(0.97);
+}
+
+/* A loading toast's progress */
+.ha-toast-meter {
+  height: 100%;
+  border-radius: 9999px;
+  background: var(--ha-tone);
+  transition: width 0.5s ease-out;
+}
+
+/* The time left, running out with Sonner's countdown */
+.ha-toast-progress {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 3px;
+  background: var(--ha-tone);
+  opacity: 0.5;
+  transform-origin: left;
+  animation-name: ha-toast-time;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+/* Paused exactly when Sonner pauses the countdown: the pointer over the
+   toasts or Alt+T (`data-expanded`; the toaster isn't expanded by default),
+   a swipe, a hidden tab (Toast.tsx marks <html>) */
+[data-sonner-toast][data-expanded='true'] .ha-toast-progress,
+[data-sonner-toast][data-swiping='true'] .ha-toast-progress,
+html[data-ha-page-hidden] .ha-toast-progress {
+  animation-play-state: paused;
+}
+
+/* Stacked behind the front toast: the front one's height, its own content
+   faded out so only the edge (and the tone's accent) shows */
+[data-sonner-toast][data-expanded='false'][data-front='false'] .ha-toast {
+  height: var(--front-toast-height);
+}
+[data-sonner-toast][data-expanded='false'][data-front='false'] .ha-toast > * {
+  opacity: 0;
+}
+
+@keyframes ha-toast-icon-in {
+  0% {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(1.12);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+@keyframes ha-toast-shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(-2px);
+  }
+  40% {
+    transform: translateX(2px);
+  }
+  60% {
+    transform: translateX(-1.5px);
+  }
+  80% {
+    transform: translateX(1.5px);
+  }
+}
+@keyframes ha-toast-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes ha-toast-time {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+@keyframes ha-toast-bump {
+  0% {
+    transform: scale(0.6);
+  }
+  60% {
+    transform: scale(1.15);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+/* Reduced motion: no pops, shakes or drawing (the tick shows whole), no
+   running bar; Sonner already drops its own slides */
+@media (prefers-reduced-motion: reduce) {
+  .ha-toast-icon,
+  .ha-toast-icon svg,
+  .ha-toast-count {
+    animation: none !important;
+  }
+  .ha-toast[data-tone='success'] .ha-toast-icon svg path {
+    stroke-dasharray: none;
+    stroke-dashoffset: 0;
+    animation: none !important;
+  }
+  .ha-toast-progress {
+    display: none;
+  }
+  .ha-toast-meter {
+    transition: none;
+  }
+}

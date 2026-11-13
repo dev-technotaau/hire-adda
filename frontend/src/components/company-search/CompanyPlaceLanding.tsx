@@ -3,6 +3,7 @@ import PublicCompanyListingShell from '@/components/company-search/PublicCompany
 import Breadcrumbs from '@/components/common/Breadcrumbs';
 import JsonLd from '@/components/seo/JsonLd';
 import { breadcrumbSchema, collectionPageSchema, graph } from '@/lib/json-ld';
+import { companyLandingItemList } from '@/lib/company-landing-list';
 
 /**
  * A company landing page for a kind of company in a place: an industry, a
@@ -10,7 +11,7 @@ import { breadcrumbSchema, collectionPageSchema, graph } from '@/lib/json-ld';
  * (/companies/industry/{ind}/in/{place} and the like). The sitemap lists the
  * ones with 5 companies or more (backend listCompanyLandings).
  */
-export default function CompanyPlaceLanding({
+export default async function CompanyPlaceLanding({
   id,
   heading,
   subtitle,
@@ -40,6 +41,9 @@ export default function CompanyPlaceLanding({
       { name: 'Companies', url: '/companies' },
       ...crumbs,
     ]),
+    // The companies the page lists first (13 Nov 2026), as /companies names
+    // its top ten: the same filters its listing opens with
+    ...(await companyLandingItemList({ url, name: heading, filters })),
   );
   return (
     <PublicLayout>

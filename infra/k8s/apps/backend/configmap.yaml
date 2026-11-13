@@ -230,9 +230,12 @@ data:
   CASHFREE_VERIFICATION_ENV: 'production'
 
   # ── Billing Identity (Seller — printed on invoices) ──
-  # Parent: Opportunity Makers Group (Proprietorship of Harpreet Kaur)
+  # Parent: Opportunity Makers Group, a sole proprietorship. HA_LEGAL_NAME is the
+  # name invoices and receipts print ("A unit of …", the footer, "Settled to …"):
+  # the business, not the proprietor (client's request, 13 Nov 2026). E-invoicing
+  # (HA_E_INVOICE_REQUIRED, off) would need the exact GST legal name instead.
   HA_GSTIN: '03EBLPK4190M1ZA'
-  HA_LEGAL_NAME: 'Harpreet Kaur (Proprietor of M/S Opportunity Makers Group)'
+  HA_LEGAL_NAME: 'Opportunity Makers Group'
   HA_TRADE_NAME: 'Hire Adda'
   HA_BILLING_LINE1: 'House No. 302, Village Dhogri Road'
   HA_BILLING_LINE2: 'Tehsil Nangal Salempur-1'
@@ -263,6 +266,9 @@ data:
 
   # ── Billing Operational Settings ──
   BILLING_REFUND_WINDOW_DAYS: '2'
+  # Customers raise refund requests themselves (off: they use the help desk's
+  # "Refunds & cancellations" and staff start the refund; 13 Nov 2026)
+  REFUND_SELF_SERVICE_ENABLED: 'false'
   BILLING_CUSTOM_OFFER_EXPIRY_DAYS: '7'
   BILLING_AUTO_RENEW_RETRY_MAX: '4'
   BILLING_GRACE_PERIOD_DAYS: '3'

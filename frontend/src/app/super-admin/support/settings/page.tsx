@@ -26,6 +26,8 @@ import { cn } from '@/lib/utils';
 import { TICKET_PRIORITY_LABELS } from '@/types/ticket';
 import type { SupportSettings, TicketPriority } from '@/types/ticket';
 import type { ApiError } from '@/types/api';
+import TimePicker from '@/components/ui/TimePicker';
+import DatePicker from '@/components/ui/DatePicker';
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const PRIORITIES: TicketPriority[] = ['URGENT', 'HIGH', 'MEDIUM', 'LOW'];
@@ -183,17 +185,17 @@ export default function HelpDeskSettingsPage() {
               onChange={(v) => set('businessHours', { timezone: v || 'Asia/Kolkata' })}
               clearable={false}
             />
-            <Input
+            <TimePicker
               label="Opens"
-              type="time"
               value={s.businessHours.start}
-              onChange={(e) => set('businessHours', { start: e.target.value })}
+              onChange={(v) => set('businessHours', { start: v })}
+              minuteStep={1}
             />
-            <Input
+            <TimePicker
               label="Closes"
-              type="time"
               value={s.businessHours.end}
-              onChange={(e) => set('businessHours', { end: e.target.value })}
+              onChange={(v) => set('businessHours', { end: v })}
+              minuteStep={1}
             />
           </div>
           <div>
@@ -250,11 +252,14 @@ export default function HelpDeskSettingsPage() {
                   </button>
                 </span>
               ))}
-              <input
-                type="date"
+              <DatePicker
                 value={holiday}
-                onChange={(e) => setHoliday(e.target.value)}
-                className="rounded-md border border-[var(--border)] px-2 py-1 text-xs"
+                onChange={setHoliday}
+                clearable
+                ariaLabel="Holiday to add"
+                placeholder="Pick a date"
+                inputSize="sm"
+                containerClassName="w-40 max-w-full"
               />
               <Button
                 size="sm"

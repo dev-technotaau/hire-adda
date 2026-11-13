@@ -152,6 +152,8 @@ export const searchJobs = async (req: Request, res: Response, next: NextFunction
       // The search page: nothing found is retried, and the answer says so.
       // Feeds, related lists and counts name a surface and get exact answers.
       correct: !input.surface,
+      // …and words that name a company bring its jobs first, or say it has none
+      nameCompanies: !input.surface,
     });
     res.status(200).json({ status: 'success', data: result });
   } catch (err) {

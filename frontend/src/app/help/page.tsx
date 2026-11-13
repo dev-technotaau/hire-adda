@@ -6,7 +6,7 @@ import JsonLd from '@/components/seo/JsonLd';
 import Button from '@/components/ui/Button';
 import Select from '@/components/ui/Select';
 import Tooltip from '@/components/ui/Tooltip';
-import { AnimatePresence, motion } from 'framer-motion';
+import { motion } from 'framer-motion';
 import { useAuthStore } from '@/store/auth.store';
 import { ROUTES } from '@/constants/routes';
 import { articleSchema, breadcrumbSchema, faqPageSchema, graph } from '@/lib/json-ld';
@@ -25,7 +25,7 @@ import type { LucideIcon } from 'lucide-react';
 import Image from 'next/image';
 import Link from 'next/link';
 import Fuse from 'fuse.js';
-import { useMemo, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import {
   CATEGORY_LABELS,
   DEFAULT_LOCALE,
@@ -153,9 +153,11 @@ export default function HelpPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [activeTab, setActiveTab] = useState<CategoryTab>('all');
   const [openItems, setOpenItems] = useState<Set<string>>(new Set());
-  // Questions rendered before the "Load more" button. The full corpus is ~79
-  // entries, which is a lot to drop on the page at once.
+  // Questions shown before the "Load more" button. The full corpus is ~79
+  // entries, which is a lot to show at once; the rest are in the page, hidden.
   const [shownCount, setShownCount] = useState(HELP_FAQ_BATCH);
+  // Ties each question's button to its answer (aria-controls)
+  const uid = useId();
   const user = useAuthStore((s) => s.user);
   const isStaff = user?.role === 'ADMIN' || user?.role === 'SUPER_ADMIN';
   const supportHref = isStaff
@@ -195,11 +197,13 @@ export default function HelpPage() {
       .filter((f) => allowed.has(f.id));
   }, [activeTab, allFaqs, searchQuery, fuse]);
 
-  // Render only the first `shownCount` matches. Slicing (rather than resetting
-  // the count from an effect when the tab/search changes) keeps this in sync
-  // automatically: a narrower filter simply shows everything it matched.
-  const renderedFaqs = filteredFaqs.slice(0, shownCount);
-  const remainingFaqCount = filteredFaqs.length - renderedFaqs.length;
+  // Show the first `shownCount` matches; the rest stay in the page, hidden
+  // (`hidden` per item below), so crawlers read every question the JSON-LD
+  // lists. Comparing against the count (rather than resetting it from an
+  // effect when the tab/search changes) keeps this in sync automatically: a
+  // narrower filter simply shows everything it matched.
+  const shownFaqCount = Math.min(shownCount, filteredFaqs.length);
+  const remainingFaqCount = filteredFaqs.length - shownFaqCount;
 
   const toggleItem = (id: string) => {
     setOpenItems((prev) => {
@@ -403,22 +407,30 @@ export default function HelpPage() {
               {filteredFaqs.length === 0
                 ? 'No results found. Try a different search term.'
                 : remainingFaqCount > 0
-                  ? `Showing ${renderedFaqs.length} of ${filteredFaqs.length} questions`
+                  ? `Showing ${shownFaqCount} of ${filteredFaqs.length} questions`
                   : `${filteredFaqs.length} ${filteredFaqs.length === 1 ? 'question' : 'questions'}`}
             </p>
           </div>
 
-          <div className="space-y-3">
-            {renderedFaqs.map((faq) => {
+          {/* Flex gap rather than space-y, so the questions hidden past "Load
+              more" leave no stray margin under the last one shown */}
+          <div className="flex flex-col gap-3">
+            {filteredFaqs.map((faq, index) => {
               const isOpen = openItems.has(faq.id);
+              const answerId = `${uid}-answer-${faq.id}`;
               return (
                 <div
                   key={faq.id}
                   id={`faq-${faq.id}`}
+                  // Past "Load more": in the page for crawlers, not shown yet
+                  hidden={index >= shownCount}
                   className="rounded-xl border border-[var(--border)] bg-white transition-shadow hover:shadow-sm"
                 >
                   <button
+                    type="button"
                     onClick={() => toggleItem(faq.id)}
+                    aria-expanded={isOpen}
+                    aria-controls={answerId}
                     className="flex w-full items-start justify-between gap-4 px-6 py-4 text-left"
                   >
                     <div className="min-w-0">
@@ -442,37 +454,33 @@ export default function HelpPage() {
                       smooth without being sluggish. Opacity fades
                       slightly faster than height grows so the text
                       is fully readable by the time the height
-                      settles. */}
-                  <AnimatePresence initial={false}>
-                    {isOpen && (
-                      <motion.div
-                        key="content"
-                        initial={{ height: 0, opacity: 0 }}
-                        animate={{ height: 'auto', opacity: 1 }}
-                        exit={{ height: 0, opacity: 0 }}
-                        transition={{
-                          height: { duration: 0.3, ease: [0.04, 0.62, 0.23, 0.98] },
-                          opacity: { duration: 0.2, ease: 'easeOut' },
-                        }}
-                        style={{ overflow: 'hidden' }}
-                      >
-                        <div className="border-t border-[var(--border)] px-6 py-4">
-                          <p className="leading-relaxed text-[var(--text-secondary)]">
-                            {faq.answer}
-                          </p>
-                        </div>
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
+                      settles. Always mounted: a closed answer is zero
+                      height and inert, not absent, so it is in the page
+                      HTML that crawlers read. */}
+                  <motion.div
+                    id={answerId}
+                    initial={false}
+                    animate={isOpen ? { height: 'auto', opacity: 1 } : { height: 0, opacity: 0 }}
+                    transition={{
+                      height: { duration: 0.3, ease: [0.04, 0.62, 0.23, 0.98] },
+                      opacity: { duration: 0.2, ease: 'easeOut' },
+                    }}
+                    style={{ overflow: 'hidden' }}
+                    inert={!isOpen}
+                  >
+                    <div className="border-t border-[var(--border)] px-6 py-4">
+                      <p className="leading-relaxed text-[var(--text-secondary)]">{faq.answer}</p>
+                    </div>
+                  </motion.div>
                 </div>
               );
             })}
           </div>
 
           {/* Load more — the corpus is ~79 questions, so only the first batch
-              renders up-front. The FAQPage JSON-LD is built from the FULL
-              English corpus (see `englishFaqs` above), independent of what's
-              rendered, so pagination costs nothing in rich-result eligibility. */}
+              shows up-front. The FAQPage JSON-LD is built from the FULL
+              English corpus (see `englishFaqs` above), and every question is
+              in the page too, the ones past this button hidden until clicked. */}
           {remainingFaqCount > 0 && (
             <div className="mt-6 text-center">
               <button

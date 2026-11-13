@@ -43,6 +43,13 @@ import type { AutocompleteResult, SuggestionType } from '@/types/search';
 
 export type SearchBarType = 'jobs' | 'candidates' | 'companies' | 'all';
 
+/** A company hiring, picked from a job search box's suggestions ("Jobs at Nasdaq") */
+export interface SearchBarCompany {
+  id: string;
+  name: string;
+  logo: string | null;
+}
+
 interface SearchBarProps {
   placeholder?: string;
   /**
@@ -63,6 +70,17 @@ interface SearchBarProps {
    * cleared. Without it, a place is searched like any suggestion.
    */
   onLocationSelect?: (place: string) => void;
+  /**
+   * A company hiring, picked from the suggestions: offered as "Jobs at …" and
+   * applied as the Company filter rather than its name searched as words.
+   * Without it, a company suggestion is searched like any other.
+   */
+  onCompanySelect?: (company: SearchBarCompany) => void;
+  /**
+   * The box keeps a picked company's name (forms searched by their own
+   * button); otherwise it empties, the Company filter naming the company.
+   */
+  keepCompanyName?: boolean;
   /** Size variant */
   size?: 'sm' | 'md' | 'lg';
   /** Full-width mode (e.g., for hero sections) */
@@ -142,6 +160,8 @@ export default function SearchBar({
   onSearch,
   onSelect,
   onLocationSelect,
+  onCompanySelect,
+  keepCompanyName = false,
   size = 'md',
   fullWidth = false,
   showTypeTabs = false,
@@ -378,6 +398,13 @@ export default function SearchBar({
         onLocationSelect(item.text);
         return;
       }
+      // "Jobs at …": the company's jobs (its Company filter), not its name as words
+      if (item.type === 'company' && item.id && onCompanySelect) {
+        setQuery(keepCompanyName ? item.text : '');
+        closeDropdown();
+        onCompanySelect({ id: item.id, name: item.text, logo: item.logo ?? null });
+        return;
+      }
       setQuery(item.text);
       closeDropdown();
       remember(item.text);
@@ -387,7 +414,15 @@ export default function SearchBar({
         onSearch(item.text);
       }
     },
-    [onLocationSelect, closeDropdown, remember, onSelect, onSearch],
+    [
+      onLocationSelect,
+      onCompanySelect,
+      keepCompanyName,
+      closeDropdown,
+      remember,
+      onSelect,
+      onSearch,
+    ],
   );
 
   const handleSelectItem = useCallback(
@@ -688,15 +723,18 @@ export default function SearchBar({
                     </div>
                     {items.map((item) => {
                       const idx = flatIndexCounter++;
+                      // A company hiring: "Jobs at Nasdaq", its Company filter
+                      const jobsAt = type === 'company' && Boolean(item.id && onCompanySelect);
                       return (
                         <button
-                          key={`${type}-${item.text}`}
+                          key={`${type}-${item.id ?? item.text}`}
                           {...rowProps(idx)}
                           onClick={() => handleSelectSuggestion(item)}
                           className={cn(rowClass(activeIndex === idx), 'group')}
                         >
                           <Icon className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
                           <span className="min-w-0 flex-1 truncate">
+                            {jobsAt && 'Jobs at '}
                             <HighlightMatch text={item.text} query={debouncedQuery} />
                           </span>
                           {item.count !== undefined && item.count > 0 && (

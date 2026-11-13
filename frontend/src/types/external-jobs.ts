@@ -1971,6 +1971,11 @@ export interface ApplicantRow {
   userId: string | null;
   name: string;
   email: string;
+  /**
+   * E.164: a guest's from the apply form (optional), or a candidate's from their
+   * account, else profile, else alternate number (13 Nov 2026). Null when none
+   */
+  mobileNumber: string | null;
   location: string | null;
   /** Where the last click came from (card, detail, ...) */
   surface: string | null;

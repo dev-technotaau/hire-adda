@@ -8,6 +8,7 @@ import { generateMetadata as buildMetadata } from '@/components/common/SEO';
 import { displayName } from '@/lib/job-slug-resolver';
 import { landingWorthIndexing } from '@/lib/landing-index';
 import { fetchCuratedCounts, fetchCuratedListing } from '@/services/curated.service';
+import { companyLandingItemList } from '@/lib/company-landing-list';
 
 export const revalidate = 300;
 
@@ -47,6 +48,8 @@ export default async function CompanyCategoryPage({
 }) {
   const { cat } = await params;
   const heading = await pageHeading(cat);
+  // One set of filters for the listing and the ItemList of what it lists first
+  const filters = { curated: listingSlug(cat) };
 
   const jsonLd = graph(
     collectionPageSchema({
@@ -60,13 +63,19 @@ export default async function CompanyCategoryPage({
       { name: 'Companies', url: '/companies' },
       { name: heading, url: `/companies/category/${cat}` },
     ]),
+    // The companies the page lists first, as /companies names its top ten
+    ...(await companyLandingItemList({
+      url: `/companies/category/${cat}`,
+      name: heading,
+      filters,
+    })),
   );
 
   return (
     <PublicLayout>
       <JsonLd id="jsonld-companies-category" data={jsonLd} />
       <PublicCompanyListingShell
-        initialFilters={{ curated: listingSlug(cat) }}
+        initialFilters={filters}
         heroH1={heading}
         heroSubtitle="Companies hiring across India"
         seoIntro={`Hire Adda lists ${heading} hiring across India. Browse their open jobs and company profiles, and apply for free. Filter by location and company size to narrow the results.`}

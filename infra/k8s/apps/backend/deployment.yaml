@@ -75,6 +75,16 @@ spec:
                 name: backend-secrets
             - configMapRef:
                 name: backend-config
+          env:
+            # The JS heap, set rather than left to Node, which caps it at about half the
+            # memory limit (768MB here). On 12 Nov 2026 (77e2c124) the pod that rebuilt
+            # all four search indices at startup, while serving, reached that cap and
+            # died ("JavaScript heap out of memory", exit 139); the pods idle at
+            # 330-510MB. 1152MB of old space (about 1.25GiB of heap in all) leaves ~290Mi
+            # of the limit below for the rest of the process. Set here, not in
+            # backend-config: the ingest worker reads that ConfigMap and sets its own.
+            - name: NODE_OPTIONS
+              value: '--max-old-space-size=1152'
           resources:
             requests:
               memory: '768Mi'

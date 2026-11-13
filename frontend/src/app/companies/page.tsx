@@ -16,6 +16,7 @@ import {
 } from '@/lib/json-ld';
 import { generateMetadata as buildMetadata, PaginationLinks } from '@/components/common/SEO';
 import { getPublicCompaniesFaqs } from '@/data/faqs';
+import FaqSection from '@/components/common/FaqSection';
 import { fetchPublicCounts } from '@/lib/public-counts';
 
 export const revalidate = 300;
@@ -138,8 +139,8 @@ export default async function CompaniesListingPage({
         name: c.companyName,
       })),
     },
-    // FAQPage — same shape Google's "People also ask" SERP rich result
-    // pulls from. Filtered to relevant employer/general entries.
+    // FAQPage — relevant employer/general entries, which the page also
+    // shows (FaqSection below).
     faqPageSchema(faqs.map((f) => ({ question: f.question, answer: f.answer }))),
     // Dataset — registers the verified-employer index with Google
     // Dataset Search and AI engines.
@@ -208,6 +209,10 @@ export default async function CompaniesListingPage({
           </div>
         </nav>
       )}
+
+      {/* ── FAQ ── the questions the FAQPage JSON-LD above lists, shown
+          (13 Nov 2026). Server-rendered, every answer in the HTML. */}
+      <FaqSection faqs={faqs} />
 
       {/* Breadcrumbs — bottom placement. Schema already in JsonLd. */}
       <div className="border-t border-[var(--border)] bg-white">

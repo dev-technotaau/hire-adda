@@ -24,6 +24,16 @@ export interface SearchInsightsSummary {
   clickRate: number | null;
   zeroResultSearches: number;
   zeroResultRate: number | null;
+  /** Searches with words typed, and those that found nothing (absent from an older API) */
+  wordSearches?: number;
+  wordSearchesNothing?: number;
+  wordNothingRate?: number | null;
+  /** Results pages browsed without words, and those that showed nothing */
+  browsedPages?: number;
+  browsedPagesNothing?: number;
+  browsedNothingRate?: number | null;
+  /** Searches by visitors who can't be counted as people (declined analytics, or no session) */
+  unidentifiedSearches?: number;
   correctedSearches: number;
   relaxedSearches: number;
   personalizedSearches: number;
@@ -36,8 +46,17 @@ export interface SearchInsightsSummary {
     searches: number;
     clickRate: number | null;
     zeroResultRate: number | null;
+    wordSearches?: number;
+    wordNothingRate?: number | null;
+    browsedNothingRate?: number | null;
   }>;
-  byDay: Array<{ day: string; searches: number; clicked: number; zeroResults: number }>;
+  byDay: Array<{
+    day: string;
+    searches: number;
+    clicked: number;
+    zeroResults: number;
+    wordSearches?: number;
+  }>;
   positions: Array<{ position: string; clicks: number }>;
 }
 
@@ -59,7 +78,21 @@ export interface TrendingQuery {
   growth: number | null;
 }
 
-export interface NotFoundQuery {
+/**
+ * The filters a row of searches ran with besides its words and place (a
+ * landing page's company and role, experience, job type…), and the names
+ * of the companies they name.
+ */
+export interface SearchFiltersShown {
+  /** The same for every search of the row; {} for none; null when not recorded or different */
+  filters: Record<string, string> | null;
+  /** How many different sets the row's searches had (0: not recorded, before 12 Nov 2026) */
+  filterSets: number;
+  /** `company` (a page's slug) and `employer` (the Company filter's id), as names */
+  filterNames: Record<string, string>;
+}
+
+export interface NotFoundQuery extends SearchFiltersShown {
   query: string;
   location: string | null;
   searches: number;
@@ -68,6 +101,28 @@ export interface NotFoundQuery {
   corrected: number;
   relaxed: number;
   usualCorrection: string | null;
+  lastSeen: string;
+}
+
+/** A results page opened without words that showed nothing. */
+export interface EmptyPageVisit extends SearchFiltersShown {
+  surface: SearchSurfaceKey;
+  /** Its path ("/companies/capgemini/jobs/work-from-home-jobs"); null before 12 Nov 2026 */
+  path: string | null;
+  location: string | null;
+  visits: number;
+  people: number;
+  lastSeen: string;
+}
+
+/** Words that find something, but nothing with the filters they were searched with. */
+export interface FiltersLeftNothingQuery extends SearchFiltersShown {
+  query: string;
+  location: string | null;
+  searches: number;
+  people: number;
+  /** What the words find alone, with no filter */
+  wordsAlone: number;
   lastSeen: string;
 }
 
@@ -101,6 +156,10 @@ export interface SearchInsightsLists {
   top: TopQuery[];
   trending: TrendingQuery[];
   notFound: NotFoundQuery[];
+  /** Absent from an API older than 12 Nov 2026 */
+  filtersLeftNothing?: FiltersLeftNothingQuery[];
+  /** Results pages opened without words that showed nothing (absent from an older API) */
+  emptyPages?: EmptyPageVisit[];
   unopened: UnopenedQuery[];
   reformulations: Reformulation[];
   opened: OpenedResult[];

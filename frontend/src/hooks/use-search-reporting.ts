@@ -5,6 +5,7 @@ import {
   reportResultOpened,
   reportSearchShown,
   resultOpenHandlers,
+  searchFiltersOf,
   searchIdFor,
   searchKeyOf,
   type SearchSurface,
@@ -21,6 +22,8 @@ interface ShownSearch {
   correctedQuery?: string | null;
   relaxed?: boolean;
   personalized?: boolean;
+  /** Found nothing: what the words find alone, with no filter (the response's `wordsAlone`) */
+  wordsAlone?: number | null;
 }
 
 /**
@@ -35,6 +38,8 @@ export function useSearchReporting(
   shown: ShownSearch,
 ) {
   const key = useMemo(() => searchKeyOf(filters), [filters]);
+  // What the search ran with besides its words and place, a landing page's own included
+  const filtersRun = useMemo(() => searchFiltersOf(filters), [filters]);
   const held = useRef<{ key: string; id: string } | null>(null);
   const idFor = useCallback(() => {
     if (!held.current || held.current.key !== key) {
@@ -43,8 +48,18 @@ export function useSearchReporting(
     return held.current.id;
   }, [surface, key]);
 
-  const { ready, page, pageSize, total, query, location, correctedQuery, relaxed, personalized } =
-    shown;
+  const {
+    ready,
+    page,
+    pageSize,
+    total,
+    query,
+    location,
+    correctedQuery,
+    relaxed,
+    personalized,
+    wordsAlone,
+  } = shown;
   useEffect(() => {
     if (!ready) return;
     reportSearchShown({
@@ -57,8 +72,23 @@ export function useSearchReporting(
       correctedQuery,
       relaxed,
       personalized,
+      filters: filtersRun,
+      wordsAlone,
     });
-  }, [ready, surface, idFor, query, location, total, page, correctedQuery, relaxed, personalized]);
+  }, [
+    ready,
+    surface,
+    idFor,
+    query,
+    location,
+    total,
+    page,
+    correctedQuery,
+    relaxed,
+    personalized,
+    filtersRun,
+    wordsAlone,
+  ]);
 
   return useCallback(
     (resultId: string, index: number) =>

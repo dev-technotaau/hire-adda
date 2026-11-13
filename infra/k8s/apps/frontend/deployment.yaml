@@ -73,7 +73,7 @@ spec:
               value: 'production'
             # The JS heap, set rather than left to Node (about half the memory limit).
             - name: NODE_OPTIONS
-              value: '--max-old-space-size=768'
+              value: '--max-old-space-size=1024'
             # NEXT_PUBLIC_* vars are baked at build time in the CD pipeline
             # Only server-side runtime vars needed here:
             - name: BACKEND_INTERNAL_URL
@@ -119,17 +119,20 @@ spec:
           # Left to itself Node caps the JS heap at about half the memory limit. At a
           # 1Gi limit that was ~560MB, and live external jobs lifted the idle heap to
           # ~465MB, so a burst of page loads took both pods down within a minute
-          # ("JavaScript heap out of memory", exit 139, 30 Oct 2026). NODE_OPTIONS now
-          # sets a 768MB old space (864MiB of heap in all), and this limit leaves ~400Mi
-          # for the rest of the process. The HPA is held at 2 replicas, so it can't scale
-          # on the higher working set; the request stays put because limits reserve
-          # nothing.
+          # ("JavaScript heap out of memory", exit 139, 30 Oct 2026). NODE_OPTIONS then
+          # set a 768MB old space under a 1280Mi limit, but the pods still peaked within
+          # 20-50Mi of it every day and crash-looped under bursts (241 restarts in the
+          # week to 12 Nov 2026: Google's 42.6k-request crawl, then a bot farm). So: a
+          # 1024MB old space (~1120MiB of heap in all) with ~400Mi left for the rest of
+          # the process, and request-guard.cjs (in the image) caps renders in flight.
+          # The HPA is held at 2 replicas, so it can't scale on the higher working set;
+          # the request stays put because limits reserve nothing.
           resources:
             requests:
               memory: '768Mi'
               cpu: '150m'
             limits:
-              memory: '1280Mi'
+              memory: '1536Mi'
               cpu: '750m'
           livenessProbe:
             httpGet:

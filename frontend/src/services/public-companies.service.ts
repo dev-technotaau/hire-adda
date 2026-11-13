@@ -46,6 +46,8 @@ export interface PublicCompanySearchResult {
   };
   /** The words found nothing as typed: what was searched instead */
   search?: SearchCorrection;
+  /** Found nothing: how many companies the words find alone, with no filter (search insights) */
+  wordsAlone?: number;
 }
 
 export interface PublicCompanyDetailResult {

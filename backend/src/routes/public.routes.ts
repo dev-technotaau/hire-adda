@@ -22,6 +22,7 @@ import * as curatedCtrl from '../controllers/curated.controller';
 import * as publicStatsCtrl from '../controllers/public-stats.controller';
 import { protect } from '../middleware/auth';
 import { jobSurfaceWhere } from '../ingest/surface-scope';
+import { landingStatCounts } from '../services/landing-catalogue.service';
 
 const router = Router();
 
@@ -46,6 +47,11 @@ router.get(
       // index (IN_DIRECTORY), minus hidden and merged ones. Until Oct 2026
       // only verified employers counted, under a "Verified companies" label,
       // and the homepage showed 0.
+      // Candidates: registered candidate accounts, active, not suspended and
+      // with their email confirmed, as the homepage's "Registered candidates"
+      // says. Until 13 Nov 2026 this counted profile records, which exist only
+      // once someone saves their profile (finishing or skipping onboarding, a
+      // resume, a photo): 2 of 5 candidates then.
       const onLandingCounts = await jobSurfaceWhere('landingCounts');
       const [activeJobs, companies, candidates, applications, placements] =
         await prisma.$transaction([
@@ -57,14 +63,34 @@ router.get(
               OR: [{ claimStatus: { not: 'UNCLAIMED' } }, { seoIndexable: true }],
             },
           }),
-          prisma.candidateProfile.count(),
+          prisma.user.count({
+            where: {
+              role: 'CANDIDATE',
+              isActive: true,
+              isSuspended: false,
+              isEmailVerified: true,
+            },
+          }),
           prisma.jobApplication.count(),
           prisma.jobApplication.count({ where: { status: 'HIRED' } }),
         ]);
+      // Cities and job roles with open jobs, each with a page of its own (the
+      // landing catalogue, rebuilt hourly): the counters the homepage and
+      // About show in place of candidates and applications (13 Nov 2026).
+      // Candidates and applications stay in the answer for anything reading them.
+      const landing = await landingStatCounts().catch(() => null);
 
       res.status(200).json({
         status: 'success',
-        data: { activeJobs, companies, candidates, applications, placements },
+        data: {
+          activeJobs,
+          companies,
+          cities: landing?.cities ?? 0,
+          roles: landing?.roles ?? 0,
+          candidates,
+          applications,
+          placements,
+        },
       });
     } catch (error) {
       next(error);

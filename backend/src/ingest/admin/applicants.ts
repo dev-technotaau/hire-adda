@@ -14,7 +14,7 @@ import { countsBy, pageArgs, paged, tableFile, tableSort } from './util';
 
 export const applicantFilterSchema = z.object({
   kind: z.enum(['GUEST', 'CANDIDATE']).optional(),
-  /** Name, email or location, or the job's title or company */
+  /** Name, email, mobile number or location, or the job's title or company */
   q: z.string().trim().max(200).optional(),
   jobPostId: z.string().uuid().optional(),
   sourceId: z.string().uuid().optional(),
@@ -36,10 +36,13 @@ function scopeOf(f: ApplicantFilters): Prisma.ExternalApplyLeadWhereInput {
     and.push({ lastAt: { ...(f.from ? { gte: f.from } : {}), ...(f.to ? { lte: f.to } : {}) } });
   }
   if (f.q) {
+    // A number as typed ("98765 43210", "+91-98765…") against the E.164 kept
+    const digits = f.q.replace(/[^\d+]/g, '');
     and.push({
       OR: [
         { name: { contains: f.q, mode: 'insensitive' } },
         { email: { contains: f.q.toLowerCase() } },
+        ...(digits.replace('+', '').length >= 4 ? [{ mobileNumber: { contains: digits } }] : []),
         { location: { contains: f.q, mode: 'insensitive' } },
         { jobPost: { title: { contains: f.q, mode: 'insensitive' } } },
         { jobPost: { company: { companyName: { contains: f.q, mode: 'insensitive' } } } },
@@ -55,6 +58,7 @@ const SELECT = {
   userId: true,
   name: true,
   email: true,
+  mobileNumber: true,
   location: true,
   surface: true,
   clicks: true,
@@ -85,6 +89,7 @@ export async function listApplicants(f: ApplicantFilters) {
     {
       name: (o) => ({ name: o }),
       email: (o) => ({ email: o }),
+      mobile: (o) => ({ mobileNumber: { sort: o, nulls: 'last' } }),
       location: (o) => ({ location: { sort: o, nulls: 'last' } }),
       kind: (o) => ({ kind: o }),
       job: (o) => ({ jobPost: { title: o } }),
@@ -120,6 +125,7 @@ const EXPORT_COLUMNS = [
   'type',
   'name',
   'email',
+  'mobile',
   'location',
   'job',
   'company',
@@ -144,6 +150,7 @@ export async function exportApplicants(f: ApplicantFilters, format: 'csv' | 'xls
       type: r.kind === 'CANDIDATE' ? 'Candidate' : 'Guest',
       name: r.name,
       email: r.email,
+      mobile: r.mobileNumber ?? '',
       location: r.location ?? '',
       job: r.jobPost.title,
       company: r.jobPost.company?.companyName ?? '',

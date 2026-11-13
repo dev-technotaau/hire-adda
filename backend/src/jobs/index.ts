@@ -20,6 +20,8 @@ import './data-export.queue';
 import './expiration-warning.queue';
 import './review-reminder.queue';
 import './stale-profile.queue';
+import './untouched-profile.queue';
+import './employer-onboarding-reminder.queue';
 import './view-counter-flush.queue';
 import './kafka-event-retention.queue';
 import './job-match-retention.queue';

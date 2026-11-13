@@ -41,18 +41,16 @@ export default function Breadcrumbs({
 }: BreadcrumbsProps) {
   const fullItems: BreadcrumbItem[] = includeHome ? [{ name: 'Home', href: '/' }, ...items] : items;
 
-  // Schema requires every item to have an absolute URL. For the current
-  // page (last item without href), fall back to its own path deriving
-  // from the previous item's URL — but cleanest is to require the caller
-  // to supply href for every item on the schema side.
-  const schemaItems = fullItems.map((item, i) => ({
-    name: item.name,
-    url: item.href ?? (i === fullItems.length - 1 ? '' : '/'),
-  }));
+  // Every crumb but the last needs a URL. The current page's crumb has none,
+  // as documented above, and the schema leaves it out: Google then takes the
+  // page's own address. (Until 13 Nov 2026 this needed a URL on every crumb,
+  // so a page that left the current crumb unlinked lost its markup.)
+  const schemaItems = fullItems.map((item) => ({ name: item.name, url: item.href }));
+  const schemaComplete = schemaItems.slice(0, -1).every((i) => Boolean(i.url));
 
   return (
     <>
-      {withSchema && schemaItems.every((i) => i.url) && (
+      {withSchema && schemaComplete && (
         <JsonLd id="jsonld-breadcrumbs" data={breadcrumbSchema(schemaItems)} />
       )}
       <nav

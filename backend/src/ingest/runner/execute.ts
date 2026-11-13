@@ -395,6 +395,31 @@ async function fetchRun(ctx: RunContext, workDir: string): Promise<RunOutcome> {
       message: fetchError.message,
     });
   }
+  // A board that lists nothing while jobs of its own are live here has most
+  // likely moved or emptied its listing: AXA's sitemap emptied on 11 Nov 2026
+  // and ten runs "succeeded" with nothing, so no guard or alert noticed. Such
+  // a run fails, as an unreachable site's does: the board's failure count, its
+  // notices and in time the staleness fuse treat it the same. Once none of its
+  // jobs is live, an empty listing is just a quiet board (quiet-board.ts).
+  if (
+    !fetchError &&
+    !cancelled &&
+    !notModified &&
+    board &&
+    processor.counters.fetched === 0 &&
+    liveAtStart > 0
+  ) {
+    fetchError = new FetchError(
+      `The site listed no jobs, while ${liveAtStart} of its jobs are live here: its listing (sitemap or feed) may have moved or emptied`,
+      'empty'
+    );
+    issues.add({
+      stage: 'FETCH',
+      code: 'FETCH_EMPTY',
+      severity: 'ERROR',
+      message: fetchError.message,
+    });
+  }
   await ctx.mapping.flushHits();
 
   const persistFailures = issues.counts.PERSIST_FAILED ?? 0;

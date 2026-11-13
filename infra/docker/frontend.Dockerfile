@@ -100,6 +100,9 @@ RUN adduser --system --uid 1001 nextjs
 COPY --from=builder /app/public ./public
 COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
 COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
+# The pod's ceiling: "busy" at once instead of more renders than memory holds,
+# and a per-address limit on page renders (request-guard.cjs)
+COPY --from=builder --chown=nextjs:nodejs /app/request-guard.cjs ./request-guard.cjs
 
 USER nextjs
 
@@ -110,4 +113,4 @@ ENV HOSTNAME=0.0.0.0
 HEALTHCHECK --interval=30s --timeout=10s --retries=3 --start-period=30s \
   CMD wget --no-verbose --tries=1 --spider http://localhost:3000/ || exit 1
 
-CMD ["node", "server.js"]
+CMD ["node", "--require", "./request-guard.cjs", "server.js"]

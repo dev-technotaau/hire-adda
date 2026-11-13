@@ -28,6 +28,8 @@ import { handleDbBackup, handleBackupCleanup } from './backup.worker';
 import { handleExpirationWarning } from './expiration-warning.worker';
 import { handleReviewReminder } from './review-reminder.worker';
 import { handleStaleProfileCheck } from './stale-profile.worker';
+import { handleUntouchedProfileReminders } from './untouched-profile.worker';
+import { handleEmployerOnboardingReminders } from './employer-onboarding-reminder.worker';
 import { handleViewCounterFlush } from './view-counter-flush.worker';
 import { handleKafkaEventRetention } from './kafka-event-retention.worker';
 import { handleJobMatchRetention } from './job-match-retention.worker';
@@ -162,6 +164,10 @@ export function createSchedulerWorker(): Worker {
               return handleReviewReminder(job);
             case 'check-stale-profiles':
               return handleStaleProfileCheck(job);
+            case 'remind-untouched-profiles':
+              return handleUntouchedProfileReminders(job);
+            case 'remind-unfinished-employer-onboarding':
+              return handleEmployerOnboardingReminders(job);
             case 'flush-view-counters':
               return handleViewCounterFlush(job);
             case 'prune-kafka-events':

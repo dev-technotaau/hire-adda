@@ -245,6 +245,15 @@ function AccountInfoSection() {
     selectedAccountType !== (company?.accountType || '') ||
     selectedHiringType !== (company?.hiringType || '');
 
+  // Required, as in onboarding (13 Nov 2026): without an account type (or, for
+  // a company, a hiring type) the choice is open and can't be put off. The
+  // API refuses the company's other changes until it's set.
+  const canEditType = team.can('company.edit');
+  const typeMissing =
+    Boolean(company) &&
+    (!company?.accountType || (company.accountType === 'COMPANY' && !company.hiringType));
+  const showTypeEditor = editingType || (typeMissing && canEditType);
+
   return (
     <Card variant="bordered">
       <div className="mb-6 flex items-center gap-3">
@@ -274,7 +283,7 @@ function AccountInfoSection() {
         </div>
 
         {/* Account Type & Hiring Type */}
-        {!editingType ? (
+        {!showTypeEditor ? (
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <div>
@@ -289,12 +298,22 @@ function AccountInfoSection() {
                   <span className="text-sm text-[var(--text-muted)]">Not set</span>
                 )}
               </div>
-              {team.can('company.edit') && (
+              {canEditType && (
                 <Button variant="ghost" size="sm" onClick={openEditType}>
                   {company?.accountType ? 'Change' : 'Set'}
                 </Button>
               )}
             </div>
+            {/* Required, but only someone who may edit the company can set it */}
+            {typeMissing && !canEditType && (
+              <p className="flex items-start gap-2 rounded-md border border-[var(--warning)]/30 bg-[var(--warning-light)] p-2.5 text-sm text-[var(--warning-dark)]">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>
+                  Your company&apos;s account type is required but not set yet. Ask your
+                  company&apos;s account owner or an admin to set it here.
+                </span>
+              </p>
+            )}
             {/* Companies only — individuals are auto-assigned DIRECT and
                 never answer the hiring-type question, so don't surface it. */}
             {company?.accountType === 'COMPANY' && company?.hiringType && (
@@ -310,9 +329,19 @@ function AccountInfoSection() {
           </div>
         ) : (
           <div className="space-y-4 rounded-lg border border-[var(--border)] bg-[var(--bg-secondary)] p-4">
+            {typeMissing && (
+              <p className="flex items-start gap-2 rounded-md border border-[var(--warning)]/30 bg-[var(--warning-light)] p-2.5 text-sm text-[var(--warning-dark)]">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>
+                  Choose your account type to continue. It&apos;s required, as in onboarding: it
+                  decides how your company is verified and how candidates see it. Until it&apos;s
+                  set, changes to your company profile can&apos;t be saved.
+                </span>
+              </p>
+            )}
             <div>
               <label className="mb-2 block text-sm font-medium text-[var(--text)]">
-                Account Type
+                Account Type <span className="text-[var(--error)]">*</span>
               </label>
               <div className="grid gap-2 sm:grid-cols-2">
                 {Object.entries(ACCOUNT_TYPE_LABELS).map(([value, label]) => (
@@ -340,7 +369,7 @@ function AccountInfoSection() {
             {selectedAccountType === 'COMPANY' && (
               <div>
                 <label className="mb-2 block text-sm font-medium text-[var(--text)]">
-                  Hiring Type
+                  Hiring Type <span className="text-[var(--error)]">*</span>
                 </label>
                 <div className="grid gap-2 sm:grid-cols-2">
                   {Object.entries(HIRING_TYPE_LABELS).map(([value, label]) => (
@@ -420,17 +449,20 @@ function AccountInfoSection() {
               >
                 Save
               </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => {
-                  setSelectedAccountType(company?.accountType || '');
-                  setSelectedHiringType(company?.hiringType || '');
-                  setEditingType(false);
-                }}
-              >
-                Cancel
-              </Button>
+              {/* Required: nothing to go back to while it isn't set */}
+              {!typeMissing && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    setSelectedAccountType(company?.accountType || '');
+                    setSelectedHiringType(company?.hiringType || '');
+                    setEditingType(false);
+                  }}
+                >
+                  Cancel
+                </Button>
+              )}
             </div>
           </div>
         )}

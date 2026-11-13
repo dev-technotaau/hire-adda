@@ -1,5 +1,6 @@
 import { cookies, headers } from 'next/headers';
 import { BACKEND_URL, BFF_SECRET, COOKIE_NAMES } from './config';
+import { visitorIpOf } from './visitor-ip';
 
 type Tokens = { accessToken: string; refreshToken: string };
 
@@ -78,6 +79,9 @@ async function doRefresh(refreshToken: string): Promise<Tokens | null> {
     const incoming = await headers();
     const forwarded = incoming.get('x-forwarded-for') || incoming.get('x-real-ip');
     if (forwarded) requestHeaders['x-forwarded-for'] = forwarded;
+    // The in-cluster nginx's rate limit is per visitor by this (visitor-ip.ts)
+    const visitor = visitorIpOf(incoming);
+    if (visitor) requestHeaders['x-real-ip'] = visitor;
     const userAgent = incoming.get('user-agent');
     if (userAgent) requestHeaders['user-agent'] = userAgent;
     for (const name of ['cf-ipcountry', 'cf-ipcity']) {

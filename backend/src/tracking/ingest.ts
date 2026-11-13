@@ -49,6 +49,12 @@ const PHONEISH = /^\+?[\d\s().-]{8,20}$/;
 const PII_KEY =
   /e-?mail|phone|mobile|whatsapp|passw|otp|token|secret|card|cvv|aadha|pan_?(no|number)|ssn|iban|account_?n|first_?name|last_?name|full_?name|^name$|address|dob|birth|salary/i;
 const MAX_PROPS = 20;
+/**
+ * The most items a list keeps. A visit's tag check (`tag_check` tags) can
+ * name every tag there is: 17 in settings TAG_KEYS (12 Nov 2026; it was 10,
+ * which dropped the last tags once more than 10 loaded).
+ */
+const MAX_LIST = 20;
 /** Hosts that are this site: a referrer from them is not a source */
 const OWN_HOSTS = ['hireadda.in', 'localhost'];
 
@@ -118,7 +124,7 @@ function cleanValue(v: unknown): string | number | boolean | string[] | undefine
       .filter((x): x is string => typeof x === 'string')
       .map((x) => x.trim())
       .filter((x) => x && !EMAILISH.test(x) && !PHONEISH.test(x))
-      .slice(0, 10)
+      .slice(0, MAX_LIST)
       .map((x) => x.slice(0, 60));
     return items.length ? items : undefined;
   }
@@ -345,7 +351,10 @@ export async function trackServerEvent(
     // the value staff gave this conversion (never kept as money here)
     const adValue = opts.value ?? settings.conversionValues[event.name] ?? null;
 
-    if (settings.ga4.serverEvents && !settings.disabledTags.includes('ga4')) {
+    // GA4 only with analytics consent: never for a visit that hasn't chosen
+    // (13 Nov 2026: a signed-in person who hadn't chosen was sent under an id
+    // made from their account)
+    if (full && settings.ga4.serverEvents && !settings.disabledTags.includes('ga4')) {
       const clientId = ctx?.gaClientId ?? (userId ? getClientId(userId) : null);
       if (clientId) {
         const params: Ga4Payload = { ...(event.params ?? {}) };

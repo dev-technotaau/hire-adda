@@ -62,8 +62,11 @@ import {
   parseSearch,
   searchWords,
   textQuery,
+  type ParsedSearch,
   type SearchFields,
 } from '../lib/search-query';
+import { joinedNameForms } from '../lib/company-name';
+import { companiesNamedBy } from './company-names';
 import { htmlToPlainText } from '../utils/rich-text';
 import { hubCoordinates, jobPlacesOf, resolveIndiaPlace } from '../ingest/geo/india-places';
 import { hubSpellings } from '../ingest/geo/india-location';
@@ -641,6 +644,10 @@ interface AutocompleteResult {
   text: string;
   type: 'job_title' | 'skill' | 'company' | 'location';
   count?: number;
+  /** A company hiring (a job search box's suggestions): its id, for "Jobs at …" */
+  id?: string;
+  /** …and its logo */
+  logo?: string | null;
 }
 
 interface FacetBucket {
@@ -927,8 +934,9 @@ export function placeSpellings(typed: string): string[] {
 /**
  * The job search's fields (lib/search-query.ts). Before the jobs index is
  * rebuilt with `descriptionText`, the old HTML fields are searched instead.
- * Places count a little ("web developer pune" ranks Pune's first), and
- * "title:", "skill:", "company:", "location:", "description:" search one field.
+ * Places count a little ("web developer pune" ranks Pune's first),
+ * "title:", "skill:", "company:", "location:", "description:" search one
+ * field, and a company name typed apart is found written together.
  */
 function jobSearchFields(indexed: Set<string>): SearchFields {
   const body = indexed.has('descriptionText')
@@ -967,6 +975,8 @@ function jobSearchFields(indexed: Set<string>): SearchFields {
       city: place,
       description: body,
     },
+    // "JP Morgan" finds "JPMorgan Chase"
+    joined: company,
   };
 }
 
@@ -1380,7 +1390,45 @@ export interface JobSearchResult extends SearchCorrection {
   landingFacets?: LandingFacets;
   /** Companies hiring among the matches, most jobs first (options.companies) */
   companies?: JobSearchCompany[];
+  /**
+   * The listed company the words name, with its open jobs (the search pages,
+   * options.nameCompanies): one with none says so instead of leaving the
+   * results to explain
+   */
+  namedCompany?: NamedCompanySummary;
 }
+
+/** A listed company a search's words name (searchJobs options.nameCompanies). */
+export interface NamedCompanySummary {
+  id: string;
+  name: string;
+  /** Its page: /companies/{slug} */
+  slug: string | null;
+  logo: string | null;
+  /** Its jobs anyone can find, whatever else the search asks */
+  openJobs: number;
+}
+
+/** The companies a search's words name, as the search ranks them (namedJobCompanies). */
+interface NamedJobCompanies {
+  /** Every company named: their jobs match however the name was typed */
+  ids: string[];
+  /** Their jobs come first (not when the name is also a skill other jobs ask for) */
+  first: boolean;
+  /** The listed one to name back: most open jobs first */
+  company: NamedCompanySummary | null;
+}
+
+/**
+ * A company's name that is also a skill on this many other open jobs
+ * ("MongoDB", "Snowflake", "Redis") is searched as the skill: its jobs match
+ * but don't come first.
+ */
+const SKILL_SEARCH_MIN_JOBS = 5;
+
+/** Sorts the jobs of the companies in `params.ids` first (searchJobs). */
+const NAMED_COMPANY_FIRST =
+  "def v = doc['companyId.keyword']; return v.size() > 0 && params.ids.contains(v.value) ? 1 : 0;";
 
 /** A company hiring on the job search, for its Company filter (searchJobs options.companies). */
 export interface JobSearchCompany {
@@ -2513,16 +2561,16 @@ class SearchService {
             aggs: { items: { terms: { field, size } } },
           }).then((r: any) => (r.aggregations?.items?.buckets ?? []) as SuggestionBucket[]);
 
-        const [titleB, skillB, companyB, placeB] = await Promise.all([
+        const [titleB, skillB, companies, placeB] = await Promise.all([
           bucketsOf(typedAs('title.autocomplete', 'title.exact'), 'title.keyword', 40),
           bucketsOf(typedAs('skills.autocomplete'), 'skills', 60),
-          bucketsOf(typedAs('companyName.autocomplete', 'companyName'), 'companyName.keyword', 15),
+          // With their ids, for "Jobs at …" (the box's Company filter)
+          this.companiesHiring(q, listed, 3),
           bucketsOf(typedAs('location.autocomplete', 'location'), 'location.keyword', 15),
         ]);
         const titles = rankSuggestions(titleB, q, 'job_title', 6);
         // A job's other skills come along in its bucket: only the matching ones
         const skills = rankSuggestions(skillB, q, 'skill', 4, { matching: true });
-        const companies = rankSuggestions(companyB, q, 'company', 3, { matching: true });
         const places = rankSuggestions(placeB, q, 'location', 3, { matching: true });
 
         if (titles.length + skills.length < 3) {
@@ -2628,6 +2676,97 @@ class SearchService {
       logger.error('Autocomplete error, falling back to Prisma', error);
       return this._autocompleteFallback(q, type, limit);
     }
+  }
+
+  /**
+   * Companies hiring, for what's typed in a job search box: a word of the
+   * name started ("nas" → Nasdaq), the name's words typed apart ("jp morgan"
+   * → JPMorgan Chase), or the name however written ("NIVEA India Private
+   * Limited", services/company-names.ts). Each with its id, logo and jobs, so
+   * the box can offer "Jobs at …" (the Company filter). From jobs anyone can
+   * find, so a hidden posting never names its company; one row per name, the
+   * company with the most jobs.
+   */
+  private async companiesHiring(
+    q: string,
+    listed: unknown[],
+    limit: number
+  ): Promise<AutocompleteResult[]> {
+    const named = await companiesNamedBy(q).catch(() => []);
+    const namedIds = new Set(named.map((company) => company.id));
+    const joined = joinedNameForms(searchWords(q))
+      .filter((form) => form.rest.length === 0)
+      .map((form) => form.form);
+    const res = await (elasticClient.search as any)({
+      index: ELASTIC_INDICES.JOBS,
+      size: 0,
+      _source: false,
+      query: {
+        bool: {
+          should: [
+            { match: { 'companyName.autocomplete': { query: q, operator: 'and' } } },
+            { match_phrase_prefix: { companyName: { query: q, max_expansions: 50 } } },
+            ...joined.map((form) => ({
+              match: { 'companyName.autocomplete': { query: form, operator: 'and' } },
+            })),
+            ...(namedIds.size > 0 ? [{ terms: { 'companyId.keyword': [...namedIds] } }] : []),
+          ],
+          minimum_should_match: 1,
+          filter: listed,
+        },
+      },
+      aggs: {
+        companies: {
+          // The field has no mapping of its own: its exact value is under .keyword
+          terms: { field: 'companyId.keyword', size: 15 },
+          aggs: {
+            name: { terms: { field: 'companyName.keyword', size: 1 } },
+            logo: { terms: { field: 'companyLogo', size: 1 } },
+          },
+        },
+      },
+    });
+    type Term = { key: string; doc_count: number };
+    const buckets = (res?.aggregations?.companies?.buckets ?? []) as Array<
+      Term & { name?: { buckets?: Term[] }; logo?: { buckets?: Term[] } }
+    >;
+    const best = new Map<
+      string,
+      { id: string; name: string; logo: string | null; jobs: number; rank: number }
+    >();
+    for (const bucket of buckets) {
+      const name = String(bucket.name?.buckets?.[0]?.key ?? '').trim();
+      if (!name) continue;
+      const id = String(bucket.key);
+      const compact = suggestionKey(name).replace(/\s+/g, '');
+      // Named however written, or typed apart, ranks as typed from the start
+      let rank = namedIds.has(id) ? 0 : suggestionRank(name, q);
+      if (rank > 0 && joined.some((form) => compact.startsWith(form))) rank = 0;
+      else if (rank > 2 && joined.some((form) => compact.includes(form))) rank = 2;
+      // A name without the words typed isn't offered (as before: matching only)
+      if (rank > 2) continue;
+      const key = suggestionKey(name);
+      const seen = best.get(key);
+      if (!seen || bucket.doc_count > seen.jobs) {
+        best.set(key, {
+          id,
+          name,
+          logo: bucket.logo?.buckets?.[0]?.key ? String(bucket.logo.buckets[0].key) : null,
+          jobs: bucket.doc_count,
+          rank,
+        });
+      }
+    }
+    return [...best.values()]
+      .sort((a, b) => a.rank - b.rank || b.jobs - a.jobs || a.name.length - b.name.length)
+      .slice(0, limit)
+      .map((company) => ({
+        text: company.name,
+        type: 'company' as const,
+        count: company.jobs,
+        id: company.id,
+        logo: company.logo,
+      }));
   }
 
   /** Company names as typed (the companies search box): listed companies only. */
@@ -3356,6 +3495,13 @@ class SearchService {
        * best-match order only; nothing is left out).
        */
       personalize?: CandidateSearchPrefs | null;
+      /**
+       * Words that name a company (services/company-names.ts): its jobs match
+       * however its name was typed and come first in the best-match order,
+       * and the answer names it back with its open jobs (`namedCompany`). The
+       * search pages people type in; not alerts, digests or counts.
+       */
+      nameCompanies?: boolean;
     } = {}
   ): Promise<JobSearchResult> {
     if (!(await isFeatureEnabled('enableElasticsearch'))) {
@@ -3371,6 +3517,7 @@ class SearchService {
       correct: options.correct,
       // Only an order by relevance uses it (personalFunctions, below)
       personalize: ordersByScore(filters) ? (options.personalize ?? undefined) : undefined,
+      nameCompanies: options.nameCompanies || undefined,
     };
     const cacheHash = createHash('md5')
       .update(
@@ -3447,9 +3594,39 @@ class SearchService {
     // bracket no longer reaches a strict query parser.
     const text = cleanSearchText(query);
     let highlightQuery: Record<string, unknown> | null = null;
+    // Words that name a company: its jobs match however the name was typed
+    // ("NIVEA India Private Limited" for "NIVEA India Pvt. Ltd.") and come
+    // first, below (namedJobCompanies)
+    let named: NamedJobCompanies | null = null;
     if (text) {
       const words = textQuery(text, jobSearchFields(fields), { relaxed: options.relaxed });
-      if (words.query) must.push(words.query);
+      if (
+        options.nameCompanies &&
+        !options.relaxed &&
+        !options.countOnly &&
+        !options.facets &&
+        !options.companies
+      ) {
+        named = await this.namedJobCompanies(words.parsed).catch((err) => {
+          logger.debug(`Naming companies failed: ${(err as Error).message}`);
+          return null;
+        });
+      }
+      if (words.query) {
+        must.push(
+          named
+            ? {
+                bool: {
+                  should: [
+                    words.query,
+                    { constant_score: { filter: { terms: { 'companyId.keyword': named.ids } } } },
+                  ],
+                  minimum_should_match: 1,
+                },
+              }
+            : words.query
+        );
+      }
       mustNot.push(...words.mustNot);
       highlightQuery = words.highlight;
     }
@@ -3932,6 +4109,25 @@ class SearchService {
     // Every order ends on `id`, so it is total: page boundaries stay put
     // between requests and a `search_after` cursor resumes exactly (task 0.9).
     const sort: any[] = [];
+    // The company the words name, its jobs first in the best-match order. A
+    // cursor resumes in the order it was made in: [first?, score, id].
+    let cursor: unknown[] | null =
+      Array.isArray(filters.searchAfter) && filters.searchAfter.length > 0
+        ? filters.searchAfter
+        : null;
+    const companyFirst =
+      named !== null && named.first && ordersByScore(filters) && (!cursor || cursor.length === 3);
+    if (companyFirst && named) {
+      sort.push({
+        _script: {
+          type: 'number',
+          order: 'desc',
+          script: { source: NAMED_COMPANY_FIRST, params: { ids: named.ids } },
+        },
+      });
+    } else if (cursor?.length === 3 && ordersByScore(filters)) {
+      cursor = cursor.slice(1);
+    }
     if (filters.sortBy === 'distance' && filters.latitude && filters.longitude) {
       sort.push({
         _geo_distance: {
@@ -4094,8 +4290,8 @@ class SearchService {
       timeout: SEARCH_TIMEOUT,
     };
     // Deep pages resume after the previous page's last hit; otherwise from/size.
-    if (Array.isArray(filters.searchAfter) && filters.searchAfter.length > 0) {
-      searchParams.search_after = filters.searchAfter;
+    if (cursor) {
+      searchParams.search_after = cursor;
     } else {
       searchParams.from = filters.from || 0;
     }
@@ -4192,8 +4388,10 @@ class SearchService {
       const top: any[] = [];
       const pushedDown: any[] = [];
       const perSource = new Map<string, number>();
+      // The company the words name keeps its jobs first, wherever they come from
+      const askedFor = new Set(companyFirst && named ? named.ids : []);
       for (const hit of searchResult.hits) {
-        const external = hit.origin === 'EXTERNAL';
+        const external = hit.origin === 'EXTERNAL' && !askedFor.has(hit.companyId);
         const sourceCap = external && hit.sourceKey ? sourceCaps.get(hit.sourceKey) : undefined;
         const overAll = external && top.filter((h) => h.origin === 'EXTERNAL').length >= allowed;
         const overSource =
@@ -4216,11 +4414,18 @@ class SearchService {
     const foundTotal = searchResult.total;
     let answer: JobSearchResult = searchResult;
     if (foundTotal === 0 && text && options.correct && !options.countOnly && !options.facets) {
-      const retried = await this.retryEmptySearch(text, ELASTIC_INDICES.JOBS, (q, retry) =>
-        this.searchJobs(q, filters, { ...options, ...retry, correct: false, track: false })
+      const retried = await this.retryEmptySearch(
+        text,
+        ELASTIC_INDICES.JOBS,
+        (q, retry) =>
+          this.searchJobs(q, filters, { ...options, ...retry, correct: false, track: false }),
+        // A company's name is spelt as it should be ("ARJ Associate" isn't "art associate")
+        { correct: named === null }
       );
       if (retried) answer = retried;
     }
+    // The company the words name, said back: "ARJ ASSOCIATE has no open jobs right now"
+    if (named?.company) answer = { ...answer, namedCompany: named.company };
 
     // Cache result in Redis (fire-and-forget)
     if (cacheKey) {
@@ -4247,10 +4452,12 @@ class SearchService {
   private async retryEmptySearch<T extends { total: number }>(
     text: string,
     index: string,
-    run: (query: string, retry: { relaxed?: boolean }) => Promise<T>
+    run: (query: string, retry: { relaxed?: boolean }) => Promise<T>,
+    /** `correct: false`: only any of the words, never a corrected spelling */
+    opts: { correct?: boolean } = {}
   ): Promise<(T & SearchCorrection) | null> {
     try {
-      const corrected = await this.didYouMean(text, index);
+      const corrected = opts.correct === false ? null : await this.didYouMean(text, index);
       if (corrected) {
         const found = await run(corrected, {});
         if (found.total > 0) return { ...found, correctedQuery: corrected, originalQuery: text };
@@ -4263,6 +4470,67 @@ class SearchService {
       logger.debug(`Retrying an empty search failed: ${(error as Error).message}`);
     }
     return null;
+  }
+
+  /**
+   * The companies a job search's words name (services/company-names.ts),
+   * when the words are only a name (no operator but "-word"): their jobs
+   * match however the name was typed and come first, and the listed one is
+   * named back with its open jobs. One request counts what's needed: each
+   * company's jobs anyone can find, and the other jobs that have the words
+   * as a skill. A name that is also a skill on SKILL_SEARCH_MIN_JOBS of them
+   * ("MongoDB") is a skill search too: its company's jobs don't jump it.
+   */
+  private async namedJobCompanies(parsed: ParsedSearch): Promise<NamedJobCompanies | null> {
+    const operators =
+      parsed.required.length + parsed.phrases.length + parsed.anyOf.length + parsed.fielded.length;
+    if (!parsed.text || operators > 0) return null;
+    const companies = await companiesNamedBy(parsed.text);
+    if (companies.length === 0) return null;
+    const ids = companies.map((company) => company.id);
+    const res = await (elasticClient.search as any)({
+      index: ELASTIC_INDICES.JOBS,
+      size: 0,
+      timeout: SEARCH_TIMEOUT,
+      query: { bool: { filter: LISTED_JOB_FILTERS } },
+      aggs: {
+        open: {
+          filter: { terms: { 'companyId.keyword': ids } },
+          aggs: { company: { terms: { field: 'companyId.keyword', size: ids.length } } },
+        },
+        asSkill: {
+          filter: {
+            bool: {
+              filter: [{ term: { skills: { value: parsed.text, case_insensitive: true } } }],
+              must_not: [{ terms: { 'companyId.keyword': ids } }],
+            },
+          },
+        },
+      },
+    });
+    const open = new Map<string, number>();
+    for (const bucket of res?.aggregations?.open?.company?.buckets ?? []) {
+      open.set(String(bucket.key), Number(bucket.doc_count) || 0);
+    }
+    const asSkill = Number(res?.aggregations?.asSkill?.doc_count ?? 0);
+    // Its page is linked, so only a listed company is named back
+    const shown = companies
+      .filter((company) => company.listed)
+      .map((company) => ({ ...company, openJobs: open.get(company.id) ?? 0 }))
+      .sort((a, b) => b.openJobs - a.openJobs || Number(b.whole) - Number(a.whole))[0];
+    return {
+      ids,
+      first: asSkill < SKILL_SEARCH_MIN_JOBS,
+      company: shown
+        ? {
+            id: shown.id,
+            name: shown.name,
+            slug: shown.slug,
+            logo: shown.logo,
+            openJobs: shown.openJobs,
+          }
+        : null,
+    };
   }
 
   /**
@@ -5164,7 +5432,8 @@ class SearchService {
   async searchCompanies(
     query: any,
     filters: any = {},
-    options: { correct?: boolean } = {}
+    /** `track: false`: not counted as a search (a count made for another search) */
+    options: { correct?: boolean; track?: boolean } = {}
   ): Promise<CompanySearchResult> {
     // Translate public-API filter shape to searchEmployers internals.
     const internalFilters: Record<string, unknown> = {

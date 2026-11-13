@@ -3,7 +3,7 @@
 import { useState, useRef, useEffect, useCallback, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Clock } from 'lucide-react';
+import { Clock, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 /**
@@ -26,7 +26,14 @@ interface TimePickerProps {
   minuteStep?: number;
   required?: boolean;
   disabled?: boolean;
+  /** Classes for the field box itself (its height, its text) */
   className?: string;
+  /** Classes for the picker as a whole (its width in a row); else it fills its parent */
+  containerClassName?: string;
+  /** Offer to empty the field (an ×), for a time that may be left unset */
+  clearable?: boolean;
+  /** What the field is called when it shows no label */
+  ariaLabel?: string;
   id?: string;
 }
 
@@ -66,6 +73,9 @@ export default function TimePicker({
   required = false,
   disabled = false,
   className,
+  containerClassName,
+  clearable = false,
+  ariaLabel,
   id,
 }: TimePickerProps) {
   const [isOpen, setIsOpen] = useState(false);
@@ -148,41 +158,73 @@ export default function TimePicker({
   const emit = (h: number, m: number) => onChange(`${pad(h)}:${pad(m)}`);
   const selectHour = (h: number) => emit(h, parsed?.m ?? 0);
   const selectMinute = (m: number) => emit(parsed?.h ?? 0, m);
+  const showClear = clearable && Boolean(value) && !disabled;
+  const clear = () => {
+    onChange('');
+    setIsOpen(false);
+  };
 
   return (
-    <div className="w-full" ref={containerRef}>
+    <div className={cn('w-full', containerClassName)} ref={containerRef}>
       {label && (
         <label htmlFor={inputId} className="mb-1.5 block text-sm font-medium text-[var(--text)]">
           {label}
           {required && <span className="text-error ml-0.5">*</span>}
         </label>
       )}
-      <div
-        ref={inputRef}
-        role="button"
-        tabIndex={disabled ? -1 : 0}
-        id={inputId}
-        onClick={() => !disabled && setIsOpen((o) => !o)}
-        onKeyDown={handleKeyDown}
-        className={cn(
-          'relative flex w-full cursor-pointer items-center rounded-lg border border-[var(--border)] bg-white text-[var(--text)] transition-colors duration-200',
-          'focus:border-primary focus:ring-primary/20 focus:ring-2 focus:outline-none',
-          error && 'border-error focus:border-error focus:ring-error/20',
-          disabled && 'cursor-not-allowed bg-[var(--bg-secondary)] opacity-60',
-          sizeStyles[inputSize],
-          leftIcon && 'pl-10',
-          className,
+      <div className="relative">
+        <div
+          ref={inputRef}
+          role="button"
+          tabIndex={disabled ? -1 : 0}
+          id={inputId}
+          aria-label={
+            ariaLabel ? (displayValue ? `${ariaLabel}: ${displayValue}` : ariaLabel) : undefined
+          }
+          aria-expanded={isOpen}
+          onClick={() => !disabled && setIsOpen((o) => !o)}
+          onKeyDown={handleKeyDown}
+          className={cn(
+            'relative flex w-full cursor-pointer items-center rounded-lg border border-[var(--border)] bg-white text-[var(--text)] transition-colors duration-200',
+            'focus:border-primary focus:ring-primary/20 focus:ring-2 focus:outline-none',
+            error && 'border-error focus:border-error focus:ring-error/20',
+            disabled && 'cursor-not-allowed bg-[var(--bg-secondary)] opacity-60',
+            sizeStyles[inputSize],
+            leftIcon && 'pl-10',
+            className,
+          )}
+        >
+          {leftIcon && (
+            <div className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-[var(--text-muted)]">
+              {leftIcon}
+            </div>
+          )}
+          <span className={cn('flex-1 truncate', !displayValue && 'text-[var(--text-muted)]')}>
+            {displayValue || placeholder || 'Select time'}
+          </span>
+          {/* Room for the clear button, which sits over it */}
+          {showClear && <span aria-hidden="true" className="w-6 shrink-0" />}
+          <Clock className="ml-2 h-4 w-4 shrink-0 text-[var(--text-muted)]" />
+        </div>
+        {showClear && (
+          // Not a <button>: inside a <label> (a form field's wrapper) a click
+          // on the label would press the first button in it, clearing the time
+          <span
+            role="button"
+            tabIndex={0}
+            onClick={clear}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                clear();
+              }
+            }}
+            aria-label={`Clear ${ariaLabel ?? label ?? 'the time'}`}
+            className="focus-visible:ring-primary/40 absolute top-1/2 right-9 -translate-y-1/2 cursor-pointer rounded p-0.5 text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-secondary)] hover:text-[var(--text)] focus-visible:ring-2 focus-visible:outline-none"
+          >
+            <X className="h-3.5 w-3.5" />
+          </span>
         )}
-      >
-        {leftIcon && (
-          <div className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-[var(--text-muted)]">
-            {leftIcon}
-          </div>
-        )}
-        <span className={cn('flex-1 truncate', !displayValue && 'text-[var(--text-muted)]')}>
-          {displayValue || placeholder || 'Select time'}
-        </span>
-        <Clock className="ml-2 h-4 w-4 shrink-0 text-[var(--text-muted)]" />
       </div>
 
       {helperText && !error && (
@@ -208,6 +250,9 @@ export default function TimePicker({
                   width: pos.width,
                   zIndex: 9999,
                 }}
+                // A layer of the control that opened it, though portalled: a
+                // panel that closes on clicks outside itself lets these through
+                data-floating-layer
                 className="rounded-lg border border-[var(--border)] bg-white p-2 shadow-lg"
               >
                 <div className="flex gap-2">

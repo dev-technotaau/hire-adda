@@ -46,6 +46,7 @@ import {
   TRIGGER_LABEL,
   optionsOf,
 } from './labels';
+import DatePicker from '@/components/ui/DatePicker';
 
 const R = ROUTES.SUPER_ADMIN;
 
@@ -461,21 +462,25 @@ export function LicenceTab({ detail, canEdit }: { detail: SourceDetail; canEdit:
           />
         </Field>
         <Field label="Starts">
-          <input
-            type="date"
-            className={inputCls}
-            disabled={!canEdit}
+          <DatePicker
             value={starts}
-            onChange={(e) => setStarts(e.target.value)}
+            onChange={setStarts}
+            clearable
+            ariaLabel="Licence starts"
+            disabled={!canEdit}
+            inputSize="sm"
+            className="h-9"
           />
         </Field>
         <Field label="Ends" hint="Runs stop on this date.">
-          <input
-            type="date"
-            className={inputCls}
-            disabled={!canEdit}
+          <DatePicker
             value={ends}
-            onChange={(e) => setEnds(e.target.value)}
+            onChange={setEnds}
+            clearable
+            ariaLabel="Licence ends"
+            disabled={!canEdit}
+            inputSize="sm"
+            className="h-9"
           />
         </Field>
         <Field label="Notes" className="md:col-span-2">

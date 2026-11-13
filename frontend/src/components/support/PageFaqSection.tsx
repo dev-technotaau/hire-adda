@@ -5,9 +5,13 @@
  *
  * Pulls FAQs from the shared corpus filtered by `pageContext` + `audience`,
  * with the same fuzzy search + locale picker the modal uses. Each section
- * emits its own FAQPage JSON-LD with only the visible questions, so search
- * engines pick up rich-result eligibility per landing page (e.g. /pricing/
- * employer's "Employer Pricing FAQ" gets its own SERP card).
+ * emits its own FAQPage JSON-LD with every question it holds (in English),
+ * per landing page (e.g. /pricing/employer's "Employer Pricing FAQ").
+ *
+ * Everything the JSON-LD lists is in the page too (13 Nov 2026): every
+ * question is rendered, the ones past "Load more" hidden until asked for,
+ * and a closed answer is folded to zero height and made inert rather than
+ * unmounted. So the server HTML, and what crawlers read, matches the markup.
  *
  * Never render this alongside another FAQ block on the same page — duplicated
  * FAQPage schema confuses Google. All three pricing pages now use ONLY this
@@ -15,11 +19,11 @@
  * retired (kept in the tree, no longer mounted anywhere).
  */
 
-import { useMemo, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import Link from 'next/link';
 import Fuse from 'fuse.js';
 import { ChevronDown, Search, Sparkles } from 'lucide-react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { motion } from 'framer-motion';
 import JsonLd from '@/components/seo/JsonLd';
 import Select from '@/components/ui/Select';
 import { faqPageSchema } from '@/lib/json-ld';
@@ -71,9 +75,11 @@ export default function PageFaqSection({
   const { locale, setLocale } = useFaqLocale();
   const [query, setQuery] = useState('');
   const [openId, setOpenId] = useState<string | null>(null);
-  // How many questions are currently rendered. Grows in `initialCount`
-  // batches via the "Load more" button.
+  // How many questions are currently shown. Grows in `initialCount`
+  // batches via the "Load more" button; the rest are in the page, hidden.
   const [shownCount, setShownCount] = useState(initialCount);
+  // Ties each question's button to its answer (aria-controls)
+  const uid = useId();
 
   const faqs = useMemo<FaqEntry[]>(
     () => getFaqsForPage(pageContext, { locale, audience, limit }),
@@ -101,12 +107,13 @@ export default function PageFaqSection({
     return fuse.search(q).map((r) => r.item);
   }, [query, fuse, faqs]);
 
-  // Only render the first `shownCount` matches. Slicing (rather than resetting
+  // Show the first `shownCount` matches; the rest stay in the page, hidden
+  // (`hidden` per item below), so crawlers still read every question the
+  // JSON-LD lists. Comparing against the count (rather than resetting
   // `shownCount` when the query changes) means a search that returns fewer
   // results than the current count simply shows all of them — no state sync
   // in an effect, so no stale/one-frame-behind list.
-  const rendered = visible.slice(0, shownCount);
-  const remaining = visible.length - rendered.length;
+  const remaining = Math.max(0, visible.length - shownCount);
 
   // SEO: emit FAQPage schema with the canonical English wording so the
   // schema is locale-independent and matches what we serve to Googlebot.
@@ -170,7 +177,9 @@ export default function PageFaqSection({
           )}
         </div>
 
-        <div className="space-y-2">
+        {/* Flex gap rather than space-y, so the questions hidden past "Load
+            more" leave no stray margin under the last one shown */}
+        <div className="flex flex-col gap-2">
           {visible.length === 0 ? (
             <p className="rounded-xl border border-dashed border-[var(--border)] bg-white px-4 py-6 text-center text-sm text-[var(--text-muted)]">
               No matches in this section. Try the{' '}
@@ -180,16 +189,21 @@ export default function PageFaqSection({
               instead.
             </p>
           ) : (
-            rendered.map((faq) => {
+            visible.map((faq, index) => {
               const isOpen = openId === faq.id;
+              const answerId = `${uid}-answer-${faq.id}`;
               return (
                 <div
                   key={faq.id}
+                  // Past "Load more": in the page for crawlers, not shown yet
+                  hidden={index >= shownCount}
                   className="overflow-hidden rounded-xl border border-[var(--border)] bg-white"
                 >
                   <button
                     type="button"
                     onClick={() => setOpenId(isOpen ? null : faq.id)}
+                    aria-expanded={isOpen}
+                    aria-controls={answerId}
                     className="flex w-full items-start justify-between gap-3 px-5 py-4 text-left transition-colors hover:bg-[var(--bg-secondary)]"
                   >
                     <div className="min-w-0">
@@ -205,29 +219,27 @@ export default function PageFaqSection({
                     />
                   </button>
                   {/* Smooth height+opacity tween — see help/page.tsx
-                      for the easing rationale. The outer card already
-                      has `overflow-hidden`, but the motion wrapper
-                      needs its own `overflow: hidden` so height: 0
-                      → auto doesn't visually pop. */}
-                  <AnimatePresence initial={false}>
-                    {isOpen && (
-                      <motion.div
-                        key="content"
-                        initial={{ height: 0, opacity: 0 }}
-                        animate={{ height: 'auto', opacity: 1 }}
-                        exit={{ height: 0, opacity: 0 }}
-                        transition={{
-                          height: { duration: 0.3, ease: [0.04, 0.62, 0.23, 0.98] },
-                          opacity: { duration: 0.2, ease: 'easeOut' },
-                        }}
-                        style={{ overflow: 'hidden' }}
-                      >
-                        <div className="border-t border-[var(--border)] bg-[var(--bg-secondary)]/40 px-5 py-4 text-sm leading-relaxed text-[var(--text-secondary)]">
-                          {faq.answer}
-                        </div>
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
+                      for the easing rationale. Always mounted: a closed
+                      answer is zero height and inert, not absent, so it
+                      is in the page HTML. The outer card already has
+                      `overflow-hidden`, but the motion wrapper needs its
+                      own `overflow: hidden` so height: 0 → auto doesn't
+                      visually pop. */}
+                  <motion.div
+                    id={answerId}
+                    initial={false}
+                    animate={isOpen ? { height: 'auto', opacity: 1 } : { height: 0, opacity: 0 }}
+                    transition={{
+                      height: { duration: 0.3, ease: [0.04, 0.62, 0.23, 0.98] },
+                      opacity: { duration: 0.2, ease: 'easeOut' },
+                    }}
+                    style={{ overflow: 'hidden' }}
+                    inert={!isOpen}
+                  >
+                    <div className="border-t border-[var(--border)] bg-[var(--bg-secondary)]/40 px-5 py-4 text-sm leading-relaxed text-[var(--text-secondary)]">
+                      {faq.answer}
+                    </div>
+                  </motion.div>
                 </div>
               );
             })
@@ -236,8 +248,8 @@ export default function PageFaqSection({
 
         {/* Load more — keeps long sections short on first paint. The FAQPage
             JSON-LD above always contains the FULL question set (it is built
-            from `englishFaqs`, not from what's rendered), so paginating here
-            costs nothing in rich-result eligibility. */}
+            from `englishFaqs`), and every one of those questions is in the
+            page too, the ones past this button hidden until it is clicked. */}
         {remaining > 0 && (
           <div className="mt-5 text-center">
             <button

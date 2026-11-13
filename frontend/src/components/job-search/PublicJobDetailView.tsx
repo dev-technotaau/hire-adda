@@ -33,7 +33,7 @@ import {
   Bookmark,
   Share2,
   ExternalLink,
-  Sparkles,
+  Check,
   ChevronRight,
   Flag,
   Globe,
@@ -548,30 +548,65 @@ export default function PublicJobDetailView({ data }: Props) {
                 them, so this duplicate "sign up free" CTA is noise. */}
             {!isAuthenticated && (
               <Card padding="lg">
-                <div className="flex items-center gap-3">
-                  <div className="bg-primary-light text-primary flex h-10 w-10 items-center justify-center rounded-xl">
-                    <Sparkles className="h-5 w-5" />
+                <div className="flex items-start gap-3">
+                  <div className="bg-primary-light text-primary flex h-10 w-10 shrink-0 items-center justify-center rounded-xl">
+                    {external ? (
+                      <Bookmark className="h-5 w-5" aria-hidden />
+                    ) : (
+                      <Send className="h-5 w-5" aria-hidden />
+                    )}
                   </div>
-                  <div>
-                    <p className="text-sm font-bold text-[var(--text)]">
-                      {external ? 'Never miss a job like this' : 'Apply with one click'}
+                  <div className="min-w-0">
+                    <p className="text-base font-bold text-[var(--text)]">
+                      {external ? 'Save this job for later' : 'Apply in one click'}
                     </p>
-                    <p className="text-xs text-[var(--text-muted)]">
-                      {external
-                        ? 'Sign up free — save jobs, track where you applied, set alerts'
-                        : 'Sign up free — apply faster, save jobs, set alerts'}
-                    </p>
+                    <p className="mt-0.5 text-xs text-[var(--text-muted)]">Free for candidates</p>
                   </div>
                 </div>
+                <ul className="mt-4 space-y-2">
+                  {(external
+                    ? [
+                        'Keep it in your saved jobs',
+                        'Track where you’ve applied',
+                        'Get alerts for new jobs like this one',
+                      ]
+                    : [
+                        'Apply with the profile and resume you’ve saved',
+                        'Save jobs and track every application',
+                        'Get alerts for new jobs like this one',
+                      ]
+                  ).map((benefit) => (
+                    <li
+                      key={benefit}
+                      className="flex items-start gap-2 text-sm text-[var(--text-secondary)]"
+                    >
+                      <Check
+                        className="mt-0.5 h-4 w-4 shrink-0 text-[var(--success)]"
+                        aria-hidden
+                      />
+                      <span>{benefit}</span>
+                    </li>
+                  ))}
+                </ul>
                 <Button
                   variant="primary"
                   size="md"
                   fullWidth
-                  className="mt-3"
+                  className="mt-4"
+                  leftIcon={
+                    external ? (
+                      <Bookmark className="h-4 w-4" aria-hidden />
+                    ) : (
+                      <Send className="h-4 w-4" aria-hidden />
+                    )
+                  }
                   onClick={external ? onSave : onApply}
                 >
                   {external ? 'Sign in to save' : 'Sign in to apply'}
                 </Button>
+                <p className="mt-2 text-center text-xs text-[var(--text-muted)]">
+                  New to Hire Adda? You can sign up free on the next page.
+                </p>
               </Card>
             )}
 

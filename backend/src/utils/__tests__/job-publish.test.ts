@@ -26,12 +26,13 @@ describe('statusChangePatch', () => {
   it('clears the closure on reopen and stamps publishedAt only the first time', async () => {
     findUnique.mockResolvedValue({ publishedAt: null });
     const first = await statusChangePatch('j1', JobStatus.OPEN, JobCloseReason.BY_EMPLOYER);
-    expect(first).toMatchObject({ closedAt: null, closedReason: null });
+    expect(first).toMatchObject({ closedAt: null, closedReason: null, closedNote: null });
     expect(first.publishedAt).toBeInstanceOf(Date);
 
     findUnique.mockResolvedValue({ publishedAt: new Date('2026-01-01') });
     const again = await statusChangePatch('j1', JobStatus.OPEN, JobCloseReason.BY_EMPLOYER);
-    expect(again).toEqual({ closedAt: null, closedReason: null });
+    // A reopened job also drops the note its closing left (closedNote, 11 Nov 2026)
+    expect(again).toEqual({ closedAt: null, closedReason: null, closedNote: null });
   });
 
   it('leaves other updates alone', async () => {

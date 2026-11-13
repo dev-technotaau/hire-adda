@@ -299,7 +299,18 @@ export class EmployerService {
   /**
    * Create or Update Company Profile
    */
-  async updateProfile(userId: string, data: Partial<CompanyProfile>) {
+  /**
+   * `requireAccountType`: the employer's own save (PUT /employers/me). The
+   * company must come out of it with an account type, and a company with a
+   * hiring type, as onboarding requires (13 Nov 2026). Staff edits (the super
+   * admin profile editor) don't pass it, so they can still fix a company that
+   * never set one.
+   */
+  async updateProfile(
+    userId: string,
+    data: Partial<CompanyProfile>,
+    opts: { requireAccountType?: boolean } = {}
+  ) {
     // Strip non-updatable fields and JSON fields that need null-safe handling
     const {
       id: _id,
@@ -356,6 +367,7 @@ export class EmployerService {
       userId: true,
       slug: true,
       accountType: true,
+      hiringType: true,
       isVerified: true,
       companyName: true,
       website: true,
@@ -368,6 +380,26 @@ export class EmployerService {
       integrityPrevPublic: true,
       officePhotos: true,
     });
+
+    // Required, as in onboarding: the value being written wins, else the stored one
+    if (opts.requireAccountType) {
+      const accountTypeAfter = safeData.accountType ?? existing?.accountType ?? null;
+      const hiringTypeAfter = safeData.hiringType ?? existing?.hiringType ?? null;
+      if (!accountTypeAfter) {
+        throw new AppError(
+          'Choose your account type first: a company or business, or an individual or proprietor (Settings → Account type).',
+          400,
+          'ACCOUNT_TYPE_REQUIRED'
+        );
+      }
+      if (accountTypeAfter === 'COMPANY' && !hiringTypeAfter) {
+        throw new AppError(
+          'Choose who your company hires for first: itself, or clients as a consultancy or staffing agency (Settings → Account type).',
+          400,
+          'HIRING_TYPE_REQUIRED'
+        );
+      }
+    }
 
     // Office photos (12 Nov 2026): a save keeps to the photos the company
     // already has, so it can reorder, re-caption or drop them but never bring

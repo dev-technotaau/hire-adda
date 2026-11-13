@@ -30,6 +30,7 @@ import { PERM } from '@/constants/permissions';
 import { useUrlNumber, useUrlPageSize, useUrlParam, useUrlServerSort } from '@/hooks/use-url-state';
 import { jobSharesService } from '@/services/job-shares.service';
 import type { JobShareListQuery, JobSharesQuery } from '@/types/job-shares';
+import DateRangeFilter from '@/components/ui/DateRangeFilter';
 
 const TABS = [
   { key: 'overview', label: 'Overview' },
@@ -234,20 +235,15 @@ export default function JobSharesPage() {
               className="w-40"
             />
             {period === 'custom' && (
-              <>
-                <Input
-                  type="date"
-                  value={customFrom}
-                  onChange={(e) => setCustomFrom(e.target.value)}
-                  aria-label="From"
-                />
-                <Input
-                  type="date"
-                  value={customTo}
-                  onChange={(e) => setCustomTo(e.target.value)}
-                  aria-label="Until"
-                />
-              </>
+              <DateRangeFilter
+                from={customFrom}
+                to={customTo}
+                onFromChange={setCustomFrom}
+                onToChange={setCustomTo}
+                fromLabel="From"
+                toLabel="Until"
+                inputSize="md"
+              />
             )}
           </div>
         </div>

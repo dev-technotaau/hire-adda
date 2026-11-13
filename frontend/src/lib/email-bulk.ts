@@ -1,5 +1,5 @@
-import { toast } from 'sonner';
 import type { QueryClient } from '@tanstack/react-query';
+import { showToast } from '@/components/ui/Toast';
 import { superAdminEmailService as svc } from '@/services/super-admin-email.service';
 import type { BulkActionResult } from '@/types/email';
 
@@ -35,7 +35,7 @@ function pollJob(jobId: string, qc: QueryClient, label: string): void {
       const job = (await svc.getBulkJob(jobId)).data;
       if (!job) return;
       if (job.status === 'COMPLETED') {
-        toast.success(
+        showToast.success(
           `${label} — ${job.succeeded.toLocaleString()} done${job.failed ? `, ${job.failed} failed` : ''}`,
           { id: jobId, duration: 5000 },
         );
@@ -43,7 +43,7 @@ function pollJob(jobId: string, qc: QueryClient, label: string): void {
         return;
       }
       if (job.status === 'FAILED') {
-        toast.error(`${label} failed${job.error ? `: ${job.error}` : ''}`, {
+        showToast.error(`${label} failed${job.error ? `: ${job.error}` : ''}`, {
           id: jobId,
           duration: 6000,
         });
@@ -51,9 +51,10 @@ function pollJob(jobId: string, qc: QueryClient, label: string): void {
         return;
       }
       const pct = job.total ? Math.round((job.processed / job.total) * 100) : 0;
-      toast.loading(
+      // The same toast, updated in place, with a bar for how far it has got
+      showToast.loading(
         `${label}… ${job.processed.toLocaleString()}/${job.total.toLocaleString()} (${pct}%)`,
-        { id: jobId },
+        { id: jobId, progress: pct },
       );
       if (Date.now() - started < POLL_WINDOW_MS) setTimeout(tick, POLL_MS);
     } catch {
@@ -72,7 +73,7 @@ export function handleBulkResult(
 
   // Offloaded to a background job — track live progress.
   if (d.async && d.jobId) {
-    toast.loading(`${label}… queued (${(d.total ?? 0).toLocaleString()})`, { id: d.jobId });
+    showToast.loading(`${label}… queued (${(d.total ?? 0).toLocaleString()})`, { id: d.jobId });
     pollJob(d.jobId, qc, label);
     return;
   }
@@ -82,17 +83,17 @@ export function handleBulkResult(
   // Destructive op with a restorable snapshot — offer Undo.
   if (d.undoToken) {
     const token = d.undoToken;
-    toast.success(`${label} (${n.toLocaleString()})`, {
+    showToast.success(`${label} (${n.toLocaleString()})`, {
       duration: 12000,
       action: {
         label: 'Undo',
         onClick: async () => {
           try {
             const res = await svc.restoreUndo(token);
-            toast.success(`Restored ${(res.data?.restored ?? 0).toLocaleString()}`);
+            showToast.success(`Restored ${(res.data?.restored ?? 0).toLocaleString()}`);
             invalidateEmailQueries(qc);
           } catch {
-            toast.error('Could not undo — the window may have expired');
+            showToast.error('Could not undo — the window may have expired');
           }
         },
       },
@@ -102,5 +103,5 @@ export function handleBulkResult(
 
   // Plain synchronous result.
   const extra = d.errors?.length ? ` · ${d.errors.length} skipped` : '';
-  toast.success(`${label}${n ? ` (${n.toLocaleString()})` : ''}${extra}`);
+  showToast.success(`${label}${n ? ` (${n.toLocaleString()})` : ''}${extra}`);
 }

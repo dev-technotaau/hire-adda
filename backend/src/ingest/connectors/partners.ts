@@ -541,6 +541,52 @@ function workdayPage(url: string): WorkdayPage {
   };
 }
 
+/**
+ * A Workday site's job URLs from its sitemap, at the address its board names
+ * ({tenant}.{wdN}.myworkdayjobs.com) or where the site has moved.
+ *
+ * Workday moves careers sites to {tenant}.myworkdayjobs.com, and the old
+ * address then answers every request with a server error that sends a browser
+ * to Workday's maintenance page (NXP from 8 Nov 2026: six failed runs, then
+ * its 31 jobs soft-hidden as a stale source). So when the old address fails
+ * that way, with a server error or no answer at all, the new one is read
+ * instead; the job URLs its sitemap lists are at the new address. When that
+ * fails too, the run fails with the old address's error. A refusal (403, a
+ * challenge, robots), a 404 or a limit of our own is never tried elsewhere.
+ */
+async function workdaySitemap(
+  ctx: FetchContext,
+  tenant: string,
+  wd: string,
+  site: string
+): Promise<Array<{ url: string; lastmod: string | null }>> {
+  const read = (host: string) =>
+    sitemapUrls(ctx, [`https://${host}/${site}/siteMap.xml`], {
+      domains: [host],
+      max: WORKDAY_URLS_MAX,
+    });
+  const named = `${tenant}.${wd}.myworkdayjobs.com`;
+  try {
+    return await read(named);
+  } catch (err) {
+    const movedAway =
+      err instanceof FetchError &&
+      ((err.outcome === 'http_error' && err.status >= 500) || err.outcome === 'network_error');
+    if (!movedAway) throw err;
+    const moved = `${tenant}.myworkdayjobs.com`;
+    let urls: Array<{ url: string; lastmod: string | null }>;
+    try {
+      urls = await read(moved);
+    } catch {
+      throw err;
+    }
+    ctx.log(
+      `${named} answers with an error (the site has moved there when Workday says so): read ${moved} instead`
+    );
+    return urls;
+  }
+}
+
 /** Whether a read page's job is in India, or null when the page doesn't say. */
 function workdayPageInIndia(items: RawJob[]): boolean | null {
   const located = items.filter((i) => i.fields.locations?.some((l) => locationText(l)));
@@ -553,16 +599,15 @@ async function* workday(ctx: FetchContext, boardKey: string): AsyncIterable<RawJ
   if (!tenant || !wd || !site) {
     throw new FetchError('A Workday board is "{tenant}|{wdN}|{site}"', 'config');
   }
+  // The board's own address names the site (the places cache below is keyed on it,
+  // wherever the site has moved)
   const host = `${tenant}.${wd}.myworkdayjobs.com`;
   // Some sites list only their newest 100 jobs, so closures come from each job's
   // own page (liveness), never from absence. The list has no dates, but every
   // job's URL says where it is. All of Workday shares one request every 3 seconds,
   // and most of a global employer's jobs aren't in India, so the URL decides which
   // pages are read: India's first, so a cap or an item limit never costs them.
-  const sitemap = await sitemapUrls(ctx, [`https://${host}/${site}/siteMap.xml`], {
-    domains: [host],
-    max: WORKDAY_URLS_MAX,
-  });
+  const sitemap = await workdaySitemap(ctx, tenant, wd, site);
   const inIndia: WorkdayPage[] = [];
   const unclearPlaces = new Map<string, WorkdayPage[]>();
   const noOnePlace: WorkdayPage[] = [];

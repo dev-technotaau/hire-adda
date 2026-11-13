@@ -19,6 +19,15 @@ const BASE_URL = process.env.NEXT_PUBLIC_APP_URL || 'https://hireadda.in';
 const IS_PRODUCTION = process.env.NODE_ENV === 'production';
 
 // ── Path groups ─────────────────────────────────────────────────────────
+
+// What a crawler needs to render the pages (12 Nov 2026): the CSS and JS
+// chunks, and the optimised images (company logos go through /_next/image).
+// With them blocked Google rendered every page without styles, scripts or
+// logos. The rest of /_next/ stays disallowed below: a rule's longest match
+// wins, so these two prefixes beat `Disallow: /_next/` and nothing else does.
+// Every group that disallows /_next/ allows these.
+const RENDER_ASSET_ALLOW_PATHS = ['/_next/static/', '/_next/image'];
+
 const PUBLIC_ALLOW_PATHS = [
   '/',
   '/about',
@@ -78,6 +87,7 @@ const PUBLIC_ALLOW_PATHS = [
   '/auth/register',
   '/auth/register/candidate',
   '/auth/register/employer',
+  ...RENDER_ASSET_ALLOW_PATHS,
 ];
 
 const PRIVATE_DISALLOW_PATHS = [
@@ -111,6 +121,8 @@ const PRIVATE_DISALLOW_PATHS = [
   '/employers/notice/',
   '/employers/opt-out/',
   '/api/',
+  // Next's internals; its CSS, JS and optimised images are allowed above
+  // (RENDER_ASSET_ALLOW_PATHS, the longer and so winning match)
   '/_next/',
   '/share',
   '/offline',
@@ -466,6 +478,7 @@ function buildRobotsTxt(): string {
         '/disclaimer',
         '/security',
         '/legal',
+        ...RENDER_ASSET_ALLOW_PATHS,
       ],
       [...PRIVATE_DISALLOW_PATHS, ...TRACKING_PARAM_DISALLOW],
       2,

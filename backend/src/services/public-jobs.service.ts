@@ -116,6 +116,12 @@ export interface PublicJobSearchInput {
    */
   correct?: boolean;
   /**
+   * Words that name a company bring its jobs first (however its name was
+   * typed), and the answer names it with its open jobs (`namedCompany`).
+   * The search page only, like `correct`.
+   */
+  nameCompanies?: boolean;
+  /**
    * Where the list is shown (homepage, trending, related, companyPages,
    * rssFeeds, landingCounts…): external jobs appear only where their source
    * allows (external-jobs-free-routes-scope.md §3.8).
@@ -189,12 +195,73 @@ export async function searchPublicJobs(input: PublicJobSearchInput) {
   const result = await searchService.searchJobs(input.query || '', filters, {
     scope: plan.scope,
     correct: input.correct,
+    nameCompanies: input.nameCompanies,
   });
   const finished = await finishPublicSearch(result, input, { page, limit, capExempt, maxPage });
-  // The Company filter's chip names the company, also on a link opened afresh
-  return input.employer !== undefined
-    ? { ...finished, employer: await employerSummary(input.employer) }
-    : finished;
+  const wordsAlone = await wordsAloneFor(input, result.total);
+  return {
+    ...finished,
+    // What the words find with no filter, when the search found nothing
+    ...(wordsAlone !== undefined ? { wordsAlone } : {}),
+    // The Company filter's chip names the company, also on a link opened afresh
+    ...(input.employer !== undefined ? { employer: await employerSummary(input.employer) } : {}),
+  };
+}
+
+/** What narrows a search besides its words: a landing page's own filters, the sidebar's, a place. */
+const NARROWING_INPUTS: ReadonlyArray<keyof PublicJobSearchInput> = [
+  'curated',
+  'role',
+  'title',
+  'skills',
+  'designation',
+  'cities',
+  'location',
+  'company',
+  'employer',
+  'experienceMin',
+  'experienceMax',
+  'workMode',
+  'jobType',
+  'shiftType',
+  'experienceLevel',
+  'educationRequired',
+  'companyType',
+  'industry',
+  'department',
+  'category',
+  'qualification',
+  'salaryMin',
+  'salaryMax',
+  'postedAfter',
+  'latitude',
+  'longitude',
+  'origin',
+  'listedAfter',
+  'easyApply',
+];
+
+/**
+ * For a search page's search with words that found nothing: how many jobs
+ * the words find alone, with no filter (search insights tell "the words
+ * found nothing" from "the filters left nothing"). 0 without filters, as
+ * that is what was searched; undefined when there's nothing to say.
+ */
+async function wordsAloneFor(
+  input: PublicJobSearchInput,
+  found: number
+): Promise<number | undefined> {
+  const words = input.query?.trim();
+  if (!input.correct || !words || found > 0) return undefined;
+  const narrowed = NARROWING_INPUTS.some((key) => {
+    const value = input[key];
+    return value !== undefined && value !== null && value !== '' && value !== false;
+  });
+  if (!narrowed) return 0;
+  return countPublicJobsMatching({ query: words }).catch((err) => {
+    logger.debug(`Counting the words alone failed: ${(err as Error).message}`);
+    return undefined;
+  });
 }
 
 /**
@@ -581,6 +648,8 @@ async function finishPublicSearch(
           },
         }
       : {}),
+    // The listed company the words name, with its open jobs ("… has no open jobs right now")
+    ...(result.namedCompany ? { namedCompany: result.namedCompany } : {}),
   };
 }
 

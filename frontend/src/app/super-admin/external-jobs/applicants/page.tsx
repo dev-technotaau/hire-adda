@@ -58,9 +58,10 @@ const SURFACE_LABEL: Record<string, string> = {
 
 /**
  * Applicants (9 Nov 2026): who went to apply on an employer's site through
- * Hire Adda. Guests gave their name, email and location before going on;
- * candidates' come from their account (backend ingest/apply-leads.ts). One
- * row a person and job; going through again counts another click.
+ * Hire Adda. Guests gave their name, email and, if they liked, a mobile number
+ * and location before going on; candidates' come from their account and
+ * profile (backend ingest/apply-leads.ts). One row a person and job; going
+ * through again counts another click.
  */
 export default function ApplicantsPage() {
   // One job's applicants, from its record or the live jobs list
@@ -167,6 +168,23 @@ export default function ApplicantsPage() {
       ),
     },
     {
+      // A guest's from the form, a candidate's from their account or profile (13 Nov 2026)
+      id: 'mobile',
+      header: 'Mobile',
+      sortKey: 'mobile',
+      value: (r) => r.mobileNumber ?? '',
+      headerClassName: T.th,
+      cellClassName: T.td,
+      cell: (r) =>
+        r.mobileNumber ? (
+          <a href={`tel:${r.mobileNumber}`} className={`${T.link} whitespace-nowrap tabular-nums`}>
+            {r.mobileNumber}
+          </a>
+        ) : (
+          <span className="text-[var(--text-muted)]">—</span>
+        ),
+    },
+    {
       id: 'location',
       header: 'Location',
       sortKey: 'location',
@@ -241,7 +259,7 @@ export default function ApplicantsPage() {
   return (
     <XjPage
       title="Applicants"
-      description="People who went to apply on an employer's site through Hire Adda. Guests gave their name, email and location first; candidates' come from their account. One row a person and job; going through again counts another click."
+      description="People who went to apply on an employer's site through Hire Adda. Guests gave their name, email and, if they liked, a mobile number and location first; candidates' come from their account and profile. One row a person and job; going through again counts another click."
       permission={PERM.EXTERNAL_JOBS_APPLICANTS_VIEW}
       actions={
         can(PERM.EXTERNAL_JOBS_APPLICANTS_EXPORT) && (
@@ -296,7 +314,7 @@ export default function ApplicantsPage() {
         <SearchBox
           value={qInput}
           onChange={setQ}
-          placeholder="Name, email, place, job or company"
+          placeholder="Name, email, mobile, place, job or company"
           className="w-72"
         />
         <FilterSelect

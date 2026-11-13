@@ -51,6 +51,7 @@ import {
 import type { CompanyCard as CompanyCardData } from '@/types/ticket';
 import type { ApiError } from '@/types/api';
 import { useListHref } from '@/hooks/use-url-state';
+import DatePicker from '@/components/ui/DatePicker';
 
 const STATUS_OPTIONS = Object.entries(ENQUIRY_STATUS_LABELS).map(([value, label]) => ({
   value,
@@ -601,15 +602,17 @@ export default function HiringEnquiryDetailPage() {
                     Follow up
                   </span>
                   <div className="flex gap-2">
-                    <input
-                      type="datetime-local"
+                    <DatePicker
+                      mode="datetime"
                       value={followUp ?? toLocalInput(e.followUpAt)}
-                      onChange={(ev) => setFollowUp(ev.target.value)}
+                      onChange={setFollowUp}
+                      clearable
                       disabled={!canManage}
-                      className={cn(
-                        'focus:border-primary w-full rounded-lg border bg-white px-2 py-1.5 text-sm outline-none',
-                        overdue ? 'border-[var(--error)]' : 'border-[var(--border)]',
-                      )}
+                      ariaLabel="Follow up"
+                      placeholder="No follow-up"
+                      inputSize="sm"
+                      className={cn('h-9', overdue && 'border-[var(--error)]')}
+                      containerClassName="min-w-0 flex-1"
                     />
                     {canManage && (
                       <Button

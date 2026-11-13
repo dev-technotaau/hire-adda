@@ -18,7 +18,7 @@ const refundJsonLd = graph(
     name: 'Refund Policy',
     description:
       'Refund and cancellation terms for Hire Adda paid plans — Candidate Premium, Employer Standard/Premium, CV Lite/Pro/Enterprise, Assisted Hiring, and Vendor Connect. 2-day refund window, automated via Razorpay.',
-    dateModified: '2026-05-12',
+    dateModified: '2026-11-13',
     speakableCssSelectors: ['h1'],
   }),
   breadcrumbSchema([
@@ -31,7 +31,7 @@ const sections = [
   {
     title: 'Overview',
     content:
-      'This Refund Policy governs paid services purchased on Hire Adda — the recruitment platform operated by Opportunity Makers Group (proprietor: Harpreet Kaur, GSTIN 03EBLPK4190M1ZA). It applies to candidate premium plans, employer job-post plans, the CV-database (Talent Vault / HireDex) plans, assisted-hiring orders, and the Vendor Connect subscription. Our refund flow is automated end-to-end through Razorpay: once a refund is approved by our system or our team, the credit is initiated immediately and is returned to your original payment method without manual intervention.',
+      'This Refund Policy governs paid services purchased on Hire Adda — the recruitment platform operated by Opportunity Makers Group (GSTIN 03EBLPK4190M1ZA). It applies to candidate premium plans, employer job-post plans, the CV-database (Talent Vault / HireDex) plans, assisted-hiring orders, and the Vendor Connect subscription. Our refund flow is automated end-to-end through Razorpay: once a refund is approved by our system or our team, the credit is initiated immediately and is returned to your original payment method without manual intervention.',
   },
   {
     title: 'Free plans (no refund needed)',
@@ -61,7 +61,7 @@ const sections = [
   {
     title: 'How to request a refund',
     content:
-      'Self-service: open your /billing/orders page, find the order, click "Request refund" within 2 days of purchase, and select a reason (typically "User requested"). The system validates the window and any consumed resources, then submits the refund directly to Razorpay. For orders you cannot find self-service (for example, a specific Vendor Connect monthly cycle), email support@hireadda.in with the receipt number — our billing team will action it on your behalf if you are inside the window.',
+      'Raise a ticket from the Help Desk in your dashboard under "Refunds & cancellations", or email support@hireadda.in, with your order\'s receipt number and the reason, within 2 days of purchase. Our billing team checks the window and anything already used on the plan, and if the refund is approved, starts it with Razorpay on your behalf. You can follow its status in the Refunds section of the order on your Billing → Orders page, and we email you when it is processed.',
   },
   {
     title: 'Refund timeline',
@@ -96,7 +96,7 @@ const sections = [
   {
     title: 'Contact us',
     content:
-      'For refund and billing matters, email support@hireadda.in or call +91 80540 50551 (Mon–Fri, 10:00 AM – 6:00 PM IST). You can also write to Opportunity Makers Group (Proprietor: Harpreet Kaur), House No. 302, Village Dhogri Road, Tehsil Nangal Salempur-1, Jalandhar, Punjab 144004, India — GSTIN 03EBLPK4190M1ZA. For general support the same channels work; billing-specific requests get routed to the right person internally.',
+      'For refund and billing matters, email support@hireadda.in or call +91 80540 50551 (Mon–Fri, 10:00 AM – 6:00 PM IST). You can also write to Opportunity Makers Group, House No. 302, Village Dhogri Road, Tehsil Nangal Salempur-1, Jalandhar, Punjab 144004, India — GSTIN 03EBLPK4190M1ZA. For general support the same channels work; billing-specific requests get routed to the right person internally.',
   },
 ];
 
@@ -113,8 +113,8 @@ export default function RefundPolicyPage() {
             </h1>
             <p className="mt-4 text-[var(--text-secondary)]">
               Last updated:{' '}
-              <time dateTime="2026-05-12" className="font-medium">
-                12 May 2026
+              <time dateTime="2026-11-13" className="font-medium">
+                13 November 2026
               </time>
             </p>
             <p className="mt-2 text-sm text-[var(--text-muted)]">
@@ -131,10 +131,10 @@ export default function RefundPolicyPage() {
           <div className="rounded-xl border border-[var(--border)] bg-white p-6 sm:p-10">
             <p className="leading-relaxed text-[var(--text-secondary)]">
               This Refund Policy governs all paid services offered on Hire Adda by Opportunity
-              Makers Group, a proprietorship of Harpreet Kaur (&quot;Hire Adda,&quot;
-              &quot;we,&quot; &quot;us,&quot; or &quot;our&quot;). It is aligned with our live
-              billing engine — every rule below is enforced in code, not just in prose. Please read
-              this carefully before making any purchase on the platform.
+              Makers Group, a sole proprietorship (&quot;Hire Adda,&quot; &quot;we,&quot;
+              &quot;us,&quot; or &quot;our&quot;). It is aligned with our live billing engine —
+              every rule below is enforced in code, not just in prose. Please read this carefully
+              before making any purchase on the platform.
             </p>
 
             <div className="mt-10 space-y-10">
@@ -153,10 +153,10 @@ export default function RefundPolicyPage() {
             <div className="mt-10 border-t border-[var(--border)] pt-6">
               <p className="text-sm text-[var(--text-muted)]">
                 This Refund Policy is effective as of 12 May 2026. Hire Adda is operated by
-                Opportunity Makers Group, a proprietorship of Harpreet Kaur, registered under the
-                laws of India with its principal place of business at Jalandhar, Punjab (GSTIN
-                03EBLPK4190M1ZA). All refund decisions are at the sole discretion of Opportunity
-                Makers Group acting through Hire Adda, and are final.
+                Opportunity Makers Group, a sole proprietorship registered under the laws of India
+                with its principal place of business at Jalandhar, Punjab (GSTIN 03EBLPK4190M1ZA).
+                All refund decisions are at the sole discretion of Opportunity Makers Group acting
+                through Hire Adda, and are final.
               </p>
             </div>
           </div>

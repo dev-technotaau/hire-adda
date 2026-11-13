@@ -35,7 +35,7 @@ import AwayToggle from '@/components/super-admin/whatsapp/AwayToggle';
 import QuotaBar from '@/components/billing/QuotaBar';
 import BillingAlertBadge from '@/components/billing/BillingAlertBadge';
 import EmployerQuickActions from '@/components/billing/EmployerQuickActions';
-import SearchBar from '@/components/ui/SearchBar';
+import SearchBar, { type SearchBarCompany } from '@/components/ui/SearchBar';
 import AutoSuggest from '@/components/ui/AutoSuggest';
 import ExperienceSelect, { type ExperienceValue } from '@/components/ui/ExperienceSelect';
 import { useSuggestLocations } from '@/hooks/use-search';
@@ -85,6 +85,9 @@ export default function DashboardHeader() {
   // pressing Enter populates this field, and navigation happens only
   // when the user clicks the Search button (mirroring user request).
   const [keyword, setKeyword] = useState('');
+  // "Jobs at …" picked (a candidate's job search): Search opens that company's
+  // jobs, its Company filter, while the box still holds its name
+  const [pickedCompany, setPickedCompany] = useState<SearchBarCompany | null>(null);
   const [location, setLocation] = useState('');
   const [locationInput, setLocationInput] = useState('');
   const [experience, setExperience] = useState<ExperienceValue | null>(null);
@@ -221,6 +224,9 @@ export default function DashboardHeader() {
           onSearch={handleSearch}
           onSelect={handleSelect}
           onLocationSelect={handleKeywordPlace}
+          // "Jobs at …": a candidate's search opens that company's jobs
+          onCompanySelect={user?.role === 'CANDIDATE' ? handleCompany : undefined}
+          keepCompanyName
           size="lg"
           fullWidth
         />
@@ -316,7 +322,13 @@ export default function DashboardHeader() {
       const kw = (opts?.keyword ?? keyword).trim();
       const loc = (opts?.location ?? location).trim();
       const params = new URLSearchParams();
-      if (kw) params.set('q', kw);
+      // The company picked from "Jobs at …", while its name is still what's in the box
+      const company =
+        user.role === 'CANDIDATE' && pickedCompany && kw === pickedCompany.name.trim()
+          ? pickedCompany
+          : null;
+      if (company) params.set('employer', company.id);
+      else if (kw) params.set('q', kw);
       if (loc) params.set('location', loc);
       if (experience) {
         if (user.role === 'CANDIDATE') {
@@ -334,7 +346,7 @@ export default function DashboardHeader() {
       const qs = params.toString();
       router.push(qs ? `${basePath}?${qs}` : basePath);
     },
-    [user, keyword, location, experience, router],
+    [user, keyword, location, experience, pickedCompany, router],
   );
 
   // ── Field handlers (populate-only, no navigation) ─────────────
@@ -347,6 +359,7 @@ export default function DashboardHeader() {
   const handleSearch = useCallback(
     (query: string) => {
       setKeyword(query);
+      setPickedCompany(null);
       focusNextSearchField(0);
     },
     [focusNextSearchField],
@@ -355,6 +368,17 @@ export default function DashboardHeader() {
   const handleSelect = useCallback(
     (item: AutocompleteResult) => {
       setKeyword(item.text);
+      setPickedCompany(null);
+      focusNextSearchField(0);
+    },
+    [focusNextSearchField],
+  );
+
+  // "Jobs at …" picked: the box shows the company, and Search opens its jobs
+  const handleCompany = useCallback(
+    (company: SearchBarCompany) => {
+      setKeyword(company.name);
+      setPickedCompany(company);
       focusNextSearchField(0);
     },
     [focusNextSearchField],
@@ -364,6 +388,7 @@ export default function DashboardHeader() {
   const handleKeywordPlace = useCallback(
     (place: string) => {
       setKeyword('');
+      setPickedCompany(null);
       setLocation(place);
       addLocationHistory.mutate(place);
       focusNextSearchField(1);

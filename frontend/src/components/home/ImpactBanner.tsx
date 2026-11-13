@@ -1,17 +1,17 @@
 'use client';
 
 import { motion } from 'framer-motion';
-// TrendingUp is still the "Our impact" eyebrow icon; Send is the new
-// applications-submitted stat icon.
-import { Briefcase, Building2, Users, Send, TrendingUp, type LucideIcon } from 'lucide-react';
+// TrendingUp is the "Our impact" eyebrow icon
+import { Briefcase, Building2, Layers, MapPin, TrendingUp, type LucideIcon } from 'lucide-react';
 import { useCountUp } from '@/hooks/use-count-up';
 
 interface ImpactStats {
   activeJobs: number;
   companies: number;
-  candidates: number;
-  /** Applications submitted — a fully on-platform action, so always accurate. */
-  applications: number;
+  /** Cities and towns with open jobs */
+  cities: number;
+  /** Job roles with open jobs */
+  roles: number;
 }
 
 interface StatItem {
@@ -62,11 +62,11 @@ export default function ImpactBanner({ stats }: { stats: ImpactStats }) {
     // Every company the directory lists, unclaimed ones included (not only
     // verified ones: under that label the count was 0)
     { icon: Building2, value: stats.companies, label: 'Companies' },
-    { icon: Users, value: stats.candidates, label: 'Registered candidates' },
-    // Was "Successful placements" (applications marked HIRED). The final hire
-    // happens off-platform, so that status is rarely set and the number
-    // understated reality. Applications are created on-platform.
-    { icon: Send, value: stats.applications, label: 'Applications submitted' },
+    // Cities and job roles with open jobs, each with a page of its own, counted
+    // and refreshed like the two above (GET /public/stats). They replaced
+    // registered candidates and applications submitted on 13 Nov 2026.
+    { icon: MapPin, value: stats.cities, label: 'Cities' },
+    { icon: Layers, value: stats.roles, label: 'Job roles' },
   ];
 
   return (
@@ -105,7 +105,8 @@ export default function ImpactBanner({ stats }: { stats: ImpactStats }) {
             Powering careers &amp; hiring across India
           </h2>
           <p className="mx-auto mt-3 max-w-xl text-base text-white/70">
-            Real momentum — live jobs, companies hiring and a candidate community growing every day.
+            Real momentum — live jobs from companies hiring across India&apos;s cities and job
+            roles, updated every day.
           </p>
         </motion.div>
 

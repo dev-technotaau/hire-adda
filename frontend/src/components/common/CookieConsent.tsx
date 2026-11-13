@@ -1,15 +1,24 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import Cookies from 'js-cookie';
+import Link from 'next/link';
 import { Cookie } from 'lucide-react';
 import Button from '@/components/ui/Button';
 import Switch from '@/components/ui/Switch';
 import Tooltip from '@/components/ui/Tooltip';
 import { useBottomBar } from '@/hooks/use-bottom-bar';
 import { analytics } from '@/lib/analytics/track';
+import {
+  browserPrivacySignal,
+  consentAskedAgain,
+  currentChoice,
+  needsConsentPrompt,
+  readStoredConsent,
+  saveConsent,
+} from '@/lib/analytics/consent';
+import { clearWithdrawnTrackers } from '@/lib/analytics/cookie-cleanup';
 
-export const CONSENT_COOKIE = 'ha_cookie_consent';
+export { CONSENT_COOKIE } from '@/lib/analytics/consent-choice';
 const OPEN_EVENT = 'ha:open-cookie-settings';
 
 /**
@@ -29,12 +38,25 @@ export function openCookieSettings() {
   window.dispatchEvent(new CustomEvent(OPEN_EVENT));
 }
 
+/**
+ * The cookie banner, and the preferences panel "Manage cookies" opens.
+ *
+ * It asks whoever has no standing choice (lib/analytics/consent.ts): not
+ * chosen yet, or allowed something under an older Cookie Policy (asked again,
+ * with what they allowed shown). A browser sending Do Not Track or Global
+ * Privacy Control isn't asked: that counts as declining, and the panel says
+ * so when they open it.
+ */
 export default function CookieConsent() {
   const [visible, setVisible] = useState(false);
   // The floating buttons in the corner move up above the banner while it's up
   const barRef = useBottomBar();
   const [dismissing, setDismissing] = useState(false);
   const [showDetails, setShowDetails] = useState(false);
+  /** Asked again after a policy change */
+  const [askedAgain, setAskedAgain] = useState(false);
+  /** The browser asks sites not to track it */
+  const [signal, setSignal] = useState(false);
   const [prefs, setPrefs] = useState<CookiePreferences>({
     necessary: true,
     analytics: false,
@@ -42,11 +64,17 @@ export default function CookieConsent() {
   });
 
   useEffect(() => {
-    const consent = Cookies.get(CONSENT_COOKIE);
-    if (!consent) {
-      const timer = setTimeout(() => setVisible(true), 1500);
-      return () => clearTimeout(timer);
-    }
+    if (!needsConsentPrompt()) return;
+    const timer = setTimeout(() => {
+      // Asked again: what they allowed before is shown, ready to confirm
+      const stored = readStoredConsent();
+      if (stored) {
+        setPrefs({ necessary: true, analytics: stored.analytics, marketing: stored.marketing });
+      }
+      setAskedAgain(consentAskedAgain());
+      setVisible(true);
+    }, 1500);
+    return () => clearTimeout(timer);
   }, []);
 
   /* Broadcast open/closed state. This banner is `fixed inset-x-0 bottom-0` at
@@ -61,15 +89,13 @@ export default function CookieConsent() {
   // Listen for re-open requests (e.g. from Footer "Manage Cookies" button)
   useEffect(() => {
     const handleOpen = () => {
-      const raw = Cookies.get(CONSENT_COOKIE);
-      if (raw) {
-        try {
-          const saved = JSON.parse(raw) as CookiePreferences;
-          setPrefs({ necessary: true, analytics: !!saved.analytics, marketing: !!saved.marketing });
-        } catch {
-          /* use defaults */
-        }
+      // What stands, else what they chose under an older policy
+      const shown = currentChoice() ?? readStoredConsent();
+      if (shown) {
+        setPrefs({ necessary: true, analytics: shown.analytics, marketing: shown.marketing });
       }
+      setAskedAgain(consentAskedAgain());
+      setSignal(browserPrivacySignal());
       setShowDetails(true);
       setDismissing(false);
       setVisible(true);
@@ -79,20 +105,29 @@ export default function CookieConsent() {
   }, []);
 
   const dismiss = useCallback((preferences: CookiePreferences) => {
-    const prev = Cookies.get(CONSENT_COOKIE);
-    Cookies.set(CONSENT_COOKIE, JSON.stringify(preferences), { expires: 365 });
+    // What was saved before (under any policy), and what was in effect on this page
+    const stored = readStoredConsent();
+    const standing = currentChoice();
+    const choice = { analytics: preferences.analytics, marketing: preferences.marketing };
+    saveConsent(choice);
+    // Withdrawn: the cookies those tags left on this site go too
+    clearWithdrawnTrackers({
+      analytics: Boolean(stored?.analytics) && !choice.analytics,
+      marketing: Boolean(stored?.marketing) && !choice.marketing,
+    });
     // Google's tags hear the choice (Consent Mode), Hire Adda counts it, and
     // the trackers that wait on consent load now, on this page: the campaign
     // a visitor arrived from is in this page's address, not the next one's
-    analytics.consentChanged(preferences);
+    analytics.consentChanged(choice);
     window.dispatchEvent(new CustomEvent('ha:consent-changed'));
     setDismissing(true);
+    // A tag that already ran can't be unloaded: the page reloads when
+    // something that was in effect is withdrawn. Allowing more needs none.
+    const withdrawn =
+      (standing?.analytics && !choice.analytics) || (standing?.marketing && !choice.marketing);
     setTimeout(() => {
       setVisible(false);
-      // Reload if preferences changed so analytics scripts respect the new choice
-      if (prev && prev !== JSON.stringify(preferences)) {
-        window.location.reload();
-      }
+      if (withdrawn) window.location.reload();
     }, 300);
   }, []);
 
@@ -130,19 +165,42 @@ export default function CookieConsent() {
           </div>
           <div className="min-w-0 flex-1">
             <h3 className="text-lg font-semibold text-[var(--text)]">We value your privacy</h3>
+            {askedAgain && (
+              <p className="mt-1 text-sm font-medium text-[var(--text)]">
+                Our Cookie Policy has changed since you last chose, so we&apos;re asking again.
+              </p>
+            )}
             <p className="mt-1 text-sm text-[var(--text-secondary)]">
-              We use cookies to enhance your browsing experience, serve personalized content, and
-              analyze our traffic. By clicking &quot;Accept All&quot;, you consent to our use of
-              cookies.
+              Analytics cookies show us how people use Hire Adda, and marketing cookies measure our
+              ads. Both stay off unless you allow them; without them we only count visits without
+              cookies and without identifying you. You can change your choice any time from Manage
+              cookies at the bottom of every page.
+            </p>
+            <p className="mt-1 text-sm text-[var(--text-secondary)]">
+              Read our{' '}
+              <Link href="/cookie-policy" className="text-primary font-medium hover:underline">
+                Cookie Policy
+              </Link>{' '}
+              and{' '}
+              <Link href="/privacy" className="text-primary font-medium hover:underline">
+                Privacy Policy
+              </Link>
+              .
             </p>
 
             {showDetails && (
               <div className="mt-4 space-y-3 rounded-lg border border-[var(--border)] bg-[var(--bg-secondary)] p-4">
+                {signal && (
+                  <p className="text-xs text-[var(--text-secondary)]">
+                    Your browser asks websites not to track you (Do Not Track or Global Privacy
+                    Control), so optional cookies are off. Turn them on here only if you want to.
+                  </p>
+                )}
                 <div className="flex items-center justify-between gap-3">
                   <div>
                     <p className="text-sm font-medium text-[var(--text)]">Essential Cookies</p>
                     <p className="text-xs text-[var(--text-muted)]">
-                      Required for the platform to function
+                      Sign-in, security and remembering this choice. Always on.
                     </p>
                   </div>
                   <Switch checked disabled onChange={() => {}} />
@@ -151,7 +209,8 @@ export default function CookieConsent() {
                   <div>
                     <p className="text-sm font-medium text-[var(--text)]">Analytics Cookies</p>
                     <p className="text-xs text-[var(--text-muted)]">
-                      Help us understand how visitors use the site
+                      How people use the site, so we can improve it (Google Analytics, Microsoft
+                      Clarity, PostHog and similar tools)
                     </p>
                   </div>
                   <Switch
@@ -163,7 +222,7 @@ export default function CookieConsent() {
                   <div>
                     <p className="text-sm font-medium text-[var(--text)]">Marketing Cookies</p>
                     <p className="text-xs text-[var(--text-muted)]">
-                      Used to deliver relevant advertisements
+                      Measure our ads on Google, Meta, LinkedIn and other advertising platforms
                     </p>
                   </div>
                   <Switch

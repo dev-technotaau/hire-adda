@@ -7,10 +7,28 @@ import Lenis from 'lenis';
 /**
  * Global smooth scroll provider using Lenis.
  * - Disabled on touch devices (native momentum scroll is better)
- * - Doesn't affect overflow:auto/scroll containers (modals, sidebars, dropdowns)
+ * - Leaves every box that scrolls on its own (tables, modals, sidebars,
+ *   dropdowns) to the browser while it can still scroll that way
+ *   (`allowNestedScroll`); `data-lenis-prevent` is no longer needed for it
  * - Pauses during hash navigation for instant jumps
  * - Stops when a new page goes in, so that the page opens at its top
  */
+
+/**
+ * A box between the element and the page that scrolls on its own: content
+ * taller or wider than it, and overflow set to scroll.
+ */
+function insideScrollBox(el: HTMLElement): boolean {
+  for (let node = el.parentElement; node && node !== document.body; node = node.parentElement) {
+    const style = getComputedStyle(node);
+    const scrollsY =
+      /(auto|scroll|overlay)/.test(style.overflowY) && node.scrollHeight > node.clientHeight;
+    const scrollsX =
+      /(auto|scroll|overlay)/.test(style.overflowX) && node.scrollWidth > node.clientWidth;
+    if (scrollsY || scrollsX) return true;
+  }
+  return false;
+}
 export default function SmoothScroll({ children }: { children: React.ReactNode }) {
   const lenisRef = useRef<Lenis | null>(null);
   const pathname = usePathname();
@@ -25,6 +43,12 @@ export default function SmoothScroll({ children }: { children: React.ReactNode }
       easing: (t: number) => Math.min(1, 1.001 - Math.pow(2, -10 * t)),
       touchMultiplier: 0, // Disable Lenis on touch (handled by guard above)
       infinite: false,
+      // A wheel or trackpad over a box that scrolls on its own (a table, a
+      // modal, a sidebar, a dropdown) scrolls that box, and the page once the
+      // box is at its end. Without it Lenis took every wheel event for the
+      // page: such boxes scrolled only by dragging their scrollbar unless each
+      // carried data-lenis-prevent, and 47 didn't (12 Nov 2026).
+      allowNestedScroll: true,
     });
 
     lenisRef.current = lenis;
@@ -43,10 +67,13 @@ export default function SmoothScroll({ children }: { children: React.ReactNode }
         originalScrollIntoView.call(this, arg);
         return;
       }
-      // If element is inside a data-lenis-prevent container (dropdowns, sidebars,
-      // modal bodies), use native scrollIntoView so only that scrollable parent
-      // moves — not the whole page. Lenis hijacking would scroll the page instead.
-      if ((this as HTMLElement).closest?.('[data-lenis-prevent]')) {
+      // If element is inside a box that scrolls on its own (dropdowns, sidebars,
+      // modal bodies, tables), marked or not, use native scrollIntoView so that
+      // box moves to show it. Lenis would scroll the page instead.
+      if (
+        (this as HTMLElement).closest?.('[data-lenis-prevent]') ||
+        insideScrollBox(this as HTMLElement)
+      ) {
         originalScrollIntoView.call(this, arg);
         return;
       }

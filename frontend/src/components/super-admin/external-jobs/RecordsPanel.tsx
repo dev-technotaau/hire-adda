@@ -8,6 +8,8 @@ import { Ban, Download, EyeOff, Pin, PinOff, RefreshCw, SlidersHorizontal, X } f
 import Button from '@/components/ui/Button';
 import Modal from '@/components/ui/Modal';
 import Select from '@/components/ui/Select';
+import DateRangeFilter from '@/components/ui/DateRangeFilter';
+import DatePicker from '@/components/ui/DatePicker';
 import { promptDialog } from '@/components/ui/dialog-service';
 import { ROUTES } from '@/constants/routes';
 import {
@@ -53,6 +55,7 @@ import {
   fmtDateTime,
   fmtNum,
   inputCls,
+  filterInputCls,
   jobHref,
   useWatchBulkJob,
   useAct,
@@ -705,7 +708,7 @@ export function RecordsPanel({ mode }: { mode: 'warehouse' | 'live' }) {
           <input
             aria-label="City"
             placeholder="City"
-            className={`${inputCls} w-40`}
+            className={filterInputCls('w-40')}
             value={city}
             onChange={(e) => {
               setCity(e.target.value);
@@ -766,7 +769,7 @@ export function RecordsPanel({ mode }: { mode: 'warehouse' | 'live' }) {
             max={100}
             aria-label="Minimum quality"
             placeholder="Quality ≥"
-            className={`${inputCls} w-28`}
+            className={filterInputCls('w-28')}
             value={minQuality}
             onChange={(e) => {
               setMinQuality(e.target.value);
@@ -779,7 +782,7 @@ export function RecordsPanel({ mode }: { mode: 'warehouse' | 'live' }) {
             max={100}
             aria-label="Maximum quality"
             placeholder="Quality ≤"
-            className={`${inputCls} w-28`}
+            className={filterInputCls('w-28')}
             value={maxQuality}
             onChange={(e) => {
               setMaxQuality(e.target.value);
@@ -792,7 +795,7 @@ export function RecordsPanel({ mode }: { mode: 'warehouse' | 'live' }) {
             max={100}
             aria-label="Minimum scam score"
             placeholder="Scam ≥"
-            className={`${inputCls} w-28`}
+            className={filterInputCls('w-28')}
             value={minScam}
             onChange={(e) => {
               setMinScam(e.target.value);
@@ -802,7 +805,7 @@ export function RecordsPanel({ mode }: { mode: 'warehouse' | 'live' }) {
           <input
             aria-label="Flag"
             placeholder="Flag"
-            className={`${inputCls} w-36`}
+            className={filterInputCls('w-36')}
             value={flag}
             onChange={(e) => {
               setFlag(e.target.value);
@@ -813,7 +816,7 @@ export function RecordsPanel({ mode }: { mode: 'warehouse' | 'live' }) {
             <input
               aria-label="Reject code"
               placeholder="Reject code"
-              className={`${inputCls} w-40`}
+              className={filterInputCls('w-40')}
               value={rejectCode}
               onChange={(e) => {
                 setRejectCode(e.target.value);
@@ -821,25 +824,16 @@ export function RecordsPanel({ mode }: { mode: 'warehouse' | 'live' }) {
               }}
             />
           )}
-          <span className="text-xs text-[var(--text-secondary)]">Changed</span>
-          <input
-            type="date"
-            aria-label="Changed from"
-            className={`${inputCls} w-40`}
-            value={from}
-            onChange={(e) => {
-              setFrom(e.target.value);
+          <DateRangeFilter
+            label="Changed"
+            from={from}
+            to={to}
+            onFromChange={(v) => {
+              setFrom(v);
               resetPage();
             }}
-          />
-          <span className="text-xs text-[var(--text-secondary)]">to</span>
-          <input
-            type="date"
-            aria-label="Changed to"
-            className={`${inputCls} w-40`}
-            value={to}
-            onChange={(e) => {
-              setTo(e.target.value);
+            onToChange={(v) => {
+              setTo(v);
               resetPage();
             }}
           />
@@ -1310,11 +1304,14 @@ function PinModal({
           />
         </Field>
         <Field label="Pinned until" hint="Empty: until unpinned.">
-          <input
-            type="date"
-            className={inputCls}
+          <DatePicker
             value={until}
-            onChange={(e) => setUntil(e.target.value)}
+            onChange={setUntil}
+            clearable
+            ariaLabel="Pinned until"
+            placeholder="Until unpinned"
+            inputSize="sm"
+            className="h-9"
           />
         </Field>
       </div>

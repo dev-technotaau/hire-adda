@@ -8,6 +8,8 @@ import type {
 } from '../validators/refund-request.validator';
 import type { RefundRequestStatus } from '@prisma/client';
 import { billingUserIdOf } from '../middleware/billing-account';
+import { AppError } from '../middleware/error';
+import { env } from '../config/env';
 
 /**
  * Customer refund-request endpoints plus the super-admin review queue.
@@ -45,6 +47,15 @@ export const createRefundRequest = async (
   next: NextFunction
 ): Promise<void> => {
   try {
+    // Customers ask through the help desk while self-service is off (13 Nov
+    // 2026); staff still start refunds, and every other customer route stays
+    if (!env.REFUND_SELF_SERVICE_ENABLED) {
+      throw new AppError(
+        "Refund requests are handled by our support team. Raise a ticket under 'Refunds & cancellations' with your order's receipt number and we'll take it from there.",
+        403,
+        'REFUND_SELF_SERVICE_OFF'
+      );
+    }
     const request = await RefundRequestService.createRefundRequest({
       userId: billingUserIdOf(req),
       orderId: req.body.orderId,

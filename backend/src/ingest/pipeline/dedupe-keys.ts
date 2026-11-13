@@ -68,7 +68,9 @@ export function atsJobIdentity(raw: string | null | undefined): string | null {
   if (host === 'jobs.smartrecruiters.com' || host === 'careers.smartrecruiters.com') {
     return id('SMARTRECRUITERS', segs[0], segs[1]?.match(/^(\d+)/)?.[1]);
   }
-  const wd = host.match(/^([a-z0-9-]+)\.(wd\d+)\.(myworkdayjobs|myworkdaysite)\.com$/);
+  // {tenant}.wdN.myworkdayjobs.com, or {tenant}.myworkdayjobs.com where Workday
+  // has moved a site (13 Nov 2026): one job either way, by tenant and requisition
+  const wd = host.match(/^([a-z0-9-]+)(?:\.(wd\d+))?\.(myworkdayjobs|myworkdaysite)\.com$/);
   if (wd) {
     const last = segs[segs.length - 1] ?? '';
     const req = last.match(/_([A-Za-z0-9-]+)$/)?.[1];

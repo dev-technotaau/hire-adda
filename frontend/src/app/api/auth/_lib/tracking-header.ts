@@ -1,4 +1,5 @@
 import type { NextRequest } from 'next/server';
+import { CONSENT_COOKIE, parseConsentCookie, standingChoice } from '@/lib/analytics/consent-choice';
 
 /**
  * The `x-ha-trk` header the backend's conversion tracking reads
@@ -9,7 +10,12 @@ import type { NextRequest } from 'next/server';
  * lib/analytics/attribution.ts).
  *
  * The consent flags come first: the backend reads the first value of each
- * key, so what the consent cookie says wins over anything in `ha_trk`.
+ * key, so what the consent cookie says wins over anything in `ha_trk`. Only
+ * a choice that stands for the current Cookie Policy counts
+ * (lib/analytics/consent-choice.ts): with none, there are no flags and no
+ * `ha_trk` (13 Nov 2026), so a consent given under an older policy, or
+ * withdrawn, can't carry on here. An explicit choice wins over Do Not Track /
+ * Global Privacy Control, which decide only when there is none.
  * Used for counting and attribution only, never to decide what anyone may do.
  */
 export const TRACKING_HEADER = 'x-ha-trk';
@@ -26,39 +32,19 @@ function decodeTrackingCookie(value: string | undefined): string | null {
   }
 }
 
-/** The consent cookie (JSON, possibly still URL-encoded); null when it can't be read */
-function readConsent(raw: string | undefined): { analytics?: unknown; marketing?: unknown } | null {
-  if (!raw) return null;
-  for (const text of [
-    raw,
-    (() => {
-      try {
-        return decodeURIComponent(raw);
-      } catch {
-        return '';
-      }
-    })(),
-  ]) {
-    try {
-      const parsed = JSON.parse(text) as unknown;
-      if (parsed && typeof parsed === 'object')
-        return parsed as { analytics?: unknown; marketing?: unknown };
-    } catch {
-      // try the next reading
-    }
-  }
-  return null;
-}
-
 export function trackingHeaderValue(request: NextRequest): string | null {
   const parts: string[] = [];
   const dnt = request.headers.get('dnt') === '1' || request.headers.get('sec-gpc') === '1';
   if (dnt) parts.push('dnt=1');
 
-  const consent = readConsent(request.cookies.get('ha_cookie_consent')?.value);
-  if (consent) parts.push(`ca=${consent.analytics ? 1 : 0}`, `cm=${consent.marketing ? 1 : 0}`);
+  const choice = standingChoice(parseConsentCookie(request.cookies.get(CONSENT_COOKIE)?.value));
+  if (choice) parts.push(`ca=${choice.analytics ? 1 : 0}`, `cm=${choice.marketing ? 1 : 0}`);
 
-  const trk = decodeTrackingCookie(request.cookies.get('ha_trk')?.value);
+  // The browser keeps `ha_trk` only with consent: without one that stands, it isn't passed on
+  const trk =
+    choice && (choice.analytics || choice.marketing)
+      ? decodeTrackingCookie(request.cookies.get('ha_trk')?.value)
+      : null;
   if (trk) parts.push(trk);
 
   return parts.length ? parts.join('&') : null;

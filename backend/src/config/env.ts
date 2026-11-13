@@ -485,6 +485,13 @@ const envSchema = z
     // Billing operational settings
     // ============================================================
     BILLING_REFUND_WINDOW_DAYS: z.coerce.number().default(2),
+    // Customers raise refund requests themselves (POST /billing/refund-requests
+    // and the "Request a refund" button). Off since 13 Nov 2026: they ask through
+    // the help desk ("Refunds & cancellations") and staff start the refund.
+    REFUND_SELF_SERVICE_ENABLED: z
+      .string()
+      .default('false')
+      .transform((v) => v === 'true'),
     BILLING_CUSTOM_OFFER_EXPIRY_DAYS: z.coerce.number().default(7),
     BILLING_AUTO_RENEW_RETRY_MAX: z.coerce.number().default(4),
     BILLING_GRACE_PERIOD_DAYS: z.coerce.number().default(3),

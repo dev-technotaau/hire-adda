@@ -710,6 +710,10 @@ export const searchCandidates = async (req: Request, res: Response, next: NextFu
         hasMore: pg.page < pg.pages,
         // "Showing results for…": the words as corrected or loosened
         ...(result.search ? { search: result.search } : {}),
+        // Found nothing: what the words find with none of the filters (search insights)
+        ...('wordsAlone' in result && typeof result.wordsAlone === 'number'
+          ? { wordsAlone: result.wordsAlone }
+          : {}),
       },
     });
   } catch (error) {

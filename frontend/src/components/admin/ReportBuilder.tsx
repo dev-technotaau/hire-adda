@@ -50,6 +50,7 @@ import {
   type ReportSpec,
 } from '@/types/report';
 import type { ApiError } from '@/types/api';
+import DatePicker from '@/components/ui/DatePicker';
 
 /** Row-cap choices. The backend clamps to 100k regardless. */
 const LIMIT_OPTIONS = [
@@ -300,22 +301,30 @@ export default function ReportBuilder() {
               </div>
               {preset === 'custom' && (
                 <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="text-xs text-[var(--text-muted)]">From</label>
-                    <input
-                      type="datetime-local"
+                  <div className="min-w-0">
+                    <span className="text-xs text-[var(--text-muted)]">From</span>
+                    <DatePicker
+                      mode="datetime"
                       value={customFrom}
-                      onChange={(e) => setCustomFrom(e.target.value)}
-                      className="mt-1 w-full rounded-lg border border-[var(--border)] px-2 py-1.5 text-sm"
+                      onChange={setCustomFrom}
+                      clearable
+                      ariaLabel="Report from"
+                      placeholder="From"
+                      inputSize="sm"
+                      containerClassName="mt-1"
                     />
                   </div>
-                  <div>
-                    <label className="text-xs text-[var(--text-muted)]">To</label>
-                    <input
-                      type="datetime-local"
+                  <div className="min-w-0">
+                    <span className="text-xs text-[var(--text-muted)]">To</span>
+                    <DatePicker
+                      mode="datetime"
                       value={customTo}
-                      onChange={(e) => setCustomTo(e.target.value)}
-                      className="mt-1 w-full rounded-lg border border-[var(--border)] px-2 py-1.5 text-sm"
+                      onChange={setCustomTo}
+                      clearable
+                      ariaLabel="Report to"
+                      placeholder="To"
+                      inputSize="sm"
+                      containerClassName="mt-1"
                     />
                   </div>
                 </div>

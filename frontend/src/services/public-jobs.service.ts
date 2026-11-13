@@ -6,7 +6,7 @@
 import api from '@/lib/api';
 import type { PublicJobCardData } from '@/components/job-search/PublicJobCard';
 import type { ExternalJobInfo, HiringTeamMember } from '@/types/job';
-import type { SearchCorrection } from '@/types/search';
+import type { NamedCompany, SearchCorrection } from '@/types/search';
 
 interface BackendEnvelope<T> {
   status?: string;
@@ -36,6 +36,10 @@ export interface PublicJobSearchResult {
   related?: string[];
   /** The company the Company filter (`employer`) names; null when there's no such company */
   employer?: JobSearchCompanyRef | null;
+  /** The listed company the words name, with its open jobs ("… has no open jobs right now") */
+  namedCompany?: NamedCompany;
+  /** Found nothing: how many jobs the words find alone, with no filter (search insights) */
+  wordsAlone?: number;
 }
 
 /** A company as the job search's Company filter names it */

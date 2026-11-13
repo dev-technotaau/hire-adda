@@ -56,6 +56,7 @@ import {
   ACCOUNT_TYPE_STAFF_LABELS,
   HIRING_TYPE_STAFF_LABELS,
 } from '@/components/employer/EmployerTypeTags';
+import DatePicker from '@/components/ui/DatePicker';
 
 /**
  * One company integrity case: the company under suspicion next to the one
@@ -824,11 +825,14 @@ function ActionModal({
               ))}
             </fieldset>
             <Field label="Expires (optional)">
-              <input
-                type="date"
-                className={inputCls}
+              <DatePicker
                 value={expiresAt}
-                onChange={(e) => setExpiresAt(e.target.value)}
+                onChange={setExpiresAt}
+                clearable
+                ariaLabel="Expires"
+                placeholder="Never"
+                inputSize="sm"
+                className="h-9"
               />
             </Field>
           </>

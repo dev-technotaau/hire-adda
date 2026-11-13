@@ -292,8 +292,10 @@ export function softwareApplicationSchema(): JsonLd {
  * BreadcrumbList — drives the breadcrumb trail below the result title in SERP.
  *
  * @param items Ordered path root → current page. First item should be "Home".
+ *   The last crumb (the current page) may leave out its `url`: Google then
+ *   takes the page's own address (13 Nov 2026). Every other crumb needs one.
  */
-export function breadcrumbSchema(items: ReadonlyArray<{ name: string; url: string }>): JsonLd {
+export function breadcrumbSchema(items: ReadonlyArray<{ name: string; url?: string }>): JsonLd {
   return {
     '@context': 'https://schema.org',
     '@type': 'BreadcrumbList',
@@ -301,7 +303,7 @@ export function breadcrumbSchema(items: ReadonlyArray<{ name: string; url: strin
       '@type': 'ListItem',
       position: i + 1,
       name: item.name,
-      item: abs(item.url),
+      ...(item.url ? { item: abs(item.url) } : {}),
     })),
   };
 }
@@ -1186,6 +1188,11 @@ export function reviewSchema(input: {
 export function aggregateRatingSchema(input: {
   itemName: string;
   itemType: string;
+  /**
+   * The rated entity's `@id` when it is in the same graph (e.g. a vendor's
+   * Organization from `companySchema`), so the rating attaches to it.
+   */
+  itemId?: string;
   ratingValue: number;
   reviewCount: number;
   bestRating?: number;
@@ -1194,7 +1201,11 @@ export function aggregateRatingSchema(input: {
   return {
     '@context': 'https://schema.org',
     '@type': 'AggregateRating',
-    itemReviewed: { '@type': input.itemType, name: input.itemName },
+    itemReviewed: {
+      '@type': input.itemType,
+      ...(input.itemId ? { '@id': input.itemId } : {}),
+      name: input.itemName,
+    },
     ratingValue: input.ratingValue,
     reviewCount: input.reviewCount,
     bestRating: input.bestRating ?? 5,

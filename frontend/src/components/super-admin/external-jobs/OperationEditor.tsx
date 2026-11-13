@@ -15,6 +15,8 @@ import type {
 } from '@/types/external-jobs';
 import { Field, inputCls, useAct } from './ui';
 import { OPERATION_HINT, OPERATION_LABEL } from './labels';
+import TimePicker from '@/components/ui/TimePicker';
+import DatePicker from '@/components/ui/DatePicker';
 
 /** How an operation runs, in words: "Every 60 min, 09:00–21:00 IST". */
 export function scheduleText(
@@ -191,27 +193,39 @@ export function OperationEditModal({
           </Field>
         )}
         <Field label="Run window starts (IST)" hint="Leave both empty for any time.">
-          <input
-            type="time"
-            className={inputCls}
+          <TimePicker
             value={windowStart}
-            onChange={(e) => setWindowStart(e.target.value)}
+            onChange={setWindowStart}
+            clearable
+            ariaLabel="Run window starts (IST)"
+            placeholder="Any time"
+            minuteStep={1}
+            inputSize="sm"
+            className="h-9"
           />
         </Field>
         <Field label="Run window ends (IST)">
-          <input
-            type="time"
-            className={inputCls}
+          <TimePicker
             value={windowEnd}
-            onChange={(e) => setWindowEnd(e.target.value)}
+            onChange={setWindowEnd}
+            clearable
+            ariaLabel="Run window ends (IST)"
+            placeholder="Any time"
+            minuteStep={1}
+            inputSize="sm"
+            className="h-9"
           />
         </Field>
         <Field label="Paused until (IST)" hint="Empty: not paused.">
-          <input
-            type="datetime-local"
-            className={inputCls}
+          <DatePicker
+            mode="datetime"
             value={pausedUntil}
-            onChange={(e) => setPausedUntil(e.target.value)}
+            onChange={setPausedUntil}
+            clearable
+            ariaLabel="Paused until (IST)"
+            placeholder="Not paused"
+            inputSize="sm"
+            className="h-9"
           />
         </Field>
         <Field label="On resume" hint="What happens to runs missed while paused.">

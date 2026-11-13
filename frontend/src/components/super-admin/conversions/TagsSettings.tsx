@@ -29,8 +29,18 @@ import type {
 import type { ApiError } from '@/types/api';
 import { td, th } from './Overview';
 
-/** Every tag, its consent bucket and the build value that loads it */
-const TAGS: { key: TagKey; label: string; bucket: 'Analytics' | 'Marketing'; id?: string }[] = [
+/**
+ * Every tag, its consent bucket and the build value that loads it. `None`:
+ * cookieless, no consent needed (components/analytics/use-tag-allowed.ts);
+ * `note`: how it runs without its consent.
+ */
+const TAGS: {
+  key: TagKey;
+  label: string;
+  bucket: 'Analytics' | 'Marketing' | 'None';
+  note?: string;
+  id?: string;
+}[] = [
   {
     key: 'ga4',
     label: 'Google Analytics 4',
@@ -60,6 +70,7 @@ const TAGS: { key: TagKey; label: string; bucket: 'Analytics' | 'Marketing'; id?
     key: 'posthog',
     label: 'PostHog',
     bucket: 'Analytics',
+    note: 'Without it, counts visits without cookies',
     id: process.env.NEXT_PUBLIC_POSTHOG_KEY ? 'set' : undefined,
   },
   {
@@ -71,7 +82,7 @@ const TAGS: { key: TagKey; label: string; bucket: 'Analytics' | 'Marketing'; id?
   {
     key: 'cloudflare',
     label: 'Cloudflare Web Analytics',
-    bucket: 'Analytics',
+    bucket: 'None',
     id: process.env.NEXT_PUBLIC_CF_BEACON_TOKEN ? 'set' : undefined,
   },
   {
@@ -150,6 +161,7 @@ const CONSENT_LABEL: Record<string, string> = {
   marketing: 'Marketing only',
   none: 'Declined',
   unset: 'Not chosen yet',
+  signal: 'Browser asked not to track',
   unknown: 'Unknown',
 };
 
@@ -158,7 +170,7 @@ function Health({ data }: { data: TagHealthReport }) {
     <div className="grid gap-6 lg:grid-cols-2">
       <Panel
         title="Which tags loaded"
-        note={`Checked a few seconds into ${fmtNum(data.checkedVisits)} visits. Google's tags and Meta's pixel count only once their script ran, so the gap to the visits with consent is mostly ad blockers.`}
+        note={`Checked a few seconds into ${fmtNum(data.checkedVisits)} visits. Google's tags, Meta's pixel and Cloudflare's beacon count only once their script ran, so the gap to the visits with consent is mostly ad blockers. Cloudflare and PostHog also run without consent (no cookies), so they reach more visits than the rest.`}
       >
         {data.tags.length ? (
           <ul className="space-y-2">
@@ -299,7 +311,7 @@ function SettingsForm({
     <div className="space-y-6">
       <Panel
         title="Tags"
-        note="Each tag loads only with the visitor's consent for its kind, never on the staff consoles or on pages whose address carries a token or an email. A tag switched off here doesn't load at all. Ids come from the site's build (NEXT_PUBLIC_*), Google Ads's from below."
+        note="Each tag loads only with the visitor's consent for its kind, except cookieless measurement (Cloudflare, and PostHog without cookies), which needs none but stays off when the browser sends Do Not Track or Global Privacy Control and the visitor hasn't chosen. None loads on the staff consoles or on pages whose address carries a token or an email. A tag switched off here doesn't load at all. Ids come from the site's build (NEXT_PUBLIC_*), Google Ads's from below."
       >
         <div className="-mx-4 overflow-x-auto sm:mx-0">
           <table className="w-full min-w-[560px]">
@@ -320,7 +332,8 @@ function SettingsForm({
                   <tr key={t.key} className="border-t border-[var(--border)]">
                     <td className={td}>{t.label}</td>
                     <td className={`${td} text-xs text-[var(--text-secondary)]`}>
-                      {t.bucket} consent
+                      {t.bucket === 'None' ? 'No consent (no cookies)' : `${t.bucket} consent`}
+                      {t.note && <span className="block text-[var(--text-muted)]">{t.note}</span>}
                     </td>
                     <td className={`${td} text-xs`}>
                       {configured ? (

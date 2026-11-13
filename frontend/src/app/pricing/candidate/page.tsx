@@ -9,15 +9,19 @@ import PricingSections, {
 // import PricingFAQ from '@/components/billing/PricingFAQ';
 import AuthSupportFooter from '@/components/support/AuthSupportFooter';
 import PageFaqSection from '@/components/support/PageFaqSection';
+import JsonLd from '@/components/seo/JsonLd';
 import { fetchPublicPlans } from '@/lib/pricing.server';
 import { generateMetadata as buildMetadata } from '@/components/common/SEO';
+import { breadcrumbSchema, collectionPageSchema, graph, productSchema } from '@/lib/json-ld';
 import { GraduationCap } from 'lucide-react';
 import FunnelStepMarker from '@/components/analytics/FunnelStepMarker';
 
+const PAGE_DESCRIPTION =
+  'Stand out to recruiters with Hire Adda Candidate Premium — AI Resume, Verified Badge, 7-day Profile Boost, Top Visibility & Priority WhatsApp support.';
+
 export const metadata: Metadata = buildMetadata({
   title: 'Candidate Premium — Verified Badge, Profile Boost & Top Visibility',
-  description:
-    'Stand out to recruiters with Hire Adda Candidate Premium — AI Resume, Verified Badge, 7-day Profile Boost, Top Visibility & Priority WhatsApp support.',
+  description: PAGE_DESCRIPTION,
   url: '/pricing/candidate',
 });
 
@@ -36,8 +40,43 @@ export default async function CandidatePricingPage({
   const candidateCategories = coveredPlanCategories(CANDIDATE_PRICING_SECTIONS);
   const candidatePlans = plans.filter((p) => candidateCategories.has(p.category));
 
+  // JSON-LD (13 Nov 2026): the page, its breadcrumb and a Product with its
+  // Offer for each candidate plan it shows, as /pricing and the plan pages
+  // carry. ACTIVE plans only, as on /pricing.
+  const listedPlans = candidatePlans.filter((p) => p.status === 'ACTIVE');
+  const candidatePricingJsonLd = graph(
+    collectionPageSchema({
+      url: '/pricing/candidate',
+      name: 'Candidate Premium — Hire Adda',
+      description: PAGE_DESCRIPTION,
+      numberOfItems: listedPlans.length,
+    }),
+    breadcrumbSchema([
+      { name: 'Home', url: '/' },
+      { name: 'Pricing', url: '/pricing' },
+      { name: 'Candidate', url: '/pricing/candidate' },
+    ]),
+    ...listedPlans.map((p) =>
+      productSchema({
+        url: `/pricing/${p.slug}`,
+        name: p.name,
+        description:
+          p.shortDescription ?? `${p.name} — ${p.category} subscription plan from Hire Adda.`,
+        category: p.category,
+        sku: p.code,
+        offers: {
+          pricePaise: p.basePricePaise,
+          currency: p.currency,
+          availability: 'https://schema.org/InStock',
+          url: `/pricing/${p.slug}`,
+        },
+      }),
+    ),
+  );
+
   return (
     <PublicLayout>
+      <JsonLd id="jsonld-pricing-candidate" data={candidatePricingJsonLd} />
       {/* Conversion tracking: the checkout funnel's first step */}
       <FunnelStepMarker funnel="checkout" step="plans" index={0} />
       <div className="bg-[var(--bg)]">

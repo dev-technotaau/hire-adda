@@ -70,6 +70,11 @@ export interface RefundEligibility {
   windowDays: number;
   windowEndsAt: string | null;
   existingRequest: RefundRequest | null;
+  /**
+   * Customers raise requests themselves (backend REFUND_SELF_SERVICE_ENABLED).
+   * Off: the panel offers the help desk instead. An older API doesn't send it.
+   */
+  selfService?: boolean;
 }
 
 export interface CreateRefundRequestInput {

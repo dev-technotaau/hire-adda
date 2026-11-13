@@ -448,6 +448,9 @@ async function jobRecipients(
   return [...out];
 }
 
+/** A job search's settings that don't narrow it: its words, paging and order. */
+const NOT_NARROWING = new Set(['keyword', 'page', 'limit', 'sortBy']);
+
 /**
  * What a candidate's profile says about the jobs they want, for personal
  * ranking (search.service personalFunctions): skills, the places they want
@@ -1246,8 +1249,10 @@ export class JobService {
      * corrected, else any of them (the search page; never job alerts).
      * `personalizeFor`: a signed-in candidate's user id; jobs that fit their
      * profile rank higher in the best-match order (the search page only).
+     * `nameCompanies`: words that name a company bring its jobs first, and
+     * the answer names it with its open jobs (the search page only).
      */
-    options: { correct?: boolean; personalizeFor?: string } = {}
+    options: { correct?: boolean; personalizeFor?: string; nameCompanies?: boolean } = {}
   ) {
     const page = filters.page || PAGINATION.DEFAULT_PAGE;
     const limit = filters.limit || PAGINATION.DEFAULT_LIMIT;
@@ -1292,10 +1297,33 @@ export class JobService {
           relaxed,
           relatedSearches,
           personalized,
+          namedCompany,
         } = await searchService.searchJobs(filters.keyword, esFilters, {
           correct: options.correct,
           personalize,
+          nameCompanies: options.nameCompanies,
         });
+        // A search page's words that found nothing: what they find alone, with
+        // no filter (search insights: the words found nothing, or the filters
+        // left nothing). 0 without filters, as that is what was searched.
+        const words = filters.keyword?.trim();
+        let wordsAlone: number | undefined;
+        if (options.correct && words && total === 0) {
+          const narrowed = Object.entries(filters).some(
+            ([key, value]) =>
+              !NOT_NARROWING.has(key) &&
+              value !== undefined &&
+              value !== null &&
+              value !== '' &&
+              !(Array.isArray(value) && value.length === 0)
+          );
+          wordsAlone = narrowed
+            ? await searchService
+                .searchJobs(words, {}, { countOnly: true })
+                .then((r) => r.total)
+                .catch(() => undefined)
+            : 0;
+        }
 
         return {
           // Results reach the public search and job-alert emails.
@@ -1314,6 +1342,10 @@ export class JobService {
           related: relatedSearches?.length ? relatedSearches : undefined,
           // Ranked for the candidate's profile
           personalized: personalized === true ? true : undefined,
+          // The listed company the words name, with its open jobs
+          namedCompany: namedCompany ?? undefined,
+          // Found nothing: what the words find with no filter
+          wordsAlone,
         };
       } catch (error) {
         logger.warn('Elasticsearch failed, falling back to database search', error);

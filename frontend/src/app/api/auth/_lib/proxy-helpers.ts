@@ -11,6 +11,7 @@ import {
   sessionCookieOptions,
 } from './config';
 import { TRACKING_HEADER, trackingHeaderValue } from './tracking-header';
+import { visitorIpOf } from './visitor-ip';
 
 // Strict v4-UUID match, as for the guest search session: a malformed value
 // is replaced, never forwarded.
@@ -119,6 +120,9 @@ export async function backendFetch(
   if (request) {
     const forwarded = request.headers.get('x-forwarded-for') || request.headers.get('x-real-ip');
     if (forwarded) headers.set('x-forwarded-for', forwarded);
+    // The in-cluster nginx's rate limit is per visitor by this (visitor-ip.ts)
+    const visitor = visitorIpOf(request.headers);
+    if (visitor) headers.set('x-real-ip', visitor);
 
     const ua = request.headers.get('user-agent');
     if (ua) headers.set('user-agent', ua);

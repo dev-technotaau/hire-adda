@@ -22,7 +22,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Search } from 'lucide-react';
-import SearchBar from '@/components/ui/SearchBar';
+import SearchBar, { type SearchBarCompany } from '@/components/ui/SearchBar';
 import AutoSuggest, {
   type SuggestOption,
   type AdditionalSuggestSection,
@@ -55,6 +55,9 @@ export default function HeroJobSearchBar({ destination = '/jobs', className }: P
   const [location, setLocation] = useState('');
   const [locationQuery, setLocationQuery] = useState('');
   const [experience, setExperience] = useState<ExperienceValue | null>(null);
+  // "Jobs at …" picked: Search opens that company's jobs (its Company filter)
+  // while the box still holds its name
+  const [pickedCompany, setPickedCompany] = useState<SearchBarCompany | null>(null);
 
   /* ---- location autosuggest (mirrors candidate/jobs/page.tsx) ---- */
   const { data: locationSuggestions, isLoading: isLoadingLocations } =
@@ -171,7 +174,10 @@ export default function HeroJobSearchBar({ destination = '/jobs', className }: P
     const kw = (opts?.keyword ?? keyword).trim();
     const loc = (opts?.location ?? location).trim();
     const sp = new URLSearchParams();
-    if (kw) sp.set('q', kw);
+    // The company picked from "Jobs at …", while its name is still what's in the box
+    const company = pickedCompany && kw === pickedCompany.name.trim() ? pickedCompany : null;
+    if (company) sp.set('employer', company.id);
+    else if (kw) sp.set('q', kw);
     if (loc) {
       sp.set('location', loc);
       // Track in recent-locations history (only fires when signed in;
@@ -192,7 +198,9 @@ export default function HeroJobSearchBar({ destination = '/jobs', className }: P
     // the auto-record on /jobs filter changes was removed because
     // curated-landing mounts + pill toggles produced a flood of
     // noise chips that users hadn't actually searched for.
-    if (kw || loc || experience) {
+    // A company picked is a filter, not words searched: it isn't kept as one.
+    const words = company ? '' : kw;
+    if (words || loc || experience) {
       const recordFilters: Record<string, unknown> = {};
       if (experience) {
         recordFilters.experienceMin = experience.min;
@@ -202,7 +210,7 @@ export default function HeroJobSearchBar({ destination = '/jobs', className }: P
         .record({
           searchType: 'JOB',
           filters: recordFilters,
-          query: kw || undefined,
+          query: words || undefined,
           location: loc || undefined,
         })
         .catch(() => {});
@@ -250,11 +258,20 @@ export default function HeroJobSearchBar({ destination = '/jobs', className }: P
 
   function handleKeywordSearch(q: string) {
     setKeyword(q);
+    setPickedCompany(null);
     focusNextHeroField(0);
   }
 
   function handleKeywordSelect(item: AutocompleteResult) {
     setKeyword(item.text);
+    setPickedCompany(null);
+    focusNextHeroField(0);
+  }
+
+  // "Jobs at …" picked: the box shows the company, and Search opens its jobs
+  function handleKeywordCompany(company: SearchBarCompany) {
+    setKeyword(company.name);
+    setPickedCompany(company);
     focusNextHeroField(0);
   }
 
@@ -262,6 +279,7 @@ export default function HeroJobSearchBar({ destination = '/jobs', className }: P
   // Focus moves past the location, which it filled.
   function handleKeywordPlace(place: string) {
     setKeyword('');
+    setPickedCompany(null);
     setLocation(place);
     focusNextHeroField(1);
   }
@@ -292,6 +310,8 @@ export default function HeroJobSearchBar({ destination = '/jobs', className }: P
           onSearch={handleKeywordSearch}
           onSelect={handleKeywordSelect}
           onLocationSelect={handleKeywordPlace}
+          onCompanySelect={handleKeywordCompany}
+          keepCompanyName
           size="lg"
           fullWidth
         />

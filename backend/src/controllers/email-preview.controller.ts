@@ -169,6 +169,38 @@ export const TEMPLATE_REGISTRY: Record<
     sampleArgs: () => ['John', 65],
     description: 'Profile completion reminder with progress bar',
   },
+  'onboarding.employerUnfinished': {
+    module: '../templates/email/onboarding',
+    export: 'employerOnboardingReminder',
+    sampleArgs: () => [
+      {
+        name: 'Mike',
+        companyName: 'TechCorp Solutions',
+        missing: [
+          'Your account type: a company or business, or an individual or proprietor',
+          'Your industry',
+          'Your PAN',
+        ],
+      },
+    ],
+    description:
+      'Weekly reminder (at most 4) for an employer who signed up but never finished setting up their company',
+  },
+  'onboarding.employerUnfinishedLast': {
+    module: '../templates/email/onboarding',
+    export: 'employerOnboardingReminder',
+    sampleArgs: () => [
+      { name: 'Mike', companyName: 'TechCorp Solutions', missing: ['Your PAN'], last: true },
+    ],
+    description: 'The last of those reminders, for an employer missing only their PAN',
+  },
+  'onboarding.profileReminderNotStarted': {
+    module: '../templates/email/onboarding',
+    export: 'profileCompletionReminder',
+    sampleArgs: () => ['John', 0],
+    description:
+      'Profile reminder for a candidate who signed up but never saved a profile (left onboarding unfinished)',
+  },
   'onboarding.employerWelcome': {
     module: '../templates/email/onboarding',
     export: 'onboardingWelcomeEmployer',
@@ -180,7 +212,28 @@ export const TEMPLATE_REGISTRY: Record<
     export: 'staleProfileReminder',
     sampleArgs: () => ['Rahul'],
     description:
-      'A candidate who signs in but has not updated their profile in three months (at most every 90 days)',
+      'A candidate who signs in but has not updated their profile in three months (at most every 90 days); a year or more gets the "not updated in N years" email instead',
+  },
+  'onboarding.untouchedProfile': {
+    module: '../templates/email/onboarding',
+    export: 'untouchedProfileReminder',
+    sampleArgs: () => [{ name: 'Rahul', years: 2, lastUpdated: new Date('2024-11-12T06:30:00Z') }],
+    description:
+      'A candidate who no longer signs in and has not updated their profile in a year or more: once at each full year (daily at 10:00 IST, at most 50 a day)',
+  },
+  'onboarding.untouchedProfileQuarterly': {
+    module: '../templates/email/onboarding',
+    export: 'untouchedProfileReminder',
+    sampleArgs: () => [
+      {
+        name: 'Rahul',
+        years: 1,
+        lastUpdated: new Date('2025-09-03T06:30:00Z'),
+        cadence: 'quarterly',
+      },
+    ],
+    description:
+      'A candidate who still signs in and has not updated their profile in a year or more: in place of the three-month reminder (at most every 90 days)',
   },
 
   // Security templates

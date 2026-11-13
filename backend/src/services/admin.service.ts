@@ -250,12 +250,25 @@ export class AdminService {
       where.candidateProfile = { profileCompleteness: completenessWhere };
     }
 
-    // Employer account type / hiring type filters
+    // Employer account type / hiring type filters: their own company's, or
+    // for someone on another company's team (who owns none), that company's
+    // (13 Nov 2026: team members never matched)
     if (filters?.accountType || filters?.hiringType) {
       const companyWhere: any = {};
       if (filters.accountType) companyWhere.accountType = filters.accountType;
       if (filters.hiringType) companyWhere.hiringType = filters.hiringType;
-      where.companyProfile = { ...where.companyProfile, ...companyWhere };
+      where.AND = [
+        ...(where.AND ?? []),
+        {
+          OR: [
+            { companyProfile: companyWhere },
+            {
+              companyProfile: { is: null },
+              employerTeamSeats: { some: { status: 'ACTIVE', company: companyWhere } },
+            },
+          ],
+        },
+      ];
     }
 
     const [users, total] = await prisma.$transaction([
@@ -292,6 +305,17 @@ export class AdminService {
               isVerified: true,
             },
           },
+          // Someone on another company's team owns no company: theirs is the team's
+          employerTeamSeats: {
+            where: { status: 'ACTIVE' },
+            orderBy: { joinedAt: 'desc' },
+            take: 1,
+            select: {
+              company: {
+                select: { companyName: true, accountType: true, hiringType: true, userId: true },
+              },
+            },
+          },
         },
         skip,
         take: limit,
@@ -315,8 +339,23 @@ export class AdminService {
       prisma.user.count({ where }),
     ]);
 
+    // The team's company, for an employer who owns none (13 Nov 2026), so the
+    // list shows what an invited recruiter's company is
+    const items = users.map(({ employerTeamSeats, ...user }) => {
+      const seat = employerTeamSeats[0]?.company;
+      const teamCompany =
+        !user.companyProfile && seat && seat.userId !== user.id
+          ? {
+              companyName: seat.companyName,
+              accountType: seat.accountType,
+              hiringType: seat.hiringType,
+            }
+          : null;
+      return { ...user, teamCompany };
+    });
+
     const totalPages = Math.ceil(total / limit) || 1;
-    return { items: users, total, page, limit, totalPages, hasMore: page < totalPages };
+    return { items, total, page, limit, totalPages, hasMore: page < totalPages };
   }
 
   /**
@@ -696,7 +735,16 @@ export class AdminService {
                 title: true,
                 joinedAt: true,
                 revokedAt: true,
-                company: { select: { id: true, companyName: true, slug: true, userId: true } },
+                company: {
+                  select: {
+                    id: true,
+                    companyName: true,
+                    slug: true,
+                    userId: true,
+                    accountType: true,
+                    hiringType: true,
+                  },
+                },
               },
             })
           )
@@ -704,7 +752,14 @@ export class AdminService {
             .filter((seat) => seat.company.userId !== userId)
             .map(({ company, ...seat }) => ({
               ...seat,
-              company: { id: company.id, companyName: company.companyName, slug: company.slug },
+              // The company's type: what an invited recruiter's company is (13 Nov 2026)
+              company: {
+                id: company.id,
+                companyName: company.companyName,
+                slug: company.slug,
+                accountType: company.accountType,
+                hiringType: company.hiringType,
+              },
             }))
         : [];
     if (!scope) return { ...user, teamSeats };

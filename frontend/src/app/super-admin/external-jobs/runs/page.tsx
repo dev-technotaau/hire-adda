@@ -6,6 +6,7 @@ import { useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { Check as CheckIcon, X } from 'lucide-react';
 import Button from '@/components/ui/Button';
+import DateRangeFilter from '@/components/ui/DateRangeFilter';
 import { useBulkSelect } from '@/hooks/use-bulk-select';
 import { ROUTES } from '@/constants/routes';
 import {
@@ -34,7 +35,6 @@ import {
   fmtDateTime,
   fmtDuration,
   fmtNum,
-  inputCls,
   PAGER_SIZES,
   useAct,
   useCan,
@@ -415,23 +415,15 @@ export default function RunsPage() {
           placeholder="Real and dry"
           className="w-40"
         />
-        <input
-          type="date"
-          aria-label="From"
-          className={`${inputCls} w-40`}
-          value={from}
-          onChange={(e) => {
-            setFrom(e.target.value);
+        <DateRangeFilter
+          from={from}
+          to={to}
+          onFromChange={(v) => {
+            setFrom(v);
             reset();
           }}
-        />
-        <input
-          type="date"
-          aria-label="To"
-          className={`${inputCls} w-40`}
-          value={to}
-          onChange={(e) => {
-            setTo(e.target.value);
+          onToChange={(v) => {
+            setTo(v);
             reset();
           }}
         />

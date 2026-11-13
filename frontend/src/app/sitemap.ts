@@ -239,7 +239,8 @@ const STATIC_ENTRIES: SitemapEntry[] = [
   // by the dynamic vendors shard below.
   {
     path: '/vendors',
-    source: 'src/app/vendors/page.tsx',
+    // The directory's content (page.tsx only wraps it with its JSON-LD)
+    source: 'src/app/vendors/VendorsDirectory.tsx',
     changeFrequency: 'weekly',
     priority: 0.7,
   },

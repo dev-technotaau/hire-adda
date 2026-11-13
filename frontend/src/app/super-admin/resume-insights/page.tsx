@@ -18,7 +18,7 @@ import { Download, FileBarChart, Loader2 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import Tabs from '@/components/ui/Tabs';
 import Select from '@/components/ui/Select';
-import Input from '@/components/ui/Input';
+import DateRangeFilter from '@/components/ui/DateRangeFilter';
 import Button from '@/components/ui/Button';
 import { showToast } from '@/components/ui/Toast';
 import Overview from '@/components/super-admin/resume-insights/Overview';
@@ -156,20 +156,15 @@ export default function ResumeInsightsPage() {
               className="w-44"
             />
             {period === 'custom' && (
-              <>
-                <Input
-                  type="date"
-                  value={customFrom}
-                  onChange={(e) => setCustomFrom(e.target.value)}
-                  aria-label="From"
-                />
-                <Input
-                  type="date"
-                  value={customTo}
-                  onChange={(e) => setCustomTo(e.target.value)}
-                  aria-label="Until"
-                />
-              </>
+              <DateRangeFilter
+                from={customFrom}
+                to={customTo}
+                onFromChange={setCustomFrom}
+                onToChange={setCustomTo}
+                fromLabel="From"
+                toLabel="Until"
+                inputSize="md"
+              />
             )}
             {canExport && (
               <div className="flex items-center gap-2">

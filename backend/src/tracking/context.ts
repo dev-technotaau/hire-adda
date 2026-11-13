@@ -26,7 +26,7 @@ const MAX_HEADER = 2048;
 export type TrackingLevel = 'FULL' | 'BASIC' | 'ANONYMOUS';
 
 export interface TrackingContext {
-  /** FULL: analytics consent; ANONYMOUS: declined, or Do Not Track; BASIC: not chosen yet */
+  /** FULL: analytics consent; ANONYMOUS: declined, or not chosen with Do Not Track / GPC; BASIC: not chosen yet */
   level: TrackingLevel;
   /** Marketing consent: the ad platforms may get this visit's conversions */
   marketing: boolean;
@@ -152,8 +152,12 @@ export function parseTrackingHeader(raw: string | string[] | undefined): Trackin
   }
   const ca = q.get('ca');
   const dnt = q.get('dnt') === '1';
-  const level: TrackingLevel = dnt || ca === '0' ? 'ANONYMOUS' : ca === '1' ? 'FULL' : 'BASIC';
-  const marketing = !dnt && q.get('cm') === '1';
+  // An explicit choice wins; Do Not Track / Global Privacy Control decide only
+  // when there is none (13 Nov 2026: they used to override an explicit "yes").
+  // `ca`/`cm` come only from a choice that stands (frontend tracking-header.ts),
+  // or from `ha_trk`, which the browser writes only with one.
+  const level: TrackingLevel = ca === '1' ? 'FULL' : dnt || ca === '0' ? 'ANONYMOUS' : 'BASIC';
+  const marketing = q.get('cm') === '1';
   const full = level === 'FULL';
   return {
     level,

@@ -8,6 +8,7 @@ import { generateMetadata as buildMetadata } from '@/components/common/SEO';
 import { displayName } from '@/lib/job-slug-resolver';
 import { landingWorthIndexing } from '@/lib/landing-index';
 import { fetchCompanyTotal } from '@/lib/public-counts';
+import { companyLandingItemList } from '@/lib/company-landing-list';
 
 export const revalidate = 300;
 
@@ -35,6 +36,8 @@ export default async function CompanyByIndustryPage({
 }) {
   const { ind } = await params;
   const label = displayName(ind);
+  // One set of filters for the listing and the ItemList of what it lists first
+  const filters = { industry: label };
 
   const jsonLd = graph(
     collectionPageSchema({
@@ -48,13 +51,19 @@ export default async function CompanyByIndustryPage({
       { name: 'Companies', url: '/companies' },
       { name: label, url: `/companies/industry/${ind}` },
     ]),
+    // The companies the page lists first, as /companies names its top ten
+    ...(await companyLandingItemList({
+      url: `/companies/industry/${ind}`,
+      name: `${label} Industry Companies`,
+      filters,
+    })),
   );
 
   return (
     <PublicLayout>
       <JsonLd id="jsonld-companies-industry" data={jsonLd} />
       <PublicCompanyListingShell
-        initialFilters={{ industry: label }}
+        initialFilters={filters}
         heroH1={`${label} Industry Companies`}
         heroSubtitle={`${label} companies hiring across India`}
         seoIntro={`Browse ${label} companies on Hire Adda. See each company's open jobs and profile, and apply for free. Filter by location and size to find the right fit.`}

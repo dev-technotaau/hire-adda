@@ -16,6 +16,7 @@ import {
 } from '@/lib/json-ld';
 import { generateMetadata as buildMetadata, PaginationLinks } from '@/components/common/SEO';
 import { getPublicJobsFaqs } from '@/data/faqs';
+import FaqSection from '@/components/common/FaqSection';
 import { fetchPublicCounts } from '@/lib/public-counts';
 
 const PAGE_SIZE = 20;
@@ -142,8 +143,8 @@ export default async function JobsListingPage({
           hiringOrganizationName: j.company?.companyName ?? 'Hire Adda',
         })),
     ),
-    // FAQPage — surfaces the 8 most-relevant candidate FAQs as a
-    // SERP rich result. Same corpus the help center uses.
+    // FAQPage — the 8 most-relevant candidate FAQs, which the page also
+    // shows (FaqSection below). Same corpus the help center uses.
     faqPageSchema(faqs.map((f) => ({ question: f.question, answer: f.answer }))),
     // Dataset — registers the public job board with Google Dataset
     // Search and structured-data-aware AI engines (Perplexity, GPT
@@ -223,6 +224,10 @@ export default async function JobsListingPage({
           </div>
         </nav>
       )}
+
+      {/* ── FAQ ── the questions the FAQPage JSON-LD above lists, shown
+          (13 Nov 2026). Server-rendered, every answer in the HTML. */}
+      <FaqSection faqs={faqs} />
 
       {/* Breadcrumbs — bottom placement. Schema is already in the
           page's combined `breadcrumbSchema()` JSON-LD above. */}

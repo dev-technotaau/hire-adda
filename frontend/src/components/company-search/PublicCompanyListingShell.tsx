@@ -344,6 +344,7 @@ export default function PublicCompanyListingShell({
     location: filters.location,
     correctedQuery: data?.search?.correctedQuery,
     relaxed: data?.search?.relaxed,
+    wordsAlone: data?.wordsAlone,
   });
 
   const cards = items.flatMap((it, i) => {

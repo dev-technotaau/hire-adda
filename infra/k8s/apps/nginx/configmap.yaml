@@ -66,15 +66,34 @@ data:
         # Hide nginx version
         server_tokens off;
 
-        # Use real client IP from ingress-nginx (X-Real-IP header)
-        # Behind ingress-nginx, $binary_remote_addr is the ingress pod IP,
-        # so we use $http_x_real_ip to rate-limit by actual client IP.
-        map $http_x_real_ip $rate_limit_key {
+        # Who a request counts against: the visitor, by X-Real-IP.
+        # - $binary_remote_addr is the ingress pod behind ingress-nginx, and the
+        #   frontend pod behind the frontend's BFF, so the X-Real-IP that both
+        #   send is used instead.
+        # - The BFF sends it since 12 Nov 2026 (frontend
+        #   app/api/auth/_lib/visitor-ip.ts). Before that, every visitor on a
+        #   frontend pod shared that pod's budget, and one busy super-admin
+        #   page got that pod's calls 429s for minutes.
+        # - Server-side renders (listing and landing pages, sitemaps, feeds)
+        #   have no visitor. They send `x-bff-caller: server` (frontend
+        #   lib/server-api.ts; the BFF never passes on a browser's), so they
+        #   count against their own zone, per frontend pod (`render` below),
+        #   and a crawl can't use up the visitors' budgets.
+        map $http_x_bff_caller $is_server_render {
+            server  1;
+            default 0;
+        }
+        map "$is_server_render:$http_x_real_ip" $rate_limit_key {
+            "~^1:"  '';                  # a server render: the render zone
+            "0:"    $binary_remote_addr; # no visitor IP: the connecting address
             default $http_x_real_ip;
-            ''      $binary_remote_addr;
+        }
+        map $is_server_render $render_limit_key {
+            1       $binary_remote_addr;
+            default '';
         }
 
-        # Rate limiting zones (matches Docker nginx)
+        # Rate limiting zones. An empty key isn't counted in a zone.
         # `api` sustained rate is generous because the authenticated SPA fires a
         # burst of parallel API calls on every page navigation (page queries +
         # layout polls + auth/socket/notifications). At 10r/s the BFF proxy's
@@ -83,6 +102,9 @@ data:
         # burst (below) absorbs page loads while still capping scrapers.
         limit_req_zone $rate_limit_key zone=api:10m rate=30r/s;
         limit_req_zone $rate_limit_key zone=login:10m rate=30r/m;
+        # Server-side renders, per frontend pod: a crawl's renders fit, and a
+        # runaway loop is still capped
+        limit_req_zone $render_limit_key zone=render:10m rate=100r/s;
 
         # Connection limiting
         limit_conn_zone $rate_limit_key zone=conn_limit:10m;
@@ -178,6 +200,7 @@ data:
             # isn't rate-limited to 503; the sustained rate above still caps abuse.
             location /api {
                 limit_req zone=api burst=60 nodelay;
+                limit_req zone=render burst=300 nodelay;
                 limit_conn conn_limit 60;
                 proxy_pass http://backend_api;
             }

@@ -16,17 +16,14 @@ import {
 export const profileCompletionReminder = (name: string, progress: number): EmailTemplate => {
   const remaining = 100 - progress;
   const progressBarFill = Math.min(Math.max(progress, 0), 100);
-
-  return {
-    subject: `Your Profile is ${progress}% Complete — Finish It Today`,
-    html: emailLayout(
-      `
-            ${iconCircle('&#128100;', '#eef2ff')}
-            ${heading('Complete Your Profile')}
-            ${subtitle(`You're ${remaining}% away from a fully optimized profile.`)}
-            ${greeting(name)}
-            ${paragraph("Candidates with 100% complete profiles get <strong>up to 5x more interview invitations</strong>. Don't miss out on opportunities!")}
-
+  // Not started: signed up but never saved a profile (left onboarding before
+  // finishing or skipping it), so the guided set-up rather than a 0% bar
+  // (jobs/profile-reminder.worker.ts, 13 Nov 2026)
+  const notStarted = progress <= 0;
+  const link = notStarted ? `${BRAND.url}/candidate/onboarding` : `${BRAND.url}/profile`;
+  const progressBar = notStarted
+    ? ''
+    : `
             <!-- Progress Bar -->
             <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:20px 0;">
               <tr>
@@ -42,9 +39,22 @@ export const profileCompletionReminder = (name: string, progress: number): Email
                   </table>
                 </td>
               </tr>
-            </table>
+            </table>`;
 
-            ${paragraph('Here are some things you can add to boost your profile:')}
+  return {
+    subject: notStarted
+      ? 'Finish setting up your Hire Adda profile'
+      : `Your Profile is ${progress}% Complete — Finish It Today`,
+    html: emailLayout(
+      `
+            ${iconCircle('&#128100;', '#eef2ff')}
+            ${heading(notStarted ? 'Set Up Your Profile' : 'Complete Your Profile')}
+            ${subtitle(notStarted ? "You signed up, but your profile hasn't been set up yet." : `You're ${remaining}% away from a fully optimized profile.`)}
+            ${greeting(name)}
+            ${paragraph(notStarted ? "Employers searching for candidates can't find you until your profile has your details, and it takes about five minutes." : "Candidates with 100% complete profiles get <strong>up to 5x more interview invitations</strong>. Don't miss out on opportunities!")}
+            ${progressBar}
+
+            ${paragraph(notStarted ? 'Here is what to add:' : 'Here are some things you can add to boost your profile:')}
             <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 20px 0;">
               <tr>
                 <td style="padding:8px 0;font-size:15px;color:#374151;line-height:1.8;">
@@ -55,14 +65,18 @@ export const profileCompletionReminder = (name: string, progress: number): Email
                 </td>
               </tr>
             </table>
-            ${button('Complete Your Profile', `${BRAND.url}/profile`)}
+            ${button(notStarted ? 'Set Up Your Profile' : 'Complete Your Profile', link)}
             ${divider()}
-            ${smallText('You\'re receiving this because your Hire Adda profile is incomplete. <a href="' + BRAND.url + '/settings/notifications" style="color:' + BRAND.textSecondary + ';text-decoration:underline;">Manage email preferences</a>')}
+            ${smallText((notStarted ? "You're receiving this because you signed up for Hire Adda but haven't set up your profile." : "You're receiving this because your Hire Adda profile is incomplete.") + ' <a href="' + BRAND.url + '/settings/notifications" style="color:' + BRAND.textSecondary + ';text-decoration:underline;">Manage email preferences</a>')}
             ${signature()}
         `,
-      `Your Hire Adda profile is ${progress}% complete. Finish it to get 5x more interviews.`
+      notStarted
+        ? 'Add your details so employers can find you.'
+        : `Your Hire Adda profile is ${progress}% complete. Finish it to get 5x more interviews.`
     ),
-    text: `Hi ${name}, your profile is ${progress}% complete. Candidates with complete profiles get 5x more interview calls. Complete it now: ${BRAND.url}/profile`,
+    text: notStarted
+      ? `Hi ${name}, you signed up for Hire Adda but haven't set up your profile yet. Employers can't find you until you add your details: ${link}`
+      : `Hi ${name}, your profile is ${progress}% complete. Candidates with complete profiles get 5x more interview calls. Complete it now: ${link}`,
   };
 };
 
@@ -117,3 +131,113 @@ export const staleProfileReminder = (name: string): EmailTemplate => ({
   ),
   text: `Hi ${name}, your Hire Adda profile hasn't changed in over three months. Employers see what's on it now, so add any new job, skill or certificate: ${BRAND.url}/candidate/profile`,
 });
+
+/** How long, in words: "a year", "2 years" */
+const yearsWord = (years: number) => (years <= 1 ? 'a year' : `${years} years`);
+
+/** What a long-unchanged profile most likely has out of date */
+const OUTDATED_PARTS = [
+  'Your current job, title and total experience',
+  'Skills and certificates you have gained since',
+  'A fresh resume',
+  'Where you want to work, your expected salary and notice period',
+];
+
+/**
+ * A candidate whose profile hasn't changed in a year or more (12 Nov 2026):
+ * says how long and since when. Sent once at each full year to someone who
+ * no longer signs in (services/untouched-profile-reminders.ts), and by the
+ * stale-profile reminder in its place when a signed-in candidate's profile
+ * is a year old or more (jobs/stale-profile.worker.ts).
+ */
+export const untouchedProfileReminder = (args: {
+  name: string;
+  /** Full years since the last update: 1 or more */
+  years: number;
+  lastUpdated: Date;
+  /** Once a year (no longer signs in), or every three months (still does) */
+  cadence?: 'yearly' | 'quarterly';
+}): EmailTemplate => {
+  const span = yearsWord(Math.max(1, Math.floor(args.years)));
+  const since = args.lastUpdated.toLocaleDateString('en-IN', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'Asia/Kolkata',
+  });
+  const profileUrl = `${BRAND.url}/candidate/profile`;
+  const howOften =
+    args.cadence === 'quarterly'
+      ? 'We send this at most once every three months.'
+      : 'We send this once a year while your profile stays unchanged.';
+  const parts = OUTDATED_PARTS.map(
+    (part) =>
+      `<tr><td style="padding:4px 0;font-size:15px;color:${BRAND.text};line-height:1.6;">` +
+      `<span style="color:${BRAND.primary};font-weight:700;">&#10003;</span>&nbsp;&nbsp;${part}</td></tr>`
+  ).join('');
+  return {
+    subject: `Your Hire Adda profile hasn't been updated in ${span}`,
+    html: emailLayout(
+      `
+        ${iconCircle('&#128197;', BRAND.bgMuted)}
+        ${heading(`It's been ${span} since you updated your profile`)}
+        ${greeting(escName(args.name))}
+        ${paragraph(`Your profile was last updated on <strong>${since}</strong>. Employers who search for candidates still see it as it was then: your job, skills and experience from ${span} ago.`)}
+        ${paragraph('A few minutes is enough to bring it up to date:')}
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:4px 0 24px 0;">${parts}</table>
+        ${button('Update your profile', profileUrl)}
+        ${smallText(`${howOften} Not looking for work right now? <a href="${BRAND.url}/settings/notifications" style="color:${BRAND.textSecondary};text-decoration:underline;">Manage email preferences</a>`)}
+        ${signature()}
+    `,
+      `Employers still see the profile you last updated on ${since}.`
+    ),
+    text: `Hi ${args.name}, your Hire Adda profile hasn't been updated in ${span} (last on ${since}). Employers still see it as it was then. Update your current job, skills, resume and job preferences: ${profileUrl}`,
+  };
+};
+
+/**
+ * An employer who signed up but never finished setting up their company
+ * (services/employer-onboarding-reminders.ts, 13 Nov 2026): what's still
+ * missing, and a link back to the set-up. `missing`: what to add, in plain
+ * words; `last`: the last of these reminders.
+ */
+export const employerOnboardingReminder = (args: {
+  name: string;
+  companyName: string | null;
+  missing: string[];
+  last?: boolean;
+}): EmailTemplate => {
+  const setupUrl = `${BRAND.url}/employer/onboarding`;
+  const company = args.companyName ? escName(args.companyName) : null;
+  const items = args.missing
+    .map(
+      (item) =>
+        `<tr><td style="padding:4px 0;font-size:15px;color:${BRAND.text};line-height:1.6;">` +
+        `<span style="color:${BRAND.primary};font-weight:700;">&#8226;</span>&nbsp;&nbsp;${escName(item)}</td></tr>`
+    )
+    .join('');
+  const howOften = args.last
+    ? "This is the last reminder we'll send about it."
+    : 'We send this once a week, a few times at most, until your company is set up.';
+  return {
+    subject: args.companyName
+      ? `Finish setting up ${args.companyName} on Hire Adda`
+      : 'Finish setting up your company on Hire Adda',
+    html: emailLayout(
+      `
+        ${iconCircle('&#127970;', '#eef2ff')}
+        ${heading('Finish setting up your company')}
+        ${greeting(escName(args.name))}
+        ${paragraph(`You signed up to hire on Hire Adda, but ${company ? `<strong>${company}</strong>` : 'your company'} isn't fully set up yet. A few details are still missing:`)}
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:4px 0 16px 0;">${items}</table>
+        ${paragraph('It takes a few minutes, and you pick up where you left off. Candidates who look at your jobs then see a complete company page.')}
+        ${button('Finish setting up', setupUrl)}
+        ${divider()}
+        ${smallText(`${howOften} <a href="${BRAND.url}/settings/notifications" style="color:${BRAND.textSecondary};text-decoration:underline;">Manage email preferences</a>`)}
+        ${signature()}
+    `,
+      'A few details are still missing from your company on Hire Adda.'
+    ),
+    text: `Hi ${args.name}, you signed up to hire on Hire Adda, but ${args.companyName ?? 'your company'} isn't fully set up yet. Still to add: ${args.missing.join('; ')}. Finish setting up: ${setupUrl}`,
+  };
+};

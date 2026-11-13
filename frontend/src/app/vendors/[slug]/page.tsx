@@ -376,9 +376,9 @@ export default function VendorDetailPage() {
         />
       )}
 
-      {/* Breadcrumbs — public marketing shell only. No page-level
-          `breadcrumbSchema`, so the component emits its own
-          BreadcrumbList JSON-LD via the href on each item. */}
+      {/* Breadcrumbs — public marketing shell only. Their BreadcrumbList
+          JSON-LD comes from the server layout ([slug]/layout.tsx), so it is
+          in the page HTML: these render only once the profile has loaded. */}
       {!inDashboardChrome && (
         <div className="border-t border-[var(--border)] bg-white">
           <div className="mx-auto max-w-7xl px-4 py-4 sm:px-6 lg:px-8">
@@ -387,6 +387,7 @@ export default function VendorDetailPage() {
                 { name: 'Vendors', href: '/vendors' },
                 { name: data.businessName, href: `/vendors/${slug}` },
               ]}
+              withSchema={false}
             />
           </div>
         </div>

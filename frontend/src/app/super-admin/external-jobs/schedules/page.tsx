@@ -38,6 +38,7 @@ import {
 } from '@/components/super-admin/external-jobs/OperationEditor';
 import { OPERATION_LABEL, optionsOf } from '@/components/super-admin/external-jobs/labels';
 import { DataTable, type DataTableColumn } from '@/components/ui/data-table';
+import DatePicker from '@/components/ui/DatePicker';
 
 const R = ROUTES.SUPER_ADMIN;
 
@@ -491,11 +492,14 @@ function ScheduleRunModal({
           </Field>
         )}
         <Field label="When (IST)">
-          <input
-            type="datetime-local"
-            className={inputCls}
+          <DatePicker
+            mode="datetime"
             value={runAt}
-            onChange={(e) => setRunAt(e.target.value)}
+            onChange={setRunAt}
+            clearable
+            ariaLabel="When (IST)"
+            inputSize="sm"
+            className="h-9"
           />
         </Field>
         <Field label="Note">

@@ -11,6 +11,7 @@ import {
 } from '@/constants/enums';
 import type { EditableField } from '@/types/external-jobs';
 import { inputCls, textareaCls } from './ui';
+import DatePicker from '@/components/ui/DatePicker';
 
 /**
  * The fields a person may edit on an external record (backend
@@ -155,12 +156,13 @@ export function FieldInput({
       );
     case 'date':
       return (
-        <input
-          type="date"
-          className={inputCls}
-          disabled={disabled}
+        <DatePicker
           value={text}
-          onChange={(e) => onChange(e.target.value)}
+          onChange={onChange}
+          clearable
+          disabled={disabled}
+          inputSize="sm"
+          className="h-9"
         />
       );
     case 'list':

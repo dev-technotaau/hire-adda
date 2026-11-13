@@ -31,6 +31,7 @@ export async function handleStaleProfileCheck(job: Job) {
         select: {
           id: true,
           userId: true,
+          updatedAt: true,
           user: {
             select: { firstName: true, email: true, isEmailVerified: true },
           },
@@ -45,7 +46,8 @@ export async function handleStaleProfileCheck(job: Job) {
 
       let notified = 0;
       const { notificationService } = await import('../services/notification.service');
-      const { staleProfileReminder } = await import('../templates/email/onboarding');
+      const { staleProfileReminder, untouchedProfileReminder } =
+        await import('../templates/email/onboarding');
       const { redis } = await import('../config/redis');
 
       for (const profile of staleProfiles) {
@@ -61,15 +63,33 @@ export async function handleStaleProfileCheck(job: Job) {
             (await redis
               .set(`notice:stale-profile:${profile.userId}`, '1', 'EX', 90 * 86_400, 'NX')
               .catch(() => null)) === 'OK';
-          const tmpl = emailDue ? staleProfileReminder(name) : null;
+          // A year or more untouched: the email and note say how long (12 Nov 2026)
+          const years = Math.floor(
+            (now.getTime() - profile.updatedAt.getTime()) / (365 * 24 * 60 * 60 * 1000)
+          );
+          const tmpl = !emailDue
+            ? null
+            : years >= 1
+              ? untouchedProfileReminder({
+                  name,
+                  years,
+                  lastUpdated: profile.updatedAt,
+                  cadence: 'quarterly',
+                })
+              : staleProfileReminder(name);
 
           await notificationService.send({
             userId: profile.userId,
             title: 'Keep your profile up to date',
-            message: `Hi ${name}, your profile hasn't been updated in a while. Keeping it fresh helps employers find you. Update your skills and experience today!`,
+            message:
+              years >= 1
+                ? `Hi ${name}, your profile hasn't been updated in ${years === 1 ? 'a year' : `${years} years`}. Employers still see it as it was then. Update your skills and experience today!`
+                : `Hi ${name}, your profile hasn't been updated in a while. Keeping it fresh helps employers find you. Update your skills and experience today!`,
             type: 'INFO',
             category: 'profile',
             link: '/candidate/profile',
+            // The untouched-profile reminder waits 90 days after one of these
+            metadata: { reminder: 'stale-profile' },
             channels: tmpl ? ['in_app', 'email'] : ['in_app'],
             ...(tmpl
               ? {

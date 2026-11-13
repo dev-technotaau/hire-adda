@@ -2,7 +2,9 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound, permanentRedirect } from 'next/navigation';
 import PublicLayout from '@/components/layout/PublicLayout';
-import PublicJobListingShell from '@/components/job-search/PublicJobListingShell';
+import PublicJobListingShell, {
+  type PresetChip,
+} from '@/components/job-search/PublicJobListingShell';
 import Breadcrumbs from '@/components/common/Breadcrumbs';
 import JsonLd from '@/components/seo/JsonLd';
 import { generateMetadata as buildMetadata, PaginationLinks } from '@/components/common/SEO';
@@ -44,6 +46,32 @@ const presetOf = ({ slug, role, place }: CompanyJobsPage): Record<string, string
   ...(role ? { role } : {}),
   ...(place ? { location: placeName(place) } : {}),
 });
+
+/** The job search's page for a role and a place, any company: "/jobs/logistics-jobs-in-pune". */
+function jobsPagePath(role: string | null, place: string | null): string {
+  if (role) return `/jobs/${role}-jobs${place ? `-in-${place}` : ''}`;
+  return place ? `/jobs/in/${place}` : '/jobs';
+}
+
+/**
+ * The page's company and role as removable chips (the listing shows them):
+ * without the company, the same role and place at any company; without the
+ * role, every job of the company there.
+ */
+function presetChipsOf(name: string, { slug, role, place }: CompanyJobsPage): PresetChip[] {
+  return [
+    { key: 'company', label: name, without: jobsPagePath(role, place) },
+    ...(role
+      ? [
+          {
+            key: 'role' as const,
+            label: roleLabel(role),
+            without: companyJobsPath(slug, null, place),
+          },
+        ]
+      : []),
+  ];
+}
 
 export async function companyJobsMetadata(page: CompanyJobsPage): Promise<Metadata> {
   const { slug, role, place, pageNum } = page;
@@ -145,6 +173,7 @@ export default async function CompanyJobsLanding(page: CompanyJobsPage) {
       <PaginationLinks prev={prevHref} next={nextHref} />
       <PublicJobListingShell
         initialFilters={preset}
+        presetChips={presetChipsOf(name, page)}
         heroH1={heading}
         heroSubtitle={
           where

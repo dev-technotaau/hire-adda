@@ -60,6 +60,15 @@ metadata:
     # body default) whose descriptions are HTML, which the CRS XSS rules would
     # block. Every request carries a partner key, checked against a hash, plus
     # the partner's IP allow-list and rate limit, like the webhooks (id:1012).
+    #
+    # id:1015 — the words of a job search are not shell commands. CRS rule
+    # 932250 ("Direct Unix Command Execution") reads a word at the start of a
+    # parameter as a command, so a search for the company "ARJ Associate"
+    # (arj, an archiver) got a 403. Only that rule, only the search words
+    # (q, keyword), only on the job search and its suggestions: the public
+    # search, the Company filter's list, the signed-in search (/api/v1/jobs),
+    # autocomplete, suggestions and did-you-mean. Every other rule still
+    # reads them, and the backend never runs them (Zod, OpenSearch only).
     nginx.ingress.kubernetes.io/modsecurity-snippet: |
       SecRuleEngine On
       SecRequestBodyAccess On
@@ -69,6 +78,7 @@ metadata:
       SecRule REQUEST_HEADERS:Upgrade "@streq websocket" "id:1011,phase:1,pass,nolog,ctl:ruleEngine=Off"
       SecRule REQUEST_URI "@beginsWith /api/v1/webhooks/" "id:1012,phase:1,pass,nolog,ctl:ruleEngine=Off"
       SecRule REQUEST_URI "@beginsWith /api/v1/partner/" "id:1014,phase:1,pass,nolog,ctl:ruleEngine=Off,ctl:requestBodyAccess=Off"
+      SecRule REQUEST_FILENAME "@rx ^/api/v1/(?:public/jobs|public/jobs/companies|jobs|search/autocomplete|search/suggest|search/did-you-mean)$" "id:1015,phase:1,pass,nolog,ctl:ruleRemoveTargetById=932250;ARGS:q,ctl:ruleRemoveTargetById=932250;ARGS:keyword"
       SecAction "id:1013,phase:1,pass,nolog,ctl:ruleRemoveTargetByTag=OWASP_CRS;REQUEST_COOKIES:ph_phc_Cxzw74BcJSCxuBpQsudwLpAgUuru56ydtYzCVayt5oEs_posthog"
     # Security headers
     nginx.ingress.kubernetes.io/configuration-snippet: |

@@ -43,6 +43,7 @@
  */
 import type { AnalyticsEvent, EventPropValue, IdentifyTraits } from './types';
 import {
+  CONSENT_VERSION,
   hasAnalyticsConsent,
   hasMarketingConsent,
   readConsent,
@@ -237,6 +238,11 @@ function pageView(path: string, title?: string): void {
     // Adobe Launch — call _satellite.track on SPA hops.
     safe(() => {
       if (tagEnabled('adobe')) window._satellite?.track?.('page_view', { path });
+    });
+  } else if (window.__haPosthogCookieless) {
+    // No analytics consent: PostHog without cookies counts the page (13 Nov 2026)
+    safe(() => {
+      if (tagEnabled('posthog')) window.posthog?.capture?.('$pageview', { $current_url: location });
     });
   }
 
@@ -436,6 +442,11 @@ function fanOut(
     });
     safe(() => {
       if (tagEnabled('adobe')) window._satellite?.track?.(name, params);
+    });
+  } else if (window.__haPosthogCookieless) {
+    // No analytics consent: PostHog without cookies counts the event, nobody identified
+    safe(() => {
+      if (tagEnabled('posthog')) window.posthog?.capture?.(name, params);
     });
   }
 
@@ -729,7 +740,8 @@ function consentChanged(prefs?: Pick<ConsentPrefs, 'analytics' | 'marketing'>): 
     sendFirstParty({
       name: 'consent_update',
       id: newId(),
-      props: { analytics: choice.analytics, marketing: choice.marketing },
+      // The Cookie Policy the choice was made under: the record of what was agreed to
+      props: { analytics: choice.analytics, marketing: choice.marketing, version: CONSENT_VERSION },
     }),
   );
   safe(() => flushFirstParty());

@@ -56,6 +56,7 @@ import {
   MAPPING_FIELD_LABEL,
 } from '@/components/super-admin/external-jobs/labels';
 import { DataTable, sortParams, type DataTableColumn } from '@/components/ui/data-table';
+import DatePicker from '@/components/ui/DatePicker';
 
 type Tab = 'mapping' | 'unmapped' | 'blocklist';
 const TABS: readonly Tab[] = ['mapping', 'unmapped', 'blocklist'];
@@ -1217,11 +1218,14 @@ function BlocklistModal({ onClose }: { onClose: () => void }) {
           />
         </Field>
         <Field label="Expires (optional)">
-          <input
-            type="date"
-            className={inputCls}
+          <DatePicker
             value={expires}
-            onChange={(e) => setExpires(e.target.value)}
+            onChange={setExpires}
+            clearable
+            ariaLabel="Expires"
+            placeholder="Never"
+            inputSize="sm"
+            className="h-9"
           />
         </Field>
         <label className="flex items-center gap-2 text-sm">

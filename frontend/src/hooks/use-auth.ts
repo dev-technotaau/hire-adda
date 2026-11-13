@@ -14,6 +14,29 @@ import type { LoginRequest, Role, User } from '@/types/auth';
 
 const ADMIN_ROLES: Role[] = ['ADMIN', 'SUPER_ADMIN'];
 
+/**
+ * The session check (GET /api/auth/me) is one for the whole page (12 Nov
+ * 2026). Every component that uses this hook used to run its own on mount,
+ * about 50 at once on a super-admin page. A quick second click then went past
+ * the in-cluster nginx's rate limit, and the dashboard's data calls got 429s
+ * and sat loading for minutes. Now:
+ * - the check runs once a page load, and the components that mount while it
+ *   runs share it;
+ * - a page change within a minute of the last check doesn't check again;
+ * - a check that fails for any reason but a dead session (a network blip, a
+ *   429) is tried again after 15 seconds, not on every mount.
+ */
+const SESSION_RECHECK_MS = 60_000;
+const SESSION_RETRY_MS = 15_000;
+let sessionCheck: Promise<void> | null = null;
+let nextSessionCheckAt = 0;
+
+/** Forget the last check, so the next session is checked afresh (signing out). */
+function resetSessionCheck(): void {
+  sessionCheck = null;
+  nextSessionCheckAt = 0;
+}
+
 export function useAuth() {
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -36,7 +59,8 @@ export function useAuth() {
     }
   }, [isHydrated, hydrate]);
 
-  // Verify token on mount by fetching current user from BFF.
+  // Verify the token by fetching the current user from the BFF: once for the
+  // page, shared by every component (see SESSION_RECHECK_MS above).
   // Skip if login just happened (within 60s) — token is guaranteed fresh.
   useEffect(() => {
     if (isHydrated && isAuthenticated) {
@@ -45,7 +69,15 @@ export function useAuth() {
         setLoading(false);
         return;
       }
-      authService
+      // Checked a moment ago, by another component or the last page
+      if (Date.now() < nextSessionCheckAt) {
+        setLoading(false);
+        return;
+      }
+      // Running now: this component shares it (its finally clears the loading state)
+      if (sessionCheck) return;
+      let retryAfter = SESSION_RECHECK_MS;
+      sessionCheck = authService
         .getMe()
         .then((res) => {
           const payload = res.data as unknown as Record<string, unknown>;
@@ -64,10 +96,16 @@ export function useAuth() {
           if (err?.statusCode === 401 || err?.response?.status === 401) {
             storeLogout();
           } else {
+            // A blip or a 429: check again soon, not on every mount
+            retryAfter = SESSION_RETRY_MS;
             setLoading(false);
           }
         })
-        .finally(() => setLoading(false));
+        .finally(() => {
+          nextSessionCheckAt = Date.now() + retryAfter;
+          sessionCheck = null;
+          setLoading(false);
+        });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isHydrated]);
@@ -110,6 +148,8 @@ export function useAuth() {
     signOutFirebase().catch(() => {});
     // Clear all cached query data to prevent stale data on next login
     queryClient.clear();
+    // The next session is checked afresh, not skipped for the last one's minute
+    resetSessionCheck();
     storeLogout();
     broadcastLogout();
     router.push(isAdmin ? ROUTES.PORTAL.LOGIN : '/auth/login');

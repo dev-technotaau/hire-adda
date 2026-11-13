@@ -18,7 +18,7 @@ const privacyJsonLd = graph(
     name: 'Privacy Policy',
     description:
       'How Hire Adda collects, uses, stores, and protects personal information, and your rights as a data subject.',
-    dateModified: '2026-11-12',
+    dateModified: '2026-11-13',
     speakableCssSelectors: ['h1'],
   }),
   breadcrumbSchema([
@@ -51,7 +51,7 @@ const sections = [
   {
     title: 'Cookies',
     content:
-      'Hire Adda uses cookies and similar tracking technologies to enhance your browsing experience, analyze platform usage, and deliver personalized content. Essential cookies are required for the platform to function properly, including session management, authentication, and security features. Analytics cookies help us understand how users interact with our platform, which pages are most popular, and where users encounter issues. Preference cookies remember your settings and choices, such as language preference and notification settings. You can manage your cookie preferences through your browser settings. Please note that disabling certain cookies may affect the functionality of our platform.',
+      'Hire Adda uses cookies and similar tracking technologies to enhance your browsing experience, analyze platform usage, and deliver personalized content. Essential cookies are required for the platform to function properly, including session management, authentication, and security features. Analytics cookies help us understand how users interact with our platform, which pages are most popular, and where users encounter issues. Preference cookies remember your settings and choices, such as language preference and notification settings. Analytics and marketing cookies are used only if you allow them in our cookie banner, and not choosing counts as declining; you can change your choice at any time from Manage Cookies at the bottom of every page, or through your browser settings. We also count visits without cookies and without identifying you. Our Cookie Policy describes each kind of cookie, the services we use and how we count visits without cookies. Please note that disabling certain cookies may affect the functionality of our platform.',
   },
   {
     title: 'Your Rights',
@@ -93,7 +93,7 @@ export default function PrivacyPage() {
             </h1>
             <p className="mt-4 text-[var(--text-secondary)]">
               Last updated:{' '}
-              <time dateTime="2026-11-12" className="font-medium">
+              <time dateTime="2026-11-13" className="font-medium">
                 November 2026
               </time>
             </p>
@@ -133,8 +133,8 @@ export default function PrivacyPage() {
             <div className="mt-10 border-t border-[var(--border)] pt-6">
               <p className="text-sm text-[var(--text-muted)]">
                 This Privacy Policy is effective as of November 12, 2026. Opportunity Makers Group
-                is a sole proprietorship (proprietor: Harpreet Kaur) registered under the laws of
-                India with its registered office in Chandigarh.
+                is a sole proprietorship registered under the laws of India with its registered
+                office in Chandigarh.
               </p>
             </div>
           </div>

@@ -215,7 +215,27 @@ export async function searchPublicCompanies(input: PublicCompanySearchInput) {
   }
 
   const list = await finishCompanyList(result, { page, limit, capExempt });
-  return search ? { ...list, search } : list;
+  // The companies page's words that found nothing: how many listed companies
+  // they find alone, with no filter (search insights: the words found
+  // nothing, or the filters left nothing). 0 without filters.
+  const words = input.query?.trim();
+  let wordsAlone: number | undefined;
+  if (input.correct && words && result.total === 0) {
+    const narrowed = Object.keys(filters).some(
+      (key) => !['page', 'limit', 'sortBy', 'publicSearchable'].includes(key)
+    );
+    wordsAlone = narrowed
+      ? await searchService
+          .searchCompanies(words, { page: 1, limit: 1 }, { track: false })
+          .then((r) => r.total)
+          .catch(() => undefined)
+      : 0;
+  }
+  return {
+    ...list,
+    ...(search ? { search } : {}),
+    ...(wordsAlone !== undefined ? { wordsAlone } : {}),
+  };
 }
 
 /** Sanitise a company list, attach ratings and apply the guest cap. */

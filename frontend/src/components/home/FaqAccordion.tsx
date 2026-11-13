@@ -1,7 +1,7 @@
 'use client';
 
-import { useState } from 'react';
-import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { useId, useState } from 'react';
+import { motion, useReducedMotion } from 'framer-motion';
 import { ChevronDown } from 'lucide-react';
 
 interface Faq {
@@ -13,6 +13,11 @@ interface Faq {
  * FaqAccordion — animated-height FAQ accordion. Split into two independent
  * columns so opening an item only shifts its own column (not the row
  * neighbour). Honors prefers-reduced-motion.
+ *
+ * A closed answer stays in the page (13 Nov 2026): it is folded to zero
+ * height and made inert, never unmounted, so the server HTML, and what search
+ * engines and AI crawlers read, carries every answer: the same Q&As the
+ * page's FAQPage JSON-LD lists.
  */
 export default function FaqAccordion({ faqs }: { faqs: Faq[] }) {
   const mid = Math.ceil(faqs.length / 2);
@@ -34,6 +39,7 @@ export default function FaqAccordion({ faqs }: { faqs: Faq[] }) {
 function FaqItem({ faq }: { faq: Faq }) {
   const [open, setOpen] = useState(false);
   const reduce = useReducedMotion();
+  const answerId = useId();
 
   return (
     <div className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--bg-secondary)] transition-shadow hover:shadow-sm">
@@ -41,6 +47,7 @@ function FaqItem({ faq }: { faq: Faq }) {
         type="button"
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
+        aria-controls={answerId}
         className="flex w-full items-center justify-between gap-4 px-6 py-4 text-left font-medium text-[var(--text)]"
       >
         {faq.question}
@@ -50,21 +57,19 @@ function FaqItem({ faq }: { faq: Faq }) {
           }`}
         />
       </button>
-      <AnimatePresence initial={false}>
-        {open && (
-          <motion.div
-            initial={{ height: 0, opacity: 0 }}
-            animate={{ height: 'auto', opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
-            transition={{ duration: reduce ? 0 : 0.3, ease: 'easeInOut' }}
-            className="overflow-hidden"
-          >
-            <p className="border-t border-[var(--border)] px-6 py-4 leading-relaxed text-[var(--text-secondary)]">
-              {faq.answer}
-            </p>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      {/* Always mounted: closed is zero height and inert, not absent */}
+      <motion.div
+        id={answerId}
+        initial={false}
+        animate={open ? { height: 'auto', opacity: 1 } : { height: 0, opacity: 0 }}
+        transition={{ duration: reduce ? 0 : 0.3, ease: 'easeInOut' }}
+        className="overflow-hidden"
+        inert={!open}
+      >
+        <p className="border-t border-[var(--border)] px-6 py-4 leading-relaxed text-[var(--text-secondary)]">
+          {faq.answer}
+        </p>
+      </motion.div>
     </div>
   );
 }

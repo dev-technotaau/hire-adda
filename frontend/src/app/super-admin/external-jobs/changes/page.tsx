@@ -5,6 +5,7 @@ import { useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { EyeOff, Lock, Undo2 } from 'lucide-react';
 import Button from '@/components/ui/Button';
+import DateRangeFilter from '@/components/ui/DateRangeFilter';
 import { promptDialog } from '@/components/ui/dialog-service';
 import { ROUTES } from '@/constants/routes';
 import { PERM } from '@/constants/permissions';
@@ -22,7 +23,6 @@ import {
   fmtAgo,
   fmtDateTime,
   humanise,
-  inputCls,
   jobHref,
   useAct,
   useCan,
@@ -187,23 +187,15 @@ export default function ChangesPage() {
           placeholder="Notable or not"
           className="w-40"
         />
-        <input
-          type="date"
-          aria-label="From"
-          className={`${inputCls} w-40`}
-          value={from}
-          onChange={(e) => {
-            setFrom(e.target.value);
+        <DateRangeFilter
+          from={from}
+          to={to}
+          onFromChange={(v) => {
+            setFrom(v);
             reset();
           }}
-        />
-        <input
-          type="date"
-          aria-label="To"
-          className={`${inputCls} w-40`}
-          value={to}
-          onChange={(e) => {
-            setTo(e.target.value);
+          onToChange={(v) => {
+            setTo(v);
             reset();
           }}
         />

@@ -12,14 +12,18 @@ import {
 } from '@/components/ui/data-table';
 import { fmtNum, fmtPct } from '@/components/super-admin/resume-insights/Overview';
 import type {
+  EmptyPageVisit,
+  FiltersLeftNothingQuery,
   NotFoundQuery,
   OpenedResult,
   Reformulation,
+  SearchFiltersShown,
   SearchInsightsLists,
   TopQuery,
   TrendingQuery,
   UnopenedQuery,
 } from '@/types/search-insights';
+import { searchFiltersLabel } from '@/lib/search-filters-label';
 import { Panel, SURFACE_LABEL } from './Overview';
 
 const fmtWhen = (iso: string) =>
@@ -58,6 +62,41 @@ const queryCell = (q: string) => (
   <span className="font-medium break-words text-[var(--text)]">&ldquo;{q}&rdquo;</span>
 );
 
+/** The filters a row's searches ran with, in words; "" when none. */
+function filtersText(row: SearchFiltersShown): string {
+  if (row.filters) return searchFiltersLabel(row.filters, row.filterNames).join(' · ');
+  if (row.filterSets > 1) return `${row.filterSets} different sets of filters`;
+  return '';
+}
+
+/**
+ * A row's search as it ran: its words, its place, and its filters (a landing
+ * page's company and role, experience…), or that they weren't recorded then.
+ */
+function searchAsRun(row: SearchFiltersShown & { query: string; location: string | null }) {
+  const filters = filtersText(row);
+  return (
+    <div>
+      {queryCell(row.query)}
+      {row.location && <p className="text-xs text-[var(--text-muted)]">in {row.location}</p>}
+      {filters ? (
+        <p className="text-xs break-words text-[var(--text-secondary)]">with {filters}</p>
+      ) : (
+        row.filterSets === 0 &&
+        row.filters === null && (
+          <p className="text-xs text-[var(--text-muted)] italic">Filters not recorded</p>
+        )
+      )}
+    </div>
+  );
+}
+
+/** A row's search for sorting and the CSV: words, place and filters in one line. */
+const searchText = (row: SearchFiltersShown & { query: string; location: string | null }) =>
+  [row.query, row.location ? `in ${row.location}` : '', filtersText(row)]
+    .filter(Boolean)
+    .join(' · ');
+
 // ── The searches people make ─────────────────────────────────────────────
 
 const topColumns: DataTableColumn<TopQuery>[] = [
@@ -71,7 +110,7 @@ const topColumns: DataTableColumn<TopQuery>[] = [
   },
   {
     id: 'people',
-    header: 'People',
+    header: 'Identified people',
     type: 'number',
     cell: (r) => fmtNum(r.people),
     value: (r) => r.people,
@@ -184,13 +223,8 @@ const notFoundColumns: DataTableColumn<NotFoundQuery>[] = [
   {
     id: 'query',
     header: 'Search',
-    cell: (r) => (
-      <div>
-        {queryCell(r.query)}
-        {r.location && <p className="text-xs text-[var(--text-muted)]">in {r.location}</p>}
-      </div>
-    ),
-    value: (r) => r.query,
+    cell: (r) => searchAsRun(r),
+    value: (r) => searchText(r),
   },
   {
     id: 'searches',
@@ -201,7 +235,7 @@ const notFoundColumns: DataTableColumn<NotFoundQuery>[] = [
   },
   {
     id: 'people',
-    header: 'People',
+    header: 'Identified people',
     type: 'number',
     cell: (r) => fmtNum(r.people),
     value: (r) => r.people,
@@ -242,6 +276,123 @@ const notFoundColumns: DataTableColumn<NotFoundQuery>[] = [
   {
     id: 'last',
     header: 'Last searched',
+    type: 'date',
+    cell: (r) => fmtWhen(r.lastSeen),
+    value: (r) => new Date(r.lastSeen),
+  },
+];
+
+const filtersLeftNothingColumns: DataTableColumn<FiltersLeftNothingQuery>[] = [
+  {
+    id: 'query',
+    header: 'Search',
+    cell: (r) => searchAsRun(r),
+    value: (r) => searchText(r),
+  },
+  {
+    id: 'searches',
+    header: 'Searches',
+    type: 'number',
+    cell: (r) => fmtNum(r.searches),
+    value: (r) => r.searches,
+  },
+  {
+    id: 'people',
+    header: 'Identified people',
+    type: 'number',
+    cell: (r) => fmtNum(r.people),
+    value: (r) => r.people,
+  },
+  {
+    id: 'wordsAlone',
+    header: 'Words alone find',
+    type: 'number',
+    cell: (r) => (
+      <span className="font-medium text-[var(--success-dark)]">{fmtNum(r.wordsAlone)}</span>
+    ),
+    value: (r) => r.wordsAlone,
+  },
+  {
+    id: 'last',
+    header: 'Last searched',
+    type: 'date',
+    cell: (r) => fmtWhen(r.lastSeen),
+    value: (r) => new Date(r.lastSeen),
+  },
+];
+
+/** Pages anyone can open (the public job search and company directory): linked. */
+const PUBLIC_SURFACES = new Set(['JOBS', 'COMPANIES']);
+
+/**
+ * An empty page as it was seen: its address (linked when public), its place
+ * and its filters, or that they weren't recorded then (before 12 Nov 2026).
+ */
+function emptyPageCell(row: EmptyPageVisit) {
+  const filters = filtersText(row);
+  return (
+    <div>
+      {row.path ? (
+        PUBLIC_SURFACES.has(row.surface) ? (
+          <a
+            href={row.path}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-primary font-medium break-all hover:underline"
+          >
+            {row.path}
+          </a>
+        ) : (
+          <span className="font-medium break-all text-[var(--text)]">{row.path}</span>
+        )
+      ) : (
+        <span className="text-[var(--text-muted)] italic">Page not recorded</span>
+      )}
+      {row.location && <p className="text-xs text-[var(--text-muted)]">in {row.location}</p>}
+      {filters ? (
+        <p className="text-xs break-words text-[var(--text-secondary)]">with {filters}</p>
+      ) : (
+        row.filterSets === 0 && (
+          <p className="text-xs text-[var(--text-muted)] italic">Filters not recorded</p>
+        )
+      )}
+    </div>
+  );
+}
+
+const emptyPageColumns: DataTableColumn<EmptyPageVisit>[] = [
+  {
+    id: 'page',
+    header: 'Page',
+    cell: (r) => emptyPageCell(r),
+    value: (r) =>
+      [r.path ?? 'Page not recorded', r.location ? `in ${r.location}` : '', filtersText(r)]
+        .filter(Boolean)
+        .join(' · '),
+  },
+  {
+    id: 'surface',
+    header: 'Search',
+    cell: (r) => SURFACE_LABEL[r.surface] ?? r.surface,
+    value: (r) => SURFACE_LABEL[r.surface] ?? r.surface,
+  },
+  {
+    id: 'visits',
+    header: 'Visits',
+    type: 'number',
+    cell: (r) => fmtNum(r.visits),
+    value: (r) => r.visits,
+  },
+  {
+    id: 'people',
+    header: 'Identified people',
+    type: 'number',
+    cell: (r) => fmtNum(r.people),
+    value: (r) => r.people,
+  },
+  {
+    id: 'last',
+    header: 'Last visited',
     type: 'date',
     cell: (r) => fmtWhen(r.lastSeen),
     value: (r) => new Date(r.lastSeen),
@@ -295,13 +446,16 @@ const reformulationColumns: DataTableColumn<Reformulation>[] = [
   },
 ];
 
-/** Searches that found nothing, results nobody opened, searches people rewrote. */
+/**
+ * Searches that found nothing (as typed, or by their filters), empty pages
+ * people opened, results nobody opened, searches people rewrote.
+ */
 export function ProblemsTab({ data }: { data: SearchInsightsLists }) {
   return (
     <div className="space-y-6">
       <Panel
         title="Found nothing as typed"
-        note="Searches whose words found nothing. The search then tried a corrected spelling, then fewer of the words; “Still nothing” found nothing either way. Good candidates for synonyms, or for jobs and companies the site is missing."
+        note="Searches whose words found nothing, even with no filter. The search then tried a corrected spelling, then fewer of the words; “Still nothing” found nothing either way. Good candidates for synonyms, or for jobs and companies the site is missing. Searches the filters emptied are in the next table."
       >
         <ListTable
           id="search-insights-not-found"
@@ -312,6 +466,42 @@ export function ProblemsTab({ data }: { data: SearchInsightsLists }) {
           tableClassName="w-full min-w-[820px] text-sm"
           renderBodyState={
             data.notFound.length ? undefined : empty('Every search found something as typed.')
+          }
+        />
+      </Panel>
+      <Panel
+        title="Filters left nothing"
+        note="The words find results, but none with the filters searched with them: a landing page narrower than the visitor expected (its company or role), or experience, job type and other choices that rule out every match. “Words alone find” is what the same words find with no filter."
+      >
+        <ListTable
+          id="search-insights-filters-left-nothing"
+          data={data.filtersLeftNothing ?? []}
+          columns={filtersLeftNothingColumns}
+          rowKey={(r) => `${r.query}\u0000${r.location ?? ''}\u0000${filtersText(r)}`}
+          exportCsv="searches-filters-left-nothing"
+          tableClassName="w-full min-w-[640px] text-sm"
+          renderBodyState={
+            data.filtersLeftNothing?.length
+              ? undefined
+              : empty('No search was emptied by its filters alone.')
+          }
+        />
+      </Panel>
+      <Panel
+        title="Empty pages visited"
+        note="Results pages opened without words that showed nothing: a landing page whose jobs have closed (often reached from an old search result), a menu link with nothing behind it, or filters the visitor chose. Pages seen before 12 Nov 2026 show only their place."
+      >
+        <ListTable
+          id="search-insights-empty-pages"
+          data={data.emptyPages ?? []}
+          columns={emptyPageColumns}
+          rowKey={(r) =>
+            `${r.surface}\u0000${r.path ?? ''}\u0000${r.location ?? ''}\u0000${filtersText(r)}`
+          }
+          exportCsv="search-pages-empty"
+          tableClassName="w-full min-w-[720px] text-sm"
+          renderBodyState={
+            data.emptyPages?.length ? undefined : empty('Every page people opened showed results.')
           }
         />
       </Panel>
@@ -383,7 +573,7 @@ const openedColumns: DataTableColumn<OpenedResult>[] = [
   },
   {
     id: 'people',
-    header: 'People',
+    header: 'Identified people',
     type: 'number',
     cell: (r) => fmtNum(r.people),
     value: (r) => r.people,

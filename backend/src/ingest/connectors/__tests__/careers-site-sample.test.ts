@@ -173,3 +173,56 @@ describe('a Workday page whose JobPosting has no title', () => {
     expect(items[0].externalId).toBe('R0458645');
   });
 });
+
+describe('a Workday site moved to {tenant}.myworkdayjobs.com', () => {
+  // NXP from 8 Nov 2026: the old address sends everything to the maintenance page
+  const old = 'https://nxp.wd3.myworkdayjobs.com';
+  const moved = 'https://nxp.myworkdayjobs.com';
+  const job = `${moved}/careers/job/Noida/Analog-Validation-Engr_R-10067167`;
+  const maintenance = {
+    outcome: 'http_error',
+    status: 500,
+    body: '<script>window.location.href = "https://community.workday.com/maintenance-page"</script>',
+  };
+  const board = { lastIndiaCount: 2, key: 'nxp|wd3|careers' };
+
+  it('is read at its new address when the old one answers with an error', async () => {
+    hgetall.mockResolvedValue({});
+    const { ctx, requested, log } = context(
+      (url) =>
+        url.startsWith(old)
+          ? maintenance
+          : url.endsWith('siteMap.xml')
+            ? { outcome: 'ok', status: 200, body: sitemap([job]) }
+            : {
+                outcome: 'ok',
+                status: 200,
+                body: jobPage({ title: 'Analog Validation Engr', ...place('Noida', 'IN') }),
+              },
+      board
+    );
+    const items = await collect(workdayConnector.fetch(ctx));
+    expect(requested[0]).toBe(`${old}/careers/siteMap.xml`);
+    expect(requested).toContain(`${moved}/careers/siteMap.xml`);
+    expect(requested).toContain(job);
+    expect(items).toHaveLength(1);
+    expect(items[0].externalId).toBe('R-10067167');
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('read nxp.myworkdayjobs.com instead'));
+  });
+
+  it("fails with the old address's error when the new one fails too", async () => {
+    const { ctx } = context(() => ({ outcome: 'http_error', status: 500, body: '' }), board);
+    await expect(collect(workdayConnector.fetch(ctx))).rejects.toThrow(
+      `Sitemap ${old}/careers/siteMap.xml`
+    );
+  });
+
+  it('is never tried elsewhere after a refusal', async () => {
+    const { ctx, requested } = context(
+      () => ({ outcome: 'http_error', status: 403, body: '' }),
+      board
+    );
+    await expect(collect(workdayConnector.fetch(ctx))).rejects.toThrow();
+    expect(requested).toEqual([`${old}/careers/siteMap.xml`]);
+  });
+});

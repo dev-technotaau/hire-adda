@@ -36,6 +36,7 @@ import {
   PUBLISH_MODE_LABEL,
   optionsOf,
 } from '@/components/super-admin/external-jobs/labels';
+import DatePicker from '@/components/ui/DatePicker';
 
 const R = ROUTES.SUPER_ADMIN;
 
@@ -290,19 +291,23 @@ export default function NewSourcePage() {
             />
           </Field>
           <Field label="Starts">
-            <input
-              type="date"
-              className={inputCls}
+            <DatePicker
               value={licenceStartsAt}
-              onChange={(e) => setLicenceStartsAt(e.target.value)}
+              onChange={setLicenceStartsAt}
+              clearable
+              ariaLabel="Licence starts"
+              inputSize="sm"
+              className="h-9"
             />
           </Field>
           <Field label="Ends" hint="Runs stop on this date.">
-            <input
-              type="date"
-              className={inputCls}
+            <DatePicker
               value={licenceEndsAt}
-              onChange={(e) => setLicenceEndsAt(e.target.value)}
+              onChange={setLicenceEndsAt}
+              clearable
+              ariaLabel="Licence ends"
+              inputSize="sm"
+              className="h-9"
             />
           </Field>
           <Field label="Notes" className="md:col-span-2">

@@ -33,6 +33,7 @@ import {
   useCan,
 } from '@/components/super-admin/external-jobs/ui';
 import { DataTable, type DataTableColumn } from '@/components/ui/data-table';
+import DatePicker from '@/components/ui/DatePicker';
 
 const R = ROUTES.SUPER_ADMIN;
 
@@ -986,19 +987,23 @@ function NoticeFormModal({
               </Field>
             )}
             <Field label="Applications open">
-              <input
-                type="date"
-                className={inputCls}
+              <DatePicker
                 value={f.startDate ?? ''}
-                onChange={(e) => set('startDate', e.target.value)}
+                onChange={(v) => set('startDate', v)}
+                clearable
+                ariaLabel="Applications open"
+                inputSize="sm"
+                className="h-9"
               />
             </Field>
             <Field label="Last date (required)">
-              <input
-                type="date"
-                className={inputCls}
+              <DatePicker
                 value={f.lastDate}
-                onChange={(e) => set('lastDate', e.target.value)}
+                onChange={(v) => set('lastDate', v)}
+                clearable
+                ariaLabel="Last date"
+                inputSize="sm"
+                className="h-9"
               />
             </Field>
             <Field label="Exam date">

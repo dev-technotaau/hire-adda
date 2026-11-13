@@ -612,6 +612,38 @@ export class CandidateService {
         // Plan-level result cap — if the searcher's plan limits
         // SEARCH_RESULT, clamp total + pages so they can't paginate past it.
         const cappedTotal = resultCap !== null ? Math.min(total, resultCap) : total;
+
+        // A search page's words that found nothing: how many profiles they
+        // find alone, with none of the searcher's filters but the same
+        // rules on who they may see (search insights: the words found
+        // nothing, or the filters left nothing). 0 without filters.
+        const words = (query || filters.keyword || '').trim();
+        let wordsAlone: number | undefined;
+        if (options.correct && words && total === 0) {
+          const narrowed = Object.entries(filters).some(
+            ([key, value]) =>
+              !['keyword', 'page', 'limit', 'sortBy'].includes(key) &&
+              value !== undefined &&
+              value !== null &&
+              value !== '' &&
+              !(Array.isArray(value) && value.length === 0)
+          );
+          wordsAlone = narrowed
+            ? await searchService
+                .searchCandidates(
+                  words,
+                  {
+                    from: 0,
+                    size: 1,
+                    hiddenFromCompany: hiddenFromCompany ?? undefined,
+                    discoverableOnly: !isPrivilegedSearcher,
+                  },
+                  { track: false }
+                )
+                .then((r) => r.total)
+                .catch(() => undefined)
+            : 0;
+        }
         return {
           candidates: enrichedHits,
           pagination: {
@@ -627,6 +659,8 @@ export class CandidateService {
             correctedQuery || relaxed
               ? { correctedQuery, originalQuery, relaxed: relaxed === true }
               : undefined,
+          // Found nothing: what the words find with none of the filters
+          wordsAlone,
         };
       } catch (error) {
         logger.warn('Elasticsearch candidate search failed, falling back to DB', error);

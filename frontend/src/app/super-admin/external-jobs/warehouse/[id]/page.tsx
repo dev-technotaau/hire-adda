@@ -67,6 +67,7 @@ import {
   SEO_MODE_LABEL,
   STAGED_REASON_LABEL,
 } from '@/components/super-admin/external-jobs/labels';
+import DatePicker from '@/components/ui/DatePicker';
 
 const R = ROUTES.SUPER_ADMIN;
 
@@ -1029,11 +1030,14 @@ function PinRecordModal({
           />
         </Field>
         <Field label="Pinned until" hint="Empty: until unpinned.">
-          <input
-            type="date"
-            className={inputCls}
+          <DatePicker
             value={until}
-            onChange={(e) => setUntil(e.target.value)}
+            onChange={setUntil}
+            clearable
+            ariaLabel="Pinned until"
+            placeholder="Until unpinned"
+            inputSize="sm"
+            className="h-9"
           />
         </Field>
       </div>

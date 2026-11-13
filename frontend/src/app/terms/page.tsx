@@ -18,7 +18,7 @@ const termsJsonLd = graph(
     name: 'Terms of Service',
     description:
       'The rules governing your use of Hire Adda — accounts, content, intellectual property, liability, and dispute resolution.',
-    dateModified: '2026-02-01',
+    dateModified: '2026-11-13',
     speakableCssSelectors: ['h1'],
   }),
   breadcrumbSchema([
@@ -93,8 +93,8 @@ export default function TermsPage() {
             </h1>
             <p className="mt-4 text-[var(--text-secondary)]">
               Last updated:{' '}
-              <time dateTime="2026-02-01" className="font-medium">
-                February 2026
+              <time dateTime="2026-11-13" className="font-medium">
+                November 2026
               </time>
             </p>
             <p className="mt-2 text-sm text-[var(--text-muted)]">
@@ -112,9 +112,8 @@ export default function TermsPage() {
               Welcome to Hire Adda. These Terms of Service (&quot;Terms&quot;) govern your access to
               and use of the Hire Adda website, applications, and services (collectively, the
               &quot;Platform&quot;) operated by Opportunity Makers Group (&quot;Hire Adda,&quot;
-              &quot;we,&quot; &quot;us,&quot; or &quot;our&quot;), a sole proprietorship
-              (proprietor: Harpreet Kaur) registered under the laws of India. Please read these
-              terms carefully before using our platform.
+              &quot;we,&quot; &quot;us,&quot; or &quot;our&quot;), a sole proprietorship registered
+              under the laws of India. Please read these terms carefully before using our platform.
             </p>
 
             <div className="mt-10 space-y-10">

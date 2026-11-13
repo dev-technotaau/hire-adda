@@ -124,10 +124,10 @@ const privacySections = [
 const config = {
   terms: {
     title: 'Terms of Service',
-    subtitle: 'Last updated: February 2026',
+    subtitle: 'Last updated: November 2026',
     icon: FileText,
     intro:
-      'Welcome to HireAdda. These Terms of Service ("Terms") govern your access to and use of the HireAdda website, applications, and services (collectively, the "Platform") operated by Opportunity Makers Group ("HireAdda," "we," "us," or "our"), a sole proprietorship (proprietor: Harpreet Kaur) registered under the laws of India. Please read these terms carefully before using our platform.',
+      'Welcome to HireAdda. These Terms of Service ("Terms") govern your access to and use of the HireAdda website, applications, and services (collectively, the "Platform") operated by Opportunity Makers Group ("HireAdda," "we," "us," or "our"), a sole proprietorship registered under the laws of India. Please read these terms carefully before using our platform.',
     sections: termsSections,
     footer:
       'These Terms of Service are effective as of February 1, 2026. Opportunity Makers Group is registered under the laws of India with its registered office in Chandigarh. By using our platform, you confirm that you accept these terms and agree to comply with them.',

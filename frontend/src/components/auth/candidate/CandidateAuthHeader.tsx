@@ -12,7 +12,6 @@ import Link from 'next/link';
 import {
   ChevronDown,
   Compass,
-  Phone,
   MessageCircle,
   Menu,
   X,
@@ -25,7 +24,8 @@ import {
 import { cn } from '@/lib/utils';
 import Logo from '@/components/common/Logo';
 import { ROUTES } from '@/constants/routes';
-import { GENERIC_HELPLINE, GENERIC_HELPLINE_HOURS } from '@/constants/support';
+import { WHATSAPP_AVAILABILITY, WHATSAPP_SUPPORT } from '@/constants/support';
+import BrandIcon from '@/components/common/BrandIcon';
 import ContactModal from '@/components/support/ContactModal';
 
 interface OfferingItem {
@@ -280,17 +280,27 @@ export default function CandidateAuthHeader({ mode }: { mode: 'login' | 'registe
             )}
           </div>
 
+          {/* WhatsApp chat, like the floating button (13 Nov 2026; the
+              helpline's call number before). The logo keeps the bar's icon
+              colours, not WhatsApp green. Candidates only: the employer
+              header keeps its helpline. */}
           <a
-            href={GENERIC_HELPLINE.href}
-            title={`Helpline · ${GENERIC_HELPLINE_HOURS}`}
+            href={WHATSAPP_SUPPORT.href}
+            target="_blank"
+            rel="noopener noreferrer"
+            title={`Chat with us on WhatsApp · ${WHATSAPP_AVAILABILITY}`}
+            aria-label={`Chat with us on WhatsApp, ${WHATSAPP_SUPPORT.display} (opens in a new tab)`}
             className={cn(
               'flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors',
               barItem,
             )}
           >
-            <Phone className={cn('h-4 w-4', solid ? 'text-primary' : 'text-white/80')} />
-            <span className="hidden xl:inline">{GENERIC_HELPLINE.display}</span>
-            <span className="xl:hidden">Helpline</span>
+            <BrandIcon
+              name="whatsapp"
+              className={cn('h-4 w-4', solid ? 'text-primary' : 'text-white/80')}
+            />
+            <span className="hidden xl:inline">{WHATSAPP_SUPPORT.display}</span>
+            <span className="xl:hidden">WhatsApp</span>
           </a>
 
           {/* Cross-link to the employer side — TEMPORARILY HIDDEN.
@@ -380,11 +390,14 @@ export default function CandidateAuthHeader({ mode }: { mode: 'login' | 'registe
             </Link>
             */}
             <a
-              href={GENERIC_HELPLINE.href}
+              href={WHATSAPP_SUPPORT.href}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={`Chat with us on WhatsApp, ${WHATSAPP_SUPPORT.display} (opens in a new tab)`}
               className="flex items-center gap-2 rounded-lg px-2 py-2.5 text-sm font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-secondary)]"
             >
-              <Phone className="text-primary h-4 w-4" />
-              {GENERIC_HELPLINE.display}
+              <BrandIcon name="whatsapp" className="text-primary h-4 w-4" />
+              {WHATSAPP_SUPPORT.display}
             </a>
           </div>
         </div>

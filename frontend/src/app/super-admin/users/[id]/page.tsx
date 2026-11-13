@@ -2629,6 +2629,26 @@ export default function SuperAdminUserDetailPage() {
                           hiringType={user.companyProfile.hiringType}
                         />
                       )}
+                      {/* On another company's team, owning none: that
+                          company's type (13 Nov 2026) */}
+                      {user.role === 'EMPLOYER' &&
+                        !user.companyProfile &&
+                        !user.companyProfileRedacted &&
+                        (() => {
+                          const seat = user.teamSeats?.find((s) => s.status === 'ACTIVE');
+                          if (!seat) return null;
+                          return (
+                            <span className="inline-flex flex-wrap items-center gap-1.5">
+                              <EmployerTypeTags
+                                accountType={seat.company.accountType}
+                                hiringType={seat.company.hiringType}
+                              />
+                              <span className="text-xs text-[var(--text-muted)]">
+                                on {seat.company.companyName}&apos;s team
+                              </span>
+                            </span>
+                          );
+                        })()}
                     </div>
                   </div>
                 </div>

@@ -42,6 +42,58 @@ const text = (max: number) =>
 /** Ratings a FEEDBACK report may give ("How relevant do you find these jobs?") */
 export const RELEVANCE_RATINGS = { NOT_USEFUL: 1, NEUTRAL: 2, VERY_USEFUL: 3 } as const;
 
+/** The most filters one search report keeps, and the longest value */
+const MAX_FILTERS = 30;
+const MAX_FILTER_VALUE = 200;
+/** A filter's name as the search pages write it ("experienceMin", "role") */
+const FILTER_NAME = /^[A-Za-z][A-Za-z0-9_]{0,39}$/;
+/**
+ * Never kept as a filter: the words and place (their own columns), paging and
+ * order, and where the person is (a "near me" search is kept as `nearMe`).
+ */
+const NOT_A_FILTER = new Set([
+  'q',
+  'keyword',
+  'location',
+  'page',
+  'limit',
+  'cursor',
+  'from',
+  'size',
+  'sortBy',
+  'latitude',
+  'longitude',
+  'lat',
+  'lng',
+]);
+
+/**
+ * A results page's path as kept: a site path only, without its query or
+ * fragment, at most 200 characters; null for anything else.
+ */
+export function keptPath(path: string | undefined): string | null {
+  if (typeof path !== 'string') return null;
+  const bare = path.split(/[?#]/)[0].trim();
+  if (!/^\/[A-Za-z0-9\-._~/%[\]@!$&'()*+,;=:]*$/.test(bare) || bare.startsWith('//')) return null;
+  return bare.slice(0, 200);
+}
+
+/**
+ * A search's filters as kept: known shapes only, names sorted (so the same
+ * filters group as one), values trimmed. {} when it had none.
+ */
+export function keptFilters(filters: Record<string, string>): Record<string, string> {
+  const kept: Record<string, string> = {};
+  for (const name of Object.keys(filters).sort()) {
+    if (!FILTER_NAME.test(name) || NOT_A_FILTER.has(name)) continue;
+    const value = String(filters[name] ?? '')
+      .trim()
+      .slice(0, MAX_FILTER_VALUE);
+    if (value) kept[name] = value;
+  }
+  return kept;
+}
+
 /**
  * One report: a page of results shown, a result opened from them, or how
  * relevant the results felt (FEEDBACK, with its rating and the search it rates).
@@ -63,6 +115,18 @@ export const searchEventSchema = z.object({
   rating: z.number().int().min(1).max(3).nullish(),
   /** The person declined analytics: counted, never identified */
   anonymous: z.boolean().optional(),
+  /**
+   * SEARCH: the filters it ran with besides its words and place, a landing
+   * page's own included (lib/search-analytics.ts searchFiltersOf)
+   */
+  filters: z
+    .record(z.string().max(40), z.string().max(MAX_FILTER_VALUE))
+    .refine((f) => Object.keys(f).length <= MAX_FILTERS, 'Too many filters')
+    .optional(),
+  /** SEARCH that found nothing: what its words found alone (the search response's `wordsAlone`) */
+  wordsAlone: z.number().int().min(0).max(100_000_000).nullish(),
+  /** SEARCH: the page the results were shown on, its path ("/companies/meesho/jobs") */
+  path: text(300),
 });
 export type SearchEventInput = z.infer<typeof searchEventSchema>;
 
@@ -105,12 +169,20 @@ export async function recordSearchEvents(
       sessionId: identified && !owner.userId ? (owner.sessionId ?? null) : null,
     };
     if (e.kind === 'SEARCH') {
+      const resultCount = e.resultCount ?? 0;
       rows.push({
         ...base,
-        resultCount: e.resultCount ?? 0,
+        resultCount,
         correctedQuery: normaliseQuery(e.correctedQuery),
         relaxed: e.relaxed === true,
         personalized: e.personalized === true,
+        // A page older than 12 Nov 2026 sends none: left null (not recorded)
+        ...(e.filters ? { filters: keptFilters(e.filters) } : {}),
+        path: keptPath(e.path),
+        // Only for a search that found nothing: the words alone found this many
+        ...(resultCount === 0 && typeof e.wordsAlone === 'number'
+          ? { wordsAlone: e.wordsAlone }
+          : {}),
       });
     } else if (e.kind === 'FEEDBACK') {
       // How relevant the search's results felt; nothing without an answer
@@ -217,6 +289,24 @@ export interface SearchInsightsSummary {
   clickRate: number | null;
   zeroResultSearches: number;
   zeroResultRate: number | null;
+  /**
+   * Of the searches, those with words typed, and those of them that found
+   * nothing. The rest are results pages browsed without words (the job
+   * search, a landing page, a place's page).
+   */
+  wordSearches: number;
+  wordSearchesNothing: number;
+  wordNothingRate: number | null;
+  /** Results pages browsed without words, and those that showed nothing */
+  browsedPages: number;
+  browsedPagesNothing: number;
+  browsedNothingRate: number | null;
+  /**
+   * Searches by visitors who can't be counted as people: they declined
+   * analytics, or were guests without a search session. `searchers` counts
+   * only the people who can.
+   */
+  unidentifiedSearches: number;
   /** Searches whose words were corrected to find something */
   correctedSearches: number;
   /** Searches that found results only with some of the words */
@@ -234,8 +324,20 @@ export interface SearchInsightsSummary {
     searches: number;
     clickRate: number | null;
     zeroResultRate: number | null;
+    /** With words typed, and their share that found nothing */
+    wordSearches: number;
+    wordNothingRate: number | null;
+    /** Browsed without words: the share of those pages that showed nothing */
+    browsedNothingRate: number | null;
   }>;
-  byDay: Array<{ day: string; searches: number; clicked: number; zeroResults: number }>;
+  byDay: Array<{
+    day: string;
+    searches: number;
+    clicked: number;
+    zeroResults: number;
+    /** Of the searches, those with words typed */
+    wordSearches: number;
+  }>;
   /** Clicks by place in the list: 1 … 10, and "11+" */
   positions: Array<{ position: string; clicks: number }>;
 }
@@ -248,6 +350,7 @@ export async function searchInsightsSummary(
     WITH s AS (
       SELECT "searchId",
              min(coalesce("userId", "sessionId")) AS who,
+             bool_or(query IS NOT NULL) AS worded,
              bool_or("resultCount" = 0) AS nothing,
              bool_or("correctedQuery" IS NOT NULL) AS corrected,
              bool_or(relaxed) AS relaxed,
@@ -265,6 +368,10 @@ export async function searchInsightsSummary(
     SELECT
       (SELECT count(*) FROM s) AS searches,
       (SELECT count(DISTINCT who) FROM s) AS searchers,
+      (SELECT count(*) FROM s WHERE who IS NULL) AS unidentified,
+      (SELECT count(*) FROM s WHERE worded) AS worded,
+      (SELECT count(*) FROM s WHERE worded AND nothing) AS worded_nothing,
+      (SELECT count(*) FROM s WHERE NOT worded AND nothing) AS browsed_nothing,
       (SELECT coalesce(sum(clicks), 0) FROM c) AS clicks,
       (SELECT count(*) FROM s JOIN c USING ("searchId")) AS clicked,
       (SELECT count(*) FROM s WHERE nothing) AS zero,
@@ -279,10 +386,15 @@ export async function searchInsightsSummary(
   const clicked = num(totals?.clicked);
   const zero = num(totals?.zero);
   const personalized = num(totals?.personalized);
+  const worded = num(totals?.worded);
+  const wordedNothing = num(totals?.worded_nothing);
+  const browsed = searches - worded;
+  const browsedNothing = num(totals?.browsed_nothing);
 
   const bySurfaceRows = await prisma.$queryRaw<Array<Record<string, unknown>>>`
     WITH s AS (
-      SELECT "searchId", min(surface::text) AS surface, bool_or("resultCount" = 0) AS nothing
+      SELECT "searchId", min(surface::text) AS surface, bool_or(query IS NOT NULL) AS worded,
+             bool_or("resultCount" = 0) AS nothing
       FROM "SearchEvent"
       WHERE kind = 'SEARCH' AND ${w}
       GROUP BY "searchId"
@@ -291,7 +403,10 @@ export async function searchInsightsSummary(
     SELECT s.surface,
            count(*) AS searches,
            count(c."searchId") AS clicked,
-           count(*) FILTER (WHERE s.nothing) AS zero
+           count(*) FILTER (WHERE s.nothing) AS zero,
+           count(*) FILTER (WHERE s.worded) AS worded,
+           count(*) FILTER (WHERE s.worded AND s.nothing) AS worded_nothing,
+           count(*) FILTER (WHERE NOT s.worded AND s.nothing) AS browsed_nothing
     FROM s LEFT JOIN c USING ("searchId")
     GROUP BY s.surface
     ORDER BY searches DESC
@@ -301,6 +416,7 @@ export async function searchInsightsSummary(
     WITH s AS (
       SELECT "searchId",
              to_char(min(("createdAt" AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Kolkata'), 'YYYY-MM-DD') AS day,
+             bool_or(query IS NOT NULL) AS worded,
              bool_or("resultCount" = 0) AS nothing
       FROM "SearchEvent"
       WHERE kind = 'SEARCH' AND ${w}
@@ -310,7 +426,8 @@ export async function searchInsightsSummary(
     SELECT s.day,
            count(*) AS searches,
            count(c."searchId") AS clicked,
-           count(*) FILTER (WHERE s.nothing) AS zero
+           count(*) FILTER (WHERE s.nothing) AS zero,
+           count(*) FILTER (WHERE s.worded) AS worded
     FROM s LEFT JOIN c USING ("searchId")
     GROUP BY s.day
     ORDER BY s.day
@@ -371,6 +488,13 @@ export async function searchInsightsSummary(
     clickRate: share(clicked, searches),
     zeroResultSearches: zero,
     zeroResultRate: share(zero, searches),
+    wordSearches: worded,
+    wordSearchesNothing: wordedNothing,
+    wordNothingRate: share(wordedNothing, worded),
+    browsedPages: browsed,
+    browsedPagesNothing: browsedNothing,
+    browsedNothingRate: share(browsedNothing, browsed),
+    unidentifiedSearches: num(totals?.unidentified),
     correctedSearches: num(totals?.corrected),
     relaxedSearches: num(totals?.relaxed),
     personalizedSearches: personalized,
@@ -383,12 +507,16 @@ export async function searchInsightsSummary(
       searches: num(r.searches),
       clickRate: share(num(r.clicked), num(r.searches)),
       zeroResultRate: share(num(r.zero), num(r.searches)),
+      wordSearches: num(r.worded),
+      wordNothingRate: share(num(r.worded_nothing), num(r.worded)),
+      browsedNothingRate: share(num(r.browsed_nothing), num(r.searches) - num(r.worded)),
     })),
     byDay: dayRows.map((r) => ({
       day: String(r.day),
       searches: num(r.searches),
       clicked: num(r.clicked),
       zeroResults: num(r.zero),
+      wordSearches: num(r.worded),
     })),
     positions,
   };
@@ -543,12 +671,29 @@ export async function trendingSearchQueries(scope: SearchInsightsScope): Promise
 // Where people struggle
 // ═══════════════════════════════════════════════════════════════════════
 
-export interface NotFoundQuery {
+/**
+ * The filters a row of searches ran with (SearchEvent.filters), and the
+ * names of the companies they name, for the table to say ("Meesho ›
+ * Logistics · 0–1 yrs").
+ */
+export interface SearchFiltersShown {
+  /**
+   * The filters, when every search of the row had the same; {} for none;
+   * null when they weren't recorded (before 12 Nov 2026) or differed
+   */
+  filters: Record<string, string> | null;
+  /** How many different sets of filters the row's searches had (0: not recorded) */
+  filterSets: number;
+  /** Company names for `company` (a page's slug) and `employer` (the Company filter's id) */
+  filterNames: Record<string, string>;
+}
+
+export interface NotFoundQuery extends SearchFiltersShown {
   query: string;
   location: string | null;
   searches: number;
   people: number;
-  /** Found nothing at all */
+  /** Found nothing at all: the words alone found nothing either, or it wasn't known then */
   nothing: number;
   /** Rescued by a corrected spelling */
   corrected: number;
@@ -559,22 +704,81 @@ export interface NotFoundQuery {
   lastSeen: string;
 }
 
-/** Searches whose words, as typed, found nothing: still nothing, or rescued. */
+/** One search as reported: its words, place, filters and what it found. */
+const searchesOf = (w: Prisma.Sql) => Prisma.sql`
+  SELECT "searchId", min(query) AS query, min(location) AS location,
+         max(filters::text) AS filters,
+         min(coalesce("userId", "sessionId")) AS who,
+         bool_or("resultCount" = 0) AS nothing,
+         max("wordsAlone") FILTER (WHERE "resultCount" = 0) AS words_alone,
+         bool_or("correctedQuery" IS NOT NULL) AS corrected,
+         bool_or(relaxed) AS relaxed,
+         min("correctedQuery") AS correction,
+         max("createdAt") AS at
+  FROM "SearchEvent"
+  WHERE kind = 'SEARCH' AND query IS NOT NULL AND ${w}
+  GROUP BY "searchId"
+`;
+
+/** A row's filters as stored (jsonb as text), or null. */
+function filtersOf(text: unknown): Record<string, string> | null {
+  if (typeof text !== 'string') return null;
+  try {
+    const parsed = JSON.parse(text);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, string>)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The names of the companies rows' filters name: a page's `company` (its
+ * slug) and the Company filter's `employer` (an id). One read for all rows.
+ */
+async function withFilterNames<T extends { filters: Record<string, string> | null }>(
+  rows: T[]
+): Promise<Array<T & { filterNames: Record<string, string> }>> {
+  const slugs = new Set<string>();
+  const ids = new Set<string>();
+  for (const r of rows) {
+    if (r.filters?.company) slugs.add(r.filters.company.toLowerCase());
+    if (r.filters?.employer && /^[0-9a-f-]{36}$/i.test(r.filters.employer)) {
+      ids.add(r.filters.employer.toLowerCase());
+    }
+  }
+  const named =
+    slugs.size + ids.size > 0
+      ? await prisma.companyProfile
+          .findMany({
+            where: { OR: [{ slug: { in: [...slugs] } }, { id: { in: [...ids] } }] },
+            select: { id: true, slug: true, companyName: true },
+          })
+          .catch(() => [])
+      : [];
+  const bySlug = new Map(named.map((c) => [String(c.slug ?? '').toLowerCase(), c.companyName]));
+  const byId = new Map(named.map((c) => [c.id.toLowerCase(), c.companyName]));
+  return rows.map((r) => {
+    const names: Record<string, string> = {};
+    const company = r.filters?.company && bySlug.get(r.filters.company.toLowerCase());
+    const employer = r.filters?.employer && byId.get(r.filters.employer.toLowerCase());
+    if (company) names.company = company;
+    if (employer) names.employer = employer;
+    return { ...r, filterNames: names };
+  });
+}
+
+/**
+ * Searches whose words, as typed, found nothing: still nothing (the words
+ * alone found nothing either, or that wasn't recorded yet), or rescued by a
+ * correction. A search that only its filters emptied is in
+ * filtersLeftNothingQueries instead.
+ */
 export async function notFoundQueries(scope: SearchInsightsScope): Promise<NotFoundQuery[]> {
   const w = where(scope);
   const rows = await prisma.$queryRaw<Array<Record<string, unknown>>>`
-    WITH s AS (
-      SELECT "searchId", min(query) AS query, min(location) AS location,
-             min(coalesce("userId", "sessionId")) AS who,
-             bool_or("resultCount" = 0) AS nothing,
-             bool_or("correctedQuery" IS NOT NULL) AS corrected,
-             bool_or(relaxed) AS relaxed,
-             min("correctedQuery") AS correction,
-             max("createdAt") AS at
-      FROM "SearchEvent"
-      WHERE kind = 'SEARCH' AND query IS NOT NULL AND ${w}
-      GROUP BY "searchId"
-    )
+    WITH s AS (${searchesOf(w)})
     SELECT query, location,
            count(*) AS searches,
            count(DISTINCT who) AS people,
@@ -582,24 +786,134 @@ export async function notFoundQueries(scope: SearchInsightsScope): Promise<NotFo
            count(*) FILTER (WHERE corrected) AS corrected,
            count(*) FILTER (WHERE relaxed) AS relaxed,
            mode() WITHIN GROUP (ORDER BY correction) AS correction,
+           count(DISTINCT filters) AS filter_sets,
+           max(filters) AS filters,
            max(at) AS last_seen
     FROM s
-    WHERE nothing OR corrected OR relaxed
+    WHERE (nothing AND coalesce(words_alone, 0) = 0) OR corrected OR relaxed
     GROUP BY query, location
     ORDER BY searches DESC, people DESC, query
     LIMIT ${scope.limit}
   `;
-  return rows.map((r) => ({
-    query: String(r.query),
-    location: r.location === null ? null : String(r.location),
-    searches: num(r.searches),
-    people: num(r.people),
-    nothing: num(r.nothing),
-    corrected: num(r.corrected),
-    relaxed: num(r.relaxed),
-    usualCorrection: r.correction === null ? null : String(r.correction),
-    lastSeen: isoOf(r.last_seen),
-  }));
+  return withFilterNames(
+    rows.map((r) => {
+      const filterSets = num(r.filter_sets);
+      return {
+        query: String(r.query),
+        location: r.location === null ? null : String(r.location),
+        searches: num(r.searches),
+        people: num(r.people),
+        nothing: num(r.nothing),
+        corrected: num(r.corrected),
+        relaxed: num(r.relaxed),
+        usualCorrection: r.correction === null ? null : String(r.correction),
+        // One set for every search: shown; several: only how many
+        filters: filterSets === 1 ? filtersOf(r.filters) : null,
+        filterSets,
+        lastSeen: isoOf(r.last_seen),
+      };
+    })
+  );
+}
+
+export interface FiltersLeftNothingQuery extends SearchFiltersShown {
+  query: string;
+  location: string | null;
+  searches: number;
+  people: number;
+  /** What the words found alone, with no filter (the most seen) */
+  wordsAlone: number;
+  lastSeen: string;
+}
+
+/**
+ * Searches whose words find something, but nothing with the filters they
+ * ran with: a landing page narrower than the visitor expected (its company
+ * or role), or filters that rule out every match. One row per search as it
+ * ran: its words, place and filters.
+ */
+export async function filtersLeftNothingQueries(
+  scope: SearchInsightsScope
+): Promise<FiltersLeftNothingQuery[]> {
+  const w = where(scope);
+  const rows = await prisma.$queryRaw<Array<Record<string, unknown>>>`
+    WITH s AS (${searchesOf(w)})
+    SELECT query, location, filters,
+           count(*) AS searches,
+           count(DISTINCT who) AS people,
+           max(words_alone) AS words_alone,
+           max(at) AS last_seen
+    FROM s
+    WHERE nothing AND words_alone > 0
+    GROUP BY query, location, filters
+    ORDER BY searches DESC, people DESC, query
+    LIMIT ${scope.limit}
+  `;
+  return withFilterNames(
+    rows.map((r) => ({
+      query: String(r.query),
+      location: r.location === null ? null : String(r.location),
+      filters: filtersOf(r.filters),
+      filterSets: r.filters === null ? 0 : 1,
+      searches: num(r.searches),
+      people: num(r.people),
+      wordsAlone: num(r.words_alone),
+      lastSeen: isoOf(r.last_seen),
+    }))
+  );
+}
+
+export interface EmptyPageVisit extends SearchFiltersShown {
+  surface: SearchEventSurface;
+  /** The page's path ("/companies/capgemini/jobs/work-from-home-jobs"); null before 12 Nov 2026 */
+  path: string | null;
+  location: string | null;
+  /** Times it was opened and showed nothing */
+  visits: number;
+  people: number;
+  lastSeen: string;
+}
+
+/**
+ * Results pages opened without words that showed nothing: a landing page
+ * whose jobs have closed, a menu link with nothing behind it, or filters the
+ * visitor chose. One row per page, place and filters.
+ */
+export async function emptyPagesVisited(scope: SearchInsightsScope): Promise<EmptyPageVisit[]> {
+  const w = where(scope);
+  const rows = await prisma.$queryRaw<Array<Record<string, unknown>>>`
+    WITH s AS (
+      SELECT "searchId", min(surface::text) AS surface, max(path) AS path,
+             min(location) AS location, max(filters::text) AS filters,
+             min(coalesce("userId", "sessionId")) AS who,
+             bool_or("resultCount" = 0) AS nothing,
+             max("createdAt") AS at
+      FROM "SearchEvent"
+      WHERE kind = 'SEARCH' AND query IS NULL AND ${w}
+      GROUP BY "searchId"
+    )
+    SELECT surface, path, location, filters,
+           count(*) AS visits,
+           count(DISTINCT who) AS people,
+           max(at) AS last_seen
+    FROM s
+    WHERE nothing
+    GROUP BY surface, path, location, filters
+    ORDER BY visits DESC, last_seen DESC
+    LIMIT ${scope.limit}
+  `;
+  return withFilterNames(
+    rows.map((r) => ({
+      surface: String(r.surface) as SearchEventSurface,
+      path: r.path === null ? null : String(r.path),
+      location: r.location === null ? null : String(r.location),
+      filters: filtersOf(r.filters),
+      filterSets: r.filters === null ? 0 : 1,
+      visits: num(r.visits),
+      people: num(r.people),
+      lastSeen: isoOf(r.last_seen),
+    }))
+  );
 }
 
 export interface UnopenedQuery {
@@ -828,15 +1142,35 @@ async function convertedByJob(
 
 /** Everything a list tab shows at once (the page loads them together). */
 export async function searchInsightsLists(scope: SearchInsightsScope) {
-  const [top, trending, notFound, unopened, reformulations, opened] = await Promise.all([
+  const [
+    top,
+    trending,
+    notFound,
+    filtersLeftNothing,
+    emptyPages,
+    unopened,
+    reformulations,
+    opened,
+  ] = await Promise.all([
     topSearchQueries(scope),
     trendingSearchQueries(scope),
     notFoundQueries(scope),
+    filtersLeftNothingQueries(scope),
+    emptyPagesVisited(scope),
     unopenedQueries(scope),
     searchReformulations(scope),
     topOpenedResults(scope),
   ]);
-  return { top, trending, notFound, unopened, reformulations, opened };
+  return {
+    top,
+    trending,
+    notFound,
+    filtersLeftNothing,
+    emptyPages,
+    unopened,
+    reformulations,
+    opened,
+  };
 }
 
 // ═══════════════════════════════════════════════════════════════════════

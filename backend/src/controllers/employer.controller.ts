@@ -160,6 +160,10 @@ export const searchCandidates = async (req: Request, res: Response, next: NextFu
         hasMore: pg.page < pg.pages,
         // "Showing results for…": the words as corrected or loosened
         ...(result.search ? { search: result.search } : {}),
+        // Found nothing: what the words find with none of the filters (search insights)
+        ...('wordsAlone' in result && typeof result.wordsAlone === 'number'
+          ? { wordsAlone: result.wordsAlone }
+          : {}),
         facets: result.facets || {},
       },
     });
@@ -255,7 +259,10 @@ export const updateMyCompany = async (req: Request, res: Response, next: NextFun
       throw new AppError('Not authorized', 401);
     }
 
-    const profile = await employerService.updateProfile(req.user.id, req.body);
+    // The employer's own save: the company must have an account type (as onboarding asks)
+    const profile = await employerService.updateProfile(req.user.id, req.body, {
+      requireAccountType: true,
+    });
 
     res.status(200).json({
       status: 'success',

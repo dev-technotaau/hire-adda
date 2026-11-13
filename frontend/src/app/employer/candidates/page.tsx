@@ -854,6 +854,7 @@ export default function CandidateSearchPage() {
       location: filters.location,
       correctedQuery: pagination?.search?.correctedQuery,
       relaxed: pagination?.search?.relaxed,
+      wordsAlone: pagination?.wordsAlone,
     },
   );
 

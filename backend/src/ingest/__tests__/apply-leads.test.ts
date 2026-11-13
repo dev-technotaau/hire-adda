@@ -38,6 +38,24 @@ describe('the guest form, from the header', () => {
     ).toEqual({ name: 'आशा', email: 'a@b.in', location: 'पुणे' });
   });
 
+  it('keeps a mobile number given, as E.164, and none when it is left out', () => {
+    expect(
+      parseApplyLeadHeader(header({ name: 'Asha Rao', email: 'a@b.in', mobile: '+91 98765 43210' }))
+    ).toEqual({ name: 'Asha Rao', email: 'a@b.in', location: null, mobile: '+919876543210' });
+    expect(
+      parseApplyLeadHeader(header({ name: 'Asha Rao', email: 'a@b.in', mobile: null }))
+    ).toEqual({ name: 'Asha Rao', email: 'a@b.in', location: null });
+    expect(parseApplyLeadHeader(header({ name: 'Asha Rao', email: 'a@b.in', mobile: '' }))).toEqual(
+      { name: 'Asha Rao', email: 'a@b.in', location: null }
+    );
+  });
+
+  it('refuses a mobile number that is not one, as a sign-up does', () => {
+    expect(
+      parseApplyLeadHeader(header({ name: 'Asha Rao', email: 'a@b.in', mobile: '12345' }))
+    ).toBeNull();
+  });
+
   it('is refused when missing, malformed, invalid or too long', () => {
     expect(parseApplyLeadHeader(undefined)).toBeNull();
     expect(parseApplyLeadHeader('not base64 json')).toBeNull();
@@ -70,6 +88,79 @@ describe('recording who went through', () => {
           surface: 'detail',
           ipHash: 'ip-hash',
         }),
+      })
+    );
+  });
+
+  describe("a candidate's mobile number", () => {
+    const candidate = (
+      mobileNumber: string | null,
+      profile: { phone: string | null; alternatePhone: string | null } | null
+    ) => ({
+      role: 'CANDIDATE',
+      firstName: 'Ravi',
+      lastName: 'Kumar',
+      email: 'ravi@example.com',
+      mobileNumber,
+      candidateProfile: profile && {
+        currentLocation: null,
+        city: null,
+        state: null,
+        ...profile,
+      },
+    });
+    const keptMobile = () => {
+      const calls = prisma.externalApplyLead.upsert.mock.calls;
+      const last = calls[calls.length - 1]?.[0] as { create: { mobileNumber: unknown } };
+      return last.create.mobileNumber;
+    };
+
+    it("is the account's first", async () => {
+      prisma.user.findUnique.mockResolvedValue(
+        candidate('+919876500001', { phone: '+919876500002', alternatePhone: '+919876500003' })
+      );
+      await recordApplyLead({ ...base, userId: 'cand-1', guest: null });
+      expect(keptMobile()).toBe('+919876500001');
+    });
+
+    it("else the profile's phone, read as E.164", async () => {
+      prisma.user.findUnique.mockResolvedValue(
+        candidate(null, { phone: '98765 00002', alternatePhone: '+919876500003' })
+      );
+      await recordApplyLead({ ...base, userId: 'cand-1', guest: null });
+      expect(keptMobile()).toBe('+919876500002');
+    });
+
+    it("else the profile's alternate number", async () => {
+      prisma.user.findUnique.mockResolvedValue(
+        candidate(null, { phone: null, alternatePhone: '+919876500003' })
+      );
+      await recordApplyLead({ ...base, userId: 'cand-1', guest: null });
+      expect(keptMobile()).toBe('+919876500003');
+    });
+
+    it('else none', async () => {
+      prisma.user.findUnique.mockResolvedValue(candidate(null, null));
+      await recordApplyLead({ ...base, userId: 'cand-1', guest: null });
+      expect(keptMobile()).toBeNull();
+    });
+  });
+
+  it("keeps a guest's mobile number from the form", async () => {
+    await recordApplyLead({
+      ...base,
+      userId: null,
+      guest: {
+        name: 'Asha Rao',
+        email: 'asha@example.com',
+        location: null,
+        mobile: '+919876543210',
+      },
+    });
+    expect(prisma.externalApplyLead.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        create: expect.objectContaining({ mobileNumber: '+919876543210' }),
+        update: expect.objectContaining({ mobileNumber: '+919876543210' }),
       })
     );
   });

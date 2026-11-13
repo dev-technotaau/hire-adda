@@ -37,6 +37,7 @@ import {
   PUBLISH_MODE_LABEL,
   optionsOf,
 } from '@/components/super-admin/external-jobs/labels';
+import TimePicker from '@/components/ui/TimePicker';
 
 /** Global caps, ranking, search engines, quiet hours, defaults, the counsel gate and notification choices (master §9.1). */
 export default function SettingsPage() {
@@ -537,23 +538,25 @@ function GlobalForm({ s, live, canEdit }: { s: GlobalSettings; live: number; can
             />
           </Field>
           <Field label="Quiet from (IST)">
-            <input
-              type="time"
-              className={inputCls}
-              disabled={disabled || !d.quietHours.enabled}
+            <TimePicker
               value={d.quietHours.start}
-              onChange={(e) =>
-                setD({ ...d, quietHours: { ...d.quietHours, start: e.target.value } })
-              }
+              onChange={(v) => setD({ ...d, quietHours: { ...d.quietHours, start: v } })}
+              disabled={disabled || !d.quietHours.enabled}
+              ariaLabel="Quiet from (IST)"
+              minuteStep={1}
+              inputSize="sm"
+              className="h-9"
             />
           </Field>
           <Field label="Quiet until (IST)">
-            <input
-              type="time"
-              className={inputCls}
-              disabled={disabled || !d.quietHours.enabled}
+            <TimePicker
               value={d.quietHours.end}
-              onChange={(e) => setD({ ...d, quietHours: { ...d.quietHours, end: e.target.value } })}
+              onChange={(v) => setD({ ...d, quietHours: { ...d.quietHours, end: v } })}
+              disabled={disabled || !d.quietHours.enabled}
+              ariaLabel="Quiet until (IST)"
+              minuteStep={1}
+              inputSize="sm"
+              className="h-9"
             />
           </Field>
           <Field label="Reviews on unclaimed company pages">

@@ -4,7 +4,9 @@ import { notFound, permanentRedirect } from 'next/navigation';
 import { jobSlugTag } from '@/lib/cache-tags';
 import { htmlToText } from '@/lib/html-text';
 import PublicLayout from '@/components/layout/PublicLayout';
-import PublicJobListingShell from '@/components/job-search/PublicJobListingShell';
+import PublicJobListingShell, {
+  type PresetChip,
+} from '@/components/job-search/PublicJobListingShell';
 import PublicJobDetailView from '@/components/job-search/PublicJobDetailView';
 import JsonLd from '@/components/seo/JsonLd';
 import {
@@ -28,6 +30,7 @@ import {
   curatedSlugCandidates,
   indiaRedirect,
   placeName,
+  roleLabel,
   type JobSearchSlugMatch,
 } from '@/lib/job-slug-resolver';
 import { curatedHref } from '@/lib/curated-href';
@@ -36,6 +39,7 @@ import { fetchRelatedLandings, pageFacts, relatedLandings } from '@/lib/job-land
 import { fetchTopJobsForPreset, fetchTotalForPreset } from '@/lib/landing-search';
 import { fetchCuratedListing, type CuratedListing } from '@/services/curated.service';
 import { getPublicJobsFaqs } from '@/data/faqs';
+import FaqSection from '@/components/common/FaqSection';
 import type { PublicJobDetailResult } from '@/services/public-jobs.service';
 import type { ExternalJobInfo } from '@/types/job';
 
@@ -72,6 +76,31 @@ async function fetchJobBySlug(slug: string): Promise<PublicJobDetailResult | nul
  */
 function jobIndexable(external: ExternalJobInfo | null | undefined): boolean {
   return !external || external.seoMode !== 'NOINDEX';
+}
+
+/**
+ * A role page's role as a removable chip (the listing shows it): without it,
+ * every job of the page's place, or of its years of experience, or all jobs.
+ */
+function rolePresetChips(match: JobSearchSlugMatch): PresetChip[] {
+  switch (match.kind) {
+    case 'role':
+      return [{ key: 'role', label: roleLabel(match.role), without: '/jobs' }];
+    case 'role-city':
+      return [{ key: 'role', label: roleLabel(match.role), without: `/jobs/in/${match.city}` }];
+    case 'role-experience':
+      return [
+        {
+          key: 'role',
+          label: roleLabel(match.role),
+          without: `/jobs/jobs-for-${match.experienceYears}-years-experience${
+            match.city ? `-in-${match.city}` : ''
+          }`,
+        },
+      ];
+    default:
+      return [];
+  }
 }
 
 /** The curated listing behind a landing page, when it has one. */
@@ -324,7 +353,8 @@ export default async function JobsCatchAllPage({
           hiringOrganizationName: j.company?.companyName ?? 'Hire Adda',
         })),
     ),
-    // FAQPage on every listing variant — boosts AEO/SERP rich results.
+    // FAQPage on every listing variant, the same questions the page shows
+    // (FaqSection at the end).
     faqPageSchema(faqs.map((f) => ({ question: f.question, answer: f.answer }))),
   );
 
@@ -334,6 +364,7 @@ export default async function JobsCatchAllPage({
       <PaginationLinks prev={prevHref} next={nextHref} />
       <PublicJobListingShell
         initialFilters={preset}
+        presetChips={rolePresetChips(match)}
         heroH1={hero.h1}
         heroSubtitle={hero.subtitle}
         seoIntro={seoIntro}
@@ -405,6 +436,10 @@ export default async function JobsCatchAllPage({
           </div>
         </nav>
       )}
+
+      {/* ── FAQ ── the questions the FAQPage JSON-LD above lists, shown
+          (13 Nov 2026). Server-rendered, every answer in the HTML. */}
+      <FaqSection faqs={faqs} />
     </PublicLayout>
   );
 }

@@ -57,6 +57,7 @@ import {
   type IntegritySettings,
   type Severity,
 } from '@/types/company-integrity';
+import DatePicker from '@/components/ui/DatePicker';
 
 /**
  * Super Admin → Company Integrity: duplicate and impersonating companies.
@@ -1087,11 +1088,14 @@ function AddBlockModal({ onClose }: { onClose: () => void }) {
           />
         </Field>
         <Field label="Expires (optional)">
-          <input
-            type="date"
-            className={inputCls}
+          <DatePicker
             value={expiresAt}
-            onChange={(e) => setExpiresAt(e.target.value)}
+            onChange={setExpiresAt}
+            clearable
+            ariaLabel="Expires"
+            placeholder="Never"
+            inputSize="sm"
+            className="h-9"
           />
         </Field>
       </div>
