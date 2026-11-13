@@ -53222,21 +53222,41 @@ the snapshot repository needs, and hands it to the main container through a 1 Mi
 
 #### Main container
 
-The container command installs two plugins idempotently before handing off to the normal entry
-point — this is what makes S3 snapshots and Prometheus metrics available without a custom image:
+The container command installs two plugins at every start before handing off to the normal entry
+point. This is what makes S3 snapshots and Prometheus metrics available without a custom image.
+
+- **From copies on the data volume.** It installs them from copies kept there (`.plugin-cache`).
+- **A missing copy is downloaded once.** Both downloads run at the same time and are bounded (about a
+  minute at worst), so the node still starts within its liveness window.
+- **A failed download** leaves the node starting without that plugin until its next start.
+- **History.** Until 13 Nov 2026 both plugins were downloaded at every start. On 6 Nov the GitHub
+  download failed on both nodes, and the metrics went unscraped for a week.
 
 ```yaml
 command:
   - sh
   - -c
   - |
-    # Install plugins (idempotent — skips if already installed)
-    if ! bin/opensearch-plugin list | grep -q repository-s3; then
-      bin/opensearch-plugin install --batch repository-s3
-    fi
-    if ! bin/opensearch-plugin list | grep -q prometheus-exporter; then
-      bin/opensearch-plugin install --batch https://github.com/Aiven-Open/prometheus-exporter-plugin-for-opensearch/releases/download/2.18.0.0/prometheus-exporter-2.18.0.0.zip
-    fi
+    CACHE=/usr/share/opensearch/data/.plugin-cache
+    mkdir -p "$CACHE"
+    fetch_plugin() {
+      [ -s "$CACHE/$1" ] && return 0
+      curl -fsSL --connect-timeout 10 --max-time 30 --retry 1 --retry-delay 3 \
+        -o "$CACHE/$1.part" "$2" && mv "$CACHE/$1.part" "$CACHE/$1" || rm -f "$CACHE/$1.part"
+    }
+    add_plugin() {
+      bin/opensearch-plugin list | grep -qx "$1" && return 0
+      [ -s "$CACHE/$2" ] && bin/opensearch-plugin install --batch "file://$CACHE/$2" && return 0
+      rm -f "$CACHE/$2"
+      echo "WARNING: plugin $1 not installed; it is tried again at the next start"
+    }
+    fetch_plugin repository-s3-2.18.0.zip \
+      https://artifacts.opensearch.org/releases/plugins/repository-s3/2.18.0/repository-s3-2.18.0.zip &
+    fetch_plugin prometheus-exporter-2.18.0.0.zip \
+      https://github.com/Aiven-Open/prometheus-exporter-plugin-for-opensearch/releases/download/2.18.0.0/prometheus-exporter-2.18.0.0.zip &
+    wait
+    add_plugin repository-s3 repository-s3-2.18.0.zip
+    add_plugin prometheus-exporter prometheus-exporter-2.18.0.0.zip
     # Copy S3 keystore from init container (after S3 plugin is installed)
     if [ -f /keystore-init/opensearch.keystore ]; then
       cp /keystore-init/opensearch.keystore config/opensearch.keystore
@@ -55340,15 +55360,16 @@ The exporters these selectors depend on are real, co-located sidecars, not assum
 
 - **Redis** — `redis/statefulset.yaml` runs `redis-exporter` alongside the server with `REDIS_ADDR=redis://localhost:6379` and `REDIS_PASSWORD` read from `backend-config`, exposing named port `metrics` on 9121, requesting 16 Mi/10 m and limited to 32 Mi/50 m. The pod also carries `prometheus.io/scrape: 'true'` and `prometheus.io/port: '9121'` annotations for annotation-based discovery in non-Operator setups.
 - **Kafka** — `kafka/statefulset.yaml` runs `kafka-exporter` with `--kafka.server=localhost:9092` and `--topic.filter=ha\..*|hire-adda\..*`, named port `metrics` on 9308, 24 Mi/15 m requests, 64 Mi/50 m limits, `readOnlyRootFilesystem: true` and all capabilities dropped.
-- **OpenSearch** — `opensearch/statefulset.yaml` installs the Prometheus exporter plugin idempotently at container start before handing off to the entrypoint:
+- **OpenSearch** — `opensearch/statefulset.yaml` installs the Prometheus exporter plugin at container start, before handing off to the entrypoint. It installs from a copy kept on the data volume (`.plugin-cache`), which is downloaded once from the plugin's GitHub release:
 
   ```sh
-  if ! bin/opensearch-plugin list | grep -q prometheus-exporter; then
-    bin/opensearch-plugin install --batch https://github.com/Aiven-Open/prometheus-exporter-plugin-for-opensearch/releases/download/2.18.0.0/prometheus-exporter-2.18.0.0.zip
-  fi
+  fetch_plugin prometheus-exporter-2.18.0.0.zip \
+    https://github.com/Aiven-Open/prometheus-exporter-plugin-for-opensearch/releases/download/2.18.0.0/prometheus-exporter-2.18.0.0.zip &
+  wait
+  add_plugin prometheus-exporter prometheus-exporter-2.18.0.0.zip
   ```
 
-  which is what makes `/_prometheus/metrics` on the existing `http` port (9200) a valid scrape path.
+  This is what makes `/_prometheus/metrics` on the existing `http` port (9200) a valid scrape path. A node can start without the plugin when its download failed and there was no copy yet. It then shows as `TargetDown` for `job="opensearch"` until its next start.
 
 - **Fluent Bit** — the Helm release turns on its own ServiceMonitor (`serviceMonitor.enabled: true`, `namespace: monitoring`, `interval: 30s`, `scrapeTimeout: 10s`, label `release: kube-prometheus-stack`) so Fluent Bit's `/api/v2/metrics` counters feed the log-pipeline alerts in §34.7.4.
 
@@ -57893,16 +57914,17 @@ Credentials come from Secret `backup-r2-credentials`. The shared volume is
 `emptyDir: { sizeLimit: 1Mi }`, mounted read-write in the init container and read-only in
 the main container.
 
-The main container's command installs plugins idempotently and adopts the keystore before
-handing off to the normal entrypoint:
+The main container's command installs plugins from copies kept on the data volume (a missing
+copy is downloaded once, bounded) and adopts the keystore before handing off to the normal
+entrypoint:
 
 ```sh
-if ! bin/opensearch-plugin list | grep -q repository-s3; then
-  bin/opensearch-plugin install --batch repository-s3
-fi
-if ! bin/opensearch-plugin list | grep -q prometheus-exporter; then
-  bin/opensearch-plugin install --batch https://github.com/Aiven-Open/prometheus-exporter-plugin-for-opensearch/releases/download/2.18.0.0/prometheus-exporter-2.18.0.0.zip
-fi
+CACHE=/usr/share/opensearch/data/.plugin-cache
+fetch_plugin repository-s3-2.18.0.zip https://artifacts.opensearch.org/releases/plugins/repository-s3/2.18.0/repository-s3-2.18.0.zip &
+fetch_plugin prometheus-exporter-2.18.0.0.zip https://github.com/Aiven-Open/prometheus-exporter-plugin-for-opensearch/releases/download/2.18.0.0/prometheus-exporter-2.18.0.0.zip &
+wait
+add_plugin repository-s3 repository-s3-2.18.0.zip
+add_plugin prometheus-exporter prometheus-exporter-2.18.0.0.zip
 if [ -f /keystore-init/opensearch.keystore ]; then
   cp /keystore-init/opensearch.keystore config/opensearch.keystore
 fi

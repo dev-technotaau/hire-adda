@@ -108,13 +108,36 @@ spec:
             - sh
             - -c
             - |
-              # Install plugins (idempotent — skips if already installed)
-              if ! bin/opensearch-plugin list | grep -q repository-s3; then
-                bin/opensearch-plugin install --batch repository-s3
-              fi
-              if ! bin/opensearch-plugin list | grep -q prometheus-exporter; then
-                bin/opensearch-plugin install --batch https://github.com/Aiven-Open/prometheus-exporter-plugin-for-opensearch/releases/download/2.18.0.0/prometheus-exporter-2.18.0.0.zip
-              fi
+              # Plugins go in at every start (the image doesn't carry them), from
+              # copies kept on the data volume. On 6 Nov 2026 both nodes came up
+              # without the metrics plugin, its download from GitHub having
+              # failed, and went unscraped for a week. A missing copy is
+              # downloaded once, both at the same time and bounded (about a
+              # minute at worst; liveness gives a node about 3); a failed one
+              # leaves the node starting without that plugin, to try again at
+              # its next start. The versions follow the image tag (2.18.0, here
+              # and in keystore-init): change them together.
+              CACHE=/usr/share/opensearch/data/.plugin-cache
+              mkdir -p "$CACHE"
+              fetch_plugin() {
+                [ -s "$CACHE/$1" ] && return 0
+                curl -fsSL --connect-timeout 10 --max-time 30 --retry 1 --retry-delay 3 \
+                  -o "$CACHE/$1.part" "$2" && mv "$CACHE/$1.part" "$CACHE/$1" || rm -f "$CACHE/$1.part"
+              }
+              add_plugin() {
+                bin/opensearch-plugin list | grep -qx "$1" && return 0
+                [ -s "$CACHE/$2" ] && bin/opensearch-plugin install --batch "file://$CACHE/$2" && return 0
+                # A copy that won't install is dropped, to be downloaded again
+                rm -f "$CACHE/$2"
+                echo "WARNING: plugin $1 not installed; it is tried again at the next start"
+              }
+              fetch_plugin repository-s3-2.18.0.zip \
+                https://artifacts.opensearch.org/releases/plugins/repository-s3/2.18.0/repository-s3-2.18.0.zip &
+              fetch_plugin prometheus-exporter-2.18.0.0.zip \
+                https://github.com/Aiven-Open/prometheus-exporter-plugin-for-opensearch/releases/download/2.18.0.0/prometheus-exporter-2.18.0.0.zip &
+              wait
+              add_plugin repository-s3 repository-s3-2.18.0.zip
+              add_plugin prometheus-exporter prometheus-exporter-2.18.0.0.zip
               # Copy S3 keystore from init container (after S3 plugin is installed)
               if [ -f /keystore-init/opensearch.keystore ]; then
                 cp /keystore-init/opensearch.keystore config/opensearch.keystore
