@@ -1,0 +1,158 @@
+/**
+ * Backfill `WaMessage.templateCategory` on historical template rows.
+ *
+ *   npm run backfill:template-category -- --dry-run   # report only, writes nothing
+ *   npm run backfill:template-category                # write
+ *
+ * `templateCategory` was added after the first template sends had already gone
+ * out, so every row written before it exists carries NULL. That is not cosmetic:
+ *
+ *   - the per-contact 24h marketing cap counts with `templateCategory:'MARKETING'`
+ *     (see `countMarketingInWindow` in whatsapp-send.service), so NULL rows are
+ *     invisible to it and a contact can be sent past the cap;
+ *   - any marketing-volume reporting over that period under-counts.
+ *
+ * Two sources, in order of authority:
+ *
+ *   1. `pricingCategory` — what Meta ACTUALLY billed the message as. This is the
+ *      truth for that send, and it survives a later re-categorisation of the
+ *      template by Meta.
+ *   2. the `WaTemplate` row matched on name (+ language when it disambiguates) —
+ *      the only signal left for FAILED sends, which never got billed and so have
+ *      no pricingCategory at all.
+ *
+ * A row that matches neither is left NULL rather than guessed: a wrong category
+ * silently changes what the cap counts, which is worse than a known gap.
+ *
+ * Safe to re-run — it only ever touches rows that are still NULL.
+ */
+
+import { prisma, disconnectPrisma } from '../config/prisma';
+import type { WaTemplateCategory } from '@prisma/client';
+
+const DRY_RUN = process.argv.includes('--dry-run');
+
+/** Meta's pricing buckets -> template category. `service` is free-form, not a template. */
+const PRICING_TO_CATEGORY: Record<string, WaTemplateCategory> = {
+  marketing: 'MARKETING',
+  utility: 'UTILITY',
+  authentication: 'AUTHENTICATION',
+};
+
+interface Tally {
+  scanned: number;
+  fromPricing: number;
+  fromTemplate: number;
+  unresolved: number;
+}
+
+async function main(): Promise<void> {
+  const tally: Tally = { scanned: 0, fromPricing: 0, fromTemplate: 0, unresolved: 0 };
+
+  const rows = await prisma.waMessage.findMany({
+    where: { type: 'TEMPLATE', templateCategory: null },
+    select: {
+      id: true,
+      templateName: true,
+      templateLanguage: true,
+      pricingCategory: true,
+      status: true,
+    },
+  });
+  tally.scanned = rows.length;
+
+  if (rows.length === 0) {
+    console.info('nothing to do — no TEMPLATE rows with a NULL templateCategory');
+    return;
+  }
+
+  // One read of the template table; names are few and the map is reused per row.
+  //
+  // Keys join name and language on U+0000, written as an escape so no literal
+  // NUL lands in this source file — git classifies a file containing one as
+  // binary and stops producing diffs for it. NUL is the separator rather than a
+  // space or a dash because it is the one character a template name and a
+  // language tag can never contain, so `a b`+`c` cannot collide with `a`+`b c`.
+  const templates = await prisma.waTemplate.findMany({
+    select: { name: true, language: true, category: true },
+  });
+  const byNameLang = new Map<string, WaTemplateCategory>();
+  const byName = new Map<string, WaTemplateCategory | null>();
+  for (const t of templates) {
+    byNameLang.set(`${t.name}\u0000${t.language}`, t.category);
+    // A name carrying two different categories across languages cannot be
+    // resolved by name alone — record the ambiguity as null so it is skipped
+    // rather than resolved to whichever row happened to be read last.
+    const seen = byName.get(t.name);
+    byName.set(t.name, seen === undefined ? t.category : seen === t.category ? seen : null);
+  }
+
+  /** Group ids by the category to write, so this is a handful of updateMany calls. */
+  const updates = new Map<WaTemplateCategory, string[]>();
+  const push = (cat: WaTemplateCategory, id: string): void => {
+    const list = updates.get(cat);
+    if (list) list.push(id);
+    else updates.set(cat, [id]);
+  };
+
+  for (const row of rows) {
+    const billed = row.pricingCategory
+      ? PRICING_TO_CATEGORY[row.pricingCategory.toLowerCase()]
+      : undefined;
+    if (billed) {
+      push(billed, row.id);
+      tally.fromPricing++;
+      continue;
+    }
+    if (row.templateName) {
+      const exact = row.templateLanguage
+        ? byNameLang.get(`${row.templateName}\u0000${row.templateLanguage}`)
+        : undefined;
+      const resolved = exact ?? byName.get(row.templateName) ?? null;
+      if (resolved) {
+        push(resolved, row.id);
+        tally.fromTemplate++;
+        continue;
+      }
+    }
+    tally.unresolved++;
+  }
+
+  console.info(`scanned                 : ${tally.scanned}`);
+  console.info(`resolved via pricing    : ${tally.fromPricing}`);
+  console.info(`resolved via template   : ${tally.fromTemplate}`);
+  console.info(`left NULL (unresolved)  : ${tally.unresolved}`);
+  for (const [cat, ids] of updates) console.info(`  -> ${cat}: ${ids.length}`);
+
+  if (DRY_RUN) {
+    console.info('\n--dry-run: nothing written');
+    return;
+  }
+
+  let written = 0;
+  for (const [cat, ids] of updates) {
+    // Re-assert `templateCategory: null` in the filter so a concurrent writer
+    // that already set a category wins over this backfill.
+    const res = await prisma.waMessage.updateMany({
+      where: { id: { in: ids }, templateCategory: null },
+      data: { templateCategory: cat },
+    });
+    written += res.count;
+  }
+  console.info(`\nrows written            : ${written}`);
+}
+
+async function run(): Promise<void> {
+  let code = 1;
+  try {
+    await main();
+    code = 0;
+  } catch (err) {
+    console.error('[backfill] aborted:', err);
+  } finally {
+    await disconnectPrisma().catch(() => {});
+  }
+  process.exit(code);
+}
+
+void run();

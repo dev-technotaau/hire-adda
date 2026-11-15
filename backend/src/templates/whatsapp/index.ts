@@ -1531,3 +1531,66 @@ export const teamJoinRequestWhatsapp = (
   ],
   text: `New request to join ${companyName} on Hire Adda from ${requesterName}. Answer it: ${requestsUrl}`,
 });
+
+/**
+ * A candidate's profile has not been updated for months (UTILITY): the date it
+ * was last saved, and a link to it. Sent with the profile reminders: the
+ * stale-profile one at most every 90 days, the untouched-profile one once a year.
+ *
+ * A notice about the person's own account and nothing more. Meta filed the
+ * first wording (`profile_update_reminder`: "Employers see it as it was saved
+ * then. Tap below to review…", button "Update Profile") as MARKETING: a nudge
+ * to come back and act is re-engagement. So no benefit, no request, and a
+ * "View" button.
+ */
+export const profileLastUpdatedWhatsapp = (
+  lastUpdated: string,
+  profileUrl: string
+): WhatsappTemplate => ({
+  templateName: 'profile_last_updated',
+  languageCode: 'en',
+  components: [
+    { type: 'body', parameters: [{ type: 'text', text: oneLine(lastUpdated) }] },
+    {
+      type: 'button',
+      sub_type: 'url',
+      index: '0',
+      parameters: [{ type: 'text', text: urlPath(profileUrl) }],
+    },
+  ],
+  text: `Your Hire Adda candidate profile was last updated on ${lastUpdated}. It shows the job, skills and resume saved on that date. View it: ${profileUrl}`,
+});
+
+/**
+ * An employer's company registration is incomplete (UTILITY): the company (or
+ * "your company"), the details still missing ("industry and PAN"), and a link
+ * to it. With the first and the last of the employer set-up reminders.
+ *
+ * An account status notice, the way a KYC-pending notice is. Meta filed the
+ * first wording (`employer_setup_unfinished`: "is not finished yet. Tap below
+ * to add…", button "Finish Set-up") as MARKETING.
+ */
+export const companyRegistrationIncompleteWhatsapp = (
+  companyName: string,
+  missing: string,
+  registrationUrl: string
+): WhatsappTemplate => ({
+  templateName: 'company_registration_incomplete',
+  languageCode: 'en',
+  components: [
+    {
+      type: 'body',
+      parameters: [
+        { type: 'text', text: oneLine(companyName) },
+        { type: 'text', text: oneLine(missing) },
+      ],
+    },
+    {
+      type: 'button',
+      sub_type: 'url',
+      index: '0',
+      parameters: [{ type: 'text', text: urlPath(registrationUrl) }],
+    },
+  ],
+  text: `The registration of ${companyName} on Hire Adda is incomplete. Details still missing: ${missing}. They can be added here: ${registrationUrl}`,
+});

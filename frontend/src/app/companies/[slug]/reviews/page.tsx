@@ -24,6 +24,7 @@ import { generateMetadata as buildMetadata } from '@/components/common/SEO';
 import FaqSection from '@/components/common/FaqSection';
 import { companySlugTag } from '@/lib/cache-tags';
 import ReviewsClient from './ReviewsClient';
+import { serverRenderHeaders } from '@/lib/server-api';
 
 export const revalidate = 300;
 
@@ -83,6 +84,7 @@ async function fetchCompanyBySlug(slug: string): Promise<CompanyDetailLite | nul
     process.env.NEXT_PUBLIC_API_URL ||
     'http://localhost:5000/api/v1';
   const res = await fetch(`${apiBase}/public/companies/${encodeURIComponent(slug)}`, {
+    headers: serverRenderHeaders(),
     next: { revalidate: 300, tags: [companySlugTag(slug)] },
   });
   if (res.status === 404) return null;
@@ -117,7 +119,7 @@ async function fetchStats(slug: string): Promise<InitialStats | null> {
     const res = await fetch(
       `${apiBase}/public/companies/${encodeURIComponent(slug)}/reviews/stats`,
       // Dropped when a review is published, moderated, flagged or deleted
-      { next: { revalidate: 300, tags: [companySlugTag(slug)] } },
+      { headers: serverRenderHeaders(), next: { revalidate: 300, tags: [companySlugTag(slug)] } },
     );
     if (!res.ok) return null;
     const body = await res.json();
@@ -150,7 +152,7 @@ async function fetchTopReviews(slug: string): Promise<InitialList | null> {
       `${apiBase}/public/companies/${encodeURIComponent(slug)}/reviews?limit=10&sort=helpful`,
       // Dropped when a review is published, moderated, flagged or deleted;
       // helpful votes reorder it within the five minutes
-      { next: { revalidate: 300, tags: [companySlugTag(slug)] } },
+      { headers: serverRenderHeaders(), next: { revalidate: 300, tags: [companySlugTag(slug)] } },
     );
     if (!res.ok) return null;
     const body = await res.json();

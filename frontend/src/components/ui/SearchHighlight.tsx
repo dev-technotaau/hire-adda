@@ -6,14 +6,30 @@ import {
   type SearchHighlights,
 } from '@/lib/search-highlight';
 
+/**
+ * Which way text reads. `'auto'` takes it from the text's first letter, the
+ * right answer for something a person wrote in a language we can't know:
+ * Arabic or Urdu in a container that declares nothing renders left to right,
+ * punctuation on the wrong end.
+ */
+export type TextDirection = 'auto' | 'ltr' | 'rtl';
+
 /** How a matched word looks wherever results are marked. */
 export const MARK_CLASS =
   'rounded-[3px] bg-amber-200/60 px-0.5 -mx-0.5 font-semibold text-inherit [box-decoration-break:clone] [-webkit-box-decoration-break:clone]';
 
 /** Parts of text, the marked ones in <mark>. Text only: nothing is set as HTML. */
-export function MarkedText({ parts, className }: { parts: MarkedPart[]; className?: string }) {
+export function MarkedText({
+  parts,
+  className,
+  dir,
+}: {
+  parts: MarkedPart[];
+  className?: string;
+  dir?: TextDirection;
+}) {
   return (
-    <span className={className}>
+    <span className={className} dir={dir}>
       {parts.map((part, i) =>
         part.marked ? (
           <mark key={i} className={MARK_CLASS}>
@@ -35,6 +51,8 @@ interface SearchHighlightProps {
   /** The words searched for, marked at word starts where the search marked nothing */
   query?: string | null;
   className?: string;
+  /** `'auto'` for text someone else wrote (a customer's name or message) */
+  dir?: TextDirection;
 }
 
 /**
@@ -43,10 +61,21 @@ interface SearchHighlightProps {
  * text shown, else the typed words where a word starts with them
  * (lib/search-highlight.ts).
  */
-export default function SearchHighlight({ text, marked, query, className }: SearchHighlightProps) {
+export default function SearchHighlight({
+  text,
+  marked,
+  query,
+  className,
+  dir,
+}: SearchHighlightProps) {
   const parts = highlightParts(text, marked, query);
-  if (!parts) return <span className={className}>{text}</span>;
-  return <MarkedText parts={parts} className={className} />;
+  if (!parts)
+    return (
+      <span className={className} dir={dir}>
+        {text}
+      </span>
+    );
+  return <MarkedText parts={parts} className={className} dir={dir} />;
 }
 
 /**

@@ -57,6 +57,9 @@ export const INTERNAL_EVENTS = new Set([
   'company_follow',
   'contact_click',
   'share_click',
+  // Visitor analytics (16 Nov 2026): a page's script error, a window opened
+  'js_error',
+  'modal_open',
 ]);
 
 /**
@@ -67,7 +70,13 @@ export const INTERNAL_EVENTS = new Set([
 export const ANALYTICS_ONLY = new Set(['job_apply']);
 
 /** Events that are only Hire Adda's own record (no tag gets them) */
-export const FIRST_PARTY_ONLY = new Set(['session_start', 'tag_check', 'consent_update']);
+export const FIRST_PARTY_ONLY = new Set([
+  'session_start',
+  'tag_check',
+  'consent_update',
+  'js_error',
+  'modal_open',
+]);
 
 /** Events Hire Adda keeps (the backend's catalog; others go to the tags only) */
 export const FIRST_PARTY_EVENTS = new Set([

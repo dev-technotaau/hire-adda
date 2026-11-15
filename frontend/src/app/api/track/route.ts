@@ -3,6 +3,7 @@
  * (lib/analytics/first-party.ts; backend/src/tracking).
  *
  * POST: a page's batch of funnel steps, form events, clicks and conversions,
+ * and its page views and heatmap clicks (lib/analytics/page-tracker.ts),
  * sent with navigator.sendBeacon. Passed to the backend with the visitor's
  * auth cookies (a signed-in person's events are theirs), user agent (robots
  * aren't counted) and tracking header (consent, ids, source). Always 202,
@@ -16,8 +17,11 @@ import type { NextRequest } from 'next/server';
 import { NextResponse } from 'next/server';
 import { authenticatedBackendFetch, backendFetch } from '@/app/api/auth/_lib/proxy-helpers';
 
-/** Thirty events of a few hundred bytes each; anything bigger isn't ours */
-const MAX_BODY_BYTES = 32 * 1024;
+/**
+ * Thirty events of a few hundred bytes each, ten page views and sixty heatmap
+ * clicks (visitor analytics, 16 Nov 2026); anything bigger isn't ours
+ */
+const MAX_BODY_BYTES = 64 * 1024;
 const CONFIG_TTL_MS = 60_000;
 
 // The same for every visitor (module state is shared across users: nothing personal here)

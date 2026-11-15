@@ -10,6 +10,7 @@ import {
   IngestTrigger,
   JobOrigin,
   JobReportStatus,
+  JobBoardStatus,
   JobScheduledRunStatus,
   JobSourceStatus,
   JobStatus,
@@ -20,6 +21,8 @@ import { redis } from '../config/redis';
 import logger from '../config/logger';
 import { ingestDispatchQueue } from './queues';
 import { dispatchDue } from './scheduler/dispatcher';
+import { boardSourceFreshness, type BoardTiming } from './scheduler/board-freshness';
+import { usesBoards } from './connectors/registry';
 import { requeueLostRuns } from './scheduler/lost-runs';
 import { ttlSweep } from './reconcile/expiry';
 import { runStaleFuse } from './reconcile/stale-fuse';
@@ -326,6 +329,8 @@ async function updateGauges(): Promise<void> {
     select: {
       id: true,
       key: true,
+      kind: true,
+      config: true,
       status: true,
       lastSuccessAt: true,
       circuitOpenUntil: true,
@@ -336,15 +341,41 @@ async function updateGauges(): Promise<void> {
     },
   });
   const count = new Map(perSource.map((p) => [p.sourceId, p._count._all]));
+  // The active sources' active boards, which judge a source with boards
+  const boardsOf = new Map<string, BoardTiming[]>();
+  for (const b of await prisma.jobSourceBoard.findMany({
+    where: {
+      sourceId: { in: keys.filter((s) => s.status === JobSourceStatus.ACTIVE).map((s) => s.id) },
+      status: JobBoardStatus.ACTIVE,
+    },
+    select: {
+      sourceId: true,
+      cadenceMinutes: true,
+      lastSuccessAt: true,
+      nextRunAt: true,
+      consecutiveFailures: true,
+      pausedUntil: true,
+    },
+  })) {
+    boardsOf.set(b.sourceId, [...(boardsOf.get(b.sourceId) ?? []), b]);
+  }
+  const now = new Date();
   for (const s of keys) {
     ingestActiveJobs.set({ source: s.key }, count.get(s.id) ?? 0);
     // Freshness from the database, so the SourceSilent alert survives a worker
     // restart and stops for a paused source (or one fetched on no schedule).
+    // A source with boards goes by its boards: their latest successful read,
+    // and the shortest gap planned for a healthy one (board-freshness.ts).
     const fetch = s.operations[0];
     if (s.status === JobSourceStatus.ACTIVE && fetch?.enabled && fetch.intervalMinutes) {
-      ingestCadenceSeconds.set({ source: s.key }, fetch.intervalMinutes * 60);
-      if (s.lastSuccessAt) {
-        ingestLastSuccess.set({ source: s.key }, Math.floor(s.lastSuccessAt.getTime() / 1000));
+      const fresh = usesBoards(s)
+        ? boardSourceFreshness(boardsOf.get(s.id) ?? [], fetch.intervalMinutes, now)
+        : { lastSuccessAt: s.lastSuccessAt, cadenceMinutes: fetch.intervalMinutes };
+      ingestCadenceSeconds.set({ source: s.key }, fresh.cadenceMinutes * 60);
+      if (fresh.lastSuccessAt) {
+        ingestLastSuccess.set({ source: s.key }, Math.floor(fresh.lastSuccessAt.getTime() / 1000));
+      } else {
+        ingestLastSuccess.remove({ source: s.key });
       }
     } else {
       ingestCadenceSeconds.remove({ source: s.key });

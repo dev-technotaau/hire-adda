@@ -21,13 +21,12 @@ import { runAllowed } from '../engine';
 import type { RawJob } from '../types';
 import {
   ingestActiveJobs,
-  ingestCadenceSeconds,
   ingestCircuitOpen,
-  ingestLastSuccess,
   ingestRunDuration,
   ingestRunsTotal,
   ingestSuspectRuns,
 } from '../metrics';
+import { ROBOTS_DISALLOWED_REASON } from '../http/robots';
 import { IssueCollector } from './issues';
 import { loadRunContext, type RunContext } from './context';
 import { ItemProcessor } from './process';
@@ -72,6 +71,12 @@ const PROGRESS_EVERY_MS = 30_000;
 const LOCK_TTL_S = 10 * 60;
 const BOARD_CIRCUIT_AFTER = 5;
 const DEAD_BOARD_AFTER = 2;
+/**
+ * A board whose employer's robots.txt refuses us is asked again weekly. The
+ * employer has said no, which no retry changes: 17 Workday boards on 13 Nov
+ * 2026 each failed a run and raised a staff notice every day.
+ */
+const ROBOTS_RECHECK_MS = 7 * 86_400_000;
 
 function workDirFor(runId: string): string {
   const dir = path.join(process.env.INGEST_WORK_DIR ?? path.join(os.tmpdir(), 'ingest'), runId);
@@ -81,6 +86,28 @@ function workDirFor(runId: string): string {
 
 function circuitDelayMs(failures: number): number {
   return Math.min(15 * 60_000 * 2 ** Math.max(0, failures - BOARD_CIRCUIT_AFTER), 4 * 60 * 60_000);
+}
+
+/**
+ * A board run its employer's robots.txt refused before anything was read
+ * (FAILED). A refusal partway through (PARTIAL: some pages disallowed) is an
+ * ordinary failure: the board still reads, and shouldn't rest a week.
+ */
+function robotsRefused(outcome: RunOutcome, boardRun: boolean): boolean {
+  return (
+    boardRun &&
+    outcome.status === IngestRunStatus.FAILED &&
+    outcome.fetchError?.outcome === 'robots_disallowed'
+  );
+}
+
+/**
+ * The status the runs metric counts. A board run robots.txt refused is
+ * BLOCKED there, so the error-rate alert counts real failures only; the run
+ * itself stays FAILED, with the refusal as its issue.
+ */
+function runMetricStatus(outcome: RunOutcome, boardRun: boolean): string {
+  return robotsRefused(outcome, boardRun) ? 'BLOCKED' : outcome.status;
 }
 
 interface RunOutcome {
@@ -260,7 +287,7 @@ async function startRun(runId: string, lane: RunLane, priority: number): Promise
     ingestRunsTotal.inc({
       source: ctx.source.key,
       operation: run.operation,
-      status: outcome.status,
+      status: runMetricStatus(outcome, Boolean(ctx.board)),
     });
     ingestRunDuration.observe(
       { source: ctx.source.key, operation: run.operation },
@@ -661,18 +688,10 @@ async function afterRun(ctx: RunContext, run: JobIngestRun, outcome: RunOutcome)
           }),
         },
       });
-      ingestLastSuccess.set({ source: source.key }, Math.floor(now.getTime() / 1000));
+      // The SourceSilent gauges (last success, cadence) are housekeeping's,
+      // set every minute from the database: a run here set them from itself
+      // alone, a resting board's run to the source's 60-minute interval.
       ingestCircuitOpen.set({ target: `source:${source.key}` }, 0);
-      const op = await prisma.jobSourceOperation.findUnique({
-        where: {
-          sourceId_operation: { sourceId: source.id, operation: IngestOperation.FETCH_NEW },
-        },
-        select: { intervalMinutes: true },
-      });
-      ingestCadenceSeconds.set(
-        { source: source.key },
-        (board?.cadenceMinutes ?? op?.intervalMinutes ?? 60) * 60
-      );
       ingestActiveJobs.set(
         { source: source.key },
         await prisma.externalJobLink.count({
@@ -686,6 +705,10 @@ async function afterRun(ctx: RunContext, run: JobIngestRun, outcome: RunOutcome)
   const err = outcome.fetchError;
   const blocked = Boolean(err?.blocked);
   const retryAfter = err?.retryAfterMs;
+  // The employer's robots.txt refuses this board: respected, asked again in a
+  // week. A board that was refusing at its last run already has its notice.
+  const refused = robotsRefused(outcome, Boolean(board));
+  const stillRefusing = refused && Boolean(board?.lastError?.includes(ROBOTS_DISALLOWED_REASON));
   if (board) {
     const failures = board.consecutiveFailures + 1;
     const notFound = err?.outcome === 'not_found';
@@ -698,15 +721,17 @@ async function afterRun(ctx: RunContext, run: JobIngestRun, outcome: RunOutcome)
         lastErrorAt: now,
         lastError: outcome.errorMessage?.slice(0, 1000) ?? null,
         ...(dead ? { status: JobBoardStatus.DEAD } : {}),
-        ...(blocked || failures >= BOARD_CIRCUIT_AFTER
-          ? {
-              circuitOpenUntil: new Date(
-                now.getTime() + Math.max(circuitDelayMs(failures), retryAfter ?? 0)
-              ),
-            }
-          : retryAfter
-            ? { nextRunAt: new Date(now.getTime() + retryAfter) }
-            : {}),
+        ...(refused
+          ? { circuitOpenUntil: new Date(now.getTime() + ROBOTS_RECHECK_MS) }
+          : blocked || failures >= BOARD_CIRCUIT_AFTER
+            ? {
+                circuitOpenUntil: new Date(
+                  now.getTime() + Math.max(circuitDelayMs(failures), retryAfter ?? 0)
+                ),
+              }
+            : retryAfter
+              ? { nextRunAt: new Date(now.getTime() + retryAfter) }
+              : {}),
       },
     });
     if (dead) {
@@ -777,6 +802,17 @@ async function afterRun(ctx: RunContext, run: JobIngestRun, outcome: RunOutcome)
       link: `/super-admin/external-jobs/sources/${source.id}`,
       metadata: { sourceId: source.id },
     });
+  } else if (board && refused) {
+    // Once, when the refusal starts; the weekly re-checks raise nothing
+    if (!stillRefusing) {
+      await notifyAdmins({
+        kind: 'SOURCE_HEALTH',
+        title: `${source.displayName} · ${board.displayName ?? board.boardKey}: its robots.txt refuses us`,
+        message: `${outcome.errorMessage ?? ROBOTS_DISALLOWED_REASON}. We respect it and ask again once a week; its runs start again by themselves once it lets us in.`,
+        link: `/super-admin/external-jobs/runs/${run.id}`,
+        metadata: { sourceId: source.id, boardId: board.id },
+      });
+    }
   } else if (
     openSource ||
     (board && (blocked || board.consecutiveFailures + 1 === BOARD_CIRCUIT_AFTER))

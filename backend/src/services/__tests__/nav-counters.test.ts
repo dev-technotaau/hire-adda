@@ -96,6 +96,7 @@ const STAFF_KEYS = [
   'fraudFlags',
   'failedWebhooks',
   'auditAlerts',
+  'analyticsAlerts',
   'xjSourcesFailing',
   'xjBoardsToReview',
   'xjConnectRequests',

@@ -3,6 +3,8 @@ import { AuditService } from '../services/audit.service';
 import type { AuditChanges } from '../audit/diff';
 import { redactRequestBody } from '../audit/redact';
 import { capturable, changesSince, snapshot, type Snapshot } from '../audit/capture';
+import logger from '../config/logger';
+import { redis } from '../config/redis';
 
 /** Route parameters and query values that are secrets: never an entity id, never kept in clear. */
 const SECRET_PARAMS = new Set(['token', 'secret', 'otp', 'password', 'signature', 'code']);
@@ -51,6 +53,58 @@ export interface AuditOptions {
   actorFromResponse?: boolean;
   /** Body keys kept out besides the credentials and free text (audit/redact.ts) */
   redact?: string[];
+  /**
+   * Collapse repeats of the same (action, outcome, actor, record) into one entry
+   * for this many seconds. Only for routes the page fetches mechanically rather
+   * than on a deliberate action: every WhatsApp media bubble and gallery tile
+   * issues its own GET, so opening a conversation with 30 photos wrote 30
+   * entries, again on every reload. Keeps "who first opened this attachment,
+   * and when" — the part an investigation asks about — and drops the scroll
+   * noise. (From the WhatsApp Cloud Module.)
+   */
+  dedupeTtlSec?: number;
+  /**
+   * Route-specific fields added to the details, read from the request on the
+   * way in: the reference a DPDP data-access or erasure request arrived under,
+   * so "under what request was this erased" has an answer in the trail.
+   */
+  extraDetails?: (req: Request) => Record<string, unknown> | undefined;
+}
+
+/**
+ * WhatsApp subscriber identifiers, kept out of every entry on a WhatsApp record
+ * (a `Wa*` entity) besides the credentials and free text (audit/redact.ts): in
+ * the request body and in the before/after. A bulk import posts thousands of
+ * real numbers, and erasing a contact scrubs its row and messages but never the
+ * audit trail: an entry records THAT an import or an erasure happened, not who
+ * was in it. (From the WhatsApp Cloud Module.)
+ */
+const WA_SUBSCRIBER_KEYS = ['phone', 'phones', 'waid', 'contacts'];
+/** And on a contact: who the number belongs to, and what was collected about them */
+const WA_CONTACT_KEYS = ['name', 'profilename', 'attributes', 'consentevidence', 'ctwaclid'];
+
+function hiddenKeys(entity: string, redact: string[] = []): string[] {
+  if (!/^Wa[A-Z]/.test(entity)) return redact;
+  return [...redact, ...WA_SUBSCRIBER_KEYS, ...(entity === 'WaContact' ? WA_CONTACT_KEYS : [])];
+}
+
+/**
+ * Claim the de-dupe slot for one (action, actor, record) window: true when the
+ * entry was already written inside it. Fails OPEN — a duplicate entry is noise,
+ * a missing one is a hole in the trail — and the disabled-mode Redis, whose
+ * every command resolves null, would read as "already claimed" and turn the
+ * trail off, so it counts as no store at all.
+ */
+async function alreadyRecorded(key: string, ttlSec: number): Promise<boolean> {
+  if ((redis.status as string) === 'disabled') return false;
+  try {
+    return (await redis.set(`audit:dedupe:${key}`, '1', 'EX', ttlSec, 'NX')) !== 'OK';
+  } catch (err) {
+    logger.warn('Audit de-dupe store unavailable — writing the entry anyway', {
+      err: err instanceof Error ? err.message : err,
+    });
+    return false;
+  }
 }
 
 const idValue = (value: unknown): string | undefined => {
@@ -212,12 +266,13 @@ export const audit = (action: string, entity: string, opts: AuditOptions = {}) =
     const url = safeUrl(req.originalUrl, params);
     // `req.body` can be undefined on POSTs sent with no body / no JSON
     // Content-Type (e.g. action routes like `/templates/sync`).
+    const hidden = hiddenKeys(entity, opts.redact);
     const body =
-      req.method !== 'GET' ? boundedBody(redactRequestBody(req.body, opts.redact)) : undefined;
+      req.method !== 'GET' ? boundedBody(redactRequestBody(req.body, hidden)) : undefined;
     const bodyId = asObject(req.body)?.id;
     const ids = /bulk/i.test(action) || /bulk/i.test(req.path) ? bulkIds(req.body) : null;
     const signedIn = req.user;
-    const hidden = opts.redact ?? [];
+    const extraIn = opts.extraDetails?.(req);
 
     // The record as it is before the handler changes it (audit/capture.ts):
     // one record a changing request names, not a bulk one, and not a create
@@ -294,13 +349,36 @@ export const audit = (action: string, entity: string, opts: AuditOptions = {}) =
         self,
       });
       const given = asObject(locals.auditChanges) as AuditChanges | null;
+      // A WhatsApp handler that resolved an alias to the record (a contact named
+      // by its phone number, on the DPDP routes) says so in `auditEntityId`: the
+      // alias leaves the kept URL too, or the number the data subject asked us
+      // to erase would sit in the trail for its whole retention. (Elsewhere the
+      // URL stays as requested: a slug resolved to an id is no secret.)
+      const rawId = params.id;
+      const keptUrl =
+        /^Wa[A-Z]/.test(entity) &&
+        rawId &&
+        entityId &&
+        entityId !== rawId &&
+        idValue(locals.auditEntityId) === entityId
+          ? url.split(encodeURIComponent(rawId)).join(entityId).split(rawId).join(entityId)
+          : url;
 
       // Fire and forget audit log (PII redacted)
-      const send = (
+      const send = async (
         captured: { changes: AuditChanges | null; omitted: number } | null,
         subjectId: string | null
-      ) =>
-        AuditService.log({
+      ) => {
+        if (
+          opts.dedupeTtlSec &&
+          (await alreadyRecorded(
+            `${action}:${outcome}:${actor ?? 'anonymous'}:${entityId ?? keptUrl}`,
+            opts.dedupeTtlSec
+          ))
+        ) {
+          return;
+        }
+        return AuditService.log({
           action,
           entity,
           entityId,
@@ -311,18 +389,20 @@ export const audit = (action: string, entity: string, opts: AuditOptions = {}) =
           subjectId,
           details: {
             method: req.method,
-            url,
+            url: keptUrl,
             status: res.statusCode,
             // Kept here as well: what read the outcome before it had a column
             ...(outcome !== 'SUCCESS' ? { outcome } : {}),
             ...(ids ? { count: ids.length } : {}),
             ...(captured?.omitted ? { changesOmitted: captured.omitted } : {}),
+            ...(extraIn ?? {}),
             ...(extra ?? {}),
             body,
           },
           ipAddress: Array.isArray(ip) ? ip[0] : ip,
           userAgent,
         });
+      };
 
       // The record the entry names is the one read before: what changed is
       // read now (a refused attempt changed nothing; the handler may have said)

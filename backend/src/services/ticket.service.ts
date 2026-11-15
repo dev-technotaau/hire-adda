@@ -231,6 +231,7 @@ const SURFACE_LABEL: Record<string, string> = {
   'public-ticket': 'Guest ticket page',
   'hiring-enquiry-page': 'Hiring enquiry page',
   'hiring-enquiry-modal': 'Hiring enquiry form',
+  'whatsapp-flow': 'WhatsApp form',
   email: 'Email',
   staff: 'Opened by an agent',
   api: 'Contact API',

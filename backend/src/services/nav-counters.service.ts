@@ -53,6 +53,7 @@ export const NAV_COUNTER_KEYS = [
   'fraudFlags',
   'failedWebhooks',
   'auditAlerts',
+  'analyticsAlerts',
   'xjSourcesFailing',
   'xjBoardsToReview',
   'xjConnectRequests',
@@ -360,6 +361,15 @@ const COUNTERS: Record<NavCounterKey, CounterDef> = {
   fraudFlags: needsAttention('fraudFlags'),
   failedWebhooks: needsAttention('failedWebhooks'),
   auditAlerts,
+  // The visitor analytics' open critical and warning alerts (tracking/visits/attention.ts)
+  analyticsAlerts: staffQueue(
+    'analytics.conversions',
+    () =>
+      prisma.analyticsAlert.count({
+        where: { status: 'open', severity: { in: ['critical', 'warning'] } },
+      }),
+    HEAVY_TTL
+  ),
   // The external jobs engine (ingest/admin: overview, review, duplicates, boards)
   xjSourcesFailing: staffQueue('external_jobs.sources.view', failingSources, HEAVY_TTL),
   xjBoardsToReview: staffQueue(

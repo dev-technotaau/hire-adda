@@ -30,19 +30,138 @@ export const WHATSAPP_PERMISSION_RULES: PermissionRule[] = [
   // ── Channels & agents ──
   { method: 'GET', path: '/channels', permission: 'whatsapp.channels.view' },
   { method: 'POST', path: '/channels/sync', permission: 'whatsapp.channels.sync' },
+  // A connection test reads the number's state from Meta and changes nothing
+  { method: 'POST', path: '/channels/:id/test', permission: 'whatsapp.channels.sync' },
+  // Which number the platform sends from and with what credential: connecting
+  // one, its token, the default sender, registration, the two-step PIN
+  { method: 'POST', path: '/channels', permission: 'whatsapp.channels.manage' },
+  { method: 'PATCH', path: '/channels/:id', permission: 'whatsapp.channels.manage' },
+  { method: 'POST', path: '/channels/:id/default', permission: 'whatsapp.channels.manage' },
+  { method: 'POST', path: '/channels/register', permission: 'whatsapp.channels.manage' },
+  { method: 'POST', path: '/channels/two-step-pin', permission: 'whatsapp.channels.manage' },
+  { method: 'POST', path: '/channels/deregister', permission: 'whatsapp.channels.manage' },
+  { method: 'GET', path: '/channels/username', permission: 'whatsapp.channels.view' },
+  { method: 'GET', path: '/channels/username/suggestions', permission: 'whatsapp.channels.view' },
+  { method: 'PUT', path: '/channels/username', permission: 'whatsapp.channels.manage' },
+  { method: 'DELETE', path: '/channels/username', permission: 'whatsapp.channels.manage' },
+  // The number's display name (Meta reviews a change) and its blue-tick request
+  { method: 'GET', path: '/channels/identity', permission: 'whatsapp.channels.view' },
+  { method: 'POST', path: '/channels/identity/refresh', permission: 'whatsapp.channels.sync' },
+  { method: 'POST', path: '/channels/display-name', permission: 'whatsapp.channels.manage' },
+  {
+    method: 'POST',
+    path: '/channels/official-business-account',
+    permission: 'whatsapp.channels.manage',
+  },
+  // Flows encryption keys: a credential, managed like the access token
+  { method: 'GET', path: '/flow-keys', permission: 'whatsapp.channels.view' },
+  { method: 'POST', path: '/flow-keys/check', permission: 'whatsapp.channels.sync' },
+  { method: 'POST', path: '/flow-keys/rotate', permission: 'whatsapp.channels.manage' },
+  { method: 'POST', path: '/flow-keys/upload', permission: 'whatsapp.channels.manage' },
+  { method: 'POST', path: '/flow-keys/:id/retire', permission: 'whatsapp.channels.manage' },
+  // Where customers open a chat from: QR codes, chat links, ad welcome messages
+  { method: 'GET', path: '/qr-codes', permission: 'whatsapp.channels.view' },
+  { method: 'GET', path: '/qr-codes/image', permission: 'whatsapp.channels.view' },
+  { method: 'POST', path: '/qr-codes', permission: 'whatsapp.channels.profile' },
+  { method: 'PATCH', path: '/qr-codes/:code', permission: 'whatsapp.channels.profile' },
+  { method: 'DELETE', path: '/qr-codes/:code', permission: 'whatsapp.channels.profile' },
+  { method: 'GET', path: '/welcome-sequences', permission: 'whatsapp.channels.view' },
+  { method: 'POST', path: '/welcome-sequences', permission: 'whatsapp.channels.profile' },
+  { method: 'PUT', path: '/welcome-sequences/:id', permission: 'whatsapp.channels.profile' },
+  { method: 'DELETE', path: '/welcome-sequences/:id', permission: 'whatsapp.channels.profile' },
+  // The number's public face: profile and photo, ice breakers and commands,
+  // catalog and cart
+  { method: 'GET', path: '/business-profile', permission: 'whatsapp.channels.view' },
+  { method: 'GET', path: '/business-profile/photo', permission: 'whatsapp.channels.view' },
+  { method: 'POST', path: '/business-profile', permission: 'whatsapp.channels.profile' },
+  { method: 'POST', path: '/business-profile/photo', permission: 'whatsapp.channels.profile' },
+  { method: 'GET', path: '/conversational-automation', permission: 'whatsapp.channels.view' },
+  {
+    method: 'POST',
+    path: '/conversational-automation',
+    permission: 'whatsapp.channels.profile',
+  },
+  { method: 'GET', path: '/commerce-settings', permission: 'whatsapp.channels.view' },
+  { method: 'POST', path: '/commerce-settings', permission: 'whatsapp.channels.profile' },
   { method: 'GET', path: '/agents', permission: 'whatsapp.inbox.assign' },
+  // ── Agents, routing and SLAs: anyone in the inbox sees who is online and the
+  // wallboard, and sets their own status; managing agents and rules is assigning
+  { method: 'GET', path: '/routing/agents', permission: 'whatsapp.inbox.view' },
+  { method: 'PATCH', path: '/routing/agents/me', permission: 'whatsapp.inbox.view' },
+  { method: 'PATCH', path: '/routing/agents/:id', permission: 'whatsapp.inbox.assign' },
+  { method: 'GET', path: '/routing/wallboard', permission: 'whatsapp.inbox.view' },
+  { method: 'GET', path: '/routing/sla-clock', permission: 'whatsapp.inbox.view' },
+  { method: '*', path: '/routing/rules', permission: 'whatsapp.inbox.assign' },
+  { method: '*', path: '/routing/rules/:id', permission: 'whatsapp.inbox.assign' },
+  // ── Contact fields and lead scoring: anyone in the inbox reads the fields and
+  // a contact's score; defining fields and rules is settings; points by hand,
+  // contact editing
+  { method: 'GET', path: '/contact-fields', permission: 'whatsapp.inbox.view' },
+  // The assistant's intents (built-in and the operator's), for the settings screen
+  { method: 'GET', path: '/assist/intents', permission: 'whatsapp.settings.view' },
+  { method: '*', path: '/contact-fields', permission: 'whatsapp.settings.edit' },
+  { method: '*', path: '/contact-fields/:id', permission: 'whatsapp.settings.edit' },
+  { method: 'GET', path: '/score-rules', permission: 'whatsapp.settings.view' },
+  { method: '*', path: '/score-rules', permission: 'whatsapp.settings.edit' },
+  { method: '*', path: '/score-rules/:id', permission: 'whatsapp.settings.edit' },
+  { method: 'GET', path: '/contacts/:id/score', permission: 'whatsapp.inbox.view' },
+  { method: 'POST', path: '/contacts/:id/score', permission: 'whatsapp.contacts.edit' },
 
-  // ── Analytics (before the bare /analytics catch) ──
+  // ── Analytics (exports, then the bare /analytics catch) ──
+  { method: 'GET', path: '/analytics/export', permission: 'whatsapp.analytics.export' },
+  { method: 'GET', path: '/analytics/ctwa/export', permission: 'whatsapp.analytics.export' },
   { method: 'GET', path: '/analytics/conversions', permission: 'whatsapp.analytics.view' },
   { method: 'GET', path: '/analytics/*', permission: 'whatsapp.analytics.view' },
   { method: 'GET', path: '/analytics', permission: 'whatsapp.analytics.view' },
   // A WRITE endpoint — it persists a WaConversion row. It was mapped to the
   // read key, so a view-only analytics grant could author funnel data.
   { method: 'POST', path: '/conversions', permission: 'whatsapp.analytics.record' },
+  // Correcting a mistyped or double-recorded conversion
+  { method: 'DELETE', path: '/conversions/:id', permission: 'whatsapp.analytics.record' },
+  // Report a conversion to Meta's Conversions API again
+  { method: 'POST', path: '/conversions/:id/resend', permission: 'whatsapp.analytics.record' },
+  // Read wherever a conversion value is shown (thread, campaign, analytics)
+  { method: 'GET', path: '/conversions/currency', permission: 'whatsapp.inbox.view' },
 
-  // ── Settings ──
+  // ── Settings, and the delivery health the settings page shows ──
   { method: 'GET', path: '/settings', permission: 'whatsapp.settings.view' },
   { method: 'PUT', path: '/settings', permission: 'whatsapp.settings.edit' },
+  // A file for the welcome or away message (the other editors' uploads sit
+  // under their own paths and their own keys below)
+  { method: 'POST', path: '/settings/media', permission: 'whatsapp.settings.edit' },
+  // The Marketing Messages API (how marketing is sent and priced) and the
+  // Conversions API (what Meta is told about sales)
+  { method: 'GET', path: '/marketing-messages', permission: 'whatsapp.settings.view' },
+  { method: 'GET', path: '/marketing-messages/*', permission: 'whatsapp.settings.view' },
+  { method: 'PUT', path: '/marketing-messages/*', permission: 'whatsapp.settings.edit' },
+  {
+    method: 'POST',
+    path: '/marketing-messages/max-price-agreement',
+    permission: 'whatsapp.settings.edit',
+  },
+  // The keys a website or CRM reports conversions with
+  { method: 'GET', path: '/conversion-keys', permission: 'whatsapp.settings.view' },
+  { method: 'POST', path: '/conversion-keys', permission: 'whatsapp.settings.edit' },
+  { method: 'PATCH', path: '/conversion-keys/:id', permission: 'whatsapp.settings.edit' },
+  { method: 'POST', path: '/conversion-keys/:id/revoke', permission: 'whatsapp.settings.edit' },
+  { method: 'GET', path: '/conversions-api', permission: 'whatsapp.settings.view' },
+  { method: 'PUT', path: '/conversions-api', permission: 'whatsapp.settings.edit' },
+  { method: 'POST', path: '/conversions-api/dataset', permission: 'whatsapp.settings.edit' },
+  { method: 'GET', path: '/webhook-health', permission: 'whatsapp.settings.view' },
+  { method: 'GET', path: '/system-status', permission: 'whatsapp.settings.view' },
+  // Meta's account notices, shown as a banner to everyone who works the inbox
+  { method: 'GET', path: '/account-alerts', permission: 'whatsapp.inbox.view' },
+  // Hire Adda's own URLs for the WhatsApp events (WhatsApp → Webhooks)
+  { method: '*', path: '/webhooks', permission: 'whatsapp.settings.webhooks' },
+  { method: '*', path: '/webhooks/*', permission: 'whatsapp.settings.webhooks' },
+  // The raw events as Meta sent them (customer message content), and replaying one
+  { method: 'GET', path: '/webhook-events', permission: 'whatsapp.settings.webhook_events' },
+  { method: 'GET', path: '/webhook-events/:id', permission: 'whatsapp.settings.webhook_events' },
+  {
+    method: 'POST',
+    path: '/webhook-events/:id/reprocess',
+    permission: 'whatsapp.settings.webhook_events',
+  },
 
   // ── Automation ──
   { method: '*', path: '/keyword-rules', permission: 'whatsapp.automation.keyword_rules' },
@@ -52,14 +171,71 @@ export const WHATSAPP_PERMISSION_RULES: PermissionRule[] = [
   { method: '*', path: '/faqs', permission: 'whatsapp.automation.faqs' },
   { method: '*', path: '/faqs/reorder', permission: 'whatsapp.automation.faqs' },
   { method: '*', path: '/faqs/:id', permission: 'whatsapp.automation.faqs' },
+  { method: '*', path: '/bot-flows', permission: 'whatsapp.automation.bot_flows' },
+  // Groups (Meta's Groups API). Sharing the invite link is a message in the
+  // contact's own chat, so it needs the inbox's reply permission.
+  { method: 'GET', path: '/groups', permission: 'whatsapp.groups.view' },
+  { method: 'POST', path: '/groups', permission: 'whatsapp.groups.manage' },
+  { method: 'POST', path: '/groups/sync', permission: 'whatsapp.groups.manage' },
+  { method: 'GET', path: '/groups/:id', permission: 'whatsapp.groups.view' },
+  { method: 'PATCH', path: '/groups/:id', permission: 'whatsapp.groups.manage' },
+  { method: 'DELETE', path: '/groups/:id', permission: 'whatsapp.groups.manage' },
+  { method: 'POST', path: '/groups/:id/refresh', permission: 'whatsapp.groups.view' },
+  { method: 'POST', path: '/groups/:id/read', permission: 'whatsapp.groups.view' },
+  { method: 'GET', path: '/groups/:id/invite-link', permission: 'whatsapp.groups.message' },
+  { method: 'POST', path: '/groups/:id/invite-link/reset', permission: 'whatsapp.groups.manage' },
+  { method: 'POST', path: '/groups/:id/invite-link/share', permission: 'whatsapp.inbox.reply' },
+  {
+    method: 'POST',
+    path: '/groups/:id/participants/remove',
+    permission: 'whatsapp.groups.manage',
+  },
+  { method: 'GET', path: '/groups/:id/join-requests', permission: 'whatsapp.groups.view' },
+  { method: 'POST', path: '/groups/:id/join-requests', permission: 'whatsapp.groups.manage' },
+  { method: 'GET', path: '/groups/:id/messages', permission: 'whatsapp.groups.view' },
+  { method: 'POST', path: '/groups/:id/messages', permission: 'whatsapp.groups.message' },
+  {
+    method: 'POST',
+    path: '/groups/:id/messages/:messageId/pin',
+    permission: 'whatsapp.groups.message',
+  },
+  { method: '*', path: '/automations', permission: 'whatsapp.automation.rules' },
+  { method: '*', path: '/automations/*', permission: 'whatsapp.automation.rules' },
+  { method: '*', path: '/bot-flows/*', permission: 'whatsapp.automation.bot_flows' },
+  { method: '*', path: '/flows', permission: 'whatsapp.automation.flows' },
+  { method: '*', path: '/flows/*', permission: 'whatsapp.automation.flows' },
+  // Every send-later message, across conversations
+  { method: 'GET', path: '/scheduled', permission: 'whatsapp.automation.scheduled' },
 
   // ── Templates ──
   { method: 'GET', path: '/templates', permission: 'whatsapp.templates.view' },
+  { method: 'GET', path: '/templates/library', permission: 'whatsapp.templates.view' },
   { method: 'POST', path: '/templates/sync', permission: 'whatsapp.templates.sync' },
   { method: 'POST', path: '/templates/media-handle', permission: 'whatsapp.templates.create' },
+  { method: 'POST', path: '/templates/draft', permission: 'whatsapp.templates.create' },
+  { method: 'POST', path: '/templates/library', permission: 'whatsapp.templates.create' },
   { method: 'POST', path: '/templates', permission: 'whatsapp.templates.create' },
+  // Submitting a draft claims the name at Meta: it is the create
+  { method: 'POST', path: '/templates/:id/submit', permission: 'whatsapp.templates.create' },
+  { method: 'POST', path: '/templates/:id/refresh', permission: 'whatsapp.templates.sync' },
   { method: 'GET', path: '/templates/:id/analytics', permission: 'whatsapp.templates.analytics' },
+  // A marketing template's creative optimisations, maximum price, delivery lifetime
+  { method: 'GET', path: '/templates/:id/optimization', permission: 'whatsapp.templates.view' },
+  { method: 'PUT', path: '/templates/:id/optimization', permission: 'whatsapp.templates.edit' },
+  // Template groups and their analytics (analytics and insights before :id)
+  {
+    method: 'GET',
+    path: '/template-groups/analytics',
+    permission: 'whatsapp.templates.analytics',
+  },
+  { method: 'POST', path: '/template-groups/insights', permission: 'whatsapp.templates.edit' },
+  { method: 'GET', path: '/template-groups', permission: 'whatsapp.templates.view' },
+  { method: 'GET', path: '/template-groups/:id', permission: 'whatsapp.templates.view' },
+  { method: 'POST', path: '/template-groups', permission: 'whatsapp.templates.edit' },
+  { method: 'PATCH', path: '/template-groups/:id', permission: 'whatsapp.templates.edit' },
+  { method: 'DELETE', path: '/template-groups/:id', permission: 'whatsapp.templates.edit' },
   { method: 'GET', path: '/templates/:id', permission: 'whatsapp.templates.view' },
+  { method: 'PATCH', path: '/templates/:id', permission: 'whatsapp.templates.edit' },
   { method: 'DELETE', path: '/templates/:id', permission: 'whatsapp.templates.delete' },
 
   // ── Contacts (specific paths first) ──
@@ -70,23 +246,39 @@ export const WHATSAPP_PERMISSION_RULES: PermissionRule[] = [
     permission: 'whatsapp.contacts.platform_users',
   },
   { method: 'POST', path: '/contacts/import', permission: 'whatsapp.contacts.import' },
+  // An import's progress, for the modal that started it
+  { method: 'GET', path: '/contacts/import/:jobId', permission: 'whatsapp.contacts.import' },
   { method: 'POST', path: '/contacts/bulk', permission: 'whatsapp.contacts.edit' },
   { method: 'GET', path: '/contacts', permission: 'whatsapp.contacts.view' },
   { method: 'GET', path: '/contacts/:id/export', permission: 'whatsapp.contacts.export' },
   { method: 'GET', path: '/contacts/:id/platform-context', permission: 'whatsapp.contacts.view' },
+  // Campaigns, orders, conversions and consent events of one contact
+  { method: 'GET', path: '/contacts/:id/*', permission: 'whatsapp.contacts.view' },
+  // `tags` and `duplicates` read like an :id here, and need the same key
   { method: 'GET', path: '/contacts/:id', permission: 'whatsapp.contacts.view' },
   { method: 'PATCH', path: '/contacts/:id', permission: 'whatsapp.contacts.edit' },
+  { method: 'POST', path: '/contacts/:id/merge', permission: 'whatsapp.contacts.merge' },
   // Hard erasure is a DPDP operation, not an ordinary delete.
   { method: 'DELETE', path: '/contacts/:id', permission: 'whatsapp.contacts.erase' },
 
   // ── Segments & suppression ──
   { method: 'GET', path: '/segments', permission: 'whatsapp.segments.view' },
+  { method: 'GET', path: '/segments/:id/count', permission: 'whatsapp.segments.view' },
   { method: 'GET', path: '/segments/:id', permission: 'whatsapp.segments.view' },
   { method: '*', path: '/segments', permission: 'whatsapp.segments.edit' },
   { method: '*', path: '/segments/:id', permission: 'whatsapp.segments.edit' },
   { method: 'GET', path: '/suppressions', permission: 'whatsapp.suppression.view' },
+  { method: 'GET', path: '/suppressions/export', permission: 'whatsapp.suppression.export' },
   { method: '*', path: '/suppressions', permission: 'whatsapp.suppression.edit' },
+  { method: 'POST', path: '/suppressions/import', permission: 'whatsapp.suppression.edit' },
   { method: '*', path: '/suppressions/:id', permission: 'whatsapp.suppression.edit' },
+
+  // ── Tracked links (the links page; a chat's picker reads them with the inbox) ──
+  { method: 'GET', path: '/links/options', permission: 'whatsapp.inbox.view' },
+  { method: 'GET', path: '/links', permission: 'whatsapp.campaigns.view' },
+  { method: 'POST', path: '/links', permission: 'whatsapp.campaigns.edit' },
+  { method: 'PATCH', path: '/links/:id', permission: 'whatsapp.campaigns.edit' },
+  { method: 'DELETE', path: '/links/:id', permission: 'whatsapp.campaigns.edit' },
 
   // ── Campaigns ──
   { method: 'GET', path: '/campaign-templates', permission: 'whatsapp.campaigns.view' },
@@ -94,18 +286,45 @@ export const WHATSAPP_PERMISSION_RULES: PermissionRule[] = [
   { method: 'DELETE', path: '/campaign-templates/:id', permission: 'whatsapp.campaigns.delete' },
   { method: 'GET', path: '/campaigns', permission: 'whatsapp.campaigns.view' },
   { method: 'POST', path: '/campaigns', permission: 'whatsapp.campaigns.create' },
+  // Audience size and cost for a campaign not saved yet: a read
+  { method: 'POST', path: '/campaigns/preview-audience', permission: 'whatsapp.campaigns.view' },
   {
     method: 'GET',
     path: '/campaigns/:id/recipients/export',
     permission: 'whatsapp.campaigns.analytics',
   },
   { method: 'GET', path: '/campaigns/:id/conversions', permission: 'whatsapp.campaigns.analytics' },
+  // What clickers went on to buy: conversion figures, read like the conversions
+  {
+    method: 'GET',
+    path: '/campaigns/:id/click-conversions',
+    permission: 'whatsapp.campaigns.analytics',
+  },
+  // Large broadcasts: asking is an edit; deciding needs the approve permission
+  { method: 'POST', path: '/campaigns/:id/approval', permission: 'whatsapp.campaigns.approve' },
+  {
+    method: 'POST',
+    path: '/campaigns/:id/approval/request',
+    permission: 'whatsapp.campaigns.edit',
+  },
   { method: 'GET', path: '/campaigns/:id/*', permission: 'whatsapp.campaigns.view' },
   { method: 'GET', path: '/campaigns/:id', permission: 'whatsapp.campaigns.view' },
   { method: 'POST', path: '/campaigns/:id/send', permission: 'whatsapp.campaigns.send' },
   { method: 'POST', path: '/campaigns/:id/launch', permission: 'whatsapp.campaigns.send' },
   { method: 'POST', path: '/campaigns/:id/test-send', permission: 'whatsapp.campaigns.send' },
   { method: 'POST', path: '/campaigns/:id/retry-failed', permission: 'whatsapp.campaigns.send' },
+  // Its undelivered recipients' chats flagged to follow up
+  {
+    method: 'POST',
+    path: '/campaigns/:id/follow-up-failed',
+    permission: 'whatsapp.campaigns.send',
+  },
+  // Sends the held-back rest of an A/B audience
+  {
+    method: 'POST',
+    path: '/campaigns/:id/ab-test/remainder',
+    permission: 'whatsapp.campaigns.send',
+  },
   { method: 'POST', path: '/campaigns/:id/pause', permission: 'whatsapp.campaigns.control' },
   { method: 'POST', path: '/campaigns/:id/resume', permission: 'whatsapp.campaigns.control' },
   { method: 'POST', path: '/campaigns/:id/cancel', permission: 'whatsapp.campaigns.control' },
@@ -115,7 +334,31 @@ export const WHATSAPP_PERMISSION_RULES: PermissionRule[] = [
 
   // ── Inbox ──
   { method: 'GET', path: '/unread-total', permission: 'whatsapp.inbox.view' },
+  // Media whose archiving failed, and retrying one (before /media/:id)
+  { method: 'GET', path: '/media/failed', permission: 'whatsapp.inbox.view' },
+  { method: 'POST', path: '/media/failed/:messageId/retry', permission: 'whatsapp.inbox.media' },
   { method: 'GET', path: '/media/:id', permission: 'whatsapp.inbox.view' },
+  // An automatic reply's file, shown back in its editor and in previews
+  { method: 'GET', path: '/auto-media/:id', permission: 'whatsapp.inbox.view' },
+  // Staging a file: at Meta for a template header, or a signed upload URL for
+  // an attachment over the proxy's body limit
+  { method: 'POST', path: '/media', permission: 'whatsapp.inbox.media' },
+  { method: 'POST', path: '/uploads/sign', permission: 'whatsapp.inbox.media' },
+  // The media library: whoever may send media keeps it; anyone in the inbox reads it
+  { method: 'GET', path: '/media-library', permission: 'whatsapp.inbox.view' },
+  { method: '*', path: '/media-library', permission: 'whatsapp.inbox.media' },
+  { method: '*', path: '/media-library/*', permission: 'whatsapp.inbox.media' },
+  {
+    method: 'POST',
+    path: '/conversations/:id/media-library/:itemId',
+    permission: 'whatsapp.inbox.media',
+  },
+  // The "follow up" flag WhatsApp's delivery failures leave on a chat
+  {
+    method: 'POST',
+    path: '/conversations/:id/follow-up/clear',
+    permission: 'whatsapp.inbox.status',
+  },
   { method: 'GET', path: '/conversations', permission: 'whatsapp.inbox.view' },
   { method: 'POST', path: '/conversations', permission: 'whatsapp.inbox.reply' },
   { method: 'POST', path: '/conversations/bulk', permission: 'whatsapp.inbox.status' },
@@ -140,6 +383,9 @@ export const WHATSAPP_PERMISSION_RULES: PermissionRule[] = [
     permission: 'whatsapp.automation.scheduled',
   },
 
+  // The flows an admin may start here: only for whoever can start one (a start
+  // sends messages as the business)
+  { method: 'GET', path: '/conversations/:id/bot-flows', permission: 'whatsapp.inbox.reply' },
   { method: 'GET', path: '/conversations/:id/*', permission: 'whatsapp.inbox.view' },
   { method: 'GET', path: '/conversations/:id', permission: 'whatsapp.inbox.view' },
   { method: 'POST', path: '/conversations/:id/assign', permission: 'whatsapp.inbox.assign' },
@@ -151,6 +397,21 @@ export const WHATSAPP_PERMISSION_RULES: PermissionRule[] = [
   { method: 'POST', path: '/conversations/:id/snooze', permission: 'whatsapp.inbox.status' },
   { method: 'POST', path: '/conversations/:id/clear', permission: 'whatsapp.inbox.status' },
   { method: 'PUT', path: '/conversations/:id/labels', permission: 'whatsapp.inbox.status' },
+  // Our own queue's markers: unread again, muted, pinned, a starred message,
+  // the bot paused for this conversation
+  { method: 'POST', path: '/conversations/:id/unread', permission: 'whatsapp.inbox.status' },
+  { method: 'POST', path: '/conversations/:id/mute', permission: 'whatsapp.inbox.status' },
+  { method: 'POST', path: '/conversations/:id/pin', permission: 'whatsapp.inbox.status' },
+  {
+    method: 'POST',
+    path: '/conversations/:id/messages/:messageId/star',
+    permission: 'whatsapp.inbox.status',
+  },
+  { method: 'POST', path: '/conversations/:id/bot-pause', permission: 'whatsapp.inbox.status' },
+  // A bot flow by hand: starting one talks to the customer (reply); stopping
+  // one silences the bot, like the pause above
+  { method: 'POST', path: '/conversations/:id/bot-flow', permission: 'whatsapp.inbox.reply' },
+  { method: 'DELETE', path: '/conversations/:id/bot-flow', permission: 'whatsapp.inbox.status' },
   // Everything else on a conversation is an outbound message of some shape
   // (text, template, media, reaction, location, interactive).
   { method: '*', path: '/conversations/:id/*', permission: 'whatsapp.inbox.reply' },

@@ -175,6 +175,8 @@ export type PlanEventName =
   | 'vendor_lead'
   | 'contact_click'
   | 'share_click'
+  | 'js_error'
+  | 'modal_open'
   | 'job_alert_created'
   | 'resume_uploaded'
   | 'funnel_step'

@@ -33,7 +33,14 @@ export async function handleStaleProfileCheck(job: Job) {
           userId: true,
           updatedAt: true,
           user: {
-            select: { firstName: true, email: true, isEmailVerified: true },
+            select: {
+              firstName: true,
+              email: true,
+              isEmailVerified: true,
+              isWhatsappVerified: true,
+              whatsappNumber: true,
+              mobileNumber: true,
+            },
           },
         },
         take: 200, // Limit per run
@@ -49,6 +56,8 @@ export async function handleStaleProfileCheck(job: Job) {
       const { staleProfileReminder, untouchedProfileReminder } =
         await import('../templates/email/onboarding');
       const { redis } = await import('../config/redis');
+      const { profileLastUpdatedWhatsapp } = await import('../templates/whatsapp');
+      const { istDate } = await import('../utils/ist-time');
 
       for (const profile of staleProfiles) {
         try {
@@ -78,6 +87,22 @@ export async function handleStaleProfileCheck(job: Job) {
                 })
               : staleProfileReminder(name);
 
+          // WhatsApp at most once in 90 days too (its own key), to a verified number
+          const waTo = profile.user.isWhatsappVerified
+            ? profile.user.whatsappNumber || profile.user.mobileNumber || null
+            : null;
+          const waDue =
+            !!waTo &&
+            (await redis
+              .set(`notice:stale-profile:wa:${profile.userId}`, '1', 'EX', 90 * 86_400, 'NX')
+              .catch(() => null)) === 'OK';
+          const wa = waDue
+            ? profileLastUpdatedWhatsapp(istDate(profile.updatedAt), '/candidate/profile')
+            : null;
+          const channels: Array<'in_app' | 'email' | 'whatsapp'> = ['in_app'];
+          if (tmpl) channels.push('email');
+          if (wa) channels.push('whatsapp');
+
           await notificationService.send({
             userId: profile.userId,
             title: 'Keep your profile up to date',
@@ -90,7 +115,7 @@ export async function handleStaleProfileCheck(job: Job) {
             link: '/candidate/profile',
             // The untouched-profile reminder waits 90 days after one of these
             metadata: { reminder: 'stale-profile' },
-            channels: tmpl ? ['in_app', 'email'] : ['in_app'],
+            channels,
             ...(tmpl
               ? {
                   emailOptions: {
@@ -98,6 +123,15 @@ export async function handleStaleProfileCheck(job: Job) {
                     subject: tmpl.subject,
                     html: tmpl.html,
                     text: tmpl.text,
+                  },
+                }
+              : {}),
+            ...(wa && waTo
+              ? {
+                  whatsappOptions: {
+                    to: waTo,
+                    templateName: wa.templateName,
+                    components: wa.components,
                   },
                 }
               : {}),

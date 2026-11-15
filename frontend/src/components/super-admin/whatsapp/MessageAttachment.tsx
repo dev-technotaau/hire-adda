@@ -19,6 +19,14 @@ import MessageAudio from './MessageAudio';
 interface MessageAttachmentProps {
   message: WaMessage;
   outbound: boolean;
+  /**
+   * Name to show on the file card, overriding the one read off the payload.
+   *
+   * A TEMPLATE row's payload is the record of the template send, not a Meta media
+   * callback, so the DOCUMENT header's filename lives under `values` there — and
+   * without it a sent brochure showed up on the operator's side as "template.bin".
+   */
+  filename?: string;
 }
 
 /** Defensive read of a string field off an `unknown` payload. */
@@ -90,7 +98,11 @@ function iconForMime(mime: string | null) {
  * everything else (documents and any other file type) falls back to a download
  * card here.
  */
-export default function MessageAttachment({ message, outbound }: MessageAttachmentProps) {
+export default function MessageAttachment({
+  message,
+  outbound,
+  filename: filenameOverride,
+}: MessageAttachmentProps) {
   if (!message.mediaId) return null;
 
   if (message.type === 'IMAGE' || message.type === 'STICKER') {
@@ -105,7 +117,7 @@ export default function MessageAttachment({ message, outbound }: MessageAttachme
 
   // ── DOCUMENT / any other media-bearing type → file card ────────────────────
   const src = `/api/proxy${API.SUPER_ADMIN.WA_MEDIA(message.mediaId)}`;
-  const payloadName = payloadString(message.payload, 'filename');
+  const payloadName = filenameOverride?.trim() || payloadString(message.payload, 'filename');
   const filename = payloadName || `${message.type.toLowerCase()}.${extFromMime(message.mediaMime)}`;
   const sizeBytes =
     payloadNumber(message.payload, 'fileSize') ?? payloadNumber(message.payload, 'size');
@@ -122,7 +134,11 @@ export default function MessageAttachment({ message, outbound }: MessageAttachme
       >
         <span className="text-[var(--text-muted)]">{iconForMime(message.mediaMime)}</span>
         <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-medium text-[var(--text)]" title={filename}>
+          <p
+            dir="auto"
+            className="truncate text-sm font-medium text-[var(--text)]"
+            title={filename}
+          >
             {filename}
           </p>
           <p className="text-xs text-[var(--text-muted)]">
@@ -130,6 +146,12 @@ export default function MessageAttachment({ message, outbound }: MessageAttachme
               .filter(Boolean)
               .join(' · ') || 'File'}
           </p>
+          {/* Archival gave up: once Meta's own ~30-day copy expires the file is
+              gone, and a download button that simply 404s later tells the
+              operator nothing about why. */}
+          {message.mediaArchiveStatus === 'FAILED' && (
+            <p className="text-xs text-amber-600">Not archived — may no longer be available</p>
+          )}
         </div>
         <a
           href={src}
@@ -145,7 +167,17 @@ export default function MessageAttachment({ message, outbound }: MessageAttachme
         </a>
       </div>
       {caption && (
-        <p className="mt-1.5 text-sm break-words whitespace-pre-wrap text-[var(--text)]">
+        <p
+          className={cn(
+            'mt-1.5 text-sm break-words whitespace-pre-wrap',
+            // The caption sits OUTSIDE the file card, directly on the bubble —
+            // which is emerald-600 with white text when outbound. Hard-coding
+            // --text (#0f172a, defined unconditionally) rendered it near-black
+            // on dark green. MessageImage and MessageVideo already branch here.
+            outbound ? 'text-white' : 'text-[var(--text)]',
+          )}
+          dir="auto"
+        >
           {caption}
         </p>
       )}

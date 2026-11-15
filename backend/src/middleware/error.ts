@@ -131,6 +131,28 @@ export const errorHandler = (err: any, req: Request, res: Response, _next: NextF
   }
   const bodyError = handleBodyParserError(err);
   if (bodyError) err = bodyError;
+  // File uploads with no handler of their own (the WhatsApp console's among
+  // them). A MulterError has no `isOperational`, so an oversized attachment
+  // came back as a 500 "Something went wrong", which says nothing about the
+  // file being too big. (From the WhatsApp Cloud Module.)
+  if (err?.name === 'MulterError') {
+    const whatsapp = req.originalUrl.startsWith('/api/v1/super-admin/whatsapp/');
+    const uploadErrors: Record<string, [string, number, string]> = {
+      LIMIT_FILE_SIZE: [
+        whatsapp ? 'File is larger than the 100 MB WhatsApp limit' : 'The file is too large',
+        413,
+        'FILE_TOO_LARGE',
+      ],
+      LIMIT_FILE_COUNT: ['Too many files — send one at a time', 400, 'TOO_MANY_FILES'],
+      LIMIT_UNEXPECTED_FILE: ['Unexpected file field', 400, 'UNEXPECTED_FILE'],
+    };
+    const [message, code, errorCode] = uploadErrors[err.code as string] ?? [
+      'File upload failed',
+      400,
+      'UPLOAD_FAILED',
+    ];
+    err = new AppError(message, code, errorCode);
+  }
 
   // NEVER assign onto the caught error. Some library errors expose these as
   // getter-only accessors — notably the OpenSearch client's ResponseError,

@@ -3,6 +3,7 @@
 import { useReportWebVitals } from 'next/web-vitals';
 import * as Sentry from '@sentry/nextjs';
 import { trackEvent } from '@/lib/analytics';
+import { notePageVital } from '@/lib/analytics/page-tracker';
 
 /**
  * Per-metric "poor" thresholds aligned with Google's Web Vitals guidance.
@@ -42,6 +43,10 @@ export default function WebVitals() {
 
     // 1. Google Analytics 4 — per-pageview Web Vitals events.
     trackEvent('web_vitals', metric.name, metric.id, Math.round(metric.value));
+
+    // Hire Adda's own visitor analytics: the page view it belongs to
+    // (lib/analytics/page-tracker.ts; Problems → slow pages)
+    notePageVital(metric.name, metric.value);
 
     // 2. Sentry — Web Vitals as measurements on the current transaction
     //    (powers the Performance / Insights tab's percentile breakdowns)

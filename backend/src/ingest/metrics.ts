@@ -10,7 +10,7 @@ import client from 'prom-client';
 
 export const ingestRunsTotal = new client.Counter({
   name: 'job_ingest_runs_total',
-  help: 'External job ingest runs by source, operation and final status',
+  help: "External job ingest runs by source, operation and final status (BLOCKED: a board run its employer's robots.txt refused, FAILED in the database)",
   labelNames: ['source', 'operation', 'status'] as const,
 });
 
@@ -29,13 +29,13 @@ export const ingestRunDuration = new client.Histogram({
 
 export const ingestLastSuccess = new client.Gauge({
   name: 'job_ingest_last_success_timestamp',
-  help: 'Unix seconds of the last successful run of each source',
+  help: "Unix seconds of each source's last successful read (a source with boards: its boards' latest)",
   labelNames: ['source'] as const,
 });
 
 export const ingestCadenceSeconds = new client.Gauge({
   name: 'job_ingest_cadence_seconds',
-  help: "Each active source's fetch cadence, for the SourceSilent alert",
+  help: "Each active source's fetch cadence (a source with boards: the shortest gap planned for a healthy board), for the SourceSilent alert",
   labelNames: ['source'] as const,
 });
 

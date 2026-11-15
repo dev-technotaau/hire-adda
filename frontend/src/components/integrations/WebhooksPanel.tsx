@@ -30,7 +30,11 @@ import Tooltip from '@/components/ui/Tooltip';
 import { showToast } from '@/components/ui/Toast';
 import { formatRelativeDate } from '@/lib/utils';
 import { apiFieldErrors } from '@/lib/form-errors';
-import { webhookService } from '@/services/webhook.service';
+import {
+  webhookService,
+  whatsappWebhookService,
+  type WebhookService,
+} from '@/services/webhook.service';
 import type {
   RotateWindow,
   WebhookCatalog,
@@ -60,15 +64,42 @@ import {
  * as whoever last set its address or events (it holds back what they can't
  * see, or everything once they leave), and someone who can see all its
  * events can take it over (backend services/webhooks/access.ts).
+ *
+ * The same panel is WhatsApp → Webhooks (`mode="whatsapp"`, 13 Nov 2026):
+ * Hire Adda's own URLs for the WhatsApp events (customers' numbers and
+ * messages), shared by the admins who manage WhatsApp webhooks, on the
+ * WhatsApp console's routes. Only those events are offered; no plan applies.
  */
 
-const LIST_KEY = ['webhooks', 'list'] as const;
-const CATALOG_KEY = ['webhooks', 'catalog'] as const;
+/** Whose URLs: a company's (Settings → Webhooks & API) or Hire Adda's WhatsApp ones. */
+export type WebhooksPanelMode = 'company' | 'whatsapp';
 
-export function useWebhookCatalog() {
+const SERVICES: Record<WebhooksPanelMode, WebhookService> = {
+  company: webhookService,
+  whatsapp: whatsappWebhookService,
+};
+
+/** Query keys, apart per mode so the two never share a cache entry */
+const KEYS: Record<
+  WebhooksPanelMode,
+  { list: readonly string[]; catalog: readonly string[]; deliveries: (id: string) => string[] }
+> = {
+  company: {
+    list: ['webhooks', 'list'],
+    catalog: ['webhooks', 'catalog'],
+    deliveries: (id) => ['webhooks', id],
+  },
+  whatsapp: {
+    list: ['wa-webhooks', 'list'],
+    catalog: ['wa-webhooks', 'catalog'],
+    deliveries: (id) => ['wa-webhooks', id],
+  },
+};
+
+export function useWebhookCatalog(mode: WebhooksPanelMode = 'company') {
   return useQuery({
-    queryKey: CATALOG_KEY,
-    queryFn: () => webhookService.catalog(),
+    queryKey: KEYS[mode].catalog,
+    queryFn: () => SERVICES[mode].catalog(),
     staleTime: 10 * 60_000,
     select: (r) => r.data,
   });
@@ -83,10 +114,13 @@ function eventLabel(catalog: WebhookCatalog | undefined, key: string): string {
   return catalog?.events.find((e) => e.key === key)?.label ?? key;
 }
 
-export default function WebhooksPanel() {
+export default function WebhooksPanel({ mode = 'company' }: { mode?: WebhooksPanelMode }) {
   const qc = useQueryClient();
-  const list = useQuery({ queryKey: LIST_KEY, queryFn: () => webhookService.list() });
-  const catalog = useWebhookCatalog();
+  const svc = SERVICES[mode];
+  const keys = KEYS[mode];
+  const wa = mode === 'whatsapp';
+  const list = useQuery({ queryKey: keys.list, queryFn: () => svc.list() });
+  const catalog = useWebhookCatalog(mode);
   const data = list.data?.data;
   const endpoints: WebhookEndpoint[] = data?.items ?? [];
   const included = data?.plan?.included ?? true;
@@ -102,12 +136,12 @@ export default function WebhooksPanel() {
   const [expanded, setExpanded] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
-  const refresh = () => qc.invalidateQueries({ queryKey: LIST_KEY });
+  const refresh = () => qc.invalidateQueries({ queryKey: keys.list });
 
   const toggle = async (e: WebhookEndpoint) => {
     setBusy(`toggle:${e.id}`);
     try {
-      await webhookService.update(e.id, { isActive: !e.isActive });
+      await svc.update(e.id, { isActive: !e.isActive });
       showToast.success(e.isActive ? 'Switched off' : 'Switched on');
       refresh();
     } catch (err) {
@@ -121,7 +155,7 @@ export default function WebhooksPanel() {
     if (!takingOver) return;
     setBusy(`takeover:${takingOver.id}`);
     try {
-      await webhookService.update(takingOver.id, { takeOver: true });
+      await svc.update(takingOver.id, { takeOver: true });
       showToast.success('It sends as you now');
       refresh();
     } catch (err) {
@@ -136,7 +170,7 @@ export default function WebhooksPanel() {
     if (!deleting) return;
     setBusy(`delete:${deleting.id}`);
     try {
-      await webhookService.delete(deleting.id);
+      await svc.delete(deleting.id);
       showToast.success('Webhook deleted');
       refresh();
     } catch (err) {
@@ -157,15 +191,18 @@ export default function WebhooksPanel() {
           <div className="min-w-0">
             <h3 className="text-lg font-semibold text-[var(--text)]">Webhooks</h3>
             <p className="text-sm text-[var(--text-muted)]">
-              Hire Adda sends a signed HTTPS message to your URL the moment something happens: an
-              application arrives or moves to another stage, a job goes live or closes… For your
-              applicant tracking system, HR software, Slack, Zapier or Make.
+              {wa
+                ? 'Hire Adda sends a signed HTTPS message to your system the moment something happens on WhatsApp: a customer writes in, a message is delivered or read, a contact opts in or out, a campaign starts or ends… For a CRM, Zapier or Make. These events are Hire Adda’s own: no company can receive them.'
+                : 'Hire Adda sends a signed HTTPS message to your URL the moment something happens: an application arrives or moves to another stage, a job goes live or closes… For your applicant tracking system, HR software, Slack, Zapier or Make.'}
             </p>
             <Link
               href="/developers/webhooks"
               className="text-primary mt-1 inline-flex items-center gap-1 text-sm font-medium hover:underline"
             >
-              <BookOpen className="h-4 w-4" /> Developer docs: events, messages, signatures
+              <BookOpen className="h-4 w-4" />{' '}
+              {wa
+                ? 'Developer docs: messages and signatures'
+                : 'Developer docs: events, messages, signatures'}
             </Link>
           </div>
         </div>
@@ -212,7 +249,9 @@ export default function WebhooksPanel() {
         <p className="py-4 text-center text-sm text-[var(--text-muted)]">Loading webhooks…</p>
       ) : endpoints.length === 0 ? (
         <p className="py-4 text-center text-sm text-[var(--text-muted)]">
-          No webhooks yet. Add a URL to get your company’s events as they happen.
+          {wa
+            ? 'No webhooks yet. Add a URL to send WhatsApp events to your own systems as they happen.'
+            : 'No webhooks yet. Add a URL to get your company’s events as they happen.'}
         </p>
       ) : (
         <ul className="space-y-3">
@@ -266,9 +305,13 @@ export default function WebhooksPanel() {
                     {stateOf(e) === 'STAFF_DISABLED' && (
                       <p className="mt-2 flex items-start gap-1.5 text-xs text-[var(--error)]">
                         <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                        Hire Adda switched this URL off
-                        {e.staffDisabledReason ? `: ${e.staffDisabledReason}` : ''}. Contact support
-                        to have it switched back on.
+                        {wa
+                          ? 'This URL was switched off in Webhooks & API'
+                          : 'Hire Adda switched this URL off'}
+                        {e.staffDisabledReason ? `: ${e.staffDisabledReason}` : ''}.{' '}
+                        {wa
+                          ? 'It is switched back on there.'
+                          : 'Contact support to have it switched back on.'}
                       </p>
                     )}
                     {stateOf(e) === 'AUTO_DISABLED' && (
@@ -298,7 +341,9 @@ export default function WebhooksPanel() {
                           .{' '}
                           {held.canTakeOver
                             ? 'You can take it over: it then sends as you.'
-                            : 'Someone who can see all its events can take it over.'}
+                            : wa
+                              ? 'Anyone else who manages WhatsApp webhooks can take it over.'
+                              : 'Someone who can see all its events can take it over.'}
                         </span>
                         {held.canTakeOver && (
                           <Button
@@ -380,17 +425,15 @@ export default function WebhooksPanel() {
                 {open && (
                   <div className="border-t border-[var(--border)] p-3">
                     <DeliveriesPanel
-                      tableId={`employer-webhook-deliveries`}
+                      tableId={wa ? 'wa-webhook-deliveries' : 'employer-webhook-deliveries'}
                       events={e.events}
                       source={{
-                        queryKey: ['webhooks', e.id],
+                        queryKey: keys.deliveries(e.id),
                         list: async (page, params) =>
-                          (await webhookService.getDeliveries(e.id, page, params)).data,
+                          (await svc.getDeliveries(e.id, page, params)).data,
                         detail: async (deliveryId) =>
-                          (await webhookService.getDelivery(e.id, deliveryId)).data,
-                        resend: included
-                          ? (deliveryId) => webhookService.resend(e.id, deliveryId)
-                          : undefined,
+                          (await svc.getDelivery(e.id, deliveryId)).data,
+                        resend: included ? (deliveryId) => svc.resend(e.id, deliveryId) : undefined,
                         resendable: (event) => eventAllowed(catalog.data, event),
                       }}
                     />
@@ -408,13 +451,17 @@ export default function WebhooksPanel() {
           message that fails is tried {limits.maxAttempts} times in all (after{' '}
           {scheduleText(limits.retryScheduleMinutes)}); a URL that fails{' '}
           {limits.autoDisableAfterFailures} times in a row is switched off and you are told.
-          Deliveries are kept {limits.retentionDays} days. A URL sends only what the person who set
-          it up can see in their dashboard, while they are on the team.
+          Deliveries are kept {limits.retentionDays} days.{' '}
+          {wa
+            ? 'A URL sends as the admin who last set its address or events, while they manage WhatsApp webhooks; anyone else who does can take it over.'
+            : 'A URL sends only what the person who set it up can see in their dashboard, while they are on the team.'}
         </p>
       )}
 
       <EndpointFormModal
         key={editing === 'new' ? 'new' : (editing?.id ?? 'none')}
+        mode={mode}
+        svc={svc}
         endpoint={editing}
         catalog={catalog.data}
         onClose={() => setEditing(null)}
@@ -432,8 +479,16 @@ export default function WebhooksPanel() {
         description="Use it to check that messages come from Hire Adda: every message carries an X-HireAdda-Signature header made with it (see the developer docs)."
         onClose={() => setSecret(null)}
       />
-      <TestEventModal endpoint={testing} catalog={catalog.data} onClose={() => setTesting(null)} />
+      <TestEventModal
+        mode={mode}
+        svc={svc}
+        deliveriesKey={keys.deliveries}
+        endpoint={testing}
+        catalog={catalog.data}
+        onClose={() => setTesting(null)}
+      />
       <RotateSecretModal
+        svc={svc}
         endpoint={rotating}
         onClose={() => setRotating(null)}
         onRotated={(value) => {
@@ -447,7 +502,11 @@ export default function WebhooksPanel() {
         onClose={() => setTakingOver(null)}
         onConfirm={takeOver}
         title="Take over this webhook"
-        message={`From now on ${takingOver?.url ?? 'this URL'} sends as you: everything it is subscribed to, as your dashboard shows it. If you leave the team or lose access to some of it, it holds that back until someone else takes it over.`}
+        message={
+          wa
+            ? `From now on ${takingOver?.url ?? 'this URL'} sends as you. If you stop managing WhatsApp webhooks, it holds everything back until someone else takes it over.`
+            : `From now on ${takingOver?.url ?? 'this URL'} sends as you: everything it is subscribed to, as your dashboard shows it. If you leave the team or lose access to some of it, it holds that back until someone else takes it over.`
+        }
         confirmLabel="Take over"
         variant="warning"
       />
@@ -466,33 +525,53 @@ export default function WebhooksPanel() {
 
 // ── Adding and editing ─────────────────────────────────────────────────
 
-function groupEvents(events: WebhookCatalogEvent[]): Array<[string, WebhookCatalogEvent[]]> {
+/** The events a mode offers, by group: a company's, or only the WhatsApp ones. */
+function offeredEvents(events: WebhookCatalogEvent[], mode: WebhooksPanelMode) {
+  return events.filter((e) => (mode === 'whatsapp' ? e.group === 'WhatsApp' : !e.staffOnly));
+}
+
+function groupEvents(
+  events: WebhookCatalogEvent[],
+  mode: WebhooksPanelMode,
+): Array<[string, WebhookCatalogEvent[]]> {
   const groups = new Map<string, WebhookCatalogEvent[]>();
-  for (const e of events) {
-    if (e.staffOnly) continue;
+  for (const e of offeredEvents(events, mode)) {
     groups.set(e.group, [...(groups.get(e.group) ?? []), e]);
   }
   return [...groups.entries()];
 }
 
 function EndpointFormModal({
+  mode,
+  svc,
   endpoint,
   catalog,
   onClose,
   onSaved,
 }: {
+  mode: WebhooksPanelMode;
+  svc: WebhookService;
   endpoint: WebhookEndpoint | 'new' | null;
   catalog: WebhookCatalog | undefined;
   onClose: () => void;
   onSaved: (saved: WebhookEndpoint) => void;
 }) {
+  const wa = mode === 'whatsapp';
   const editing = endpoint && endpoint !== 'new' ? endpoint : null;
   const [url, setUrl] = useState(editing?.url ?? '');
   const [description, setDescription] = useState(editing?.description ?? '');
-  const [events, setEvents] = useState<string[]>(editing?.events ?? []);
+  // A new WhatsApp URL starts with every WhatsApp event chosen (as the module's
+  // page did): the usual case is a CRM that wants all of them
+  const [events, setEvents] = useState<string[]>(
+    () =>
+      editing?.events ??
+      (wa && endpoint === 'new'
+        ? offeredEvents(catalog?.events ?? [], mode).map((e) => e.key)
+        : []),
+  );
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
-  const groups = useMemo(() => groupEvents(catalog?.events ?? []), [catalog]);
+  const groups = useMemo(() => groupEvents(catalog?.events ?? [], mode), [catalog, mode]);
   const allowed = (key: string) => eventAllowed(catalog, key);
   // Events chosen whose details this person's role doesn't show: while any
   // stay, the URL can't be pointed elsewhere or given more events (that
@@ -522,12 +601,12 @@ function EndpointFormModal({
     setSaving(true);
     try {
       const res = editing
-        ? await webhookService.update(editing.id, {
+        ? await svc.update(editing.id, {
             url: url.trim(),
             events,
             description: description.trim() || null,
           })
-        : await webhookService.create({
+        : await svc.create({
             url: url.trim(),
             events,
             description: description.trim() || undefined,
@@ -563,7 +642,9 @@ function EndpointFormModal({
       <div className="space-y-4">
         <Input
           label="Endpoint URL"
-          placeholder="https://hooks.example.com/hireadda"
+          placeholder={
+            wa ? 'https://crm.example.com/hooks/whatsapp' : 'https://hooks.example.com/hireadda'
+          }
           value={url}
           onChange={(ev) => setUrl(ev.target.value)}
           error={errors.url}
@@ -576,7 +657,7 @@ function EndpointFormModal({
         />
         <Input
           label="Description (optional)"
-          placeholder="e.g. Greenhouse sync"
+          placeholder={wa ? 'e.g. CRM sync' : 'e.g. Greenhouse sync'}
           value={description}
           onChange={(ev) => setDescription(ev.target.value)}
           maxLength={255}
@@ -584,8 +665,9 @@ function EndpointFormModal({
         <div>
           <p className="mb-1 text-sm font-medium text-[var(--text)]">Events</p>
           <p className="mb-2 text-xs text-[var(--text-muted)]">
-            You can choose the events whose details your role shows you in the dashboard. The URL
-            sends as the person who last set its address or events.
+            {wa
+              ? 'They carry customers’ numbers and messages. The URL sends as whoever last set its address or events, while they manage WhatsApp webhooks.'
+              : 'You can choose the events whose details your role shows you in the dashboard. The URL sends as the person who last set its address or events.'}
           </p>
           {errors.events && <p className="mb-2 text-xs text-[var(--error)]">{errors.events}</p>}
           {!catalog ? (
@@ -666,10 +748,16 @@ function EndpointFormModal({
 // ── Testing ────────────────────────────────────────────────────────────
 
 function TestEventModal({
+  mode,
+  svc,
+  deliveriesKey,
   endpoint,
   catalog,
   onClose,
 }: {
+  mode: WebhooksPanelMode;
+  svc: WebhookService;
+  deliveriesKey: (id: string) => string[];
   endpoint: WebhookEndpoint | null;
   catalog: WebhookCatalog | undefined;
   onClose: () => void;
@@ -679,8 +767,8 @@ function TestEventModal({
   const qc = useQueryClient();
   const options = [
     { value: 'test', label: 'A plain test message' },
-    ...(catalog?.events ?? [])
-      .filter((e) => !e.staffOnly && (endpoint?.events ?? []).includes(e.key))
+    ...offeredEvents(catalog?.events ?? [], mode)
+      .filter((e) => (endpoint?.events ?? []).includes(e.key))
       .map((e) => ({ value: e.key, label: `${e.label} (${e.key})` })),
   ];
   const sample =
@@ -696,9 +784,9 @@ function TestEventModal({
     if (!endpoint) return;
     setSending(true);
     try {
-      await webhookService.test(endpoint.id, event === 'test' ? undefined : event);
+      await svc.test(endpoint.id, event === 'test' ? undefined : event);
       showToast.success('Test queued: see it under Deliveries in a moment');
-      qc.invalidateQueries({ queryKey: ['webhooks', endpoint.id] });
+      qc.invalidateQueries({ queryKey: deliveriesKey(endpoint.id) });
       onClose();
     } catch (err) {
       showToast.error(errorText(err, 'Couldn’t send the test'));
@@ -752,10 +840,12 @@ const ROTATE_OPTIONS: Array<{ value: RotateWindow; label: string }> = [
 ];
 
 function RotateSecretModal({
+  svc,
   endpoint,
   onClose,
   onRotated,
 }: {
+  svc: WebhookService;
   endpoint: WebhookEndpoint | null;
   onClose: () => void;
   onRotated: (secret: string) => void;
@@ -766,7 +856,7 @@ function RotateSecretModal({
     if (!endpoint) return;
     setSaving(true);
     try {
-      const res = await webhookService.rotateSecret(endpoint.id, keepOld);
+      const res = await svc.rotateSecret(endpoint.id, keepOld);
       if (res.data.secret) onRotated(res.data.secret);
       else onClose();
     } catch (err) {

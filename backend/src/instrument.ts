@@ -29,7 +29,11 @@ const openTelemetrySpanProcessors =
 if (SENTRY_DSN) {
   Sentry.init({
     dsn: SENTRY_DSN,
-    environment: process.env.NODE_ENV || 'development',
+    // SENTRY_ENVIRONMENT tells apart deployments that share a NODE_ENV (staging
+    // and production both run 'production'); SENTRY_RELEASE ties an issue to
+    // the build that raised it
+    environment: process.env.SENTRY_ENVIRONMENT || process.env.NODE_ENV || 'development',
+    release: process.env.SENTRY_RELEASE || undefined,
 
     // Export the sampled spans over OTLP too (see above)
     openTelemetrySpanProcessors,
@@ -49,6 +53,23 @@ if (SENTRY_DSN) {
 
     // Filter out sensitive data
     beforeSend(event) {
+      // Meta's webhook handshake carries its verify token in the query string
+      // (`?hub.verify_token=…`): an error on that route must not keep it
+      // (from the WhatsApp Cloud Module)
+      const scrub = (text: string) => text.replace(/(hub\.verify_token=)[^&#]*/gi, '$1[REDACTED]');
+      if (event.request) {
+        if (event.request.url) event.request.url = scrub(event.request.url);
+        const q = event.request.query_string;
+        if (typeof q === 'string') event.request.query_string = scrub(q);
+        else if (Array.isArray(q)) {
+          event.request.query_string = q.map(([k, v]): [string, string] => [
+            k,
+            k === 'hub.verify_token' ? '[REDACTED]' : v,
+          ]);
+        } else if (q && typeof q === 'object' && 'hub.verify_token' in q) {
+          event.request.query_string = { ...q, 'hub.verify_token': '[REDACTED]' };
+        }
+      }
       // Remove sensitive headers
       if (event.request?.headers) {
         delete event.request.headers['authorization'];

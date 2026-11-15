@@ -45,3 +45,20 @@ export function isNoTrackPath(pathname: string | null | undefined): boolean {
   if (!pathname) return false;
   return matches(NO_TRACK_PREFIXES, pathname) || isTokenLinkPath(pathname);
 }
+
+/**
+ * This page load is the visitor analytics' heatmap preview: the console at
+ * /super-admin/conversions frames the live page (`?ha_heatmap=1`) to draw its
+ * clicks over it. Nothing is counted there, by Hire Adda or any tag.
+ */
+export function isHeatmapPreview(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return (
+      window.self !== window.top &&
+      new URLSearchParams(window.location.search).get('ha_heatmap') === '1'
+    );
+  } catch {
+    return false;
+  }
+}

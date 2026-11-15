@@ -1,5 +1,6 @@
 import { companySlugTag } from '@/lib/cache-tags';
 import type { PublicCompanyDetailResult } from '@/services/public-companies.service';
+import { serverRenderHeaders } from '@/lib/server-api';
 
 /**
  * The company, or null when the API says it doesn't exist (the page's 404).
@@ -14,6 +15,7 @@ export async function fetchCompanyBySlug(slug: string): Promise<PublicCompanyDet
     process.env.NEXT_PUBLIC_API_URL ||
     'http://localhost:5000/api/v1';
   const res = await fetch(`${apiBase}/public/companies/${encodeURIComponent(slug)}`, {
+    headers: serverRenderHeaders(),
     next: { revalidate: 300, tags: [companySlugTag(slug)] },
   });
   if (res.status === 404) return null;

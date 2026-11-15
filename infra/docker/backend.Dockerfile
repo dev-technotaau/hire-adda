@@ -112,5 +112,12 @@ EXPOSE 5000
 HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
   CMD node -e "require('http').get('http://localhost:5000/health/live', (r) => process.exit(r.statusCode === 200 ? 0 : 1))"
 
+# The commit this image was built from, so Sentry tags every error with the
+# release that threw it ("first seen in", regressions). CD passes github.sha;
+# a local build leaves it empty and the SDK then sends no release. Declared
+# last, so its new value each build reuses every cached layer above.
+ARG SENTRY_RELEASE=
+ENV SENTRY_RELEASE=${SENTRY_RELEASE}
+
 # Start the server
 CMD ["node", "dist/index.js"]

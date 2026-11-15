@@ -159,7 +159,7 @@ const MR_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'candidate-interview-prep': {
     question: 'Hire Adda interview preparation सह मदत करते का?',
     answer:
-      'जेव्हा एक नियोक्ता Hire Adda द्वारे interview schedule करतो, application detail page एक tailored prep panel दाखवते: नियोक्त्याने historically विचारलेली top skills, त्यांच्या successful hires reported average preparation time, आणि आणण्याच्या artefacts ची checklist (resume, ID, certificates). Role + city साठी कमीतकमी 3 hires complete झाल्यास आम्ही salary-range data देखील दाखवतो.',
+      'Hire Adda interview schedule करत नाही आणि त्यात interview preparation चे कोणतेही tool नाही: नियोक्ते interview तुमच्याशी थेट ठरवतात. तयारीसाठी job page वर नियोक्त्याने काय मागितले आहे ते वाचा (skills, experience, role चे तपशील, आणि salary जेव्हा ते सांगतात), आणि company page वर त्यांची profile, office चे फोटो आणि तिथे काम करण्याबद्दल लोकांनी लिहिलेले reviews पाहा. Applications मध्ये प्रत्येक application कोणत्या टप्प्यावर आहे ते दिसते, आणि नियोक्त्याने तुम्हाला shortlist केल्यावर application मध्ये recruiter चा contact दिसतो, म्हणजे तुम्ही थेट संपर्क करू शकता.',
   },
   'candidate-resume-templates': {
     question: 'Candidate Premium मध्ये कोणते resume templates समाविष्ट आहेत?',

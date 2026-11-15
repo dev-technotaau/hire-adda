@@ -3,12 +3,24 @@ import { z } from 'zod';
 
 dotenv.config();
 
+/**
+ * An empty value counts as unset. `KEY=` in an env file is an empty string,
+ * which would otherwise fail a min-length or URL check (and so the boot) for a
+ * key that simply isn't configured, or skip its default and reach a numeric
+ * parse as NaN. Used on the keys added by the WhatsApp module re-sync (13 Nov
+ * 2026), which infra/docker/.env lists with empty values to be filled.
+ */
+const blankAsUnset = <T extends z.ZodType>(schema: T) =>
+  z.preprocess((value) => (value === '' ? undefined : value), schema);
+
 const envSchema = z
   .object({
     // Server
     NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
     PORT: z.string().default('5000'),
     COOKIE_SECRET: z.string().min(32),
+    /** Grace period for in-flight work during shutdown, before the force exit. */
+    SHUTDOWN_TIMEOUT_MS: blankAsUnset(z.string().default('25000')),
 
     // Database
     DATABASE_URL: z.string(),
@@ -129,6 +141,14 @@ const envSchema = z
 
     // Sentry
     SENTRY_DSN: z.string().optional(),
+    /**
+     * Environment name events are tagged with. Defaults to NODE_ENV; set it only
+     * when several deployments share one Sentry project and a staging blow-up
+     * would otherwise be indistinguishable from a production one.
+     */
+    SENTRY_ENVIRONMENT: blankAsUnset(z.string().optional()),
+    /** Release events are tagged with (e.g. the image's commit). */
+    SENTRY_RELEASE: blankAsUnset(z.string().optional()),
 
     // Cloudinary
     CLOUDINARY_CLOUD_NAME: z.string().optional(),
@@ -270,10 +290,58 @@ const envSchema = z
     WHATSAPP_CAMPAIGN_BATCH_SIZE: z.string().default('100'),
     WHATSAPP_CAMPAIGN_THROTTLE_PER_SEC: z.string().default('15'),
     WHATSAPP_CAMPAIGN_CONCURRENCY: z.string().default('1'),
+    // Sends in flight at once inside one campaign batch. Each send is a Graph
+    // round trip (~200-400ms); at 1 a campaign sent 2-5 messages/second whatever
+    // was configured. Raise it only alongside DATABASE_POOL_SIZE: each in-flight
+    // send holds a connection for its writes.
+    WHATSAPP_CAMPAIGN_SEND_CONCURRENCY: blankAsUnset(z.string().default('8')),
+    // Per-number send ceiling for sends that are not campaign-throttled
+    // (send-later dispatch). Kept below Meta's default 80/s throughput.
+    WHATSAPP_DEFAULT_THROTTLE_PER_SEC: blankAsUnset(z.string().default('15')),
     WHATSAPP_PRICE_MARKETING_PAISE: z.string().default('78'), // est. per-message cost for campaign cost preview
     WHATSAPP_PRICE_UTILITY_PAISE: z.string().default('30'),
     WHATSAPP_PRICE_AUTH_PAISE: z.string().default('30'),
     WHATSAPP_OPT_OUT_KEYWORDS: z.string().default('STOP,UNSUBSCRIBE,CANCEL'),
+    /**
+     * Opt-in keywords, matched as the whole message unless they are in the strong
+     * set (`unstop` alone): "can we resume tomorrow" must not grant marketing
+     * consent. A bare "RESUME" still matches.
+     */
+    WHATSAPP_OPT_IN_KEYWORDS: blankAsUnset(z.string().default('START,UNSTOP,SUBSCRIBE')),
+    /**
+     * Wall-clock budget for one retention-prune pass, in ms. Named in the warning
+     * the prune emits when it runs out of budget, so it is findable here.
+     */
+    WA_PRUNE_BUDGET_MS: blankAsUnset(z.string().default('300000')),
+    /**
+     * How far back full-text message search looks, in days. Bounds the trigram
+     * scan on the largest WhatsApp table.
+     */
+    WA_MESSAGE_SEARCH_WINDOW_DAYS: blankAsUnset(z.string().default('90')),
+    /** Minutes without a webhook before the channel is reported as stale. */
+    WA_WEBHOOK_STALE_MINUTES: blankAsUnset(z.string().default('120')),
+    /**
+     * WhatsApp Flows data-exchange endpoint: the RSA private key (PEM) whose
+     * public half is uploaded to Meta, and its passphrase. Requests are
+     * RSA-OAEP + AES-128-GCM and are refused outright while this is unset,
+     * rather than falling back to anything unencrypted.
+     */
+    WA_FLOW_PRIVATE_KEY: blankAsUnset(z.string().optional()),
+    WA_FLOW_KEY_PASSPHRASE: blankAsUnset(z.string().optional()),
+    /**
+     * Public origin campaign short links resolve against, e.g.
+     * https://api.hireadda.in (the `/l/:code` redirect lives on this service).
+     * Unset, the backend derives the origin from the incoming request, which
+     * in Hire Adda's cluster arrives through the frontend's BFF as
+     * http://nginx: set in the backend ConfigMap for that reason.
+     */
+    PUBLIC_SHORT_LINK_BASE: blankAsUnset(z.string().url().optional()),
+    /**
+     * Key a website or CRM presents to report a conversion server-to-server.
+     * The ingest route fails closed while this is unset: an unset key must never
+     * mean "anyone may post conversions".
+     */
+    WA_CONVERSION_API_KEY: blankAsUnset(z.string().min(24).optional()),
     WHATSAPP_CHATWOOT_BRIDGE_ENABLED: z.string().default('false'), // Phase 6 Chatwoot bridge
     CHATWOOT_BASE_URL: z.string().optional(), // self-hosted Chatwoot base URL
     CHATWOOT_BRIDGE_SECRET: z.string().optional(), // gates the outbound send-proxy
@@ -383,6 +451,28 @@ const envSchema = z
       .string()
       .regex(/^[0-9a-fA-F]{64}$/, 'FIELD_ENCRYPTION_KEY must be a 64-char hex string (32 bytes)')
       .optional(),
+    /**
+     * Key id for ciphertext written under FIELD_ENCRYPTION_KEY (versioned
+     * envelopes are `keyId:iv:tag:data`). Rotation (decision D3 in
+     * docs/whatsapp-resync/MASTER_PLAN.md): bump this (v1 -> v2) in the same
+     * deploy that changes FIELD_ENCRYPTION_KEY, and move the OLD key into
+     * FIELD_ENCRYPTION_KEYS so existing rows stay readable.
+     */
+    FIELD_ENCRYPTION_KEY_ID: blankAsUnset(
+      z
+        .string()
+        .regex(
+          /^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/,
+          'FIELD_ENCRYPTION_KEY_ID must be a short label such as "v2"'
+        )
+        .default('v1')
+    ),
+    /**
+     * Retired encryption keys, so a rotation does not orphan stored data: a JSON
+     * map of key id -> 64-char hex key, e.g. {"v1":"<previous key>"}. Drop an
+     * entry only once no rows are left on it.
+     */
+    FIELD_ENCRYPTION_KEYS: blankAsUnset(z.string().optional()),
 
     // Centralized Log Aggregation
     LOG_AGGREGATION_URL: z.string().optional(),
@@ -582,6 +672,55 @@ const envSchema = z
         message: 'SUPER_ADMIN_PASSWORD is required when SUPER_ADMIN_EMAIL is set',
         path: ['SUPER_ADMIN_PASSWORD'],
       });
+    }
+
+    // Without the key, MFA secrets, WhatsApp consent evidence and conversation
+    // notes are written to the database in plaintext, silently. Production had
+    // it when this check was added (13 Nov 2026).
+    if (data.NODE_ENV === 'production' && !data.FIELD_ENCRYPTION_KEY) {
+      ctx.addIssue({
+        code: 'custom',
+        message:
+          'FIELD_ENCRYPTION_KEY is required in production - without it MFA secrets, ' +
+          'consent evidence and conversation notes are stored in plaintext',
+        path: ['FIELD_ENCRYPTION_KEY'],
+      });
+    }
+  })
+  /**
+   * Encryption key-map consistency, in EVERY environment: a key map that
+   * disagrees with the write key orphans rows on a laptop exactly as thoroughly
+   * as on a server, and the damage only shows much later, at read time. The id
+   * pattern is repeated in utils/encryption.ts, which imports this module.
+   */
+  .superRefine((data, ctx) => {
+    if (!data.FIELD_ENCRYPTION_KEYS) return;
+    const reject = (message: string) =>
+      ctx.addIssue({ code: 'custom', path: ['FIELD_ENCRYPTION_KEYS'], message });
+    let keyMap: unknown;
+    try {
+      keyMap = JSON.parse(data.FIELD_ENCRYPTION_KEYS);
+    } catch {
+      reject('FIELD_ENCRYPTION_KEYS must be JSON: {"v1":"<64-char hex key>"}');
+      return;
+    }
+    if (typeof keyMap !== 'object' || keyMap === null || Array.isArray(keyMap)) {
+      reject('FIELD_ENCRYPTION_KEYS must be a JSON object mapping key id -> 64-char hex key');
+      return;
+    }
+    for (const [id, key] of Object.entries(keyMap as Record<string, unknown>)) {
+      if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/.test(id)) {
+        reject(`FIELD_ENCRYPTION_KEYS key id "${id}" must be a short label such as "v1"`);
+      } else if (typeof key !== 'string' || !/^[0-9a-fA-F]{64}$/.test(key)) {
+        reject(`FIELD_ENCRYPTION_KEYS["${id}"] must be a 64-char hex string (32 bytes)`);
+      } else if (id === data.FIELD_ENCRYPTION_KEY_ID && key !== data.FIELD_ENCRYPTION_KEY) {
+        // The id names exactly one key; a map that redefines the current id
+        // would make new rows readable only until the next restart.
+        reject(
+          `FIELD_ENCRYPTION_KEYS["${id}"] is not FIELD_ENCRYPTION_KEY, but "${id}" is the ` +
+            'current FIELD_ENCRYPTION_KEY_ID - give the new key its own id instead'
+        );
+      }
     }
   });
 

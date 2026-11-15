@@ -62,6 +62,12 @@ ARG NEXT_PUBLIC_R2_PUBLIC_URL
 ARG NEXT_PUBLIC_VAPID_PUBLIC_KEY
 ARG NEXT_PUBLIC_NOMINATIM_BASE_URL
 ARG NEXT_PUBLIC_RAZORPAY_KEY_ID
+# WhatsApp attachments: the size past which a file goes straight to storage,
+# that storage's origin (it joins the CSP's connect-src), and the country code
+# a pasted 10-digit number is taken to be in
+ARG NEXT_PUBLIC_MAX_UPLOAD_MB
+ARG NEXT_PUBLIC_R2_UPLOAD_ORIGIN
+ARG NEXT_PUBLIC_DEFAULT_COUNTRY_CODE
 # Raise the V8 old-space limit for the build.
 #
 # `next build` OOM'd here with "FATAL ERROR: Reached heap limit Allocation
@@ -82,6 +88,13 @@ ARG NEXT_PUBLIC_RAZORPAY_KEY_ID
 # jobs console and the company claim pages added about 40 routes, and the
 # backend build in the same CD run had just outgrown its default limit.
 ENV NODE_OPTIONS=--max-old-space-size=6144
+
+# The commit being built. Sentry's build plugin stamps it into the browser and
+# server bundles, so every error carries the release that threw it, and files
+# the source maps it uploads under that release. CD passes github.sha; a local
+# build leaves it empty and Sentry then has no release.
+ARG SENTRY_RELEASE=
+ENV SENTRY_RELEASE=${SENTRY_RELEASE}
 
 # Sentry token mounted as secret, not baked into layer
 RUN --mount=type=secret,id=SENTRY_AUTH_TOKEN \
@@ -112,5 +125,11 @@ ENV HOSTNAME=0.0.0.0
 
 HEALTHCHECK --interval=30s --timeout=10s --retries=3 --start-period=30s \
   CMD wget --no-verbose --tries=1 --spider http://localhost:3000/ || exit 1
+
+# The same commit for the server-side SDK, which reads SENTRY_RELEASE before the
+# value stamped into its bundle. Declared last, so each build's new value
+# reuses every cached layer above.
+ARG SENTRY_RELEASE=
+ENV SENTRY_RELEASE=${SENTRY_RELEASE}
 
 CMD ["node", "--require", "./request-guard.cjs", "server.js"]

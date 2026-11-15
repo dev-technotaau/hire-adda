@@ -9,6 +9,8 @@ import { ROUTES, ROLE_DASHBOARDS } from '@/constants/routes';
 import { broadcastLogout, broadcastLogin } from '@/lib/auth-channel';
 import { signOutFirebase } from '@/lib/firebase';
 import { forceLogout } from '@/lib/force-logout';
+import { forgetOutbox } from '@/lib/offline-queue';
+import { forgetDrafts } from '@/lib/wa-drafts';
 import { pushService } from '@/services/push.service';
 import type { LoginRequest, Role, User } from '@/types/auth';
 
@@ -148,6 +150,19 @@ export function useAuth() {
     signOutFirebase().catch(() => {});
     // Clear all cached query data to prevent stale data on next login
     queryClient.clear();
+    // And what the service worker kept for offline use: it caches signed-in
+    // API reads (WhatsApp messages and customer media among them), which stayed
+    // readable in this browser after signing out. (From the WhatsApp Cloud
+    // Module, which purges them when its console locks.)
+    try {
+      navigator.serviceWorker?.controller?.postMessage({ type: 'CLEAR_CACHES' });
+    } catch {
+      // No service worker, or an unsupported one: nothing was cached
+    }
+    // The WhatsApp console's unsent replies and composer drafts, kept in this
+    // browser, are customer conversation text too
+    forgetOutbox();
+    forgetDrafts();
     // The next session is checked afresh, not skipped for the last one's minute
     resetSessionCheck();
     storeLogout();

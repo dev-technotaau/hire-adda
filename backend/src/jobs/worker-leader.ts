@@ -10,6 +10,7 @@ import {
   bullmqQueueDelayed,
 } from '../routes/metrics.routes';
 import { instrumentWorkers } from '../utils/queue-metrics';
+import { waWorkerLeader, waWorkerLeaderRenewFailuresTotal } from '../utils/whatsapp-metrics';
 
 import { createEmailWorker } from './email.worker';
 import { createSmsWorker } from './sms.worker';
@@ -20,6 +21,8 @@ import { createWhatsappWorker } from './whatsapp.worker';
 import { createWhatsappInboundWorker } from './whatsapp-inbound.worker';
 import { createWhatsappMediaWorker } from './whatsapp-media.worker';
 import { createWhatsappCampaignWorker } from './whatsapp-campaign.worker';
+import { createWhatsappAutoReplyWorker } from './whatsapp-autoreply.worker';
+import { createWhatsappImportWorker } from './whatsapp-import.worker';
 import { createEmailCampaignWorker } from './email-campaign.worker';
 import { createEmailBulkWorker } from './email-bulk.worker';
 import { startEmailImapPoller, stopEmailImapPoller } from './email-imap.poller';
@@ -51,6 +54,8 @@ import { whatsappQueue } from './whatsapp.queue';
 import { whatsappInboundQueue } from './whatsapp-inbound.queue';
 import { whatsappMediaQueue } from './whatsapp-media.queue';
 import { whatsappCampaignQueue } from './whatsapp-campaign.queue';
+import { whatsappAutoReplyQueue } from './whatsapp-autoreply.queue';
+import { whatsappImportQueue } from './whatsapp-import.queue';
 import { emailCampaignQueue } from './email-campaign.queue';
 import { webhookQueue } from './webhook.queue';
 import { matchingQueue } from './matching.queue';
@@ -78,6 +83,8 @@ const ALL_QUEUES: Queue<any>[] = [
   whatsappInboundQueue,
   whatsappMediaQueue,
   whatsappCampaignQueue,
+  whatsappAutoReplyQueue,
+  whatsappImportQueue,
   emailCampaignQueue,
   webhookQueue,
   matchingQueue,
@@ -97,10 +104,25 @@ const ALL_QUEUES: Queue<any>[] = [
   ...ALL_INGEST_QUEUES,
 ];
 
-const LOCK_KEY = 'ha:worker-leader';
+/**
+ * The Redis key leadership is held on. Exported because it is also the only way
+ * to answer "is ANY pod running the workers" from outside this process —
+ * `workerLeader.isLeader` speaks for the replica that happens to be asked.
+ */
+export const WORKER_LEADER_LOCK_KEY = 'ha:worker-leader';
+const LOCK_KEY = WORKER_LEADER_LOCK_KEY;
 const LOCK_TTL = 30; // seconds — auto-expires if leader crashes
 const RENEW_INTERVAL = 10_000; // ms — renew every 10s (3 chances before TTL)
 const MONITOR_INTERVAL = 5_000; // ms — standby checks every 5s
+/**
+ * Consecutive renewal failures tolerated before stepping down. The 30 s TTL
+ * against a 10 s renewal gives three attempts; stepping down on the first threw
+ * that away and turned one Redis hiccup into stopping every worker and both
+ * Kafka consumers. The second failure in a row still leaves a renewal's worth of
+ * headroom before the lock can expire and another pod claim it. (From the
+ * WhatsApp Cloud Module.)
+ */
+const MAX_RENEW_FAILURES = 2;
 /** Each thing being stopped gets this long, so one stuck stop can't hold up the rest. */
 const STOP_TIMEOUT_MS = 20_000;
 
@@ -165,6 +187,7 @@ class WorkerLeaderManager {
    */
   private async lead(): Promise<void> {
     this._isLeader = true;
+    waWorkerLeader.set(1);
     this.startRenewal();
     this.startWorkers();
     await this.startKafka();
@@ -186,6 +209,12 @@ class WorkerLeaderManager {
       createWhatsappInboundWorker(),
       createWhatsappMediaWorker(),
       createWhatsappCampaignWorker(),
+      // The inbound auto-reply engine (keyword rules, FAQ, welcome, away), off the
+      // webhook path so a slow rule cannot hold up the next inbound message.
+      createWhatsappAutoReplyWorker(),
+      // Bulk contact imports. Without it a submitted import sits at QUEUED
+      // forever and the operator's progress modal never moves.
+      createWhatsappImportWorker(),
       createEmailCampaignWorker(),
       createEmailBulkWorker(),
       createWebhookWorker(),
@@ -301,6 +330,7 @@ class WorkerLeaderManager {
     const lock = this.lockValue;
     let renewing = false;
     let lastRenewed = Date.now();
+    let failures = 0;
     this.timer = setInterval(async () => {
       if (renewing) {
         // Redis isn't answering. The lock can't outlast its TTL, so leading mustn't either.
@@ -312,8 +342,18 @@ class WorkerLeaderManager {
       renewing = false;
       // An answer about a lock from before this process last stepped down means nothing now.
       if (lock !== this.lockValue) return;
-      if (renewed) lastRenewed = Date.now();
-      else await this.stepDown();
+      if (renewed) {
+        lastRenewed = Date.now();
+        failures = 0;
+        return;
+      }
+      failures += 1;
+      waWorkerLeaderRenewFailuresTotal.inc();
+      if (failures < MAX_RENEW_FAILURES) {
+        logger.warn(`Leader lock renewal failed (${failures}/${MAX_RENEW_FAILURES}) — retrying`);
+        return;
+      }
+      await this.stepDown();
     }, RENEW_INTERVAL);
   }
 
@@ -329,6 +369,7 @@ class WorkerLeaderManager {
     this.clearTimer();
     logger.warn('Lost worker leadership (lock renewal failed)');
     this._isLeader = false;
+    waWorkerLeader.set(0);
     this.lockValue = null;
     await this.stopEverything();
     updateService('BullMQ Workers', 'ready', 'Standby — monitoring');
@@ -394,7 +435,77 @@ class WorkerLeaderManager {
       logger.info('Released worker leader lock');
     }
     this._isLeader = false;
+    waWorkerLeader.set(0);
   }
 }
 
 export const workerLeader = new WorkerLeaderManager();
+
+/** How long a status read waits on Redis before calling the queue unreachable. */
+const SNAPSHOT_TIMEOUT_MS = 2000;
+
+/**
+ * Bound a Redis read. A Redis that is down is exactly when a status panel is
+ * being read, and ioredis queues commands while it reconnects, so an unbounded
+ * read hangs the request instead of reporting the outage. The late rejection
+ * is swallowed so it cannot surface as an unhandled one.
+ */
+export function withRedisTimeout<T>(p: Promise<T>, ms = SNAPSHOT_TIMEOUT_MS): Promise<T> {
+  p.catch(() => {});
+  return Promise.race([
+    p,
+    new Promise<T>((_resolve, reject) => {
+      setTimeout(() => reject(new Error('redis read timed out')), ms).unref();
+    }),
+  ]);
+}
+
+export interface QueueSnapshot {
+  name: string;
+  waiting: number;
+  active: number;
+  delayed: number;
+  completed: number;
+  failed: number;
+  /** False when Redis did not answer in time: the counts are unknown, not zero. */
+  reachable: boolean;
+}
+
+/**
+ * Job counts for the queues, read from Redis on demand (the same numbers the
+ * metrics collection publishes, for a panel that cannot assume a Prometheus).
+ * `names` limits it to some of them.
+ */
+export async function getQueueSnapshots(
+  names?: (name: string) => boolean
+): Promise<QueueSnapshot[]> {
+  const queues = names ? ALL_QUEUES.filter((q) => names(q.name)) : ALL_QUEUES;
+  return Promise.all(
+    queues.map(async (queue): Promise<QueueSnapshot> => {
+      try {
+        const c = await withRedisTimeout(
+          queue.getJobCounts('waiting', 'active', 'delayed', 'completed', 'failed')
+        );
+        return {
+          name: queue.name,
+          waiting: c.waiting ?? 0,
+          active: c.active ?? 0,
+          delayed: c.delayed ?? 0,
+          completed: c.completed ?? 0,
+          failed: c.failed ?? 0,
+          reachable: true,
+        };
+      } catch {
+        return {
+          name: queue.name,
+          waiting: 0,
+          active: 0,
+          delayed: 0,
+          completed: 0,
+          failed: 0,
+          reachable: false,
+        };
+      }
+    })
+  );
+}

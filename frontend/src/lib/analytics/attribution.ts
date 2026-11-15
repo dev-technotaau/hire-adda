@@ -56,8 +56,8 @@ export const SAFE_QUERY_KEYS = new Set<string>([
   'type',
   'ref',
 ]);
-/** Private areas: their addresses keep only the campaign keys */
-const PRIVATE_PREFIXES = [
+/** Private areas: their addresses keep only the campaign keys (and their clicks no words: page-tracker.ts) */
+export const PRIVATE_PREFIXES = [
   '/candidate',
   '/employer',
   '/vendor',

@@ -6,17 +6,22 @@ import { Loader2, Pencil, Plus, Power, Trash2 } from 'lucide-react';
 import Button from '@/components/ui/Button';
 import Badge from '@/components/ui/Badge';
 import { showToast } from '@/components/ui/Toast';
+import { errorMessage } from '@/lib/api';
 import { confirmDialog } from '@/components/ui/dialog-service';
 import { superAdminWhatsappService as svc } from '@/services/super-admin-whatsapp.service';
 import type { WaKeywordRule } from '@/types/whatsapp';
+import { replyContentSummary } from '@/lib/wa-reply-content';
 import { DataTable } from '@/components/ui/data-table';
-import type { ApiError } from '@/types/api';
 import KeywordRuleModal from './KeywordRuleModal';
+import { useTemplatesByIds } from './TemplatePicker';
+import { agentNameById, useWaAgents } from './wa-agents';
 
 const MATCH_TYPE_LABEL: Record<WaKeywordRule['matchType'], string> = {
   exact: 'Exact',
   contains: 'Contains',
   starts: 'Starts with',
+  substring: 'Contains (anywhere)',
+  regex: 'Regex',
 };
 
 /**
@@ -32,14 +37,39 @@ export default function KeywordRulesManager() {
     queryKey: ['wa-keyword-rules'],
     queryFn: () => svc.listKeywordRules(),
   });
+
+  // The FAQ layers are evaluated BEFORE these rules and are configured on a
+  // different card of this page, so an FAQ trigger keyword shadows a rule on the
+  // same word with nothing here to hint at it. Shares the `wa-settings` cache
+  // entry the rest of the settings page already fills.
+  const { data: settingsData } = useQuery({
+    queryKey: ['wa-settings'],
+    queryFn: () => svc.getSettings(),
+  });
+  const settings = settingsData?.data;
+  // A disabled FAQ menu shadows nothing, so its trigger list is not a collision.
+  const faqTriggers = settings?.faqMenuEnabled ? (settings.faqTriggerKeywords ?? []) : [];
   const rules = [...(data?.data ?? [])].sort((a, b) => b.priority - a.priority);
 
-  const { data: templatesData } = useQuery({
-    queryKey: ['wa-templates', 'approved'],
-    queryFn: () => svc.listTemplates({ status: 'APPROVED', limit: 100 }),
-  });
+  // Resolved per referenced id. The names used to come out of the first 100
+  // approved templates, so a rule bound to a template past that point showed a
+  // raw cuid in the Reply column instead of the template it answers with.
+  const lookupTemplate = useTemplatesByIds(rules.map((r) => r.replyTemplateId));
+  const { agents } = useWaAgents();
+  /** Where a handoff rule sends the conversation, in a line. */
+  const handoffSummary = (rule: WaKeywordRule): string =>
+    [
+      rule.handoffAssignee
+        ? `assign ${agentNameById(agents, rule.handoffAssignee) ?? 'a former admin'}`
+        : null,
+      rule.handoffLabel ? `label ${rule.handoffLabel}` : null,
+      rule.handoffStatus ? `status ${rule.handoffStatus}` : null,
+    ]
+      .filter(Boolean)
+      .join(' · ') || 'no routing configured';
+
   const templateName = (id: string): string => {
-    const t = templatesData?.data?.items.find((x) => x.id === id);
+    const t = lookupTemplate(id);
     return t ? `${t.name} (${t.language})` : id;
   };
 
@@ -50,7 +80,7 @@ export default function KeywordRulesManager() {
       showToast.success('Rule updated');
       qc.invalidateQueries({ queryKey: ['wa-keyword-rules'] });
     },
-    onError: (e) => showToast.error((e as unknown as ApiError).message || 'Failed to update rule'),
+    onError: (e) => showToast.error(errorMessage(e, 'Failed to update rule')),
   });
 
   const deleteMut = useMutation({
@@ -59,7 +89,7 @@ export default function KeywordRulesManager() {
       showToast.success('Rule deleted');
       qc.invalidateQueries({ queryKey: ['wa-keyword-rules'] });
     },
-    onError: (e) => showToast.error((e as unknown as ApiError).message || 'Failed to delete rule'),
+    onError: (e) => showToast.error(errorMessage(e, 'Failed to delete rule')),
   });
 
   const handleDelete = async (rule: WaKeywordRule) => {
@@ -89,6 +119,14 @@ export default function KeywordRulesManager() {
           New rule
         </Button>
       </div>
+
+      <p className="rounded-lg border border-[var(--border)] bg-[var(--bg-secondary)] px-3 py-2 text-xs text-[var(--text-muted)]">
+        <span className="font-medium text-[var(--text)]">Evaluation order:</span> FAQ menu tap → FAQ
+        trigger keywords
+        {faqTriggers.length > 0 && <span className="font-mono"> ({faqTriggers.join(', ')})</span>} →
+        these rules, highest priority first → welcome message → away message. The first step that
+        matches answers, and nothing after it runs.
+      </p>
 
       <div className="overflow-hidden rounded-xl border border-[var(--border)] bg-white">
         {isLoading && (
@@ -153,17 +191,33 @@ export default function KeywordRulesManager() {
                 id: 'reply',
                 header: 'Reply',
                 value: (rule) =>
-                  rule.replyTemplateId
-                    ? `Template: ${templateName(rule.replyTemplateId)}`
-                    : rule.replyText || null,
+                  rule.action === 'handoff'
+                    ? `Hand off: ${handoffSummary(rule)}`
+                    : rule.replyTemplateId
+                      ? `Template: ${templateName(rule.replyTemplateId)}`
+                      : (rule.replyContent ? replyContentSummary(rule.replyContent) : null) ||
+                        rule.replyText ||
+                        null,
                 headerClassName: 'px-4 py-2.5 font-medium',
                 cellClassName: 'max-w-[18rem] px-4 py-2.5',
                 cell: (rule) =>
-                  rule.replyTemplateId ? (
+                  rule.action === 'handoff' ? (
+                    // A handoff routes rather than answers, so showing its
+                    // (optional) acknowledgement text alone would read as an
+                    // ordinary auto-reply.
+                    <div className="space-y-1">
+                      <Badge variant="warning">Hand off to a human</Badge>
+                      <span className="block text-xs text-[var(--text-muted)]">
+                        {handoffSummary(rule)}
+                      </span>
+                    </div>
+                  ) : rule.replyTemplateId ? (
                     <Badge variant="info">Template: {templateName(rule.replyTemplateId)}</Badge>
                   ) : (
                     <span className="line-clamp-2 text-[var(--text-secondary)]">
-                      {rule.replyText || '—'}
+                      {(rule.replyContent ? replyContentSummary(rule.replyContent) : null) ||
+                        rule.replyText ||
+                        '—'}
                     </span>
                   ),
               },
@@ -233,8 +287,20 @@ export default function KeywordRulesManager() {
         )}
       </div>
 
-      {creating && <KeywordRuleModal rule={null} onClose={() => setCreating(false)} />}
-      {editing && <KeywordRuleModal rule={editing} onClose={() => setEditing(null)} />}
+      {creating && (
+        <KeywordRuleModal
+          rule={null}
+          faqTriggers={faqTriggers}
+          onClose={() => setCreating(false)}
+        />
+      )}
+      {editing && (
+        <KeywordRuleModal
+          rule={editing}
+          faqTriggers={faqTriggers}
+          onClose={() => setEditing(null)}
+        />
+      )}
     </section>
   );
 }

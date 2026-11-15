@@ -5,6 +5,7 @@ import { Download, X, ImageOff, Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { API } from '@/constants/api';
 import type { WaMessage } from '@/types/whatsapp';
+import { pastWhatsappMediaWindow, WA_MEDIA_GONE_TEXT } from '@/lib/wa-media-expiry';
 
 interface MessageImageProps {
   message: WaMessage;
@@ -44,10 +45,20 @@ function extFromMime(mime: string | null): string {
  * shimmer skeleton — not a blurred preview of the actual photo — which is
  * intentional. The <img> fades in (opacity transition) once loaded, mimicking
  * WhatsApp revealing the photo after download.
+ *
+ * The BUBBLE loads a ~320px WebP derivative the archival worker generated, not
+ * the original: a thread with twenty customer photos used to pull twenty
+ * full-resolution files (several megabytes each) through the proxy on every
+ * open. The proxy falls back to the original for anything archived before
+ * derivatives existed, so this is unconditional. The lightbox and the download
+ * link below still serve the original — that is what they are for.
  */
 export default function MessageImage({ message, outbound }: MessageImageProps) {
   const [loaded, setLoaded] = useState(false);
   const [errored, setErrored] = useState(false);
+  // Set with `errored`: the file is past the time WhatsApp keeps media and we
+  // hold no copy of it, so it is gone for good (see wa-media-expiry).
+  const [gone, setGone] = useState(false);
   const [lightboxOpen, setLightboxOpen] = useState(false);
 
   // Close the lightbox on Escape (cleanup-only effect — no setState in body).
@@ -63,12 +74,25 @@ export default function MessageImage({ message, outbound }: MessageImageProps) {
   if (!message.mediaId) return null;
 
   const src = `/api/proxy${API.SUPER_ADMIN.WA_MEDIA(message.mediaId)}`;
+  const thumbSrc = `${src}?variant=thumb`;
+  // Archival gave up and Meta's own ~30-day copy is the only thing left — say
+  // so rather than rendering the same "couldn't load" a flaky network produces.
+  // One is temporary and one means the file is gone.
+  const archiveFailed = message.mediaArchiveStatus === 'FAILED';
 
   const payloadName = payloadString(message.payload, 'filename');
   const filename = payloadName || `${message.type.toLowerCase()}.${extFromMime(message.mediaMime)}`;
 
   const caption = message.text && message.text.trim() ? message.text : null;
   const isSticker = message.type === 'STICKER';
+  // Animation survives only in the ORIGINAL. The thumbnail derivative is written
+  // with `animated: false` — right for a GIF preview, fatal for content whose
+  // entire point is that it moves — so a sticker or an animated GIF asked for
+  // the thumb and rendered as a frozen first frame once the archive job had run.
+  // Stickers are capped at 500 KB by Meta and a GIF bubble is small, so skipping
+  // the derivative here costs nothing worth measuring.
+  const isAnimatedKind = isSticker || /gif/i.test(message.mediaMime ?? '');
+  const bubbleSrc = isAnimatedKind ? src : thumbSrc;
 
   // ── Error fallback (broken image) ─────────────────────────────────────────
   if (errored) {
@@ -84,7 +108,13 @@ export default function MessageImage({ message, outbound }: MessageImageProps) {
           )}
         >
           <ImageOff className="h-5 w-5 shrink-0" />
-          <span className="text-xs">Couldn&apos;t load image</span>
+          <span className="text-xs">
+            {archiveFailed
+              ? 'Original no longer available'
+              : gone
+                ? WA_MEDIA_GONE_TEXT
+                : 'Couldn’t load image'}
+          </span>
         </div>
         {caption && (
           <p
@@ -92,6 +122,7 @@ export default function MessageImage({ message, outbound }: MessageImageProps) {
               'mt-1.5 text-sm break-words whitespace-pre-wrap',
               outbound ? 'text-white' : 'text-[var(--text)]',
             )}
+            dir="auto"
           >
             {caption}
           </p>
@@ -126,11 +157,14 @@ export default function MessageImage({ message, outbound }: MessageImageProps) {
 
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
-        src={src}
+        src={bubbleSrc}
         alt={caption || filename}
         loading="lazy"
         onLoad={() => setLoaded(true)}
-        onError={() => setErrored(true)}
+        onError={() => {
+          setErrored(true);
+          setGone(!message.mediaUrl && pastWhatsappMediaWindow(message.createdAt));
+        }}
         className={cn(
           'max-w-full rounded-lg object-contain transition-opacity duration-300',
           isSticker ? 'max-h-32' : 'max-h-72',
@@ -165,6 +199,7 @@ export default function MessageImage({ message, outbound }: MessageImageProps) {
             'mt-1.5 text-sm break-words whitespace-pre-wrap',
             outbound ? 'text-white' : 'text-[var(--text)]',
           )}
+          dir="auto"
         >
           {caption}
         </p>

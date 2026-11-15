@@ -247,7 +247,6 @@ export const API = {
     JOBS_CREATE: '/super-admin/jobs',
     JOB_GET: (id: string) => `/super-admin/jobs/${id}`,
     JOB_UPDATE: (id: string) => `/super-admin/jobs/${id}`,
-    // WhatsApp inbox
     WA_CHANNELS: '/super-admin/whatsapp/channels',
     WA_CONVERSATIONS: '/super-admin/whatsapp/conversations',
     WA_CONVERSATIONS_BULK: '/super-admin/whatsapp/conversations/bulk',
@@ -256,31 +255,76 @@ export const API = {
     WA_MESSAGES: (id: string) => `/super-admin/whatsapp/conversations/${id}/messages`,
     WA_MESSAGES_DELETE: (id: string) => `/super-admin/whatsapp/conversations/${id}/messages/delete`,
     WA_READ: (id: string) => `/super-admin/whatsapp/conversations/${id}/read`,
+    /** Put a triaged thread back in the unread queue. Local state only. */
+    WA_UNREAD: (id: string) => `/super-admin/whatsapp/conversations/${id}/unread`,
+    // "typing…" on the customer's phone while an agent composes a reply.
+    WA_TYPING: (id: string) => `/super-admin/whatsapp/conversations/${id}/typing`,
+    // Dismiss Meta's "this customer's identity changed" warning on a thread.
+    WA_IDENTITY_ACK: (id: string) => `/super-admin/whatsapp/conversations/${id}/identity-ack`,
     WA_ASSIGN: (id: string) => `/super-admin/whatsapp/conversations/${id}/assign`,
     WA_STATUS: (id: string) => `/super-admin/whatsapp/conversations/${id}/status`,
     WA_MEDIA: (id: string) => `/super-admin/whatsapp/media/${id}`,
+    /** An automatic reply's file (the key's last part), and the editors' uploads */
+    WA_AUTO_MEDIA: (id: string) => `/super-admin/whatsapp/auto-media/${id}`,
+    WA_AUTO_MEDIA_UPLOAD: (area: string) => `/super-admin/whatsapp/${area}/media`,
+    /** The composer's saved replies and FAQs, and sending one as it is */
+    WA_CONV_SAVED_REPLIES: (id: string) =>
+      `/super-admin/whatsapp/conversations/${id}/canned-replies`,
+    WA_CONV_SAVED_REPLY_SEND: (id: string, replyId: string) =>
+      `/super-admin/whatsapp/conversations/${id}/canned-replies/${replyId}`,
+    WA_CONV_FAQS: (id: string) => `/super-admin/whatsapp/conversations/${id}/faqs`,
+    WA_CONV_FAQ_MENU: (id: string) => `/super-admin/whatsapp/conversations/${id}/faq-menu`,
+    WA_CONV_FAQ_SEND: (id: string, faqId: string) =>
+      `/super-admin/whatsapp/conversations/${id}/faqs/${faqId}`,
+    // Stage a file at Meta and get its media id back WITHOUT sending it — the
+    // reusable id a media-header template send takes instead of a public URL.
+    WA_MEDIA_UPLOAD: '/super-admin/whatsapp/media',
+    // Inbound files whose archive gave up, and the re-enqueue for one. Only
+    // useful inside Meta's ~30-day window, which the list says per row.
+    WA_MEDIA_FAILED: '/super-admin/whatsapp/media/failed',
+    WA_MEDIA_RETRY: (messageId: string) => `/super-admin/whatsapp/media/failed/${messageId}/retry`,
+    // Signed URL for a direct-to-storage PUT, so an attachment larger than the
+    // BFF proxy's body limit never has to travel through it.
+    WA_UPLOAD_SIGN: '/super-admin/whatsapp/uploads/sign',
     WA_SEND_MEDIA: (id: string) => `/super-admin/whatsapp/conversations/${id}/media`,
+    // Same path as WA_SEND_MEDIA, read side (GET) — every media message in the
+    // conversation, not just the ones in the loaded thread page.
+    WA_CONV_MEDIA: (id: string) => `/super-admin/whatsapp/conversations/${id}/media`,
     WA_TEMPLATES: '/super-admin/whatsapp/templates',
     WA_TEMPLATE: (id: string) => `/super-admin/whatsapp/templates/${id}`,
     WA_TEMPLATE_SYNC: '/super-admin/whatsapp/templates/sync',
+    WA_TEMPLATE_DRAFT: '/super-admin/whatsapp/templates/draft',
+    WA_TEMPLATE_SUBMIT: (id: string) => `/super-admin/whatsapp/templates/${id}/submit`,
+    WA_TEMPLATE_LIBRARY: '/super-admin/whatsapp/templates/library',
     WA_TEMPLATE_MEDIA_HANDLE: '/super-admin/whatsapp/templates/media-handle',
     WA_TEMPLATE_ANALYTICS: (id: string) => `/super-admin/whatsapp/templates/${id}/analytics`,
+    // Re-read ONE template's status from Meta (the page-level sync walks the
+    // whole WABA, which is far too much work to check on one submission).
+    WA_TEMPLATE_REFRESH: (id: string) => `/super-admin/whatsapp/templates/${id}/refresh`,
     WA_START_CONVERSATION: '/super-admin/whatsapp/conversations',
     WA_SEND_TEMPLATE: (id: string) => `/super-admin/whatsapp/conversations/${id}/template`,
     WA_CONTACTS: '/super-admin/whatsapp/contacts',
     WA_CONTACTS_BULK: '/super-admin/whatsapp/contacts/bulk',
     WA_CONTACT: (id: string) => `/super-admin/whatsapp/contacts/${id}`,
     WA_CONTACT_IMPORT: '/super-admin/whatsapp/contacts/import',
-    WA_PLATFORM_USERS: '/super-admin/whatsapp/contacts/platform-users',
+    // Progress of a queued import, polled by the import modal.
+    WA_CONTACT_IMPORT_JOB: (jobId: string) => `/super-admin/whatsapp/contacts/import/${jobId}`,
+    WA_CONTACT_DUPLICATES: '/super-admin/whatsapp/contacts/duplicates',
+    WA_CONTACT_MERGE: (id: string) => `/super-admin/whatsapp/contacts/${id}/merge`,
     WA_CAMPAIGNS: '/super-admin/whatsapp/campaigns',
     WA_CAMPAIGN: (id: string) => `/super-admin/whatsapp/campaigns/${id}`,
     WA_CAMPAIGN_PREVIEW: (id: string) => `/super-admin/whatsapp/campaigns/${id}/preview`,
+    /** Size + cost for an audience that has not been saved as a campaign yet. */
+    WA_CAMPAIGN_PREVIEW_AUDIENCE: '/super-admin/whatsapp/campaigns/preview-audience',
+    WA_CAMPAIGN_PREFLIGHT: (id: string) => `/super-admin/whatsapp/campaigns/${id}/preflight`,
     WA_CAMPAIGN_RECIPIENTS: (id: string) => `/super-admin/whatsapp/campaigns/${id}/recipients`,
     WA_CAMPAIGN_LAUNCH: (id: string) => `/super-admin/whatsapp/campaigns/${id}/launch`,
     WA_CAMPAIGN_PAUSE: (id: string) => `/super-admin/whatsapp/campaigns/${id}/pause`,
     WA_CAMPAIGN_RESUME: (id: string) => `/super-admin/whatsapp/campaigns/${id}/resume`,
     WA_CAMPAIGN_CANCEL: (id: string) => `/super-admin/whatsapp/campaigns/${id}/cancel`,
     WA_CAMPAIGN_RETRY: (id: string) => `/super-admin/whatsapp/campaigns/${id}/retry-failed`,
+    WA_CAMPAIGN_FOLLOW_UP_FAILED: (id: string) =>
+      `/super-admin/whatsapp/campaigns/${id}/follow-up-failed`,
     WA_CAMPAIGN_DUPLICATE: (id: string) => `/super-admin/whatsapp/campaigns/${id}/duplicate`,
     WA_CAMPAIGN_TEST_SEND: (id: string) => `/super-admin/whatsapp/campaigns/${id}/test-send`,
     WA_CAMPAIGN_SAVE_TEMPLATE: (id: string) =>
@@ -294,6 +338,12 @@ export const API = {
     WA_ANALYTICS_AGENTS: '/super-admin/whatsapp/analytics/agents',
     WA_ANALYTICS_COST: '/super-admin/whatsapp/analytics/cost',
     WA_ANALYTICS_OPTOUT: '/super-admin/whatsapp/analytics/optout',
+    WA_ANALYTICS_OPTOUT_SUMMARY: '/super-admin/whatsapp/analytics/optout-summary',
+    WA_ANALYTICS_CLICKS: '/super-admin/whatsapp/analytics/clicks',
+    WA_ANALYTICS_CTWA: '/super-admin/whatsapp/analytics/ctwa',
+    WA_ANALYTICS_CTWA_EXPORT: '/super-admin/whatsapp/analytics/ctwa/export',
+    // Whole-dashboard export (?format=csv|json&days=).
+    WA_ANALYTICS_EXPORT: '/super-admin/whatsapp/analytics/export',
     WA_CANNED_REPLIES: '/super-admin/whatsapp/canned-replies',
     WA_CANNED_REPLY: (id: string) => `/super-admin/whatsapp/canned-replies/${id}`,
     WA_FAQS: '/super-admin/whatsapp/faqs',
@@ -301,10 +351,253 @@ export const API = {
     WA_FAQ_REORDER: '/super-admin/whatsapp/faqs/reorder',
     WA_SEND_INTERACTIVE: (id: string) => `/super-admin/whatsapp/conversations/${id}/interactive`,
     WA_CHANNEL_SYNC: '/super-admin/whatsapp/channels/sync',
+    // Channel management: edit/rotate token, choose the default sender, and a
+    // per-channel connection test against Meta.
+    WA_CHANNEL: (id: string) => `/super-admin/whatsapp/channels/${id}`,
+    WA_CHANNEL_DEFAULT: (id: string) => `/super-admin/whatsapp/channels/${id}/default`,
+    WA_CHANNEL_TEST: (id: string) => `/super-admin/whatsapp/channels/${id}/test`,
+    // Number identity: the profile customers see, registration + two-step PIN,
+    // and the catalog product messages are addressed against.
+    WA_BUSINESS_PROFILE: '/super-admin/whatsapp/business-profile',
+    WA_BUSINESS_PROFILE_PHOTO: '/super-admin/whatsapp/business-profile/photo',
+    // The number's own WhatsApp username (@handle) and Meta's suggestions for it
+    WA_CHANNEL_USERNAME: '/super-admin/whatsapp/channels/username',
+    WA_CHANNEL_USERNAME_SUGGESTIONS: '/super-admin/whatsapp/channels/username/suggestions',
+    // Display name (Meta reviews a change) and the blue-tick request
+    WA_CHANNEL_IDENTITY: '/super-admin/whatsapp/channels/identity',
+    WA_CHANNEL_IDENTITY_REFRESH: '/super-admin/whatsapp/channels/identity/refresh',
+    WA_CHANNEL_DISPLAY_NAME: '/super-admin/whatsapp/channels/display-name',
+    WA_CHANNEL_OBA: '/super-admin/whatsapp/channels/official-business-account',
+    // QR codes and short chat links
+    WA_QR_CODES: '/super-admin/whatsapp/qr-codes',
+    WA_QR_CODE: (code: string) => `/super-admin/whatsapp/qr-codes/${encodeURIComponent(code)}`,
+    WA_QR_IMAGE: '/super-admin/whatsapp/qr-codes/image',
+    // Welcome message sequences for click-to-WhatsApp ads
+    WA_WELCOME_SEQUENCES: '/super-admin/whatsapp/welcome-sequences',
+    WA_WELCOME_SEQUENCE: (id: string) =>
+      `/super-admin/whatsapp/welcome-sequences/${encodeURIComponent(id)}`,
+    // Template groups and their analytics
+    WA_TEMPLATE_GROUPS: '/super-admin/whatsapp/template-groups',
+    WA_TEMPLATE_GROUP: (id: string) => `/super-admin/whatsapp/template-groups/${id}`,
+    WA_TEMPLATE_GROUP_ANALYTICS: '/super-admin/whatsapp/template-groups/analytics',
+    WA_TEMPLATE_GROUP_INSIGHTS: '/super-admin/whatsapp/template-groups/insights',
+    WA_TEMPLATE_OPTIMIZATION: (id: string) => `/super-admin/whatsapp/templates/${id}/optimization`,
+    // Marketing Messages API
+    WA_MARKETING_MESSAGES: '/super-admin/whatsapp/marketing-messages',
+    WA_MARKETING_ROUTING: '/super-admin/whatsapp/marketing-messages/routing',
+    WA_MARKETING_CLOUD_API: '/super-admin/whatsapp/marketing-messages/cloud-api',
+    WA_MARKETING_CREATIVE: '/super-admin/whatsapp/marketing-messages/creative-features',
+    WA_MAX_PRICE_AGREEMENT: '/super-admin/whatsapp/marketing-messages/max-price-agreement',
+    WA_REACH_ESTIMATE: '/super-admin/whatsapp/marketing-messages/reach-estimate',
+    WA_ANALYTICS_MARKETING_MESSAGES: '/super-admin/whatsapp/analytics/marketing-messages',
+    // Conversions API (conversions reported to Meta)
+    WA_CONVERSIONS_API: '/super-admin/whatsapp/conversions-api',
+    WA_CONVERSIONS_API_DATASET: '/super-admin/whatsapp/conversions-api/dataset',
+    WA_CONVERSION_RESEND: (id: string) => `/super-admin/whatsapp/conversions/${id}/resend`,
+    // Flows encryption keys
+    WA_FLOW_KEYS: '/super-admin/whatsapp/flow-keys',
+    WA_FLOW_KEYS_CHECK: '/super-admin/whatsapp/flow-keys/check',
+    WA_FLOW_KEYS_ROTATE: '/super-admin/whatsapp/flow-keys/rotate',
+    WA_FLOW_KEYS_UPLOAD: '/super-admin/whatsapp/flow-keys/upload',
+    WA_FLOW_KEY_RETIRE: (id: string) => `/super-admin/whatsapp/flow-keys/${id}/retire`,
+    WA_CHANNEL_REGISTER: '/super-admin/whatsapp/channels/register',
+    WA_CHANNEL_TWO_STEP_PIN: '/super-admin/whatsapp/channels/two-step-pin',
+    WA_CHANNEL_DEREGISTER: '/super-admin/whatsapp/channels/deregister',
+    WA_COMMERCE_SETTINGS: '/super-admin/whatsapp/commerce-settings',
+    // Ice breakers, the composer command list and Meta's welcome-message hook —
+    // what a customer is offered before they have typed anything.
+    WA_CONVERSATIONAL_AUTOMATION: '/super-admin/whatsapp/conversational-automation',
     WA_CONTACTS_EXPORT: '/super-admin/whatsapp/contacts/export',
     WA_CAMPAIGN_RECIPIENTS_EXPORT: (id: string) =>
       `/super-admin/whatsapp/campaigns/${id}/recipients/export`,
     WA_SETTINGS: '/super-admin/whatsapp/settings',
+    // ── Email system (super-admin bulk/marketing) ──
+    WA_KEYWORD_RULES: '/super-admin/whatsapp/keyword-rules',
+    // Conversational bot flows — the stateful automation the keyword rules above
+    // cannot express (multi-step capture, branching menus, handoff).
+    WA_BOT_FLOWS: '/super-admin/whatsapp/bot-flows',
+    WA_BOT_FLOW: (id: string) => `/super-admin/whatsapp/bot-flows/${id}`,
+    WA_BOT_FLOW_STEPS: (id: string) => `/super-admin/whatsapp/bot-flows/${id}/steps`,
+    WA_FLOW_LISTS: '/super-admin/whatsapp/flows/lists',
+    WA_FLOW_LIST: (id: string) => `/super-admin/whatsapp/flows/lists/${id}`,
+    WA_BOT_FLOW_VERSIONS: (id: string) => `/super-admin/whatsapp/bot-flows/${id}/versions`,
+    WA_BOT_FLOW_PUBLISH: (id: string) => `/super-admin/whatsapp/bot-flows/${id}/publish`,
+    WA_BOT_FLOW_VERSION_LIVE: (id: string, versionId: string) =>
+      `/super-admin/whatsapp/bot-flows/${id}/versions/${versionId}/live`,
+    WA_BOT_FLOW_VERSION_RESTORE: (id: string, versionId: string) =>
+      `/super-admin/whatsapp/bot-flows/${id}/versions/${versionId}/restore`,
+    WA_BOT_FLOW_REPORT: (id: string) => `/super-admin/whatsapp/bot-flows/${id}/report`,
+    WA_BOT_FLOW_SIMULATE: (id: string) => `/super-admin/whatsapp/bot-flows/${id}/simulate`,
+    WA_BOT_FLOW_STEP: (id: string, stepId: string) =>
+      `/super-admin/whatsapp/bot-flows/${id}/steps/${stepId}`,
+    WA_KEYWORD_RULE: (id: string) => `/super-admin/whatsapp/keyword-rules/${id}`,
+    WA_NOTES: (id: string) => `/super-admin/whatsapp/conversations/${id}/notes`,
+    WA_NOTE: (id: string, noteId: string) =>
+      `/super-admin/whatsapp/conversations/${id}/notes/${noteId}`,
+    WA_LABELS: (id: string) => `/super-admin/whatsapp/conversations/${id}/labels`,
+    WA_SNOOZE: (id: string) => `/super-admin/whatsapp/conversations/${id}/snooze`,
+    WA_BOT_PAUSE: (id: string) => `/super-admin/whatsapp/conversations/${id}/bot-pause`,
+    /** Bot flows by hand: what can start here (and what is running), then start/stop. */
+    WA_CONVERSATION_BOT_FLOWS: (id: string) =>
+      `/super-admin/whatsapp/conversations/${id}/bot-flows`,
+    WA_CONVERSATION_BOT_FLOW: (id: string) => `/super-admin/whatsapp/conversations/${id}/bot-flow`,
+    WA_CAMPAIGN_STEPS: (id: string) => `/super-admin/whatsapp/campaigns/${id}/steps`,
+    WA_CONTACT_DATA_EXPORT: (id: string) => `/super-admin/whatsapp/contacts/${id}/export`,
+    WA_CONTACT_ERASE: (id: string) => `/super-admin/whatsapp/contacts/${id}`,
+    WA_AGENTS: '/super-admin/whatsapp/agents',
+    // ── P3: A/B variants, short links, transcripts, CSAT, scheduling, advanced analytics ──
+    WA_CAMPAIGN_VARIANTS: (id: string) => `/super-admin/whatsapp/campaigns/${id}/variants`,
+    WA_CAMPAIGN_AB_TEST: (id: string) => `/super-admin/whatsapp/campaigns/${id}/ab-test`,
+    WA_CAMPAIGN_AB_WINNER: (id: string) => `/super-admin/whatsapp/campaigns/${id}/ab-test/winner`,
+    WA_CAMPAIGN_AB_REMAINDER: (id: string) =>
+      `/super-admin/whatsapp/campaigns/${id}/ab-test/remainder`,
+    WA_CAMPAIGN_LINKS: (id: string) => `/super-admin/whatsapp/campaigns/${id}/links`,
+    WA_CAMPAIGN_CLICKS: (id: string) => `/super-admin/whatsapp/campaigns/${id}/clicks`,
+    WA_CAMPAIGN_CLICK_CONVERSIONS: (id: string) =>
+      `/super-admin/whatsapp/campaigns/${id}/click-conversions`,
+    // Tracked links: the links page, and the pickers in the message editors
+    WA_LINKS: '/super-admin/whatsapp/links',
+    WA_LINK: (id: string) => `/super-admin/whatsapp/links/${id}`,
+    WA_LINK_OPTIONS: '/super-admin/whatsapp/links/options',
+    // The keys a website or CRM reports conversions with
+    WA_CONVERSION_KEYS: '/super-admin/whatsapp/conversion-keys',
+    WA_CONVERSION_KEY: (id: string) => `/super-admin/whatsapp/conversion-keys/${id}`,
+    WA_CONVERSION_KEY_REVOKE: (id: string) => `/super-admin/whatsapp/conversion-keys/${id}/revoke`,
+    // Agents, routing rules and the wallboard
+    WA_ROUTING_AGENTS: '/super-admin/whatsapp/routing/agents',
+    WA_ROUTING_AGENT_ME: '/super-admin/whatsapp/routing/agents/me',
+    WA_ROUTING_AGENT: (id: string) => `/super-admin/whatsapp/routing/agents/${id}`,
+    WA_ROUTING_RULES: '/super-admin/whatsapp/routing/rules',
+    WA_ROUTING_RULE: (id: string) => `/super-admin/whatsapp/routing/rules/${id}`,
+    WA_ROUTING_WALLBOARD: '/super-admin/whatsapp/routing/wallboard',
+    WA_ROUTING_SLA_CLOCK: '/super-admin/whatsapp/routing/sla-clock',
+    WA_CONTACT_FIELDS: '/super-admin/whatsapp/contact-fields',
+    WA_CONTACT_FIELD: (id: string) => `/super-admin/whatsapp/contact-fields/${id}`,
+    WA_SCORE_RULES: '/super-admin/whatsapp/score-rules',
+    WA_SCORE_RULE: (id: string) => `/super-admin/whatsapp/score-rules/${id}`,
+    WA_CONTACT_SCORE: (id: string) => `/super-admin/whatsapp/contacts/${id}/score`,
+    WA_CONV_ASSIST: (id: string) => `/super-admin/whatsapp/conversations/${id}/assist`,
+    WA_ASSIST_INTENTS: '/super-admin/whatsapp/assist/intents',
+    WA_MEDIA_LIBRARY: '/super-admin/whatsapp/media-library',
+    WA_MEDIA_LIBRARY_ITEM: (id: string) => `/super-admin/whatsapp/media-library/${id}`,
+    WA_CONV_MEDIA_LIBRARY_SEND: (conversationId: string, itemId: string) =>
+      `/super-admin/whatsapp/conversations/${conversationId}/media-library/${itemId}`,
+    WA_CONV_FOLLOW_UP_CLEAR: (id: string) =>
+      `/super-admin/whatsapp/conversations/${id}/follow-up/clear`,
+    WA_CAMPAIGN_APPROVAL: (id: string) => `/super-admin/whatsapp/campaigns/${id}/approval`,
+    WA_CAMPAIGN_APPROVAL_REQUEST: (id: string) =>
+      `/super-admin/whatsapp/campaigns/${id}/approval/request`,
+    WA_CAMPAIGN_EXPERIMENT: (id: string) => `/super-admin/whatsapp/campaigns/${id}/experiment`,
+    WA_ANALYTICS_BEST_SEND_TIME: '/super-admin/whatsapp/analytics/best-send-time',
+    WA_GROUPS: '/super-admin/whatsapp/groups',
+    WA_GROUPS_SYNC: '/super-admin/whatsapp/groups/sync',
+    WA_GROUP: (id: string) => `/super-admin/whatsapp/groups/${id}`,
+    WA_GROUP_REFRESH: (id: string) => `/super-admin/whatsapp/groups/${id}/refresh`,
+    WA_GROUP_READ: (id: string) => `/super-admin/whatsapp/groups/${id}/read`,
+    WA_GROUP_INVITE_LINK: (id: string) => `/super-admin/whatsapp/groups/${id}/invite-link`,
+    WA_GROUP_INVITE_RESET: (id: string) => `/super-admin/whatsapp/groups/${id}/invite-link/reset`,
+    WA_GROUP_INVITE_SHARE: (id: string) => `/super-admin/whatsapp/groups/${id}/invite-link/share`,
+    WA_GROUP_REMOVE: (id: string) => `/super-admin/whatsapp/groups/${id}/participants/remove`,
+    WA_GROUP_JOIN_REQUESTS: (id: string) => `/super-admin/whatsapp/groups/${id}/join-requests`,
+    WA_GROUP_MESSAGES: (id: string) => `/super-admin/whatsapp/groups/${id}/messages`,
+    WA_GROUP_MESSAGE_PIN: (id: string, messageId: string) =>
+      `/super-admin/whatsapp/groups/${id}/messages/${messageId}/pin`,
+    WA_AUTOMATIONS: '/super-admin/whatsapp/automations',
+    WA_AUTOMATION: (id: string) => `/super-admin/whatsapp/automations/${id}`,
+    WA_AUTOMATION_RUNS: (id: string) => `/super-admin/whatsapp/automations/${id}/runs`,
+    WA_AUTOMATION_RUN_CANCEL: (runId: string) =>
+      `/super-admin/whatsapp/automations/runs/${runId}/cancel`,
+    WA_CONV_TRANSCRIPT: (id: string) => `/super-admin/whatsapp/conversations/${id}/transcript`,
+    WA_CONV_CSAT: (id: string) => `/super-admin/whatsapp/conversations/${id}/csat`,
+    WA_CONV_ARCHIVE: (id: string) => `/super-admin/whatsapp/conversations/${id}/archive`,
+    WA_CONV_PIN: (id: string) => `/super-admin/whatsapp/conversations/${id}/pin`,
+    WA_CONV_MUTE: (id: string) => `/super-admin/whatsapp/conversations/${id}/mute`,
+    WA_CONV_FORWARD: (id: string) => `/super-admin/whatsapp/conversations/${id}/forward`,
+    WA_CONTACT_CONSENT_EVENTS: (id: string) =>
+      `/super-admin/whatsapp/contacts/${id}/consent-events`,
+    WA_CONTACT_TAGS: '/super-admin/whatsapp/contacts/tags',
+    WA_CONTACT_CAMPAIGNS: (id: string) => `/super-admin/whatsapp/contacts/${id}/campaigns`,
+    WA_CONTACT_CONVERSIONS: (id: string) => `/super-admin/whatsapp/contacts/${id}/conversions`,
+    WA_CONTACT_ORDERS: (id: string) => `/super-admin/whatsapp/contacts/${id}/orders`,
+    WA_MESSAGES_SEARCH: (id: string) => `/super-admin/whatsapp/conversations/${id}/messages/search`,
+    WA_MSG_STAR: (id: string, messageId: string) =>
+      `/super-admin/whatsapp/conversations/${id}/messages/${messageId}/star`,
+    WA_CONV_CLEAR: (id: string) => `/super-admin/whatsapp/conversations/${id}/clear`,
+    WA_CONV_REACTION: (id: string) => `/super-admin/whatsapp/conversations/${id}/reaction`,
+    WA_CONV_LOCATION: (id: string) => `/super-admin/whatsapp/conversations/${id}/location`,
+    WA_CONV_CONTACTS: (id: string) => `/super-admin/whatsapp/conversations/${id}/contacts`,
+    WA_CONV_SCHEDULED: (id: string) => `/super-admin/whatsapp/conversations/${id}/scheduled`,
+    WA_CONV_SCHEDULED_ITEM: (id: string, msgId: string) =>
+      `/super-admin/whatsapp/conversations/${id}/scheduled/${msgId}`,
+    // Every scheduled message across conversations. The per-conversation list
+    // above is the panel inside a thread; this is the queue as a whole.
+    WA_SCHEDULED: '/super-admin/whatsapp/scheduled',
+    WA_ANALYTICS_HEATMAP: '/super-admin/whatsapp/analytics/heatmap',
+    WA_ANALYTICS_KEYWORDS: '/super-admin/whatsapp/analytics/keywords',
+    WA_ANALYTICS_HEALTH_HISTORY: '/super-admin/whatsapp/analytics/health-history',
+    // Per-audience reporting: saved segments compared side by side (?days,
+    // ?channelId) and contacts followed by acquisition month (?months).
+    WA_ANALYTICS_SEGMENTS: '/super-admin/whatsapp/analytics/segments',
+    WA_ANALYTICS_COHORTS: '/super-admin/whatsapp/analytics/cohorts',
+    WA_ANALYTICS_CSAT: '/super-admin/whatsapp/analytics/csat',
+    WA_ANALYTICS_META: '/super-admin/whatsapp/analytics/meta',
+    WA_SUPPRESSIONS: '/super-admin/whatsapp/suppressions',
+    WA_SUPPRESSIONS_IMPORT: '/super-admin/whatsapp/suppressions/import',
+    WA_SUPPRESSIONS_EXPORT: '/super-admin/whatsapp/suppressions/export',
+    WA_SUPPRESSION: (id: string) => `/super-admin/whatsapp/suppressions/${id}`,
+    WA_SEGMENTS: '/super-admin/whatsapp/segments',
+    WA_FLOWS: '/super-admin/whatsapp/flows',
+    WA_FLOWS_SYNC: '/super-admin/whatsapp/flows/sync',
+    WA_FLOW_RESPONSES: '/super-admin/whatsapp/flows/responses',
+    WA_FLOW: (id: string) => `/super-admin/whatsapp/flows/${id}`,
+    WA_FLOW_JSON: (id: string) => `/super-admin/whatsapp/flows/${id}/json`,
+    WA_FLOW_PUBLISH: (id: string) => `/super-admin/whatsapp/flows/${id}/publish`,
+    WA_FLOW_DEPRECATE: (id: string) => `/super-admin/whatsapp/flows/${id}/deprecate`,
+    WA_FLOW_PREVIEW: (id: string) => `/super-admin/whatsapp/flows/${id}/preview`,
+    WA_FLOW_DESIGN: (id: string) => `/super-admin/whatsapp/flows/${id}/design`,
+    WA_FLOW_ANALYTICS: (id: string) => `/super-admin/whatsapp/flows/${id}/analytics`,
+    WA_FLOW_CLONE: (id: string) => `/super-admin/whatsapp/flows/${id}/clone`,
+    // Ready-made (dynamic) forms answered by the backend's whatsapp-flow-sources
+    WA_FLOW_DATA_SOURCES: '/super-admin/whatsapp/flows/data-sources',
+    WA_FLOW_FROM_SOURCE: '/super-admin/whatsapp/flows/from-source',
+    WA_FLOW_SOURCE_DESIGN: (id: string) => `/super-admin/whatsapp/flows/${id}/source-design`,
+    // Inbound (Meta → us) webhook health + raw-event inspection. (Outbound
+    // deliveries of WhatsApp events are Hire Adda's webhooks v2, not these.)
+    WA_WEBHOOK_HEALTH: '/super-admin/whatsapp/webhook-health',
+    // Queues, worker leadership and webhook silence, for the settings page
+    WA_SYSTEM_STATUS: '/super-admin/whatsapp/system-status',
+    // Meta's account notices from the last 30 days, for the console banner
+    WA_ACCOUNT_ALERTS: '/super-admin/whatsapp/account-alerts',
+    WA_WEBHOOK_EVENTS: '/super-admin/whatsapp/webhook-events',
+    WA_WEBHOOK_EVENT: (id: string) => `/super-admin/whatsapp/webhook-events/${id}`,
+    // Replay a stuck inbound event through the worker (clears its processed
+    // state first, otherwise the worker treats it as a duplicate and no-ops).
+    WA_WEBHOOK_EVENT_REPROCESS: (id: string) =>
+      `/super-admin/whatsapp/webhook-events/${id}/reprocess`,
+    // Outbound: Hire Adda's own URLs for the WhatsApp events (WhatsApp → Webhooks),
+    // the same shape as WEBHOOKS (services/webhook.service.ts)
+    WA_OUTBOUND_WEBHOOKS: {
+      BASE: '/super-admin/whatsapp/webhooks',
+      CATALOG: '/super-admin/whatsapp/webhooks/catalog',
+      DETAIL: (id: string) => `/super-admin/whatsapp/webhooks/${id}`,
+      DELIVERIES: (id: string) => `/super-admin/whatsapp/webhooks/${id}/deliveries`,
+      DELIVERY: (id: string, deliveryId: string) =>
+        `/super-admin/whatsapp/webhooks/${id}/deliveries/${deliveryId}`,
+      RESEND: (id: string, deliveryId: string) =>
+        `/super-admin/whatsapp/webhooks/${id}/deliveries/${deliveryId}/resend`,
+      TEST: (id: string) => `/super-admin/whatsapp/webhooks/${id}/test`,
+      ROTATE_SECRET: (id: string) => `/super-admin/whatsapp/webhooks/${id}/rotate-secret`,
+    },
+    WA_SEGMENT: (id: string) => `/super-admin/whatsapp/segments/${id}`,
+    WA_SEGMENT_COUNT: (id: string) => `/super-admin/whatsapp/segments/${id}/count`,
+    WA_CONVERSIONS: '/super-admin/whatsapp/conversions',
+    WA_CONVERSION: (id: string) => `/super-admin/whatsapp/conversions/${id}`,
+    WA_CONVERSION_CURRENCY: '/super-admin/whatsapp/conversions/currency',
+    WA_CAMPAIGN_CONVERSIONS: (id: string) => `/super-admin/whatsapp/campaigns/${id}/conversions`,
+    WA_ANALYTICS_CONVERSIONS: '/super-admin/whatsapp/analytics/conversions',
+    // Hire Adda only: platform accounts reachable on WhatsApp, and a contact's platform context
+    WA_PLATFORM_USERS: '/super-admin/whatsapp/contacts/platform-users',
+    WA_PLATFORM_CONTEXT: (id: string) => `/super-admin/whatsapp/contacts/${id}/platform-context`,
     // ── Email system (super-admin bulk/marketing) ──
     EMAIL_SENDERS: '/super-admin/email/senders',
     EMAIL_SENDER: (id: string) => `/super-admin/email/senders/${id}`,
@@ -447,43 +740,6 @@ export const API = {
     EMAIL_MAIL_SEND: (id: string) => `/super-admin/email/mailbox/accounts/${id}/send`,
     EMAIL_MAIL_DRAFT: (id: string) => `/super-admin/email/mailbox/accounts/${id}/draft`,
     EMAIL_MAIL_UPLOAD: (id: string) => `/super-admin/email/mailbox/accounts/${id}/attachments`,
-    WA_KEYWORD_RULES: '/super-admin/whatsapp/keyword-rules',
-    WA_KEYWORD_RULE: (id: string) => `/super-admin/whatsapp/keyword-rules/${id}`,
-    WA_NOTES: (id: string) => `/super-admin/whatsapp/conversations/${id}/notes`,
-    WA_NOTE: (id: string, noteId: string) =>
-      `/super-admin/whatsapp/conversations/${id}/notes/${noteId}`,
-    WA_LABELS: (id: string) => `/super-admin/whatsapp/conversations/${id}/labels`,
-    WA_SNOOZE: (id: string) => `/super-admin/whatsapp/conversations/${id}/snooze`,
-    WA_CAMPAIGN_STEPS: (id: string) => `/super-admin/whatsapp/campaigns/${id}/steps`,
-    WA_CONTACT_DATA_EXPORT: (id: string) => `/super-admin/whatsapp/contacts/${id}/export`,
-    WA_CONTACT_ERASE: (id: string) => `/super-admin/whatsapp/contacts/${id}`,
-    WA_AGENTS: '/super-admin/whatsapp/agents',
-    // ── P3: A/B variants, short links, transcripts, CSAT, scheduling, advanced analytics ──
-    WA_CAMPAIGN_VARIANTS: (id: string) => `/super-admin/whatsapp/campaigns/${id}/variants`,
-    WA_CAMPAIGN_LINKS: (id: string) => `/super-admin/whatsapp/campaigns/${id}/links`,
-    WA_CONV_TRANSCRIPT: (id: string) => `/super-admin/whatsapp/conversations/${id}/transcript`,
-    WA_CONV_CSAT: (id: string) => `/super-admin/whatsapp/conversations/${id}/csat`,
-    WA_CONV_ARCHIVE: (id: string) => `/super-admin/whatsapp/conversations/${id}/archive`,
-    WA_CONV_CLEAR: (id: string) => `/super-admin/whatsapp/conversations/${id}/clear`,
-    WA_CONV_REACTION: (id: string) => `/super-admin/whatsapp/conversations/${id}/reaction`,
-    WA_CONV_LOCATION: (id: string) => `/super-admin/whatsapp/conversations/${id}/location`,
-    WA_CONV_CONTACTS: (id: string) => `/super-admin/whatsapp/conversations/${id}/contacts`,
-    WA_CONV_SCHEDULED: (id: string) => `/super-admin/whatsapp/conversations/${id}/scheduled`,
-    WA_CONV_SCHEDULED_ITEM: (id: string, msgId: string) =>
-      `/super-admin/whatsapp/conversations/${id}/scheduled/${msgId}`,
-    WA_ANALYTICS_HEATMAP: '/super-admin/whatsapp/analytics/heatmap',
-    WA_ANALYTICS_KEYWORDS: '/super-admin/whatsapp/analytics/keywords',
-    WA_ANALYTICS_HEALTH_HISTORY: '/super-admin/whatsapp/analytics/health-history',
-    WA_ANALYTICS_CSAT: '/super-admin/whatsapp/analytics/csat',
-    WA_ANALYTICS_META: '/super-admin/whatsapp/analytics/meta',
-    WA_SUPPRESSIONS: '/super-admin/whatsapp/suppressions',
-    WA_SUPPRESSION: (id: string) => `/super-admin/whatsapp/suppressions/${id}`,
-    WA_SEGMENTS: '/super-admin/whatsapp/segments',
-    WA_SEGMENT: (id: string) => `/super-admin/whatsapp/segments/${id}`,
-    WA_CONVERSIONS: '/super-admin/whatsapp/conversions',
-    WA_CAMPAIGN_CONVERSIONS: (id: string) => `/super-admin/whatsapp/campaigns/${id}/conversions`,
-    WA_ANALYTICS_CONVERSIONS: '/super-admin/whatsapp/analytics/conversions',
-    WA_PLATFORM_CONTEXT: (id: string) => `/super-admin/whatsapp/contacts/${id}/platform-context`,
     // External jobs console: the service builds each path under this base.
     EXTERNAL_JOBS: '/super-admin/external-jobs',
   },

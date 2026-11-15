@@ -29,7 +29,21 @@ const nextConfig: NextConfig = {
   typescript: { ignoreBuildErrors: process.env.NEXT_SKIP_BUILD_TYPECHECK === '1' },
   // Loaded from node_modules at runtime rather than bundled: prom-client
   // (app/api/metrics) reads Node internals such as cluster and perf_hooks.
-  serverExternalPackages: ['prom-client'],
+  // isomorphic-dompurify sanitises rich text on the server with its own copy of
+  // jsdom, which reads its default stylesheet from disk as it loads; bundled,
+  // that file wasn't there ("ENOENT … open", jsdom style-rules.js) and pages
+  // with rich text (guest support tickets, the job editors) failed on the
+  // server (Sentry, 13 Nov 2026). Next.js keeps a top-level jsdom external by
+  // itself, but not this nested copy.
+  serverExternalPackages: ['prom-client', 'isomorphic-dompurify'],
+  // And that stylesheet goes into the standalone image (Next.js's tracing
+  // should find it; this makes sure). Both places npm may put jsdom.
+  outputFileTracingIncludes: {
+    '/**': [
+      './node_modules/isomorphic-dompurify/node_modules/jsdom/lib/jsdom/browser/default-stylesheet.css',
+      './node_modules/jsdom/lib/jsdom/browser/default-stylesheet.css',
+    ],
+  },
   // Fetches tagged with a backend cache tag are shared by every pod in Redis
   // and dropped when the backend bumps the tag; the rest stays in Next.js's
   // own file-system cache (cache-handler.cjs).
@@ -54,10 +68,23 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   async headers() {
     return [
+      // Never framed, except a heatmap preview (`?ha_heatmap=1`: the visitor
+      // analytics at /super-admin/conversions draws clicks over the live page),
+      // which the site itself may frame. Two rules, so a page never gets the
+      // header twice; src/proxy.ts sets the CSP frame-ancestors to match.
+      {
+        source: '/(.*)',
+        missing: [{ type: 'query', key: 'ha_heatmap', value: '1' }],
+        headers: [{ key: 'X-Frame-Options', value: 'DENY' }],
+      },
+      {
+        source: '/(.*)',
+        has: [{ type: 'query', key: 'ha_heatmap', value: '1' }],
+        headers: [{ key: 'X-Frame-Options', value: 'SAMEORIGIN' }],
+      },
       {
         source: '/(.*)',
         headers: [
-          { key: 'X-Frame-Options', value: 'DENY' },
           { key: 'X-Content-Type-Options', value: 'nosniff' },
           { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
           { key: 'X-DNS-Prefetch-Control', value: 'on' },

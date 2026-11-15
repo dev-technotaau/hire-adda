@@ -120,7 +120,8 @@ export interface WebhookListResult {
   limit: number;
   totalPages: number;
   hasMore: boolean;
-  scope?: 'company' | 'staff';
+  /** Whose URLs: a company's, an admin's own, or Hire Adda's WhatsApp ones */
+  scope?: 'company' | 'staff' | 'whatsapp';
   /** Whether the company's plan includes Webhooks & API (`feature.webhooks_api`) */
   plan?: { included: boolean };
   limits?: WebhookLimits;

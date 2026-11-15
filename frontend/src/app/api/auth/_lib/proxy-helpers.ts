@@ -127,8 +127,17 @@ export async function backendFetch(
     const ua = request.headers.get('user-agent');
     if (ua) headers.set('user-agent', ua);
 
-    // Where the visitor is (Cloudflare), for sign-in entries in the audit trail
-    for (const name of ['cf-ipcountry', 'cf-ipcity']) {
+    // Where the visitor is (Cloudflare), for sign-in entries in the audit trail;
+    // the region and rough position too (with Cloudflare's "Add visitor
+    // location headers" transform on), for the visitor analytics' map
+    // (backend tracking/visits/classify.ts geoOf; never an IP address)
+    for (const name of [
+      'cf-ipcountry',
+      'cf-ipcity',
+      'cf-region',
+      'cf-iplatitude',
+      'cf-iplongitude',
+    ]) {
       const value = request.headers.get(name);
       if (value) headers.set(name, value);
     }

@@ -22,6 +22,7 @@ export type NavCounterKey =
   | 'fraudFlags'
   | 'failedWebhooks'
   | 'auditAlerts'
+  | 'analyticsAlerts'
   | 'xjSourcesFailing'
   | 'xjBoardsToReview'
   | 'xjConnectRequests'
@@ -116,6 +117,10 @@ export const NAV_COUNTER_META: Record<
   },
   auditAlerts: {
     label: (c) => n(c, 'unread audit alert', 'unread audit alerts'),
+    tone: 'attention',
+  },
+  analyticsAlerts: {
+    label: (c) => `${n(c, 'analytics alert', 'analytics alerts')} needing attention`,
     tone: 'attention',
   },
   xjSourcesFailing: { label: (c) => n(c, 'source failing', 'sources failing'), tone: 'attention' },

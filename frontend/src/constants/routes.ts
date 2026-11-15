@@ -1,3 +1,5 @@
+import { OPEN_CONV_PARAM } from '@/lib/wa-open-conv';
+
 export const ROUTES = {
   PUBLIC: {
     HOME: '/',
@@ -165,10 +167,31 @@ export const ROUTES = {
     WHATSAPP_CONTACTS: '/super-admin/whatsapp/contacts',
     WHATSAPP_PLATFORM_USERS: '/super-admin/whatsapp/platform-users',
     WHATSAPP_CAMPAIGNS: '/super-admin/whatsapp/campaigns',
+    // Every tracked link, made once and used in any message
+    WHATSAPP_LINKS: '/super-admin/whatsapp/links',
+    WHATSAPP_WALLBOARD: '/super-admin/whatsapp/wallboard',
+    WHATSAPP_AUTOMATIONS: '/super-admin/whatsapp/automations',
+    WHATSAPP_GROUPS: '/super-admin/whatsapp/groups',
+    WHATSAPP_MEDIA_LIBRARY: '/super-admin/whatsapp/media-library',
     WHATSAPP_CAMPAIGN_NEW: '/super-admin/whatsapp/campaigns/new',
     WHATSAPP_CAMPAIGN_DETAIL: (id: string) => `/super-admin/whatsapp/campaigns/${id}`,
     WHATSAPP_ANALYTICS: '/super-admin/whatsapp/analytics',
     WHATSAPP_SETTINGS: '/super-admin/whatsapp/settings',
+    // The global send-later queue (every conversation's scheduled messages).
+    WHATSAPP_SCHEDULED: '/super-admin/whatsapp/scheduled',
+    // WhatsApp Flows (Meta's in-chat forms): build, publish, read the answers
+    WHATSAPP_FLOWS: '/super-admin/whatsapp/flows',
+    // Every Flow submission, readable; `flowId` narrows to one flow
+    WHATSAPP_FLOW_SUBMISSIONS: (flowId?: string) =>
+      `/super-admin/whatsapp/flows/submissions${flowId ? `?flow=${encodeURIComponent(flowId)}` : ''}`,
+    // Hire Adda's own URLs for the WhatsApp events (outbound webhooks)
+    WHATSAPP_WEBHOOKS: '/super-admin/whatsapp/webhooks',
+    // Permalink to a single inbox thread. The inbox keeps its open conversation
+    // in the query string (lib/wa-open-conv), so this is the address to bookmark,
+    // paste into a ticket, or link to from another page — and where the
+    // mention and assignment alerts point.
+    WHATSAPP_CONVERSATION: (id: string) =>
+      `/super-admin/whatsapp?${OPEN_CONV_PARAM}=${encodeURIComponent(id)}`,
     EMAIL: '/super-admin/email',
     EMAIL_TEMPLATES: '/super-admin/email/templates',
     EMAIL_CONTACTS: '/super-admin/email/contacts',

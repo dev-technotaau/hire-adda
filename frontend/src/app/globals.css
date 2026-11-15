@@ -839,16 +839,38 @@ body[data-support-capturing] .fixed:has(> .support-capture-hide) {
   --ha-tone: var(--warning-dark);
   --ha-tone-soft: var(--warning-light);
 }
-/* The tone's accent down the left edge (it also shows on the toasts stacked behind) */
+/* The tone's accent on the left edge. It stops short of the rounded corners:
+   the card clips to them, which cut a full-height strip into wedges at its
+   ends (13 Nov 2026). On a one-line toast it runs beside the icon. */
 .ha-toast::before {
   content: '';
   position: absolute;
-  top: 0;
-  bottom: 0;
+  top: 12px;
+  bottom: 12px;
   left: 0;
   width: 3px;
+  border-radius: 0 3px 3px 0;
   background: var(--ha-tone);
-  transition: background-color 0.3s ease;
+  transition:
+    background-color 0.3s ease,
+    opacity 0.3s ease;
+}
+/* The accent on a toast stacked behind the front one, where only a strip
+   along its bottom shows: a line in that strip, clear of the corners too
+   (switched on with the stacked rules below) */
+.ha-toast::after {
+  content: '';
+  position: absolute;
+  right: 16px;
+  bottom: 3px;
+  left: 16px;
+  height: 3px;
+  border-radius: 9999px;
+  background: var(--ha-tone);
+  opacity: 0;
+  transition:
+    background-color 0.3s ease,
+    opacity 0.3s ease;
 }
 .ha-toast > * {
   transition: opacity 0.3s ease;
@@ -961,16 +983,19 @@ body[data-support-capturing] .fixed:has(> .support-capture-hide) {
   transition: width 0.5s ease-out;
 }
 
-/* The time left, running out with Sonner's countdown */
+/* The time left, running out with Sonner's countdown: a rounded bar just
+   inside the bottom edge, clear of the rounded corners (edge to edge, the
+   corners cut its ends). It shrinks by clip-path, which keeps both ends
+   round as it goes; 3px up leaves it 2px under a one-line toast's icon ring. */
 .ha-toast-progress {
   position: absolute;
-  right: 0;
-  bottom: 0;
-  left: 0;
+  right: 16px;
+  bottom: 3px;
+  left: 16px;
   height: 3px;
+  border-radius: 9999px;
   background: var(--ha-tone);
   opacity: 0.5;
-  transform-origin: left;
   animation-name: ha-toast-time;
   animation-timing-function: linear;
   animation-fill-mode: forwards;
@@ -985,12 +1010,18 @@ html[data-ha-page-hidden] .ha-toast-progress {
 }
 
 /* Stacked behind the front toast: the front one's height, its own content
-   faded out so only the edge (and the tone's accent) shows */
+   faded out. Sonner lifts it by the toaster's gap and scales it to 95%, so
+   only a strip along its bottom shows; the tone's accent moves into that
+   strip as a line (::after), and back to the left edge when the stack opens */
 [data-sonner-toast][data-expanded='false'][data-front='false'] .ha-toast {
   height: var(--front-toast-height);
 }
-[data-sonner-toast][data-expanded='false'][data-front='false'] .ha-toast > * {
+[data-sonner-toast][data-expanded='false'][data-front='false'] .ha-toast > *,
+[data-sonner-toast][data-expanded='false'][data-front='false'] .ha-toast::before {
   opacity: 0;
+}
+[data-sonner-toast][data-expanded='false'][data-front='false'] .ha-toast::after {
+  opacity: 1;
 }
 
 @keyframes ha-toast-icon-in {
@@ -1031,10 +1062,10 @@ html[data-ha-page-hidden] .ha-toast-progress {
 }
 @keyframes ha-toast-time {
   from {
-    transform: scaleX(1);
+    clip-path: inset(0 0 0 0 round 9999px);
   }
   to {
-    transform: scaleX(0);
+    clip-path: inset(0 100% 0 0 round 9999px);
   }
 }
 @keyframes ha-toast-bump {

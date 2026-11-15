@@ -159,7 +159,7 @@ const TE_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'candidate-interview-prep': {
     question: 'Hire Adda interview preparation తో సహాయపడుతుందా?',
     answer:
-      'Hire Adda ద్వారా యజమాని interview schedule చేస్తే, application detail page tailored prep panel చూపుతుంది: యజమాని historically అడిగిన top skills, వారి successful hires reported average preparation time, మరియు తీసుకురావాల్సిన artefacts checklist (resume, ID, certificates). Role + city కు 3+ hires complete అయితే salary-range data కూడా చూపుతాము.',
+      'Hire Adda interview schedule చేయదు, interview preparation కోసం ఏ tool లేదు: యజమానులు మీతో నేరుగా interview ఏర్పాటు చేస్తారు. సిద్ధం కావడానికి, యజమాని ఏమి అడిగారో job page లో చదవండి (skills, experience, role వివరాలు, వారు తెలిపినప్పుడు salary), మరియు company page లో దాని profile, office ఫోటోలు, అక్కడ పని చేయడం గురించి వ్యక్తులు రాసిన reviews చూడండి. Applications లో ప్రతి application ఏ దశలో ఉందో చూడవచ్చు; యజమాని మిమ్మల్ని shortlist చేసిన తర్వాత application లో recruiter contact కనిపిస్తుంది, కాబట్టి మీరు నేరుగా సంప్రదించవచ్చు.',
   },
   'candidate-resume-templates': {
     question: 'Candidate Premium లో ఏ resume templates ఉన్నాయి?',

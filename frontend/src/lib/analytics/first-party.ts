@@ -11,10 +11,14 @@
  * Who: the API knows a signed-in person from their cookies; the visit's ids
  * and source come from lib/analytics/attribution.ts as the consent allows.
  * Without consent the batch says so and nothing outlives the page.
+ *
+ * The visitor analytics' page views and heatmap clicks (lib/analytics/
+ * page-tracker.ts, 16 Nov 2026) go in the same batches, beside the events.
  */
 import { currentVisit, newId, safePath, touchVisit } from './attribution';
 import { FIRST_PARTY_EVENTS } from './catalog';
 import { consentStatus, hasAnalyticsConsent, hasMarketingConsent } from './consent';
+import { isHeatmapPreview } from './no-track-path';
 import { trackingConfig } from './tracking-config';
 
 const ENDPOINT = '/api/track';
@@ -41,7 +45,55 @@ interface Queued extends FirstPartyEvent {
   path: string;
 }
 
+/** A page view's beacon (backend tracking/visits/ingest.ts pageViewSchema) */
+export interface PageViewBeacon {
+  id: string;
+  /** The visit it showed in (its own, even after the visit runs out) */
+  sid?: string;
+  t: 'start' | 'leave';
+  path: string;
+  seq?: number;
+  entry?: boolean;
+  from?: string;
+  via?: { cta?: string; label?: string; place?: string };
+  vw?: number;
+  status?: number;
+  age?: number;
+  active?: number;
+  dur?: number;
+  scroll?: number;
+  docH?: number;
+  clicks?: number;
+  rage?: number;
+  dead?: number;
+  errors?: number;
+  vitals?: { lcp?: number; inp?: number; cls?: number; ttfb?: number; fcp?: number };
+  next?: string;
+  exit?: 'next' | 'outbound' | 'hidden';
+}
+
+/** A click for the heatmaps (backend tracking/visits/ingest.ts pageClickSchema) */
+export interface PageClickPoint {
+  pv?: string;
+  path: string;
+  x: number;
+  y: number;
+  vw: number;
+  docH?: number;
+  k?: 'click' | 'rage' | 'dead';
+  el?: string;
+  label?: string;
+  cta?: string;
+}
+
+const VIEWS_PER_BATCH = 10;
+const CLICKS_PER_BATCH = 40;
+const VIEW_QUEUE_MAX = 60;
+const CLICK_QUEUE_MAX = 200;
+
 const queue: Queued[] = [];
+const viewQueue: PageViewBeacon[] = [];
+const clickQueue: PageClickPoint[] = [];
 let timer: ReturnType<typeof setTimeout> | null = null;
 let listening = false;
 let tagCheckScheduled = false;
@@ -59,8 +111,8 @@ function consentLabel(): string {
   return consentStatus();
 }
 
-function send(events: Queued[]): void {
-  if (events.length === 0) return;
+function send(events: Queued[], views: PageViewBeacon[] = [], clicks: PageClickPoint[] = []): void {
+  if (events.length === 0 && views.length === 0 && clicks.length === 0) return;
   try {
     const visit = currentVisit();
     const body = JSON.stringify({
@@ -74,6 +126,8 @@ function send(events: Queued[]): void {
         ...(visit.click ? { click: visit.click } : {}),
       },
       events,
+      ...(views.length ? { views } : {}),
+      ...(clicks.length ? { clicks } : {}),
     });
     const blob = new Blob([body], { type: 'application/json' });
     if (typeof navigator !== 'undefined' && navigator.sendBeacon?.(ENDPOINT, blob)) return;
@@ -95,7 +149,51 @@ export function flushFirstParty(): void {
     clearTimeout(timer);
     timer = null;
   }
-  while (queue.length > 0) send(queue.splice(0, BATCH_MAX));
+  while (queue.length > 0 || viewQueue.length > 0 || clickQueue.length > 0) {
+    send(
+      queue.splice(0, BATCH_MAX),
+      viewQueue.splice(0, VIEWS_PER_BATCH),
+      clickQueue.splice(0, CLICKS_PER_BATCH),
+    );
+  }
+}
+
+/** First-party recording is on for this page (never on staff consoles or a heatmap preview) */
+export function firstPartyAllowed(): boolean {
+  if (!isBrowser()) return false;
+  if (trackingConfig()?.firstParty === false) return false;
+  if (isStaffPath(window.location.pathname) || isHeatmapPreview()) return false;
+  return true;
+}
+
+function schedule(full: boolean): void {
+  listen();
+  if (full) flushFirstParty();
+  else if (!timer) timer = setTimeout(flushFirstParty, FLUSH_MS);
+}
+
+/** Queue a page view's beacon (lib/analytics/page-tracker.ts) */
+export function queuePageView(beacon: PageViewBeacon, now = false): void {
+  try {
+    if (!firstPartyAllowed()) return;
+    if (viewQueue.length >= VIEW_QUEUE_MAX) viewQueue.shift();
+    viewQueue.push(beacon);
+    schedule(now || viewQueue.length >= VIEWS_PER_BATCH);
+  } catch {
+    // never user-facing
+  }
+}
+
+/** Queue a click for the heatmaps */
+export function queuePageClick(point: PageClickPoint): void {
+  try {
+    if (!firstPartyAllowed()) return;
+    if (clickQueue.length >= CLICK_QUEUE_MAX) clickQueue.shift();
+    clickQueue.push(point);
+    schedule(clickQueue.length >= CLICKS_PER_BATCH);
+  } catch {
+    // never user-facing
+  }
 }
 
 function listen(): void {
@@ -115,7 +213,7 @@ export function sendFirstParty(event: FirstPartyEvent): void {
     if (trackingConfig()?.firstParty === false) return;
     if (!FIRST_PARTY_EVENTS.has(event.name)) return;
     const path = window.location.pathname;
-    if (isStaffPath(path)) return;
+    if (isStaffPath(path) || isHeatmapPreview()) return;
     listen();
     if (queue.length >= QUEUE_MAX) queue.shift();
     queue.push({ ...event, path: safePath(path) });
@@ -166,7 +264,7 @@ function loadedTags(): string[] {
  * in, which tags loaded.
  */
 export function firstPartyPageView(pathname: string): void {
-  if (!isBrowser() || isStaffPath(pathname)) return;
+  if (!isBrowser() || isStaffPath(pathname) || isHeatmapPreview()) return;
   try {
     const visit = touchVisit(pathname);
     if (!visit.isNewSession) return;

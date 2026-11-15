@@ -4,6 +4,7 @@
  */
 import api from '@/lib/api';
 import { CURATED_TAG } from '@/lib/cache-tags';
+import { serverRenderHeaders } from '@/lib/server-api';
 
 export type CuratedType =
   | 'JOB_CATEGORY'
@@ -102,6 +103,7 @@ export async function fetchCuratedMenu(): Promise<Record<CuratedType, CuratedLis
     'http://localhost:5000/api/v1';
   try {
     const res = await fetch(`${apiBase}/public/curated/menu`, {
+      headers: serverRenderHeaders(),
       next: { revalidate: 600, tags: [CURATED_TAG] },
     });
     if (!res.ok) return {} as Record<CuratedType, CuratedListing[]>;
@@ -120,6 +122,7 @@ export async function fetchCuratedListing(slug: string): Promise<CuratedListing 
     'http://localhost:5000/api/v1';
   try {
     const res = await fetch(`${apiBase}/public/curated/by-slug/${encodeURIComponent(slug)}`, {
+      headers: serverRenderHeaders(),
       next: { revalidate: 300, tags: [CURATED_TAG] },
     });
     if (!res.ok) return null;
@@ -140,7 +143,7 @@ export async function fetchCuratedCounts(slugs: string[]): Promise<CuratedCounts
   try {
     const res = await fetch(
       `${apiBase}/public/curated/counts?slugs=${encodeURIComponent(slugs.join(','))}`,
-      { next: { revalidate: 600, tags: [CURATED_TAG] } },
+      { headers: serverRenderHeaders(), next: { revalidate: 600, tags: [CURATED_TAG] } },
     );
     if (!res.ok) return unread;
     return ((await res.json())?.data as CuratedCounts | undefined) ?? unread;
@@ -156,6 +159,7 @@ export async function fetchCuratedFooter(): Promise<Record<CuratedType, CuratedL
     'http://localhost:5000/api/v1';
   try {
     const res = await fetch(`${apiBase}/public/curated/footer`, {
+      headers: serverRenderHeaders(),
       next: { revalidate: 600, tags: [CURATED_TAG] },
     });
     if (!res.ok) return {} as Record<CuratedType, CuratedListing[]>;

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 
 interface TabItem {
@@ -43,11 +43,52 @@ function Tabs({
     else if (tab.right > row.right) list.scrollLeft += tab.right - row.right + 16;
   }, [activeTab]);
 
+  /**
+   * The keyboard, as the WAI-ARIA tabs pattern has it. Only the open tab is in
+   * the Tab order (the others are tabIndex -1), so without this a keyboard
+   * reached that one tab and no other. Left and Right go to the previous and
+   * next tab, round the ends (swapped right to left), Home and End to the
+   * first and last, and each opens the tab it lands on: every tab row here
+   * switches in place, with no page load.
+   */
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    const list = listRef.current;
+    if (!list || tabs.length === 0) return;
+    const buttons = Array.from(list.querySelectorAll<HTMLElement>('[role="tab"]'));
+    const focused = buttons.indexOf(
+      (e.target as HTMLElement).closest('[role="tab"]') as HTMLElement,
+    );
+    const from = focused >= 0 ? focused : tabs.findIndex((t) => t.key === activeTab);
+    const rtl = getComputedStyle(list).direction === 'rtl';
+    let to: number;
+    switch (e.key) {
+      case 'ArrowRight':
+      case 'ArrowLeft': {
+        const step = (e.key === 'ArrowRight') !== rtl ? 1 : -1;
+        to = (from + step + tabs.length) % tabs.length;
+        break;
+      }
+      case 'Home':
+        to = 0;
+        break;
+      case 'End':
+        to = tabs.length - 1;
+        break;
+      default:
+        return;
+    }
+    e.preventDefault();
+    // The row scrolls the tab into view itself (above); the page stays put
+    buttons[to]?.focus({ preventScroll: true });
+    if (tabs[to].key !== activeTab) onChange(tabs[to].key);
+  };
+
   return (
     <div className={cn('w-full', className)}>
       <div
         ref={listRef}
         role="tablist"
+        onKeyDown={onKeyDown}
         className={cn(
           // Scrolls sideways when the tabs don't fit (phones, small tablets)
           // instead of running off the page

@@ -10,6 +10,7 @@
  */
 import type { Plan } from '@/types/billing';
 import { PLANS_TAG } from '@/lib/cache-tags';
+import { serverRenderHeaders } from '@/lib/server-api';
 
 export async function fetchPublicPlans(): Promise<Plan[]> {
   const apiBase =
@@ -18,6 +19,7 @@ export async function fetchPublicPlans(): Promise<Plan[]> {
     'http://localhost:5000/api/v1';
   try {
     const res = await fetch(`${apiBase}/plans`, {
+      headers: serverRenderHeaders(),
       next: { revalidate: 300, tags: [PLANS_TAG] },
     });
     if (!res.ok) return [];

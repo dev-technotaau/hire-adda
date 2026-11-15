@@ -3,6 +3,8 @@
 // https://docs.sentry.io/platforms/javascript/guides/nextjs/
 
 import * as Sentry from '@sentry/nextjs';
+// Before the tracing: zone.js reads its switches as it loads (lib/zone-flags.ts)
+import './lib/zone-flags';
 import { initBrowserOtel } from './lib/otel-browser';
 
 Sentry.init({
@@ -42,7 +44,13 @@ Sentry.init({
   sendDefaultPii: true,
 });
 
-// Initialize OpenTelemetry for browser-side distributed tracing
-initBrowserOtel();
+// Initialize OpenTelemetry for browser-side distributed tracing. Never allowed
+// to throw: Next.js runs this file before it hydrates the page, so a throw
+// here leaves the page without React (lib/otel-browser.ts catches its own)
+try {
+  initBrowserOtel();
+} catch {
+  // the page carries on untraced
+}
 
 export const onRouterTransitionStart = Sentry.captureRouterTransitionStart;

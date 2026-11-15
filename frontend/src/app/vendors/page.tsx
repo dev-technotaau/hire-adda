@@ -1,6 +1,7 @@
 import JsonLd from '@/components/seo/JsonLd';
 import { collectionPageSchema, graph, itemListSchema } from '@/lib/json-ld';
 import VendorsDirectory from './VendorsDirectory';
+import { serverRenderHeaders } from '@/lib/server-api';
 
 /**
  * /vendors — the directory of recruitment partners.
@@ -31,6 +32,7 @@ async function fetchFirstVendors(): Promise<{
     'http://localhost:5000/api/v1';
   try {
     const res = await fetch(`${apiBase}/vendors?page=1&limit=${FIRST_PAGE_SIZE}`, {
+      headers: serverRenderHeaders(),
       next: { revalidate: 300 },
     });
     if (!res.ok) return { items: [], total: null };

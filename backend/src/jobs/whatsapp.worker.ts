@@ -7,6 +7,7 @@ import logger from '../config/logger';
 import { WHATSAPP_QUEUE_NAME } from './whatsapp.queue';
 import { sendWhatsAppMessage } from '../services/whatsapp.service';
 import { withExtractedContext, SpanKind } from '../utils/trace-propagation';
+import { oneLineParam } from '../utils/whatsapp-template-params';
 
 interface WhatsAppJobData {
   to: string;
@@ -16,12 +17,17 @@ interface WhatsAppJobData {
   params?: string[];
 }
 
-/** Convert a flat params array to Meta WhatsApp components format */
+/**
+ * Convert a flat params array to Meta WhatsApp components format. Each value is
+ * collapsed to one line: Meta rejects a parameter carrying a newline, a tab or
+ * four spaces in a row (#132018), and a job title or an address can carry any
+ * of them. (From the WhatsApp Cloud Module.)
+ */
 function paramsToComponents(params: string[]): any[] {
   return [
     {
       type: 'body',
-      parameters: params.map((text) => ({ type: 'text', text })),
+      parameters: params.map((text) => ({ type: 'text', text: oneLineParam(text) })),
     },
   ];
 }

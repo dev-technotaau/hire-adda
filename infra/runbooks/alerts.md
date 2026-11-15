@@ -108,6 +108,26 @@ Over 20 jobs failed on one queue in 15 minutes. Bull Board lists the failed
 jobs with stack traces. Look for a common cause, e.g. an external API down or
 bad data, and fix that before retrying them.
 
+### BullMQNoWorkerLeader
+
+No backend pod holds the worker lock, so no queue is processed (emails,
+notifications, outgoing webhooks, WhatsApp, scheduled jobs). The lock lives in
+Redis: check RedisDown first, then the backend logs for "worker leader". A pod
+in standby takes over on its own within ~30 s once Redis answers; if none does,
+restart the backend deployment (needs the owner's go-ahead).
+
+### BullMQSplitBrainWorkers
+
+Two pods believe they lead, so jobs can run twice. Usually a Redis failover or a
+long event-loop block on the old leader that outlived its 30 s lock. Check which
+pods report wa_worker_leader 1; restarting the stale one ends it.
+
+### BullMQWorkerLeaderFlapping
+
+The leader keeps failing to renew its lock (Redis latency or a blocked event
+loop). Each lapse can hand the workers to another pod mid-job. Check Redis
+latency and the leader pod's CPU and heap.
+
 ### BullMQStalledJobs
 
 A job lost its worker mid-run (the process crashed or blocked its event loop),
@@ -204,6 +224,36 @@ Outbound sends are failing at over 0.5/s. Meta's error codes are in the
 WhatsApp audit log. Rate limits (130429) and template problems are the usual
 causes.
 
+### WhatsAppWebhookStale
+
+The webhook heartbeat (every 15 minutes) found sent messages with no delivery
+updates for over WA_WEBHOOK_STALE_MINUTES, or Meta no longer lists the app as
+subscribed. Open WhatsApp → Settings → inbound webhook health and press "Check
+subscription with Meta". Re-subscribe the app in the Meta app dashboard if it
+is gone; otherwise check the callback URL (https://api.hireadda.in), its TLS
+certificate, and webhook signature failures (META_WHATSAPP_APP_SECRET). Meta
+does not resend what it failed to deliver. A quiet channel (nothing sent) does
+not fire this.
+
+### WhatsAppWebhookEventsDropped
+
+Meta's POSTs are answered 200 and dropped: `reason` says why (payload too
+large, malformed, raw body missing, rate limited). Meta never retries these.
+`raw_body_missing` is our middleware order; `rate_limited` is a flood past
+the per-minute ceiling.
+
+### WhatsAppSendFailureRatio
+
+Over a quarter of at least 20 sends failed in 30 minutes. Break it down by
+error code: 131047/131026 are the 24-hour window or an unreachable number, 190
+an expired token (META_WHATSAPP_TOKEN), 368 a policy block.
+
+### WhatsAppQualityYellow
+
+Meta has rated the number YELLOW for an hour; RED is next and cuts the
+messaging limit. Slow or pause marketing campaigns and check recent opt-outs
+and blocks.
+
 ### WhatsAppQualityRed
 
 Meta flagged the number's quality as RED. Pause campaigns and review recent
@@ -218,6 +268,44 @@ and Meta's rate limits.
 
 Over 2,000 inbound jobs waiting, so webhook processing is behind. Check the
 inbound worker's errors and the database.
+
+### WhatsAppMarketingSendFailureRatio
+
+Over a quarter of at least 20 marketing template sends failed in 30 minutes.
+Split by endpoint (`sum by (endpoint)` on `wa_marketing_sends_total`) and then
+by Meta error code (`wa_send_failures_total`). On `marketing_messages`: check
+WhatsApp settings → Marketing Messages (terms accepted, account onboarded) and,
+for templates with a maximum price, the max-price agreement. 131049 means Meta
+held the message back for the recipient's engagement, not a fault.
+
+### WhatsAppMarketingFallbackSteady
+
+Meta keeps refusing marketing templates on the ordinary endpoint (131063:
+marketing switched off there; 131061: a template with a maximum price) and each
+one is resent through the Marketing Messages API, costing two calls. Turn on
+"Send marketing templates through the Marketing Messages API" in WhatsApp
+settings → Marketing Messages.
+
+### WhatsAppCapiFailures
+
+Conversions were given up on: Meta refused them (bad request) or they ran out
+of attempts. The last reason is on the Conversions API card in WhatsApp
+settings, and each conversion shows its own (campaign page, conversation
+panel), with Resend. A missing `whatsapp_business_manage_events` permission on
+the token shows as (#10)/(#200).
+
+### WhatsAppCapiBacklogAging
+
+A queued conversion has waited over a day to reach Meta. The `wa-capi-dispatch`
+cron sends due ones every 5 minutes with backoff; a backlog that keeps ageing
+means Meta keeps refusing them for a reason that will pass (throttling, an
+outage) or the cron is not running. Meta refuses events older than seven days.
+
+### WhatsAppCapiBacklogNearLimit
+
+A queued conversion is five days old: two more and Meta refuses it for good.
+Find out why the queue is not draining (WhatsAppCapiBacklogAging), then resend
+from the conversation or the campaign once Meta accepts again.
 
 ## External jobs engine
 
@@ -234,6 +322,15 @@ A source has had no successful run in 3 cadences. Go to External Jobs →
 Sources → the source → Runs for the error. Its jobs go stale and the staleness
 fuse will hide them.
 
+A source with boards is judged by its boards (since 13 Nov 2026,
+`ingest/scheduler/board-freshness.ts`). Its last success is its boards' latest
+successful read, not the source's own timestamp, which the daily expiry and
+removal runs also move. Its cadence is the shortest gap planned for a healthy
+board. A board with no job in India rests a week, so a source whose boards all
+rest (BambooHR) alerts after 3 weeks. One with an hourly board alerts after 3
+hours, and Workday after 3 days. With every board failing, the boards' plain
+cadence applies, so an outage of the whole source still alerts.
+
 A run that stays Queued with no error may have lost its queue job, for example
 if Redis refused writes. The `stuck-runs` housekeeping job puts those back in
 line every 10 minutes. The alert only sees a whole source: one frozen board on a
@@ -243,6 +340,12 @@ source with others still running raises nothing.
 
 Over 10% of a source's runs fail. The run issues name the cause (HTTP status,
 parse errors).
+
+A board refused by its employer's robots.txt doesn't count (since 13 Nov 2026).
+Its runs are `BLOCKED` in `job_ingest_runs_total`, while the run itself stays
+FAILED with the `FETCH_ROBOTS_DISALLOWED` issue. It is asked again weekly. On
+13 Nov, 17 such Workday boards made up 119 of Workday's 166 failed runs in a
+week, which kept this alert on.
 
 ### IngestMassDropSuspected
 

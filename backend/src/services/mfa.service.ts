@@ -639,6 +639,19 @@ export const revokeTrustedDevices = async (userId: string): Promise<void> => {
   await prisma.mfaTrustedDevice.deleteMany({ where: { userId } });
 };
 
+/**
+ * Delete trusted devices past their expiry (the daily token cleanup runs it).
+ * An expired one already can't skip the second factor (`verifyTrustedDevice`
+ * checks `expiresAt`), but nothing ever removed the rows, so the table only
+ * grew: a row per "trust this device" for every staff member, forever.
+ */
+export const cleanupExpiredTrustedDevices = async (): Promise<number> => {
+  const { count } = await prisma.mfaTrustedDevice.deleteMany({
+    where: { expiresAt: { lt: new Date() } },
+  });
+  return count;
+};
+
 // ===============================
 // MFA Recovery — Email OTP flow
 // ===============================

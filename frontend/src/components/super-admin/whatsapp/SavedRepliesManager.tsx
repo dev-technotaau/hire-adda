@@ -2,29 +2,54 @@
 
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Loader2, MessageSquareText, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { Loader2, MessageSquareText, Pencil, Plus, Slash, Trash2, X } from 'lucide-react';
 import Input from '@/components/ui/Input';
 import Button from '@/components/ui/Button';
 import { showToast } from '@/components/ui/Toast';
+import { errorMessage } from '@/lib/api';
 import { confirmDialog } from '@/components/ui/dialog-service';
-import FormattedTextarea from '@/components/super-admin/whatsapp/FormattedTextarea';
+import ReplyContentEditor from '@/components/super-admin/whatsapp/ReplyContentEditor';
+import {
+  contentOrText,
+  isRichReply,
+  replyContentSummary,
+  replyOut,
+  type ReplyDraft,
+} from '@/lib/wa-reply-content';
 import { superAdminWhatsappService as svc } from '@/services/super-admin-whatsapp.service';
-import type { WaCannedReply } from '@/types/whatsapp';
-import type { ApiError } from '@/types/api';
+import type { WaCannedReply, WaReplyContent } from '@/types/whatsapp';
+
+/** What a shortcut may hold: what the composer matches after "/". */
+const SHORTCUT_MAX = 32;
+const cleanShortcut = (v: string) =>
+  v
+    .toLowerCase()
+    .replace(/^\//, '')
+    .replace(/[^a-z0-9_-]/g, '')
+    .slice(0, SHORTCUT_MAX);
+
+const EMPTY: ReplyDraft = { content: null, error: null };
+const TOKENS_HINT = "{{name}} is the customer's name, {{phone}} their number.";
 
 /**
- * Saved (canned) replies manager — reusable message snippets agents can drop
- * into the inbox composer. Uses the `wa-canned` query key so the
- * composer's canned-reply picker stays in sync. Supports create / inline edit /
- * delete, all WhatsApp-formatting aware via FormattedTextarea.
+ * Saved (canned) replies manager — reusable messages agents send from the inbox
+ * composer. A reply is any WhatsApp message (text with formatting, a photo, a
+ * document, buttons, a list, a location, a contact card or a template), with an
+ * optional shortcut: typing "/" and the shortcut in the composer picks it, the
+ * way the WhatsApp Business app's quick replies work. Uses the `wa-canned` query
+ * key so the composer's picker stays in sync.
  */
 export default function SavedRepliesManager() {
   const qc = useQueryClient();
   const [title, setTitle] = useState('');
-  const [text, setText] = useState('');
+  const [shortcut, setShortcut] = useState('');
+  const [message, setMessage] = useState<ReplyDraft>(EMPTY);
+  // Bumped after a reply is added, to give the next one an empty editor
+  const [createKey, setCreateKey] = useState(0);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editTitle, setEditTitle] = useState('');
-  const [editText, setEditText] = useState('');
+  const [editShortcut, setEditShortcut] = useState('');
+  const [editMessage, setEditMessage] = useState<ReplyDraft>(EMPTY);
 
   const { data, isLoading, isError } = useQuery({
     queryKey: ['wa-canned'],
@@ -33,29 +58,36 @@ export default function SavedRepliesManager() {
   const replies = data?.data ?? [];
 
   const createMut = useMutation({
-    mutationFn: () => svc.createCannedReply({ title: title.trim(), text: text.trim() }),
+    // The server keeps the reply's text beside it, for lists and search
+    mutationFn: (content: WaReplyContent) =>
+      svc.createCannedReply({ title: title.trim(), content, shortcut: shortcut || null }),
     onSuccess: () => {
       showToast.success('Saved reply added');
       setTitle('');
-      setText('');
+      setShortcut('');
+      setMessage(EMPTY);
+      setCreateKey((k) => k + 1);
       qc.invalidateQueries({ queryKey: ['wa-canned'] });
     },
-    onError: (e) =>
-      showToast.error((e as unknown as ApiError).message || 'Failed to add saved reply'),
+    onError: (e) => showToast.error(errorMessage(e, 'Failed to add saved reply')),
   });
 
   const updateMut = useMutation({
-    mutationFn: (vars: { id: string; title: string; text: string }) =>
-      svc.updateCannedReply(vars.id, { title: vars.title.trim(), text: vars.text.trim() }),
+    mutationFn: (vars: { id: string; title: string; content: WaReplyContent; shortcut: string }) =>
+      svc.updateCannedReply(vars.id, {
+        title: vars.title.trim(),
+        content: vars.content,
+        shortcut: vars.shortcut || null,
+      }),
     onSuccess: () => {
       showToast.success('Saved reply updated');
       setEditingId(null);
       setEditTitle('');
-      setEditText('');
+      setEditShortcut('');
+      setEditMessage(EMPTY);
       qc.invalidateQueries({ queryKey: ['wa-canned'] });
     },
-    onError: (e) =>
-      showToast.error((e as unknown as ApiError).message || 'Failed to update saved reply'),
+    onError: (e) => showToast.error(errorMessage(e, 'Failed to update saved reply')),
   });
 
   const deleteMut = useMutation({
@@ -64,32 +96,37 @@ export default function SavedRepliesManager() {
       showToast.success('Saved reply deleted');
       qc.invalidateQueries({ queryKey: ['wa-canned'] });
     },
-    onError: (e) =>
-      showToast.error((e as unknown as ApiError).message || 'Failed to delete saved reply'),
+    onError: (e) => showToast.error(errorMessage(e, 'Failed to delete saved reply')),
   });
 
   const submitCreate = () => {
     if (!title.trim()) return showToast.error('Enter a title');
-    if (!text.trim()) return showToast.error('Enter a message');
-    createMut.mutate();
+    if (message.error) return showToast.error(message.error);
+    const content = replyOut(message);
+    if (!content) return showToast.error('Enter a message');
+    createMut.mutate(content);
   };
 
   const startEdit = (reply: WaCannedReply) => {
     setEditingId(reply.id);
     setEditTitle(reply.title);
-    setEditText(reply.text);
+    setEditShortcut(reply.shortcut ?? '');
+    setEditMessage({ content: contentOrText(reply.content, reply.text), error: null });
   };
 
   const cancelEdit = () => {
     setEditingId(null);
     setEditTitle('');
-    setEditText('');
+    setEditShortcut('');
+    setEditMessage(EMPTY);
   };
 
   const submitEdit = (id: string) => {
     if (!editTitle.trim()) return showToast.error('Enter a title');
-    if (!editText.trim()) return showToast.error('Enter a message');
-    updateMut.mutate({ id, title: editTitle, text: editText });
+    if (editMessage.error) return showToast.error(editMessage.error);
+    const content = replyOut(editMessage);
+    if (!content) return showToast.error('Enter a message');
+    updateMut.mutate({ id, title: editTitle, content, shortcut: editShortcut });
   };
 
   const handleDelete = async (reply: WaCannedReply) => {
@@ -109,8 +146,10 @@ export default function SavedRepliesManager() {
           <MessageSquareText className="h-4 w-4 text-[var(--primary)]" /> Saved replies
         </h2>
         <p className="mt-0.5 text-xs text-[var(--text-muted)]">
-          Reusable message snippets your agents can drop into the composer. Supports WhatsApp
-          formatting.
+          Reusable messages your agents send from a chat: text with WhatsApp formatting, a photo, a
+          document, buttons, a list, a location, a contact card or a template. Give one a shortcut
+          and type / and the shortcut in the message box to pick it. A text reply goes into the
+          message box to edit first; anything else is sent as it is, after a preview.
         </p>
       </div>
 
@@ -123,12 +162,27 @@ export default function SavedRepliesManager() {
             onChange={(e) => setTitle(e.target.value)}
             placeholder="e.g. Office hours"
           />
-          <FormattedTextarea
+          <Input
+            label="Shortcut (optional)"
+            value={shortcut}
+            onChange={(e) => setShortcut(cleanShortcut(e.target.value))}
+            maxLength={SHORTCUT_MAX}
+            leftIcon={<Slash className="h-4 w-4" />}
+            placeholder="hours"
+            helperText={
+              shortcut
+                ? `Type /${shortcut} in a chat to pick this reply`
+                : 'Letters, digits, - and _. Typed after / in a chat to pick this reply.'
+            }
+          />
+          <ReplyContentEditor
+            key={`canned-new-${createKey}`}
             label="Message"
-            value={text}
-            onChange={setText}
-            rows={3}
+            area="canned-replies"
+            value={null}
+            onChange={setMessage}
             placeholder="Type the reusable message…"
+            hint={TOKENS_HINT}
           />
           <div className="flex justify-end">
             <Button
@@ -172,12 +226,27 @@ export default function SavedRepliesManager() {
                         onChange={(e) => setEditTitle(e.target.value)}
                         placeholder="e.g. Office hours"
                       />
-                      <FormattedTextarea
+                      <Input
+                        label="Shortcut (optional)"
+                        value={editShortcut}
+                        onChange={(e) => setEditShortcut(cleanShortcut(e.target.value))}
+                        maxLength={SHORTCUT_MAX}
+                        leftIcon={<Slash className="h-4 w-4" />}
+                        placeholder="hours"
+                        helperText={
+                          editShortcut
+                            ? `Type /${editShortcut} in a chat to pick this reply`
+                            : 'Letters, digits, - and _. Typed after / in a chat to pick this reply.'
+                        }
+                      />
+                      <ReplyContentEditor
+                        key={`canned-${reply.id}`}
                         label="Message"
-                        value={editText}
-                        onChange={setEditText}
-                        rows={3}
+                        area="canned-replies"
+                        value={contentOrText(reply.content, reply.text)}
+                        onChange={setEditMessage}
                         placeholder="Type the reusable message…"
+                        hint={TOKENS_HINT}
                       />
                       <div className="flex justify-end gap-2">
                         <Button
@@ -198,9 +267,21 @@ export default function SavedRepliesManager() {
                   ) : (
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
-                        <p className="font-semibold text-[var(--text)]">{reply.title}</p>
+                        <p className="flex flex-wrap items-center gap-2 font-semibold text-[var(--text)]">
+                          {reply.title}
+                          {reply.shortcut && (
+                            <span className="rounded bg-white px-1.5 py-0.5 font-mono text-[11px] font-medium text-[var(--text-muted)] ring-1 ring-[var(--border)]">
+                              /{reply.shortcut}
+                            </span>
+                          )}
+                          {isRichReply(reply.content) && (
+                            <span className="rounded bg-[var(--primary)]/10 px-1.5 py-0.5 text-[10px] font-medium text-[var(--primary)]">
+                              Sent as it is
+                            </span>
+                          )}
+                        </p>
                         <p className="mt-0.5 line-clamp-2 text-sm whitespace-pre-wrap text-[var(--text-muted)]">
-                          {reply.text}
+                          {replyContentSummary(contentOrText(reply.content, reply.text))}
                         </p>
                       </div>
                       <div className="flex shrink-0 items-center gap-1">

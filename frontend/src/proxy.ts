@@ -17,14 +17,17 @@ import { accountLinkTarget, isAccountLink } from '@/lib/account-links';
  *   warning from Lighthouse without breaking older clients.
  * - style-src requires 'unsafe-inline' — Next.js/Tailwind inject non-nonce'd inline styles
  *   at build & runtime. This is a known framework limitation, not removable without breakage.
- * - frame-ancestors 'none' is the modern CSP3 replacement for X-Frame-Options: DENY
+ * - frame-ancestors 'none' is the modern CSP3 replacement for X-Frame-Options: DENY.
+ *   The one exception: a page opened as a heatmap preview (`?ha_heatmap=1`,
+ *   the visitor analytics at /super-admin/conversions draws its clicks over
+ *   the live page) may be framed by this site itself ('self'), never another
  * - report-to (Reporting API v1) sent alongside deprecated report-uri for forward compat
  * - require-trusted-types-for is intentionally NOT enabled: third-party scripts
  *   (analytics, Razorpay checkout) and parts of React/Next.js still write to
  *   DOM sinks without TT policies. Rolling this out safely needs a long
  *   report-only observation period first.
  */
-function nextWithCsp(): NextResponse {
+function nextWithCsp(framable = false): NextResponse {
   const nonce = Buffer.from(crypto.randomUUID()).toString('base64');
   const response = NextResponse.next();
 
@@ -33,6 +36,27 @@ function nextWithCsp(): NextResponse {
 
   // Derive WebSocket URL from API URL (http→ws, https→wss)
   const wsUrl = apiUrl.replace(/^http/, 'ws');
+
+  // WhatsApp attachments past the BFF's body limit go straight from the browser
+  // to storage with a signed PUT (R2's S3 endpoint); the browser blocks that
+  // upload unless its origin is in connect-src. Unset: nothing is added.
+  // The signed URL names the bucket in the HOST
+  // (https://<bucket>.<account>.r2.cloudflarestorage.com, the S3 SDK's
+  // virtual-hosted style), so the account endpoint on its own would leave the
+  // real upload host blocked. Given that form, the account's bucket subdomains
+  // are allowed with it.
+  const r2UploadOrigin = (() => {
+    try {
+      const raw = process.env.NEXT_PUBLIC_R2_UPLOAD_ORIGIN;
+      if (!raw) return '';
+      const { origin, hostname } = new URL(raw);
+      return /^[a-z0-9]+\.r2\.cloudflarestorage\.com$/i.test(hostname)
+        ? `${origin} https://*.${hostname}`
+        : origin;
+    } catch {
+      return '';
+    }
+  })();
 
   // Firebase RTDB uses dynamic server hostnames for long-polling (e.g.
   // s-gke-apse1-nssi2-0.asia-southeast1.firebasedatabase.app), so we need a
@@ -206,6 +230,8 @@ function nextWithCsp(): NextResponse {
     "media-src 'self' data: blob:",
     [
       `connect-src 'self' ${apiUrl} ${wsUrl}`,
+      // Direct-to-storage WhatsApp attachment uploads (signed PUT), when set
+      r2UploadOrigin,
       // GA + GTM (GA4 collects on regional and analytics.google.com hosts too)
       'https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com',
       // Google Ads conversions, enhanced conversions and remarketing
@@ -272,7 +298,7 @@ function nextWithCsp(): NextResponse {
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",
-    "frame-ancestors 'none'",
+    framable ? "frame-ancestors 'self'" : "frame-ancestors 'none'",
     `report-uri ${reportUri}`,
     'report-to csp-endpoint',
   ].join('; ');
@@ -386,6 +412,10 @@ export function proxy(request: NextRequest) {
   }
 
   const { pathname } = request.nextUrl;
+  // A heatmap preview (visitor analytics): the console frames the live page.
+  // It may be framed by this site only, and shows the page itself even to a
+  // signed-in viewer (no redirect to their dashboard)
+  const framable = request.nextUrl.searchParams.get('ha_heatmap') === '1';
 
   // Allow static assets, API routes, etc.
   if (
@@ -394,7 +424,7 @@ export function proxy(request: NextRequest) {
     pathname.startsWith('/favicon') ||
     pathname.includes('.')
   ) {
-    return nextWithCsp();
+    return nextWithCsp(framable);
   }
 
   const token = request.cookies.get('ha_access_token')?.value;
@@ -408,24 +438,24 @@ export function proxy(request: NextRequest) {
   // back to the dashboard. Any OTHER navigation to `/` (typing the URL,
   // following an external link, etc.) still redirects to the dashboard.
   if (pathname === '/') {
-    if (token && request.nextUrl.searchParams.get('stayhome') !== '1') {
+    if (token && !framable && request.nextUrl.searchParams.get('stayhome') !== '1') {
       const role = getRoleFromToken(token);
       const dashboard = role && roleDashboards[role];
       if (dashboard) {
         return NextResponse.redirect(new URL(dashboard, request.url));
       }
     }
-    return nextWithCsp();
+    return nextWithCsp(framable);
   }
 
   // Other public paths (about, contact, etc.) — no auth check needed
   if (publicPaths.includes(pathname)) {
-    return nextWithCsp();
+    return nextWithCsp(framable);
   }
 
   // Auth/portal paths: redirect authenticated users away from login/register pages
   if (authPaths.some((p) => pathname.startsWith(p))) {
-    if (token && guestOnlyPaths.some((p) => pathname.startsWith(p))) {
+    if (token && !framable && guestOnlyPaths.some((p) => pathname.startsWith(p))) {
       const role = getRoleFromToken(token);
       // Only redirect if the token is valid AND not expired.
       // If role is null (expired/invalid JWT), let the user through to the login page
@@ -435,7 +465,7 @@ export function proxy(request: NextRequest) {
         return NextResponse.redirect(new URL(dashboard, request.url));
       }
     }
-    return nextWithCsp();
+    return nextWithCsp(framable);
   }
 
   // Role-less account links from emails (/settings/security, /profile, …):
@@ -451,7 +481,7 @@ export function proxy(request: NextRequest) {
     const role = getRoleFromToken(token);
     const target = role && accountLinkTarget(pathname, role);
     if (target) return NextResponse.redirect(new URL(target, request.url));
-    return nextWithCsp();
+    return nextWithCsp(framable);
   }
 
   // Protected paths: check if the path requires a specific role
@@ -466,7 +496,7 @@ export function proxy(request: NextRequest) {
         return NextResponse.redirect(loginUrl);
       }
       // Role-based access is enforced client-side by DashboardLayout
-      return nextWithCsp();
+      return nextWithCsp(framable);
     }
   }
 
@@ -479,7 +509,7 @@ export function proxy(request: NextRequest) {
     }
   }
 
-  return nextWithCsp();
+  return nextWithCsp(framable);
 }
 
 export const config = {

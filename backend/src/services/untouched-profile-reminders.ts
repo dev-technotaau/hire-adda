@@ -19,6 +19,7 @@
 import logger from '../config/logger';
 import { prisma } from '../config/prisma';
 import { untouchedProfileReminder } from '../templates/email/onboarding';
+import { profileLastUpdatedWhatsapp } from '../templates/whatsapp';
 import { istDate } from '../utils/ist-time';
 
 /** The most reminders sent in one day */
@@ -35,6 +36,8 @@ interface UntouchedProfile {
   firstName: string | null;
   email: string;
   years: number;
+  /** Their WhatsApp number, when they verified one (else null) */
+  whatsappTo: string | null;
 }
 
 /** "a year", "2 years" */
@@ -49,9 +52,12 @@ const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
  */
 async function dueProfiles(limit: number): Promise<UntouchedProfile[]> {
   return prisma.$queryRaw<UntouchedProfile[]>`
-    SELECT d."userId", d."updatedAt", d."firstName", d.email, d.years
+    SELECT d."userId", d."updatedAt", d."firstName", d.email, d.years, d."whatsappTo"
     FROM (
       SELECT cp."userId", cp."updatedAt", u."firstName", u.email,
+             CASE WHEN u."isWhatsappVerified"
+                  THEN COALESCE(NULLIF(u."whatsappNumber", ''), NULLIF(u."mobileNumber", ''))
+             END AS "whatsappTo",
              floor(extract(epoch FROM (now() - cp."updatedAt")) / 31536000)::int AS years
       FROM "CandidateProfile" cp
       JOIN "User" u ON u.id = cp."userId"
@@ -95,6 +101,11 @@ export async function remindUntouchedProfiles(
       const years = Math.max(1, profile.years);
       const name = profile.firstName?.trim() || 'there';
       const email = untouchedProfileReminder({ name, years, lastUpdated: profile.updatedAt });
+      // WhatsApp too, to a number they verified (the notification service applies
+      // their settings and the inbox's opt-outs; it needs Meta's approval first)
+      const wa = profile.whatsappTo
+        ? profileLastUpdatedWhatsapp(istDate(profile.updatedAt), '/candidate/profile')
+        : null;
       await notificationService.send({
         userId: profile.userId,
         title: `Your profile hasn't been updated in ${yearsWord(years)}`,
@@ -107,13 +118,22 @@ export async function remindUntouchedProfiles(
           untouchedYears: years,
           lastUpdated: profile.updatedAt.toISOString(),
         },
-        channels: ['in_app', 'email'],
+        channels: wa ? ['in_app', 'email', 'whatsapp'] : ['in_app', 'email'],
         emailOptions: {
           to: profile.email,
           subject: email.subject,
           html: email.html,
           text: email.text,
         },
+        ...(wa && profile.whatsappTo
+          ? {
+              whatsappOptions: {
+                to: profile.whatsappTo,
+                templateName: wa.templateName,
+                components: wa.components,
+              },
+            }
+          : {}),
       });
       reminded += 1;
     } catch (err) {

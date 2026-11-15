@@ -24,6 +24,7 @@ import {
   adminRevokeApiKey,
   disableSchema,
 } from '../services/webhooks/admin';
+import { isWhatsappEvent } from '../services/webhooks/catalog';
 import { getWebhookSettings, updateWebhookSettings } from '../services/webhooks/settings';
 import { publicCatalog } from '../services/webhooks/catalog';
 import { permissionService } from '../services/permission.service';
@@ -130,19 +131,27 @@ router.get(
   validate({ params: deliveryParams }),
   wrap(async (req, res) => {
     const user = req.user as { id: string; role: string };
-    // What was sent is shown only with its own grant
-    const withPayload = await permissionService
-      .can(user.id, user.role, 'integrations.payloads')
-      .catch(() => false);
+    // What was sent is shown only with its own grant; a WhatsApp event's (a
+    // customer's number and message) needs the WhatsApp webhooks one too
+    const [payloads, whatsapp] = await Promise.all([
+      permissionService.can(user.id, user.role, 'integrations.payloads').catch(() => false),
+      permissionService.can(user.id, user.role, 'whatsapp.settings.webhooks').catch(() => false),
+    ]);
+    const detail = await adminGetDelivery(
+      String(req.params.id),
+      String(req.params.deliveryId),
+      (event) => payloads && (whatsapp || !isWhatsappEvent(event))
+    );
     res.json({
       status: 'success',
       data: {
-        ...(await adminGetDelivery(
-          String(req.params.id),
-          String(req.params.deliveryId),
-          withPayload
-        )),
-        payloadHidden: !withPayload,
+        ...detail,
+        ...(detail.payloadHidden && payloads && isWhatsappEvent(detail.event)
+          ? {
+              payloadHiddenReason:
+                'What a WhatsApp delivery sent (a customer’s number and message) is shown only to admins who manage WhatsApp webhooks.',
+            }
+          : {}),
       },
     });
   })

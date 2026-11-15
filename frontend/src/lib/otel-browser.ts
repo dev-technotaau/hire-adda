@@ -11,6 +11,7 @@ import { resourceFromAttributes, defaultResource } from '@opentelemetry/resource
 import { ATTR_SERVICE_NAME } from '@opentelemetry/semantic-conventions';
 import { TraceIdRatioBasedSampler } from '@opentelemetry/sdk-trace-web';
 import { trace, SpanKind } from '@opentelemetry/api';
+import { historyIsWrappable } from './otel-history';
 
 let initialized = false;
 
@@ -18,10 +19,24 @@ let initialized = false;
  *  W3C trace-context to (Same-origin or our own API host). */
 const TRACE_PROPAGATION_TARGETS = [/https?:\/\/(api\.)?hireadda\.in/, /https?:\/\/localhost/];
 
+/**
+ * Start browser tracing. Never throws: it runs in instrumentation-client.ts,
+ * before Next.js hydrates the page, and a throw there leaves the page without
+ * React (nothing on it works). If the browser won't let something be set up,
+ * this page goes without tracing instead.
+ */
 export function initBrowserOtel() {
   if (initialized) return;
   initialized = true;
+  try {
+    startBrowserOtel();
+  } catch (error) {
+    // Sentry keeps console output as a breadcrumb; the page carries on untraced
+    console.warn('[otel] Browser tracing is off for this page:', (error as Error)?.message);
+  }
+}
 
+function startBrowserOtel() {
   const isProduction = process.env.NODE_ENV === 'production';
   const collectorUrl =
     process.env.NEXT_PUBLIC_OTEL_COLLECTOR_URL ||
@@ -62,9 +77,16 @@ export function initBrowserOtel() {
       // User interactions — emits spans for click / submit / keydown /
       // change events so we can correlate "user clicked X" with the
       // fetch/XHR that immediately follows. Critical for INP analysis.
-      new UserInteractionInstrumentation({
-        eventNames: ['click', 'submit', 'keydown', 'change'],
-      }),
+      // It wraps history's methods as it starts; where the browser has
+      // locked them (some in-app browsers and extensions) that throws
+      // "Cannot redefine property: replaceState", so it is left out there.
+      ...(historyIsWrappable()
+        ? [
+            new UserInteractionInstrumentation({
+              eventNames: ['click', 'submit', 'keydown', 'change'],
+            }),
+          ]
+        : []),
       // Document load — captures Navigation Timing + initial resource
       // timing as a span tree on the first page render.
       new DocumentLoadInstrumentation(),

@@ -6,6 +6,7 @@ import { Save } from 'lucide-react';
 import Button from '@/components/ui/Button';
 import Switch from '@/components/ui/Switch';
 import { showToast } from '@/components/ui/Toast';
+import { cn } from '@/lib/utils';
 import {
   ErrorBox,
   Field,
@@ -87,7 +88,9 @@ function NumberField({
     <Field label={label} hint={bad ? `A whole number from ${min} to ${max}.` : hint}>
       <div className="flex items-center gap-2">
         <input
-          className={`${inputCls} w-28 ${bad ? 'border-red-400' : ''}`}
+          // Merged, not appended: inputCls's own w-full and border colour
+          // would otherwise beat the width and the red edge
+          className={cn(inputCls, 'w-28', bad && 'border-red-400')}
           type="number"
           min={min}
           max={max}

@@ -16,7 +16,7 @@ import {
 } from './signing';
 import { checkUrlShape, postPinned, resolvePublicAddress } from './url-safety';
 import { invalidateEndpointIndex } from './emit';
-import { webhookHoldReason } from './access';
+import { staffWebhookHoldReason, webhookHoldReason } from './access';
 
 /**
  * Sending a delivery, retrying it, and the upkeep (11 Nov 2026).
@@ -26,7 +26,9 @@ import { webhookHoldReason } from './access';
  * (the URL still on, not switched off by staff, the company's plan still
  * including Webhooks & API (plan.ts),
  * plan, and the person a company URL sends as still on the team and able to
- * see the event: access.ts), held back when a rate limit is reached (to the
+ * see the event, or the admin a staff URL sends as still an active admin with
+ * the permission its event needs: access.ts), held back when a rate limit is
+ * reached (to the
  * next minute, not counted as an attempt), sent once, and recorded:
  *   - an answer in 2xx: SUCCEEDED;
  *   - anything else (another status, a redirect, a timeout, a URL that
@@ -137,6 +139,11 @@ export async function processDelivery(deliveryId: string): Promise<void> {
     }
   } else if (!isStaffEndpoint) {
     return cancel(delivery.id, 'The URL belongs to no company');
+  } else if (!delivery.isTest) {
+    // Hire Adda's own URL: it sends as the admin who set it up, only while they
+    // are an active admin holding the permission the event needs (access.ts)
+    const held = await staffWebhookHoldReason({ userId: endpoint.userId }, delivery.event);
+    if (held) return cancel(delivery.id, held);
   }
 
   const settings = await getWebhookSettings();

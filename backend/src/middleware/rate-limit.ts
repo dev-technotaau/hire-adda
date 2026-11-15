@@ -5,6 +5,7 @@ import { env } from '../config/env';
 import logger from '../config/logger';
 import { redis } from '../config/redis';
 import { verifyAccessToken } from '../utils/jwt';
+import { waWebhookRejectedTotal } from '../utils/whatsapp-metrics';
 import { ResilientLimiterStore } from '../utils/resilient-limiter-store';
 import { isServerRender } from '../utils/server-render';
 import { extractAccessToken } from './auth';
@@ -184,6 +185,49 @@ export const mfaLimiter = rateLimit({
   message: {
     status: 'fail',
     message: 'Too many MFA attempts. Please try again later.',
+  },
+});
+
+/**
+ * Ceiling for the public Meta webhooks (WhatsApp events, Flows data exchange).
+ *
+ * The webhook is mounted ahead of `apiLimiter` on purpose — Meta bursts status
+ * callbacks during a campaign and a 429 makes it retry, back off, and
+ * eventually disable the subscription. That left the one unauthenticated,
+ * write-capable endpoint in the system completely unmetered, with only
+ * ddosProtection's 100 req/s per-IP floor above it.
+ *
+ * So: a limit high enough that real Meta traffic will never reach it (a 50k
+ * campaign generates ~150k callbacks spread over minutes, and Meta batches up
+ * to 100 entries per POST), but finite. Sized per minute so a burst is absorbed
+ * rather than smoothed.
+ */
+export const webhookLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 3000,
+  standardHeaders: true,
+  legacyHeaders: false,
+  store: createRedisStore('wh'),
+  // Shed the request, but answer 200 rather than the default 429.
+  //
+  // Every consumer of this limiter is a Meta-facing endpoint, and 429 is a
+  // retryable failure: Meta redelivers the same callback, which arrives inside
+  // the same flood that tripped the ceiling, trips it again, and the resulting
+  // run of failures is what gets the subscription disabled — trading a minute of
+  // shed load for an inbound outage that needs a human to re-subscribe.
+  //
+  // The trade is explicit: a genuine Meta callback rejected here is gone for
+  // good, because a 2xx tells Meta it landed. That is acceptable only because
+  // the ceiling is set far above real traffic (see above), so reaching it means
+  // a flood rather than a busy campaign — and `wa_webhook_rejected_total` is
+  // there to prove which one it was.
+  handler: (req, res) => {
+    waWebhookRejectedTotal.inc({ reason: 'rate_limited' });
+    logger.warn('Webhook rate limit exceeded — request dropped, answered 200', {
+      method: req.method,
+      path: req.path,
+    });
+    res.status(200).json({ ok: false, dropped: 'rate limited' });
   },
 });
 

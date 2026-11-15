@@ -7,6 +7,8 @@
  *      Uses navigation-preload to overlap SW startup + network fetch.
  *    - Static assets (images, fonts, CSS, JS, _next/static): stale-while-revalidate.
  *    - API GETs: network-first with 3s timeout → cached fallback (5min TTL).
+ *    - Never cached (NEVER_CACHE_PREFIXES): the WhatsApp console's API and
+ *      media, and the routes that mint credentials.
  *    - Font files: cache-first, immutable for 1 year.
  *
  *  Update lifecycle:
@@ -117,6 +119,27 @@ const SLOW_API_PATH_FRAGMENTS = [
   '/download',
 ];
 
+// Never cached, whatever the request is for. From the WhatsApp Cloud Module
+// (13 Nov 2026 resync): its console found conversations, contact records and
+// customer media sitting in Cache Storage after the operator had gone. Sign-out
+// clears every cache here (CLEAR_CACHES below), but a session that just ends
+// (a closed laptop, an expired sign-in) never signs out, and an offline copy of
+// a customer's chat isn't worth leaving readable on the machine.
+//   - The WhatsApp console's API, media included: the inbox shows attachments
+//     as <img src="/api/proxy/super-admin/whatsapp/media/:id">.
+//   - Routes that mint credentials (socket ticket, Firebase token, CSRF token):
+//     a stale one is no use offline, and a stored one is a credential at rest.
+const NEVER_CACHE_PREFIXES = [
+  '/api/proxy/super-admin/whatsapp/',
+  '/api/auth/socket-token',
+  '/api/auth/firebase-token',
+  '/api/csrf-token',
+];
+
+function neverCached(url) {
+  return NEVER_CACHE_PREFIXES.some((prefix) => url.pathname.startsWith(prefix));
+}
+
 function isApiGet(req) {
   if (req.method !== 'GET') return false;
   const url = new URL(req.url);
@@ -148,8 +171,30 @@ function isFontAsset(req) {
 
 /* ── Install ───────────────────────────────────────────────────────── */
 
+/**
+ * Put the offline essentials in the page cache, one at a time. From the WhatsApp
+ * Cloud Module: `cache.addAll()` is all-or-nothing, so one missing asset failed
+ * the whole install (nothing cached, the offline page included) and the browser
+ * retried it on every load. A redirected response is skipped as well: one can't
+ * be served for a navigation, so caching it is worse than caching none.
+ */
+async function precache() {
+  const cache = await caches.open(PAGE_CACHE);
+  await Promise.all(
+    PRECACHE_ASSETS.map(async (url) => {
+      try {
+        const res = await fetch(url, { cache: 'reload' });
+        if (!res.ok || res.redirected) return;
+        await cache.put(url, res);
+      } catch {
+        // A missing or unreachable asset must never fail the install
+      }
+    }),
+  );
+}
+
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(PAGE_CACHE).then((cache) => cache.addAll(PRECACHE_ASSETS)));
+  event.waitUntil(precache());
   // Activate the new SW as soon as install completes — combined with
   // clientsClaim + skipWaiting message support, users get fresh code on
   // next reload without a 24h SW-update wait.
@@ -167,6 +212,23 @@ self.addEventListener('activate', (event) => {
         keys
           .filter((k) => k.startsWith(CACHE_PREFIX) && !ALL_CACHES.includes(k))
           .map((k) => caches.delete(k)),
+      );
+
+      // What a worker from before NEVER_CACHE_PREFIXES cached under it. The
+      // caches keep their names across that change, so nothing else would
+      // remove these entries before sign-out or eviction.
+      await Promise.all(
+        [API_CACHE, IMAGE_CACHE].map(async (name) => {
+          try {
+            const cache = await caches.open(name);
+            const keys = await cache.keys();
+            await Promise.all(
+              keys.filter((req) => neverCached(new URL(req.url))).map((req) => cache.delete(req)),
+            );
+          } catch {
+            /* a cache that can't be opened has nothing to purge */
+          }
+        }),
       );
 
       // Navigation preload — start the network fetch in parallel with
@@ -193,7 +255,15 @@ self.addEventListener('message', (event) => {
     return;
   }
   if (event.data?.type === 'CLEAR_CACHES') {
-    event.waitUntil(caches.keys().then((keys) => Promise.all(keys.map((k) => caches.delete(k)))));
+    // Sign-out (hooks/use-auth.ts): what this browser kept of the account goes —
+    // signed-in API reads, pages, images — and the offline page is put back.
+    event.waitUntil(
+      caches
+        .keys()
+        .then((keys) => Promise.all(keys.map((k) => caches.delete(k))))
+        .then(() => precache())
+        .catch(() => {}),
+    );
   }
 });
 
@@ -207,6 +277,11 @@ self.addEventListener('fetch', (event) => {
   if (!request.url.startsWith('http')) return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
+
+  // Before every strategy below: a WhatsApp attachment is an API GET to the
+  // first branch and an image to a later one, so leaving it out of one branch
+  // alone would still cache it.
+  if (neverCached(url)) return;
 
   // Navigation — network-first, fallback to offline.
   if (request.mode === 'navigate') {
@@ -367,7 +442,12 @@ self.addEventListener('sync', (event) => {
  * Background-sync replay loop. The page-level code stores failed POST
  * payloads in IndexedDB under `ha-sync-queue` keyed by tag. This handler
  * drains them when connectivity returns. Implementation is intentionally
- * minimal — full IDB plumbing lives in src/lib/offline-queue.ts.
+ * minimal: it only tells the open pages to replay.
+ *
+ * (src/lib/offline-queue.ts is not that page code: it is the WhatsApp
+ * composer's outbox, which the inbox page drains itself on `online`.
+ * Replaying a send from here would mean rebuilding the CSRF header the API
+ * client attaches, and Background Sync is Chromium-only.)
  */
 async function replayQueue(tag) {
   // Lazy IDB open — postMessage to clients lets the page-level helper

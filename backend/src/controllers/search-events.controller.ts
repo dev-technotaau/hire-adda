@@ -79,6 +79,17 @@ export const relevance = async (req: Request, res: Response, next: NextFunction)
   }
 };
 
+/** GET /super-admin/search-insights/patterns — when, how and with what people search (16 Nov 2026) */
+export const patterns = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const scope = scopeOf(searchInsightsQuerySchema.parse(req.query));
+    const { searchPatterns } = await import('../services/search-patterns.service');
+    res.status(200).json({ status: 'success', data: await searchPatterns(scope) });
+  } catch (error) {
+    next(error);
+  }
+};
+
 /** GET /super-admin/search-insights/engine — OpenSearch Query Insights, the last hour. */
 export const engine = async (_req: Request, res: Response, next: NextFunction) => {
   try {

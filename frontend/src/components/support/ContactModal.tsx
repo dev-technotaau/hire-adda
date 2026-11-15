@@ -101,6 +101,14 @@ export default function ContactModal({
       title={heading}
       size="lg"
       className="support-capture-hide"
+      // Visitor analytics: which window, opened by what (Entry points)
+      trackOpen={
+        mode === 'hiring' && hiringAllowed
+          ? 'hiring_enquiry'
+          : mode === 'callback'
+            ? 'callback'
+            : 'contact'
+      }
     >
       {/* Quick-contact strip — same channels as /contact */}
       <div className="-mt-2 mb-4 grid gap-2 sm:grid-cols-2">

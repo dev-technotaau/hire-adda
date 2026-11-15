@@ -44,6 +44,13 @@ router.get(
   cache({ ttl: 120 }),
   ctrl.relevance
 );
+// When, how and with what people search, against the period before (16 Nov 2026)
+router.get(
+  '/patterns',
+  validate({ query: searchInsightsQuerySchema }),
+  cache({ ttl: 120 }),
+  ctrl.patterns
+);
 router.get('/engine', cache({ ttl: 60 }), ctrl.engine);
 
 export default router;

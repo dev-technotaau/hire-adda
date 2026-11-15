@@ -200,11 +200,21 @@ export async function adminListDeliveries(
   return listDeliveriesOf(id, query);
 }
 
-export async function adminGetDelivery(id: string, deliveryId: string, withPayload: boolean) {
+/**
+ * A delivery in full. `canSee` decides, from its event, whether what was sent
+ * is shown (the viewer's grants: a WhatsApp event's message needs the
+ * WhatsApp webhooks permission as well).
+ */
+export async function adminGetDelivery(
+  id: string,
+  deliveryId: string,
+  canSee: (event: string) => boolean
+) {
   const endpoint = await findEndpoint(id);
   const d = await prisma.webhookDelivery.findFirst({ where: { id: deliveryId, webhookId: id } });
   if (!d) throw new AppError('Delivery not found', 404, 'DELIVERY_NOT_FOUND');
-  return deliveryDetail(d, endpoint, { withPayload });
+  const withPayload = canSee(d.event);
+  return { ...deliveryDetail(d, endpoint, { withPayload }), payloadHidden: !withPayload };
 }
 
 export const disableSchema = z.object({

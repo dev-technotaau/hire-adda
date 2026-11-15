@@ -1,16 +1,20 @@
 'use client';
 
 import { useState } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Plus, X } from 'lucide-react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Loader2, Plus, X } from 'lucide-react';
 import Modal from '@/components/ui/Modal';
 import Input from '@/components/ui/Input';
 import Button from '@/components/ui/Button';
 import Select from '@/components/ui/Select';
 import Textarea from '@/components/ui/Textarea';
 import { showToast } from '@/components/ui/Toast';
+import { errorMessage } from '@/lib/api';
 import { superAdminWhatsappService as svc } from '@/services/super-admin-whatsapp.service';
-import type { ApiError } from '@/types/api';
+import SegmentRulesBuilder, {
+  usableRules,
+} from '@/components/super-admin/whatsapp/SegmentRulesBuilder';
+import type { WaSegment, WaSegmentFilter, WaSegmentRule } from '@/types/whatsapp';
 
 type OptInStatus = 'any' | 'OPTED_IN' | 'OPTED_OUT' | 'UNKNOWN';
 type OnPlatform = 'any' | 'on' | 'off';
@@ -37,20 +41,64 @@ const ROLE_OPTIONS = [
 ];
 
 /**
- * Create a saved segment — a reusable audience filter for campaigns. Captures
- * a name, optional description and a structured filter (tags, opt-in status,
- * on-platform). Backed by createSegment; invalidates `wa-segments`.
+ * Create or edit a saved segment — a reusable audience filter for campaigns.
+ *
+ * The filter is tags + opt-in status + platform account (on/off, role) +
+ * imported-attribute equality, plus the
+ * advanced rule rows: tag AND/NOT, opt-in source, recency windows on the three
+ * contact timestamps, and campaign engagement ("did not reply to X"). None of
+ * those were reachable before, so any audience beyond "any of these tags" had to
+ * be built outside the product and pasted in as a phone list.
+ *
+ * Every control seeds from the segment being edited, so a saved audience is a
+ * thing that can be corrected. Before this, a segment with one wrong tag had to
+ * be deleted and rebuilt — and deleting it orphans every campaign that stored
+ * its id as their audience.
+ *
+ * Backed by createSegment / updateSegment; invalidates `wa-segments`.
  */
-export default function SegmentModal({ onClose }: { onClose: () => void }) {
+function SegmentForm({ segment, onClose }: { segment: WaSegment | null; onClose: () => void }) {
   const qc = useQueryClient();
+  const editing = segment !== null;
+  const seed: WaSegmentFilter = segment?.filter ?? {};
 
-  const [name, setName] = useState('');
-  const [description, setDescription] = useState('');
-  const [tags, setTags] = useState<string[]>([]);
+  const [name, setName] = useState(segment?.name ?? '');
+  const [description, setDescription] = useState(segment?.description ?? '');
+  const [tags, setTags] = useState<string[]>(() => seed.tags ?? []);
   const [tagDraft, setTagDraft] = useState('');
-  const [optInStatus, setOptInStatus] = useState<OptInStatus>('any');
-  const [onPlatform, setOnPlatform] = useState<OnPlatform>('any');
-  const [role, setRole] = useState('any');
+  const [optInStatus, setOptInStatus] = useState<OptInStatus>(
+    (seed.optInStatus as OptInStatus) ?? 'any',
+  );
+  // On/off-platform and the account's role (Hire Adda: a contact can be one of
+  // the platform's users).
+  const [onPlatform, setOnPlatform] = useState<OnPlatform>(
+    seed.onPlatform === true ? 'on' : seed.onPlatform === false ? 'off' : 'any',
+  );
+  const [role, setRole] = useState<string>(seed.role ?? 'any');
+  // Attribute equality rows (city = Mumbai). The model is documented as a
+  // "tag/optIn/attribute filter" and the attribute half did not exist, so an
+  // imported column could be personalised on but never targeted.
+  const [attrRows, setAttrRows] = useState<Array<{ key: string; value: string }>>(() =>
+    Object.entries(seed.attributes ?? {}).map(([key, value]) => ({ key, value: String(value) })),
+  );
+  const [rules, setRules] = useState<WaSegmentRule[]>(() => seed.rules ?? []);
+  const [ruleOp, setRuleOp] = useState<'and' | 'or'>(() => seed.op ?? 'and');
+
+  // Campaigns for the engagement rule ("did not reply to …"). Only the list is
+  // needed, and it is the same query key the campaigns page uses.
+  const { data: campaignData } = useQuery({
+    queryKey: ['wa-campaigns', 1, 100],
+    queryFn: () => svc.listCampaigns({ page: 1, limit: 100 }),
+  });
+  const campaignOptions = (campaignData?.data?.items ?? []).map((c) => ({
+    value: c.id,
+    label: c.name,
+  }));
+
+  const updateAttr = (index: number, patch: Partial<{ key: string; value: string }>) =>
+    setAttrRows((prev) => prev.map((r, i) => (i === index ? { ...r, ...patch } : r)));
+  const addAttr = () => setAttrRows((prev) => [...prev, { key: '', value: '' }]);
+  const removeAttr = (index: number) => setAttrRows((prev) => prev.filter((_, i) => i !== index));
 
   const addTag = () => {
     const t = tagDraft.trim();
@@ -77,29 +125,54 @@ export default function SegmentModal({ onClose }: { onClose: () => void }) {
 
   const mutation = useMutation({
     mutationFn: () => {
-      const filter: {
-        tags?: string[];
-        optInStatus?: string;
-        onPlatform?: boolean;
-        role?: string;
-      } = {};
+      const filter: WaSegmentFilter = {};
       if (tags.length > 0) filter.tags = tags;
       if (optInStatus !== 'any') filter.optInStatus = optInStatus;
       if (onPlatform !== 'any') filter.onPlatform = onPlatform === 'on';
       if (role !== 'any') filter.role = role;
-      return svc.createSegment({
-        name: name.trim(),
-        description: description.trim() || undefined,
-        filter,
-      });
+      const attributes = Object.fromEntries(
+        attrRows
+          .filter((r) => r.key.trim() && r.value.trim())
+          .map((r) => [r.key.trim().toLowerCase(), r.value.trim()]),
+      );
+      if (Object.keys(attributes).length > 0) filter.attributes = attributes;
+      // Half-filled rows are dropped rather than saved: the backend ignores them,
+      // and keeping them would leave the segment showing a condition that reads
+      // as active but narrows nothing.
+      const finished = usableRules(rules);
+      if (finished.length > 0) {
+        filter.rules = finished;
+        if (finished.length > 1) filter.op = ruleOp;
+      }
+      // On an edit the description is sent as null rather than omitted when the
+      // box is emptied: a PATCH that leaves the key out means "leave it alone",
+      // so clearing the text would otherwise appear to work and then come back.
+      return segment
+        ? svc.updateSegment(segment.id, {
+            name: name.trim(),
+            description: description.trim() || null,
+            filter,
+          })
+        : svc.createSegment({
+            name: name.trim(),
+            description: description.trim() || undefined,
+            filter,
+          });
     },
     onSuccess: () => {
-      showToast.success('Segment created');
+      showToast.success(editing ? 'Segment updated' : 'Segment created');
       qc.invalidateQueries({ queryKey: ['wa-segments'] });
+      if (segment) {
+        qc.invalidateQueries({ queryKey: ['wa-segment', segment.id] });
+        // The member count is cached for a minute and is the whole point of
+        // editing the filter — leaving it stale would show the old audience size
+        // next to the new predicate.
+        qc.invalidateQueries({ queryKey: ['wa-segment-count', segment.id] });
+      }
       onClose();
     },
     onError: (e) =>
-      showToast.error((e as unknown as ApiError).message || 'Failed to create segment'),
+      showToast.error(errorMessage(e) || `Failed to ${editing ? 'update' : 'create'} segment`),
   });
 
   const submit = () => {
@@ -111,7 +184,7 @@ export default function SegmentModal({ onClose }: { onClose: () => void }) {
     <Modal
       isOpen
       onClose={onClose}
-      title="New segment"
+      title={editing ? 'Edit segment' : 'New segment'}
       size="lg"
       footer={
         <div className="flex justify-end gap-2">
@@ -119,7 +192,7 @@ export default function SegmentModal({ onClose }: { onClose: () => void }) {
             Cancel
           </Button>
           <Button onClick={submit} isLoading={mutation.isPending}>
-            Create segment
+            {editing ? 'Save changes' : 'Create segment'}
           </Button>
         </div>
       }
@@ -181,6 +254,54 @@ export default function SegmentModal({ onClose }: { onClose: () => void }) {
           </div>
         </div>
 
+        <div>
+          <span className="mb-1.5 block text-sm font-medium text-[var(--text)]">
+            Contact attributes
+          </span>
+          <p className="mb-2 text-xs text-[var(--text-muted)]">
+            Imported columns, matched exactly. A <code>City</code> column imported as{' '}
+            <code>city</code> targets everyone whose city is Mumbai.
+          </p>
+          <div className="space-y-2">
+            {attrRows.map((row, i) => (
+              <div key={i} className="flex items-end gap-2">
+                <div className="flex-1">
+                  <Input
+                    value={row.key}
+                    onChange={(e) => updateAttr(i, { key: e.target.value })}
+                    placeholder="city"
+                  />
+                </div>
+                <span className="pb-2.5 text-sm text-[var(--text-muted)]">=</span>
+                <div className="flex-1">
+                  <Input
+                    value={row.value}
+                    onChange={(e) => updateAttr(i, { value: e.target.value })}
+                    placeholder="Mumbai"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => removeAttr(i)}
+                  aria-label={`Remove attribute ${i + 1}`}
+                  className="rounded-md p-2 text-[var(--text-muted)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text)]"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            ))}
+          </div>
+          <Button
+            variant="outline"
+            size="sm"
+            className="mt-2"
+            leftIcon={<Plus className="h-4 w-4" />}
+            onClick={addAttr}
+          >
+            Add attribute
+          </Button>
+        </div>
+
         <div className="grid gap-4 sm:grid-cols-2">
           <Select
             label="Opt-in status"
@@ -204,7 +325,59 @@ export default function SegmentModal({ onClose }: { onClose: () => void }) {
             clearable={false}
           />
         </div>
+
+        <div className="border-t border-[var(--border)] pt-4">
+          <SegmentRulesBuilder
+            rules={rules}
+            op={ruleOp}
+            onChange={setRules}
+            onOpChange={setRuleOp}
+            campaignOptions={campaignOptions}
+          />
+        </div>
       </div>
     </Modal>
   );
+}
+
+/**
+ * The segment editor, opened either blank (create) or on an existing segment.
+ *
+ * In edit mode the row is REFETCHED before the form is seeded rather than taken
+ * from the cached `wa-segments` list: that query outlives a settings-page visit,
+ * and saving a filter read from a stale copy would silently revert whatever the
+ * previous edit changed. The form is mounted only once the fresh row is in hand,
+ * so it seeds from that and nothing clobbers what is typed afterwards.
+ */
+export default function SegmentModal({
+  segment,
+  onClose,
+}: {
+  /** Omitted = create a new segment; a segment = edit that one. */
+  segment?: WaSegment;
+  onClose: () => void;
+}) {
+  const { data, isLoading, isError } = useQuery({
+    queryKey: ['wa-segment', segment?.id],
+    queryFn: () => svc.getSegment(segment!.id),
+    enabled: !!segment,
+  });
+
+  if (!segment) return <SegmentForm segment={null} onClose={onClose} />;
+
+  if (isLoading || isError) {
+    return (
+      <Modal isOpen onClose={onClose} title="Edit segment" size="lg">
+        {isError ? (
+          <p className="py-8 text-center text-sm text-red-600">Failed to load this segment.</p>
+        ) : (
+          <p className="flex items-center justify-center gap-2 py-8 text-sm text-[var(--text-muted)]">
+            <Loader2 className="h-4 w-4 animate-spin" /> Loading segment…
+          </p>
+        )}
+      </Modal>
+    );
+  }
+
+  return <SegmentForm segment={data?.data ?? segment} onClose={onClose} />;
 }

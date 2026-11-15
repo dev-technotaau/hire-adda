@@ -20,6 +20,8 @@ const UNREACHABLE_TTL_S = 60 * 60;
 const PARSED_TTL_MS = 10 * 60_000;
 /** Hosts kept parsed in memory; the rest are a Redis read away. */
 const PARSED_MAX = 500;
+/** A refusal's reason; the runner reads it in a board's last error (weekly re-checks). */
+export const ROBOTS_DISALLOWED_REASON = 'robots.txt disallows HireAddaBot';
 
 type StoredVerdict =
   | { kind: 'rules'; url: string; body: string }
@@ -123,7 +125,7 @@ export async function checkRobots(url: string, fetcher: RobotsFetcher): Promise<
   }
   if (!robots) return { ok: true };
   if (robots.isAllowed(url, ROBOTS_TOKEN) === false) {
-    return { ok: false, outcome: 'robots_disallowed', reason: 'robots.txt disallows HireAddaBot' };
+    return { ok: false, outcome: 'robots_disallowed', reason: ROBOTS_DISALLOWED_REASON };
   }
   const delay = robots.getCrawlDelay(ROBOTS_TOKEN);
   return delay && delay > 0 ? { ok: true, crawlDelayMs: Math.min(delay, 60) * 1000 } : { ok: true };

@@ -18,7 +18,8 @@ export type WebhookEventGroup =
   | 'Candidates'
   | 'Assisted Hiring'
   | 'Company'
-  | 'Platform';
+  | 'Platform'
+  | 'WhatsApp';
 
 export interface WebhookEventSpec {
   key: string;
@@ -310,6 +311,195 @@ export const WEBHOOK_EVENTS: WebhookEventSpec[] = [
     staffOnly: true,
     sample: () => ({ candidate: { id: 'c1f4e7a2', userId: 'u_77aa' } }),
   },
+
+  // ─── WhatsApp (the inbox and campaigns; WhatsApp Cloud Module re-sync, 13 Nov
+  // 2026). Staff endpoints only: these carry customers' numbers and messages, so
+  // no company endpoint can subscribe. Emitted by services/whatsapp-events.service.
+  {
+    key: 'whatsapp.message.inbound',
+    group: 'WhatsApp',
+    label: 'WhatsApp message received',
+    description: 'A customer sent a message to one of our WhatsApp numbers. Staff endpoints only.',
+    staffOnly: true,
+    sample: () => ({
+      conversationId: 'wc_31f0',
+      contactId: 'wk_8a2c',
+      phone: '+919876543210',
+      // Meta's user ID and the WhatsApp username, beside the number. A customer
+      // whose number Meta withholds has these and a null phone.
+      waUserId: 'IN.13491208655302741918',
+      waUsername: null,
+      type: 'TEXT',
+      text: 'Is the role still open?',
+    }),
+  },
+  {
+    key: 'whatsapp.message.outbound',
+    group: 'WhatsApp',
+    label: 'WhatsApp message sent',
+    description:
+      'A message went out from the inbox, a campaign or an automation, whoever triggered it. Staff endpoints only.',
+    staffOnly: true,
+    sample: () => ({
+      messageId: 'wm_77d1',
+      wamid: 'wamid.HBgMOTE5ODc2NTQzMjEwFQIAERgSQ0E',
+      conversationId: 'wc_31f0',
+      contactId: 'wk_8a2c',
+      phone: '+919876543210',
+      waUserId: 'IN.13491208655302741918',
+      type: 'TEMPLATE',
+      text: null,
+      templateName: 'interview_reminder',
+      templateCategory: 'UTILITY',
+      campaignId: null,
+      status: 'SENT',
+      errorCode: null,
+    }),
+  },
+  {
+    key: 'whatsapp.message.status',
+    group: 'WhatsApp',
+    label: 'WhatsApp message status',
+    description:
+      'A sent message was delivered, read or failed (with Meta’s error code). Staff endpoints only.',
+    staffOnly: true,
+    sample: () => ({
+      wamid: 'wamid.HBgMOTE5ODc2NTQzMjEwFQIAERgSQ0E',
+      status: 'DELIVERED',
+      conversationId: 'wc_31f0',
+      contactId: 'wk_8a2c',
+      campaignId: null,
+      errorCode: null,
+      errorTitle: null,
+      pricing: { category: 'utility', billable: true },
+    }),
+  },
+  {
+    key: 'whatsapp.contact.created',
+    group: 'WhatsApp',
+    label: 'WhatsApp contact created',
+    description:
+      'A number messaged us for the first time, or a contact was added. Staff endpoints only.',
+    staffOnly: true,
+    sample: () => ({ contactId: 'wk_8a2c', phone: '+919876543210' }),
+  },
+  {
+    key: 'whatsapp.contact.opted_in',
+    group: 'WhatsApp',
+    label: 'WhatsApp contact opted in',
+    description:
+      'A contact opted in: an opt-in keyword, or marketing turned back on in WhatsApp. Staff endpoints only.',
+    staffOnly: true,
+    sample: () => ({
+      contactId: 'wk_8a2c',
+      phone: '+919876543210',
+      waUserId: 'IN.13491208655302741918',
+      waUsername: null,
+      reason: 'user_preferences',
+    }),
+  },
+  {
+    key: 'whatsapp.contact.opted_out',
+    group: 'WhatsApp',
+    label: 'WhatsApp contact opted out',
+    description:
+      'A contact opted out: a STOP reply, or marketing turned off in WhatsApp. Staff endpoints only.',
+    staffOnly: true,
+    sample: () => ({
+      contactId: 'wk_8a2c',
+      phone: '+919876543210',
+      waUserId: 'IN.13491208655302741918',
+      waUsername: null,
+      reason: 'user_preferences',
+    }),
+  },
+  {
+    key: 'whatsapp.channel.quality_degraded',
+    group: 'WhatsApp',
+    label: 'WhatsApp number quality dropped',
+    description:
+      'Meta lowered a WhatsApp number’s quality rating, which can cut its sending limit. Staff endpoints only.',
+    staffOnly: true,
+    sample: () => ({ channelId: 'wn_4b19', from: 'GREEN', to: 'YELLOW', tier: 'TIER_1K' }),
+  },
+  {
+    key: 'whatsapp.template.status_changed',
+    group: 'WhatsApp',
+    label: 'WhatsApp template status changed',
+    description:
+      'Meta approved, rejected, paused or disabled a message template (with the reason when rejected). Staff endpoints only.',
+    staffOnly: true,
+    sample: () => ({
+      templateId: 'wt_5e02',
+      name: 'interview_reminder',
+      language: 'en',
+      status: 'APPROVED',
+      previousStatus: 'PENDING',
+      reason: null,
+    }),
+  },
+  {
+    key: 'whatsapp.campaign.started',
+    group: 'WhatsApp',
+    label: 'WhatsApp campaign started',
+    description: 'A WhatsApp campaign began sending. Staff endpoints only.',
+    staffOnly: true,
+    sample: () => ({
+      campaignId: 'wcp_91aa',
+      name: 'Diwali hiring drive',
+      type: 'BROADCAST',
+      totalRecipients: 1200,
+      templateName: 'hiring_drive',
+      templateCategory: 'MARKETING',
+    }),
+  },
+  {
+    key: 'whatsapp.campaign.completed',
+    group: 'WhatsApp',
+    label: 'WhatsApp campaign completed',
+    description:
+      'A WhatsApp campaign finished sending, with its failure rate. Staff endpoints only.',
+    staffOnly: true,
+    sample: () => ({
+      campaignId: 'wcp_91aa',
+      name: 'Diwali hiring drive',
+      totalRecipients: 1200,
+      sentCount: 1188,
+      failedCount: 12,
+      failedRate: 0.01,
+    }),
+  },
+  {
+    key: 'whatsapp.campaign.unscheduled',
+    group: 'WhatsApp',
+    label: 'WhatsApp campaign could not launch',
+    description:
+      'A scheduled WhatsApp campaign was taken off the schedule because it can never launch (the reason says why). Staff endpoints only.',
+    staffOnly: true,
+    sample: () => ({
+      campaignId: 'wcp_91aa',
+      name: 'Diwali hiring drive',
+      reason: 'The template was rejected by Meta',
+    }),
+  },
+  {
+    key: 'whatsapp.report.weekly',
+    group: 'WhatsApp',
+    label: 'WhatsApp weekly report',
+    description:
+      'A weekly summary of WhatsApp activity: messages, delivery, replies, opt-outs and campaigns. Built only when an endpoint subscribes. Staff endpoints only.',
+    staffOnly: true,
+    sample: () => ({
+      from: '2026-11-03',
+      to: '2026-11-09',
+      messagesSent: 2400,
+      delivered: 2310,
+      read: 1650,
+      inbound: 380,
+      optOuts: 9,
+      campaigns: 2,
+    }),
+  },
 ];
 
 const BY_KEY = new Map(WEBHOOK_EVENTS.map((e) => [e.key, e]));
@@ -332,6 +522,8 @@ const GROUP_PERMISSION: Record<WebhookEventGroup, TeamPermission | null> = {
   'Assisted Hiring': 'services.manage',
   Company: null,
   Platform: null,
+  // Staff-only events: no company endpoint can subscribe, so no team permission
+  WhatsApp: null,
 };
 
 /** The team permission an event's messages need; null when anyone on the team may get them. */
@@ -351,8 +543,22 @@ export function teamPermissionLabel(permission: TeamPermission): string {
 /** Events a company may subscribe to. */
 export const COMPANY_EVENT_KEYS = WEBHOOK_EVENTS.filter((e) => !e.staffOnly).map((e) => e.key);
 
-/** Every event (staff endpoints may subscribe to any). */
+/** Every event (the request schemas'; who may choose which is the service's). */
 export const ALL_EVENT_KEYS = WEBHOOK_EVENTS.map((e) => e.key);
+
+/**
+ * The WhatsApp events: Hire Adda's own, sent only to the URLs kept on the
+ * WhatsApp → Webhooks page (endpoints.ts, the 'whatsapp' scope). They carry
+ * customers' numbers and messages, so no company and no other staff URL can
+ * choose them.
+ */
+export const WHATSAPP_EVENT_KEYS = WEBHOOK_EVENTS.filter((e) => e.group === 'WhatsApp').map(
+  (e) => e.key
+);
+
+export function isWhatsappEvent(key: string): boolean {
+  return WHATSAPP_EVENT_KEYS.includes(key);
+}
 
 /** The event a test send uses when none is picked (v1's test event). */
 export const TEST_EVENT = 'test';

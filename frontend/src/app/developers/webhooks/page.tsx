@@ -8,6 +8,7 @@ import { generateMetadata as buildMetadata } from '@/components/common/SEO';
 import { graph, webPageSchema } from '@/lib/json-ld';
 import { Code, Contents, FieldTable, Section, SubHeading } from '@/components/developers/DocParts';
 import type { WebhookCatalog, WebhookCatalogEvent } from '@/types/webhook';
+import { serverRenderHeaders } from '@/lib/server-api';
 
 /**
  * /developers/webhooks — how a company's systems receive Hire Adda events
@@ -42,6 +43,7 @@ const INTERNAL_API_URL = process.env.BACKEND_INTERNAL_URL || API_URL;
 async function fetchCatalog(): Promise<WebhookCatalog | null> {
   try {
     const res = await fetch(`${INTERNAL_API_URL}/integrations/catalog`, {
+      headers: serverRenderHeaders(),
       next: { revalidate: 3600 },
     });
     if (!res.ok) return null;

@@ -30,6 +30,8 @@ import {
   Settings,
   Building2,
   Users,
+  FolderOpen,
+  UsersRound,
   PlusCircle,
   BarChart3,
   Shield,
@@ -94,6 +96,10 @@ import {
   PlugZap,
   UserPlus,
   Webhook,
+  Workflow,
+  Link2,
+  MonitorDot,
+  Zap,
 } from 'lucide-react';
 import { cn, resolveActiveNavHref } from '@/lib/utils';
 import { useAuthStore } from '@/store/auth.store';
@@ -642,6 +648,8 @@ function adminConsoleStructure(role: string | undefined): NavStructure {
             href: ROUTES.SUPER_ADMIN.CONVERSIONS,
             icon: Target,
             requiresPermission: PERM.ANALYTICS_CONVERSIONS,
+            // The visitor analytics' open alerts (16 Nov 2026)
+            counters: ['analyticsAlerts'],
           },
           {
             // What people search for, open and apply to; where search fails (10 Nov 2026)
@@ -913,6 +921,13 @@ function adminConsoleStructure(role: string | undefined): NavStructure {
             requiresPermission: PERM.WA_INBOX_VIEW,
           },
           {
+            // The live queue: who waits, for how long, and who is free to answer
+            label: 'Wallboard',
+            href: ROUTES.SUPER_ADMIN.WHATSAPP_WALLBOARD,
+            icon: MonitorDot,
+            requiresPermission: PERM.WA_INBOX_VIEW,
+          },
+          {
             label: 'Templates',
             href: ROUTES.SUPER_ADMIN.WHATSAPP_TEMPLATES,
             icon: FileText,
@@ -923,6 +938,20 @@ function adminConsoleStructure(role: string | undefined): NavStructure {
             href: ROUTES.SUPER_ADMIN.WHATSAPP_CONTACTS,
             icon: Users,
             requiresPermission: PERM.WA_CONTACTS_VIEW,
+          },
+          {
+            // WhatsApp groups on the number (Groups API; numbers with the blue tick)
+            label: 'Groups',
+            href: ROUTES.SUPER_ADMIN.WHATSAPP_GROUPS,
+            icon: UsersRound,
+            requiresPermission: PERM.WA_GROUPS_VIEW,
+          },
+          {
+            // Files saved to send again and again, from any chat
+            label: 'Media library',
+            href: ROUTES.SUPER_ADMIN.WHATSAPP_MEDIA_LIBRARY,
+            icon: FolderOpen,
+            requiresPermission: PERM.WA_INBOX_VIEW,
           },
           {
             label: 'Platform Users',
@@ -937,10 +966,50 @@ function adminConsoleStructure(role: string | undefined): NavStructure {
             requiresPermission: PERM.WA_CAMPAIGNS_VIEW,
           },
           {
+            // Tracked links: made once, used in any message, clicks credited per person
+            label: 'Links',
+            href: ROUTES.SUPER_ADMIN.WHATSAPP_LINKS,
+            icon: Link2,
+            requiresPermission: PERM.WA_CAMPAIGNS_VIEW,
+          },
+          {
+            label: 'Scheduled',
+            href: ROUTES.SUPER_ADMIN.WHATSAPP_SCHEDULED,
+            icon: CalendarClock,
+            requiresPermission: PERM.WA_SCHEDULED,
+          },
+          {
             label: 'Analytics',
             href: ROUTES.SUPER_ADMIN.WHATSAPP_ANALYTICS,
             icon: BarChart3,
             requiresPermission: PERM.WA_ANALYTICS_VIEW,
+          },
+          {
+            label: 'Flows',
+            href: ROUTES.SUPER_ADMIN.WHATSAPP_FLOWS,
+            icon: Workflow,
+            requiresPermission: PERM.WA_FLOWS,
+          },
+          {
+            // When something happens to a contact, steps run
+            label: 'Automations',
+            href: ROUTES.SUPER_ADMIN.WHATSAPP_AUTOMATIONS,
+            icon: Zap,
+            requiresPermission: PERM.WA_AUTOMATIONS,
+          },
+          {
+            // Hire Adda's own URLs for the WhatsApp events (not the companies' ones)
+            label: 'Webhooks',
+            href: ROUTES.SUPER_ADMIN.WHATSAPP_WEBHOOKS,
+            icon: Webhook,
+            requiresPermission: PERM.WA_WEBHOOKS_MANAGE,
+          },
+          {
+            // The WhatsApp entries of the one audit trail (Platform → Audit Logs)
+            label: 'Audit trail',
+            href: `${ROUTES.ADMIN.AUDIT_LOGS}?q=WA_`,
+            icon: History,
+            requiresPermission: PERM.PLATFORM_AUDIT_LOGS_VIEW,
           },
           {
             label: 'Settings',
@@ -2089,19 +2158,39 @@ function WhatsappUnreadBadge({ compact = false }: { compact?: boolean }) {
   });
   useEffect(() => {
     if (!socket || !enabled) return;
-    const onMessage = (d: { message?: { direction?: string } }) => {
-      if (d?.message?.direction === 'INBOUND') {
-        qc.invalidateQueries({ queryKey: ['wa-inbox-unread-total'] });
-      }
+    // Debounced, with a maximum wait. The count is a sum over every open
+    // conversation, which no index answers, and `wa:conversation` arrives once
+    // per recipient while a campaign sends: at 15 a second that was 15 full
+    // recounts a second per open tab, against the database the campaign was
+    // already busy with. A plain trailing debounce would starve instead (every
+    // frame resets it, so the badge froze for the whole run): 5s after the
+    // last event, or 10s after the first, whichever comes first.
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let firstDeferredAt = 0;
+    const MAX_WAIT_MS = 10_000;
+    const recount = () => {
+      if (timer) clearTimeout(timer);
+      timer = null;
+      firstDeferredAt = 0;
+      void qc.invalidateQueries({ queryKey: ['wa-inbox-unread-total'] });
     };
-    const onConversation = () => {
-      qc.invalidateQueries({ queryKey: ['wa-inbox-unread-total'] });
+    const bump = () => {
+      const now = Date.now();
+      if (!firstDeferredAt) firstDeferredAt = now;
+      if (now - firstDeferredAt >= MAX_WAIT_MS) return recount();
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(recount, 5_000);
+    };
+    const onMessage = (d: { message?: { direction?: string }; update?: boolean }) => {
+      // An edit or deletion changes no unread count
+      if (d?.message?.direction === 'INBOUND' && !d.update) bump();
     };
     socket.on('wa:message', onMessage);
-    socket.on('wa:conversation', onConversation);
+    socket.on('wa:conversation', bump);
     return () => {
+      if (timer) clearTimeout(timer);
       socket.off('wa:message', onMessage);
-      socket.off('wa:conversation', onConversation);
+      socket.off('wa:conversation', bump);
     };
   }, [socket, enabled, qc]);
   const count = data?.data?.total ?? 0;

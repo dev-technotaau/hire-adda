@@ -128,7 +128,7 @@ app.use(
 );
 
 // Rate limiting
-import { apiLimiter } from './middleware/rate-limit';
+import { apiLimiter, webhookLimiter } from './middleware/rate-limit';
 
 // ----------------------------------------------------------
 // WhatsApp (Meta) webhook — MUST be mounted BEFORE the global JSON parser (so
@@ -138,37 +138,170 @@ import { apiLimiter } from './middleware/rate-limit';
 // can get the webhook disabled. CSRF is bypassed (the signature is the auth).
 // GET handles Meta's verification handshake.
 // ----------------------------------------------------------
-import { whatsappWebhookRawBody } from './middleware/whatsapp-webhook-rawbody';
+import {
+  whatsappWebhookRawBody,
+  whatsappWebhookErrorHandler,
+} from './middleware/whatsapp-webhook-rawbody';
 import {
   verifyWhatsappWebhook,
   handleWhatsappWebhook,
 } from './controllers/whatsapp-webhook.controller';
-app.get('/api/v1/webhooks/whatsapp', verifyWhatsappWebhook);
-app.post('/api/v1/webhooks/whatsapp', whatsappWebhookRawBody(), handleWhatsappWebhook);
+import {
+  encryptFlowResponse,
+  handleFlowRequest,
+  FlowTokenInvalidError,
+} from './services/whatsapp-flow-data.service';
+import {
+  decryptFlowRequestWithRing,
+  type DecryptedFlow,
+} from './services/whatsapp-flow-keys.service';
+import { verifyWhatsappSignature } from './services/whatsapp-webhook.service';
+import {
+  recordFlowEndpointRequest,
+  type FlowEndpointOutcome,
+} from './services/whatsapp-flow-endpoint-stats';
+import { readFlowToken } from './services/whatsapp-flow-sources/token';
+// Both carry `webhookLimiter`: a ceiling far above real Meta traffic that sheds
+// a flood with a 200 rather than a 429 (middleware/rate-limit.ts). The GET
+// verification handshake is called a handful of times in the lifetime of a
+// deployment (Meta calls it when you subscribe), so it gets the same ceiling
+// as the POST; it used to have none at all.
+app.get('/api/v1/webhooks/whatsapp', webhookLimiter, verifyWhatsappWebhook);
+// ----------------------------------------------------------
+// WhatsApp Flows data-exchange endpoint.
+//
+// Called by Meta (not by a browser) for ENDPOINT-BACKED flows, so it sits with
+// the other public, limiter-exempt Meta routes and carries no session. Meta
+// signs each request with the app secret (X-Hub-Signature-256, as on the
+// webhook), and the body is RSA-OAEP + AES-128-GCM that only the holder of the
+// private key (the key ring in WhatsApp settings, or WA_FLOW_PRIVATE_KEY) can
+// read or answer. Our public key is
+// public, so the signature is what keeps anyone else from calling it; who the
+// request is FOR comes from the signed flow token (whatsapp-flow-sources).
+//
+// Responses are base64 ciphertext with a text/plain content type - Meta rejects
+// a JSON-wrapped reply. Failures use the codes Meta documents: 432 bad
+// signature, 421 cannot decrypt, 427 flow token no longer valid.
+// ----------------------------------------------------------
+app.post(
+  '/api/v1/webhooks/flows-data',
+  webhookLimiter,
+  // Its own body parser: mounted outside the global `express.json()` (it answers
+  // `text/plain` and needs its own limit). A Flow exchange is a few hundred bytes
+  // of ciphertext. The raw bytes are kept for the signature.
+  express.json({
+    limit: '256kb',
+    verify: (req, _res, buf) => {
+      (req as unknown as { rawBody?: Buffer }).rawBody = Buffer.from(buf);
+    },
+  }),
+  async (req: Request, res: Response) => {
+    // Without an app secret there is nothing to check against (the webhook drops
+    // everything then too); with one, an unsigned or wrongly signed call stops here.
+    if (env.META_WHATSAPP_APP_SECRET) {
+      const raw = (req as Request & { rawBody?: Buffer }).rawBody;
+      if (!raw || !verifyWhatsappSignature(raw, req.get('x-hub-signature-256') ?? undefined)) {
+        logger.warn('WhatsApp Flow data-exchange: signature missing or invalid');
+        res.status(432).json({ error: 'Invalid signature' });
+        return;
+      }
+    }
+    // Shape-checked BEFORE decrypting, so a missing or malformed body is a 400
+    // the caller can act on rather than an exception thrown from inside the
+    // crypto path.
+    const b = req.body as Record<string, unknown> | undefined;
+    if (
+      !b ||
+      typeof b.encrypted_flow_data !== 'string' ||
+      typeof b.encrypted_aes_key !== 'string' ||
+      typeof b.initial_vector !== 'string'
+    ) {
+      res.status(400).json({ error: 'Malformed Flow request' });
+      return;
+    }
+    let decrypted: DecryptedFlow;
+    try {
+      // Every live key on the ring (rotated in WhatsApp settings), then
+      // WA_FLOW_PRIVATE_KEY: a form opened before a rotation still decrypts
+      decrypted = await decryptFlowRequestWithRing(req.body);
+    } catch (err) {
+      logger.error('WhatsApp Flow data-exchange: could not decrypt', {
+        err: err instanceof Error ? err.message : String(err),
+      });
+      // 421 is what Meta documents for "cannot decrypt" - it tells the client to
+      // refresh the public key rather than showing the customer a dead end. A
+      // FIXED string, not the exception text: this endpoint is public, and the
+      // crypto layer's message can describe key material and internal paths.
+      res.status(421).json({ error: 'Could not decrypt request' });
+      return;
+    }
+    // Counted per ready-made form for the Flows page: Meta retired its own
+    // endpoint metrics in April 2026. A health ping names no form.
+    const started = Date.now();
+    const countedFlowId =
+      decrypted.request.action === 'ping'
+        ? null
+        : (readFlowToken(decrypted.request.flow_token, { ignoreAge: true })?.flowId ?? null);
+    const count = (outcome: FlowEndpointOutcome) => {
+      if (countedFlowId) {
+        void recordFlowEndpointRequest(countedFlowId, outcome, Date.now() - started);
+      }
+    };
+    try {
+      const response = await handleFlowRequest(decrypted.request);
+      count(decrypted.request.data?.error ? 'client_error' : 'ok');
+      res
+        .status(200)
+        .type('text/plain')
+        .send(encryptFlowResponse(response, decrypted.aesKey, decrypted.iv));
+    } catch (err) {
+      if (err instanceof FlowTokenInvalidError) {
+        // The form expired, or names a flow or chat that is gone: WhatsApp shows
+        // this message and disables the form, so the customer asks for a new one
+        count('expired');
+        logger.warn(err.message);
+        res.status(427).json({ error_msg: 'This form has expired. Ask us to send it again.' });
+        return;
+      }
+      count('error');
+      logger.error('WhatsApp Flow data-exchange failed', {
+        err: err instanceof Error ? err.message : String(err),
+      });
+      res.status(500).json({ error: 'Could not answer the form' });
+    }
+  }
+);
+app.post(
+  '/api/v1/webhooks/whatsapp',
+  webhookLimiter,
+  whatsappWebhookRawBody(),
+  handleWhatsappWebhook
+);
+// Route-scoped error handler, right after the webhook routes, so it — and not
+// the global one — answers anything they throw. The global handler returns
+// `err.statusCode`, which for the raw parser's `entity.too.large` is a 413: a
+// retryable failure Meta would redeliver forever, counting towards disabling
+// the subscription. Here the whole route keeps the controller's always-2xx
+// contract, not just its body.
+app.use('/api/v1/webhooks/whatsapp', whatsappWebhookErrorHandler);
 
 // ----------------------------------------------------------
-// Public WhatsApp short-link click redirect — mounted BEFORE the API rate
-// limiter (it lives outside `/api`, but kept here next to the other public,
-// limiter-exempt routes). Records the click (best-effort) then 302s to the
-// target URL; unknown / failed codes return a plain 404. No auth — these are
-// the public links embedded in outbound campaign messages.
+// Public WhatsApp tracked-link redirect — mounted BEFORE the API rate limiter
+// (it lives outside `/api`, but kept here next to the other public,
+// limiter-exempt routes; the ingress caps it per address). 302s to the target
+// URL at once and records the click after; an unknown code answers 404 and a
+// switched-off link 410, with a page for a person. No auth — these are the
+// public links inside customer messages.
+//
+// `?r=` is the signed per-recipient token every outbound message stamps onto
+// a tracked link (tokeniseOutboundLinks). Without it a click was an anonymous
+// counter increment: no click→conversion funnel, no retargeting of clickers,
+// and no per-variant CTR on an A/B test. A tampered value degrades to an
+// anonymous click rather than attributing it to somebody else's contact record.
+// Link previews, scanners and scripts are redirected and not counted.
 // ----------------------------------------------------------
-import { recordClick } from './services/whatsapp-shortlink.service';
-app.get('/l/:code', async (req: Request, res: Response) => {
-  try {
-    const url = await recordClick(String(req.params.code), {
-      ip: req.ip,
-      userAgent: req.get('user-agent') ?? undefined,
-    });
-    if (url) {
-      res.redirect(302, url);
-    } else {
-      res.status(404).send('Link not found');
-    }
-  } catch {
-    res.status(404).send('Link not found');
-  }
-});
+import { followShortLink } from './controllers/whatsapp-shortlink.controller';
+app.get('/l/:code', followShortLink);
 
 // ----------------------------------------------------------
 // Public email tracking + unsubscribe endpoints — open pixel, click redirect,
@@ -238,6 +371,14 @@ app.post(
   handleOutboundProxy
 );
 
+// Conversion postbacks from a client's website / CRM — own JSON parser, gated by
+// X-Conversion-Key (middleware/conversion-api-key.ts), mounted here for the same
+// reason as the bridge proxy above: an external system holds no staff session
+// and no CSRF token, and both gates sit further down. Deduped on `externalId` so
+// a retry cannot double-count. The path is the WhatsApp Cloud Module's documented one.
+import { conversionIngestRouter } from './routes/super-admin-whatsapp.routes';
+app.use('/api/v1/whatsapp/ingest', express.json({ limit: '64kb' }), conversionIngestRouter);
+
 // Alertmanager's webhook (routes/alertmanager.routes.ts): one alert group can
 // outgrow the 10 KB limit below, and a 413 is retried every 5 minutes. Only
 // callers inside the cluster get the bigger parser. Anyone else, and everything
@@ -266,6 +407,29 @@ app.use(
 );
 app.use('/api/v1/super-admin/email', express.json({ limit: '1mb' }));
 
+/**
+ * WhatsApp bulk endpoints. `/contacts/import` validates up to 5000 contacts in
+ * one body and `/contacts/bulk` and `/conversations/bulk` take id arrays: a
+ * minimal contact entry is ~26 bytes, so 10 KB held a hundred or so once names
+ * and tags were present, and the API advertised 5000 and answered a 413 that
+ * looks nothing like a size problem. (From the WhatsApp Cloud Module.)
+ */
+const waBulkJson = express.json({ limit: '2mb' });
+app.use('/api/v1/super-admin/whatsapp/contacts/import', waBulkJson);
+app.use('/api/v1/super-admin/whatsapp/contacts/bulk', waBulkJson);
+app.use('/api/v1/super-admin/whatsapp/conversations/bulk', waBulkJson);
+app.use('/api/v1/super-admin/whatsapp/suppressions', waBulkJson);
+/**
+ * Campaigns get a wider one. The body carries the whole uploaded audience, and
+ * that audience can be PERSONALISED — `recipients: [{ phone, name, vars }]` — so
+ * the advertised 20,000-row list is ~2 MB before the rest of the body. Held ABOVE
+ * WA_UPLOAD_PAYLOAD_MAX_BYTES (schemas/whatsapp.schema.ts) so a list past that
+ * budget is answered by the schema's quotable message instead of by the parser,
+ * and mounted on the whole `/campaigns` subtree so sizing an audience (POST
+ * /campaigns/preview-audience) cannot fail where creating it works.
+ */
+app.use('/api/v1/super-admin/whatsapp/campaigns', express.json({ limit: '8mb' }));
+
 // Body parsing
 app.use(express.json({ limit: '10kb' }));
 app.use(express.urlencoded({ extended: true, limit: '10kb' }));
@@ -278,11 +442,37 @@ app.use(enforceContentType());
 app.use(xssSanitize());
 
 // Compression
-app.use(compression());
+app.use(
+  compression({
+    // Never re-encode a response that advertises byte ranges. Content-Range
+    // names offsets in the STORED object; gzipping the slice makes those
+    // offsets describe bytes the browser never receives, so a seeking video
+    // player decodes garbage. The WhatsApp media proxy's fallback type,
+    // application/octet-stream, is compressible in mime-db, so every attachment
+    // served without a precise mime was being gzipped on the way out.
+    filter: (req, res) => {
+      if (res.getHeader('Content-Range') || res.getHeader('Accept-Ranges') === 'bytes') {
+        return false;
+      }
+      return compression.filter(req, res);
+    },
+  })
+);
 
 // Request timeout (30s for normal requests)
 import { requestTimeout } from './middleware/timeout';
-app.use(requestTimeout(30000));
+/**
+ * WhatsApp routes whose duration is set by a file, not by us: sending an
+ * attachment (multipart in, then a full multipart upload to Meta), staging a
+ * template header sample, and streaming an attachment back out. On the flat 30s
+ * the 408 fired while the Graph upload was still in flight, the operator retried,
+ * and the first attempt went on to deliver: a double send. A much longer
+ * deadline instead of none, so a stuck request is still reaped.
+ */
+const WA_MEDIA_PATH =
+  /^\/api\/v1\/super-admin\/whatsapp\/(?:conversations\/[^/]+\/media|templates\/media-handle|media)(?:\/|$)/;
+const WA_MEDIA_TIMEOUT_MS = 5 * 60 * 1000;
+app.use(requestTimeout((req) => (WA_MEDIA_PATH.test(req.path) ? WA_MEDIA_TIMEOUT_MS : 30000)));
 
 // Structured request logging with correlation ID and duration
 app.use((req: Request, res: Response, next) => {

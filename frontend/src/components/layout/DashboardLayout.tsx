@@ -17,6 +17,7 @@ import PermissionDenied from '@/components/admin/PermissionDenied';
 import { ROUTES } from '@/constants/routes';
 import ApplyReturnPrompt from '@/components/candidate/ApplyReturnPrompt';
 import { PRIVATE } from '@/lib/analytics/privacy';
+import AccountAlertBanner from '@/components/super-admin/whatsapp/AccountAlertBanner';
 
 interface DashboardLayoutProps {
   children: React.ReactNode;
@@ -141,6 +142,10 @@ export default function DashboardLayout({
           className="flex flex-1 flex-col overflow-x-hidden p-4 pb-20 sm:p-6 sm:pb-20 lg:p-8 lg:pb-20"
           {...PRIVATE}
         >
+          {/* Meta's warnings about the WhatsApp number, for anyone who works its
+              inbox: no one page is guaranteed to be opened, and these decide whether
+              the number keeps working. Nothing for everyone else. */}
+          <AccountAlertBanner />
           {needsEmployerGuard ? <EmployerPlanGuard>{page}</EmployerPlanGuard> : page}
         </main>
       </div>

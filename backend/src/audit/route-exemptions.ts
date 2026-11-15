@@ -94,6 +94,22 @@ export const ROUTE_EXEMPTIONS: Record<string, Record<string, string>> = {
   'super-admin-external-jobs.routes.ts': {
     'POST /rules/mapping/test': 'Tries a mapping rule on sample text; changes nothing',
   },
+  'super-admin-whatsapp.routes.ts': {
+    'POST /conversations/:id/typing':
+      'The "typing…" signal a customer sees while an agent writes, sent every few seconds; the reply itself is audited',
+    'POST /campaigns/preview-audience':
+      'Counts the audience and cost of a campaign not saved yet (POST for the filters); changes and sends nothing',
+    'PATCH /routing/agents/me':
+      'An agent switching their own availability (online, away, offline) for chat routing, many times a day like a presence signal; a manager changing someone else is audited',
+    'POST /bot-flows/:id/simulate':
+      'Plays sample replies through a bot flow in memory to show the path it takes; sends and saves nothing',
+    'POST /groups/:id/refresh':
+      "Reads a WhatsApp group again from WhatsApp (name, members, invite link) into the console's copy; changes nothing at WhatsApp",
+    'POST /conversations/:id/follow-up/clear':
+      'Clears the "follow up" flag a failed WhatsApp delivery left on a chat, once the customer was reached another way; changes nothing else',
+    'POST /groups/:id/read':
+      'Marks a group thread as seen (clears its unread count), like opening a chat; changes nothing else',
+  },
   'upgrade.routes.ts': {
     'POST /preview':
       'Works out the price of an upgrade before paying; changes nothing (the upgrade is audited)',

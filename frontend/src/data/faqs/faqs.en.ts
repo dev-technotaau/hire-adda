@@ -356,10 +356,10 @@ export const FAQS_EN: FaqEntry[] = [
     category: 'candidates',
     audiences: ['candidate'],
     pageContexts: ['dashboard-candidate'],
-    keywords: ['interview tips', 'preparation', 'common questions'],
+    keywords: ['interview', 'interview tips', 'preparation', 'shortlisted', 'recruiter contact'],
     question: 'Does Hire Adda help with interview preparation?',
     answer:
-      'When an employer schedules an interview through Hire Adda, the application detail page shows a tailored prep panel: top skills the employer asked about historically, average preparation time their successful hires reported, and a checklist of artefacts to bring (resume, ID, certificates). We also surface salary-range data for the role + city if at least 3 hires have completed.',
+      "Hire Adda doesn't schedule interviews or offer an interview-preparation tool: employers arrange interviews with you themselves. To prepare, read the job page for what the employer asked for (skills, experience, the role's details, and the salary when they share it), and the company's page for its profile, office photos and the reviews people have written about working there. Under Applications you can see where each application stands, and once an employer shortlists you, the application shows the recruiter's contact so you can reach them directly.",
   },
   {
     id: 'candidate-resume-templates',

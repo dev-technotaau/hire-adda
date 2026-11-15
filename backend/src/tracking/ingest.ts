@@ -37,6 +37,15 @@ import {
   type TrackingLevel,
 } from './context';
 import { queueMetaConversion } from './meta-capi';
+import type { GeoPlace } from './visits/classify';
+import { purgeOldVisitData } from './visits/retention';
+import {
+  MAX_CLICKS_PER_BATCH,
+  pageClickRows,
+  pageViewRow,
+  pageViewSchema,
+  recordPageViews,
+} from './visits/ingest';
 import { readTrackingSettings } from './settings';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -102,10 +111,19 @@ export const webContextSchema = z.object({
   click: z.string().max(20).optional(),
 });
 
-export const trackBatchSchema = z.object({
-  ctx: webContextSchema.optional(),
-  events: z.array(z.unknown()).min(1).max(30),
-});
+export const trackBatchSchema = z
+  .object({
+    ctx: webContextSchema.optional(),
+    events: z.array(z.unknown()).max(30).default([]),
+    /** Page views shown or left (visitor analytics: tracking/visits) */
+    views: z.array(z.unknown()).max(10).optional(),
+    /** Clicks for the heatmaps */
+    clicks: z.array(z.unknown()).max(MAX_CLICKS_PER_BATCH).optional(),
+  })
+  .refine(
+    (b) => b.events.length + (b.views?.length ?? 0) + (b.clicks?.length ?? 0) > 0,
+    'An empty batch'
+  );
 
 // ═══════════════════════════════════════════════════════════════════════
 // Cleaning
@@ -176,6 +194,8 @@ export interface WebSender {
   userAgent: string | null;
   /** The `x-ha-trk` context of the request, when the browser has one */
   header: TrackingContext | null;
+  /** Where the request came from (Cloudflare's headers: tracking/visits/classify.ts geoOf) */
+  geo?: GeoPlace;
 }
 
 /** Store a page's batch. Returns how many events were kept. */
@@ -227,9 +247,56 @@ export async function recordWebEvents(
       props: cleanProps(e.props) ?? Prisma.JsonNull,
     });
   }
-  if (rows.length === 0) return 0;
-  const { count } = await prisma.trackingEvent.createMany({ data: rows, skipDuplicates: true });
-  return count;
+  let kept = 0;
+  if (rows.length > 0) {
+    const { count } = await prisma.trackingEvent.createMany({ data: rows, skipDuplicates: true });
+    kept += count;
+  }
+  kept += await recordViewsAndClicks(batch, sender, ctx, userId, device);
+  return kept;
+}
+
+/**
+ * The batch's page views and heatmap clicks (visitor analytics,
+ * tracking/visits): under the same consent as its events, never failing them.
+ */
+async function recordViewsAndClicks(
+  batch: z.infer<typeof trackBatchSchema>,
+  sender: WebSender,
+  ctx: ReturnType<typeof contextFromBody>,
+  userId: string | null,
+  device: string | null
+): Promise<number> {
+  let kept = 0;
+  try {
+    const now = new Date();
+    const views = (batch.views ?? [])
+      .map((raw) => pageViewSchema.safeParse(raw))
+      .filter((p) => p.success)
+      .map((p) =>
+        pageViewRow(
+          p.data,
+          {
+            ctx,
+            userId,
+            role: sender.role,
+            userAgent: sender.userAgent,
+            device,
+            geo: sender.geo ?? { country: null, region: null, city: null, lat: null, lon: null },
+          },
+          now
+        )
+      );
+    if (views.length > 0) kept += await recordPageViews(views);
+    const clicks = pageClickRows(batch.clicks ?? [], now);
+    if (clicks.length > 0) {
+      const { count } = await prisma.pageClick.createMany({ data: clicks });
+      kept += count;
+    }
+  } catch (error) {
+    logger.warn(`Page views not kept: ${(error as Error).message}`);
+  }
+  return kept;
 }
 
 // ═══════════════════════════════════════════════════════════════════════
@@ -419,5 +486,10 @@ export async function purgeOldTrackingEvents(now = new Date()): Promise<number> 
     total += deleted;
     if (deleted < PURGE_BATCH) break;
   }
+  // The visitor analytics' page views, heatmap clicks and old resolved alerts
+  total += await purgeOldVisitData(retentionDays, now).catch((err: Error) => {
+    logger.warn(`Visitor analytics not purged: ${err.message}`);
+    return 0;
+  });
   return total;
 }

@@ -66,7 +66,8 @@ import {
   conversionEventId,
 } from './catalog';
 import { firstPartyPageView, flushFirstParty, sendFirstParty } from './first-party';
-import { isNoTrackPath } from './no-track-path';
+import { isHeatmapPreview, isNoTrackPath } from './no-track-path';
+import { pageShown } from './page-tracker';
 import {
   loadTrackingConfig,
   tagEnabled,
@@ -85,8 +86,12 @@ function safe(fn: () => void): void {
   }
 }
 
-/** Third-party tags stay off the staff consoles and pages whose address carries a token */
-const thirdPartyAllowed = () => isBrowser && !isNoTrackPath(window.location.pathname);
+/**
+ * Third-party tags stay off the staff consoles, pages whose address carries a
+ * token, and the visitor analytics' heatmap preview (the console framing a page)
+ */
+const thirdPartyAllowed = () =>
+  isBrowser && !isNoTrackPath(window.location.pathname) && !isHeatmapPreview();
 
 /**
  * Debug mode, for checking a tag setup: `?ha_debug=1` on any page logs every
@@ -173,8 +178,10 @@ function pageView(path: string, title?: string): void {
     marketing: hasMarketingConsent(),
     thirdParty: thirdPartyAllowed(),
   });
-  // Hire Adda's own record: the visit goes on (or starts), and its source is kept
+  // Hire Adda's own record: the visit goes on (or starts), and its source is
+  // kept; then the page view itself (visitor analytics: lib/analytics/page-tracker.ts)
   safe(() => firstPartyPageView(path));
+  safe(() => pageShown(path));
   if (!thirdPartyAllowed()) return;
 
   const location = safeLocation();

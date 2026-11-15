@@ -1,12 +1,13 @@
 'use client';
 
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { CalendarClock, Trash2, FileText, MessageSquareText } from 'lucide-react';
+import { CalendarClock, Trash2, FileText, MessageSquareText, Paperclip } from 'lucide-react';
 import Tooltip from '@/components/ui/Tooltip';
 import { showToast } from '@/components/ui/Toast';
+import { errorMessage } from '@/lib/api';
 import { superAdminWhatsappService as svc } from '@/services/super-admin-whatsapp.service';
+import { scheduledPreview } from '@/lib/wa-scheduled';
 import type { WaScheduledMessage } from '@/types/whatsapp';
-import type { ApiError } from '@/types/api';
 
 function fmtDateTime(iso: string): string {
   return new Date(iso).toLocaleString([], {
@@ -31,7 +32,7 @@ export default function ScheduledMessagesPanel({ conversationId }: { conversatio
   const cancelMut = useMutation({
     mutationFn: (msgId: string) => svc.cancelScheduled(conversationId, msgId),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['wa-scheduled', conversationId] }),
-    onError: (e) => showToast.error((e as unknown as ApiError).message || 'Failed to cancel'),
+    onError: (e) => showToast.error(errorMessage(e, 'Failed to cancel')),
   });
 
   return (
@@ -55,12 +56,12 @@ export default function ScheduledMessagesPanel({ conversationId }: { conversatio
               <p className="flex items-center gap-1 text-[11px] font-medium text-[var(--text)]">
                 {m.kind === 'template' ? (
                   <FileText className="h-3 w-3 shrink-0 text-[var(--text-muted)]" />
+                ) : m.kind === 'media' ? (
+                  <Paperclip className="h-3 w-3 shrink-0 text-[var(--text-muted)]" />
                 ) : (
                   <MessageSquareText className="h-3 w-3 shrink-0 text-[var(--text-muted)]" />
                 )}
-                <span className="truncate">
-                  {m.kind === 'template' ? 'Template message' : m.text || 'Text message'}
-                </span>
+                <span className="truncate">{scheduledPreview(m)}</span>
               </p>
               <p className="mt-0.5 text-[10px] text-[var(--text-muted)]">
                 Sends {fmtDateTime(m.sendAt)}

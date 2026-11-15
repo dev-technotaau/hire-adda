@@ -63,6 +63,8 @@ router.patch(
   authController.updateProfile
 );
 router.get('/firebase-token', protect, authController.getFirebaseToken);
+// The live connection's credential, fetched by the BFF on each (re)connect
+router.get('/socket-ticket', protect, authController.getSocketTicket);
 
 // Apply strict rate limiting to auth routes below (login, register, etc.)
 router.use(authLimiter);

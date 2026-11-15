@@ -6,6 +6,7 @@ import { cn } from '@/lib/utils';
 import { X } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import Tooltip from './Tooltip';
+import { noteWindowOpened } from '@/lib/analytics/page-tracker';
 
 type ModalSize = 'sm' | 'md' | 'lg' | 'xl' | 'full';
 
@@ -23,6 +24,12 @@ interface ModalProps {
    * counted (components/analytics/AutoTracker.tsx).
    */
   trackForm?: string;
+  /**
+   * The window's name in the visitor analytics (/super-admin/conversions →
+   * Entry points: windows opened, and what opened them). Defaults to
+   * `trackForm`; a dialog with neither isn't counted.
+   */
+  trackOpen?: string;
 }
 
 const sizeStyles: Record<ModalSize, string> = {
@@ -43,6 +50,7 @@ function Modal({
   size = 'md',
   className,
   trackForm,
+  trackOpen,
 }: ModalProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
@@ -56,6 +64,12 @@ function Modal({
   useEffect(() => {
     onCloseRef.current = onClose;
   });
+
+  // Visitor analytics: the window opened, and what was clicked to open it
+  const openName = trackOpen ?? trackForm;
+  useEffect(() => {
+    if (isOpen && openName) noteWindowOpened(openName);
+  }, [isOpen, openName]);
 
   useEffect(() => {
     if (!isOpen) return;

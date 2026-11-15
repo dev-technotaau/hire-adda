@@ -16,6 +16,7 @@ import type { FaqAudience } from '@/data/faqs';
 import { PLANS_TAG } from '@/lib/cache-tags';
 import BadgeFeatureNote from '@/components/billing/BadgeFeatureNote';
 import FunnelStepMarker from '@/components/analytics/FunnelStepMarker';
+import { serverRenderHeaders } from '@/lib/server-api';
 
 export const revalidate = 300;
 
@@ -31,6 +32,7 @@ async function fetchPlanBySlug(slug: string): Promise<Plan | null> {
     process.env.NEXT_PUBLIC_API_URL ||
     'http://localhost:5000/api/v1';
   const res = await fetch(`${apiBase}/plans/slug/${encodeURIComponent(slug)}`, {
+    headers: serverRenderHeaders(),
     next: { revalidate: 300, tags: [PLANS_TAG] },
   });
   if (res.status === 404) return null;

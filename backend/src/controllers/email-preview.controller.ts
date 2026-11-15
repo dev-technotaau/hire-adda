@@ -214,6 +214,18 @@ export const TEMPLATE_REGISTRY: Record<
     description:
       'A candidate who signs in but has not updated their profile in three months (at most every 90 days); a year or more gets the "not updated in N years" email instead',
   },
+  'whatsapp.undelivered': {
+    module: '../templates/email/whatsapp-fallback',
+    export: 'whatsappUndeliveredEmail',
+    sampleArgs: () => [
+      {
+        name: 'Rahul',
+        text: 'Your documents are verified. You can now apply to the open roles in Pune.',
+      },
+    ],
+    description:
+      "A message an agent or the bot sent on WhatsApp could not be delivered, to a Hire Adda user (WhatsApp settings: email when WhatsApp can't deliver; at most one a day per person, 50 a day)",
+  },
   'onboarding.untouchedProfile': {
     module: '../templates/email/onboarding',
     export: 'untouchedProfileReminder',

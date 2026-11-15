@@ -91,12 +91,36 @@ export const PERM = {
 
   // ── WhatsApp ──
   WA_INBOX_VIEW: 'whatsapp.inbox.view',
+  /** Assigning chats, and managing agents and routing rules */
+  WA_INBOX_ASSIGN: 'whatsapp.inbox.assign',
+  WA_INBOX_REPLY: 'whatsapp.inbox.reply',
+  WA_INBOX_STATUS: 'whatsapp.inbox.status',
   WA_TEMPLATES_VIEW: 'whatsapp.templates.view',
   WA_CONTACTS_VIEW: 'whatsapp.contacts.view',
+  WA_CONTACTS_EDIT: 'whatsapp.contacts.edit',
+  /** Automations: when something happens to a contact, run steps */
+  WA_AUTOMATIONS: 'whatsapp.automation.rules',
+  /** Groups (Meta's Groups API): see them; message them; make, change and delete them */
+  WA_GROUPS_VIEW: 'whatsapp.groups.view',
+  WA_GROUPS_MESSAGE: 'whatsapp.groups.message',
+  WA_GROUPS_MANAGE: 'whatsapp.groups.manage',
+  /** Send files in a chat, and keep the media library */
+  WA_INBOX_MEDIA: 'whatsapp.inbox.media',
+  /** Approve or turn down a large broadcast */
+  WA_CAMPAIGNS_APPROVE: 'whatsapp.campaigns.approve',
   WA_CONTACTS_PLATFORM_USERS: 'whatsapp.contacts.platform_users',
   WA_CAMPAIGNS_VIEW: 'whatsapp.campaigns.view',
+  // Making and changing tracked links; what clickers went on to buy
+  WA_CAMPAIGNS_EDIT: 'whatsapp.campaigns.edit',
+  WA_CAMPAIGNS_ANALYTICS: 'whatsapp.campaigns.analytics',
   WA_ANALYTICS_VIEW: 'whatsapp.analytics.view',
   WA_SETTINGS_VIEW: 'whatsapp.settings.view',
+  WA_SETTINGS_WEBHOOK_EVENTS: 'whatsapp.settings.webhook_events',
+  WA_WEBHOOKS_MANAGE: 'whatsapp.settings.webhooks',
+  WA_SCHEDULED: 'whatsapp.automation.scheduled',
+  WA_FLOWS: 'whatsapp.automation.flows',
+  WA_BOT_FLOWS: 'whatsapp.automation.bot_flows',
+  WA_CHANNELS_VIEW: 'whatsapp.channels.view',
 
   // ── Email ──
   EMAIL_INBOX_VIEW: 'email.inbox.view',
@@ -250,8 +274,12 @@ export const PERM = {
   /** Search insights: what people search for and open, and where search goes wrong */
   ANALYTICS_SEARCH: 'analytics.search',
   ANALYTICS_SHARES: 'analytics.shares',
-  /** Conversions, funnels and drop-off, forms, sources, events and tag health */
+  /** Conversions, funnels and drop-off, forms, sources, events and tag health, and the visitor analytics */
   ANALYTICS_CONVERSIONS: 'analytics.conversions',
+  /** Single visits, page by page (never who made them; 16 Nov 2026) */
+  ANALYTICS_JOURNEYS: 'analytics.journeys',
+  /** The visitor analytics' alerts and campaign links (16 Nov 2026) */
+  ANALYTICS_MANAGE: 'analytics.manage',
 
   // ── Suggestion lists (the values typed fields suggest; 11 Nov 2026) ──
   SUGGESTIONS_VIEW: 'suggestions.view',

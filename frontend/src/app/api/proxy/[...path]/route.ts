@@ -30,6 +30,22 @@ async function passThroughBody(res: Response): Promise<ArrayBuffer | null> {
   return NULL_BODY_STATUSES.has(res.status) ? null : res.arrayBuffer();
 }
 
+/**
+ * Whether `target`, once the URL parser has resolved its dot segments, still
+ * points inside `root` (same origin, and the root's path or below it).
+ */
+function resolvesUnder(target: string, root: string): boolean {
+  try {
+    const resolved = new URL(target);
+    const base = new URL(root);
+    if (resolved.origin !== base.origin) return false;
+    const prefix = base.pathname.replace(/\/+$/, '');
+    return resolved.pathname === prefix || resolved.pathname.startsWith(`${prefix}/`);
+  } catch {
+    return false;
+  }
+}
+
 async function proxyRequest(
   request: NextRequest,
   { params }: { params: Promise<{ path: string[] }> },
@@ -38,10 +54,22 @@ async function proxyRequest(
   const backendPath = `/${path.join('/')}`;
   const searchParams = request.nextUrl.searchParams.toString();
   // Health endpoints live at root, not under /api/v1
-  const baseUrl = backendPath.startsWith('/health')
-    ? BACKEND_URL.replace(/\/api\/v\d+$/, '')
-    : BACKEND_URL;
+  const isHealth = backendPath.startsWith('/health');
+  const baseUrl = isHealth ? BACKEND_URL.replace(/\/api\/v\d+$/, '') : BACKEND_URL;
   const url = `${baseUrl}${backendPath}${searchParams ? `?${searchParams}` : ''}`;
+  // No traversal. Segments are joined verbatim, so `..` could walk out of the
+  // root this request is for (`/health/../metrics` reaches the backend root).
+  // Checked on the URL as fetch will read it: the parser resolves `.` and `..`
+  // in every spelling (`%2e%2e` too), while a segment that merely contains two
+  // dots (a moderation keyword such as "wait..what") resolves to itself and
+  // passes. A bare `.` or `..` segment has no legitimate use and is refused
+  // outright. (Hardening from the WhatsApp Cloud Module.)
+  if (
+    path.some((seg) => seg === '.' || seg === '..') ||
+    !resolvesUnder(url, isHealth ? `${baseUrl}/health` : baseUrl)
+  ) {
+    return NextResponse.json({ error: 'Invalid path' }, { status: 400 });
+  }
 
   const cookieStore = await cookies();
   const accessToken = cookieStore.get(COOKIE_NAMES.ACCESS_TOKEN)?.value;
@@ -95,6 +123,11 @@ async function proxyRequest(
   // payment, an application) carries them (backend/src/tracking)
   const tracking = trackingHeaderValue(request);
   if (tracking) headers.set(TRACKING_HEADER, tracking);
+  // Range: the WhatsApp media proxy answers 206 partials so <video>/<audio> can
+  // seek. Dropped here, the backend never sees the range, always replies 200,
+  // and every scrubber drag became a fresh download of the whole file.
+  const range = request.headers.get('range');
+  if (range) headers.set('range', range);
 
   // Get request body
   let body: BodyInit | undefined;
@@ -196,6 +229,13 @@ async function proxyRequest(
   if (retryAfter) responseHeaders['retry-after'] = retryAfter;
   const cacheControl = res.headers.get('cache-control');
   if (cacheControl) responseHeaders['cache-control'] = cacheControl;
+  // A download's own file name, and the byte-range answer of a media request:
+  // without accept-ranges/content-range a browser cannot tell a 206 is a slice
+  // of something larger, and refuses to seek.
+  for (const name of ['content-disposition', 'accept-ranges', 'content-range']) {
+    const value = res.headers.get(name);
+    if (value) responseHeaders[name] = value;
+  }
 
   return new NextResponse(responseBody, {
     status: res.status,

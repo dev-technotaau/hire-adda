@@ -365,7 +365,12 @@ model AuditLog {
 
   @@index([performedBy])
   @@index([action])
-  @@index([entity])
+  /// "What happened to THIS record?" — the entity filter is always paired with
+  /// an entityId (audit.service.ts), and with only `entity` indexed that read
+  /// scanned every row of the 180-day trail for the entity type, six times over
+  /// for the stats panel. Composite with `entity` leading, so it also answers
+  /// the entity-only filter the standalone @@index([entity]) used to.
+  @@index([entity, entityId])
   @@index([createdAt])
   @@index([entity, entityId, createdAt])
   @@index([actorId, createdAt])
@@ -2610,6 +2615,181 @@ model TrackingSetting {
   updatedAt DateTime @updatedAt
 }
 
+/// One page shown (visitor analytics, 16 Nov 2026): where it was reached from
+/// (the page before, the button or link that led here, the visit's source),
+/// how long it held the visitor, how far they scrolled, what they clicked,
+/// what went wrong and how fast it was. Keyed by the browser's id, so the
+/// page's arrival and its leaving meet in one row (tracking/visits). The
+/// visitor and session ids only with analytics consent; without it, the
+/// session is the page load (tracking/context.ts). No IP address is kept: the
+/// place is Cloudflare's country, region and city. Read at
+/// /super-admin/conversions.
+model PageView {
+  id          String    @id
+  visitorId   String?
+  /// The visit, or (without consent) the page load: what joins pages into a journey
+  sessionId   String
+  userId      String?
+  role        String?
+  /// FULL | BASIC | ANONYMOUS (tracking/context.ts)
+  level       String    @default("BASIC")
+  path        String
+  /// The page's kind of address: /jobs/[slug], /companies/[slug]/jobs…
+  route       String
+  /// home, job, job_search, company, landing, auth, pricing, dashboard…
+  pageType    String
+  /// The page's place in the visit (1 = where it began)
+  seq         Int       @default(1)
+  /// The visit began here (a landing page)
+  entry       Boolean   @default(false)
+  /// The page before it in the visit
+  fromPath    String?
+  /// What led here: a marked call to action, else a link's or button's label, and where it sat
+  viaCta      String?
+  viaLabel    String?
+  viaPlace    String?
+  /// The visit's source (first touch), as TrackingEvent keeps it
+  referrer    String?
+  utmSource   String?
+  utmMedium   String?
+  utmCampaign String?
+  utmTerm     String?
+  utmContent  String?
+  clickIdType String?
+  landingPath String?
+  /// Direct, Organic search, Paid search, Organic social, Paid social, Email, Referral, Campaign
+  channel     String
+  device      String?
+  browser     String?
+  os          String?
+  /// The window's width, px
+  viewport    Int?
+  /// ISO country, and (with Cloudflare's location headers) region, city and its rough position
+  country     String?
+  region      String?
+  city        String?
+  geoLat      Float?
+  geoLon      Float?
+  /// 200, or 404 / 500 for the not-found and error pages
+  status      Int       @default(200)
+  /// Time with the page in view and in use, and in all, ms
+  activeMs    Int       @default(0)
+  durationMs  Int       @default(0)
+  /// How far down it was scrolled, % of the page
+  maxScroll   Int       @default(0)
+  docHeight   Int?
+  clicks      Int       @default(0)
+  rageClicks  Int       @default(0)
+  deadClicks  Int       @default(0)
+  jsErrors    Int       @default(0)
+  /// Web Vitals: largest paint, interaction delay, layout shift, first byte, first paint
+  lcpMs       Int?
+  inpMs       Int?
+  cls         Float?
+  ttfbMs      Int?
+  fcpMs       Int?
+  /// Where they went next on the site, and how the page was left: next, outbound, hidden
+  nextPath    String?
+  exitKind    String?
+  leftAt      DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([createdAt])
+  @@index([sessionId, seq])
+  @@index([route, createdAt])
+  @@index([path, createdAt])
+  @@index([entry, createdAt])
+  @@index([channel, createdAt])
+  @@index([country, createdAt])
+  @@index([visitorId])
+  @@index([userId, createdAt])
+}
+
+/// A click on a page, for the heatmaps (visitor analytics, 16 Nov 2026): how
+/// far across (a share of the window's width) and down (pixels from the top
+/// of the page), on what (a short description of the element, never anything
+/// typed or inside a private area), and whether it was a rage or a dead click.
+/// No visitor or session id.
+model PageClick {
+  id         String   @id @default(uuid())
+  pageViewId String?
+  path       String
+  route      String
+  /// mobile | tablet | desktop
+  device     String
+  viewport   Int
+  /// 0–100: across, as a share of the window's width
+  x          Float
+  /// Down, px from the top of the page
+  y          Int
+  docHeight  Int?
+  /// click | rage | dead
+  kind       String   @default("click")
+  /// The element: its tag and marker (a#signup, button[cta=listing_wall_signup])
+  element    String?
+  label      String?
+  cta        String?
+  createdAt  DateTime @default(now())
+
+  @@index([path, device, createdAt])
+  @@index([route, createdAt])
+  @@index([createdAt])
+}
+
+/// A campaign link staff made (visitor analytics, 16 Nov 2026): a page of the
+/// site with UTM tags, for a promotion, a post or an email. What it brought is
+/// read from the page views that landed with the same tags.
+model TrackingCampaignLink {
+  id          String    @id @default(uuid())
+  name        String
+  /// A path on the site (/jobs, /pricing/employer…)
+  destination String
+  utmSource   String
+  utmMedium   String
+  utmCampaign String
+  utmTerm     String?
+  utmContent  String?
+  notes       String?
+  createdBy   String?
+  archivedAt  DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([utmCampaign])
+  @@index([createdAt])
+}
+
+/// Something in the visitor analytics that needs a look (visitor analytics, 16
+/// Nov 2026): a page losing visitors, a landing page most leave at once, a 404
+/// with visitors, errors, rage clicks, a slow page, a source whose conversions
+/// fell. Raised and cleared by the hourly check (tracking/visits/attention.ts);
+/// staff acknowledge, snooze or resolve it at /super-admin/conversions.
+model AnalyticsAlert {
+  id             String    @id @default(uuid())
+  /// One alert per rule and thing: `<rule>:<subject>`
+  key            String    @unique
+  rule           String
+  /// critical | warning | info
+  severity       String
+  title          String
+  detail         String
+  subject        String?
+  metric         Float?
+  baseline       Float?
+  /// open | acknowledged | snoozed | resolved
+  status         String    @default("open")
+  snoozedUntil   DateTime?
+  acknowledgedBy String?
+  acknowledgedAt DateTime?
+  resolvedAt     DateTime?
+  firstSeenAt    DateTime  @default(now())
+  lastSeenAt     DateTime  @default(now())
+  timesSeen      Int       @default(1)
+
+  @@index([status, severity])
+  @@index([lastSeenAt])
+}
+
 /// SEARCH: a page of results shown; CLICK: a result opened; FEEDBACK: how
 /// relevant the results felt, answered on the page (12 Nov 2026)
 enum SearchEventKind {
@@ -3095,6 +3275,10 @@ model WebhookDelivery {
   event      String
   /// What was sent (the message's data); deleted with the row after the retention period
   payload    Json
+  /// Phone numbers named anywhere in the delivered body, digits only — the same
+  /// erasure key as WaWebhookEvent.phones, and for the same reason: matching a
+  /// data subject with `payload::text LIKE` scanned the whole delivery log.
+  phones     String[] @default([])
   statusCode Int?
   /// Rows from before v2 only: the receiver's reply (no longer kept)
   response   String?
@@ -3129,6 +3313,7 @@ model WebhookDelivery {
   @@index([webhookId, createdAt])
   @@index([eventId])
   @@index([companyId, createdAt])
+  @@index([phones], type: Gin)
 }
 
 enum WebhookDeliveryStatus {
@@ -5303,6 +5488,11 @@ enum WaMessageType {
   REACTION
   TEMPLATE
   SYSTEM
+  /// A cart submitted from a catalog / product message. Meta delivers it as
+  /// `type: "order"` with catalog_id + product_items[]; without a member of its
+  /// own every cart landed as UNSUPPORTED with the line items in a payload blob
+  /// nothing rendered, so an operator saw an empty bubble instead of an order.
+  ORDER
   UNSUPPORTED
 }
 
@@ -5361,163 +5551,726 @@ enum WaCampaignRecipientStatus {
   READ
   FAILED
   SKIPPED
+  /// In the campaign's control group: never sent, compared with those who were (lift)
+  HELD_OUT
 }
 
 /// A connected WhatsApp Business number (channel). Usually one; modelled as
 /// many so multiple numbers / a Chatwoot pilot number can coexist.
 model WaChannel {
-  id            String            @id @default(uuid())
-  phoneNumberId String            @unique // META_WHATSAPP_PHONE_ID
-  wabaId        String
-  displayPhone  String // E.164 for display
-  displayName   String?
-  isActive      Boolean           @default(true)
-  isDefault     Boolean           @default(false)
-  messagingTier String? // 250 | 1K | 10K | 100K | UNLIMITED (from Meta)
-  qualityRating WaTemplateQuality @default(UNKNOWN)
-  createdAt     DateTime          @default(now())
-  updatedAt     DateTime          @updatedAt
+  id                          String            @id @default(uuid())
+  phoneNumberId               String            @unique // META_WHATSAPP_PHONE_ID
+  wabaId                      String
+  displayPhone                String // E.164 for display
+  displayName                 String?
+  isActive                    Boolean           @default(true)
+  isDefault                   Boolean           @default(false)
+  messagingTier               String? // 250 | 1K | 10K | 100K | UNLIMITED (from Meta)
+  qualityRating               WaTemplateQuality @default(UNKNOWN)
+  /// This number's own Cloud API access token, encrypted at rest (utils/encryption).
+  ///
+  /// Null means "use META_WHATSAPP_TOKEN", which is what every existing install
+  /// does. A second number on another WABA needs its own token, and rotating an
+  /// expired one used to mean redeploying the backend with new environment
+  /// variables — the whole reason channels were unmanageable from the console.
+  accessToken                 String?
+  /// When the token was last written. The token itself is NEVER returned by the
+  /// API; this is what lets the settings page say whether one is configured.
+  tokenUpdatedAt              DateTime?
+  /// What Meta's /debug_token says about the credential this number sends with,
+  /// refreshed by the channel-health cron.
+  ///
+  /// Nothing ever asked Meta whether the token was still good. An operator who
+  /// pasted a 24-hour or 60-day USER token instead of a system-user token had a
+  /// console that worked for a day and then failed every send with an OAuth
+  /// error that surfaced only as per-message FAILED rows. tokenExpiresAt null
+  /// with tokenValid true means a never-expiring system-user token (Meta reports
+  /// expires_at 0), which is the configuration this product wants.
+  tokenExpiresAt              DateTime?
+  tokenScopes                 String[]
+  tokenValid                  Boolean?
+  tokenCheckedAt              DateTime?
+  /// When this number was last registered with Meta (`/register`) and when its
+  /// mandatory 6-digit two-step PIN was last set. The PIN itself is deliberately
+  /// NOT stored — Meta is the only place it needs to live — but "when did we last
+  /// rotate it" is otherwise unanswerable from inside the console, which is the
+  /// question an operator actually has after a number migration.
+  registeredAt                DateTime?
+  pinUpdatedAt                DateTime?
+  /// Meta catalog bound to this number, for single/multi-product messages. Read
+  /// back from `/{phone_number_id}/whatsapp_commerce_settings` on sync; a product
+  /// message cannot be addressed without it.
+  catalogId                   String?
+  /// Meta's own send eligibility for this number (`health_status`), refreshed by
+  /// the channel-health sync: AVAILABLE / LIMITED / BLOCKED, plus the per-entity
+  /// detail (number, WABA, business) behind it.
+  ///
+  /// This is the check that reports BEFORE a campaign whether the number is even
+  /// allowed to send. Without it the first sign of an ineligible number was a
+  /// wall of failed recipients, after the audience had already been materialized.
+  healthStatus                String?
+  healthEntities              Json?
+  healthCheckedAt             DateTime?
+  /// This number's own WhatsApp username (business username) and Meta's status
+  /// for it: approved (visible to customers), reserved, or deleted. Read from
+  /// `/{phone_number_id}/username`, set there, and kept current by the
+  /// `business_username_updates` webhook.
+  username                    String?
+  usernameStatus              String?
+  usernameCheckedAt           DateTime?
+  /// The business portfolio's messaging limit as this number reports it
+  /// (`whatsapp_business_manager_messaging_limit`: TIER_250 … TIER_UNLIMITED).
+  /// Meta moved limits from the number to the portfolio in October 2025.
+  messagingLimit              String?
+  /// Display name: the current name's status, and a requested change under review
+  nameStatus                  String?
+  newDisplayName              String?
+  newNameStatus               String?
+  nameRejectionReason         String?
+  nameDecisionAt              DateTime?
+  /// Official Business Account (blue tick) request status
+  obaStatus                   String?
+  obaCheckedAt                DateTime?
+  /// Whether Meta holds a valid Flows encryption public key for this number
+  flowKeyStatus               String?
+  flowKeyCheckedAt            DateTime?
+  /// Marketing Messages API: onboarding status of this number's WABA, and
+  /// whether marketing templates are blocked on the ordinary Cloud API send
+  mmOnboardingStatus          String?
+  mmCloudApiMarketingDisabled Boolean?
+  mmCheckedAt                 DateTime?
+  createdAt                   DateTime          @default(now())
+  updatedAt                   DateTime          @updatedAt
 
   conversations WaConversation[]
   messages      WaMessage[]
   campaigns     WaCampaign[]
+  groups        WaGroup[]
 
   @@index([isActive])
 }
 
 /// A person we talk to. May be on-platform (userId set) or off-platform.
 model WaContact {
-  id              String        @id @default(uuid())
-  phone           String        @unique // E.164, normalized
-  waId            String? // Meta wa_id
-  name            String? // profile name from inbound, or admin-set
-  userId          String?       @unique // link to platform User (on-platform)
-  user            User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
-  optInStatus     WaOptInStatus @default(UNKNOWN)
-  optInAt         DateTime?
-  optInSource     String? // form | reply | import | api
-  optOutAt        DateTime?
-  tags            String[]
-  attributes      Json? // arbitrary fields for personalization
-  lastInboundAt   DateTime? // drives 24h customer-service window
-  lastOutboundAt  DateTime?
-  lastMarketingAt DateTime? // for per-contact marketing frequency cap
-  consentEvidence Json? // provenance: source channel, original opt-in timestamp, ip/ref
-  isBlocked       Boolean       @default(false)
-  createdAt       DateTime      @default(now())
-  updatedAt       DateTime      @updatedAt
+  id                   String        @id @default(uuid())
+  /// E.164, normalized. Globally unique, NOT unique per channel: a person is one
+  /// contact however many of our numbers they write to, so their consent, tags
+  /// and suppression state are one record rather than one per number. The
+  /// per-number split lives on the thread instead (WaConversation is
+  /// @@unique([channelId, contactId])), which is what actually has to differ.
+  ///
+  /// Optional only because Meta can withhold it: a customer who adopts a WhatsApp
+  /// username may reach us with no number at all, identified by `waUserId` alone.
+  /// Whenever Meta shares the number it is stored here, as before.
+  phone                String?       @unique
+  waId                 String? // Meta wa_id
+  /// Meta's business-scoped user ID (BSUID), e.g. `US.13491208655302741918`: on
+  /// every webhook since April 2026, and a send target (`recipient`) since July
+  /// 2026. Kept beside the phone, never instead of it.
+  waUserId             String?       @unique
+  /// The parent BSUID, for portfolios Meta has enrolled in parent user IDs.
+  waParentUserId       String?
+  /// The customer's WhatsApp username, when they have adopted one.
+  waUsername           String?
+  /// The name an OPERATOR gave this contact. Owned by updateContact and by
+  /// nothing else.
+  ///
+  /// This column used to hold both this and the WhatsApp profile name, and the
+  /// inbound upsert overwrote it on every message — so "Acme Corp - Ravi (AP)"
+  /// or "DO NOT CALL - legal" silently reverted to whatever the customer had set
+  /// as their display name, which is an attacker-controlled string. Everything
+  /// downstream reverted with it: the inbox label, conversation search, exports,
+  /// and {{name}} in campaign personalisation.
+  name                 String?
+  /// The customer's own WhatsApp display name, refreshed from every inbound.
+  /// Shown as secondary context and used as the fallback label when no operator
+  /// name exists; never overwrites `name`.
+  profileName          String?
+  /// Hire Adda only: the platform account this number belongs to (an on-platform
+  /// contact). Off-platform contacts have none. The WhatsApp Cloud Module has no
+  /// platform users, so this link is not in its schema.
+  userId               String?       @unique
+  user                 User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+  /// Defaults to OPTED_IN by product decision (D1, 13 Nov 2026, as in the WhatsApp
+  /// Cloud Module), so a newly added contact is immediately reachable by MARKETING
+  /// templates: the campaign path requires OPTED_IN, and UNKNOWN silently excluded
+  /// every new contact from it.
+  ///
+  /// A DEFAULTED opt-in is distinguishable from a real one: consent that was
+  /// actually collected also carries optInAt / optInSource / consentEvidence, so an
+  /// audit can tell "they replied to an opt-in keyword" from "this row was created
+  /// and inherited the default". The default applies to EVERY creation path,
+  /// including contacts auto-created from an inbound webhook. It does not change
+  /// existing rows. Opt-out stays fully enforced.
+  optInStatus          WaOptInStatus @default(OPTED_IN)
+  optInAt              DateTime?
+  optInSource          String? // form | reply | import | api
+  optOutAt             DateTime?
+  /// Where the opt-OUT came from: reply | meta_preference | manual | bulk.
+  /// Kept apart from optInSource so an audit can tell "they replied STOP" from
+  /// "they turned marketing off inside WhatsApp".
+  optOutSource         String?
+  /// Set the first (and only) time a welcome auto-reply is sent to this contact.
+  ///
+  /// First contact used to be inferred from "this conversation has exactly one
+  /// message", which two concurrent inbound messages both observed as true (so
+  /// both got a welcome), and which the retention prune made true again for any
+  /// dormant contact whose history had aged out (so long-standing customers were
+  /// re-welcomed). A durable per-contact marker cannot be raced or pruned back.
+  welcomedAt           DateTime?
+  tags                 String[]
+  attributes           Json? // arbitrary fields for personalization
+  lastInboundAt        DateTime? // drives 24h customer-service window
+  lastOutboundAt       DateTime?
+  lastMarketingAt      DateTime? // for per-contact marketing frequency cap
+  /// When Meta last DELIBERATELY refused a marketing message to this contact
+  /// (131049 per-user cap / 131050 opted out), and which code it was.
+  ///
+  /// Stored on the contact rather than derived from the message table so the
+  /// check is O(1) on the send path and so the campaign audience preview can
+  /// apply it too -- otherwise the preview counts recipients the launch will
+  /// then skip.
+  marketingRefusedAt   DateTime?
+  marketingRefusedCode String?
+  consentEvidence      Json? // provenance: source channel, original opt-in timestamp, ip/ref
+  /// Click-to-WhatsApp (CTWA) acquisition, denormalised out of the encrypted
+  /// consentEvidence blob.
+  ///
+  /// The ad identifiers were only ever written inside consentEvidence (encrypted)
+  /// and `attributes` (a free-form JSON bag), so "which ad produced these
+  /// conversations?" was unanswerable — you cannot GROUP BY a ciphertext. These
+  /// four are plain, indexed columns for exactly that report; the evidence blob
+  /// keeps the full referral payload for audit.
+  ctwaSourceId         String?
+  ctwaSourceType       String? // ad | post
+  ctwaHeadline         String?
+  /// When this contact FIRST arrived from a click-to-WhatsApp ad.
+  ///
+  /// The four `ctwa*` columns below are LAST-touch — a returning clicker's
+  /// newest ad overwrites them, which is what an offline-conversion upload
+  /// needs. Without this column that overwrite would destroy the acquisition
+  /// date, and "which ad first brought them in?" would have no answer at all.
+  ctwaFirstClickAt     DateTime?
+  /// The most recent click-to-WhatsApp arrival.
+  ctwaLastClickAt      DateTime?
+  /// Meta's click id — the join key for offline conversion upload to Ads Manager.
+  ctwaClid             String?
+  isBlocked            Boolean       @default(false)
+  /// When Meta last CONFIRMED this contact's block state through
+  /// `/{phone_number_id}/block_users`, and what it said if it refused.
+  ///
+  /// `isBlocked` alone only ever meant "we refuse to reply": the harasser kept
+  /// messaging in, kept firing auto-replies and kept opening service
+  /// conversations. Meta's block is the half that actually stops the inbound,
+  /// and it can fail per user (never messaged us, unknown wa_id), so the console
+  /// has to be able to say which of the two is in force.
+  blockSyncedAt        DateTime?
+  blockSyncError       String?
+  /// Mirror of this contact's row in WaSuppression, denormalised so the contacts
+  /// list can FILTER on it.
+  ///
+  /// WaSuppression is keyed by phone and has no relation to WaContact (it holds
+  /// numbers with no contact row at all), so "show me who is suppressed" was not
+  /// expressible as a Prisma predicate and the contacts page rendered a green
+  /// OPTED IN badge for people every send is refused to. Every write to the
+  /// suppression list goes through `markContactsSuppressed`, and the three contact
+  /// creation paths inherit it, so the two cannot drift.
+  suppressedAt         DateTime?
+  /// Merge tombstone. Set on the LOSING row of a contact merge; it points at the
+  /// survivor that now holds this person's conversations, consent and history.
+  ///
+  /// Duplicates are produced routinely by the normalisation rules themselves (a
+  /// number stored before DEFAULT_COUNTRY_CODE prefixing existed, an inbound
+  /// waId differing from the stored phone), and phone is the sole identity — so
+  /// without a merge one human had two consent states and an opt-out honoured on
+  /// one of them was ignored on the other. The loser's `phone` is rewritten to a
+  /// non-dialable `merged:<id>` sentinel, exactly like the erasure tombstone, so
+  /// the @unique still holds and no future inbound re-attaches to the dead row.
+  mergedIntoId         String?
+  mergedAt             DateTime?
+  createdAt            DateTime      @default(now())
+  updatedAt            DateTime      @updatedAt
 
   conversations      WaConversation[]
   messages           WaMessage[]
   campaignRecipients WaCampaignRecipient[]
+  conversions        WaConversion[]
+  consentEvents      WaConsentEvent[]
+  notes              WaConversationNote[]
+  linkClicks         WaLinkClick[]
+  /// Lead score: the sum of the points scoring rules (and people) gave
+  score              Int                   @default(0)
+  scoreUpdatedAt     DateTime?
+  scoreEvents        WaScoreEvent[]
+  automationRuns     WaAutomationRun[]
+  // `name` and `phone` carry pg_trgm GIN indexes (wa_contact_name_trgm /
+  // wa_contact_phone_trgm, declared below): the unique btree on `phone` cannot
+  // serve the contacts search, which is a `contains`. See WaMessage.text.
 
   @@index([userId])
   @@index([optInStatus])
+  @@index([ctwaSourceId])
   @@index([lastInboundAt])
-  @@index([tags])
+  /// The contacts list's suppression filter, and the "who did we merge away"
+  /// audit. Both are sparse columns, so the index is small.
+  @@index([suppressedAt])
+  @@index([mergedIntoId])
+  /// GIN, not btree. Every tag query uses array containment — `has` compiles to
+  /// `ARRAY[$1] <@ tags` and `hasSome` (the campaign audience resolver) to
+  /// `tags && ARRAY[...]` — and only a GIN index can answer those. The default
+  /// btree was unusable by any query in the codebase.
+  ///
+  /// NOTE: `prisma db push` drops and recreates this index, taking an ACCESS
+  /// EXCLUSIVE lock. On a populated contacts table, run it in a quiet window.
+  @@index([tags], type: Gin)
+  @@index([name(ops: raw("gin_trgm_ops"))], type: Gin, map: "wa_contact_name_trgm")
+  @@index([phone(ops: raw("gin_trgm_ops"))], type: Gin, map: "wa_contact_phone_trgm")
+  @@index([createdAt(sort: Desc)], map: "wa_contact_created_at")
+  @@index([waUsername])
+  @@index([score(sort: Desc)])
 }
 
 model WaConversation {
-  id                 String               @id @default(uuid())
-  channelId          String
-  channel            WaChannel            @relation(fields: [channelId], references: [id], onDelete: Cascade)
-  contactId          String
-  contact            WaContact            @relation(fields: [contactId], references: [id], onDelete: Cascade)
-  status             WaConversationStatus @default(OPEN)
-  assignedTo         String? // super-admin User id
-  assignee           User?                @relation("WaAssignee", fields: [assignedTo], references: [id], onDelete: SetNull)
-  windowExpiresAt    DateTime? // lastInboundAt + 24h; null/past => template-only
-  unreadCount        Int                  @default(0)
-  lastReadAt         DateTime? // agent last-read marker (unread = inbound after this)
-  firstResponseAt    DateTime? // first agent reply (SLA)
-  resolvedAt         DateTime? // when moved to RESOLVED (SLA)
-  snoozedUntil       DateTime? // hidden from the active queue until this time
-  labels             String[]             @default([]) // triage labels
-  archivedAt         DateTime? // soft-archive (hidden from default views)
-  csatRequestedAt    DateTime? // when a CSAT survey was sent
-  csatScore          Int? // 1-5 customer satisfaction rating
-  csatComment        String?
-  csatAt             DateTime? // when the CSAT rating was received
-  lastMessageAt      DateTime?
-  lastMessagePreview String?
-  createdAt          DateTime             @default(now())
-  updatedAt          DateTime             @updatedAt
+  id                   String               @id @default(uuid())
+  channelId            String
+  channel              WaChannel            @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  contactId            String
+  contact              WaContact            @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  status               WaConversationStatus @default(OPEN)
+  assignedTo           String? // super-admin User id
+  assignee             User?                @relation("WaAssignee", fields: [assignedTo], references: [id], onDelete: SetNull)
+  windowExpiresAt      DateTime? // lastInboundAt + 24h; null/past => template-only
+  unreadCount          Int                  @default(0)
+  lastReadAt           DateTime? // agent last-read marker (unread = inbound after this)
+  firstResponseAt      DateTime? // first agent reply (SLA)
+  resolvedAt           DateTime? // when moved to RESOLVED (SLA)
+  /// Pinned to the top of the inbox, newest pin first.
+  ///
+  /// Distinct from every triage state already here: PENDING says "waiting on the
+  /// customer", a snooze says "not until later", a label says "this kind of
+  /// thing". None of them says "this is the thread I am working today", which is
+  /// what an operator reaches for a pin to mean.
+  pinnedAt             DateTime?
+  /// Silence this thread's desktop notification and beep until this time.
+  ///
+  /// NOT a snooze. A snooze removes the thread from the active queue and stops
+  /// it counting; a mute changes nothing about placement, unread count or
+  /// triage state — it only stops the alert. The two were conflated because
+  /// only one existed, so an operator who wanted quiet from one noisy thread had
+  /// to hide it, and then missed the message that mattered.
+  mutedUntil           DateTime?
+  snoozedUntil         DateTime? // hidden from the active queue until this time
+  labels               String[]             @default([]) // triage labels
+  archivedAt           DateTime? // soft-archive (hidden from default views)
+  csatRequestedAt      DateTime? // when a CSAT survey was sent
+  csatScore            Int? // 1-5 customer satisfaction rating
+  csatComment          String? // first inbound text within 15 min of the rating (the "why")
+  csatAt               DateTime? // when the CSAT rating was received
+  lastMessageAt        DateTime?
+  lastMessagePreview   String?
+  /// Which way the last message went.
+  ///
+  /// Without it an outbound reply and an unanswered inbound question render
+  /// identically in the list, so "has anyone answered this?" — the question a
+  /// shared queue is scanned to answer — could not be read off the row at all.
+  lastMessageDirection WaDirection?
+  /// Meta's own conversation id from the status webhook, for cross-referencing a
+  /// billed conversation against this thread.
+  metaConversationId   String?
+  /// Suppress every automated reply on this thread until this time.
+  ///
+  /// The bot had no handoff concept at all: an agent could be mid-conversation
+  /// with an escalating customer and a keyword rule would still cut in with a
+  /// canned answer. Set from the inbox ("Pause bot"), and automatically whenever
+  /// a human sends a reply.
+  botPausedUntil       DateTime?
+  /// In-progress bot-flow session: `{ flowId, stepKey, slots, startedAt }`.
+  ///
+  /// The automation engine was entirely stateless — one keyword in, one canned
+  /// message out — so nothing past a single exchange could be built: no "ask for
+  /// your name, then your email, then raise a ticket" capture, and no menu that
+  /// branched on the previous answer. This column is that memory. Null means no
+  /// flow is running, which is the state every conversation starts and ends in.
+  flowState            Json?
+  /// When flowState last moved. A customer who walks away mid-flow must not be
+  /// answered as though they were still in it a week later, so the engine
+  /// abandons a session that has not advanced within its flow's timeout.
+  flowStateUpdatedAt   DateTime?
+  /// A bot flow waiting (a wait step) carries on at this time
+  flowWaitUntil        DateTime?
+  /// Meta told us this customer's WhatsApp IDENTITY changed (a re-registered
+  /// device, or the same number on a new phone) and we have not shown anybody.
+  ///
+  /// The signal arrives on `messages[].identity` with `acknowledged: false` and
+  /// was dropped on the floor, which matters because the end-to-end guarantee
+  /// this system leans on is "this number is this person": after a SIM swap it
+  /// is the same thread, the same history and a different human. Cleared when an
+  /// agent dismisses the banner, so it is a one-time prompt to re-verify rather
+  /// than a permanent badge.
+  identityChangedAt    DateTime?
+  /// Meta's `identity.hash` for the change above — the identity key it belongs
+  /// to, kept AFTER the banner is dismissed.
+  ///
+  /// It is the memory that makes "Verified" stick. Meta hangs the identity block
+  /// off ordinary inbound messages rather than sending it once, so without a key
+  /// to compare against, the customer's next message re-raised a banner an agent
+  /// had just cleared — a warning that cannot be dismissed is a warning nobody
+  /// reads. A different hash is a genuinely different identity and does raise it
+  /// again.
+  identityHash         String?
+  createdAt            DateTime             @default(now())
+  updatedAt            DateTime             @updatedAt
 
-  messages WaMessage[]
-  notes    WaConversationNote[]
+  messages             WaMessage[]
+  notes                WaConversationNote[]
+  /// EPISODE-BASED SLA.
+  ///
+  /// There is exactly one WaConversation per contact, forever
+  /// (@@unique([channelId, contactId])), so "firstResponseAt - createdAt"
+  /// measured from that person's FIRST EVER message. A customer who first wrote
+  /// in January and got a two-minute reply today produced a first-response time
+  /// of several months, and the mean was meaningless.
+  ///
+  /// awaitingReplySince is stamped when an inbound arrives and nothing is already
+  /// pending, and cleared when an agent replies. The elapsed time is accumulated
+  /// into the two counters below, so the average is over RESPONSES rather than
+  /// over conversation rows, and every episode counts - not just the first.
+  awaitingReplySince   DateTime?
+  responseCount        Int                  @default(0)
+  responseTotalSeconds Int                  @default(0)
+  /// The customer's language, from what they write (its script) or the contact's
+  /// `language` attribute: routing rules match on it
+  language             String?
+  /// What the chat is about and how the customer feels, from their messages
+  /// (whatsapp-assist.service word lists): an intent key, positive | neutral |
+  /// negative, and its score (-1 to 1)
+  intent               String?
+  sentiment            String?
+  sentimentScore       Float?
+  assistAt             DateTime?
+  /// WhatsApp could not deliver our last message: when, and why (cleared when they write again)
+  followUpAt           DateTime?
+  followUpReason       String?
+  /// When it was last assigned, and whether routing (not a person) did it
+  assignedAt           DateTime?
+  autoAssigned         Boolean              @default(false)
+  /// The SLA alerts sent for the current wait for a reply; a reply clears both
+  slaWarnedAt          DateTime?
+  slaBreachedAt        DateTime?
+  /// Business-hours SLA: seconds of open hours the current wait has run
+  slaElapsedSeconds    Int                  @default(0)
+
+  /// Start of the CURRENT resolution episode. Set when a resolved conversation is
+  /// reopened, so resolution time is measured from the reopen rather than from the
+  /// contact's original creation date.
+  reopenedAt DateTime?
+
+  scheduledMessages WaScheduledMessage[]
 
   @@unique([channelId, contactId])
+  /// The composite unique above leads on channelId, so it cannot answer a lookup
+  /// that knows only the contact — and several do. getConversationForOutbound()
+  /// resolves the thread for every send that names no channel of its own, and the
+  /// DPDP paths in whatsapp-contact.service.ts (exportContactData, and steps (c)
+  /// and (f) of eraseContactData) read, blank the previews on, and delete the
+  /// notes of every thread belonging to one contact. Each of those sequentially
+  /// scanned the whole conversation table; a timeout on the erasure path leaves a
+  /// data-subject request half-applied.
+  @@index([contactId])
   @@index([status])
   @@index([assignedTo])
-  @@index([lastMessageAt])
-  @@index([status, lastMessageAt])
-  @@index([assignedTo, lastMessageAt])
+  /// Declared DESC to match the inbox's `ORDER BY lastMessageAt DESC`.
+  ///
+  /// Postgres gives a DESC index column NULLS FIRST, so the query MUST NOT ask
+  /// for NULLS LAST — it did, which meant none of the four declarations below
+  /// could be used in either scan direction and every page load sorted the whole
+  /// filtered set. See the orderBy in whatsapp-conversation.service.ts:list().
+  @@index([lastMessageAt(sort: Desc)])
+  @@index([status, lastMessageAt(sort: Desc)])
+  @@index([assignedTo, lastMessageAt(sort: Desc)])
+  /// The default list filters archivedAt: null and sorts by lastMessageAt.
+  @@index([archivedAt, lastMessageAt(sort: Desc)])
+  @@index([flowWaitUntil])
   @@index([snoozedUntil])
+  /// Serves the "waiting longest" sort.
+  ///
+  /// ASC is NULLS LAST in Postgres, which is exactly the order wanted here:
+  /// the thread that has been waiting longest first, and threads waiting on
+  /// nobody last. Without it that sort is a full sort of the filtered set.
+  @@index([awaitingReplySince])
+  /// Pinned threads render in their own block above the paged list, so this is
+  /// read on every page to exclude them from it. Sparse and capped, but the
+  /// index is what keeps that exclusion from scanning the whole table.
+  @@index([pinnedAt(sort: Desc)])
+  @@index([labels], type: Gin, map: "wa_conversation_labels_gin")
 }
 
 model WaMessage {
-  id               String          @id @default(uuid())
-  wamid            String?         @unique // Meta message id — dedup + status keying
-  channelId        String
-  channel          WaChannel       @relation(fields: [channelId], references: [id], onDelete: Cascade)
-  conversationId   String
-  conversation     WaConversation  @relation(fields: [conversationId], references: [id], onDelete: Cascade)
-  contactId        String
-  contact          WaContact       @relation(fields: [contactId], references: [id], onDelete: Cascade)
-  direction        WaDirection
-  type             WaMessageType
-  status           WaMessageStatus @default(QUEUED)
-  text             String? // body / caption
-  payload          Json? // type-specific payload (interactive, location, template vars, etc.)
-  mediaId          String? // Meta media id (inbound)
-  mediaUrl         String? // R2 URL after download / for outbound
-  mediaMime        String?
-  templateName     String?
-  contextWamid     String? // reply-to (threading)
-  errorCode        String?
-  errorTitle       String?
-  pricingCategory  String? // marketing|utility|authentication|service (from status webhook)
-  costPaise        Int? // actual billable cost (from status webhook pricing)
-  billable         Boolean? // whether Meta billed this message
-  pricingModel     String? // CBP | PMP (from status webhook)
-  templateLanguage String? // language of the template used (per-language analytics)
-  referral         Json? // click-to-WhatsApp (CTWA) referral payload
-  reactions        Json? // emoji reactions applied to this message
-  sentByUserId     String? // which super-admin sent it (denormalized)
-  campaignId       String?
-  campaign         WaCampaign?     @relation(fields: [campaignId], references: [id], onDelete: SetNull)
-  sentAt           DateTime?
-  deliveredAt      DateTime?
-  readAt           DateTime?
-  deletedAt        DateTime? // soft-delete: hidden from the admin inbox ("delete for me")
-  createdAt        DateTime        @default(now())
+  id                 String              @id @default(uuid())
+  wamid              String?             @unique // Meta message id — dedup + status keying
+  channelId          String
+  channel            WaChannel           @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  conversationId     String
+  conversation       WaConversation      @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  contactId          String
+  contact            WaContact           @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  direction          WaDirection
+  type               WaMessageType
+  status             WaMessageStatus     @default(QUEUED)
+  text               String? // body / caption
+  payload            Json? // type-specific payload (interactive, location, template vars, etc.)
+  mediaId            String? // Meta media id (inbound)
+  mediaUrl           String? // R2 URL after download / for outbound
+  /// R2 key of a small WebP derivative of `mediaUrl` (images only).
+  ///
+  /// Every image bubble pulled the full-resolution original through the proxy:
+  /// opening a thread with twenty customer photos downloaded twenty originals —
+  /// potentially several megabytes each — and the media gallery was worse still,
+  /// firing one full-size fetch per tile the moment it opened. The derivative is
+  /// ~320px wide and a fraction of the bytes; the original stays the only thing
+  /// the lightbox and the download link ever serve.
+  mediaThumbUrl      String?
+  mediaMime          String?
+  /// How the durable archive of `mediaId` went: PENDING | OK | SKIPPED | FAILED.
+  ///
+  /// A permanently failed archive used to be invisible — one log line, no metric,
+  /// no state on the row — so nobody learned that archival was broken (bad R2
+  /// key, expired token, full bucket) until a customer's photo was asked for
+  /// weeks later and Meta's own 30-day copy had expired too. With the state here
+  /// the bubble can say "the original is no longer available" instead of the
+  /// generic "couldn't load image", which is the difference between a bug the
+  /// operator retries forever and a fact they can act on.
+  mediaArchiveStatus String?
+  /// The Flow (its Meta id) an outbound message opened: an interactive Flow
+  /// message, or a template whose FLOW button opens it. What the Flows page
+  /// counts sends by.
+  flowMetaId         String?
+  /// That send's flow_token. It comes back on the submission, so a send whose
+  /// token has a WaFlowResponse was completed: exact completion, per send.
+  flowToken          String?
+  templateName       String?
+  /// Category of the template that was sent, copied onto the row at send time.
+  ///
+  /// The per-contact 24h marketing cap counted "messages whose templateName is
+  /// one of the MARKETING template names", which meant re-categorising or
+  /// renaming a template at Meta silently reset a contact's cap — earlier sends
+  /// stopped counting and the recipient could be messaged all over again. The
+  /// category the message ACTUALLY went out under cannot change after the fact.
+  templateCategory   WaTemplateCategory?
+  contextWamid       String? // reply-to (threading)
+  /// Flagged by an operator for later reference.
+  ///
+  /// Independent of the conversation-level pin: a pin says "this thread is what
+  /// I am working on", a star says "THIS message is the one that matters" — the
+  /// address, the order number, the promise someone made. Finding it again meant
+  /// scrolling a thread that can run to thousands of messages.
+  starredAt          DateTime?
+  /// Everything else Meta put in the inbound `context` object.
+  ///
+  /// Only `context.id` was kept, and the rest of that object is the part that
+  /// changes how a message should be read: `forwarded` / `frequently_forwarded`
+  /// mean the customer did not write this (WhatsApp itself labels those, and a
+  /// frequently-forwarded message is its own spam signal), and
+  /// `referred_product` names the exact catalogue item a "is this available?"
+  /// is about — the difference between answering the question and asking which
+  /// product they mean.
+  ///
+  /// Stored whole rather than as three columns so a field Meta adds later is
+  /// captured rather than silently dropped a second time.
+  contextData        Json?
+  errorCode          String?
+  errorTitle         String?
+  /// Meta's `error_data.details` — the ACTIONABLE half of a delivery failure.
+  ///
+  /// `errorTitle` is the generic headline Meta reuses across every instance of a
+  /// code ("Message Undeliverable"); `details` is the sentence that says WHY
+  /// this particular one failed and whether anything can be done about it
+  /// ("Message failed to send because more than 24 hours have passed since the
+  /// customer last replied to this number"). It was parsed off the webhook and
+  /// thrown away, so a failed bubble showed the operator a headline they had
+  /// already seen on every other failure.
+  errorDetails       String?
+  pricingCategory    String? // marketing|utility|authentication|service (from status webhook)
+  /// Meta's amount ROUNDED to whole minor units, kept for the existing sums.
+  ///
+  /// Meta quotes per-message prices with 4-6 decimals (0.0383), so this column
+  /// alone lost several percent per row to rounding and, on a WABA that bills in
+  /// anything but INR, silently mixed foreign cents into a paise total. Read
+  /// `costAmount` + `costCurrency` for anything that has to be accurate.
+  costPaise          Int? // actual billable cost (from status webhook pricing)
+  /// Meta's amount exactly as quoted, in MAJOR units of `costCurrency`.
+  costAmount         Decimal?            @db.Decimal(12, 6)
+  /// The WABA's billing currency for this message (ISO 4217, e.g. INR / USD).
+  /// Null on rows written before the column existed, and on the common case
+  /// where Meta's status callback carries no amount at all.
+  costCurrency       String?
+  billable           Boolean? // whether Meta billed this message
+  pricingModel       String? // CBP | PMP (from status webhook)
+  metaConversationId String? // Meta conversation id (from status webhook)
+  conversationOrigin String? // marketing|utility|authentication|service|referral_conversion
+  templateLanguage   String? // language of the template used (per-language analytics)
+  referral           Json? // click-to-WhatsApp (CTWA) referral payload
+  reactions          Json? // emoji reactions applied to this message
+  sentByUserId       String? // id of the admin user who sent it (denormalized)
+  campaignId         String?
+  campaign           WaCampaign?         @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  sentAt             DateTime?
+  deliveredAt        DateTime?
+  readAt             DateTime?
+  deletedAt          DateTime? // soft-delete: hidden from the admin inbox ("delete for me")
+  /// When the author edited it on WhatsApp (a customer, or our WhatsApp Business
+  /// app on a coexistence number). `text` holds the current wording; the earlier
+  /// versions are in `editHistory` as [{ text, at, eventId }].
+  editedAt           DateTime?
+  editHistory        Json?
+  /// When the author deleted it on WhatsApp ("delete for everyone"). Staff still
+  /// see the content, marked "Deleted by the customer".
+  revokedAt          DateTime?
+  /// Where a message came from when not through this console or the webhook as
+  /// usual: `business_app` (sent from the WhatsApp Business app on a coexistence
+  /// number) or `history` (imported from the app's chat history at onboarding).
+  origin             String?
+  /// When the customer first played this voice note (Meta's `played` status)
+  playedAt           DateTime?
+  /// The endpoint an outbound message went through: `MARKETING_MESSAGES` (the
+  /// Marketing Messages API) or `CLOUD_API` (the ordinary `/messages`). Null for
+  /// inbound messages and for sends from before it was recorded.
+  sentVia            String?
+  createdAt          DateTime            @default(now())
+  // `text` carries a pg_trgm GIN index (wa_message_text_trgm, declared below):
+  // the inbox body search is a leading-wildcard ILIKE no btree can serve. Hire
+  // Adda creates the pg_trgm extension in the migration; the module built these
+  // indexes at boot instead, because it has no migrations.
 
   @@index([conversationId, createdAt])
   @@index([contactId])
-  @@index([status])
+  /// No standalone @@index([status]): nothing reads one. Every status filter in
+  /// the codebase pairs it with a far more selective column that already leads an
+  /// index — direction (analytics funnel), templateName (template analytics),
+  /// contactId (the marketing frequency cap) — so a status-only btree over the
+  /// biggest, hottest table was maintained on every inbound message and every
+  /// outbound send while answering no query at all.
   @@index([campaignId])
   @@index([direction])
   @@index([templateName])
+  /// Time-window scans over the largest table: the analytics time-series,
+  /// hourly heatmap and keyword breakdown all filter on createdAt alone, and so
+  /// does the retention prune. The composite above leads on conversationId, so
+  /// none of them could use it — they seq-scanned, under a 30s statement_timeout.
+  @@index([createdAt])
+  /// Inbound-only time windows (keyword breakdown, response-time analytics).
+  @@index([direction, createdAt])
+  /// The per-contact marketing frequency cap: count this contact's MARKETING
+  /// template sends in the last 24h. Runs on every marketing send (console,
+  /// campaign batch, drip tick, Chatwoot bridge), so it must not fall back to
+  /// the contactId-only index and filter the contact's whole history in memory.
+  @@index([contactId, templateCategory, createdAt])
+  /// Serves the starred-messages view for one thread. Sparse, so ASC (NULLS
+  /// LAST in Postgres) keeps the unstarred majority out of the way.
+  @@index([conversationId, starredAt])
+  /// Sends through one endpoint in a time window (the Marketing Messages card's
+  /// figures), without reading every message of the window off createdAt.
+  @@index([sentVia, createdAt])
+  /// The media proxy finds the message a media id belongs to (its enumeration
+  /// guard) and that message's archived copy on every photo, thumbnail, voice
+  /// note and file the inbox loads, and erasure asks whether other contacts'
+  /// messages carry a template's media. Each of those read the whole table.
+  @@index([mediaId])
+  /// A Flow's sends in a window (the Flows page, its analytics)
+  @@index([flowMetaId, createdAt])
+  /// The send a submission's token came from
+  @@index([flowToken])
+  @@index([text(ops: raw("gin_trgm_ops"))], type: Gin, map: "wa_message_text_trgm")
+}
+
+/// Our own copy of media a TEMPLATE sent: an uploaded header, or a carousel
+/// card's image or video.
+///
+/// Meta deletes uploaded media after about 30 days, and only customer media and
+/// the inbox's own attachments were ever archived, so a campaign's header image
+/// became "Couldn't load image" in every bubble a month after it went out. Keyed
+/// by Meta's media id, not stamped on a message: a campaign or a drip step reuses
+/// one upload for its whole audience, so there is one copy however many messages
+/// carry it (the first send creates the row), and erasing one recipient cannot
+/// take the business's own image away from all the others. Written by the media
+/// archive worker; pruned 30 days after message retention, the longest a media
+/// id can still be sent after its first use.
+model WaMediaArchive {
+  mediaId       String   @id
+  /// Meta's MIME type once archived; a guess from the header kind until then
+  mediaMime     String?
+  /// R2 key of the original (under `whatsapp-media/`), null until archived
+  mediaUrl      String?
+  /// R2 key of the ~320px WebP bubble derivative (images only)
+  mediaThumbUrl String?
+  /// PENDING | OK | SKIPPED (no bucket) | FAILED
+  status        String   @default("PENDING")
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([status, createdAt])
+  @@index([createdAt])
+}
+
+/// A file an automatic reply sends: a welcome photo, a saved reply's PDF, a bot
+/// step's video. Kept in R2 under `whatsapp-auto-media/` (by `key`) and
+/// uploaded to Meta when it is sent, the Meta media id then reused for 25 days
+/// per sending number (`metaIds`). `owner` is what uses it ("settings:welcome",
+/// "faq:<id>", "canned:<id>", "rule:<id>", "botstep:<id>"); an upload no owner
+/// claimed within a day is deleted by the nightly media sweep.
+model WaAutoMedia {
+  key       String   @id
+  mime      String
+  filename  String
+  size      Int
+  /// image | video | audio | document | sticker
+  kind      String
+  owner     String?
+  /// { [phoneNumberId]: { id: Meta media id, at: ISO time it was uploaded } }
+  metaIds   Json?
+  createdBy String?
+  createdAt DateTime @default(now())
+
+  @@index([owner])
+  @@index([createdAt])
 }
 
 /// Mirror of a Meta message template + lifecycle/quality/analytics.
 model WaTemplate {
-  id              String             @id @default(uuid())
-  metaId          String?            @unique // Meta template id
-  name            String
-  language        String // en_US
-  category        WaTemplateCategory
-  status          WaTemplateStatus   @default(LOCAL)
-  quality         WaTemplateQuality  @default(UNKNOWN)
-  components      Json // header/body/footer/buttons definition
-  variableSample  Json? // example values for preview
-  rejectionReason String?
-  lastSyncedAt    DateTime?
-  createdBy       String?
-  createdAt       DateTime           @default(now())
-  updatedAt       DateTime           @updatedAt
+  id               String             @id @default(uuid())
+  metaId           String?            @unique // Meta template id
+  name             String
+  language         String // en_US
+  category         WaTemplateCategory
+  status           WaTemplateStatus   @default(LOCAL)
+  quality          WaTemplateQuality  @default(UNKNOWN)
+  components       Json // header/body/footer/buttons definition
+  variableSample   Json? // example values for preview
+  rejectionReason  String?
+  lastSyncedAt     DateTime?
+  /// Marketing Messages API max price (Meta's `optimization_spec`): bid per
+  /// 1,000 deliveries in the account currency's smallest unit, and per-country
+  /// multipliers. Null = rate-card pricing.
+  optimizationSpec Json?
+  /// Automatic creative optimisations chosen for this template (Meta's
+  /// `creative_features_spec`): { feature: 'OPT_IN' | 'OPT_OUT' }.
+  creativeFeatures Json?
+  createdBy        String?
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
 
-  campaigns WaCampaign[]
+  campaigns         WaCampaign[]
+  /// Real relations, not bare id strings. A template referenced only by an A/B
+  /// variant, a drip step, a blueprint, a keyword rule or a scheduled message
+  /// could be deleted with nothing objecting, and the campaign then failed
+  /// recipient-by-recipient at send time (WA_TEMPLATE_NOT_FOUND) instead of at
+  /// configuration time. Restrict for the references that must not vanish;
+  /// SetNull for the scheduled-message history, which only records what WAS sent.
+  variants          WaCampaignVariant[]
+  steps             WaCampaignStep[]
+  blueprints        WaCampaignTemplate[]
+  keywordRules      WaKeywordRule[]
+  scheduledMessages WaScheduledMessage[]
 
   @@unique([name, language])
   @@index([status])
@@ -5525,115 +6278,310 @@ model WaTemplate {
 }
 
 model WaCampaign {
-  id                 String           @id @default(uuid())
-  name               String
-  description        String?
-  channelId          String
-  channel            WaChannel        @relation(fields: [channelId], references: [id], onDelete: Cascade)
-  templateId         String
-  template           WaTemplate       @relation(fields: [templateId], references: [id])
-  status             WaCampaignStatus @default(DRAFT)
+  id                   String           @id @default(uuid())
+  name                 String
+  description          String?
+  channelId            String
+  channel              WaChannel        @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  templateId           String
+  template             WaTemplate       @relation(fields: [templateId], references: [id])
+  status               WaCampaignStatus @default(DRAFT)
   // Audience
-  audienceType       String // segment | upload | manual
-  audienceFilter     Json? // tag/optIn/attribute filter for segment
-  variableMapping    Json? // template var -> contact attribute mapping
+  audienceType         WaAudienceType
+  audienceFilter       Json? // tag/optIn/attribute filter for segment
+  /// The saved segment this campaign's audience was sourced from, when it was
+  /// sourced from one. `audienceFilter` above stays a SNAPSHOT taken at create
+  /// time — this only records the provenance, so "save as blueprint" can keep the
+  /// link. Without it a blueprint froze the segment's filter forever: editing the
+  /// segment changed nothing about campaigns launched from the blueprint, and no
+  /// UI said the link had been broken.
+  segmentId            String?
+  variableMapping      Json? // template var -> contact attribute mapping
+  /// Campaign-level template SEND parameters: header media, header text and the
+  /// dynamic URL-button suffix. Body variables stay per-recipient (variableMapping
+  /// -> WaCampaignRecipient.variables); these three are constant for the whole
+  /// send. Without them a media-header template — the dominant marketing form —
+  /// went out body-only and Meta rejected every recipient with (#131008)
+  /// Required parameter is missing.
+  /// Shape: { headerText?, headerMediaUrl?, headerMediaType?, buttonUrlParam? }
+  templateParams       Json?
   // Scheduling + throttle
-  scheduledAt        DateTime?
-  batchSize          Int              @default(100)
-  throttlePerSec     Int              @default(15)
+  scheduledAt          DateTime?
+  /// Hold sends outside WaSettings.businessHours instead of firing them.
+  ///
+  /// `scheduledAt` is one absolute instant, so a campaign armed for 10:00 IST
+  /// reached an international list in the middle of the night and a drip step
+  /// whose delay landed at 03:00 fired at 03:00. Night-time marketing is what
+  /// drives blocks and reports, and those are exactly what degrade the number's
+  /// quality rating. Opt-in (default false) so existing campaigns are unchanged.
+  respectBusinessHours Boolean          @default(false)
+  /// A share of the audience (percent) held back at random as a control group
+  holdoutPercent       Int?
+  /// Each recipient at their own best hour, within a day of the launch
+  sendTimeOptimization Boolean             @default(false)
+  /// Approval of a large broadcast: null (not asked) | pending | approved | rejected
+  approvalStatus       String?
+  approvalRequestedBy  String?
+  approvalRequestedAt  DateTime?
+  /// The audience when approval was asked for
+  approvalAudience     Int?
+  approvedBy           String?
+  approvedAt           DateTime?
+  approvalNote         String?
+  batchSize            Int              @default(100)
+  throttlePerSec       Int              @default(15)
   // Counters (denormalized for dashboard)
-  totalRecipients    Int              @default(0)
-  sentCount          Int              @default(0)
-  deliveredCount     Int              @default(0)
-  readCount          Int              @default(0)
-  failedCount        Int              @default(0)
-  skippedCount       Int              @default(0)
-  repliedCount       Int              @default(0)
-  convertedCount     Int              @default(0)
-  estimatedCostPaise Int?
-  actualCostPaise    Int? // summed from delivered message pricing
-  type               WaCampaignType   @default(BROADCAST)
-  isAbTest           Boolean          @default(false) // pick a weighted template variant per recipient
-  recurrenceDays     Int? // re-run every N days (null = one-off)
-  nextRunAt          DateTime? // next scheduled recurrence run
-  parentCampaignId   String? // lineage when a recurring campaign spawns re-runs
-  startedAt          DateTime?
-  completedAt        DateTime?
-  createdBy          String?
-  creator            User?            @relation("WaCampaignCreator", fields: [createdBy], references: [id], onDelete: SetNull)
-  createdAt          DateTime         @default(now())
-  updatedAt          DateTime         @updatedAt
+  totalRecipients      Int              @default(0)
+  sentCount            Int              @default(0)
+  deliveredCount       Int              @default(0)
+  readCount            Int              @default(0)
+  failedCount          Int              @default(0)
+  skippedCount         Int              @default(0)
+  repliedCount         Int              @default(0)
+  convertedCount       Int              @default(0)
+  estimatedCostPaise   Int?
+  actualCostPaise      Int? // summed from delivered message pricing
+  type                 WaCampaignType   @default(BROADCAST)
+  isAbTest             Boolean          @default(false) // pick a weighted template variant per recipient
+  /// A/B TEST PHASE. An A/B campaign could split an audience by weight but never
+  /// do the thing an A/B test exists for: send to a small sample, decide which
+  /// variant won, and send the winner to everyone else. The operator had to
+  /// eyeball raw counts and hand-build a second campaign for the remainder.
+  ///
+  /// abTestSamplePct caps the launch at that percentage of the eligible audience
+  /// (null = the whole audience, the old behaviour). abTestMetric names the rate
+  /// the winner is judged on ('delivered' | 'read' | 'replied'). winnerVariantId
+  /// and abTestDecidedAt record the decision; once set, the remainder send binds
+  /// every new recipient to that variant.
+  abTestSamplePct      Int?
+  abTestMetric         String?
+  winnerVariantId      String?
+  abTestDecidedAt      DateTime?
+  /// Soft archive for a campaign that has send history. There was no way to
+  /// remove a campaign at all, so mistaken drafts, test runs and every recurring
+  /// clone accumulated forever in a list with no search — DRAFTs are hard-deleted
+  /// (the cascade clears recipients/variants/steps), anything that already sent
+  /// is archived out of the default list instead so its numbers survive.
+  archivedAt           DateTime?
+  recurrenceDays       Int? // re-run every N days (null = one-off)
+  nextRunAt            DateTime? // next scheduled recurrence run
+  parentCampaignId     String? // lineage when a recurring campaign spawns re-runs
+  startedAt            DateTime?
+  completedAt          DateTime?
+  createdBy            String?
+  creator              User?            @relation("WaCampaignCreator", fields: [createdBy], references: [id], onDelete: SetNull)
+  createdAt            DateTime         @default(now())
+  updatedAt            DateTime         @updatedAt
 
-  recipients WaCampaignRecipient[]
-  messages   WaMessage[]
-  steps      WaCampaignStep[]
-  variants   WaCampaignVariant[]
+  recipients  WaCampaignRecipient[]
+  messages    WaMessage[]
+  steps       WaCampaignStep[]
+  variants    WaCampaignVariant[]
+  conversions WaConversion[]
+  /// SetNull, not Cascade: a short link outlives the campaign that created it —
+  /// the URL is already in customers' chat history and must keep resolving.
+  shortLinks  WaShortLink[]
 
   @@index([status])
   @@index([scheduledAt])
   @@index([nextRunAt])
+  /// The campaigns list defaults to `archivedAt: null`, so it is on every page load.
+  @@index([archivedAt])
 }
 
 /// A reusable campaign blueprint (template + audience + settings) — "save as
 /// template" so a known-good campaign can be re-launched in one click.
 model WaCampaignTemplate {
-  id              String         @id @default(uuid())
-  name            String
-  description     String?
-  templateId      String // Meta message template (WaTemplate id)
-  audienceType    String? // segment | upload | manual
-  audienceFilter  Json?
-  segmentId       String?
-  variableMapping Json?
-  type            WaCampaignType @default(BROADCAST)
-  batchSize       Int            @default(100)
-  throttlePerSec  Int            @default(15)
-  recurrenceDays  Int?
-  isAbTest        Boolean        @default(false)
-  variants        Json? // snapshot: [{label, templateId, weight}]
-  steps           Json? // snapshot: [{stepOrder, templateId, delayHours, condition}]
-  createdBy       String?
-  createdAt       DateTime       @default(now())
-  updatedAt       DateTime       @updatedAt
+  id                   String          @id @default(uuid())
+  name                 String
+  description          String?
+  templateId           String // Meta message template (WaTemplate id)
+  template             WaTemplate      @relation(fields: [templateId], references: [id], onDelete: Restrict)
+  audienceType         WaAudienceType?
+  audienceFilter       Json?
+  /// The saved segment the source campaign drew its audience from, copied off
+  /// WaCampaign.segmentId. Passed back into createCampaign when a campaign is
+  /// created from this blueprint, so the segment's CURRENT filter is re-read
+  /// rather than the stale `audienceFilter` snapshot beside it.
+  segmentId            String?
+  variableMapping      Json?
+  /// The campaign-wide send parameters — header media, header text, coupon code,
+  /// offer expiry, location pin, catalog SKUs, carousel cards.
+  ///
+  /// A blueprint without these is not reusable for the templates that most need
+  /// one: a media-header campaign saved as a blueprint produced a campaign with
+  /// no header at all, which then failed its own launch pre-flight asking for
+  /// the value the blueprint had been created to remember. `cloneCampaign`
+  /// (Duplicate) has always copied them; this path was the one that did not.
+  templateParams       Json?
+  /// Copied for the same reason `cloneCampaign` copies it: a campaign set to
+  /// hold sends outside business hours must keep holding them when it is
+  /// recreated from its blueprint, or an overnight batch reaches an
+  /// international list at 3am — the send nobody is awake to stop.
+  respectBusinessHours Boolean         @default(false)
+  type                 WaCampaignType  @default(BROADCAST)
+  batchSize            Int             @default(100)
+  throttlePerSec       Int             @default(15)
+  recurrenceDays       Int?
+  isAbTest             Boolean         @default(false)
+  /// The A/B DESIGN, not its verdict. `isAbTest` and `variants` were stored
+  /// without these, so a blueprint of an A/B campaign came back as one that
+  /// sends to the whole audience at once: the sample share is what holds the
+  /// launch at a slice so a winner can be measured, and without the metric there
+  /// is nothing to measure it by. The winner itself is deliberately never
+  /// stored — that would bind a fresh audience to a past run's result.
+  abTestSamplePct      Int?
+  abTestMetric         String?
+  variants             Json? // snapshot: [{label, templateId, weight}]
+  steps                Json? // snapshot: [{stepOrder, templateId, delayHours, condition}]
+  createdBy            String?
+  createdAt            DateTime        @default(now())
+  updatedAt            DateTime        @updatedAt
 
   @@index([createdAt])
+  /// Backs the Restrict check when a template is deleted; without it that check
+  /// is a sequential scan of every blueprint.
+  @@index([templateId])
 }
 
 model WaCampaignRecipient {
-  id          String                    @id @default(uuid())
-  campaignId  String
-  campaign    WaCampaign                @relation(fields: [campaignId], references: [id], onDelete: Cascade)
-  contactId   String
-  contact     WaContact                 @relation(fields: [contactId], references: [id], onDelete: Cascade)
-  status      WaCampaignRecipientStatus @default(PENDING)
-  wamid       String? // resolved message id for status reconciliation
-  variantId   String? // A/B variant assigned to this recipient
-  variables   Json? // resolved template variables for this recipient
-  errorCode   String?
-  sentAt      DateTime?
-  repliedAt   DateTime? // for drip branch + reply funnel
-  currentStep Int                       @default(0) // drip sequence progress
-  nextStepAt  DateTime? // when the next drip step is due
-  createdAt   DateTime                  @default(now())
+  id            String                    @id @default(uuid())
+  campaignId    String
+  campaign      WaCampaign                @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  contactId     String
+  contact       WaContact                 @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  status        WaCampaignRecipientStatus @default(PENDING)
+  /// Not before this (each person at their best hour); null = as soon as possible
+  sendAt      DateTime?
+  wamid         String? // resolved message id for status reconciliation
+  variantId     String? // A/B variant assigned to this recipient
+  variables     Json? // resolved template variables for this recipient
+  errorCode     String?
+  sentAt        DateTime?
+  /// Last time a worker actually attempted this recipient. Unlike `sentAt` it is
+  /// never cleared by the retryable-error rollback, so the recovery cron can tell
+  /// "being rate-limited, in progress" apart from "stalled, nobody is working on
+  /// it" — otherwise a rate-limited campaign looked stalled and got re-batched.
+  lastAttemptAt DateTime?
+  repliedAt     DateTime? // for drip branch + reply funnel
+  /// First time this recipient opened a tracked link from this campaign. Clicks
+  /// were only ever counted on the link, so "47 clicks" could not be turned back
+  /// into WHICH recipients clicked — no clicker segment, no per-recipient follow
+  /// up. Stamped once (first click wins) by `recordClick`.
+  clickedAt     DateTime?
+  currentStep   Int                       @default(0) // drip sequence progress
+  nextStepAt    DateTime? // when the next drip step is due
+  /// Consecutive failed attempts at the CURRENT drip step, reset to 0 the moment
+  /// a step sends. The drip catch-all used to re-arm `nextStepAt` unconditionally,
+  /// so a step whose template Meta had paused retried every 15 minutes forever —
+  /// a permanent background loop against the Graph API that never reached a
+  /// FAILED state anyone could see. Bounded by MAX_STEP_ATTEMPTS.
+  stepAttempts  Int                       @default(0)
+  createdAt     DateTime                  @default(now())
 
   @@unique([campaignId, contactId])
+  /// Unique, not merely indexed: this is the key the webhook reconciler matches a
+  /// Meta status callback on, and a WAMID identifies exactly one sent message. A
+  /// plain index let two recipient rows carry the same WAMID (the retry path
+  /// clears `wamid`, and manual data fixes have no guard at all), and the
+  /// reconciler would then apply one callback's status to both — campaign
+  /// sent/delivered/read counters drifting with nothing raised to say so.
+  /// Postgres allows many NULLs here, which the un-sent recipients rely on. This
+  /// also serves the `wamid IN (...)` batch lookup, so no separate index is kept.
+  @@unique([wamid])
   @@index([campaignId, status])
-  @@index([wamid])
+  /// The recipient list's own order. It pages `ORDER BY createdAt, id` within a
+  /// campaign, and every other index here leads on a different second column —
+  /// so each page sorted the campaign's whole recipient set from scratch, which
+  /// on a large send is the difference between a page load and a timeout.
+  @@index([campaignId, createdAt, id])
   @@index([nextStepAt])
+  /// `recordClick` stamps by (campaignId, contactId) on the public redirect path,
+  /// and the campaign detail filters clickers by (campaignId, clickedAt).
+  @@index([campaignId, clickedAt])
+  /// `recordCampaignReply` runs for EVERY inbound message and looks up by
+  /// contactId + repliedAt. The unique index above leads on campaignId, so that
+  /// lookup seq-scanned the recipient table — on the hot inbound path.
+  @@index([contactId, repliedAt])
 }
 
 /// Raw webhook envelope log for replay/debug + at-least-once dedup audit.
 model WaWebhookEvent {
-  id          String    @id @default(uuid())
-  eventType   String // message | status | unknown
-  wamid       String?
-  payload     Json
-  signatureOk Boolean
-  processedAt DateTime?
-  createdAt   DateTime  @default(now())
+  id            String    @id @default(uuid())
+  eventType     String // message | status | unknown
+  wamid         String?
+  payload       Json
+  /// Every phone number (digits only, no '+') named anywhere in this envelope —
+  /// contacts[].wa_id, messages[].from and statuses[].recipient_id, across ALL
+  /// entries and changes, not just the first.
+  ///
+  /// Extracted at ingest so a DPDP erasure can find this person's events by an
+  /// indexed key. Erasure used to match with `payload::text LIKE '%digits%'`,
+  /// which casts a jsonb column to text for every row of the fastest-growing
+  /// table with a leading wildcard: on a populated table that hits the 30s
+  /// statement timeout, and the erasure fails outright rather than quietly
+  /// reporting success.
+  phones        String[]  @default([])
+  signatureOk   Boolean
+  /// SHA-256 of the exact bytes Meta POSTed, stamped at ingest.
+  ///
+  /// Meta redelivers a byte-identical envelope whenever we miss its response
+  /// deadline — which is exactly when the system is already struggling. Each
+  /// retry used to cost another full row (message body and all) plus another
+  /// worker job, because the queue's dedup key is the freshly-minted row id, so
+  /// a retry was never the "same" job. Unique, so the second insert loses to the
+  /// first inside the database rather than in an application-level read that two
+  /// concurrent retries can both pass.
+  ///
+  /// Nullable only for rows written before this column existed; Postgres permits
+  /// many NULLs in a unique index, so those neither collide nor block anything.
+  /// Every row written from now on carries a hash.
+  bodyHash      String?   @unique
+  processedAt   DateTime?
+  createdAt     DateTime  @default(now())
+  /// Recovery replays for this event.
+  ///
+  /// An event whose statuses reference WAMIDs we do not hold is deliberately left
+  /// unprocessed so the recovery pass can retry it. Nothing bounded that, so an
+  /// event referencing a WAMID that will NEVER arrive (a send from another tool,
+  /// a pre-migration message) was replayed forever — and because the pass takes the
+  /// oldest 200, a handful of permanently-stuck events starved genuinely
+  /// recoverable ones out of the window entirely.
+  deferAttempts Int       @default(0)
+  lastAttemptAt DateTime?
+  /// Permanently given up on, after exhausting the replay budget.
+  ///
+  /// This used to be recorded by stamping `processedAt` — the same field a
+  /// SUCCESS sets. So a webhook that was never handled reported success on every
+  /// operator-facing surface at once: a green "Processed" chip, no filter that
+  /// could find it, the unprocessed gauge back at zero, and the one recovery
+  /// control (resetWebhookEventForReprocess) unaimable at it. The payload is then
+  /// pruned at 14 days and the event is gone.
+  ///
+  /// The retirement path was written for a benign case — statuses referencing
+  /// WAMIDs this system will never hold — but a MESSAGES batch reaching it means
+  /// a customer's message was destroyed, and that has to be visible.
+  abandonedAt   DateTime?
+  /// Why it was abandoned, so the benign case is distinguishable at a glance.
+  abandonReason String?
 
-  @@index([wamid])
+  /// No @@index([wamid]) either. Dedup is keyed off `WaMessage.wamid`, which is
+  /// `@unique`; the copy held here is denormalised for the event browser's list
+  /// column, and every read of this table filters on createdAt, processedAt or
+  /// the row id instead. It was a second write-only index on the fastest-growing
+  /// table in the schema.
   @@index([createdAt])
+  /// The stuck-event recovery cron looks for `processedAt IS NULL` rows older
+  /// than 2 minutes, every 5 minutes. The createdAt index alone is useless as a
+  /// filter there — the age predicate matches essentially every row — so it
+  /// scanned all 14 days of events to find the handful still unprocessed.
+  /// (A partial index WHERE processedAt IS NULL would be tighter still, but
+  /// Prisma cannot express one; this composite is the best it can declare.)
+  @@index([processedAt, createdAt])
+  @@index([processedAt, deferAttempts])
+  /// GIN, not btree — the erasure lookup is array containment
+  /// (`phones && ARRAY[...]`), which only a GIN index can answer.
+  @@index([phones], type: Gin)
 }
 
 /// Reusable quick-reply snippets for the super-admin inbox composer.
@@ -5641,6 +6589,14 @@ model WaCannedReply {
   id        String   @id @default(uuid())
   title     String
   text      String
+  /// The whole message, when it is more than text: a photo, video, audio, document
+  /// or sticker with its caption, buttons or a list, a link button, a location,
+  /// contact cards or a template (whatsapp-reply-content.service). The text
+  /// column beside it is kept as its plain-text form; null = text only.
+  content   Json?
+  /// Typed after "/" in the composer to pick this reply, as in the WhatsApp
+  /// Business app ("/thanks"). Lowercase letters, digits, - and _.
+  shortcut  String?  @unique
   createdBy String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -5652,14 +6608,24 @@ model WaCannedReply {
 /// row; the saved answer is auto-sent when the customer taps it. `question` is
 /// the list-row label (WhatsApp caps row titles at 24 chars — kept short).
 model WaFaq {
-  id        String   @id @default(uuid())
-  question  String
-  answer    String
-  order     Int      @default(0)
-  isActive  Boolean  @default(true)
-  createdBy String?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id            String    @id @default(uuid())
+  question      String
+  answer        String
+  /// The whole message, when it is more than text: a photo, video, audio, document
+  /// or sticker with its caption, buttons or a list, a link button, a location,
+  /// contact cards or a template (whatsapp-reply-content.service). The text
+  /// column beside it is kept as its plain-text form; null = text only.
+  answerContent Json?
+  order         Int       @default(0)
+  isActive      Boolean   @default(true)
+  /// How often this answer has been served, and when it last was. The automation
+  /// layer produced NO telemetry: nobody could tell a rule that fires constantly
+  /// from one that has never matched since the day it was written.
+  hitCount      Int       @default(0)
+  lastHitAt     DateTime?
+  createdBy     String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
 
   @@index([isActive, order])
 }
@@ -5671,16 +6637,22 @@ enum WaCampaignType {
 
 /// One step of a drip/sequence campaign.
 model WaCampaignStep {
-  id         String     @id @default(uuid())
-  campaignId String
-  campaign   WaCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
-  stepOrder  Int
-  templateId String
-  delayHours Int        @default(24) // delay after the previous step before this step fires
-  condition  String     @default("any") // any | no_reply | replied
-  createdAt  DateTime   @default(now())
+  id              String          @id @default(uuid())
+  campaignId      String
+  campaign        WaCampaign      @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  stepOrder       Int
+  templateId      String
+  template        WaTemplate      @relation(fields: [templateId], references: [id], onDelete: Restrict)
+  delayHours      Int             @default(24) // delay after the previous step before this step fires
+  condition       WaStepCondition @default(any)
+  /// Template parameters for THIS step. Drip steps sent zero parameters, so any
+  /// step whose template had placeholders went out blank (or was rejected by Meta).
+  /// Same shape as WaCampaign.variableMapping.
+  variableMapping Json?
+  createdAt       DateTime        @default(now())
 
   @@unique([campaignId, stepOrder])
+  @@index([templateId])
 }
 
 /// Internal private note on a conversation (never sent to Meta).
@@ -5689,47 +6661,208 @@ model WaConversationNote {
   conversationId String
   conversation   WaConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   authorId       String? // super-admin User id (denormalized)
+  /// The contact this note is about, denormalised from the conversation.
+  ///
+  /// Notes are keyed to a CONVERSATION, and a contact can have one thread per
+  /// connected number — so the history an agent wrote on the support number was
+  /// invisible from the marketing number's thread with the same person. The
+  /// column carries what the join cannot do cheaply on an encrypted body.
+  ///
+  /// Nullable for rows written before it existed; the read falls back to the
+  /// conversation scope, so an un-backfilled note is never lost, only unlinked.
+  contactId      String?
+  contact        WaContact?     @relation(fields: [contactId], references: [id], onDelete: Cascade)
   body           String
+  /// Operator labels named with @ in this note.
+  ///
+  /// Parsed ONCE at write time and stored, because the body is AES-encrypted at
+  /// rest: a mention can never be found by querying the text, so a note that
+  /// only carried the raw body could not answer "was I mentioned?" without
+  /// decrypting every note in the system.
+  ///
+  /// Only labels this deployment actually recognises are stored — an @handle
+  /// matching nobody would claim a colleague had been notified when nothing was
+  /// ever sent.
+  mentions       String[]       @default([])
   createdAt      DateTime       @default(now())
 
   @@index([conversationId])
+  @@index([contactId, createdAt])
 }
 
 /// Keyword auto-responder rule evaluated against inbound text / button replies.
 model WaKeywordRule {
-  id              String   @id @default(uuid())
+  id              String             @id @default(uuid())
   name            String
   match           String // keyword/phrase to match
-  matchType       String   @default("contains") // exact | contains | starts
+  matchType       WaKeywordMatchType @default(contains)
   replyText       String?
+  /// The whole message, when it is more than text: a photo, video, audio, document
+  /// or sticker with its caption, buttons or a list, a link button, a location,
+  /// contact cards or a template (whatsapp-reply-content.service). The text
+  /// column beside it is kept as its plain-text form; null = text only.
+  replyContent    Json?
   replyTemplateId String?
-  isActive        Boolean  @default(true)
-  priority        Int      @default(0)
+  /// Restrict, not SetNull: a rule whose reply template silently became null
+  /// would answer every matching customer with nothing at all, which is the one
+  /// outcome an auto-responder must never produce. deleteTemplate names the rule
+  /// first, so the constraint is the backstop rather than the error path.
+  replyTemplate   WaTemplate?        @relation(fields: [replyTemplateId], references: [id], onDelete: Restrict)
+  /// Template parameters for replyTemplateId. Keyword auto-replies sent zero
+  /// parameters, so a rule pointing at a parameterised template replied with blank
+  /// placeholders. Same shape as WaCampaign.variableMapping.
+  replyVariables  Json?
+  /// What a match DOES: "reply" sends replyText/replyTemplateId, "handoff" routes
+  /// the thread to a human instead of answering.
+  ///
+  /// A rule could only ever say something. "Talk to a human" therefore got a canned
+  /// sentence and nothing else happened — the thread stayed unassigned, in the same
+  /// status, with no label, so nobody was told a customer had asked to escalate.
+  action          String             @default("reply")
+  /// Handoff target — admin user id to assign, triage label to apply, and the
+  /// status to move the conversation into (OPEN / PENDING). All optional.
+  handoffAssignee String?
+  handoffLabel    String?
+  handoffStatus   String?
+  isActive        Boolean            @default(true)
+  priority        Int                @default(0)
+  /// Per-rule telemetry. Every automated send used to be swallowed by one
+  /// catch-all `logger.warn`, so a rule pointing at a template Meta had paused
+  /// failed silently on every inbound message and looked, from the console,
+  /// exactly like a rule that was working.
+  hitCount        Int                @default(0)
+  lastHitAt       DateTime?
+  lastErrorAt     DateTime?
+  lastError       String?
   createdBy       String?
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
 
-  @@index([isActive])
+  /// Covers the evaluator's exact shape: filter isActive, order by priority desc
+  /// then createdAt asc (the documented tie-break). The bare [isActive] index it
+  /// replaces answered the filter and left the sort to be done in memory on every
+  /// inbound message.
+  @@index([isActive, priority, createdAt])
+  @@index([replyTemplateId])
 }
 
 /// Singleton settings row for the WhatsApp channel (editable in the UI).
 model WaSettings {
-  id                 String   @id @default("default")
-  businessHours      Json? // { tz, days: [{ day, open, close }] }
-  awayMessage        String?
-  welcomeMessage     String?
-  autoReplyEnabled   Boolean  @default(false)
+  id                        String   @id @default("default")
+  // { tz, days: [{ day, open, close }], exceptions: [{ date, closed?, open?, close?, repeatsAnnually?, label? }] }
+  // A day may appear in `days` more than once (split shift). `days: []` means
+  // "closed all week"; omitting `days` (or a null column) means "not configured
+  // => always open" — the two are NOT the same to the away auto-reply.
+  // `exceptions` are calendar-date overrides (holidays) checked before the grid.
+  businessHours             Json?
+  awayMessage               String?
+  welcomeMessage            String?
+  /// The whole message, when it is more than text: a photo, video, audio, document
+  /// or sticker with its caption, buttons or a list, a link button, a location,
+  /// contact cards or a template (whatsapp-reply-content.service). The text
+  /// column beside it is kept as its plain-text form; null = text only.
+  awayContent               Json?
+  welcomeContent            Json?
+  autoReplyEnabled          Boolean  @default(false)
   // Manual "away" override — when true the away message is sent regardless of
   // business hours (agent stepped out). Off = automatic (business-hours) away.
-  awayMode           Boolean  @default(false)
-  marketingCapPer24h Int      @default(1) // max marketing templates per contact / rolling 24h (0 = unlimited)
-  retentionDays      Int? // null = keep forever; else prune messages/events older than this
-  optOutKeywords     String[] @default(["STOP", "UNSUBSCRIBE", "CANCEL"])
+  awayMode                  Boolean  @default(false)
+  /// How long one away auto-reply silences the next one on the SAME conversation.
+  ///
+  /// This was a hardcoded 30-minute constant in the engine, so it was neither
+  /// visible nor tunable: a high-volume desk wanted it much shorter and a
+  /// low-volume one much longer, and neither could say so. Held in minutes
+  /// because that is the unit the editor asks for; the engine floors it at 60s.
+  awayDebounceMinutes       Int      @default(30)
+  marketingCapPer24h        Int      @default(1) // max marketing templates per contact / rolling 24h (0 = unlimited)
+  retentionDays             Int? // null = keep forever; else prune messages/events older than this
+  optOutKeywords            String[] @default(["STOP", "UNSUBSCRIBE", "CANCEL"])
+  /// Keywords that RE-subscribe a contact. Opt-out was a one-way door: a customer
+  /// who replied START or SUBSCRIBE stayed suppressed until an operator noticed
+  /// and flipped them back by hand, which for most deployments meant never.
+  optInKeywords             String[] @default(["START", "UNSTOP", "SUBSCRIBE"])
+  /// Acknowledgement sent to a customer whose message opted them out.
+  ///
+  /// A STOP reply was answered with complete silence — the auto-reply engine is
+  /// deliberately short-circuited for someone who just asked to stop — so the
+  /// customer had no way to tell whether it had registered. The standard next
+  /// move is to send STOP again, and then to report the business, which is the
+  /// well-trodden path to a quality-rating hit. Null/blank disables it.
+  optOutConfirmationMessage String?
+  /// The whole confirmation when it is more than text (a photo, buttons...):
+  /// any WhatsApp message but a template, which may not follow a STOP. The
+  /// column above keeps its plain-text form and still says whether it is set.
+  optOutConfirmationContent Json?
   // FAQ menu: when enabled, the interactive FAQ list is sent on first contact
   // and whenever an inbound message matches one of the trigger keywords.
-  faqMenuEnabled     Boolean  @default(false)
-  faqTriggerKeywords String[] @default(["menu", "faq", "help"])
-  updatedAt          DateTime @updatedAt
+  faqMenuEnabled            Boolean  @default(false)
+  faqTriggerKeywords        String[] @default(["menu", "faq", "help"])
+  /// Sent when a customer taps an FAQ row that has since been deactivated or
+  /// deleted. WhatsApp list menus stay tappable in the customer's chat history
+  /// forever, so this is a real path: they scroll back to last week's menu, tap
+  /// a topic, and used to get nothing at all — the worst possible answer to a
+  /// visible interaction. Null falls back to the built-in sentence.
+  faqFallbackMessage        String?
+  /// The whole retired-topic reply when it is more than text; the column above
+  /// keeps its plain-text form.
+  faqFallbackContent        Json?
+  /// Routing: chats nobody is handling go to an agent, by the rules
+  /// (WaAssignmentRule) and else round-robin
+  autoAssignEnabled         Boolean  @default(false)
+  /// new_chat: every new chat at once; needs_human: when no automatic reply
+  /// answered it, or a bot or a rule handed it over
+  autoAssignTrigger         String   @default("needs_human")
+  /// Only agents marked online are given chats
+  autoAssignOnlineOnly      Boolean  @default(true)
+  /// SLA targets in minutes: the first reply, and each later one (null = none)
+  slaFirstResponseMinutes   Int?
+  slaNextResponseMinutes    Int?
+  /// The assignee is warned at this share of the target, in percent
+  slaWarnPercent            Int      @default(80)
+  /// Only business hours count toward the targets
+  slaBusinessHoursOnly      Boolean  @default(false)
+  /// A breached chat goes back to routing, to another agent
+  slaReassignOnBreach       Boolean  @default(false)
+  /// A satisfaction rating at or under this (1-5) alerts the managers; null = off
+  csatAlertMax              Int?
+  /// Lead score: points older than this many days stop counting (null = never)
+  scoreWindowDays           Int?
+  /// The free assistant (whatsapp-assist.service, local word lists only):
+  /// answer a question in the customer's words with the FAQ that clearly
+  /// covers it, at or above this confidence (percent)
+  assistFaqAnswer           Boolean  @default(false)
+  assistFaqMinConfidence    Int      @default(70)
+  /// Tag the contact `intent:<key>` with what they write about
+  assistAutoTag             Boolean  @default(false)
+  /// A summary note when the bot hands a chat to a person
+  assistHandoffNote         Boolean  @default(true)
+  /// The assistant hands a chat to a person: "off", "asked" (when the customer
+  /// asks for one) or "unanswered" (also a question no FAQ answers)
+  assistHandoff             String   @default("off")
+  /// What the customer is told when the assistant hands them over (none = nothing)
+  assistHandoffReply        String?
+  /// The operator's own intents and extra keywords: [{ key, label, keywords[] }]
+  assistIntents             Json?
+  /// Campaigns reaching more people than this need someone else's approval (null = off)
+  campaignApprovalAbove     Int?
+  /// When WhatsApp cannot deliver an agent's or the bot's message to a Hire Adda
+  /// user, email it to them (at most one a day per person)
+  fallbackEmailEnabled      Boolean  @default(false)
+  /// Marketing Messages API: send MARKETING templates through /marketing_messages,
+  /// with Meta's fallback policy and activity-sharing choice
+  mmRouteMarketing          Boolean  @default(false)
+  mmProductPolicy           String   @default("CLOUD_API_FALLBACK")
+  mmActivitySharing         Boolean?
+  /// Conversions API for business messaging: report recorded conversions to Meta
+  capiEnabled               Boolean  @default(false)
+  capiDatasetId             String?
+  /// Facebook Page id, for conversions from contacts without an ad click id
+  capiPageId                String?
+  /// Default event when a conversion names none: Purchase when it has a value,
+  /// LeadSubmitted otherwise, unless overridden here
+  capiDefaultEvent          String?
+  capiCurrency              String   @default("INR")
+  updatedAt                 DateTime @updatedAt
 }
 
 enum WaScheduledMessageStatus {
@@ -5741,19 +6874,28 @@ enum WaScheduledMessageStatus {
 
 /// One A/B variant of a campaign (a template + weight); recipients are split across variants.
 model WaCampaignVariant {
-  id             String     @id @default(uuid())
-  campaignId     String
-  campaign       WaCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
-  label          String
-  templateId     String
-  weight         Int        @default(1)
-  sentCount      Int        @default(0)
-  deliveredCount Int        @default(0)
-  readCount      Int        @default(0)
-  repliedCount   Int        @default(0)
-  createdAt      DateTime   @default(now())
+  id              String     @id @default(uuid())
+  campaignId      String
+  campaign        WaCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  label           String
+  templateId      String
+  template        WaTemplate @relation(fields: [templateId], references: [id], onDelete: Restrict)
+  weight          Int        @default(1)
+  /// Per-variant template parameters, resolved per recipient exactly like
+  /// WaCampaign.variableMapping. A/B campaigns used to send `variableMapping:
+  /// undefined`, so every recipient of a parameterised A/B campaign received a
+  /// template with blank placeholders. Variants can point at different templates
+  /// with different placeholder counts, so the mapping cannot live on the campaign.
+  /// Shape: string[] — one token per {{n}}, either a literal or {{name}}/{{phone}}.
+  variableMapping Json?
+  sentCount       Int        @default(0)
+  deliveredCount  Int        @default(0)
+  readCount       Int        @default(0)
+  repliedCount    Int        @default(0)
+  createdAt       DateTime   @default(now())
 
   @@index([campaignId])
+  @@index([templateId])
 }
 
 /// A trackable short link embedded in campaign/template messages.
@@ -5761,13 +6903,62 @@ model WaShortLink {
   id         String        @id @default(uuid())
   code       String        @unique
   targetUrl  String
+  /// A label for the links page ("Diwali landing page")
+  name       String?
+  /// The campaign it reports under. A link made on the links page has none
+  /// until a campaign that uses it is saved or launched.
   campaignId String?
+  campaign   WaCampaign?   @relation(fields: [campaignId], references: [id], onDelete: SetNull)
   clickCount Int           @default(0)
+  /// Switched off: the address answers "no longer active" and counts nothing
+  disabledAt DateTime?
   createdBy  String?
   createdAt  DateTime      @default(now())
+  updatedAt  DateTime      @default(now()) @updatedAt
   clicks     WaLinkClick[]
 
   @@index([campaignId])
+  @@index([createdAt])
+}
+
+/// The keys that sign a tracked link's per-recipient token (`?r=`). The newest
+/// signs; every one of them verifies, so a link already sent keeps crediting its
+/// clicker after a new key is made. Kept apart from the CSRF secret, whose
+/// rotation used to break the attribution of every link ever sent.
+model WaLinkKey {
+  id        String   @id @default(uuid())
+  /// The key, encrypted with the field-encryption key
+  secretEnc String
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+/// A key a website or CRM reports conversions with
+/// (POST /api/v1/whatsapp/ingest/conversions). Only its SHA-256 is stored: the
+/// key itself is shown once, when it is made.
+model WaApiKey {
+  id            String         @id @default(uuid())
+  name          String
+  /// The key's first characters, to recognise it by ("wack_4fQ9xT2b")
+  prefix        String         @unique
+  keyHash       String         @unique
+  /// Addresses allowed to use it (exact, or IPv4 ranges like 203.0.113.0/24); none = any
+  allowedIps    String[]       @default([])
+  createdBy     String?
+  createdAt     DateTime       @default(now())
+  lastUsedAt    DateTime?
+  lastUsedIp    String?
+  revokedAt     DateTime?
+  revokedBy     String?
+  conversions   WaConversion[]
+  /// What it may do: report conversions, send messages (the send API)
+  scopes        String[]       @default(["conversions"])
+  /// Sends a minute it may make (null: 60)
+  sendPerMinute Int?
+  sends         WaApiSend[]
+
+  @@index([revokedAt])
 }
 
 /// A single click on a WaShortLink (for CTR analytics).
@@ -5776,11 +6967,21 @@ model WaLinkClick {
   shortLinkId String
   shortLink   WaShortLink @relation(fields: [shortLinkId], references: [id], onDelete: Cascade)
   contactId   String?
+  /// SetNull: a click is an analytics fact that must survive its contact being
+  /// erased, but it must not point at a row that no longer exists.
+  contact     WaContact?  @relation(fields: [contactId], references: [id], onDelete: SetNull)
   ip          String?
   userAgent   String?
   createdAt   DateTime    @default(now())
 
   @@index([shortLinkId, createdAt])
+  /// The nightly retention prune scans `createdAt < cutoff ORDER BY createdAt`
+  /// and DPDP erasure scrubs `WHERE contactId = ?`. Neither could use the
+  /// composite above (it leads on shortLinkId), so both seq-scanned the
+  /// fastest-growing table in the module under a 30s statement_timeout — the
+  /// prune silently gave up and click PII outlived its retention window.
+  @@index([createdAt])
+  @@index([contactId])
 }
 
 /// Periodic snapshot of channel quality + messaging tier for trend charts.
@@ -5798,10 +6999,41 @@ model WaChannelHealthSnapshot {
 model WaScheduledMessage {
   id             String                   @id @default(uuid())
   conversationId String
-  kind           String // text | template
+  /// Cascade: a send-later row outlived the thread it was scheduled on and then
+  /// failed in the dispatch cron, once, with nobody watching.
+  conversation   WaConversation           @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  kind           WaScheduledMessageKind
   text           String?
   templateId     String?
+  /// SetNull, unlike the other template references: a SENT or CANCELLED row is
+  /// history, and history must not stop an obsolete template being retired.
+  /// deleteTemplate still refuses while a PENDING row holds it.
+  template       WaTemplate?              @relation(fields: [templateId], references: [id], onDelete: SetNull)
   bodyParams     Json?
+  /// R2 key of the bytes a `media` row will send.
+  ///
+  /// The file is archived to our own bucket at schedule time and only uploaded
+  /// to Meta in the dispatch tick, deliberately: a Meta media id expires after
+  /// 30 days, so a send-later scheduled further out than that would have failed
+  /// at the exact moment nobody was watching. Cleared (and the object deleted)
+  /// once the row is sent or cancelled.
+  mediaKey       String?
+  mediaMime      String?
+  mediaFilename  String?
+  /// Caption for a `media` row. Kept separate from `text` so the dispatcher
+  /// cannot mistake a caption for a free-form text message.
+  caption        String?
+  /// Everything else a `template` row needs beyond its body values: named
+  /// values, header text, a header link or location pin, link-button values,
+  /// coupon, offer expiry, tap target, catalogue products and carousel cards.
+  /// An uploaded header FILE is held in `mediaKey` (above) and each carousel
+  /// card's file under that card's `file`; all are uploaded to Meta only at
+  /// send time, for the same 30-day reason as a `media` row.
+  templateParams Json?
+  /// Every stored file this row owns besides `mediaKey` (carousel card media),
+  /// so sending, cancelling or erasing it deletes them, and the nightly sweep
+  /// can tell them from leftovers.
+  fileKeys       String[]                 @default([])
   sendAt         DateTime
   status         WaScheduledMessageStatus @default(PENDING)
   createdBy      String?
@@ -5811,6 +7043,7 @@ model WaScheduledMessage {
 
   @@index([status, sendAt])
   @@index([conversationId])
+  @@index([templateId])
 }
 
 /// Global do-not-contact suppression list (phones never messaged by campaigns).
@@ -5829,7 +7062,7 @@ model WaSegment {
   id          String   @id @default(uuid())
   name        String
   description String?
-  filter      Json // { tags?, optInStatus?, onPlatform? }
+  filter      Json // { tags?, optInStatus?, attributes? }
   createdBy   String?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
@@ -5839,15 +7072,88 @@ model WaSegment {
 
 /// A recorded conversion attributed to a campaign / contact (funnel + ROI).
 model WaConversion {
-  id         String   @id @default(uuid())
-  campaignId String?
-  contactId  String?
-  valuePaise Int? // optional monetary value of the conversion
-  note       String?
-  createdAt  DateTime @default(now())
+  id            String      @id @default(uuid())
+  /// Caller-supplied idempotency key for the server-to-server ingest route.
+  ///
+  /// A CRM that retries a postback, or a checkout page that fires twice, used to
+  /// create two conversions and permanently inflate convertedCount and revenue
+  /// with no way to correct it. Unique, so the second write is recognised as the
+  /// same event rather than a new one.
+  externalId    String?     @unique
+  campaignId    String?
+  /// Real relations, with SetNull on delete. These were bare String columns, so
+  /// deleting a campaign left orphan conversions that getConversionSummary still
+  /// counted in its totals.
+  campaign      WaCampaign? @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  contactId     String?
+  contact       WaContact?  @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  valuePaise    Int? // optional monetary value of the conversion (never negative)
+  note          String?
+  /// When the conversion actually happened, which is not when we heard about it
+  /// — a nightly CRM export posts yesterday's orders.
+  occurredAt    DateTime?
+  /// 'manual' (operator form) | 'api' (server-to-server ingest).
+  source        String      @default("manual")
+  /// Meta Conversions API: the event reported, and how its delivery went
+  /// (PENDING / SENT / FAILED / SKIPPED)
+  metaEventName String?
+  metaStatus    String?
+  metaSentAt    DateTime?
+  metaAttempts  Int         @default(0)
+  metaError     String?
+  /// The key a website or CRM reported it with (null: the console, or the
+  /// environment key)
+  apiKeyId      String?
+  apiKey        WaApiKey?   @relation(fields: [apiKeyId], references: [id], onDelete: SetNull)
+  createdAt     DateTime    @default(now())
 
   @@index([campaignId])
   @@index([contactId])
+  @@index([createdAt])
+  @@index([metaStatus])
+  @@index([apiKeyId])
+}
+
+/// A WhatsApp Flows encryption key pair for one number. The newest ACTIVE key is
+/// the one Meta holds; a PREVIOUS key keeps decrypting requests already in flight
+/// until `retireAt`, so a rotation never drops a customer mid-form.
+model WaFlowKey {
+  id            String    @id @default(uuid())
+  channelId     String
+  publicKeyPem  String
+  /// The private key, encrypted with the field-encryption key ('' once retired)
+  privateKeyEnc String
+  /// SHA-256 of the public key, to recognise it in logs and in Meta's copy
+  fingerprint   String
+  /// PENDING / ACTIVE / PREVIOUS / RETIRED
+  status        String
+  createdBy     String?
+  createdAt     DateTime  @default(now())
+  activatedAt   DateTime?
+  retireAt      DateTime?
+
+  @@index([channelId, status])
+}
+
+/// Marketing Messages API click and landing-page events (`user_actions` on the
+/// messages webhook), kept for the metrics Meta does not attribute per message.
+model WaMarketingEvent {
+  id            String   @id @default(uuid())
+  channelId     String?
+  /// marketing_messages_link_click / landing_page_view (an open set)
+  actionType    String
+  clickId       String?
+  trackingToken String?
+  /// cta / body, for clicks
+  component     String?
+  productId     String?
+  occurredAt    DateTime
+  /// One row per event however often Meta redelivers it
+  dedupeKey     String   @unique
+  createdAt     DateTime @default(now())
+
+  @@index([occurredAt])
+  @@index([actionType, occurredAt])
 }
 
 // ============================================================================
@@ -8176,26 +9482,26 @@ model ExternalApplication {
 /// form, or a signed-in candidate's from their account and profile. One row a
 /// person and job; going through again counts another click.
 model ExternalApplyLead {
-  id        String   @id @default(uuid())
-  jobPostId String
+  id           String   @id @default(uuid())
+  jobPostId    String
   /// The signed-in candidate; null for a guest
-  userId    String?
+  userId       String?
   /// GUEST | CANDIDATE
-  kind      String
-  name      String
+  kind         String
+  name         String
   /// Lower-cased
-  email     String
-  location  String?
+  email        String
+  location     String?
   /// A guest's from the apply form (optional), or a candidate's: their account's,
   /// else their profile's, else their alternate number (13 Nov 2026). E.164
   mobileNumber String?
   /// Where the last click came from (card, detail, ...)
-  surface   String?
-  clicks    Int      @default(1)
+  surface      String?
+  clicks       Int      @default(1)
   /// HMAC with a rotating salt; never the raw IP
-  ipHash    String?
-  firstAt   DateTime @default(now())
-  lastAt    DateTime @default(now())
+  ipHash       String?
+  firstAt      DateTime @default(now())
+  lastAt       DateTime @default(now())
 
   jobPost JobPost @relation(fields: [jobPostId], references: [id], onDelete: Cascade)
   // A deleted account takes its rows with it
@@ -8826,4 +10132,709 @@ model LegalRegistryLookup {
   fetchedAt DateTime @default(now())
 
   @@unique([kind, value, provider])
+}
+
+// ─── WhatsApp: models and enums from the WhatsApp Cloud Module re-sync (13 Nov 2026) ───
+
+/// The four closed sets below were free `String` columns guarded only by zod at
+/// the HTTP boundary, so anything that wrote to the database another way — a
+/// data fix, a restore, a future import path — could leave a row in a state the
+/// code then reinterpreted. `audienceType` is the dangerous one: every value
+/// that is not `upload` or `manual` is treated as "segment", i.e. EVERY CONTACT
+/// IN THE TABLE, so one typo turns a targeted campaign into a full-list
+/// marketing blast that cannot be recalled.
+///
+/// The members are lower-case on purpose: they are the exact strings already on
+/// disk and on the wire, so promoting the columns changes nothing an API client
+/// or an existing row can observe — it only makes the database refuse the
+/// values the code was never able to handle.
+enum WaAudienceType {
+  segment
+  upload
+  manual
+}
+
+/// Branch condition on a drip step: send it to everyone, only to recipients who
+/// have not replied, or only to those who have.
+enum WaStepCondition {
+  any
+  no_reply
+  replied
+  /// Only those who have clicked one of the campaign's tracked links
+  clicked
+  /// Only those who have not
+  no_click
+}
+
+/// How a keyword rule's `match` is compared against an inbound message.
+enum WaKeywordMatchType {
+  exact
+  contains
+  starts
+  substring
+  regex
+}
+
+/// What a send-later row carries: free text, an approved template, or media
+/// staged in R2.
+enum WaScheduledMessageKind {
+  text
+  template
+  media
+}
+
+/// Whether an agent takes new chats
+enum WaAgentStatus {
+  ONLINE
+  AWAY
+  OFFLINE
+}
+
+/// What a contact field holds: its values live in WaContact.attributes, typed
+enum WaFieldType {
+  TEXT
+  NUMBER
+  DATE
+  BOOLEAN
+  SELECT
+  EMAIL
+  URL
+  PHONE
+}
+
+/// A named, typed contact field (a city, a renewal date, a plan). Its values
+/// live in WaContact.attributes under `key`, so templates ({{attr.key}}),
+/// segments, imports and bots read and write them as before; the type makes a
+/// NUMBER a JSON number, a BOOLEAN a JSON boolean, a DATE "YYYY-MM-DD".
+model WaContactField {
+  id          String      @id @default(uuid())
+  /// Lower-case letters, digits and _; never changes (templates name it)
+  key         String      @unique
+  label       String
+  type        WaFieldType @default(TEXT)
+  /// SELECT: the choices
+  options     String[]
+  description String?
+  position    Int         @default(0)
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  @@index([position])
+}
+
+/// Lead scoring: points a contact earns (or loses) when an event happens
+model WaScoreRule {
+  id        String         @id @default(uuid())
+  name      String
+  /// A contact event (services/whatsapp-contact-events.ts)
+  event     String
+  /// What the event must match (a tag, a field and value, a link, a flow, a
+  /// stage, a rating range); null = every event of its kind
+  match     Json?
+  /// Whole points, negative to take away
+  points    Int
+  /// each | once (per contact) | daily (at most once a day per contact)
+  limit     String         @default("each")
+  isActive  Boolean        @default(true)
+  position  Int            @default(0)
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+  events    WaScoreEvent[]
+
+  @@index([isActive, event])
+}
+
+/// One change to a contact's lead score, and why
+model WaScoreEvent {
+  id        String       @id @default(uuid())
+  contactId String
+  contact   WaContact    @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  /// The rule that gave the points; null for a change made by hand
+  ruleId    String?
+  rule      WaScoreRule? @relation(fields: [ruleId], references: [id], onDelete: SetNull)
+  points    Int
+  reason    String
+  createdAt DateTime     @default(now())
+
+  @@index([contactId, createdAt])
+  @@index([ruleId, contactId, createdAt])
+  @@index([createdAt])
+}
+
+/// An automation: when something happens to a contact (an event, or a time
+/// trigger) and the contact matches its conditions, its steps run in order
+/// (services/whatsapp-automation.service.ts)
+model WaAutomation {
+  id              String            @id @default(uuid())
+  name            String
+  description     String?
+  isActive        Boolean           @default(true)
+  /// A contact event, or no_reply | quiet | field_date (about time)
+  trigger         String
+  /// What the event must match, or the time trigger's settings
+  triggerConfig   Json?
+  /// The contact must match these then: a segment's { op, rules }
+  conditions      Json?
+  /// The steps, in order
+  actions         Json
+  /// A contact goes through it once; else at most once per cooldown
+  oncePerContact  Boolean           @default(false)
+  cooldownMinutes Int?
+  runCount        Int               @default(0)
+  lastRunAt       DateTime?
+  createdBy       String?
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+  runs            WaAutomationRun[]
+
+  @@index([isActive, trigger])
+}
+
+/// One contact going through an automation
+model WaAutomationRun {
+  id             String       @id @default(uuid())
+  automationId   String
+  automation     WaAutomation @relation(fields: [automationId], references: [id], onDelete: Cascade)
+  contactId      String
+  contact        WaContact    @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  conversationId String?
+  /// running | waiting | done | failed | skipped | cancelled
+  status         String       @default("running")
+  /// The next step to run
+  step           Int          @default(0)
+  /// A waiting run carries on at this time
+  resumeAt       DateTime?
+  /// What started it (the event's facts), for {{tokens}} in its steps
+  facts          Json?
+  /// What each step did
+  log            Json?
+  error          String?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@index([status, resumeAt])
+  @@index([automationId, contactId, createdAt])
+  @@index([contactId, createdAt])
+  @@index([createdAt])
+}
+
+/// A list of choices a Flow built on the Flows page reads from our endpoint
+/// when it opens a screen (${data.list_<key>}), so the choices stay up to date
+/// without editing and publishing the form again: branches, slots, products.
+model WaFlowChoiceList {
+  id        String   @id @default(uuid())
+  /// Letters and _ (the design names it list_<key>); never changes
+  key       String   @unique
+  name      String
+  /// [{ id, title, description? }]
+  items     Json
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+/// A published version of a bot flow: what customers get while the flow's own
+/// rows (the draft) are being edited. Immutable once made.
+model WaBotFlowVersion {
+  id        String    @id @default(uuid())
+  flowId    String
+  flow      WaBotFlow @relation(fields: [flowId], references: [id], onDelete: Cascade)
+  number    Int
+  /// The flow's settings and every step, as they were published
+  snapshot  Json
+  note      String?
+  createdBy String?
+  createdAt DateTime  @default(now())
+
+  @@unique([flowId, number])
+}
+
+/// How far customers get in a bot flow, per step and day: how many reached the
+/// step, and how many left the flow there without finishing it
+model WaBotStepStat {
+  id      String   @id @default(uuid())
+  flowId  String
+  stepKey String
+  day     DateTime @db.Date
+  reached Int      @default(0)
+  dropped Int      @default(0)
+
+  @@unique([flowId, stepKey, day])
+  @@index([flowId, day])
+}
+
+/// A message sent through the send API, by the key that sent it: the record
+/// a retry with the same idempotency key is answered from
+model WaApiSend {
+  id             String   @id @default(uuid())
+  keyId          String
+  key            WaApiKey @relation(fields: [keyId], references: [id], onDelete: Cascade)
+  /// The caller's own id for the send; a second request with it gets the first's answer
+  idempotencyKey String?
+  messageId      String?
+  conversationId String?
+  contactId      String?
+  /// sent | failed
+  status         String
+  error          String?
+  createdAt      DateTime @default(now())
+
+  @@unique([keyId, idempotencyKey])
+  @@index([keyId, createdAt])
+  @@index([createdAt])
+}
+
+/// A WhatsApp group made through Meta's Groups API (numbers with an Official
+/// Business Account only). Meta keeps the group and its members; this row keeps
+/// Meta's id for it, its invite link, the members as Meta last reported them and
+/// the thread's state. Its messages are WaGroupMessage, never WaMessage: a group
+/// is not a 1:1 conversation.
+model WaGroup {
+  id                  String           @id @default(uuid())
+  channelId           String
+  channel             WaChannel        @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  /// Meta's group id; null until Meta confirms the create
+  metaGroupId         String?          @unique
+  /// The create request's id, which the confirming webhook names
+  requestId           String?          @unique
+  subject             String
+  description         String?
+  /// auto_approve | approval_required
+  joinApprovalMode    String           @default("auto_approve")
+  inviteLink          String?
+  /// [{ waId, userId, username }] besides the business, as Meta last reported them
+  participants        Json             @default("[]")
+  participantCount    Int              @default(0)
+  pendingJoinRequests Int              @default(0)
+  suspended           Boolean          @default(false)
+  /// creating | active | failed | deleted
+  status              String           @default("creating")
+  /// Meta's last refusal or partial failure, for the operator
+  error               String?
+  /// Who made it here (a user id; an operator label in the WhatsApp Cloud Module)
+  createdBy           String?
+  lastMessageAt       DateTime?
+  unreadCount         Int              @default(0)
+  /// Last read from Meta
+  refreshedAt         DateTime?
+  deletedAt           DateTime?
+  createdAt           DateTime         @default(now())
+  updatedAt           DateTime         @updatedAt
+  messages            WaGroupMessage[]
+
+  @@index([status, lastMessageAt])
+  @@index([channelId])
+}
+
+/// A message in a WhatsApp group: from a member (in) or from the team (out)
+model WaGroupMessage {
+  id           String    @id @default(uuid())
+  groupId      String
+  group        WaGroup   @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  /// in | out
+  direction    String
+  wamid        String?   @unique
+  /// text | image | video | audio | document | sticker | reaction | location | contacts | unsupported …
+  type         String
+  /// The text, a caption, or a reaction's emoji
+  text         String?
+  mediaId      String?
+  mime         String?
+  fileName     String?
+  /// Who sent it (in): their number when Meta shares it, BSUID, profile name, username
+  fromPhone    String?
+  fromUserId   String?
+  fromName     String?
+  fromUsername String?
+  /// The message it replies or reacts to
+  replyToWamid String?
+  /// received (in) | queued | sent | delivered | read | failed (out)
+  status       String
+  error        String?
+  /// Who sent it from the console (a user id; an operator label in the module)
+  sentBy       String?
+  pinnedUntil  DateTime?
+  createdAt    DateTime  @default(now())
+
+  @@index([groupId, createdAt])
+}
+
+/// A file the team saved to send again and again (a brochure, a price list, a
+/// photo): one click from the composer. The file is one of the automatic
+/// replies' stored files (WaAutoMedia), owned by its item as `library:<id>`.
+model WaMediaLibraryItem {
+  id         String    @id @default(uuid())
+  title      String
+  /// image | video | audio | document | sticker
+  kind       String
+  /// { key, mime, filename, size }: the stored file
+  file       Json
+  /// Sent with it (not for audio or stickers)
+  caption    String?
+  tags       String[]  @default([])
+  useCount   Int       @default(0)
+  lastUsedAt DateTime?
+  createdBy  String?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  @@index([createdAt])
+}
+
+/// Someone who answers WhatsApp chats, for routing, SLAs and the wallboard.
+/// `key` is what WaConversation.assignedTo holds for them: a user id in Hire
+/// Adda, an operator label in the WhatsApp Cloud Module.
+model WaAgent {
+  id             String        @id @default(uuid())
+  key            String        @unique
+  name           String
+  status         WaAgentStatus @default(OFFLINE)
+  statusAt       DateTime      @default(now())
+  /// Open chats they may hold before routing passes them by; 0 = no limit
+  maxOpenChats   Int           @default(0)
+  /// Languages they answer in (en, hi, ta...): routing rules match these
+  languages      String[]      @default([])
+  /// Labels (queues) they handle: routing rules match these
+  skills         String[]      @default([])
+  /// SLA breaches and low ratings are escalated to managers
+  isManager      Boolean       @default(false)
+  /// Out of routing altogether (on leave, left the team)
+  isActive       Boolean       @default(true)
+  lastAssignedAt DateTime?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  @@index([isActive, status])
+}
+
+/// Which agents a chat goes to: the first active rule (highest priority) whose
+/// labels, language and number match it; empty lists match anything.
+model WaAssignmentRule {
+  id              String   @id @default(uuid())
+  name            String
+  priority        Int      @default(0)
+  isActive        Boolean  @default(true)
+  matchLabels     String[] @default([])
+  matchLanguages  String[] @default([])
+  matchChannelIds String[] @default([])
+  /// round_robin | least_busy
+  strategy        String   @default("round_robin")
+  /// The agents (WaAgent ids) it shares chats among; empty = every agent
+  agentIds        String[] @default([])
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([isActive, priority])
+}
+
+model WaBotFlow {
+  id               String    @id @default(uuid())
+  name             String
+  description      String?
+  isActive         Boolean   @default(false)
+  /// How a flow starts: "keyword" (an inbound message matches triggerKeywords),
+  /// "any" (any message the customer sends, photos and voice notes included,
+  /// that no keyword rule answers; one such flow is live at a time) or "manual"
+  /// (only ever started deliberately, from the inbox).
+  triggerType      String    @default("keyword")
+  triggerKeywords  String[]  @default([])
+  /// Matcher for triggerKeywords — the same five the keyword engine implements.
+  triggerMatchType String    @default("contains")
+  /// Step the flow enters on. Null = the lowest-ordered step of the flow.
+  entryStepKey     String?
+  /// Minutes of silence after which an unfinished session is abandoned. A customer
+  /// who walks away mid-flow must not have their next message — days later, about
+  /// something else entirely — read as the answer to a question they have forgotten.
+  timeoutMinutes   Int       @default(60)
+  /// Anything the customer can type to leave the flow. A flow with no exit is a
+  /// trap: every subsequent message is swallowed as an answer and the customer
+  /// cannot reach the FAQ menu, a keyword rule or a human.
+  escapeKeywords   String[]  @default(["cancel", "stop", "exit"])
+  /// What the customer types mid-flow to go back to the main menu (menuStepKey).
+  /// Read before the exit words, so "menu" takes them back rather than out.
+  menuKeywords     String[]  @default(["menu", "main menu"])
+  /// The step the menu words go back to. Null = the step the flow starts at.
+  menuStepKey      String?
+  /// Sent when a session ends early (escape keyword or timeout). Optional.
+  cancelMessage    String?
+  /// The whole cancel message when it is more than text (a photo, buttons...);
+  /// the column above keeps its plain-text form and says whether there is one.
+  cancelContent    Json?
+  /// Per-flow telemetry, the same shape WaKeywordRule carries.
+  hitCount         Int       @default(0)
+  completedCount   Int       @default(0)
+  lastHitAt        DateTime?
+  createdBy        String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  steps          WaBotStep[]
+  /// The published version customers get; null = the steps as they are (the
+  /// flow has never been published, so it is live as edited)
+  liveVersionId  String?
+  publishedAt    DateTime?
+  /// When the steps or settings last changed (later than publishedAt: unpublished changes)
+  draftUpdatedAt DateTime?
+  versions       WaBotFlowVersion[]
+
+  @@index([isActive])
+}
+
+model WaBotStep {
+  id                String    @id @default(uuid())
+  flowId            String
+  flow              WaBotFlow @relation(fields: [flowId], references: [id], onDelete: Cascade)
+  /// Stable, human-authored key. `nextStepKey`, `choices[].next` and the saved
+  /// flowState all reference it, so it is what makes a flow editable without
+  /// breaking sessions already in progress.
+  key               String
+  /// message | ask | choice | set_attribute | send_template | handoff | end
+  kind              String    @default("ask")
+  /// What the customer is shown when the flow arrives here.
+  prompt            String?
+  /// ask/choice: the slot the answer is stored under, so a later step can use it
+  /// as {{slot}}. set_attribute: the WaContact attribute key written.
+  saveAs            String?
+  /// ask validation: text | number | email | phone
+  validation        String    @default("text")
+  /// choice options: [{ label, value?, next?, description? }]. Up to 3 go out
+  /// as WhatsApp reply buttons, 4 to 10 as a list, where `description` shows.
+  choices           Json?
+  /// A choice step sent as a list: the button that opens it (20 characters at
+  /// most). Null = "Choose".
+  listButtonText    String?
+  /// Sent when an `ask` answer fails validation; the step is then re-asked.
+  retryMessage      String?
+  /// The whole "answer not accepted" message when it is more than text. Text
+  /// alone still stands in for the question asked again; more than text is sent
+  /// on its own, and the question follows as it was first asked.
+  retryContent      Json?
+  /// set_attribute: the literal value to write (supports {{slot}} interpolation).
+  value             String?
+  /// message / handoff / end: the message sent (prompt is its plain text).
+  /// ask_flow: the WhatsApp Flow sent, as an interactive flow message.
+  content           Json?
+  /// choice: an optional header above the menu (text, or for buttons an image,
+  /// video or document) and small print under it
+  menuHeader        Json?
+  menuFooter        String?
+  /// send_template: an approved template and its positional parameters.
+  templateId        String?
+  templateVariables Json?
+  /// handoff: the same routing triple as WaKeywordRule.
+  handoffAssignee   String?
+  handoffLabel      String?
+  handoffStatus     String?
+  /// Unconditional successor. On a `choice`, a matching `choices[].next` wins.
+  /// Null ends the flow.
+  nextStepKey       String?
+  /// condition: [{ label?, op, rules: [{ subject, operator, value }], next }] —
+  /// the first branch whose rules hold is taken, else nextStepKey
+  branches          Json?
+  /// api_call: { method, url, headers, body, map: [{ path, slot }], timeoutMs }
+  apiConfig         Json?
+  /// api_call: where to go when the call fails (else nextStepKey)
+  failStepKey       String?
+  /// wait: minutes before carrying on
+  waitMinutes       Int?
+  /// go_to_flow: the flow to carry on in
+  targetFlowId      String?
+  /// label / tag: add | remove (the label or tag is `value`)
+  action            String?
+  order             Int       @default(0)
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  @@unique([flowId, key])
+  @@index([flowId, order])
+}
+
+model WaConsentEvent {
+  id         String             @id @default(uuid())
+  contactId  String
+  contact    WaContact          @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  type       WaConsentEventType
+  /// Where the transition came from: reply | manual | bulk | import | api |
+  /// meta_preference | erasure | backfill.
+  source     String
+  /// The campaign the contact was reacting to, when known — this is what makes
+  /// "which campaign burned the list" answerable.
+  campaignId String?
+  evidence   Json?
+  createdAt  DateTime           @default(now())
+
+  @@index([contactId, createdAt])
+  @@index([createdAt])
+  @@index([campaignId])
+}
+
+model WaMessageDaily {
+  id         String      @id @default(uuid())
+  date       DateTime    @db.Date
+  channelId  String
+  direction  WaDirection
+  /// The template category the message went out under, or 'SESSION' for
+  /// free-form and for everything inbound. Never null: a nullable column in a
+  /// composite unique key makes every NULL row distinct in Postgres, so the
+  /// upsert below would insert a new duplicate on every single run.
+  category   String
+  /// Rows created that day, whatever became of them.
+  messages   Int         @default(0)
+  /// Outbound only; `read` is a subset of `delivered`, exactly as the live
+  /// query counts it (status IN ('DELIVERED','READ')).
+  delivered  Int         @default(0)
+  read       Int         @default(0)
+  failed     Int         @default(0)
+  /// Summed WaMessage.costPaise — only Meta-reported prices, so 0 means "Meta
+  /// told us nothing", never "it was free".
+  costPaise  Int         @default(0)
+  /// When this row was last recomputed from the raw messages.
+  computedAt DateTime    @updatedAt
+
+  @@unique([date, channelId, direction, category])
+  @@index([date])
+  @@index([channelId, date])
+}
+
+model WaLinkClickDaily {
+  id             String   @id @default(uuid())
+  date           DateTime @db.Date
+  shortLinkId    String
+  campaignId     String?
+  clicks         Int      @default(0)
+  /// Distinct attributed contacts. Clicks with no recipient token are counted in
+  /// `clicks` but cannot contribute here.
+  uniqueClickers Int      @default(0)
+  createdAt      DateTime @default(now())
+
+  @@unique([date, shortLinkId])
+  @@index([campaignId, date])
+  @@index([date])
+}
+
+model WaMetaCostDaily {
+  id        String   @id @default(uuid())
+  date      DateTime @db.Date
+  category  String // MARKETING | UTILITY | AUTHENTICATION | SERVICE | UNKNOWN
+  type      String? // PMP pricing_type; null for conversation-based rows
+  /// 'pricing' (pricing_analytics, per message) | 'conversation'
+  /// (conversation_analytics, per 24h conversation). The two count different
+  /// things and must never be summed together.
+  source    String
+  volume    Int      @default(0)
+  /// Cost in the WABA's billing currency, in MINOR units (paise/cents), so it
+  /// can be compared with our paise estimates without a float round-trip.
+  costMinor Int      @default(0)
+  currency  String?
+  syncedAt  DateTime @updatedAt
+
+  @@unique([date, category, type, source])
+  @@index([date])
+}
+
+enum WaConsentEventType {
+  OPT_IN
+  OPT_OUT
+}
+
+/// A WhatsApp Flow (Meta's native multi-screen form).
+///
+/// Flows lived entirely on Meta: the module could SEND one by id, but there was
+/// no way to see which flows existed, what state they were in, or to publish
+/// one — so an operator had to work in Meta's Flow Builder and copy ids by hand,
+/// with no local record of what was deployed.
+model WaFlow {
+  id               String    @id @default(uuid())
+  /// Flow id on Meta. The value that goes on the wire when sending.
+  metaId           String    @unique
+  name             String
+  /// DRAFT | PUBLISHED | DEPRECATED | BLOCKED | THROTTLED (Meta vocabulary).
+  status           String    @default("DRAFT")
+  categories       String[]
+  /// Endpoint-backed (dynamic) flows carry a data-exchange URI; static ones do not.
+  endpointUri      String?
+  /// The built-in form this flow is (services/whatsapp-flow-sources): which code
+  /// answers its screens through the data-exchange endpoint, and which completion
+  /// step runs when a customer finishes it. Null for a flow Hire Adda only sends.
+  dataSource       String?
+  previewUrl       String?
+  previewExpires   DateTime?
+  /// Last Flow JSON we pushed, kept so the operator can see what is deployed.
+  flowJson         Json?
+  validationErrors Json?
+  /// Meta's health_status: whether the flow can be sent (AVAILABLE | LIMITED |
+  /// BLOCKED) and, per entity (the flow, the WABA, the business, the app), why not.
+  healthStatus     Json?
+  healthCheckedAt  DateTime?
+  lastSyncedAt     DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  responses WaFlowResponse[]
+
+  @@index([status])
+}
+
+/// A completed Flow submission, extracted from the inbound `nfm_reply`.
+///
+/// The raw reply was already parsed and tucked into WaMessage.payload, where
+/// nothing ever read it — so the answers a customer filled in were captured and
+/// invisible. This promotes them to a queryable row.
+model WaFlowResponse {
+  id             String   @id @default(uuid())
+  flowId         String?
+  flow           WaFlow?  @relation(fields: [flowId], references: [id], onDelete: SetNull)
+  /// Opaque per-send token, so a submission can be tied back to the send.
+  flowToken      String?
+  conversationId String
+  contactId      String
+  messageId      String?  @unique
+  /// The customer's answers, as submitted.
+  responseJson   Json
+  submittedAt    DateTime @default(now())
+
+  @@index([conversationId])
+  @@index([contactId])
+  @@index([flowToken])
+  /// The retention prune and the submissions page both range over it
+  @@index([submittedAt])
+}
+
+enum WaImportJobStatus {
+  QUEUED
+  RUNNING
+  COMPLETED
+  FAILED
+}
+
+/// Progress and outcome of one bulk contact import.
+///
+/// The import used to run inside the HTTP request: 5000 rows × two sequential
+/// queries each, against a 30s request budget it could not meet. The operator
+/// got a 408 while the loop carried on committing rows, with no transaction
+/// around them and no way to see how far it had got — so the only recovery was
+/// to re-upload the whole file and hope. The work now runs on a queue and this
+/// row is what the modal polls.
+model WaImportJob {
+  id              String            @id @default(uuid())
+  status          WaImportJobStatus @default(QUEUED)
+  /// Rows the operator submitted, including ones later skipped.
+  total           Int               @default(0)
+  processed       Int               @default(0)
+  created         Int               @default(0)
+  updated         Int               @default(0)
+  /// Rows dropped for an unusable phone number.
+  skipped         Int               @default(0)
+  /// Rows matching a contact who had explicitly opted out; consent left as-is.
+  skippedOptedOut Int               @default(0)
+  /// Rows that named a phone number already present earlier in the same file.
+  duplicates      Int               @default(0)
+  /// Whether the operator asserted consent for this file.
+  optIn           Boolean           @default(false)
+  error           String?
+  createdBy       String?
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+  finishedAt      DateTime?
+
+  @@index([createdAt])
 }

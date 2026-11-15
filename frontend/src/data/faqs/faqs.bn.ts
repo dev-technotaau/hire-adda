@@ -159,7 +159,7 @@ const BN_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'candidate-interview-prep': {
     question: 'Hire Adda কি interview preparation-এ সাহায্য করে?',
     answer:
-      'যখন একজন employer Hire Adda-র মাধ্যমে একটি interview schedule করেন, application detail page একটি tailored prep panel দেখায়: employer ঐতিহাসিকভাবে যে top skills সম্পর্কে জিজ্ঞাসা করেছেন, তাদের successful hires-দের গড় preparation time, এবং নিয়ে আসার artefacts-এর checklist (resume, ID, certificates)। আমরা role + city-এর জন্য salary-range data-ও দেখাই যদি কমপক্ষে 3 hires complete হয়।',
+      'Hire Adda interview schedule করে না এবং এতে interview preparation-এর কোনো tool নেই: employer-রা নিজেরাই আপনার সঙ্গে interview ঠিক করেন। প্রস্তুতির জন্য job page-এ দেখুন employer কী চেয়েছেন (skills, experience, role-এর বিবরণ, আর salary যখন তাঁরা জানান), এবং company page-এ তাদের profile, office-এর ছবি আর সেখানে কাজ করা নিয়ে মানুষের লেখা reviews দেখুন। Applications-এ প্রতিটি application কোন অবস্থায় আছে দেখতে পারবেন, আর কোনো employer আপনাকে shortlist করলে application-এ recruiter-এর contact দেখা যায়, যাতে আপনি সরাসরি যোগাযোগ করতে পারেন।',
   },
   'candidate-resume-templates': {
     question: 'Candidate Premium কোন resume templates অন্তর্ভুক্ত করে?',

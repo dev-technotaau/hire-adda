@@ -30,6 +30,8 @@
     "audit:catalogue": "ts-node --transpile-only src/scripts/audit-catalogue.ts",
     "db:seed:dev": "dotenv -- ts-node src/scripts/seed-dev.ts",
     "backfill:cloud-talent": "dotenv -- ts-node src/scripts/backfill-cloud-talent.ts",
+    "backfill:template-category": "dotenv -- ts-node -T src/scripts/backfill-template-category.ts",
+    "reencrypt": "dotenv -- ts-node -T src/scripts/reencrypt-fields.ts",
     "ingest:import-census": "dotenv -- ts-node src/scripts/import-census-seeds.ts",
     "postinstall": "prisma generate",
     "prepare": "husky",
@@ -131,7 +133,6 @@
     "uuid": "^14.0.0",
     "web-push": "^3.6.7",
     "winston": "^3.19.0",
-    "xss-clean": "^0.1.4",
     "zod": "^4.3.6"
   },
   "devDependencies": {

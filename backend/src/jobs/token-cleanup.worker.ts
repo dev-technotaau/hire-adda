@@ -1,6 +1,7 @@
 import type { Job } from 'bullmq';
 import logger from '../config/logger';
 import { cleanupExpiredTokens } from '../services/token.service';
+import { cleanupExpiredTrustedDevices } from '../services/mfa.service';
 
 export async function handleTokenCleanup(job: Job) {
   const TIMEOUT_MS = 60_000;
@@ -17,7 +18,15 @@ export async function handleTokenCleanup(job: Job) {
       ),
     ]);
     logger.info(`Token cleanup completed: ${deletedCount} tokens removed`);
-    return { deleted: deletedCount };
+    // Expired "trust this device" rows for the second factor go the same night
+    const trustedDevices = await cleanupExpiredTrustedDevices().catch((err) => {
+      logger.warn('Expired trusted-device cleanup failed', {
+        err: err instanceof Error ? err.message : err,
+      });
+      return 0;
+    });
+    if (trustedDevices) logger.info(`Removed ${trustedDevices} expired trusted devices`);
+    return { deleted: deletedCount, trustedDevices };
   } catch (error) {
     logger.error('Token cleanup failed:', error);
     throw error;

@@ -9,6 +9,7 @@ import { generateMetadata as buildMetadata } from '@/components/common/SEO';
 import { isIndia, placeName } from '@/lib/job-slug-resolver';
 import { landingWorthIndexing } from '@/lib/landing-index';
 import type { VendorPublicCard } from '@/services/vendor.service';
+import { serverRenderHeaders } from '@/lib/server-api';
 
 export const revalidate = 300;
 
@@ -34,6 +35,7 @@ async function fetchVendorsIn(
   const qs = new URLSearchParams({ location: where, limit: String(PAGE_LIMIT), page: '1' });
   try {
     const res = await fetch(`${apiBase}/vendors?${qs.toString()}`, {
+      headers: serverRenderHeaders(),
       next: { revalidate: 300 },
     });
     if (!res.ok) return { items: [], total: null };

@@ -90,6 +90,17 @@ import {
   handleWaDripTick,
   handleWaScheduledTick,
   handleWaRecurringTick,
+  handleWaMediaReconcile,
+  handleWaWebhookHeartbeat,
+  handleWaClickRollup,
+  handleWaMessageRollup,
+  handleWaMetaCostSync,
+  handleWaWeeklyReport,
+  handleWaCapiDispatch,
+  handleWaAccountChecks,
+  handleWaRoutingTick,
+  handleWaScoreHousekeeping,
+  handleWaAutomationTick,
 } from './whatsapp-cron.worker';
 import {
   handleEmailScheduledCampaigns,
@@ -253,6 +264,11 @@ export function createSchedulerWorker(): Worker {
               return handleVendorHireFollowUp(job);
             case 'search-history-sweep':
               return handleSearchHistorySweep(job);
+            // Visitor analytics: what needs attention (tracking/visits/attention.ts)
+            case 'analytics-attention-check': {
+              const { runAttentionCheck } = await import('../tracking/visits/attention');
+              return runAttentionCheck();
+            }
             case 'search-integrity-check':
               return handleSearchIntegrityCheck();
             case 'search-suggestions-rebuild':
@@ -283,6 +299,28 @@ export function createSchedulerWorker(): Worker {
               return handleWaScheduledTick();
             case 'wa-recurring-tick':
               return handleWaRecurringTick();
+            case 'wa-media-reconcile':
+              return handleWaMediaReconcile();
+            case 'wa-webhook-heartbeat':
+              return handleWaWebhookHeartbeat();
+            case 'wa-click-rollup':
+              return handleWaClickRollup();
+            case 'wa-message-rollup':
+              return handleWaMessageRollup();
+            case 'wa-meta-cost-sync':
+              return handleWaMetaCostSync();
+            case 'wa-weekly-report':
+              return handleWaWeeklyReport();
+            case 'wa-capi-dispatch':
+              return handleWaCapiDispatch();
+            case 'wa-account-checks':
+              return handleWaAccountChecks();
+            case 'wa-routing-tick':
+              return handleWaRoutingTick();
+            case 'wa-score-housekeeping':
+              return handleWaScoreHousekeeping();
+            case 'wa-automation-tick':
+              return handleWaAutomationTick();
             case 'email-run-scheduled-campaigns':
               return handleEmailScheduledCampaigns();
             case 'email-drip-tick':

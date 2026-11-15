@@ -8,6 +8,9 @@
  * company directory, and the search engine's own slowest searches
  * (OpenSearch Query Insights). Relevance feedback (12 Nov 2026): the answers
  * to "How relevant do you find these jobs?" on the public job search.
+ * Patterns and heatmaps (16 Nov 2026): when people search (day against
+ * hour), how many words, what they find, how deep they go, places and
+ * filters, against the period before.
  *
  * Permission `analytics.search`. Counts only: no list says who searched.
  * Backend: backend/src/services/search-events.service.ts.
@@ -28,6 +31,7 @@ import {
 } from '@/components/super-admin/search-insights/Tables';
 import EngineTab from '@/components/super-admin/search-insights/Engine';
 import RelevanceTab from '@/components/super-admin/search-insights/Relevance';
+import PatternsTab from '@/components/super-admin/search-insights/Patterns';
 import { PERM } from '@/constants/permissions';
 import { useUrlParam } from '@/hooks/use-url-state';
 import { searchInsightsService } from '@/services/search-insights.service';
@@ -35,6 +39,7 @@ import type { SearchInsightsQuery, SearchSurfaceKey } from '@/types/search-insig
 
 const TABS = [
   { key: 'overview', label: 'Overview' },
+  { key: 'patterns', label: 'Patterns & heatmaps' },
   { key: 'searches', label: 'Searches' },
   { key: 'problems', label: 'Where search fails' },
   { key: 'opened', label: 'Opened results' },
@@ -136,6 +141,13 @@ export default function SearchInsightsPage() {
     staleTime: 60_000,
     enabled: tab === 'searches' || tab === 'problems' || tab === 'opened',
   });
+  const patterns = useQuery({
+    queryKey: ['search-insights', 'patterns', query],
+    queryFn: () => searchInsightsService.patterns(query),
+    placeholderData: keepPreviousData,
+    staleTime: 60_000,
+    enabled: tab === 'patterns',
+  });
   const relevance = useQuery({
     queryKey: ['search-insights', 'relevance', query],
     queryFn: () => searchInsightsService.relevance(query),
@@ -209,6 +221,14 @@ export default function SearchInsightsPage() {
             <Failed />
           ) : (
             <Overview data={summary.data} />
+          ))}
+        {tab === 'patterns' &&
+          (patterns.isLoading ? (
+            <Loading />
+          ) : patterns.isError || !patterns.data ? (
+            <Failed />
+          ) : (
+            <PatternsTab data={patterns.data} />
           ))}
         {(tab === 'searches' || tab === 'problems' || tab === 'opened') &&
           (lists.isLoading ? (

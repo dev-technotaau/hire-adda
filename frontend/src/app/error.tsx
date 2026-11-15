@@ -4,6 +4,7 @@ import { useEffect } from 'react';
 import { AlertTriangle, RefreshCw, Home } from 'lucide-react';
 import Button from '@/components/ui/Button';
 import { trackEvent } from '@/lib/analytics';
+import { notePageStatus } from '@/lib/analytics/page-tracker';
 
 export default function Error({
   error,
@@ -15,6 +16,8 @@ export default function Error({
   useEffect(() => {
     console.error('Application error:', error);
     trackEvent('page_error', 'error', error.message);
+    // Visitor analytics: this page view ended on the error page
+    notePageStatus(500);
   }, [error]);
 
   return (

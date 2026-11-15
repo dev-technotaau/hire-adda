@@ -19,6 +19,12 @@ interface DateRangeFilterProps {
   inputSize?: 'sm' | 'md' | 'lg';
   /** Classes for each field box (its height beside other controls) */
   fieldClassName?: string;
+  /**
+   * The two fields share the row's width at every screen size instead of
+   * keeping their fixed width: for a narrow column, such as the WhatsApp
+   * inbox's filter panel, where two fixed fields would not fit on one line.
+   */
+  fill?: boolean;
   className?: string;
 }
 
@@ -47,19 +53,21 @@ export default function DateRangeFilter({
   mode = 'date',
   inputSize = 'sm',
   fieldClassName,
+  fill = false,
   className,
 }: DateRangeFilterProps) {
   const fromDate = asDate(from);
   const toDate = asDate(to);
   // Wide enough for "13 Nov 2026" (or its time) beside the clear and calendar icons
   const fieldWidth = mode === 'datetime' ? 'w-52' : 'w-40';
-  const field = cn(fieldWidth, 'max-w-full max-sm:min-w-0 max-sm:flex-1');
+  const field = fill ? 'min-w-0 flex-1' : cn(fieldWidth, 'max-w-full max-sm:min-w-0 max-sm:flex-1');
   return (
     <div
       role="group"
       aria-label={label ?? 'Date range'}
       className={cn(
-        'flex max-w-full flex-wrap items-center gap-x-2 gap-y-1 max-sm:w-full',
+        'flex max-w-full items-center gap-x-2 gap-y-1 max-sm:w-full',
+        fill ? 'w-full flex-nowrap' : 'flex-wrap',
         className,
       )}
     >

@@ -13,6 +13,7 @@ import { KafkaTopics } from '../kafka/topics';
 import { setTokenCookies, clearTokenCookies, COOKIE_NAMES } from '../utils/cookie-helpers';
 import { runSignInChecks } from '../utils/sign-in-checks';
 import { trackServerEvent } from '../tracking/ingest';
+import { issueSocketTicket } from '../utils/socket-ticket';
 
 // Helper to get client info
 const getClientInfo = (req: Request) => ({
@@ -1132,6 +1133,27 @@ export const updateProfile = async (
 // ===============================
 // Firebase Custom Token (for browser RTDB auth)
 // ===============================
+/**
+ * GET /auth/socket-ticket — a two-minute ticket that opens a Socket.IO
+ * connection and nothing else (utils/socket-ticket.ts). The BFF asks for it
+ * with the access cookie, so page JavaScript never holds the access token.
+ */
+export const getSocketTicket = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    if (!req.user) throw new AppError('Not authorized', 401);
+    const data = issueSocketTicket({ userId: req.user.id, sessionId: req.user.sessionId ?? null });
+    // A credential: never cached
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(200).json({ status: 'success', data });
+  } catch (error) {
+    next(error);
+  }
+};
+
 export const getFirebaseToken = async (
   req: Request,
   res: Response,

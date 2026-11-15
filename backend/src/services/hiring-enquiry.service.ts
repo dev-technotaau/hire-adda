@@ -366,8 +366,16 @@ class HiringEnquiryService {
     };
   }
 
-  /** From a form. `requester` is the signed-in user, if any. */
-  async create(input: EnquiryInput, requester: { id: string; role: Role } | null) {
+  /**
+   * From a form. `requester` is the signed-in user, if any. `skipWhatsappReceipt`
+   * is for forms that already answer on WhatsApp themselves (the WhatsApp hiring
+   * enquiry form replies in the chat), so the employer isn't told twice.
+   */
+  async create(
+    input: EnquiryInput,
+    requester: { id: string; role: Role } | null,
+    opts: { skipWhatsappReceipt?: boolean } = {}
+  ) {
     if (requester?.role === Role.CANDIDATE) {
       throw new AppError(
         'Hiring enquiries are for employers. Sign in with an employer account, or write to support.',
@@ -376,7 +384,13 @@ class HiringEnquiryService {
       );
     }
     const data = this.clean(input);
-    return this.insert(data, requester?.role === Role.EMPLOYER ? requester.id : null, null, null);
+    return this.insert(
+      data,
+      requester?.role === Role.EMPLOYER ? requester.id : null,
+      null,
+      null,
+      opts
+    );
   }
 
   /** From a support ticket that was really a hiring enquiry. */
@@ -456,7 +470,8 @@ class HiringEnquiryService {
     data: EnquiryData,
     userId: string | null,
     fromTicket: { ticketId: string; ticketNumber: string } | null,
-    actor: EnquiryActor | null
+    actor: EnquiryActor | null,
+    opts: { skipWhatsappReceipt?: boolean } = {}
   ) {
     const settings = await getSupportSettings();
     const company = data.emailDomain
@@ -547,7 +562,7 @@ class HiringEnquiryService {
       .catch((e) => logger.warn(`Hiring enquiry receipt failed: ${(e as Error).message}`));
     // A signed-in employer also hears on WhatsApp (verified number and their
     // WhatsApp setting permitting); a guest's phone carries no WhatsApp consent
-    if (userId) {
+    if (userId && !opts.skipWhatsappReceipt) {
       notificationService
         .sendWhatsappTemplate(
           userId,

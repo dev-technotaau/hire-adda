@@ -10,6 +10,8 @@
  *
  * @see https://developers.google.com/search/docs/crawling-indexing/sitemaps/news-sitemap
  */
+import { serverRenderHeaders } from '@/lib/server-api';
+
 const BASE_URL = process.env.NEXT_PUBLIC_APP_URL || 'https://hireadda.in';
 const PUBLICATION_NAME = 'Hire Adda';
 const PUBLICATION_LANGUAGE = 'en';
@@ -49,7 +51,7 @@ async function fetchRecentNews(): Promise<NewsItem[]> {
     const since = new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString();
     const res = await fetch(
       `${apiBase}/public/news?limit=1000&since=${encodeURIComponent(since)}`,
-      { next: { revalidate: 600 } },
+      { headers: serverRenderHeaders(), next: { revalidate: 600 } },
     );
     if (res.ok) {
       const body = await res.json();

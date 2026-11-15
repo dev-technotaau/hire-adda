@@ -3,6 +3,7 @@ import { generateMetadata as buildMetadata } from '@/components/common/SEO';
 import JsonLd from '@/components/seo/JsonLd';
 import { companySlugTag } from '@/lib/cache-tags';
 import { breadcrumbSchema, graph, webPageSchema } from '@/lib/json-ld';
+import { serverRenderHeaders } from '@/lib/server-api';
 
 /**
  * The write-a-review page is a client form, so its title and canonical live
@@ -28,6 +29,7 @@ async function fetchCompany(slug: string): Promise<CompanyLite | null> {
     process.env.NEXT_PUBLIC_API_URL ||
     'http://localhost:5000/api/v1';
   const res = await fetch(`${apiBase}/public/companies/${encodeURIComponent(slug)}`, {
+    headers: serverRenderHeaders(),
     next: { revalidate: 300, tags: [companySlugTag(slug)] },
   });
   if (res.status === 404) return null;

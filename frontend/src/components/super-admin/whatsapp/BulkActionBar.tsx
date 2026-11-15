@@ -15,9 +15,9 @@ import {
   Loader2,
 } from 'lucide-react';
 import { showToast } from '@/components/ui/Toast';
+import { errorMessage } from '@/lib/api';
 import { promptDialog } from '@/components/ui/dialog-service';
 import { superAdminWhatsappService as svc } from '@/services/super-admin-whatsapp.service';
-import type { ApiError } from '@/types/api';
 
 type BulkConvAction =
   | 'archive'
@@ -29,7 +29,8 @@ type BulkConvAction =
   | 'snooze'
   | 'unsnooze'
   | 'assign'
-  | 'addLabel';
+  | 'addLabel'
+  | 'removeLabel';
 
 interface BulkActionBarProps {
   /** Page-selected conversation ids. */
@@ -140,9 +141,18 @@ export default function BulkActionBar({
       ),
     onSuccess: (res) => {
       showToast.success(`Updated ${res.data?.count ?? 0} conversation(s)`);
+      // Rows already in the requested state are skipped rather than re-written,
+      // so the count can legitimately be smaller than the selection — labelling
+      // 40 threads that 12 already carried reported "Updated 28", and the
+      // operator went looking for what went wrong with the other twelve. Same
+      // line the contacts bulk bar already shows.
+      const noChange = res.data?.skippedNoChange ?? 0;
+      if (noChange > 0) {
+        showToast.info(`${noChange} already had it — left unchanged.`);
+      }
       onDone();
     },
-    onError: (e) => showToast.error((e as unknown as ApiError).message || 'Bulk action failed'),
+    onError: (e) => showToast.error(errorMessage(e, 'Bulk action failed')),
   });
 
   const count = allMatching ? totalMatching : ids.length;
@@ -300,6 +310,25 @@ export default function BulkActionBar({
           className="inline-flex items-center gap-1 rounded-md border border-[var(--border)] bg-[var(--bg)] px-2 py-1 text-[11px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] disabled:opacity-60"
         >
           <Tag className="h-3.5 w-3.5" /> Label
+        </button>
+        {/* The inverse the bar never had. A label applied to the wrong selection
+            could only be taken off one thread at a time, in the single-thread
+            editor — for a bulk action that can touch thousands. */}
+        <button
+          type="button"
+          onClick={async () => {
+            const label = (
+              await promptDialog({
+                title: 'Remove label',
+                label: 'Label to remove from the selected conversations',
+              })
+            )?.trim();
+            if (label) run('removeLabel', { label });
+          }}
+          disabled={busy}
+          className="inline-flex items-center gap-1 rounded-md border border-[var(--border)] bg-[var(--bg)] px-2 py-1 text-[11px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] disabled:opacity-60"
+        >
+          <Tag className="h-3.5 w-3.5 opacity-50" /> Unlabel
         </button>
         <button
           type="button"

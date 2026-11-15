@@ -58,7 +58,11 @@ function scopeOf(req: Request): Pick<AuditScope, 'actorType' | 'source'> {
   const path = req.originalUrl.split('?')[0];
   const webhook = PROVIDER_WEBHOOK.exec(path);
   if (webhook) return { actorType: 'WEBHOOK', source: `webhook:${webhook[1] ?? webhook[2]}` };
-  if (path.startsWith('/api/v1/partner')) return { actorType: 'API', source: 'api' };
+  // Callers with a key, not a session: the partner API, and the WhatsApp
+  // conversion postbacks a website or CRM sends (routes/super-admin-whatsapp.routes.ts)
+  if (path.startsWith('/api/v1/partner') || path.startsWith('/api/v1/whatsapp/ingest')) {
+    return { actorType: 'API', source: 'api' };
+  }
   if (/^\/api\/v1\/(super-admin|admin)(\/|$)/.test(path)) return { source: 'admin' };
   return { source: 'web' };
 }

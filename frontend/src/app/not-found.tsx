@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { FileQuestion } from 'lucide-react';
 import Button from '@/components/ui/Button';
 import Tooltip from '@/components/ui/Tooltip';
+import PageStatusMarker from '@/components/analytics/PageStatusMarker';
 import type { Metadata } from 'next';
 
 /**
@@ -28,6 +29,8 @@ export const metadata: Metadata = {
 export default function NotFound() {
   return (
     <div className="flex min-h-dvh flex-col items-center justify-center px-4">
+      {/* Visitor analytics: this page view is a 404 (Problems → pages not found) */}
+      <PageStatusMarker status={404} />
       <div className="text-center">
         <div className="bg-primary-light mx-auto mb-6 flex h-20 w-20 items-center justify-center rounded-full">
           <FileQuestion className="text-primary h-10 w-10" />

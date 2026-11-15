@@ -4,6 +4,7 @@ import type {
   SearchInsightsLists,
   SearchInsightsQuery,
   SearchInsightsSummary,
+  SearchPatterns,
   SearchRelevanceInsights,
 } from '@/types/search-insights';
 
@@ -32,6 +33,14 @@ export const searchInsightsService = {
 
   async lists(q: SearchInsightsQuery): Promise<SearchInsightsLists> {
     const { data } = await api.get<Envelope<SearchInsightsLists>>(`${BASE}/lists`, {
+      params: params(q),
+    });
+    return data.data;
+  },
+
+  /** When, how and with what people search, against the period before */
+  async patterns(q: SearchInsightsQuery): Promise<SearchPatterns> {
+    const { data } = await api.get<Envelope<SearchPatterns>>(`${BASE}/patterns`, {
       params: params(q),
     });
     return data.data;

@@ -207,3 +207,43 @@ export interface SearchRelevanceInsights {
     avgResults: number | null;
   }>;
 }
+
+/** Search patterns (16 Nov 2026): when, how and with what people search, against the period before */
+export interface SearchTotals {
+  searches: number;
+  searchers: number;
+  clicked: number;
+  clickRate: number | null;
+  nothing: number;
+  nothingRate: number | null;
+}
+
+export interface SearchPatterns {
+  now: SearchTotals;
+  before: SearchTotals;
+  change: Record<keyof SearchTotals, number | null>;
+  hours: Array<{ dow: number; hour: number; searches: number; clicked: number }>;
+  words: Array<{
+    bucket: string;
+    searches: number;
+    clickRate: number | null;
+    nothingRate: number | null;
+  }>;
+  results: Array<{ bucket: string; searches: number; clickRate: number | null }>;
+  depth: Array<{ bucket: string; searches: number; clickRate: number | null }>;
+  locations: Array<{
+    location: string;
+    searches: number;
+    people: number;
+    clickRate: number | null;
+    nothingRate: number | null;
+  }>;
+  filters: Array<{
+    key: string;
+    searches: number;
+    nothingRate: number | null;
+    clickRate: number | null;
+  }>;
+  days: Array<{ day: string; searches: number; clicked: number; before: number }>;
+  surfaces: Array<{ surface: string; dow: number; searches: number }>;
+}

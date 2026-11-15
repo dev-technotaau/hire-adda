@@ -23,6 +23,7 @@
 import logger from '../config/logger';
 import { prisma } from '../config/prisma';
 import { employerOnboardingReminder } from '../templates/email/onboarding';
+import { companyRegistrationIncompleteWhatsapp } from '../templates/whatsapp';
 
 /** The most reminders sent in one day */
 export const DAILY_CAP = 50;
@@ -44,6 +45,8 @@ interface UnfinishedEmployer {
   hasPan: boolean;
   /** Reminders sent so far */
   sent: number;
+  /** Their WhatsApp number, when they verified one (else null) */
+  whatsappTo: string | null;
 }
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -68,11 +71,33 @@ export function missingSteps(e: {
   return missing;
 }
 
+/** The same in a few words, for the WhatsApp notice: "industry and PAN" */
+export function missingInShort(e: {
+  hasCompany: boolean;
+  accountType: string | null;
+  hiringType: string | null;
+  hasIndustry: boolean;
+  hasPan: boolean;
+}): string {
+  if (!e.hasCompany) return 'company name and details';
+  const parts: string[] = [];
+  if (!e.accountType) parts.push('account type');
+  else if (e.accountType === 'COMPANY' && !e.hiringType) parts.push('hiring type');
+  if (!e.hasIndustry) parts.push('industry');
+  if (!e.hasPan) parts.push('PAN');
+  if (parts.length === 0) return 'company details';
+  if (parts.length === 1) return parts[0];
+  return `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
+}
+
 /** The employers due a reminder today, oldest sign-ups first */
 async function dueEmployers(limit: number): Promise<UnfinishedEmployer[]> {
   return prisma.$queryRaw<UnfinishedEmployer[]>`
     WITH unfinished AS (
       SELECT u.id AS "userId", u.email, u."firstName", u."createdAt",
+             CASE WHEN u."isWhatsappVerified"
+                  THEN COALESCE(NULLIF(u."whatsappNumber", ''), NULLIF(u."mobileNumber", ''))
+             END AS "whatsappTo",
              cp."companyName",
              (cp.id IS NOT NULL) AS "hasCompany",
              cp."accountType"::text AS "accountType",
@@ -111,7 +136,7 @@ async function dueEmployers(limit: number): Promise<UnfinishedEmployer[]> {
         )
     )
     SELECT "userId", email, "firstName", "companyName", "hasCompany", "accountType",
-           "hiringType", "hasIndustry", "hasPan", sent
+           "hiringType", "hasIndustry", "hasPan", sent, "whatsappTo"
     FROM unfinished
     WHERE sent < ${MAX_REMINDERS}
     ORDER BY "createdAt" ASC
@@ -143,6 +168,16 @@ export async function remindUnfinishedEmployers(
         missing,
         last: n >= MAX_REMINDERS,
       });
+      // WhatsApp with the first and the last reminder only, to a verified number
+      // (the notification service applies their settings and the inbox's opt-outs)
+      const wa =
+        employer.whatsappTo && (n === 1 || n >= MAX_REMINDERS)
+          ? companyRegistrationIncompleteWhatsapp(
+              companyName ?? 'your company',
+              missingInShort(employer),
+              '/employer/onboarding'
+            )
+          : null;
       await notificationService.send({
         userId: employer.userId,
         title: companyName ? `Finish setting up ${companyName}` : 'Finish setting up your company',
@@ -151,13 +186,22 @@ export async function remindUnfinishedEmployers(
         category: 'onboarding',
         link: '/employer/onboarding',
         metadata: { reminder: REMINDER, n },
-        channels: ['in_app', 'email'],
+        channels: wa ? ['in_app', 'email', 'whatsapp'] : ['in_app', 'email'],
         emailOptions: {
           to: employer.email,
           subject: email.subject,
           html: email.html,
           text: email.text,
         },
+        ...(wa && employer.whatsappTo
+          ? {
+              whatsappOptions: {
+                to: employer.whatsappTo,
+                templateName: wa.templateName,
+                components: wa.components,
+              },
+            }
+          : {}),
       });
       reminded += 1;
     } catch (err) {

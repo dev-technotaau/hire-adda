@@ -12,13 +12,10 @@ import {
 import { useQuery } from '@tanstack/react-query';
 import { Plus, RotateCcw, Trash2 } from 'lucide-react';
 import Button from '@/components/ui/Button';
-import Modal from '@/components/ui/Modal';
-import Select from '@/components/ui/Select';
 import { PERM } from '@/constants/permissions';
 import { xjService } from '@/services/super-admin-external-jobs.service';
 import {
   CountTabs,
-  Field,
   FilterSelect,
   Pager,
   PAGER_SIZES,
@@ -29,11 +26,10 @@ import {
   XJ,
   XjPage,
   fmtAgo,
-  fmtNum,
-  textareaCls,
   useAct,
   useCan,
 } from '@/components/super-admin/external-jobs/ui';
+import AddEmployersModal from '@/components/super-admin/external-jobs/AddEmployersModal';
 import { BoardsPanel } from '@/components/super-admin/external-jobs/BoardsPanel';
 import { ConnectRequestsPanel } from '@/components/super-admin/external-jobs/ConnectRequestsPanel';
 import { EmployerConnectionsPanel } from '@/components/super-admin/external-jobs/EmployerConnectionsPanel';
@@ -384,81 +380,7 @@ function SeedsPanel() {
           }}
         />
       )}
-      {adding && <AddSeedsModal onClose={() => setAdding(false)} />}
+      {adding && <AddEmployersModal onClose={() => setAdding(false)} />}
     </div>
-  );
-}
-
-function AddSeedsModal({ onClose }: { onClose: () => void }) {
-  const { act, busy } = useAct();
-  const [text, setText] = useState('');
-  const [scope, setScope] = useState<'INDIA' | 'GLOBAL'>('INDIA');
-  const seeds = text
-    .split('\n')
-    .map((line) => line.trim())
-    .filter(Boolean)
-    .map((line) => {
-      const [name, website] = line.split(/\s*[,\t]\s*/);
-      return { name: name?.trim() ?? '', website: website?.trim() || undefined, scope };
-    })
-    .filter((s) => s.name.length >= 2);
-
-  async function save() {
-    const res = await act('add', () => xjService.addSeeds(seeds), {
-      success: (r) =>
-        `${fmtNum(r.added)} added, ${fmtNum(r.skipped)} already known${r.refused.length ? `, ${r.refused.length} refused (job boards)` : ''}`,
-    });
-    if (res) onClose();
-  }
-
-  return (
-    <Modal
-      isOpen
-      onClose={onClose}
-      title="Add employers to fingerprint"
-      size="lg"
-      footer={
-        <div className="flex items-center justify-end gap-2">
-          <span className="mr-auto text-xs text-[var(--text-muted)]">
-            {fmtNum(seeds.length)} employer(s)
-          </span>
-          <Button variant="outline" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button
-            disabled={!seeds.length || seeds.length > 5000}
-            isLoading={busy === 'add'}
-            onClick={save}
-          >
-            Add
-          </Button>
-        </div>
-      }
-    >
-      <div className="space-y-4">
-        <Field
-          label="Employers"
-          hint="One per line: name, website. Up to 5,000. Known domains are skipped."
-        >
-          <textarea
-            rows={10}
-            className={`${textareaCls} font-mono text-xs`}
-            placeholder={'Acme Technologies, acme.com\nGlobex India, https://globex.in'}
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-          />
-        </Field>
-        <Field label="Scope">
-          <Select
-            value={scope}
-            onChange={(v) => setScope(v as 'INDIA' | 'GLOBAL')}
-            options={[
-              { value: 'INDIA', label: 'India employer' },
-              { value: 'GLOBAL', label: 'Global employer hiring in India' },
-            ]}
-          />
-        </Field>
-      </div>
-    </Modal>
   );
 }

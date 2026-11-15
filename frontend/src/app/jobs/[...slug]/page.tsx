@@ -42,6 +42,7 @@ import { getPublicJobsFaqs } from '@/data/faqs';
 import FaqSection from '@/components/common/FaqSection';
 import type { PublicJobDetailResult } from '@/services/public-jobs.service';
 import type { ExternalJobInfo } from '@/types/job';
+import { serverRenderHeaders } from '@/lib/server-api';
 
 export const revalidate = 300;
 
@@ -56,6 +57,7 @@ async function fetchJobBySlug(slug: string): Promise<PublicJobDetailResult | nul
     process.env.NEXT_PUBLIC_API_URL ||
     'http://localhost:5000/api/v1';
   const res = await fetch(`${apiBase}/public/jobs/${encodeURIComponent(slug)}`, {
+    headers: serverRenderHeaders(),
     // A job its source closed should leave quickly (task 1.18): the tag drops
     // it within seconds of the change, as the backend's own cache is
     // (cache-handler.cjs); the minute is the fallback without the shared cache.

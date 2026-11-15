@@ -5,6 +5,8 @@ import { ROUTES } from '@/constants/routes';
 import { broadcastLogout } from '@/lib/auth-channel';
 import { signOutFirebase } from '@/lib/firebase';
 import { getQueryClient } from '@/lib/query-client';
+import { forgetOutbox } from '@/lib/offline-queue';
+import { forgetDrafts } from '@/lib/wa-drafts';
 import { useAuthStore } from '@/store/auth.store';
 
 /**
@@ -90,6 +92,15 @@ export async function forceLogout(reason: SessionEndReason): Promise<void> {
     .catch(() => {});
   signOutFirebase().catch(() => {});
   getQueryClient().clear();
+  // What the service worker cached of the account (hooks/use-auth.ts logout)
+  try {
+    navigator.serviceWorker?.controller?.postMessage({ type: 'CLEAR_CACHES' });
+  } catch {
+    // No service worker: nothing was cached
+  }
+  // And the WhatsApp console's unsent replies and drafts (hooks/use-auth.ts logout)
+  forgetOutbox();
+  forgetDrafts();
   useAuthStore.getState().logout();
   broadcastLogout(reason);
   window.location.href = signInPathFor(window.location.pathname);

@@ -4,6 +4,7 @@ import { generateMetadata as buildMetadata } from '@/components/common/SEO';
 import { breadcrumbSchema, companySchema, graph } from '@/lib/json-ld';
 import type { Metadata } from 'next';
 import type { CompanyProfile } from '@/types/employer';
+import { serverRenderHeaders } from '@/lib/server-api';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api/v1';
 const INTERNAL_API_URL = process.env.BACKEND_INTERNAL_URL || API_URL;
@@ -25,7 +26,8 @@ interface LayoutProps {
  */
 async function fetchCompany(id: string): Promise<CompanyProfile | null> {
   try {
-    const res = await fetch(`${API_URL}/employers/${id}/public`, {
+    const res = await fetch(`${INTERNAL_API_URL}/employers/${id}/public`, {
+      headers: serverRenderHeaders(),
       // Cache for 10 minutes at the edge; revalidate asynchronously.
       next: { revalidate: 600 },
     });
@@ -45,6 +47,7 @@ async function fetchCompany(id: string): Promise<CompanyProfile | null> {
 async function lookupCompanySlugById(id: string): Promise<string | null> {
   try {
     const res = await fetch(`${INTERNAL_API_URL}/employers/${id}/public`, {
+      headers: serverRenderHeaders(),
       next: { revalidate: 600 },
     });
     if (!res.ok) return null;

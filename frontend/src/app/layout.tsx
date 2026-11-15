@@ -237,11 +237,13 @@ export default async function RootLayout({
     // that over (components/common/SmoothScroll.tsx), and the new page can open scrolled down.
     <html lang="en" className={inter.variable} data-scroll-behavior="smooth">
       <head>
-        {/* Frame-busting fallback for browsers that don't support CSP frame-ancestors */}
+        {/* Frame-busting fallback for browsers that don't support CSP frame-ancestors.
+            A heatmap preview (`?ha_heatmap=1`) framed by the site itself stays put:
+            the visitor analytics draws its clicks over it (src/proxy.ts). */}
         <script
           nonce={nonce}
           dangerouslySetInnerHTML={{
-            __html: `if(window.top!==window.self){window.top.location=window.self.location}`,
+            __html: `if(window.top!==window.self){var o=false;try{o=/[?&]ha_heatmap=1(&|$)/.test(location.search)&&window.top.location.origin===location.origin}catch(e){}if(!o){window.top.location=window.self.location}}`,
           }}
         />
 

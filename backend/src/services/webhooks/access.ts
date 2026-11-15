@@ -3,7 +3,7 @@ import { redis } from '../../config/redis';
 import logger from '../../config/logger';
 import { AppError } from '../../middleware/error';
 import type { TeamPermission } from '../../config/team-permissions';
-import { eventSpec, eventTeamPermission, teamPermissionLabel } from './catalog';
+import { eventSpec, eventTeamPermission, isWhatsappEvent, teamPermissionLabel } from './catalog';
 
 /**
  * Integrations show nobody more than their dashboard does (11 Nov 2026).
@@ -210,4 +210,111 @@ export async function webhookHoldReason(
     ),
   });
   return `Not sent: ${describeGap(access, need ? [need] : [], 'set this URL up')}. Someone on the team who can see this event can take the URL over in Settings → Webhooks & API, then send it again.`;
+}
+
+// ── Staff (platform) URLs ──────────────────────────────────────────────
+//
+// A URL with no company is Hire Adda's own. It sends as the admin who last set
+// its address or events (its `userId`), and only while they are an active
+// admin who still holds the permission its events need (13 Nov 2026):
+//   - the WhatsApp events (customers' numbers and messages): `whatsapp.settings.webhooks`,
+//     the WhatsApp → Webhooks page's permission. Anyone else who holds it can
+//     take the URL over there;
+//   - every other event (every company's): `integrations.manage`.
+// Before, any admin could keep one through the self-service /webhooks routes
+// with no permission at all, and it went on sending after they lost access.
+
+/** The admin permission a staff URL needs to be sent `event`. */
+export function staffEventPermission(event: string): string {
+  return isWhatsappEvent(event) ? 'whatsapp.settings.webhooks' : 'integrations.manage';
+}
+
+/** What `staffEventPermission` asks for, as people read it. */
+function staffPermissionText(permission: string): string {
+  return permission === 'whatsapp.settings.webhooks'
+    ? 'no longer manages WhatsApp webhooks'
+    : 'no longer has the "Webhooks and API keys → Switch off and resend" permission';
+}
+
+export interface StaffAccess {
+  userId: string | null;
+  name: string | null;
+  /** An active, unsuspended admin or super admin now */
+  active: boolean;
+  role: string | null;
+}
+
+const staffCache = new Map<string, { at: number; value: StaffAccess }>();
+
+/** Whether a staff URL's admin is still an active admin (cached for a minute). */
+export async function staffAccess(userId: string | null | undefined): Promise<StaffAccess> {
+  if (!userId) return { userId: null, name: null, active: false, role: null };
+  const hit = staffCache.get(userId);
+  if (hit && Date.now() - hit.at < ACCESS_TTL_MS) return hit.value;
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { firstName: true, lastName: true, role: true, isActive: true, isSuspended: true },
+  });
+  const value: StaffAccess = {
+    userId,
+    name: user ? [user.firstName, user.lastName].filter(Boolean).join(' ') || null : null,
+    active: Boolean(
+      user &&
+      user.isActive &&
+      !user.isSuspended &&
+      (user.role === 'ADMIN' || user.role === 'SUPER_ADMIN')
+    ),
+    role: user?.role ?? null,
+  };
+  if (staffCache.size >= MAX_CACHED) staffCache.clear();
+  staffCache.set(userId, { at: Date.now(), value });
+  return value;
+}
+
+/** Whether the staff URL's admin may be sent `event` now; the clause saying why not otherwise. */
+async function staffGap(access: StaffAccess, event: string): Promise<string | null> {
+  const who = access.name
+    ? `${access.name}, who set this URL up,`
+    : 'The admin who set this URL up';
+  if (!access.active || !access.userId || !access.role) {
+    return `${who} is no longer an active admin`;
+  }
+  const permission = staffEventPermission(event);
+  // Cached by the permission service (5 minutes); a lookup that fails holds it back
+  const { can } = await import('../permission.service');
+  const allowed = await can(access.userId, access.role, permission).catch(() => false);
+  return allowed ? null : `${who} ${staffPermissionText(permission)}`;
+}
+
+/** Why a staff URL holds this event back now; null to send it. */
+export async function staffWebhookHoldReason(
+  endpoint: { userId: string },
+  event: string
+): Promise<string | null> {
+  const gap = await staffGap(await staffAccess(endpoint.userId), event);
+  if (!gap) return null;
+  return isWhatsappEvent(event)
+    ? `Not sent: ${gap}. Anyone who manages WhatsApp webhooks can take the URL over on WhatsApp → Webhooks, then send it again.`
+    : `Not sent: ${gap}.`;
+}
+
+/**
+ * For WhatsApp → Webhooks: whom a URL sends as, whether it sends now, and
+ * whether the person looking can take it over (everyone there holds the
+ * permission, so anyone but its current admin).
+ */
+export async function staffAccessView(
+  endpoint: { userId: string; events: string[] },
+  viewerId: string
+) {
+  const access = await staffAccess(endpoint.userId);
+  // Every WhatsApp event needs the same permission, so one answers for all
+  const problem = endpoint.events.length ? await staffGap(access, endpoint.events[0]) : null;
+  return {
+    sendsAs: { id: endpoint.userId, name: access.name },
+    ok: problem === null,
+    heldBack: problem === null ? [] : [...endpoint.events],
+    problem,
+    canTakeOver: endpoint.userId !== viewerId,
+  };
 }

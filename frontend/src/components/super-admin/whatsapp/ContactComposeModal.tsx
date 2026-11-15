@@ -4,12 +4,13 @@ import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { X, Plus, Trash2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import DialogShell from '@/components/ui/DialogShell';
 import Input from '@/components/ui/Input';
 import Button from '@/components/ui/Button';
 import PhoneInput from '@/components/ui/PhoneInput';
 import { showToast } from '@/components/ui/Toast';
+import { errorMessage } from '@/lib/api';
 import { superAdminWhatsappService as svc } from '@/services/super-admin-whatsapp.service';
-import type { ApiError } from '@/types/api';
 
 /** Shape of the WhatsApp contacts payload entry we POST to the Cloud API. */
 interface WaContactPayload {
@@ -27,10 +28,13 @@ const MAX_PHONES = 3;
  */
 export default function ContactComposeModal({
   conversationId,
+  contextWamid,
   onClose,
   onSent,
 }: {
   conversationId: string;
+  /** WAMID this card quotes, when the reply banner was up. */
+  contextWamid?: string;
   onClose: () => void;
   onSent: () => void;
 }) {
@@ -67,7 +71,7 @@ export default function ContactComposeModal({
         ...(trimmedEmail ? { emails: [{ email: trimmedEmail, type: 'WORK' }] } : {}),
         ...(trimmedOrg ? { org: { company: trimmedOrg } } : {}),
       };
-      await svc.sendContacts(conversationId, [contact]);
+      await svc.sendContacts(conversationId, [contact], contextWamid);
     },
     onSuccess: () => {
       showToast.success('Contact sent');
@@ -75,7 +79,7 @@ export default function ContactComposeModal({
       onSent();
       onClose();
     },
-    onError: (e) => showToast.error((e as unknown as ApiError).message || 'Failed to send contact'),
+    onError: (e) => showToast.error(errorMessage(e, 'Failed to send contact')),
   });
 
   const submit = () => {
@@ -85,7 +89,7 @@ export default function ContactComposeModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+    <DialogShell onClose={onClose} label="Send a contact">
       <div className="flex max-h-[90dvh] w-full max-w-md flex-col rounded-xl bg-white shadow-xl">
         <div className="flex items-center justify-between border-b border-[var(--border)] p-6 pb-4">
           <h2 className="text-lg font-bold text-[var(--text)]">Send a contact</h2>
@@ -171,6 +175,6 @@ export default function ContactComposeModal({
           </Button>
         </div>
       </div>
-    </div>
+    </DialogShell>
   );
 }

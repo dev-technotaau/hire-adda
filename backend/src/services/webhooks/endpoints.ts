@@ -16,8 +16,10 @@ import {
   ALL_EVENT_KEYS,
   COMPANY_EVENT_KEYS,
   TEST_EVENT,
+  WHATSAPP_EVENT_KEYS,
   envelope,
   eventSpec,
+  isWhatsappEvent,
   publicCatalog,
 } from './catalog';
 import { getWebhookSettings, RETRY_SCHEDULE_MINUTES } from './settings';
@@ -28,6 +30,7 @@ import { invalidateEndpointIndex, newDeliveryId, newEventId } from './emit';
 import {
   clearHeldNotice,
   describeGap,
+  staffAccessView,
   eventLabels,
   eventsNeeding,
   missingForEvents,
@@ -52,6 +55,14 @@ import {
  * it carries, a URL sends as the person who last set its address or events
  * (`userId`), and a message's body is shown and sent again only to people
  * who may see it.
+ *
+ * Three scopes (13 Nov 2026):
+ *  - 'company': a company's URLs, every company event;
+ *  - 'staff': an admin's own platform URLs (every company's events, never the
+ *    WhatsApp ones), for an admin with `integrations.manage`;
+ *  - 'whatsapp': Hire Adda's URLs for the WhatsApp events, shared by everyone
+ *    with `whatsapp.settings.webhooks` (WhatsApp → Webhooks; the route checks
+ *    the permission). Such a URL takes WhatsApp events only.
  */
 
 export type WebhookScope =
@@ -63,7 +74,13 @@ export type WebhookScope =
       /** What the person may do and see in the company (their team permissions) */
       permissions: TeamPermission[];
     }
-  | { kind: 'staff'; actorUserId: string };
+  | { kind: 'staff'; actorUserId: string }
+  | { kind: 'whatsapp'; actorUserId: string };
+
+/** WhatsApp → Webhooks: the person must hold `whatsapp.settings.webhooks` (the route checks). */
+export function whatsappScope(user: { id: string }): WebhookScope {
+  return { kind: 'whatsapp', actorUserId: user.id };
+}
 
 /** Whose URLs this person manages: their company's, or (staff) their own platform ones. */
 export async function scopeOf(user: { id: string; role: string }): Promise<WebhookScope> {
@@ -96,9 +113,20 @@ export async function scopeOf(user: { id: string; role: string }): Promise<Webho
 }
 
 function scopeWhere(scope: WebhookScope): Prisma.WebhookEndpointWhereInput {
-  return scope.kind === 'company'
-    ? { companyId: scope.companyId }
-    : { companyId: null, userId: scope.actorUserId };
+  switch (scope.kind) {
+    case 'company':
+      return { companyId: scope.companyId };
+    case 'whatsapp':
+      // Shared: every Hire Adda URL for the WhatsApp events, whoever set it up
+      return { companyId: null, events: { hasSome: WHATSAPP_EVENT_KEYS } };
+    default:
+      // The admin's own, which never carry the WhatsApp events
+      return {
+        companyId: null,
+        userId: scope.actorUserId,
+        NOT: { events: { hasSome: WHATSAPP_EVENT_KEYS } },
+      };
+  }
 }
 
 async function assertIncluded(scope: WebhookScope): Promise<void> {
@@ -119,15 +147,28 @@ function eventsProblem(message: string): AppError {
   return err;
 }
 
+const STAFF_EVENT_KEYS = ALL_EVENT_KEYS.filter((e) => !isWhatsappEvent(e));
+
 function allowedEvents(scope: WebhookScope): readonly string[] {
-  return scope.kind === 'staff' ? ALL_EVENT_KEYS : COMPANY_EVENT_KEYS;
+  switch (scope.kind) {
+    case 'company':
+      return COMPANY_EVENT_KEYS;
+    case 'whatsapp':
+      return WHATSAPP_EVENT_KEYS;
+    default:
+      return STAFF_EVENT_KEYS;
+  }
 }
 
 function checkEvents(scope: WebhookScope, events: string[]): string[] {
   const allowed = new Set(allowedEvents(scope));
   const unknown = events.filter((e) => !allowed.has(e));
   if (unknown.length) {
-    throw eventsProblem(`Not an event you can receive: ${unknown.join(', ')}`);
+    throw eventsProblem(
+      unknown.some(isWhatsappEvent) && scope.kind !== 'whatsapp'
+        ? `The WhatsApp events are Hire Adda's own: their URLs are kept on WhatsApp → Webhooks (${unknown.join(', ')})`
+        : `Not an event you can receive here: ${unknown.join(', ')}`
+    );
   }
   const unique = [...new Set(events)];
   if (unique.length === 0) throw eventsProblem('Choose at least one event.');
@@ -179,7 +220,26 @@ async function hourlyLimit(key: string, limit: number, what: string): Promise<vo
 }
 
 const scopeKey = (scope: WebhookScope) =>
-  scope.kind === 'company' ? `co:${scope.companyId}` : `st:${scope.actorUserId}`;
+  scope.kind === 'company'
+    ? `co:${scope.companyId}`
+    : scope.kind === 'whatsapp'
+      ? `wa:${scope.actorUserId}`
+      : `st:${scope.actorUserId}`;
+
+/** Why a URL switched off from Webhooks & API can't be switched on here. */
+function staffDisabledError(scope: WebhookScope): AppError {
+  return scope.kind === 'company'
+    ? new AppError(
+        'Hire Adda switched this URL off, so only our team can switch it back on. Contact support.',
+        403,
+        'WEBHOOK_STAFF_DISABLED'
+      )
+    : new AppError(
+        'This URL was switched off in Webhooks & API, so it is switched back on there.',
+        403,
+        'WEBHOOK_STAFF_DISABLED'
+      );
+}
 
 export type EndpointState = 'ACTIVE' | 'FAILING' | 'OFF' | 'AUTO_DISABLED' | 'STAFF_DISABLED';
 
@@ -204,6 +264,7 @@ type EndpointWithCreator = WebhookEndpoint & {
  * everything it sends).
  */
 async function accessView(scope: WebhookScope, e: WebhookEndpoint) {
+  if (scope.kind === 'whatsapp') return staffAccessView(e, scope.actorUserId);
   if (scope.kind !== 'company' || !e.companyId) return null;
   const access = await personAccess(e.userId, e.companyId);
   const missing = access.active ? missingForEvents(e.events, access.permissions) : [];
@@ -314,10 +375,13 @@ export async function getEndpoint(scope: WebhookScope, id: string) {
  * choose each one (their role shows them what it carries).
  */
 export function catalogFor(scope: WebhookScope) {
-  const catalog = publicCatalog({ includeStaffOnly: scope.kind === 'staff' });
+  const catalog = publicCatalog({ includeStaffOnly: scope.kind !== 'company' });
+  const offered = new Set(allowedEvents(scope));
   return {
     ...catalog,
-    events: catalog.events.map((e) => ({ ...e, allowed: lacking(scope, [e.key]).length === 0 })),
+    events: catalog.events
+      .filter((e) => offered.has(e.key))
+      .map((e) => ({ ...e, allowed: lacking(scope, [e.key]).length === 0 })),
   };
 }
 
@@ -403,6 +467,13 @@ export async function updateEndpoint(
   const added = events.filter((e) => !endpoint.events.includes(e));
   // A new address, new events or taking it over: from now on it sends as this
   // person, so they must see everything it sends (removing events needs nothing)
+  // Shared WhatsApp URLs, like a company's, send as whoever last set them
+  // (everyone here holds the permission, so there is nothing more to check)
+  if (scope.kind === 'whatsapp' && (urlChanged || added.length > 0 || input.takeOver)) {
+    if (endpoint.userId !== scope.actorUserId) {
+      data.user = { connect: { id: scope.actorUserId } };
+    }
+  }
   if (scope.kind === 'company' && (urlChanged || added.length > 0 || input.takeOver)) {
     const missing = lacking(scope, events);
     if (missing.length > 0) {
@@ -429,13 +500,7 @@ export async function updateEndpoint(
   if (input.events !== undefined) data.events = events;
   if (input.description !== undefined) data.description = input.description || null;
   if (input.isActive === true && !endpoint.isActive) {
-    if (endpoint.staffDisabledAt) {
-      throw new AppError(
-        'Hire Adda switched this URL off, so only our team can switch it back on. Contact support.',
-        403,
-        'WEBHOOK_STAFF_DISABLED'
-      );
-    }
+    if (endpoint.staffDisabledAt) throw staffDisabledError(scope);
     await assertIncluded(scope);
     // A fresh start: the failures before don't count towards switching it off again
     Object.assign(data, {
@@ -515,9 +580,7 @@ export const testSchema = z.object({
 /** Send a test: the chosen event's sample (or v1's test message), marked test: true. */
 export async function sendTest(scope: WebhookScope, id: string, event?: string) {
   const endpoint = await findInScope(scope, id);
-  if (endpoint.staffDisabledAt) {
-    throw new AppError('Hire Adda switched this URL off.', 403, 'WEBHOOK_STAFF_DISABLED');
-  }
+  if (endpoint.staffDisabledAt) throw staffDisabledError(scope);
   await assertIncluded(scope);
   const settings = await getWebhookSettings();
   await hourlyLimit(`test:${scopeKey(scope)}`, settings.limits.testsPerHour, 'test messages');
@@ -728,7 +791,13 @@ export async function resendDeliveryFor(
   opts: { companyName?: string | null } = {}
 ) {
   if (endpoint.staffDisabledAt) {
-    throw new AppError('Hire Adda switched this URL off.', 403, 'WEBHOOK_STAFF_DISABLED');
+    throw new AppError(
+      endpoint.companyId
+        ? 'Hire Adda switched this URL off.'
+        : 'This URL was switched off in Webhooks & API.',
+      403,
+      'WEBHOOK_STAFF_DISABLED'
+    );
   }
   const original = await prisma.webhookDelivery.findFirst({
     where: { id: deliveryId, webhookId: endpoint.id },

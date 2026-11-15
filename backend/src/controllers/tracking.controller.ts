@@ -10,6 +10,7 @@ import { AppError } from '../middleware/error';
 import { CONVERSIONS, FORM_LABELS, FUNNELS, TRACKING_EVENTS } from '../tracking/catalog';
 import { requestTrackingContext } from '../tracking/context';
 import { recordWebEvents, trackBatchSchema } from '../tracking/ingest';
+import { geoOf } from '../tracking/visits/classify';
 import {
   activationReport,
   attributionReport,
@@ -43,6 +44,8 @@ export const record = async (req: Request, res: Response) => {
         role: req.user?.role ?? null,
         userAgent: req.get('user-agent') ?? null,
         header: requestTrackingContext(req),
+        // Where the visitor is, as Cloudflare says: no IP address is kept
+        geo: geoOf(req.headers),
       });
     } catch (error) {
       logger.warn(`Tracking events not kept: ${(error as Error).message}`);

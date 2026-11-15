@@ -130,6 +130,11 @@ export const TRACKING_EVENTS: Record<string, TrackingEventDef> = {
   tag_check: { category: 'engagement', label: 'Tags loaded' },
   consent_update: { category: 'engagement', label: 'Cookie choice saved' },
   cta_click: { category: 'engagement', label: 'Button or link clicked' },
+  // Visitor analytics (16 Nov 2026): a page's script error (its message's first
+  // words, the file and line, never what was on the page), and a window opened
+  // (a contact or enquiry form) with what opened it
+  js_error: { category: 'engagement', label: 'Script error on a page' },
+  modal_open: { category: 'engagement', label: 'Window opened (contact, enquiry…)' },
   outbound_click: { category: 'engagement', label: 'Link to another site' },
   job_save: { category: 'engagement', label: 'Job saved' },
   company_follow: { category: 'engagement', label: 'Company followed' },

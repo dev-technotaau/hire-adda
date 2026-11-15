@@ -225,4 +225,26 @@ function redirectToLogin() {
   }
 }
 
+/**
+ * The message worth SHOWING for a failed request.
+ *
+ * The validation middleware answers every bad field with the same top-level
+ * "Validation failed" and puts the specific reason — "String must contain at
+ * most 4096 character(s)" — in `errors`, which nothing rendered, so every
+ * validation failure looked identical. Only unpacked for VALIDATION_ERROR:
+ * other codes carry a message written for a person already, and their details
+ * (the admin concurrency conflict, for one) would read as gibberish in a toast.
+ * (From the WhatsApp Cloud Module.)
+ */
+export function errorMessage(err: unknown, fallback = 'Something went wrong'): string {
+  const e = err as ApiError | null;
+  if (e?.code === 'VALIDATION_ERROR' && Array.isArray(e.errors)) {
+    const first = e.errors[0] as { field?: string; message?: string } | undefined;
+    if (first?.message) {
+      return first.field ? `${first.field}: ${first.message}` : first.message;
+    }
+  }
+  return e?.message || fallback;
+}
+
 export default api;

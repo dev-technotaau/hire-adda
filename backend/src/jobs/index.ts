@@ -51,6 +51,7 @@ import './whatsapp-cron.queue';
 import './email-cron.queue';
 import './admin-pbac-cron.queue';
 import './search-upkeep.queue';
+import './visitor-analytics.queue';
 
 // Registers the recurring jobs the queue files above declared
 import { syncRecurringJobs } from './scheduler.queue';
@@ -98,6 +99,11 @@ export async function initializeWorkers(): Promise<void> {
  * Shutdown: stop workers + release leader lock.
  */
 export async function closeAllWorkers(): Promise<void> {
+  // Tell long-running batch loops to yield BEFORE we wait on them. A campaign
+  // batch can hold the worker for minutes; without this the shutdown always ran
+  // out its hard deadline and the process was killed mid-send.
+  const { beginWorkerShutdown } = await import('./whatsapp-campaign.worker');
+  beginWorkerShutdown();
   await workerLeader.shutdown();
   logger.info('BullMQ worker leader shutdown complete');
 }

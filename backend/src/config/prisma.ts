@@ -3,7 +3,9 @@ dotenv.config();
 
 import { PrismaPg } from '@prisma/adapter-pg';
 import { Prisma, PrismaClient } from '@prisma/client';
-import { Pool } from 'pg';
+import { Pool, type PoolClient } from 'pg';
+// Safe: env.ts imports only dotenv and zod, so there is no cycle back to here.
+import { env } from './env';
 
 // Ensure Decimal fields serialize as numbers in JSON responses (not strings)
 (Prisma.Decimal.prototype as any).toJSON = function () {
@@ -47,26 +49,110 @@ const createPool = () => {
     connectionString.includes('localhost') || connectionString.includes('127.0.0.1');
   const isRemote = !isLocalhost;
 
+  /**
+   * TLS, driven by DATABASE_SSL_MODE.
+   *
+   * This used to be inferred purely from "is the host localhost", always with
+   * `rejectUnauthorized: false` — encryption without authentication, so a
+   * man-in-the-middle on the path to the database still works. That is the
+   * right DEFAULT for managed providers (their certs rarely chain-verify from a
+   * bare Node client without shipping their CA), but it should be a decision,
+   * not a hardcode.
+   *
+   * `verify-full` / `verify-ca` turn on real certificate verification for
+   * deployments that can supply a trusted chain.
+   *
+   * Note this is an explicit knob now rather than a declared-and-ignored one:
+   * both the host platform and its docker env carried a DATABASE_SSL_MODE that
+   * nothing ever read.
+   */
+  const sslMode = process.env.DATABASE_SSL_MODE || (isRemote ? 'require' : 'disable');
+  const verifies = sslMode === 'verify-full' || sslMode === 'verify-ca';
+  const ssl = sslMode === 'disable' ? false : { rejectUnauthorized: verifies };
+
   const pool = new Pool({
     connectionString,
     // Keep pool small for managed DB services
-    max: parseInt(process.env.DATABASE_POOL_SIZE || '5', 10),
+    // From the VALIDATED env, not `process.env`.
+    //
+    // Reading it raw here bypassed `env.ts`, whose declared default is 10 — so
+    // the effective pool was 5 while the workers declare 27 concurrent job slots
+    // (inbound 10, webhook 5, autoreply 4, media 4, scheduler 2, campaign 1,
+    // import 1) and every API request competes for the same connections. Under a
+    // campaign that is a queue of `P2024` pool timeouts, which the send path
+    // then recorded as permanently FAILED recipients.
+    max: parseInt(env.DATABASE_POOL_SIZE, 10) || 10,
     // Don't hold idle connections — managed DB poolers may reclaim them
     idleTimeoutMillis: 30_000,
     // Allow 30s for initial connection (managed DBs can be slow to wake)
-    connectionTimeoutMillis: parseInt(process.env.DATABASE_POOL_TIMEOUT || '30', 10) * 1000,
+    // Same divergence: env.ts declares 10 seconds, this said 30.
+    connectionTimeoutMillis: (parseInt(env.DATABASE_POOL_TIMEOUT, 10) || 10) * 1000,
     // Keep connections alive
     keepAlive: true,
     keepAliveInitialDelayMillis: 10_000,
     allowExitOnIdle: false,
-    // Remote/managed PostgreSQL providers require SSL
-    ...(isRemote ? { ssl: { rejectUnauthorized: false } } : {}),
+    // TLS per DATABASE_SSL_MODE (see above).
+    ...(ssl === false ? {} : { ssl }),
   });
 
-  // Set statement timeout and validate connection on every new/reconnected client
-  pool.on('connect', (client) => {
-    client.query('SET statement_timeout = 30000').catch(() => {});
-  });
+  // Statement timeout, applied once per physical connection.
+  //
+  // This was a pool.on('connect') listener firing the SET without awaiting it.
+  // pg does not await those listeners, so the SET raced the first real query on
+  // the same client and every new connection emitted:
+  //
+  //   DeprecationWarning: Calling client.query() when the client is already
+  //   executing a query ... will be removed in pg@9.0
+  //
+  // The tidy-looking alternative — passing `options: '-c statement_timeout=...'`
+  // in the Pool config — is a DEAD END behind a pooler. Measured against the
+  // live Supabase session pooler: the startup packet is accepted, connect()
+  // succeeds, and statement_timeout stays at the 2min default. It would have
+  // read as fixed while doing nothing.
+  //
+  // So the SET stays, but is awaited before the client is handed out. pg calls
+  // connect() two ways — `await pool.connect()`, and `this.connect(callback)`
+  // from inside Pool.query() — and BOTH must keep working: handling only the
+  // promise form silently breaks every pool.query() in the app.
+  const STATEMENT_TIMEOUT_SQL = 'SET statement_timeout = 30000';
+  const APPLIED = Symbol('statementTimeoutApplied');
+  type TaggedClient = PoolClient & { [APPLIED]?: boolean };
+
+  const rawConnect = pool.connect.bind(pool) as () => Promise<PoolClient>;
+
+  const connectWithTimeout = async (): Promise<PoolClient> => {
+    const client = (await rawConnect()) as TaggedClient;
+    if (!client[APPLIED]) {
+      try {
+        await client.query(STATEMENT_TIMEOUT_SQL);
+        client[APPLIED] = true;
+      } catch {
+        // A pooler that refuses SET must not render the connection unusable —
+        // the query still runs, just under the server-side default.
+      }
+    }
+    return client;
+  };
+
+  type ConnectCallback = (err: Error | null, client?: PoolClient, release?: () => void) => void;
+  (pool as unknown as { connect: (cb?: ConnectCallback) => Promise<PoolClient> | void }).connect =
+    function (cb?: ConnectCallback) {
+      if (typeof cb === 'function') {
+        // async/await rather than .then(onOk, onErr): the two-argument form does
+        // not read as handled rejection to promise/catch-or-return, and a
+        // callback invoked inside .then() is its own lint smell.
+        void (async () => {
+          try {
+            const client = await connectWithTimeout();
+            cb(null, client, () => client.release());
+          } catch (err) {
+            cb(err as Error);
+          }
+        })();
+        return undefined;
+      }
+      return connectWithTimeout();
+    };
 
   // Handle pool-level errors: log and evict the failed client so the pool
   // replaces it with a fresh connection on the next checkout.

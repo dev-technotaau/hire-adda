@@ -69,6 +69,7 @@ import SectionBackdrop from '@/components/home/SectionBackdrop';
 import TestimonialCarousel from '@/components/common/TestimonialCarousel';
 import { HOME_TESTIMONIALS } from '@/data/testimonials';
 import { fetchCuratedCounts } from '@/services/curated.service';
+import { serverRenderHeaders } from '@/lib/server-api';
 
 export const metadata: Metadata = buildMetadata({
   title: "Hire Adda: India's Leading Job Portal & Recruitment Platform",
@@ -199,6 +200,9 @@ const homeJsonLd = graph(
 // ---------------------------------------------------------------------------
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api';
+// Through the cluster when it can, with the server-render pass (lib/server-api.ts):
+// the API limits a render's calls as one visitor otherwise, and the counters showed 0
+const INTERNAL_API_URL = process.env.BACKEND_INTERNAL_URL || API_URL;
 
 interface PublicStats {
   activeJobs: number;
@@ -223,7 +227,10 @@ const EMPTY_STATS: PublicStats = {
 
 async function fetchPublicStats(): Promise<PublicStats> {
   try {
-    const res = await fetch(`${API_URL}/public/stats`, { next: { revalidate: 600 } });
+    const res = await fetch(`${INTERNAL_API_URL}/public/stats`, {
+      headers: serverRenderHeaders(),
+      next: { revalidate: 600 },
+    });
     if (!res.ok) return EMPTY_STATS;
     const json = await res.json();
     // Over the defaults: a count the answer lacks is 0, never undefined

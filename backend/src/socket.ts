@@ -2,6 +2,7 @@ import type { Server as HttpServer } from 'http';
 import type { Socket } from 'socket.io';
 import { Server } from 'socket.io';
 import jwt from 'jsonwebtoken';
+import { verifySocketTicket } from './utils/socket-ticket';
 import { env } from './config/env';
 import logger from './config/logger';
 import { redis } from './config/redis';
@@ -11,6 +12,43 @@ import { getAccountRow, resolveImapCreds } from './services/email-account.servic
 import { watchMailbox } from './services/email-idle.service';
 import { prisma } from './config/prisma';
 import { sessionService } from './services/session.service';
+import { permissionService } from './services/permission.service';
+import {
+  markViewing,
+  clearViewing,
+  listViewers,
+  markTyping,
+  listTyping,
+} from './utils/whatsapp-presence';
+
+/** How long a staff name is reused for the viewers list (it is sent on every refresh). */
+const VIEWER_NAME_TTL_MS = 5 * 60_000;
+const viewerNameCache = new Map<string, { name: string; at: number }>();
+
+/**
+ * The viewers of a WhatsApp thread as people: presence is kept by user id
+ * (utils/whatsapp-presence.ts) and the inbox shows names.
+ */
+async function viewerNames(ids: string[]): Promise<Array<{ id: string; name: string }>> {
+  const now = Date.now();
+  const missing = ids.filter((id) => {
+    const hit = viewerNameCache.get(id);
+    return !hit || now - hit.at > VIEWER_NAME_TTL_MS;
+  });
+  if (missing.length) {
+    const users = await prisma.user
+      .findMany({
+        where: { id: { in: missing } },
+        select: { id: true, firstName: true, lastName: true, email: true },
+      })
+      .catch(() => []);
+    for (const u of users) {
+      const name = [u.firstName, u.lastName].filter(Boolean).join(' ').trim() || u.email;
+      viewerNameCache.set(u.id, { name, at: now });
+    }
+  }
+  return ids.map((id) => ({ id, name: viewerNameCache.get(id)?.name ?? 'A colleague' }));
+}
 
 let io: Server;
 
@@ -43,11 +81,23 @@ export const initSocket = (httpServer: HttpServer) => {
       return next(new Error('Authentication required'));
     }
 
-    let decoded: { userId: string; email: string; role: string; sessionId?: string };
-    try {
-      decoded = jwt.verify(token, env.JWT_SECRET) as typeof decoded;
-    } catch {
-      return next(new Error('Invalid or expired token'));
+    // A socket ticket (utils/socket-ticket.ts), what the BFF hands the page.
+    // An access token still opens one too, for pages loaded before the ticket
+    // existed (the frontend and backend roll out separately); nothing exposes
+    // the access token to page JavaScript any more.
+    let decoded: { userId: string; sessionId?: string };
+    const ticket = verifySocketTicket(token);
+    if (ticket) {
+      decoded = {
+        userId: ticket.userId,
+        ...(ticket.sessionId ? { sessionId: ticket.sessionId } : {}),
+      };
+    } else {
+      try {
+        decoded = jwt.verify(token, env.JWT_SECRET) as typeof decoded;
+      } catch {
+        return next(new Error('Invalid or expired token'));
+      }
     }
 
     // The same checks as `protect`: a token that's still unexpired doesn't
@@ -87,24 +137,89 @@ export const initSocket = (httpServer: HttpServer) => {
     const sessionId = (socket as any).sessionId as string | null;
     if (sessionId) socket.join(`session:${sessionId}`);
 
-    // Super-admins / admins auto-join the WhatsApp inbox room for live updates;
-    // opening a thread additionally joins a per-conversation room.
     const userRole = (socket as any).userRole;
-    if (userRole === 'SUPER_ADMIN' || userRole === 'ADMIN') {
-      socket.join('wa:inbox');
-      // Email replies inbox — same auto-join pattern; opening a thread joins a
-      // per-thread room for live message/status updates.
+    const isStaff = userRole === 'SUPER_ADMIN' || userRole === 'ADMIN';
+    if (isStaff) {
+      // Email replies inbox — opening a thread joins a per-thread room for live
+      // message/status updates.
       socket.join('email:inbox');
     }
-    socket.on('wa:open', (conversationId: string) => {
-      if (typeof conversationId === 'string' && conversationId) {
-        socket.join(`wa:conv:${conversationId}`);
+
+    // ── WhatsApp inbox ──
+    // The inbox room and the per-conversation rooms carry message content, so
+    // they are for admins who may read the inbox (`whatsapp.inbox.view`, what
+    // the REST inbox needs), not every admin — and never anyone else: a
+    // conversation's room was joinable by any signed-in user who sent its id.
+    const waAccess: Promise<boolean> = isStaff
+      ? permissionService.can(userId, userRole, 'whatsapp.inbox.view').catch(() => false)
+      : Promise.resolve(false);
+    void (async () => {
+      try {
+        if ((await waAccess) && socket.connected) await socket.join('wa:inbox');
+      } catch {
+        // A live-update convenience: the inbox still loads over REST
       }
+    })();
+
+    /**
+     * Which thread this connection has open, so a disconnect can clean up: a
+     * closed laptop never sends `wa:close`, and the viewer would otherwise be
+     * reported until the presence TTL lapsed. (Who else is viewing a thread is
+     * from the WhatsApp Cloud Module: two agents answering one customer at once
+     * sent them the same answer twice, or two different ones.)
+     */
+    let viewing: string | null = null;
+
+    /** Mark or clear this viewer on a thread, then tell everyone in its room. */
+    const updatePresence = async (conversationId: string, present: boolean): Promise<void> => {
+      try {
+        if (present) await markViewing(conversationId, userId);
+        else await clearViewing(conversationId, userId);
+        const viewers = await viewerNames(await listViewers(conversationId));
+        const replying = await viewerNames(await listTyping(conversationId));
+        io?.to(`wa:conv:${conversationId}`).emit('wa:viewers', {
+          conversationId,
+          viewers,
+          replying,
+        });
+      } catch {
+        // Presence is a courtesy: a Redis hiccup must not reach the socket
+      }
+    };
+
+    socket.on('wa:open', (conversationId: string) => {
+      if (typeof conversationId !== 'string' || !conversationId) return;
+      void (async () => {
+        try {
+          if (!(await waAccess) || socket.disconnected) return;
+          await socket.join(`wa:conv:${conversationId}`);
+          viewing = conversationId;
+          await updatePresence(conversationId, true);
+        } catch (e) {
+          logger.debug(`wa:open not joined: ${(e as Error).message}`);
+        }
+      })();
+    });
+    // Refreshes the presence entry without re-joining: it expires on its own so
+    // a dead session cannot be reported as a live colleague, and a tab that is
+    // still open says so periodically.
+    socket.on('wa:viewing', (conversationId: string) => {
+      if (typeof conversationId !== 'string' || !conversationId) return;
+      if (conversationId !== viewing) return;
+      void updatePresence(conversationId, true);
+    });
+    // Typing a reply in the thread this connection has open (refreshed while typing)
+    socket.on('wa:typing', (conversationId: string) => {
+      if (typeof conversationId !== 'string' || !conversationId) return;
+      if (conversationId !== viewing) return;
+      void markTyping(conversationId, userId).then(() => updatePresence(conversationId, true));
     });
     socket.on('wa:close', (conversationId: string) => {
-      if (typeof conversationId === 'string' && conversationId) {
-        socket.leave(`wa:conv:${conversationId}`);
-      }
+      if (typeof conversationId !== 'string' || !conversationId) return;
+      void socket.leave(`wa:conv:${conversationId}`);
+      if (viewing !== conversationId) return;
+      viewing = null;
+      void updatePresence(conversationId, false);
     });
     socket.on('email:open', (threadId: string) => {
       if (typeof threadId === 'string' && threadId) socket.join(`email:thread:${threadId}`);
@@ -179,8 +294,33 @@ export const initSocket = (httpServer: HttpServer) => {
       logger.info(`Client disconnected: ${socket.id}`);
       for (const unwatch of mailboxUnsubs.values()) unwatch();
       mailboxUnsubs.clear();
+      // Announce the departure now rather than leaving colleagues to wait out
+      // the TTL looking at a warning about somebody who has gone.
+      if (viewing) {
+        const left = viewing;
+        viewing = null;
+        void updatePresence(left, false);
+      }
       if (userId) {
         markUserOffline(userId).catch(() => {});
+      }
+      // Their last console closed: they take no new chats until they say so
+      // (a minute's grace, so a reload or a dropped connection does not count)
+      if (userId) {
+        const who = userId;
+        setTimeout(() => {
+          void (async () => {
+            try {
+              const still = await io?.in(`user:${who}`).fetchSockets();
+              if (!still || still.length === 0) {
+                const { markAgentOffline } = await import('./services/whatsapp-routing.service');
+                await markAgentOffline(who);
+              }
+            } catch {
+              // A convenience: an agent can always set their own status
+            }
+          })();
+        }, 60_000);
       }
     });
 
@@ -200,4 +340,20 @@ export const getIO = () => {
     throw new Error('Socket.io not initialized!');
   }
   return io;
+};
+
+/**
+ * Disconnect every client and release the server's grip on the HTTP listener.
+ * Called during graceful shutdown: Socket.IO holds upgraded connections open
+ * for good, so without it `server.close()` never finishes while a tab is open.
+ */
+export const closeSocket = async (): Promise<void> => {
+  if (!io) return;
+  await new Promise<void>((resolve) => {
+    void io.close(() => resolve());
+    // Socket.IO's close callback waits on the underlying engine; don't let a
+    // wedged client turn shutdown into a hang.
+    setTimeout(resolve, 5000).unref();
+  });
+  logger.info('Socket.IO closed');
 };

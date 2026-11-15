@@ -610,6 +610,11 @@ visibility, and the engineering standards behind the build.
 - [22.16 Analytics](#2216-analytics)
 - [22.17 Security, compliance and reliability](#2217-security-compliance-and-reliability)
 - [22.18 The optional Chatwoot bridge](#2218-the-optional-chatwoot-bridge)
+- [22.19 Catalog, cart and orders](#2219-catalog-cart-and-orders)
+- [22.20 Bot flows](#2220-bot-flows)
+- [22.21 WhatsApp Flows](#2221-whatsapp-flows)
+- [22.22 WhatsApp webhooks](#2222-whatsapp-webhooks)
+- [22.23 System status and notices](#2223-system-status-and-notices)
 
 **[23. The Email Marketing Suite](#23-the-email-marketing-suite)**
 
@@ -1768,7 +1773,7 @@ A meaningful amount of the platform works for people who have never signed up.
 | Employment referees  | A previous employer named on a candidate's employment verification receives an email with confirm and deny links and can answer without ever creating an account                                                |
 | WhatsApp opt-in      | Consent to WhatsApp messaging from a public opt-in page                                                                                                                                                         |
 | Email recipients     | Open, click and unsubscribe from campaign email through signed one-click links that require no login                                                                                                            |
-| Short links          | Follow a tracked WhatsApp short link, whose click is recorded before the redirect                                                                                                                               |
+| Short links          | Follow a tracked WhatsApp link: the customer is sent on at once and a person's click recorded after; a switched-off or unknown link shows a branded page                                                        |
 
 ### 2.8 How accounts are created
 
@@ -3762,7 +3767,7 @@ register. Signed-in users pass through untouched.
 
 The prompts themselves were redesigned in November 2026. Between the results sits a soft gradient card with an animated illustration and three short benefits. After the thirtieth result comes a bold banner with a padlock opening over the waiting jobs, and the sidebar has a card with a ringing bell. Under that sidebar card sits a Premium card that always shows the candidate plan on sale at that moment, with its price, validity and main benefits. It appears for guests and for candidates who don't have the plan yet.
 
-The public job listing and a signed-in candidate's Find Jobs page also suggest filters between the results: a minimum salary (₹3 lakh a year and up, through ₹25 lakh) after the fourth job, and a way of working (remote, hybrid or on site) further down. Each is applied with one tap, and either can be hidden. After the twelfth job it asks, once a visit, "How relevant do you find these jobs?", with three answers: not useful, neutral and very useful. Every answer is tied to the exact search on screen and counted on the super-admin Search insights page, under Relevance feedback. That page shows how the answers split, a net score, a daily chart, and the searches people found least useful, which are the ones whose results need work first.
+The public job listing and a signed-in candidate's Find Jobs page also suggest filters between the results: a minimum salary (₹3 lakh a year and up, through ₹25 lakh) after the fourth job, and a way of working (remote, hybrid or on site) further down. Each is applied with one tap, and either can be hidden. After the twelfth job it asks, once a visit, "How relevant do you find these jobs?", with three answers: not useful, neutral and very useful. Every answer is tied to the exact search on screen and counted on the super-admin Search insights page, under Relevance feedback. That page shows how the answers split, a net score, a daily chart, and the searches people found least useful, which are the ones whose results need work first. Its Patterns & heatmaps view (16 November 2026) shows when people search (day of the week against hour), on which search, how many words they type, how many results they find, how far into the results they go, the places and filters they search with, and the searches day by day against the period before.
 
 Response caches are fragmented by sign-in state, so a guest can never be served a signed-in
 user's uncapped response, and a signed-in user can never be served a capped one.
@@ -12058,19 +12063,20 @@ A few design decisions run through everything above, and they are worth stating 
 Hire Adda runs a complete WhatsApp Business operation on Meta's official WhatsApp Cloud API. This
 is not a notification plug-in bolted onto the side of the product. It is a full customer
 messaging suite: a live shared team inbox, a template library kept in step with Meta, broadcast
-and drip campaigns, audience segments, keyword automation, an interactive FAQ menu, opt-in and
-opt-out compliance, media archival, tracked short links, conversion attribution, and two
-independent analytics stacks — Hire Adda's own figures and Meta's official ones.
+and drip campaigns, audience segments, keyword automation, multi-step bot flows, an interactive FAQ
+menu, in-chat forms, a product catalog, opt-in and opt-out compliance, media archival, tracked short
+links, conversion attribution, and two independent analytics stacks — Hire Adda's own figures and
+Meta's official ones.
 
 Two distinct paths share the same connected business number.
 
 **The platform's own messages.** Hire Adda messages candidates and employers automatically —
 one-time passwords, job alerts, application updates, billing receipts, security alerts. These
-use a fixed library of 45 pre-approved Meta templates. No human is involved.
+use a fixed library of 66 pre-approved Meta templates (section 22.5). No human is involved.
 
-**The business messaging console.** Staff work in a full messaging product — inbox, contacts,
-templates, campaigns, platform users, analytics, settings — behind mandatory two-factor
-authentication and a fine-grained permission map.
+**The business messaging console.** Staff work in a full messaging product — inbox, templates,
+contacts, platform users, campaigns, scheduled messages, analytics, WhatsApp Flows, webhooks and
+settings — behind mandatory two-factor authentication and a fine-grained permission map.
 
 Both paths converge on one sender and one receiver. There is exactly one place where a message
 leaves Hire Adda for Meta, and exactly one place where Meta's callbacks enter. Every message,
@@ -12081,42 +12087,66 @@ conversation history and the same audit trail.
 
 ### 22.1 The capability inventory
 
-| Capability                    | Who it serves               | What it does                                                                                                    |
-| ----------------------------- | --------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| Shared team inbox             | Support and marketing staff | Three-pane live inbox for every WhatsApp conversation, with assignment, status, labels, snooze and archive      |
-| 24-hour service window        | Compliance, agents          | Enforces Meta's free-form messaging rule and offers the correct alternative when it closes                      |
-| Template library              | Marketing, operations       | Mirrors Meta's approved templates, with in-app authoring, approval status and per-template performance          |
-| Broadcast campaigns           | Marketing                   | One approved template to a defined audience, throttled, costed, tracked to conversion                           |
-| A/B testing                   | Marketing                   | Two or more weighted template variants inside one broadcast, with per-variant results                           |
-| Automated sequences           | Marketing, re-engagement    | Multi-step drip journeys with delays and branch conditions                                                      |
-| Audience segments             | Marketing                   | Named, reusable audience filters shared by contacts and campaigns                                               |
-| Scheduled messages            | Agents                      | Queue a text or template on a specific conversation for a future moment                                         |
-| Canned replies                | Agents                      | A shared library of quick-reply snippets in the composer                                                        |
-| Keyword automation            | Support                     | Rules that answer defined words automatically, by text or by template                                           |
-| Interactive FAQ menu          | Customers                   | A tappable list of common questions and answers                                                                 |
-| Auto-reply and business hours | Support                     | Welcome and away messages governed by a per-day opening schedule                                                |
-| Opt-in and opt-out            | Compliance                  | Self-serve consent, keyword opt-out, and a global do-not-contact list                                           |
-| Media                         | Agents, customers           | Photos, video, audio, voice notes, documents, location and contact cards, archived durably                      |
-| Tracked short links           | Marketing                   | Click-through measurement on links inside outbound messages                                                     |
-| Conversions                   | Management                  | Revenue attribution against the campaign that produced it                                                       |
-| Analytics                     | Management                  | Volume, delivery, reading, cost, agent productivity, response times, satisfaction, plus Meta's official numbers |
-| Data rights                   | Compliance                  | Per-contact data export and irreversible erasure                                                                |
+| Capability                    | Who it serves               | What it does                                                                                                                  |
+| ----------------------------- | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Connected numbers             | Operations                  | Connect, test and switch between WhatsApp numbers, and edit the profile customers see                                         |
+| Shared team inbox             | Support and marketing staff | Three-pane live inbox for every WhatsApp conversation, with assignment, status, labels, snooze, pins and archive              |
+| 24-hour service window        | Compliance, agents          | Enforces Meta's free-form messaging rule and offers the correct alternative when it closes                                    |
+| Template library              | Marketing, operations       | Mirrors Meta's approved templates, with in-app authoring, drafts, editing, approval status and per-template performance       |
+| Broadcast campaigns           | Marketing                   | One approved template to a defined audience, checked with Meta first, throttled, costed, tracked to conversion                |
+| A/B testing                   | Marketing                   | Two or more weighted template variants inside one broadcast, with a test sample, significance and a declared winner           |
+| Automated sequences           | Marketing, re-engagement    | Multi-step drip journeys with delays and branch conditions                                                                    |
+| Audience segments             | Marketing                   | Named, reusable audience filters and rules shared by contacts and campaigns                                                   |
+| Scheduled messages            | Agents                      | Queue a text, file or template on a specific conversation for a future moment, with one page listing them all                 |
+| Canned replies                | Agents                      | A shared library of saved replies, each any WhatsApp message, sent from the composer or picked by typing "/"                  |
+| Keyword automation            | Support                     | Rules that answer defined words automatically, by text or by template, or hand the conversation to a person                   |
+| Bot flows                     | Support, marketing          | Multi-step automated conversations and nested menus that ask questions, branch, save answers and hand off to a person         |
+| Interactive FAQ menu          | Customers                   | A tappable list of common questions and answers                                                                               |
+| Ice breakers and commands     | Customers                   | Suggested first messages and slash commands offered before a customer has typed anything                                      |
+| Auto-reply and business hours | Support                     | Welcome and away messages governed by an opening schedule with holiday dates                                                  |
+| Opt-in and opt-out            | Compliance                  | Self-serve consent, keyword opt-out and opt-back-in, and a global do-not-contact list checked on every send                   |
+| Media                         | Agents, customers           | Photos, video, audio, voice notes, documents, location and contact cards, archived durably                                    |
+| Catalog and orders            | Sales, agents               | Product messages from a bound Meta catalog, with customers' carts arriving as orders                                          |
+| WhatsApp Flows                | Marketing, support          | Meta's in-chat forms, created, published and tracked from the console, plus three live ready-made forms                       |
+| Tracked links                 | Marketing                   | A library of links made once and used in any message, each click credited to the person who received it                       |
+| Conversions                   | Management                  | Revenue attribution against the campaign that produced it, recorded in the console or reported by another system              |
+| Analytics                     | Management                  | Volume, delivery, reading, cost, agent productivity, response times, satisfaction, segments, cohorts, plus Meta's own numbers |
+| Data rights                   | Compliance                  | Per-contact data export and irreversible erasure                                                                              |
+| Outgoing webhooks             | Integrations                | WhatsApp events sent, signed, to Hire Adda's own systems                                                                      |
+| System status and notices     | Operations                  | Queue, worker and webhook health, plus Meta's account notices on every staff screen                                           |
+
+**The settings page** groups its sections under six tabs. The open tab is kept in the page
+address, so a reload, the Back button or a shared link opens the same tab. Switching tabs keeps
+any edit not yet saved.
+
+| Tab               | What it holds                                                                                                                                |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Numbers & profile | Connected numbers, the business profile, the catalog and cart, the display name and blue tick, QR codes and chat links, the Flows key        |
+| Replies & rules   | Auto-reply, business hours, opt-out and opt-in keywords, the opt-out confirmation, frequency and retention                                   |
+| Bots & menus      | Ice breakers, commands and the welcome-message hook, bot flows, keyword rules, the FAQ menu                                                  |
+| Marketing & ads   | What a click-to-WhatsApp ad shows first, the Marketing Messages API, the Conversions API, the keys a website or CRM reports conversions with |
+| Inbox & audiences | The inbox sound and desktop notifications, saved replies, the suppression list, saved segments                                               |
+| System & health   | System status, inbound webhook health and the raw-event viewer, media whose archive failed (counted on the tab), the Chatwoot bridge status  |
+
+Numbers & profile, the number's ice breakers and commands, and what its ads show first appear only
+to staff allowed to see the connected numbers.
 
 ---
 
 ### 22.2 The connected business number
 
-Hire Adda models the connected WhatsApp number as a first-class record, so more than one number
-can coexist even though production runs a single one. The number carries its display name, its
-displayed phone number, whether it is active, and whether it is the default.
+Hire Adda models each connected WhatsApp number as a first-class record. Production runs a single
+number, but staff can connect more from the settings page without a redeploy. A number carries its
+display name, its displayed phone number, whether it is active, and whether it is the default.
 
 Two figures from Meta matter commercially, and Hire Adda tracks both.
 
 **Quality rating.** Meta grades a business number green, yellow or red based on how recipients
 react to its messages. A red rating restricts sending and eventually suspends it. The rating is
-pulled from Meta every fifteen minutes, is also pushed to Hire Adda the moment Meta changes it,
-is written into a monitoring gauge that raises an alert when it goes red, and is stored as a
-snapshot so the console can draw a quality trend line over time.
+pulled from Meta every fifteen minutes for every active number, is also pushed to Hire Adda the
+moment Meta changes it, is written into a monitoring gauge (for the default number) that raises an
+alert when it stays yellow for an hour or turns red, and is stored as a snapshot whenever the
+rating or tier changes, so the console can draw a quality trend line over time.
 
 **Messaging tier.** This is the daily ceiling on how many unique people the number may message.
 The settings page translates Meta's two schemes into plain terms:
@@ -12142,6 +12172,37 @@ normally, every WhatsApp entry point becomes a no-op instead of an error, and th
 plainly that the channel is not configured. There is also a runtime switch that turns automatic
 WhatsApp notifications off across the platform without a redeploy.
 
+#### Connecting and managing numbers
+
+Staff connect a number by its Meta phone-number ID. A number on Hire Adda's own WhatsApp Business
+Account sends with the server's access token; a number on another account carries its own token,
+which is stored encrypted and can be replaced at any time. The first number connected becomes the
+default automatically, any active number can be made the default, and the default cannot be
+deactivated until another number takes its place. Every change is audited.
+
+Customers are always answered from the number they wrote to. Campaigns and conversations started
+from the console go out from the default number, and once more than one number is connected, the
+new-conversation dialog asks which number to send from and the inbox and analytics gain a number
+filter. The platform's own automated messages are not affected: they always go out from the number
+set in the server configuration.
+
+Each number's card shows its messaging tier, its quality rating, Meta's own send-eligibility status
+and when its access token expires. A token Meta has rejected, or one that expires within seven
+days, is flagged with a plain instruction to replace it with a permanent system-user token — the
+kind of failure that otherwise appears only as a screen of failed messages. A **test connections**
+button asks Meta to confirm every number and names the reason whenever Meta refuses one.
+
+#### The profile customers see
+
+The settings page edits what a customer sees when they tap the business name in WhatsApp: the about
+line (up to 139 characters), the description (up to 512), the address, an email address, up to two
+websites, the business category and the profile photo. Changes apply to the default number and are
+read back from Meta after saving, so the form always shows what customers actually see.
+
+The same section registers a number for the Cloud API with its six-digit two-step PIN — the step a
+newly migrated number needs — changes the PIN on its own, or deregisters a number while keeping its
+conversation history. The PIN goes straight to Meta and is never stored. Every change is audited.
+
 ---
 
 ### 22.3 The shared team inbox
@@ -12154,32 +12215,46 @@ list, message thread and details panel, collapsing to a single pane on a phone.
 Fifty conversations at a time, refreshed automatically every sixty seconds and updated live the
 instant something happens. Filters:
 
-| Control          | What it does                                                               |
-| ---------------- | -------------------------------------------------------------------------- |
-| Search           | Matches contact name or phone number, applied after a short typing pause   |
-| Search messages  | Widens the search to the text inside every message in the thread           |
-| Unread only      | Shows only conversations with unread inbound messages                      |
-| Include archived | Brings archived conversations back into view                               |
-| Status           | All, Open, Pending or Resolved                                             |
-| Assignee         | Anyone, assigned to me, or unassigned                                      |
-| Platform         | All contacts, only Hire Adda account holders, or only off-platform numbers |
+| Control         | What it does                                                                                        |
+| --------------- | --------------------------------------------------------------------------------------------------- |
+| Search          | Matches contact name or phone number, applied after a short typing pause                            |
+| Search messages | Also matches message text from the last 90 days, and opens the conversation at the matching message |
+| Unread only     | Shows only conversations with unread inbound messages                                               |
+| Awaiting reply  | Shows only conversations where the customer is still waiting on a reply from us                     |
+| Scope           | Active, snoozed, archived, or all conversations                                                     |
+| Status          | All, Open, Pending or Resolved                                                                      |
+| Assignee        | Anyone, assigned to me, or unassigned                                                               |
+| Platform        | All contacts, only Hire Adda account holders, or only off-platform numbers                          |
+| Label           | Any label in use                                                                                    |
+| Last activity   | A from-and-to date range                                                                            |
+| Number          | One connected number, shown once more than one is connected                                         |
+| Sort            | Newest first, oldest first, or waiting longest                                                      |
+
+Every filter is kept in the page address, so a filtered queue can be bookmarked, shared with a
+colleague or opened in a second tab, and the browser's Back button steps back through filter
+changes. A **clear filters** control returns to the full inbox, and every conversation has a link
+of its own.
 
 Each row shows the contact's picture where one exists, the name in bold when unread, a
 verification mark for contacts who hold a Hire Adda account, a block mark where the contact is
 blocked, an archived chip, the last message preview with WhatsApp's formatting marks stripped out,
-the time, and an unread count. The sidebar carries a live total of unread messages across every
-conversation.
+the time, and an unread count. It also shows the conversation's triage state — pinned, its status,
+the assignee by name, its labels and any snooze time — so nobody has to open a thread to see
+whether a colleague is already on it. Up to twenty conversations can be pinned to the top. The list
+can be worked from the keyboard with the arrow keys or J and K, Home, End and Enter. The sidebar
+carries a live total of unread messages across every conversation.
 
 The filters that build this list are the same filters used by "select all matching", so a bulk
 action always operates on exactly the set the agent can see.
 
 #### Bulk actions
 
-Ten actions apply either to the rows an agent has ticked or to every conversation matching the
+Eleven actions apply either to the rows an agent has ticked or to every conversation matching the
 current filters: archive, unarchive, resolve, reopen, mark pending, mark read, snooze, unsnooze,
-assign and add a label. Each runs as a single database operation rather than a row-by-row loop, so
-a large selection completes as one step. A selection may cover up to 20,000 conversations by
-explicit tick, or an unlimited number by filter.
+assign, add a label and remove a label. Each runs as set-based database writes of up to 5,000
+conversations at a time rather than a row-by-row loop, so even a large selection completes in a few
+steps. A selection may cover up to 20,000
+conversations by explicit tick, or an unlimited number by filter.
 
 #### Reading a thread
 
@@ -12191,37 +12266,60 @@ agent is already near the bottom or sent the message themselves; otherwise a flo
 jump-to-latest button appears with a count.
 
 **Load older messages** pages backwards through the history in blocks of up to a hundred. Every
-message type has its own presentation: text with WhatsApp's bold, italic, strikethrough and
-monospace formatting rendered properly; images; video; audio; voice notes as a waveform player;
-documents; contact cards; locations; and interactive messages showing the buttons or list that was
-sent.
+message type has its own presentation: text with all of WhatsApp's formatting rendered properly
+(bold, italic, strikethrough, monospace, inline code, bulleted and numbered lists, and quotes); images; video; audio; voice notes as a waveform player;
+documents; contact cards; locations; interactive messages showing the buttons or list that was
+sent; template messages showing the template's header, text and buttons, so an agent can see what
+the customer could tap; and catalog orders with their items and total.
 
 Outbound messages carry a delivery tick whose icon and colour encode queued, sent, delivered, read
 and failed. Each state also carries a text label for screen readers, so status is never conveyed by
-colour alone.
+colour alone. A message is also marked when it was sent by a campaign (with a link to that
+campaign), sent automatically rather than by an agent, or sent as a named approved template.
+
+A search box inside the thread finds words anywhere in that conversation's history, highlights
+them and shows each result in context. When a colleague has the same conversation open, a banner
+above the thread names them, so two agents don't answer the same customer twice. When Meta reports
+that a customer's WhatsApp identity has changed — a new phone or a reset security code — the
+thread shows a warning to verify who is writing before sharing anything sensitive, and the agent
+who confirms it presses **verified**, which is recorded in the audit trail.
 
 #### Sending
 
 Sending is optimistic. The message appears in the thread immediately as queued; when the server
 confirms, the real message replaces it without any flicker; if the send fails, the bubble turns to
-failed and keeps its text behind a one-tap **retry**.
+failed and keeps its text behind a one-tap **retry**. Retrying an attachment that may already have
+gone out never sends it twice.
+
+Drafts are kept per conversation, so text typed for one customer never appears in another
+customer's box, and a draft survives a reload for up to seven days. A reply typed while the
+browser is offline is queued in that browser and sent by itself, in order, when the connection
+returns — kept for up to 24 hours, because a later free-form reply could not be delivered anyway.
+Queued replies belong to the admin who typed them: another admin signing in on the same browser
+never sees or sends them, and a banner on every page says how many are waiting. While an agent
+types, the customer sees WhatsApp's "typing…" indicator.
 
 The composer offers:
 
-| Tool                | What it does                                                                                                       |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| Canned replies      | Insert, create or delete a shared quick-reply snippet                                                              |
-| Interactive builder | Send reply-button or list-menu messages                                                                            |
-| Emoji picker        | Sixteen frequently used emoji                                                                                      |
-| Attach menu         | Photos and videos, audio, or documents, each with the correct file filter                                          |
-| Contact card        | Send a contact as a WhatsApp contact card                                                                          |
-| Location            | Send a named, addressed map location                                                                               |
-| Voice recorder      | Record in the browser and convert the clip to MP3, the one audio format the Cloud API accepts across every browser |
-| Schedule            | Queue this message, or an approved template, for a future time                                                     |
-| Quoted reply        | Reply to a specific earlier message                                                                                |
-| Formatting preview  | Shows how bold and italic markers will look once sent                                                              |
+| Tool                | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Saved replies       | Search the shared saved replies and send one: a text reply goes into the box to edit first, anything richer (a photo, a document, buttons, a list, a location...) is sent as it is after a preview. A new reply, with its shortcut, can be saved without leaving the chat                                                                                                                                                                                                                           |
+| "/" shortcuts       | Typing "/" in an empty box lists the saved replies and "/hours" narrows them to that shortcut; the arrows and Enter pick one, as with the quick replies of the WhatsApp Business app                                                                                                                                                                                                                                                                                                                |
+| Tracked links       | Puts a tracked link into the reply: one picked from the links library (section 22.15), or one made there and then. The customer's own token is stamped onto it as the reply goes out, so their click is credited to them. The same picker sits in a photo's caption and in every other message box                                                                                                                                                                                                  |
+| FAQs                | Sends the FAQ menu, or one FAQ's answer exactly as it is set up, to the customer by hand; a text answer can be put in the box instead                                                                                                                                                                                                                                                                                                                                                               |
+| Interactive builder | Eleven kinds: reply buttons (up to three), a list menu, a link button, a WhatsApp Flow, one product or several from the catalog, a carousel of two to ten photo or video cards, a product carousel, the whole catalog, a one-tap location request, or a delivery-address form (India and Singapore). A header and small print where WhatsApp allows them; a header photo, video or document, and a card's photo, can be uploaded as well as linked. The body and footer have the formatting toolbar |
+| Emoji picker        | A full emoji panel with categories, keyword search and a per-device row of recent picks                                                                                                                                                                                                                                                                                                                                                                                                             |
+| Attach menu         | Photos and videos, audio, or documents — several at once — each shown in a preview with an optional caption before it is sent                                                                                                                                                                                                                                                                                                                                                                       |
+| Paste and drop      | Paste a screenshot, or drop files onto the thread, to attach them                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Contact card        | Send a contact as a WhatsApp contact card                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| Location            | Send a named, addressed map location                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| Voice recorder      | Record up to five minutes and listen back before sending; see section 22.14 for how the clip reaches the customer                                                                                                                                                                                                                                                                                                                                                                                   |
+| Schedule            | Queue this message, a file, or an approved template for a future time                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| Quoted reply        | Reply to a specific earlier message                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| Formatting          | All eight of WhatsApp's formats on the toolbar: bold (Ctrl+B), italic (Ctrl+I), strikethrough (Ctrl+Shift+X), monospace (Ctrl+Shift+M), inline code (Ctrl+E), bulleted list (Ctrl+Shift+8), numbered list (Ctrl+Shift+7) and quote (Ctrl+Shift+9), with a preview of how the message will look. Pressed again, a format comes off; a list numbers its lines and swaps with a bulleted list or a quote rather than stacking                                                                          |
 
-Enter sends; shift and enter insert a new line.
+Enter sends; shift and enter insert a new line. The message box follows the direction of what is
+typed, so a reply in Arabic or Urdu runs right to left.
 
 #### Reactions and message-level actions
 
@@ -12229,30 +12327,52 @@ Agents can react to an inbound message with an emoji, and customers' reactions a
 message they reacted to rather than appearing as a stray bubble. Each side holds at most one
 reaction on any message; removing a reaction removes the entry.
 
-Per message, agents can copy the text, enter multi-select, or delete for themselves. Deletion is a
-removal from Hire Adda's view only — the WhatsApp Cloud API has no message-revoke facility, so the
-customer keeps their copy, and the interface says so plainly. Multi-select supports bulk copy and
-bulk delete. A **clear chat history** action behind a two-step confirmation removes every message
-from Hire Adda's side of a conversation.
+Per message, agents can reply to it as a quote, copy the text, forward it, star it for later,
+enter multi-select, or delete it for themselves. Deletion is a removal from Hire Adda's view only —
+the WhatsApp Cloud API has no message-revoke facility, so the customer keeps their copy, and the
+interface says so plainly. Multi-select supports bulk copy, forward and delete. A **clear chat
+history** action behind a two-step confirmation removes every message from Hire Adda's side of a
+conversation.
+
+**Forwarding** sends up to ten messages, attachments included, into up to ten other conversations
+at once. Each target needs its own open 24-hour window; a target whose window is closed is reported
+by name rather than being turned into a paid template message nobody asked for.
 
 #### Thread header and details panel
 
-The header offers: request a satisfaction rating, export the transcript as a spreadsheet file,
-archive or unarchive, assign to me, resolve or reopen, and a details toggle. Snooze state and any
-satisfaction score render as chips.
+The header offers: request a satisfaction rating; search within the conversation; export the
+transcript as a spreadsheet file, optionally including internal notes and messages deleted on Hire
+Adda's side; mute notifications for an hour, eight hours, a day or a week; pin to the top; mark
+unread; archive or unarchive; assign to me, or the current assignee's name once someone has it; a
+status selector for Open, Pending or Resolved; and a details toggle. Snooze state and any
+satisfaction score render as chips, and a further chip counts down the time left in the free-reply
+window, turning amber in its final hour.
+
+In an exported transcript, an attachment is given as the console's own link to the archived file,
+which opens only for signed-in staff — never as a storage address that would work for anyone
+holding the file. **Mark unread** changes only Hire Adda's queue: the customer keeps the read
+receipt they already received.
 
 The details panel carries:
 
-| Section            | What it holds                                                                   |
-| ------------------ | ------------------------------------------------------------------------------- |
-| Assign to agent    | Any active administrator; suspended or inactive accounts are refused            |
-| Labels             | Free-form triage labels, up to twenty per conversation at forty characters each |
-| Snooze             | Presets for one hour, three hours and tomorrow at 9am, or a custom time         |
-| Scheduled messages | Pending send-later messages with cancel buttons                                 |
-| Media gallery      | Every photo, video and file exchanged in the thread                             |
-| Platform 360       | The Hire Adda account behind the number                                         |
-| Internal notes     | Agent-only commentary, never sent to the customer                               |
-| Danger zone        | Clear chat history                                                              |
+| Section              | What it holds                                                                                                                                                                                                           |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Contact              | Rename, tags with suggestions, lifecycle stage, block or unblock, opt in or out, add to the do-not-contact list, and a link to the full record                                                                          |
+| Number               | Which connected number the conversation is on                                                                                                                                                                           |
+| Assign to agent      | Any active administrator; suspended or inactive accounts are refused. The new assignee is alerted by bell and push notification                                                                                         |
+| Labels               | Free-form triage labels, up to twenty per conversation at forty characters each                                                                                                                                         |
+| Snooze               | Presets for one hour, three hours and tomorrow at 9am, or a custom time                                                                                                                                                 |
+| Automation           | Pause the bot on this conversation for one hour, four hours or a day                                                                                                                                                    |
+| Bot flow             | Start a live bot flow on this conversation, or see and stop the one running (section 22.20)                                                                                                                             |
+| Scheduled messages   | Pending send-later messages with cancel buttons                                                                                                                                                                         |
+| Media gallery        | Every photo, video and file exchanged in the conversation, loaded page by page                                                                                                                                          |
+| Platform 360         | The Hire Adda account behind the number                                                                                                                                                                                 |
+| Campaigns and orders | Campaigns sent to this contact (marked when they clicked one of its links), conversions with a form to record one (each naming the key a website or CRM reported it with), and catalog orders with the date of the last |
+| Internal notes       | Agent-only commentary about the person, never sent to the customer                                                                                                                                                      |
+| Danger zone          | Clear chat history                                                                                                                                                                                                      |
+
+The **lifecycle stage** — lead, prospect, customer, repeat customer, VIP or churned — is stored on
+the contact, so segments can target it and templates can use it like any other contact detail.
 
 **Platform 360** is the panel that removes the need to leave the conversation. For a contact
 holding a Hire Adda account it shows identity and role, the active subscription with its status
@@ -12262,14 +12382,18 @@ part cannot load, the rest still render. Nothing in the panel can change anythin
 
 **Internal notes** are the most candid free text anywhere in the platform, so they are encrypted at
 rest with AES-256-GCM. They are never sorted or searched on the server, so the encryption costs
-nothing in speed.
+nothing in speed. Notes belong to the person rather than to one conversation, so a note written on
+one number's thread is visible from another's, and a note can be edited without losing its author
+and time. Typing @ in a note picks a colleague, who receives a bell and push notification — never
+an email.
 
 #### Satisfaction ratings
 
 An agent can ask for a rating with one tap. The customer receives a three-button prompt — good,
 okay, bad — which maps to a score of five, three or one out of five. The reply is captured exactly
 once per request, no matter how many times a customer taps, and the score appears on the
-conversation and in the analytics summary.
+conversation and in the analytics summary. If the customer types a comment within fifteen minutes
+of rating, it is saved with the score and shown beside it.
 
 #### Service-level tracking
 
@@ -12280,10 +12404,22 @@ not count as a human first response, so the response-time figures reflect real s
 
 #### Live updates
 
-Staff sessions join a live channel the moment they sign in. New messages, delivery status changes,
-conversation changes, reactions and campaign progress all arrive in real time. A new message also
-raises a browser notification, with a per-device sound preference that defaults to on. Opening a
-conversation subscribes to that thread specifically and leaving unsubscribes.
+Staff who may view the inbox join a live channel the moment they sign in. The connection is opened
+with a two-minute ticket that can do nothing else, never with the sign-in token itself. When the
+connection drops (a restart, a network change, a laptop waking), it reopens by itself with a fresh
+ticket, so a tab left open all day keeps updating. New
+messages, delivery status changes, conversation changes, reactions and campaign progress all
+arrive in real time. Opening a conversation subscribes to that thread specifically and leaving
+unsubscribes. When live updates stop arriving, a chip in the inbox says so — "reconnecting" or
+"live updates unavailable" — with a Refresh that reconnects at once with a fresh ticket and re-reads
+the conversation list and the open thread. A page that could not connect when it loaded keeps trying
+by itself, every few seconds at first and then every thirty, rather than waiting for a reload.
+
+A new message raises a short sound and a browser notification on every WhatsApp page, not only in
+the inbox, unless that conversation is muted. The sound is a per-device preference that defaults to
+on, and the browser's notification permission is only ever requested from a button on the settings
+page, which also offers a test sound. When a campaign finishes, a notice says so on any WhatsApp
+page, as a warning when a fifth or more of its recipients failed.
 
 ---
 
@@ -12298,15 +12434,19 @@ The window is anchored on the timestamp Meta reports for the customer's message,
 Adda happened to process it, and the stored expiry only ever moves forward. A delayed or replayed
 callback can therefore never shorten a live window.
 
-Every free-form path — text, interactive messages, media, reactions, locations and contact cards —
-refuses to send when the window is shut, with a plain message telling the agent to send an approved
-template instead. When the window is closed the composer itself is replaced by that explanation
-plus two buttons: **schedule** and **send template**. When a contact is blocked, the composer is
-replaced by a statement that they cannot be messaged.
+Every free-form path — text, interactive messages, media, reactions, forwards, locations and
+contact cards — refuses to send when the window is shut, with a plain message telling the agent to
+send an approved template instead. While the window is open, a chip in the thread header counts
+down the time left. When the window is closed the composer itself is replaced by that explanation
+plus two buttons, **schedule** and **send template**, and any unsent draft can still be copied.
+When a contact is blocked, the composer is replaced by a statement that they cannot be messaged;
+when the contact is on the do-not-contact list — usually because they replied STOP — it says that
+nothing can be sent until they opt in again. Both offer a shortcut to manage the contact.
 
-Scheduled free-form messages honour the same rule at the moment they fire. If the window has closed
-in the meantime, the scheduled message is marked failed with the reason recorded, rather than being
-sent in violation of Meta's policy.
+Scheduled free-form messages honour the same rule twice. A text or file timed for after the window
+will have closed is refused when it is scheduled, while there is still time to pick a template
+instead. And if the window closes before a scheduled message fires, the message is marked failed
+with the reason recorded, rather than being sent in violation of Meta's policy.
 
 ---
 
@@ -12321,7 +12461,8 @@ authoring, approval tracking and per-template performance.
 A template moves through eight states: local, draft, pending, approved, rejected, paused, disabled
 and in appeal. Meta also grades an approved template's quality as green, yellow or red based on
 recipient behaviour, and the console shows that grade as a coloured dot. Where Meta has rejected a
-template, its stated reason is shown in a tooltip.
+template, its stated reason is shown together with a plain-English note on what usually causes that
+rejection and how to fix it. The local state is a draft saved in Hire Adda and not yet submitted.
 
 **Only an approved template can be sent.** Every send path refuses anything else, and a campaign
 will not launch on an unapproved template.
@@ -12332,24 +12473,58 @@ Templates synchronise in two directions. Hire Adda pulls Meta's full template li
 paging through it completely, and staff can trigger the same pull on demand from the templates page
 — the result reports how many templates came back. Separately, Meta pushes status changes to Hire
 Adda the moment they happen, so an approval or rejection appears without waiting for the next
-scheduled sync.
+scheduled sync. A single template can also be re-checked with Meta on its own, which is the quick
+way to follow one just submitted.
+
+Meta sometimes re-classifies a template's category on its own. Category decides both the price and
+the consent rule a send must pass, so the change is adopted the moment Meta reports it, and any
+draft or scheduled campaign using that template is named in a notice shown to WhatsApp staff
+(section 22.23) so someone re-checks it before it goes out.
+
+#### Managing templates
+
+- **Drafts.** A template can be saved without submitting it, uploaded header sample included, and
+  finished and submitted for review later.
+- **Editing.** An approved, rejected or paused template can be edited; its name and language stay
+  fixed, as Meta requires. An edited template goes back to pending and cannot be sent until Meta
+  approves it again.
+- **Deleting.** Deleting removes the template at Meta as well. It is refused while any campaign,
+  A/B variant, sequence step, keyword rule, pending scheduled message or blueprint still uses it.
+- **Another language.** "New language" opens the builder on a copy of an existing template, ready
+  for the same message in another language, because at Meta each language is its own template.
+- **Meta's library.** "Start from library" offers Meta's own pre-written templates, which are
+  approved instantly; only the name, the language and any button details are filled in.
+
+The templates page filters by category and approval status, keeps its filters in the page address,
+and previews any template as the recipient will see it. Submissions are limited to twenty an hour
+per administrator, because Meta throttles template creation for the whole business account, and
+header-sample uploads to thirty a minute.
 
 #### The template builder
 
 The in-app builder is a faithful implementation of Meta's template grammar.
 
-| Facet    | What is supported                                                                                                                                                                                                                                    |
-| -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Category | Utility (transactional), Marketing (promotional), Authentication (one-time passwords)                                                                                                                                                                |
-| Language | 21 locales, including English (US, UK and generic), Hindi, Bengali, Tamil, Telugu, Marathi, Gujarati, Kannada, Malayalam, Punjabi, Urdu, Arabic, Spanish (generic and Spain), Portuguese (Brazil), French, German, Indonesian and Simplified Chinese |
-| Header   | None, text, image, video, document or location                                                                                                                                                                                                       |
-| Buttons  | Up to ten, of six kinds — quick reply, visit website, call phone number, copy offer code, complete a flow, and call on WhatsApp                                                                                                                      |
-| Body     | A formatting toolbar for bold, italic, strikethrough and monospace, plus variable insertion                                                                                                                                                          |
+| Facet             | What is supported                                                                                                                                                                                                                                    |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Category          | Utility (transactional), Marketing (promotional), Authentication (one-time passwords)                                                                                                                                                                |
+| Language          | 21 locales, including English (US, UK and generic), Hindi, Bengali, Tamil, Telugu, Marathi, Gujarati, Kannada, Malayalam, Punjabi, Urdu, Arabic, Spanish (generic and Spain), Portuguese (Brazil), French, German, Indonesian and Simplified Chinese |
+| Header            | None, text, image, video, document or location                                                                                                                                                                                                       |
+| Buttons           | Up to ten, of five kinds — quick reply, visit website, call phone number, copy offer code and complete a flow. A call-on-WhatsApp button is deliberately not offered, because the console cannot answer WhatsApp calls                               |
+| Body              | The formatting toolbar with all eight of WhatsApp's formats and their shortcuts, plus variable insertion; the live preview shows every format, and a carousel card's text has the same toolbar                                                       |
+| Variables         | Numbered ({{1}}, {{2}}) or named ({{name}}), as Meta allows                                                                                                                                                                                          |
+| One-time codes    | For authentication templates: a copy-code button, or one-tap or zero-tap autofill into an Android app                                                                                                                                                |
+| Delivery deadline | How long Meta may keep trying to deliver: one to ten minutes for authentication, thirty seconds to fifteen minutes for utility, so a code never arrives after it has expired                                                                         |
+| Carousel          | Two to ten swipeable cards under one message, each with its own image or video, up to 160 characters of text and up to two buttons, all cards sharing one layout                                                                                     |
 
 A media header needs a sample file. Hire Adda uploads that sample to Meta through Meta's two-step
 resumable upload and references the returned handle in the submitted template. The access token
 travels in an authorisation header rather than in a web address, so it can never leak into an
 ingress, Cloudflare or proxy access log.
+
+When a media-header template is sent, the header file can be uploaded to Meta from the console or
+given as a public web address, and a document header can carry the file name the customer sees.
+Meta discards uploaded media after about thirty days, so a web address is the safer choice for a
+campaign scheduled far ahead.
 
 Three extras apply to marketing templates only and are strictly additive: a **coupon code** button
 that copies a code to the customer's clipboard, a **limited-time offer** block with an expiry, and
@@ -12420,31 +12595,63 @@ attach an account that already belongs to a different contact.
 
 #### The contact list
 
-Fifty contacts at a time, filtered by search, opt-in status (opted in, opted out, unknown),
-platform role (candidate, employer, administrator — which implies they hold an account), whether
-they are on or off the platform, and by tag.
+Fifty contacts at a time by default (the page size is adjustable), filtered by search, opt-in status
+(opted in, opted out, unknown), platform role (candidate, employer, administrator — which implies
+they hold an account), whether they are on or off the platform, one or more tags, whether they are
+blocked, whether they are on the do-not-contact list, and a saved segment. Every filter is kept in
+the page address. Each row states when, and by what route, consent was recorded, and **open chat**
+jumps to the contact's conversation.
+
+#### The contact record
+
+Opening a contact shows its full record: when it opted in or out and by what route (a reply on
+WhatsApp, an import, a click-to-WhatsApp advertisement, an administrator, a bulk action, the API or
+a web form), the evidence captured at the time, whether the number is on the do-not-contact list
+and why, its recent activity, whether Meta has recently refused a marketing message to it, its
+tags, a **consent history** of every opt-in and opt-out with its route, and its custom attributes,
+which can be edited, added and removed (up to thirty per contact).
 
 #### Import
 
 Contacts import from a CSV file, an Excel workbook, a JSON file, a vCard file, or a pasted block of
 text, up to **5,000 contacts per import**. The pasted format is phone number, then optional name,
-then optional semicolon-separated tags. A checkbox marks the batch as having consent. The result
-reports how many contacts were created, updated and skipped. Numbers with fewer than eight digits
-are rejected. Consent provenance — the source, the moment and the consent flag — is recorded for
-every imported row regardless of the consent checkbox, so the origin of a contact is always
-answerable.
+then optional semicolon-separated tags. Any other column in a file is kept as a contact attribute —
+a City column becomes something a campaign can personalise with. A checkbox marks the batch as
+having consent; tags are added to a contact's existing tags unless **replace existing tags** is
+ticked. The import runs in the background with a live progress bar, so the window can be closed
+while it works. The result reports how many contacts were created, updated and skipped, and the
+form warns up front about rows without a phone number, duplicate rows merged together, and anything
+beyond the 5,000 limit. Numbers with fewer than eight digits are rejected. Consent provenance — the
+source, the moment and the consent flag — is recorded for every imported row regardless of the
+consent checkbox, so the origin of a contact is always answerable.
+
+An import never overrides a customer's own refusal. A contact who has opted out stays opted out
+even when the consent box is ticked — the result says how many were left that way — and a number on
+the do-not-contact list is never created as opted in.
+
+#### Duplicates and merging
+
+A **possible duplicates** report groups contacts whose numbers end in the same nine digits — usually
+one person stored with and without a country code. Staff choose which record survives, and the other
+is folded into it: its conversations, messages, campaign history, link clicks, conversions and
+consent history move across, and an opt-out on either record wins. A merge cannot be undone and is
+recorded in the audit trail.
 
 #### Bulk actions and export
 
-Eight bulk actions apply to the ticked rows or to every contact matching the filters: add a tag,
-remove a tag, mark opted in, mark opted out, block, unblock, add to the suppression list, and
-erase. Erasure is capped at a thousand contacts per call because each erasure also scrubs message
-content and stored media.
+Nine bulk actions apply to the ticked rows or to every contact matching the filters: add a tag,
+remove a tag, mark opted in, mark opted out, block, unblock, add to the do-not-contact list, remove
+from it, and erase. Erasure is capped at a thousand contacts per call because each erasure also
+scrubs message content and stored media.
 
-Export produces a spreadsheet file of up to **50,000 rows**, covering either the current filters or
-a specific selection. Every exported cell is defended against spreadsheet formula injection — a
-cell that begins with an equals sign, a plus, a minus, an at sign, a tab or a carriage return is
-prefixed so that opening the file in Excel cannot execute anything.
+Blocking a contact also asks Meta to block them on every connected number, so their messages stop
+arriving; the contact record shows whether Meta applied the block.
+
+Export produces a spreadsheet file of every matching contact — streamed page by page, with no row
+cap — covering either the current filters or a specific selection. Every exported cell is defended
+against spreadsheet formula injection — a cell that begins with an equals sign, a plus, a minus, an
+at sign, a tab or a carriage return is prefixed so that opening the file in Excel cannot execute
+anything.
 
 #### Platform users
 
@@ -12465,34 +12672,61 @@ administrator involvement.
 
 #### Opt-out
 
-Hire Adda recognises eight built-in opt-out words — stop, unsubscribe, cancel, optout, opt-out,
-remove, quit and end — and staff can configure more from the settings page as removable chips. A
-match is detected on the whole message or on any word within it, so "STOP." and "Please STOP now"
-both register. Detection also covers taps on interactive buttons and list rows, not just typed text.
+Hire Adda recognises eight built-in English opt-out words — stop, unsubscribe, cancel, optout,
+opt-out, remove, quit and end — plus common opt-out words in Hindi, Marathi, Urdu, Arabic, Bengali,
+Tamil, Telugu, Kannada, Malayalam, Gujarati, Punjabi, Spanish, Portuguese, French, German, Italian,
+Dutch, Indonesian, Turkish and Russian, and staff can configure more from the settings page as
+removable chips. Only the four unambiguous words — stop,
+unsubscribe, optout and opt-out — count anywhere in a message, so "STOP." and "Please STOP now" both
+register. Every other word, including the ones staff add, counts only when it is the whole message:
+"CANCEL" on its own opts a customer out, but "please cancel my order" does not. Detection also
+covers taps on interactive buttons and list rows, not just typed text.
 
-An opt-out does three things at once: the contact is marked opted out with the moment recorded, the
-WhatsApp consent marker on the linked Hire Adda account is cleared, and an integration event is
-published so downstream systems know. Opting out can never fail; it is written so that no error
-path can leave a customer still receiving messages.
+An opt-out does several things at once: the contact is marked opted out, with the moment, the
+message that triggered it and the campaign it most likely answered recorded in the contact's
+consent history; the number is added to the do-not-contact list; the WhatsApp consent marker on the
+linked Hire Adda account is cleared; and an integration event is published so downstream systems
+know. Opting out can never fail; it is written so that no error path can leave a customer still
+receiving messages. Staff can also set an **opt-out confirmation** in settings, sent back past the
+do-not-contact list so the customer knows their request registered. It can be any kind of WhatsApp
+message — a line of text, a photo, buttons — except a template, which may not follow a STOP.
+
+A customer can also turn off promotions inside WhatsApp itself, without ever writing STOP. Meta
+reports that choice, and Hire Adda records it as a marketing-only opt-out: no marketing reaches
+them, but agents can still answer their questions. If they later turn promotions back on, they are
+opted back in.
+
+#### Opting back in
+
+A customer who opted out can opt back in by replying START, UNSTOP or SUBSCRIBE, or a word staff add
+in settings. Apart from "unstop", the word must be the whole message, so "please start my order"
+never re-subscribes anyone. Opting back in is recorded in the consent history and removes the
+number from the do-not-contact list.
 
 #### The suppression list
 
 Separately from per-contact consent, Hire Adda maintains a global do-not-contact list of phone
 numbers, each with a reason and the staff member who added it. Adding a number that is already
-listed refreshes its reason rather than raising an error. Every campaign checks this list at
-audience build time, and numbers on it are excluded from every send. The list is managed from the
-settings page and every addition and removal is audited.
+listed refreshes its reason rather than raising an error. Every outbound message — an agent's
+reply, a template, a drip step, a scheduled message, a campaign send or a Chatwoot reply — checks
+this list at the moment of sending, and a send it stops is recorded as failed so staff can see why.
+A customer's STOP adds their number automatically. The list is managed from the settings page,
+where it can be searched, imported up to 5,000 numbers at a time, and exported; every addition and
+removal is audited.
 
 #### Data subject rights
 
 Two rights are implemented directly, both audited.
 
 **Export.** A single action assembles a portability bundle for one contact — their contact record,
-every conversation, every message and every campaign they were a recipient of — as a downloadable
-file, ready to hand to a person who has made a data access request.
+every conversation, every message, every campaign they were a recipient of, their link clicks,
+their conversions and their consent history — as a downloadable file, ready to hand to a person who
+has made a data access request.
 
 **Erasure.** The erase action carries out a genuine right-to-erasure while keeping an audit
-tombstone. In order it deletes every archived media object belonging to that contact, scrubs the
+tombstone. In order it deletes every archived media object belonging to that contact, and the
+stored copy of any template file only that contact was sent (a document made for them, say; a
+campaign banner other people received stays), scrubs the
 text, payload, media reference and media id from every one of their messages, clears the last
 message preview on every conversation, and then anonymises the contact itself — name, WhatsApp id,
 custom attributes and consent evidence removed, opted out, blocked, and the phone number rewritten
@@ -12500,20 +12734,40 @@ to a non-dialable placeholder so the original number can never be matched or con
 linked account's WhatsApp consent marker is cleared too. The action reports how many messages were
 scrubbed and how many media files were deleted.
 
+Erasure reaches every other copy as well. It deletes photo thumbnails along with the originals,
+deletes internal notes about the person, cancels any scheduled message still waiting for them
+(deleting the files and template values it held), strips their identifiers from link-click records and from campaign personalisation, and removes
+their content from stored raw callbacks at once rather than waiting for the fourteen-day purge. The
+number itself stays on the do-not-contact list, so a later import cannot bring the person back as
+reachable. Their consent history entries are kept, without the message text they held, as the
+record that the erasure happened.
+
 ---
 
 ### 22.7 Audience segments
 
-A segment is a named, saved audience filter — a combination of tags, opt-in status, on- or
-off-platform, and platform role. Segments are created and edited from the settings page, and the
-contacts page can save the filter currently on screen as a new segment or apply an existing one as
-a quick filter with a single click.
+A segment is a named, saved audience filter. Its simple form combines tags, opt-in status, on- or
+off-platform, and platform role. A rule builder adds up to twenty-five rules, matched all together
+or any one of them:
+
+| Rule                | What it can ask                                                                                                                                |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| Tags                | Has any of, all of, or none of the chosen tags                                                                                                 |
+| Opt-in              | Opt-in status is or is not a given state; opt-in source is or contains a given route                                                           |
+| Recency             | The last message from them, the last message sent to them, or the last marketing message: within or not within a number of days, ever or never |
+| Imported column     | A contact attribute equals or contains a value, is set or is not set                                                                           |
+| Campaign engagement | Received, replied to or clicked a link in a chosen campaign — or did not                                                                       |
+
+Segments are created and edited from the settings page, which shows each segment's live member
+count, worked out exactly as a campaign would. The contacts page can save the filter currently on
+screen as a new segment or apply an existing one as a quick filter with a single click.
 
 The value is that a campaign does not have to restate its audience. Pointing a campaign at a
 segment copies that segment's definition into the campaign, so the same audience definition drives
 the contact book and the broadcast — one place to maintain, and no drift between what marketing
-sees in the contact list and who actually receives a message. Segments render in the console as
-human-readable chips rather than as raw filter data.
+sees in the contact list and who actually receives a message. A campaign blueprint (section 22.8)
+keeps its link to the live segment instead. Segments render in the console as human-readable chips
+rather than as raw filter data, and the analytics page compares them side by side.
 
 ---
 
@@ -12526,23 +12780,40 @@ send cost and what it produced.
 
 #### Building a campaign
 
-A campaign names an approved template and picks an audience. Audiences come in three shapes: a
-saved segment, an uploaded list of phone numbers, or a manually entered list. Where a segment is
-chosen, the segment's stored definition takes precedence over anything typed inline, so a segment
-means one thing everywhere.
+A campaign names an approved template and picks an audience from one of two sources: existing
+contacts, chosen by a saved segment or by tags, opt-in status and rules set inline; or an uploaded
+list of phone numbers, from a CSV, Excel, JSON or vCard file or pasted in, which is not saved as
+contacts. Where a segment is chosen, the segment's stored definition takes precedence over anything
+typed inline, so a segment means one thing everywhere. An uploaded list holds up to 20,000 numbers
+and may carry up to thirty columns of personal details per recipient — an order number or an
+appointment slot — for that send.
 
 For each variable placeholder in the template body, the campaign carries a mapping row — a fixed
-piece of text, the contact's name, or the contact's phone number. Campaigns default to batches of
-100 recipients and a send rate of 15 messages a second, both adjustable. A campaign may be saved as
-a draft, scheduled for a future moment, or launched immediately. Drafts and scheduled campaigns
-remain fully editable; a running, paused, completed or cancelled campaign does not.
+piece of text, the contact's name or phone number, an imported column, or a column from the uploaded
+list. Any of them can carry a fallback after a pipe, so "{{name|there}}" greets a contact with no
+name as "there". Each row also takes WhatsApp's inline formatting — bold, italic, strikethrough,
+monospace and inline code — from buttons beside it or the composer's shortcuts, and a whole token can
+be formatted: "_{{name|there}}_" sends the contact's name, or "there", in bold. A blank row is
+refused, because Meta rejects the whole message when a value is empty, and a formatted token that
+comes out empty is sent as empty too, never as stray asterisks. Templates with a media header, a location, a coupon code, an offer expiry, catalog products
+or carousel cards take those values once, for the whole campaign.
+
+Campaigns default to batches of 100 recipients and a send rate of 15 messages a second, both
+adjustable (up to 1,000 and 80). A campaign may be saved as a draft, scheduled for a future moment,
+or launched immediately, and can be set to **only send during business hours**: its batches and
+drip steps then wait outside the opening hours set in settings and go out when the next window
+opens, with nobody dropped. Drafts and scheduled campaigns remain fully editable in the full
+builder, audience included, and clearing a scheduled campaign's time returns it to draft; a
+running, paused, completed or cancelled campaign cannot be edited.
 
 #### Audience preview and cost estimate
 
 Before launch, a campaign shows exactly how many contacts are eligible and what the send is
-estimated to cost. The estimate uses per-message prices held in configuration — by default 78 paise
-for a marketing message and 30 paise for a utility or authentication message. Marketing teams see
-the bill before they commit to it, not after.
+estimated to cost; the builder works this out while the audience is still being chosen, before a
+draft even exists. The estimate starts from per-message prices held in configuration — by default
+78 paise for a marketing message and 30 paise for a utility or authentication message — and, once
+Meta has billed the account in rupees for a category over the last thirty days, uses the rate Meta
+actually charged instead. Marketing teams see the bill before they commit to it, not after.
 
 #### The eligibility gate
 
@@ -12552,8 +12823,10 @@ Every recipient passes four checks at audience build time:
 2. Numbers on the global suppression list are never included.
 3. A **marketing** template requires positive consent — the contact must have opted in. A
    non-marketing template requires only that the contact has not opted out.
-4. Where the frequency cap is set to one marketing message per 24 hours, a contact who has already
-   received a marketing message inside that rolling window is skipped.
+4. A contact who has already received the configured maximum of marketing messages in the rolling
+   24 hours (one by default) is skipped. The count covers every marketing send — campaigns, drip
+   steps, scheduled messages and agents' own template sends — and a contact for whom Meta refused a
+   marketing message in the last 24 hours is held back too.
 
 Every one of those checks runs a second time at the moment of sending, because an audience built an
 hour ago may already be out of date. Someone who opts out between build and send does not receive
@@ -12561,6 +12834,14 @@ the message.
 
 Audiences are streamed rather than loaded into memory, a thousand contacts at a time, so a segment
 of a hundred thousand people costs no more memory than a segment of a hundred.
+
+#### Checks before launch
+
+Before launch, the campaign page asks Meta whether the number, its business account and the
+template are free to send, and lists any blocker it reports. It warns when the audience is larger
+than the number's messaging tier allows in the current 24 hours, with roughly how many days the send
+will take, and it counts the recipients who would receive an empty value for a variable, suggesting
+a fallback. Launching past Meta's blocker or the tier warning takes an explicit **launch anyway**.
 
 #### Launching safely
 
@@ -12573,6 +12854,14 @@ duplicate messages and duplicate bill that come with one.
 If the audience turns out to be empty, the claim is released and the campaign returns to draft with
 a clear message, rather than sitting stuck as running with nothing to do. Recipients are inserted
 with a uniqueness guarantee per campaign, so the same person cannot appear twice in one broadcast.
+
+Launch is refused, with an explanation, while the number's quality rating is red, because another
+broadcast then risks Meta restricting the number. An administrator who still has a reason can
+confirm **launch anyway**, and the confirmed launch is recorded in the audit trail. A number Meta
+reports as blocked from sending cannot be launched at all, since every send would fail. A scheduled launch never
+overrides: a scheduled campaign that cannot launch for a reason only a person can fix — a red or
+blocked number, a missing header file, an expired offer — is returned to draft and unscheduled, and
+an event says so. A transient failure is simply retried a minute later.
 
 #### Sending
 
@@ -12591,6 +12880,12 @@ That last point matters at scale. The send rate is enforced against a shared cou
 to the current second, so the actual rate to Meta is the configured rate per second **across every
 server**, not per server. Without it, running two servers would silently double the send rate and
 put the number's quality rating at risk.
+
+Two further stops protect the number. When its daily messaging tier is used up, the batch stops and
+the remaining recipients wait, going out as the 24-hour window rolls on, so an oversized campaign
+spreads over several days instead of being refused by Meta. And when Meta refuses to send for the
+whole account rather than for one recipient, the campaign is paused with everyone left still
+queued, and the refusal appears in the account notice banner (section 22.23).
 
 Outcomes are classified into three kinds rather than two. A permanent non-error — Meta's marketing
 frequency cap, or a re-engagement attempt outside the window — is marked **skipped** and never
@@ -12628,17 +12923,19 @@ regressed to merely sent by an out-of-order callback.
 
 A campaign's page refreshes every five seconds and also updates live. It shows:
 
-| Element           | What it gives the reader                                                                      |
-| ----------------- | --------------------------------------------------------------------------------------------- |
-| Lifecycle buttons | Launch, pause, resume, cancel and retry failed, each shown only when the status allows it     |
-| Progress bar      | Completed share of the audience, moving live                                                  |
-| Delivery funnel   | Sent, delivered, read, replied and converted, each as a count and a share of the audience     |
-| Conversions       | A form to record a conversion with its rupee value and a note, plus the list already recorded |
-| Sequence editor   | The drip steps, editable while the campaign is a draft                                        |
-| Variant editor    | The A/B variants, editable while the campaign is a draft                                      |
-| Tracked links     | Each short link with its target and click count, with a copy button                           |
-| Recipient table   | Every recipient with their individual status, exportable                                      |
-| Manage actions    | Edit or reschedule, duplicate, save as a blueprint, and test send                             |
+| Element           | What it gives the reader                                                                                                                                                                                                                                           |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Lifecycle buttons | Launch, pause, resume, cancel and retry failed, each shown only when the status allows it                                                                                                                                                                          |
+| Pre-launch checks | Meta's verdict on the number, account and template, the tier warning and any empty variables, before launch                                                                                                                                                        |
+| Message preview   | The message itself, rendered with the campaign's saved values                                                                                                                                                                                                      |
+| Progress bar      | Completed share of the audience, moving live                                                                                                                                                                                                                       |
+| Delivery funnel   | Sent, delivered, read, replied and converted, each as a count and a share of the audience                                                                                                                                                                          |
+| Conversions       | A form to record a conversion with its rupee value and a note, plus the list already recorded, any of which can be deleted                                                                                                                                         |
+| Sequence editor   | The drip steps, editable while the campaign is a draft                                                                                                                                                                                                             |
+| Variant editor    | The A/B variants, editable while the campaign is a draft, with each variant's results and the winner controls                                                                                                                                                      |
+| Tracked links     | Each link with its label, address, clicks and unique clickers — edited, switched off or (while unclicked) deleted here — plus total clicks, unique clickers, click-through rate and, for staff who may see campaign analytics, the share of clickers who converted |
+| Recipient table   | Every recipient with their individual status, filterable by status, exportable                                                                                                                                                                                     |
+| Manage actions    | Edit in the full builder or reschedule, duplicate, save as a blueprint, and test send                                                                                                                                                                              |
 
 A recurring campaign additionally shows how often it repeats and when it next runs.
 
@@ -12653,6 +12950,8 @@ campaign it came from.
 
 **Test send** renders the campaign's template and sends exactly one message to a reviewer's phone
 number, so the message can be checked on a real handset before an audience of thousands sees it.
+The reviewer can choose which A/B variant to preview and, optionally, a real contact to personalise
+it as.
 
 **Blueprints** are the "save as template" feature for campaigns: a known-good campaign's entire
 configuration — its message template, audience type and filter, variable mapping, campaign type,
@@ -12661,7 +12960,11 @@ spins up a fresh draft in one click. Blueprints appear above the campaign list.
 
 **Recurrence.** A campaign can repeat on a set number of days. An hourly pass clones and launches
 up to twenty due campaigns, then pushes the original's next run date forward so it cannot re-fire
-until the next window.
+until the next window. Cancelling, pausing or archiving the original stops it repeating.
+
+**The campaign list** can be searched by name and filtered by status, with archived campaigns
+hidden unless asked for; its filters are kept in the page address. Deleting a draft removes it,
+while deleting a completed or cancelled campaign archives it, so its numbers survive.
 
 #### A/B testing
 
@@ -12669,28 +12972,39 @@ A broadcast can carry two or more weighted variants, each with its own approved 
 integer weight, defaulting to an even split. Assignment is deterministic weighted round-robin
 across the entire audience rather than within each page of it, so the intended split holds for a
 hundred thousand recipients as reliably as for a hundred. Each variant keeps its own sent,
-delivered, read and replied counts, so the winner is visible on evidence.
+delivered, read, clicked and replied counts and click-through rate, so the winner is visible on
+evidence.
+
+A test can go first to a sample of the audience — anywhere from 1 to 99 per cent — judged on the
+delivery, read or reply rate. The campaign page then shows each variant's rate, its lift, and
+whether the difference clears 95 per cent confidence or is still within noise. Staff declare the
+winner, or take the measured leader, and then send it to the rest of the audience the sample held
+back.
 
 #### Recipient exports
 
-The recipient list can be filtered by status on screen and exported as a spreadsheet file of up to
-**100,000 rows**, carrying phone number, name, status, message id, error code and send time, with
-the same formula-injection protection as every other export.
+The recipient list can be filtered by status on screen and exported as a spreadsheet file of every
+recipient — streamed page by page, with no row cap — carrying phone number, name, status, message
+id, error code, send time and when they clicked a link, with the same formula-injection protection
+as every other export.
 
 ---
 
 ### 22.9 Automated sequences
 
 A sequence is a drip campaign: an ordered set of steps, each with its own approved template, a delay
-in hours (24 by default) and a send condition. There are three conditions — always send, send only
-if the customer has not replied yet, and send only if they have replied. Steps reorder with up and
-down controls.
+in hours (24 by default) and a send condition. There are five conditions — always send, send only
+if the customer has not replied yet, send only if they have replied, send only if they clicked one
+of the campaign's tracked links, and send only if they have not clicked. A click counts only when it
+was a person's (section 22.15), so a link preview never moves anyone onto the "clicked" branch.
+Steps reorder with up and down controls.
 
 A sequence is never batch-blasted. Every recipient starts at the first step, and a background pass
 runs **every five minutes**, taking up to 500 due recipients per campaign. For each one it
 evaluates the branch condition, drops the recipient out of the sequence when the condition is not
 met, otherwise sends that step's template attributed to the campaign, then schedules the next step
-at the following step's delay. When the last step has been sent, the recipient is done.
+at the following step's delay. When the last step has been sent, the recipient is done. When the
+campaign is set to send only during business hours, due steps wait for the next opening window.
 
 Failures are contained at three levels — per recipient, per campaign and for the whole pass — so a
 single bad send can never stall the sweep for everybody else.
@@ -12700,26 +13014,55 @@ single bad send can never stall the sweep for everybody else.
 ### 22.10 Scheduled messages
 
 An agent can queue a message on a specific conversation for a future moment. A scheduled message is
-either plain text or an approved template with its parameters, and it carries the target send time,
-the agent who created it, and its status: pending, sent, cancelled or failed.
+plain text, a file with an optional caption, or an approved template with its parameters, and it
+carries the target send time, the agent who created it, and its status: pending, sent, cancelled or
+failed. A file is handed to Meta only when the message fires, so a send-later attachment can be
+scheduled weeks ahead.
+
+A template is scheduled from the template form itself, switched from **Send now** to **Send
+later**, so it carries every value an immediate send can: header text, a header file, link or map
+pin, link-button values, a coupon, an offer expiry, a tap target, catalogue products and every
+carousel card. Its files are kept in our own storage and uploaded to Meta when the message fires,
+for the same reason as an attachment. The form is checked against the approved template when the
+message is scheduled, not only when it fires: a missing value, a header file of the wrong kind, an
+offer that would expire before the send time, or a product template on a number with no catalogue
+is refused while the agent can still fix it. A one-time-code template cannot be sent later, since
+the code would expire before it arrived. Sending, cancelling or a failed send deletes the files the
+message was holding.
 
 A background pass runs **every minute**, taking up to 200 due messages in send-time order and
-dispatching each one independently, so one bad message never blocks the rest. Successes are stamped
-with the time they went out; failures record the reason.
+dispatching each one independently, so one bad message never blocks the rest. Scheduled sends share
+the number's send-rate limit with campaigns. Successes are stamped with the time they went out;
+failures record the reason.
 
-Pending scheduled messages are visible in the conversation's details panel with cancel buttons.
-Only a still-pending message can be cancelled; one that has already sent or failed cannot. As noted
-above, a scheduled free-form text message still obeys the 24-hour window when it fires.
+Pending scheduled messages are visible in the conversation's details panel with cancel buttons, and
+the **Scheduled** page lists every send-later message across all conversations, filtered by status
+and send date in the page address. A pending message leaves the list as it is sent, while a failed
+one stays with its reason, so a follow-up that never went out cannot go unnoticed. Only a
+still-pending message can be cancelled; one that has already sent or failed cannot. As noted above,
+a scheduled free-form text message still obeys the 24-hour window when it fires.
 
 ---
 
 ### 22.11 Canned replies
 
-Canned replies are a flat, shared library of quick-reply snippets available to every agent from the
-composer. Each carries a title of up to 80 characters and a body of up to 4,096, and the library is
-listed alphabetically. Agents can create, insert and delete snippets from inside the inbox without
-leaving the conversation, and the same library is managed from the settings page. Every creation,
-edit and deletion is audited.
+Canned replies — **saved replies** on screen — are a shared library available to every agent from
+the composer. Each carries a title of up to 80 characters and is **any WhatsApp message**: text of up
+to 4,096 characters with WhatsApp's formatting; a photo, video, audio file, voice note, document or
+sticker with its caption; reply buttons, a list, a link button, a WhatsApp Flow, a location request,
+products or a carousel; a location; contact cards; or an approved template, which also reaches a
+customer whose 24-hour window has closed. Files are uploaded into Hire Adda's own
+storage and handed to WhatsApp when the reply is sent, the copy WhatsApp holds being reused for up to
+25 days. "{{name}}" and "{{phone}}" are filled in for the customer.
+
+A reply can carry a **shortcut** — up to 32 lowercase letters, digits, "-" and "\_", unique across
+the library. As with the quick replies of the WhatsApp Business app, typing "/" in an empty message
+box lists the saved replies and "/hours" narrows them to the one with that shortcut; the arrow keys
+and Enter pick one, Escape closes the list. A text reply goes into the box to be edited before it is
+sent; a richer one is shown in a preview and sent as it is. The library is listed alphabetically;
+agents can search, create (shortcut included) and send replies from inside the inbox, and the same
+library is managed, editing included, from the settings page. Every creation, edit, deletion and
+send is audited.
 
 ---
 
@@ -12728,13 +13071,21 @@ edit and deletion is audited.
 #### Keyword rules
 
 A keyword rule watches inbound messages for a word or phrase and answers automatically. Each rule
-carries a name, the text to match, a match type — exact, contains (the default) or starts with — a
-priority, an active switch, and a reply that is either free text or an approved template. Rules are
-evaluated highest priority first, with ties broken by the order they were created, and the first
-match wins.
+carries a name, the text to match, a match type — exact, contains as a whole word (the default),
+starts with, contains anywhere in the text, or a regular expression — a priority, an active switch,
+and an action. The action either **answers the customer**, with any WhatsApp message (text with
+WhatsApp's formatting that can greet the contact by name, a photo, video, audio file, document or
+sticker with its caption, buttons, a list, a link button, a WhatsApp Flow, a location request,
+products, a carousel, a location or contact cards) or an approved template, or **hands off to a
+human**: it assigns the conversation to a chosen administrator, adds a label, sets the status to
+open or pending, optionally sends an acknowledgement, which can be any WhatsApp message too, and
+keeps the bot quiet on that conversation for an hour. Rules are evaluated
+highest priority first, with ties broken by the order they were created, and the first match wins.
+A rule answers any one conversation at most once a minute; while it waits, the next matching rule
+can answer instead.
 
-Keyword rules fire regardless of whether the general auto-reply switch is on, because a rule is an
-explicit instruction from an operator rather than a general behaviour.
+Keyword rules obey the general auto-reply switch: when automatic replies are turned off, nothing
+automatic is sent, rules included.
 
 #### The FAQ menu
 
@@ -12743,50 +13094,129 @@ whenever they send a trigger word — by default "menu", "faq" or "help", all co
 holds up to **ten active entries**, which is WhatsApp's own limit on interactive list rows, and
 staff can reorder them and switch individual entries on and off.
 
-When a customer taps a question, the saved answer is sent back as a normal message. Question text
-is truncated to 24 characters for the row title with the fuller form shown as a 72-character
-description — again, WhatsApp's own limits, respected so a message is never rejected for being
-over-long.
+When a customer taps a question, the saved answer is sent back. An answer is any WhatsApp message:
+text with WhatsApp's formatting, a photo, video, audio file, document or sticker with its caption,
+buttons, a list, a link button, a WhatsApp Flow, a location request, products, a carousel, a
+location, contact cards or an approved template. Question text is truncated to 24 characters for the
+row title with the fuller form shown as a 72-character description — again, WhatsApp's own limits,
+respected so a message is never rejected for being over-long.
+
+**By hand.** An agent can send the FAQ to a customer from the chat: the **FAQs** button in the
+composer sends the menu, or one answer exactly as it is set up, and can put a text answer in the
+message box to edit instead. Both sends need the permission to reply in the inbox and are audited.
+
+An old menu stays tappable in the customer's chat for good, so a customer can tap a question that
+has since been switched off or deleted. They then receive a configurable **retired-topic reply**,
+which can be any kind of WhatsApp message, followed by the current menu, rather than silence.
+
+#### Ice breakers and commands
+
+Two of Meta's own features shape what a customer sees before they have typed anything, and both are
+set from the settings page for the default number. **Ice breakers** are up to four tappable
+suggestions, of up to 80 characters each, shown on an empty chat; they can be filled from the active
+FAQ questions in one click. **Commands** are up to thirty one-word shortcuts, of up to 32 characters
+with a description of up to 256, offered when the customer types "/". A customer's choice arrives as
+an ordinary message, so keyword rules and bot flows can answer it.
+
+The same section has a switch, **greet customers the moment they open a chat with us**, which asks
+Meta to say when someone opens a chat with the number for the first time. Meta's notice opens a
+24-hour window, and Hire Adda answers it with the welcome message from the automatic replies
+(section 22.13) at once, before the customer has typed anything, with the FAQ menu after it when the
+FAQ is enabled. The notice itself is never shown as a message or counted as unread, and nothing is
+created for a contact who was already greeted, opted out or is blocked, or when no welcome is set up.
 
 ---
 
 ### 22.13 Auto-reply and business hours
 
-Auto-reply runs on every inbound message. It is entirely best-effort: any failure inside it is
-logged and never affects the message itself. It does nothing if the customer has just opted out,
-and it does nothing when the 24-hour window is closed, because none of its replies are templates.
+Auto-reply runs on every inbound message, as its own background job with retries. It is entirely
+best-effort: any failure inside it is logged and never affects the message itself. It does nothing
+when automatic replies are switched off in settings, nothing for a contact who has opted out, and
+nothing when the 24-hour window is closed, because its replies are free-form messages.
 
 **At most one automatic reply is ever sent per inbound message.** The order of precedence is:
 
 1. **An FAQ answer**, when the customer has tapped a question in the FAQ list.
-2. **The FAQ menu**, when the FAQ is enabled and the message contains a trigger word.
-3. **A keyword rule**, highest priority first, first match wins.
-4. **The welcome message**, on a brand-new conversation, when auto-reply is enabled and a welcome
-   message is configured. The FAQ menu is appended when it is enabled.
-5. **The away message**, when auto-reply is enabled, an away message is configured, and either the
-   manual away switch is on or the current moment falls outside business hours. This is debounced by
-   **thirty minutes**: if anything has already been sent on that conversation in the last half hour,
-   nothing is sent.
+2. **A bot flow already in progress** on the conversation (section 22.20), which takes the message
+   as the answer to its current question.
+3. **The FAQ menu**, when the FAQ is enabled and the message contains a trigger word.
+4. **A bot flow's trigger word**, which starts that flow.
+5. **A keyword rule**, highest priority first, first match wins.
+6. **The flow that starts on any message** (section 22.20), when one is live: whatever the customer
+   sent, a photo or a voice note too, that nothing above answered. While it is live it takes the
+   place of the welcome and away messages below. It stays out of a message that answers something
+   the business sent (a rating, a form, an order) and out of a chat that was only opened.
+7. **The welcome message**, the first time a contact ever writes in, when a welcome message is
+   configured. The FAQ menu is appended when it is enabled. A contact is welcomed once, ever — not
+   again on a later conversation. With the greeting switch on (section 22.12), it goes out as soon as
+   a new customer opens the chat instead, and that notice is answered by the welcome alone, never by
+   the away message.
+8. **The away message**, when an away message is configured and either the manual away switch is on
+   or the current moment falls outside business hours. It is sent at most once per conversation in
+   a configurable interval — thirty minutes by default, anywhere from one minute to a day.
+
+**What the welcome and away messages can be.** Each is any WhatsApp message — text with
+WhatsApp's formatting, a photo, video, audio file, document or sticker with its caption, buttons, a
+list, a link button, a WhatsApp Flow, a location request, products, a carousel, a location, contact
+cards or an approved template — with "{{name}}" filled in for the customer. An empty text means
+"none". The same holds for FAQ answers, keyword replies and saved replies (sections 22.11 and 22.12).
+
+The bot steps aside for people. While an agent has paused it from the details panel, nothing
+automatic is sent on that conversation at all. When a staff member has replied in the last thirty
+minutes, steps 3 to 8 stay silent, and a bot flow in progress is ended if the reply came after the
+flow started; one an admin started by hand in the middle of a conversation carries on. Only a tapped
+FAQ answer still goes out regardless, because the customer asked for it. Loop protection caps automatic replies at five
+per conversation in ten minutes and twenty a day, so two automated systems can never ping-pong
+messages at each other. Answers inside a running bot flow have their own allowance, thirty in ten
+minutes and two hundred a day, so a customer moving through menus is not cut off; what keeps a flow
+from looping is that it ends after three answers in a row it cannot use.
 
 Automatic replies are attributed to the platform rather than to a person, so they never count as a
 human first response and never distort the response-time figures.
 
 #### Business hours
 
-Business hours are configured as a timezone plus a per-day open and close time across the week. No
-configuration at all means always open. The comparison is made in the configured timezone and
+Business hours are configured as a timezone plus one or more open windows per day across the week,
+so a split shift with a lunch closure is two windows on the same day. Instead of a schedule, staff
+can choose **always open** (the away message never sends) or **closed all week** (it always does).
+No configuration at all means always open. The comparison is made in the configured timezone and
 handles three cases correctly: a normal daytime window, an overnight window that spans midnight —
 ten at night to six in the morning, for example — and an open time equal to the close time, which is
-treated as a full 24-hour day. An **away toggle** in the inbox forces the away message regardless of
-the schedule, for an unplanned closure.
+treated as a full 24-hour day.
+
+**Holidays and exceptions** override the weekly schedule for a given date: closed all day, or open
+custom hours, with an optional label and an option to repeat every year, so a fixed-date holiday is
+entered once. The settings page shows whether the inbox counts as open right now.
+
+An **Online/Away switch** in the dashboard's top bar forces the away message regardless of the
+schedule, for an unplanned closure. It warns when being away would send nothing, because automatic
+replies are off or no away message has been written.
 
 #### The remaining settings
 
 The settings page also carries the frequency and retention controls: the maximum number of marketing
 messages one contact may receive in 24 hours (one by default, zero meaning unlimited), and how long
-conversations and messages are kept, with a **keep forever** option. Welcome and away messages are
-each capped at 1,024 characters and are written in an editor with the same bold, italic,
-strikethrough and monospace toolbar the composer uses.
+conversations and messages are kept, with a **keep forever** option. The welcome and away messages,
+the opt-out confirmation and the retired-topic reply can each be any WhatsApp message (section
+22.13; the opt-out confirmation anything but a template). Alongside them sit the away-message repeat
+interval, the opt-out and opt-in keyword lists and the FAQ trigger words.
+
+**Formatting everywhere.** Every box whose text WhatsApp formats has the composer's toolbar with
+all eight formats and their shortcuts, and shows a preview of the message as the customer will see
+it: the welcome, away, opt-out and retired-topic messages, saved replies, FAQ answers, keyword
+replies and hand-off acknowledgements, every bot step's message, question and retry line, a flow's
+cancel message, an interactive message's body and small print, photo and file captions, a
+send-later message and its caption, an ad's welcome message and the text typed for the customer,
+the text a QR code types, and a template's body and carousel cards. A template's {{n}} values —
+wherever they are typed: sending a template from a chat or for later, a campaign, its A/B variants
+and drip steps, a keyword rule, a bot step or a saved reply — take the five formats that work inside
+a line (bold, italic, strikethrough, monospace, inline code); Meta refuses a line break in a template
+value, so lists and quotes cannot start there. Each of those editors shows the template as it will
+land with the values filled in. Where WhatsApp shows text plain — an interactive header, a button or
+list row, an FAQ question, a template's header, a link button's value, a coupon or a one-time code —
+there is no toolbar, so nothing promises formatting the customer will not see. Inside a WhatsApp Flow
+the text follows Meta's own formatting for Flows rather than WhatsApp's chat marks, so the Flow
+builder's text, small print and rich text blocks have a bar of their own (section 22.21).
 
 ---
 
@@ -12795,25 +13225,48 @@ strikethrough and monospace toolbar the composer uses.
 Media works in both directions and in every format WhatsApp supports: photos, video, audio, voice
 notes, documents, stickers, locations and contact cards.
 
-**Uploads** are capped at **16 MB** and held in memory rather than written to disk. There is
-deliberately no file-type allowlist, exactly as in the WhatsApp app itself — but every upload is
-scanned for dangerous content, by inspecting the file's actual magic bytes rather than trusting its
-name, before a single byte reaches Meta. Files WhatsApp handles natively are sent as photo, video or
-audio; everything else — including video formats WhatsApp will not play, archives and anything
-exotic — is sent as a downloadable document so the message still succeeds rather than failing.
+**Uploads** follow Meta's own size limits for each kind of file: **5 MB** for an image, **16 MB**
+for video and audio, **100 MB** for a document, and 100 KB for a sticker (500 KB if animated). They
+are held in memory rather than written to disk. A file over 19 MB — in practice, a large document —
+goes straight from the browser to storage instead of through Hire Adda's servers, which needs the
+storage upload address to be configured. Hire Adda checks such a file from its first 128 KB and its
+size alone, reads the whole of it only to hand it to Meta, and holds it in memory once while doing
+so; a file sent later is copied inside storage, never through the server. The browser's staged copy
+is deleted as soon as its send is done, whether the send succeeded or not, and a nightly sweep
+removes any a crash or a cancelled send left behind. There is deliberately no file-type allowlist, exactly as
+in the WhatsApp app itself — but every upload is scanned for dangerous content, by inspecting the
+file's actual magic bytes rather than trusting its name, before a single byte reaches Meta. Files
+WhatsApp handles natively are sent as photo, video or audio; everything else — including video
+formats WhatsApp will not play, archives and anything exotic — is sent as a downloadable document
+so the message still succeeds rather than failing.
 
 **Inbound media is archived.** Meta keeps media for roughly thirty days and then deletes it, so Hire
 Adda downloads every incoming file and stores it durably in Cloudflare R2, on a dedicated background
-queue with up to five retry attempts, so a slow or large download never stalls the inbox. Serving
-prefers the durable copy and falls back to streaming from Meta if the archive is not yet complete.
+queue that retries up to twelve times over about seventeen hours, so a slow or large download never
+stalls the inbox. Each photo also gets a small preview copy, so the inbox shows thumbnails rather
+than downloading full-size images. Serving prefers the durable copy and falls back to streaming from
+Meta if the archive is not yet complete. Archives that failed are listed in settings with a retry
+button while the file is still inside Meta's thirty-day window, and a nightly pass re-queues any
+archive that got stuck and deletes stored files that no message refers to any more.
+
+**Template media is kept too.** A template's uploaded header (image, video or document) and each
+carousel card's picture or video are stored once per file, however many recipients a campaign sends
+them to, so a campaign's banner still shows in the thread after Meta deletes its copy. Meta's own copy
+is left in place for the rest of the campaign. A sent carousel shows each card's picture or video. An
+image that is past Meta's thirty days with no stored copy (anything sent before template media was
+kept) says "No longer available (WhatsApp keeps media for 30 days)" rather than a generic load error.
 
 Media is protected against enumeration: a file can only be served if it belongs to a message Hire
-Adda actually holds, so a guessed identifier returns nothing. Every media view is audited.
+Adda actually holds, or to a template it sent, so a guessed identifier returns nothing. The first view of each file each day
+is audited, so scrolling through a photo-heavy conversation does not flood the trail.
 
-**Voice notes** deserve a mention because they are a common source of failure elsewhere. The browser
-recorder normalises every clip to MP3, the one audio format the Cloud API accepts from every
-browser, and a recorded voice note is flagged as such so it renders as a waveform player rather than
-a generic audio file.
+**Voice notes** deserve a mention because they are a common source of failure elsewhere. WhatsApp
+shows its familiar voice-note bubble only for one audio format. Where the browser can record in that
+format — Firefox can — the clip goes out untouched and arrives as a true voice note; other browsers'
+recordings are converted to MP3, which the Cloud API accepts from every browser, and arrive as an
+ordinary audio file. Recordings are capped at five minutes and can be played back before sending,
+and a recorded voice note is flagged as such so it renders in the inbox as a waveform player rather
+than a generic audio file.
 
 **Web addresses supplied for media** are validated before Meta is asked to fetch them. Only ordinary
 public web addresses are accepted; internal hostnames, loopback addresses, private network ranges
@@ -12825,83 +13278,165 @@ internal network.
 
 ### 22.15 Tracked links and conversions
 
-#### Short links
+#### Tracked links
 
-Any link placed in a campaign message can be turned into a tracked short link. Codes are eight
-characters generated from cryptographically strong randomness, never from a predictable source, and
-a collision is retried automatically so a marketer never sees a spurious error.
+A tracked link is a short address that sends the customer on to a page and counts who opened it. It
+is made once and used in any message. Links are made on the **Links** page (WhatsApp → Links), on a
+campaign's own page, and from the link picker in every message box: the inbox reply box, a photo's
+caption, saved replies, automatic replies, bot steps, a template's values, the address of an
+interactive link button, and the value of a template's link button. Each link can carry a label, so
+a list of them reads as "Diwali sale page" rather than a row of codes. Codes are eight characters drawn evenly from the digits and the letters a to z with
+cryptographically strong randomness, never from a predictable source, and a collision is retried
+automatically so a marketer never sees a spurious error.
 
-The redirect is public and needs no sign-in — these are links inside customer messages. Each click
-records the moment, the link, the contact where known, the network address and the browser, and
-increments the link's click count. Click recording is deliberately fault-tolerant: if the recording
-fails, the customer is still redirected to the right place. A tracking failure must never break a
-customer's journey.
+The redirect is public and needs no sign-in — these are links inside customer messages — and is
+served from the API's own address, in the form https://api.hireadda.in/l/ followed by the code.
+Every message that goes out stamps its recipient's signed token onto each tracked link in it,
+whoever or whatever wrote the message: an agent's reply, a saved or automatic reply, a bot step, a
+template's values, a link button, a carousel card or a campaign. A click is therefore credited to
+the person who received the message, and a token copied onto another link cannot credit anyone. A
+template whose link button was approved with the address https://api.hireadda.in/l/{{1}} takes the
+bare code as the button's value and gets the token too. The picker on a link button's value puts in
+just that code (or l/ and the code, for a button approved on the bare address), and says so when a
+button was approved for another site, where a tracked link cannot go. The stored message keeps the
+text as it was written; only what reaches WhatsApp carries the token, and a token is left off rather
+than push a text, a caption or an interactive message past the length WhatsApp accepts. Tokens are
+signed with a key of their own, kept encrypted; links sent before that key existed still credit
+their clickers.
 
-Each campaign's page lists its links with their targets and click counts, with the public address
-shown and a copy button.
+Only a person counts. WhatsApp's own link-preview fetcher opens every link in a message, with the
+recipient's token on it, and so do other preview services, scanners and scripts. They are sent on
+like anyone else and not counted, and neither is a request that asks only for the headers. A double
+tap counts once, and no more than 120 clicks a minute are written from one network address; the
+customer is still always sent on. The customer is redirected first and the click written after, so
+the redirect never waits on the database and a recording failure never breaks a customer's journey.
+Each click records the moment, the link, the contact where known, the network address and the
+browser, and increments the link's click count. Individual click records, with their network address
+and browser, are deleted after 180 days; the daily click totals built from them are kept.
+
+A link can be put right after it was sent. Its destination and label can be edited: the short
+address in messages already sent stays the same and now leads to the new page. It can be switched
+off, after which a customer who opens it sees a branded page saying the link is no longer active,
+and switched on again. A link nobody has clicked can be deleted; one with clicks can only be switched
+off, so its clicks never leave the reports. A code that never existed shows a branded "this link
+does not exist" page. An edit or a switch-off reaches every server at once.
+
+The Links page lists every link, newest first, with its label, its short address (copy the address,
+or just the code for a link button), its destination, the campaign it reports under, its clicks, the
+number of people who clicked and the time of the last click, with a search and a filter for links
+switched on or off. A campaign that uses a link not yet reporting under any campaign takes it in
+when the campaign is saved or launched, so its clicks show on the campaign too. A link reports under
+one campaign at a time, so a link for another campaign is best made anew.
+
+Each campaign's page lists its links the same way, with edit, switch-off and delete, beside the
+campaign's total clicks, unique clickers and click-through rate (unique clickers against messages
+delivered). The share of clickers who went on to convert within seven days of their first click is
+campaign analytics, shown only to staff allowed to see it. A drip step can go only to those who
+clicked, or only to those who did not (section 22.9), and a contact's details panel marks the
+campaigns whose links they clicked.
+
+Seeing the Links page needs permission to see campaigns, and making or changing a link needs
+permission to edit them. An agent who may reply in the inbox may put an existing link into anything
+sent from a chat — a reply, a caption, an interactive message, or a template, a template that starts
+a new chat by phone number included.
 
 #### Conversions
 
 Conversions close the funnel. A conversion records that a campaign produced a real outcome, with its
 rupee value and an optional note, attributed to the campaign and the contact. Recording a conversion
 increments the campaign's converted count immediately, so the funnel on the campaign page needs no
-expensive calculation.
+expensive calculation. Conversions are recorded from the campaign page or from a conversation's
+details panel, and one entered by mistake can be deleted, which gives the campaign its count back.
+
+When no campaign is named, the conversion is credited to the last campaign actually sent to that
+contact in the seven days before the sale. The window is measured back from when the sale happened,
+not from when it was reported, so a CRM posting yesterday's orders this morning credits the campaign
+that came before each order and never one sent after it. A sale dated in the future counts as now.
+The console and the feed below credit conversions in exactly the same way.
+
+A website or CRM can also report a conversion directly, server to server. Its keys are made under
+WhatsApp → Settings → Marketing & ads. Each key has a name, can be limited to the caller's network
+addresses (exact addresses, or IPv4 ranges), shows when and from where it was last used, and is
+revoked with a click; the replacement is made first, so nothing stops. A key is shown once, when it
+is made, and only a fingerprint of it is stored. The same section shows the address to post to, the
+header the key goes in, every field the feed takes and a ready-to-run example. The original single
+key from the server's configuration is still accepted beside them; with neither, the feed stays
+switched off. A revoked key, or a key used from an address it is not allowed, is refused with a
+reason the sender can act on. The sender identifies the customer by phone number and gives its own
+reference for the sale, so a retried report is counted once. Each conversion reported this way names
+the key that reported it on the campaign page, in the contact's details panel and in the audit
+trail.
 
 A summary view gives the overall conversion count and total value, plus the top ten campaigns by
 conversion count with each one's count and value. This is the return-on-investment layer: cost is
 known from delivery, value is known from conversions, and both sit on the same campaign.
 
 Recording a conversion requires its own permission, separate from the permission to read analytics —
-because recording one authors funnel data rather than merely viewing it.
+because recording one authors funnel data rather than merely viewing it. Making, changing and
+revoking conversion keys needs permission to change WhatsApp settings.
 
 ---
 
 ### 22.16 Analytics
 
-The analytics page draws on eleven independent data sources, each with its own error and retry
-block, so one slow or failing section never blanks the page. Message, response-time, agent, cost and
-opt-out figures refresh every thirty seconds; the heatmap, keywords, channel health, satisfaction
-and conversions every sixty.
+The analytics page covers a chosen range — 7, 30 or 90 days, a year, or all time — with times shown
+in the reporting timezone, a number filter once more than one number is connected, and a
+whole-dashboard CSV export that is audited and needs its own permission. It draws on fourteen
+independent data sources, plus the Meta, segment and cohort panels, each with its own error and
+retry block, so one slow or failing section never blanks the page. Message, time-series,
+response-time, agent, cost and opt-out figures refresh every thirty seconds; the opt-out summary,
+clicks, advertisement sources, heatmap, channel health, satisfaction and conversions every sixty;
+and the keywords every five minutes.
 
 #### Hire Adda's own figures
 
-| Section                | What it shows                                                                                                                                               |
-| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Overview tiles         | Inbound, outbound, delivered, read and failed messages, plus total conversations                                                                            |
-| Message funnel         | The same figures as a comparative bar chart                                                                                                                 |
-| Messages over time     | Daily inbound, outbound, delivered, read and failed counts over the last 30 days                                                                            |
-| Response times         | Average first response and average resolution, both in minutes, with open and resolved conversation counts                                                  |
-| Agent productivity     | Per-agent messages sent and conversations assigned, top fifty, ranked by volume                                                                             |
-| Cost                   | Actual billed cost against estimated cost, broken down by Meta's pricing category, plus total campaign spend                                                |
-| Contacts               | Total, opted in, opted out and blocked                                                                                                                      |
-| Opt-out trend          | Daily opt-outs over the last 30 days                                                                                                                        |
-| Templates by status    | The template library grouped by approval state                                                                                                              |
-| Campaigns by status    | Every campaign grouped by lifecycle state                                                                                                                   |
-| Busiest hours          | A seven-by-twenty-four grid of day against hour, shaded by message volume, with a less-to-more legend                                                       |
-| Top inbound keywords   | The most frequent words customers actually use, from up to 5,000 recent messages, with numbers, very short words and around ninety common stopwords removed |
-| Channel health history | The quality rating trend over the last 30 days                                                                                                              |
-| Customer satisfaction  | Average score to two decimal places, how many people rated, and the full one-to-five distribution                                                           |
-| Conversions            | Total conversions and total value                                                                                                                           |
+| Section                | What it shows                                                                                                                                                  |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Overview tiles         | Inbound, outbound, delivered, read and failed messages, plus total conversations                                                                               |
+| Message funnel         | The same figures as a comparative bar chart                                                                                                                    |
+| Messages over time     | Daily inbound, outbound, delivered, read and failed counts over the chosen range                                                                               |
+| Response times         | Average first response and average resolution, both in minutes, with open and resolved conversation counts                                                     |
+| Agent productivity     | Per agent: messages sent, conversations assigned and resolved, average, median and 90th-percentile reply times, average resolution and satisfaction; top fifty |
+| Cost                   | Actual billed cost against estimated cost, broken down by Meta's pricing category, plus total campaign spend and what Meta itself billed                       |
+| Contacts               | Total, opted in, opted out and blocked                                                                                                                         |
+| Opt-outs               | Daily opt-outs over the range, plus opt-outs, re-subscribes and the rate per thousand delivered, with the campaigns whose audiences opted out most             |
+| Templates by status    | The template library grouped by approval state                                                                                                                 |
+| Campaigns by status    | Every campaign grouped by lifecycle state                                                                                                                      |
+| Busiest hours          | A seven-by-twenty-four grid of day against hour, shaded by inbound, outbound or all message volume, with a less-to-more legend                                 |
+| Top inbound keywords   | The most frequent words customers actually use, counted across every inbound message in the range, with numbers, very short words and common stopwords removed |
+| Channel health history | The quality rating trend over the range, per number, with markers where the messaging tier changed                                                             |
+| Customer satisfaction  | Average score to two decimal places, how many people rated, and the full one-to-five distribution                                                              |
+| Conversions            | Total conversions and total value, and which campaigns converted, most first                                                                                   |
+| Link clicks            | Tracked-link clicks per day                                                                                                                                    |
+| Advertisement sources  | Contacts who arrived from a click-to-WhatsApp advertisement, by ad, with an export of the ad click identifiers for uploading results to Meta Ads Manager       |
+| Segments               | Saved segments side by side: contacts, messages, delivery, read and failure rates, cost and conversions                                                        |
+| Cohorts                | Contacts grouped by the month they were added, followed through replies, retention, churn and revenue                                                          |
 
-Every one of these date windows is limited to between one and 365 days.
+Windowed figures are limited to between one and 365 days; "all time" shows lifetime totals, with
+the charts covering the last year. Message volume and cost are also rolled up into daily totals
+every hour, so the history survives the deletion of old messages under the retention setting.
 
 #### Meta's official figures
 
 A separate section pulls Meta's own authoritative numbers — the ones Meta bills against. It covers
-three areas:
+four areas:
 
-| Section                   | What Meta reports                                                                        |
-| ------------------------- | ---------------------------------------------------------------------------------------- |
-| Template performance      | Per template, how many were sent, delivered, read and clicked                            |
-| Conversations by category | Conversation counts and cost per conversation category, under conversation-based pricing |
-| Pricing breakdown         | Volume and cost by pricing category and pricing type, under per-message pricing          |
+| Section                   | What Meta reports                                                                         |
+| ------------------------- | ----------------------------------------------------------------------------------------- |
+| Template performance      | Per template, how many were sent, delivered, read and clicked                             |
+| Conversations by category | Conversation counts and cost per conversation category, under conversation-based pricing  |
+| Pricing breakdown         | Volume and cost by pricing category and pricing type, under per-message pricing           |
+| Messaging volume          | Meta's own daily count of messages sent and delivered, a check on Hire Adda's own figures |
 
 These endpoints are slow and rate-limited on Meta's side, so the whole result is cached for **thirty
-minutes**. Meta caps template analytics at ten templates per request, so Hire Adda requests the ten
-most recently updated synchronised templates. Each of the three sections degrades independently: if
-an account lacks a permission, or Meta does not support a field for that account, that block says so
-and the rest of the page still renders. With no credentials configured at all, the section states
-plainly that the channel is not connected.
+minutes**, and Meta's window reaches back at most ninety days. Meta answers template analytics ten
+templates at a time, so Hire Adda asks in batches of ten for up to two hundred of the most recently
+updated templates, and says how many of the total the figures cover. Each section degrades
+independently: if an account lacks a permission, or Meta does not support a field for that account,
+that block says so and the rest of the page still renders. With no credentials configured at all,
+the section states plainly that the channel is not connected. Separately, Meta's billed volume and
+cost for the last seven days are saved every night, so the cost comparison builds a history of its
+own.
 
 Having both stacks side by side matters commercially. Hire Adda's figures are immediate and detailed
 down to the individual message; Meta's are authoritative for billing. Any discrepancy between them
@@ -12925,35 +13460,55 @@ deleting templates; separate permissions for viewing, editing, importing, export
 contacts; and — importantly — a separate permission for _launching_ a campaign from the one for
 editing it, so the person who drafts a broadcast need not be the person authorised to spend money
 sending it. Data erasure carries its own permission, as does the scheduled-message automation.
+Further separate permissions cover managing connected numbers, editing the business profile,
+reading raw webhook events, exporting analytics, bot flows, WhatsApp Flows, editing templates,
+merging contacts, exporting the do-not-contact list, and managing WhatsApp webhooks.
 
 Outbound sending is rate-limited to **60 send actions per administrator per minute**, enforced
 through Redis so the cap holds across every server rather than per server. It covers every send path
-— plain messages, templates, interactive messages, media, and campaign launch and test send — so a
-compromised or malfunctioning administrator session cannot flood Meta and destroy the number's
-quality rating.
+— plain messages, templates, interactive messages, media, reactions, forwards, locations, contact
+cards, and campaign launch, test send and the A/B remainder — so a compromised or malfunctioning
+administrator session cannot flood Meta and destroy the number's quality rating. Template
+submissions have their own limit of twenty an hour per administrator and header-sample uploads
+thirty a minute, and the "typing…" signal has a separate allowance, so it can never use up the
+budget real replies need.
 
 #### The audit trail
 
-Roughly **fifty distinct actions** are audited by name, covering every send type, every conversation
-action, every contact action, every template action, every campaign action, every automation change,
-every settings change, every export and every erasure. Each record shows who did it, when, and to
-what.
+About **130 distinct WhatsApp actions** are audited by name, covering every send type, every
+conversation action, every contact action, every template action, every campaign action, every
+automation change, every settings change, every number and profile change, every export and every
+erasure. Each record shows who did it, when, and to what. Actions taken by the system itself — a
+scheduled launch, a Meta notice — are recorded as such rather than against a person. The WhatsApp
+menu's **Audit trail** entry opens the platform's audit trail filtered to WhatsApp.
 
 #### Data protection
 
-Three protections apply to the most sensitive content:
+These protections apply to the most sensitive content:
 
 - **Internal notes** are encrypted at rest with AES-256-GCM.
 - **Consent evidence** — the record of how and when someone agreed to be contacted — is encrypted at
   rest by the same mechanism.
+- **Access tokens** for connected numbers that carry their own are encrypted the same way. The
+  encryption keys can be rotated: new data is written under the current key while older data stays
+  readable.
 - **Raw callback payloads**, which contain a second plaintext copy of every inbound message
-  including sender numbers and message bodies, are deleted on a fixed **fourteen-day** schedule
-  regardless of what the message retention setting says. The record that the event happened remains;
-  the personal content does not.
+  including sender numbers and message bodies, are deleted on a fixed **fourteen-day** schedule —
+  sooner if the message retention period is shorter — regardless of what the retention setting
+  says. The record that the event happened remains; the personal content does not.
+- **What stays in a browser.** Replies queued while offline and composer drafts are kept only in the
+  browser where they were typed. Queued replies belong to the admin who typed them, so another admin
+  signing in there never sees or sends them, and signing out — including a forced sign-out —
+  deletes both. The browser's offline cache never keeps WhatsApp conversations, contacts or
+  attachments, nor short-lived credentials such as the live-updates ticket.
 
-Message retention itself is a business setting. Where a retention period is configured, a nightly
-pass at half past three deletes older messages in batches, deleting each message's archived media
-file first. Where no retention period is set, messages are kept indefinitely.
+Message retention itself is a business setting. Where a retention period is configured, a pass every
+hour, at half past, deletes older messages in batches, deleting each message's archived media file
+first, and deletes the answers customers submitted through WhatsApp forms on the same period, since
+they are message content too. A stored template file goes thirty days after that period, by which
+time every message that could show it has gone (a file can only be sent for thirty days). Each pass works to a time limit and the next one carries on where it
+stopped, so a busy period can never leave retention permanently behind. Where no retention period is
+set, messages and form answers are kept indefinitely.
 
 #### Message integrity
 
@@ -12966,51 +13521,72 @@ An unverified callback is nevertheless answered with a success response. This is
 failure response causes Meta to retry aggressively, back off, and eventually disable the callback
 subscription entirely, which would take the whole channel offline. For the same reason the callback
 route is exempt from the general per-address rate limiter, since Meta bursts hundreds of delivery
-receipts during a large campaign.
+receipts during a large campaign. It has a ceiling of its own instead — 3,000 callbacks a minute —
+and anything over it, like anything malformed, is answered with success and dropped, which raises
+an alert because Meta never resends it.
 
 Inbound messages are de-duplicated three ways — a fast Redis check with a three-day memory, a durable
 database check, and a uniqueness constraint as a final backstop — so a message Meta delivers twice
 appears once. A recovery pass every five minutes re-processes up to 200 verified events that were
-never completed, and reprocessing is safe precisely because of that de-duplication.
+never completed, and reprocessing is safe precisely because of that de-duplication. An event that
+still fails after twelve replays is marked abandoned rather than retried forever, and staff can
+inspect raw events and replay a stuck one from settings (section 22.23).
 
 #### Monitoring
 
-The channel reports seven live metrics to Prometheus: message throughput by direction, type and
-status; send failures by error code; callback events by whether the signature verified and by event
-type; how long Meta takes to accept a send; the moment of the last callback received; the channel's
-quality rating; and the current daily messaging limit. These drive alerts for a send-failure spike,
-for callback silence, and for a quality rating going red. Errors are reported to Sentry tagged to the
-WhatsApp area, and every background job carries a trace through OpenTelemetry so a slow send can be
-followed end to end.
+The channel reports about two dozen live metrics to Prometheus. The core set is message throughput
+by direction, type and status; send failures by error code; callback events by whether the
+signature verified and by event type; how long Meta takes to accept a send; the moment of the last
+callback received; the channel's quality rating; and the current daily messaging limit. Others
+follow automatic replies, media archiving, dropped and unprocessed callbacks, the webhook
+heartbeat's verdict, Meta's account notices, overdue retention and the background-worker leader.
+These drive alerts for a send-failure spike; for more than a quarter of sends failing, once at
+least twenty have gone out in half an hour; for callback silence while messages are going out; for
+broken webhook delivery (section 22.23); for inbound callbacks being dropped; for queue backlogs;
+for a quality rating that stays yellow for an hour or turns red; and for the background-worker
+leader being missing, duplicated or failing to hold its lock. That leader runs every background
+queue on the platform, not only WhatsApp's. Errors are reported to Sentry tagged to the WhatsApp
+area, and every background job carries a trace through OpenTelemetry so a slow send can be followed
+end to end.
 
 #### Background processing and schedules
 
-Four background queues carry the load — automated platform notifications, inbound callbacks,
-campaign batches and media archival — each with its own retry policy and concurrency, all running on
-Redis. Only one elected server runs them, so no job is processed twice.
+Six background queues carry the load — automated platform notifications, inbound callbacks,
+campaign batches, media archival, automatic replies and contact imports — each with its own retry
+policy and concurrency, all running on Redis. Only one elected server runs them, so no job is
+processed twice.
 
-Nine scheduled jobs keep the channel healthy:
+Fifteen scheduled jobs keep the channel healthy:
 
-| Job                 | How often             | What it does                                                               |
-| ------------------- | --------------------- | -------------------------------------------------------------------------- |
-| Template sync       | Every six hours       | Refreshes template approval status and quality from Meta                   |
-| Scheduled campaigns | Every minute          | Launches campaigns whose scheduled moment has arrived                      |
-| Channel health      | Every fifteen minutes | Pulls quality and tier, updates the alert gauges, records a trend snapshot |
-| Retention pruning   | Nightly at 3:30am     | Deletes messages past their retention period and expired callback payloads |
-| Event recovery      | Every five minutes    | Re-processes verified callbacks that were never completed                  |
-| Campaign recovery   | Every ten minutes     | Completes finished campaigns and restarts stalled ones                     |
-| Sequence advance    | Every five minutes    | Moves drip recipients to their next step                                   |
-| Scheduled messages  | Every minute          | Sends due send-later messages                                              |
-| Recurring campaigns | Every hour            | Clones and launches up to twenty due recurring campaigns                   |
+| Job                 | How often                | What it does                                                                                                   |
+| ------------------- | ------------------------ | -------------------------------------------------------------------------------------------------------------- |
+| Template sync       | Every six hours          | Refreshes template approval status and quality from Meta                                                       |
+| Scheduled campaigns | Every minute             | Launches campaigns whose scheduled moment has arrived; one that cannot launch is returned to draft             |
+| Channel health      | Every fifteen minutes    | Pulls quality, tier and token health for every active number, updates the alert gauges, records changes        |
+| Webhook heartbeat   | Every fifteen minutes    | Checks that Meta is still delivering callbacks, telling a quiet channel from a broken one                      |
+| Retention pruning   | Every hour, at half past | Deletes messages and form answers past their retention period, expired callback payloads and old click records |
+| Event recovery      | Every five minutes       | Re-processes verified callbacks that were never completed, giving up after twelve tries                        |
+| Campaign recovery   | Every ten minutes        | Completes finished campaigns and restarts stalled ones                                                         |
+| Sequence advance    | Every five minutes       | Moves drip recipients to their next step                                                                       |
+| Scheduled messages  | Every minute             | Sends due send-later messages                                                                                  |
+| Recurring campaigns | Every hour               | Clones and launches up to twenty due recurring campaigns                                                       |
+| Message roll-up     | Every hour, at five past | Adds message volume and cost to daily totals that outlive message deletion                                     |
+| Click roll-up       | Daily at 3am             | Adds link clicks to daily totals before old click records are deleted                                          |
+| Media clean-up      | Daily at 4:10am          | Re-queues stuck archives and deletes stored files that no message refers to                                    |
+| Meta cost sync      | Daily at 4:30am          | Saves Meta's own billed volume and cost for the last seven days                                                |
+| Weekly report       | Mondays at 6am           | Sends the week's performance summary to subscribed WhatsApp webhooks                                           |
 
 #### Domain events
 
-Four WhatsApp events are published onto the platform's wider event backbone: a new contact's first
-message, every inbound message, every opt-out, and every campaign completion. Each goes two ways —
-to any external webhook subscriber that has registered for it, signed and retried on delivery, and
-onto the platform's Kafka backbone, where it flows to BigQuery analytics, the administrative event
-viewer and replay. Third-party tools such as a CRM or a no-code automation platform can therefore
-subscribe to WhatsApp activity without any further work.
+Twelve WhatsApp events go to the URLs registered under WhatsApp → Webhooks (section 22.22), signed
+and retried on delivery: inbound and outbound messages, delivery status (sent, delivered, read,
+failed), contact created, opted in and opted out, channel quality degraded, template status
+changed, campaign started, completed and unscheduled, and the weekly report. Four of them (a new
+contact's first message, every inbound message, every opt-out and every campaign completion) also
+go onto the platform's Kafka backbone, where they flow to BigQuery analytics, the administrative
+event viewer and replay. A CRM or a no-code automation platform can therefore follow WhatsApp
+activity without any further work. These URLs are Hire Adda's own: employers' webhooks never carry
+WhatsApp events.
 
 ---
 
@@ -13028,7 +13604,520 @@ policy as messages sent from the Hire Adda inbox: a blocked contact is refused, 
 is refused, and a free-form message outside the 24-hour window is refused. Every message Chatwoot
 sends is recorded in Hire Adda's own conversation history and audit trail, so nothing sent from the
 business number escapes the record. The bridge's on-or-off state is shown on the analytics
-dashboard.
+dashboard and the settings page.
+
+---
+
+### 22.19 Catalog, cart and orders
+
+Hire Adda can sell from WhatsApp through a product catalog kept in Meta's Commerce Manager. The
+settings page binds one of the catalogs connected to the business account to the default number —
+or takes a catalog ID typed in — and switches two of Meta's options for the number: whether
+customers can add products to a cart and place an order, and whether the catalog is visible from
+the business profile.
+
+Agents then send products from the composer's interactive builder: a single product, or a
+multi-product message of up to thirty products in up to ten sections. Marketing templates can
+carry a catalog button, and catalog templates pick their products at the moment of sending, from the
+inbox or once for a whole campaign.
+
+When a customer submits a cart, it arrives in the conversation as an order — the items, the
+quantities and the total — rather than as an unreadable message. The conversation's details panel
+lists the contact's orders with the date of the most recent one, so "have they bought from us
+before?" is answered without leaving the thread.
+
+---
+
+### 22.20 Bot flows
+
+Keyword rules answer one message. A **bot flow** holds a whole conversation: it can ask a customer
+a series of questions, remember the answers, branch on what they choose, and hand over to a person
+at the right moment — capturing a name and then an email, or qualifying a lead before routing it.
+
+Flows are built on the settings page. Each flow says how it starts: **when a customer sends one of
+its trigger words**, matched in any of the same five ways as a keyword rule; **on any message a
+customer sends**, photos and voice notes included, that no keyword rule answers (one such flow can
+be live at a time, and section 22.13 says where it sits among the other replies); or **only when an
+administrator starts it from a conversation**. It also has an **abandon after** time, from one
+minute to a week (an hour by default), after which a customer's next message is no longer read as
+an answer; exit words that let the customer leave; back-to-menu words, "menu" and "main menu" by
+default, that take them back to the flow's main menu instead; and a message sent when a flow is
+cancelled. A flow is switched live with one control. Its steps come in nine kinds:
+
+| Step                | What it does                                                                                                                                                                                                                  |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Say something       | Sends any WhatsApp message — text, a photo, video, audio file, document or sticker with its caption, buttons, a list, a link button, a location or contact cards — and moves straight on                                      |
+| Ask a question      | Waits for a typed answer — any text, a number, an email address or a phone number — and saves it                                                                                                                              |
+| Offer a menu        | Up to three options as buttons, or four to ten as a list with a line under each; each option can lead to a different next step. A header above it (text, or a photo, video or document over buttons) and small print under it |
+| Ask for a location  | Sends WhatsApp's one-tap "Send location" button and waits for the pin, saved as latitude and longitude with the place's name and address                                                                                      |
+| Send a form         | Sends a WhatsApp Flow and waits until the customer submits it, saving every answer                                                                                                                                            |
+| Save to the contact | Writes a captured answer onto the contact, where segments and templates can use it                                                                                                                                            |
+| Send a template     | Sends an approved template, picked in the step, its values filled from the flow's answers; it works even outside the 24-hour window                                                                                           |
+| Hand to a human     | Assigns the conversation to a chosen administrator, adds a label, sets the status to open or pending and pauses the bot, with an optional message that can be any WhatsApp message                                            |
+| End the flow        | Finishes, with an optional closing message that can be any WhatsApp message                                                                                                                                                   |
+
+An answer that does not fit what a question asked for gets a retry message instead of moving on,
+and after three such answers in a row the flow ends with its cancel message, so neither a customer
+nor another company's bot is ever caught in a loop. The retry message and the cancel message can
+each be any WhatsApp message. A retry that is only text takes the question's place when the question
+is asked again; one that is more than text (a photo, buttons) is sent on its own, and the question
+follows as it was first asked. Earlier answers can be repeated back in later
+messages. A location comes back as "{{location}}" (latitude and longitude) with
+"{{location.name}}" and "{{location.address}}" — under whatever name the step saves it — and a
+form's answers as "{{form.<field>}}". A form step waits for the form it sent: an older form of the
+same kind submitted late is not taken as the answer. Every message, question and retry line has
+WhatsApp's formatting toolbar.
+
+**Menus.** A menu's options can lead anywhere in the flow, to further menus and back to the main
+one, so a single menu, a menu several levels deep and a menu that loops back are all built the same
+way. A customer can tap an option, type its label or type its number, and an answer to the menu on
+screen always counts as that answer: an option called "Menu" opens what it says. Otherwise, typing
+a back-to-menu word mid-flow returns to the main menu (the step the flow names, or where it
+starts). Every next step is picked from the flow's own steps, so a mistyped step can no
+longer end a flow halfway; renaming a step carries the new name to everything that pointed at it,
+customers already waiting on it included; and a step that another step still leads to cannot be
+deleted until that points elsewhere. A customer's place in a flow is stored with
+the conversation, so it survives restarts and moves between servers. A flow in progress takes the
+customer's next message as its answer, ahead of the FAQ menu and keyword rules (section 22.13), and
+when a staff member replies in the conversation, the flow ends so the bot never talks over a person.
+A new flow starts switched off, and every change to a flow or a step is audited.
+
+**Starting a flow by hand.** The conversation's details panel has a **Bot flow** control listing
+every live flow — those set to start only by hand, and keyword flows too, for a customer who never
+typed the trigger word. Starting one sends its steps up to the first question at once and lets the
+bot take the customer's answers; it replaces a flow already running on the conversation and lifts a
+bot pause there, after a confirmation that says so. A flow talks in free-form messages, so it can
+only start while the 24-hour window is open, and never for a contact who opted out or is blocked.
+The same control shows the flow running on the conversation, with the time it has been waiting for
+an answer, and can stop it without a word to the customer. Starting needs the permission to reply in
+the inbox, stopping the permission to change a conversation's state, and both are audited.
+
+---
+
+### 22.21 WhatsApp Flows
+
+**WhatsApp Flows** are Meta's in-chat forms: multi-screen forms a customer fills in without leaving
+WhatsApp, for bookings, sign-ups, surveys and the like. They are distinct from the bot flows of
+section 22.20. A **Flows** page in the WhatsApp menu manages them:
+
+- **Create** a flow as a draft, with a name, one or more categories (sign-up, sign-in, appointment
+  booking, lead generation, contact us, customer support, survey or other) and, optionally, the
+  address of a data endpoint. The new draft opens straight in the designer.
+- **Design** it. The designer shows the same form two ways:
+  - **Builder**: the screens in the order customers meet them, and on each its text (headings,
+    paragraphs, small print) and its questions: short answers (text, number, email, phone, password
+    or passcode, with the fewest and most characters), paragraphs, dropdowns, single-choice and
+    checkbox lists with their choices (each with an optional description), dates with an earliest
+    and latest day, and opt-ins. Each screen's button goes on to a later screen or finishes the
+    form, and every answer is carried to the end, so the submission holds all of them. A rough
+    preview shows the screen as it is built, formatting included.
+  - **Formatting** follows Meta's own syntax for Flows, not WhatsApp's chat marks. Paragraphs and
+    small print have a bar for bold, italic, strikethrough, bulleted and numbered lists and links
+    (Ctrl+B and Ctrl+I too), and using it switches that text's formatting on. A **rich text** block
+    adds headings, tables and images (an image goes inside the form itself, so 300 KB at most) for
+    longer content such as terms; Meta lets it share its screen with nothing but the button. A form
+    read from a design whose text has formatting switched off says so, with a way to turn it on.
+  - **JSON**: the form's definition itself, for what the builder doesn't draw (a dynamic flow's
+    calls to its endpoint, conditions, images and so on). A design opens in the builder whenever the
+    builder can edit it without losing anything, and otherwise in JSON, saying why.
+
+  Before anything goes up, the designer checks the form against the rules Meta documents (lengths,
+  numbers of choices, screen ids of letters and underscores only, answers declared before they are
+  used) and lists each problem on its screen. The builder won't upload while one remains; JSON with
+  problems goes up only after a confirmation. Meta checks again on upload and reports problems
+  rather than refusing the form, so its report is listed screen by screen, with where in the form
+  each problem is and, in JSON, the line. A draft opens as Meta holds it now, so changes made in
+  Meta's Flow Builder are kept.
+
+- **Settings**: change a flow's name, categories or data endpoint on Meta. Meta decides what may
+  change once a flow is published, and its answer is shown as it is.
+- **Duplicate** a flow as a new draft: Meta copies its design. This is how a published flow, which
+  can't change, gets its next version.
+- **Analytics**: for the last 7, 30 or 90 days, how many times the flow was sent (and how many of
+  those were delivered, read or failed), how many of those sends came back submitted, the completion
+  rate, every submission, and the same day by day; and whether Meta lets the flow be sent (can be
+  sent, limited or blocked), with Meta's reason and suggested fix for each part holding it back. The
+  list shows each flow's last 30 days in one line, and Meta's latest verdict. Sends are counted from
+  November 2026 on: messages before then did not record the flow they opened.
+- **Preview** it in Meta's own preview.
+- **Publish** it. A published flow can no longer be changed; further changes need a new flow.
+- **Deprecate** it, which stops it being sendable for good, including from any template that uses
+  it, or **delete** it.
+- **Sync from Meta** to bring in flows built in Meta's own Flow Builder, with whether each can be
+  sent.
+
+**Submissions.** Every completed form is listed on the **Flow submissions** page, newest first, and
+each flow in the list shows how many it has had, linking straight to them. Each answer reads under
+the label the form gave it, and a picked option by its title rather than its internal id: Hire Adda
+takes the labels from the form's own design, which it keeps for every form uploaded from the console
+and fetches from Meta on "Sync from Meta" for forms built in Flow Builder. For the ready-made forms,
+an id reads as what it names (a job's title, an application with its stage, a plan's name). The page
+filters by flow (or the submissions no flow could be matched to) and by date, pages through any
+number, exports to CSV, keeps the exact values one click away, and opens each submission's chat. The
+Flows page shows the newest five the same way. A customer's submissions go with them: they are
+deleted when their data is erased, included when they ask for a copy of it, and moved with the rest
+when two contacts are merged. They also follow the message retention period: where one is set,
+submissions older than it are deleted along with the messages.
+
+A published flow can be sent from the composer's interactive builder, choosing the button
+label and, if needed, the screen it opens on, or through a template's complete-a-flow button, which
+picks the flow from those on the Flows page (or takes Meta's id typed in, for one not synced yet). A
+draft can be sent too, to try it on your own phone before publishing it. Every change made on the
+page is audited.
+
+#### Ready-made forms
+
+A flow can also be **dynamic**: WhatsApp asks Hire Adda what to show between screens, over an
+encrypted connection that only Hire Adda can read, and Meta signs every such request. Three dynamic
+forms come ready-made, and the Flows page creates any of them on Meta with one button, as a draft
+with its design already uploaded:
+
+- **Job finder.** A candidate types a job or skill, picks a kind of work and a city (the cities with
+  openings, biggest first) and sees the ten best live matches. Picking one shows its essentials, and
+  "Send me the link" sends the job page into the chat. Only jobs the job pages would show appear,
+  with undisclosed pay and confidential employers kept hidden, and aggregated jobs only where their
+  source allows messaging, as for job alerts.
+- **Application status.** A candidate sees their recent applications and the stage each is at, in
+  the words the site uses. It works only for an account that has verified this WhatsApp number;
+  anyone else is told how to verify it, so a number typed into someone else's profile never shows
+  that person's applications.
+- **Employer hiring enquiry.** An employer gives the company, their details, the roles, how many
+  people and how soon. Hire Adda then suggests a way to hire (posting the job for one or two hires,
+  Assisted Hiring for several or urgent ones, a bulk drive for more than 25) with the matching plans
+  and prices from the pricing page, or a call with the team first. Sending it creates an ordinary
+  hiring enquiry, numbered, scored and assigned like one from the website, with "WhatsApp form" as
+  its source, and the employer gets the enquiry number in the chat. The same enquiry sent twice
+  within half an hour is kept once. A verified employer finds their name, email and company already
+  filled in.
+
+Each form goes out with a signed token naming the form and the conversation, so its answers can only
+ever reach that customer. A form left unopened stops working after 30 days, and WhatsApp then shows
+"This form has expired. Ask us to send it again." A ready-made form's design belongs with the code
+that answers it, so the designer shows it without changing it, and the page offers **Upload design
+again** for a draft. Meta retired its own figures for flow endpoints (requests, errors, response
+time) on 30 April 2026, so a ready-made form's analytics show Hire Adda's instead: the requests its
+endpoint answered, those that failed, forms that had expired, errors on the customer's phone and
+the average time taken to answer.
+A template can open a ready-made form only when its Flow button uses the data-exchange action; a
+send through any other template is refused with that explanation.
+
+Ready-made forms need the Flows encryption key (WA_FLOW_PRIVATE_KEY, its public key uploaded to
+Meta) and the API's public address (WEBHOOK_CALLBACK_URL). The page warns while the address is
+missing, and creating a form without the key says what to set.
+
+---
+
+### 22.22 WhatsApp webhooks
+
+The **WhatsApp → Webhooks** page, linked from the settings page, is where staff register Hire
+Adda's own systems — a CRM, Zapier, Make — to receive the twelve WhatsApp events listed under
+Domain events in section 22.17: inbound and outbound messages, delivery status, contact created,
+opted in and opted out, channel quality degraded, template status changed, campaign started,
+completed and unscheduled, and the weekly report.
+
+Deliveries run on the platform's webhook service (section 38.13): every delivery is signed with its
+URL's secret and retried if it fails, and a URL that keeps failing is switched off automatically.
+From the page, staff can add, edit, switch on or off and delete a URL; send a test; rotate its
+secret, with the old secret retired at once or kept working for an hour, a day or a week so the
+receiving system can switch over; and open the delivery log, which shows what each delivery sent
+and can resend it. Opening a delivery is audited, because it shows customer messages.
+
+Only staff holding the WhatsApp webhooks permission see the page, and they share its URLs. A URL
+sends on behalf of the admin who last set its address or events, and only while that admin is
+active and still holds the permission; otherwise its deliveries are held back, each one cancelled
+with the reason shown in the log, until a colleague who holds the permission takes the URL over.
+Employers' webhooks never carry WhatsApp events, and four of the events also go onto the Kafka
+backbone, as section 22.17 describes.
+
+---
+
+### 22.23 System status and notices
+
+The settings page answers "is WhatsApp actually working?" from inside the console, without needing
+the separate monitoring stack.
+
+**System status**, refreshed every thirty seconds, shows the background queues with their waiting,
+active, delayed and failed jobs, whether a worker leader holds the lock that lets queues drain, the
+time of the last webhook from Meta, the count of unprocessed events, and each number's quality and
+tier. It warns plainly when there is no worker leader — inbound processing, automatic replies,
+campaigns and scheduled sends have then all stopped while the console still answers — and when a
+queue has a lasting backlog.
+
+**Inbound webhook health** comes from a heartbeat that runs every fifteen minutes. The webhook
+counts as broken only when none has ever arrived, when messages Meta accepted have had no delivery
+updates for longer than a threshold (two hours by default), or when Meta no longer lists Hire Adda's
+app as subscribed. A channel on which nothing has been sent since the last event is shown as
+**quiet**, not broken, because no delivery updates were due; its subscription is still checked with
+Meta once an hour, and staff can check it on demand. A broken webhook is written to the audit trail
+and raises the "WhatsApp webhook stale" alert; a quiet one raises nothing. The panel also counts
+webhooks rejected for a bad signature in the last 24 hours, which is how a secret changed at Meta
+but not in Hire Adda shows itself.
+
+Staff with the separate permission can open the **raw webhook events**, filtered by state and type
+— processed, waiting, retrying or abandoned — see exactly what Meta sent, and replay a stuck event.
+Opening and replaying an event are both audited.
+
+**Failed media archives** are listed with a retry button, while the file is still inside Meta's
+thirty-day window.
+
+**Account notices** from Meta — policy warnings, restriction notices, a refusal to send for the
+whole account that paused a campaign, and Meta re-classifying a template, naming the unsent
+campaigns to re-check — appear as a banner on every dashboard page of staff who work the WhatsApp
+inbox. The banner shows notices from the last thirty days, up to three at a time; each can be
+dismissed in that browser, and staff with audit access get a link to the full entries.
+
+---
+
+### 22.24 Every kind of WhatsApp message, usernames and the Business app
+
+Everything Meta delivers reaches the inbox in a readable form, and staff can send every message
+kind Meta offers businesses outside groups and calling.
+
+**Messages WhatsApp won't pass on.** Meta withholds some content from businesses: polls and poll
+votes, view-once photos, pinned messages, GIFs, group invites and similar. Each arrives as a labelled
+bubble that names what the customer did ("Sent a poll") and says what to do about it ("Ask the
+customer to type the question and its options"). A kind Meta adds later is still named, with Meta's
+own description. These bubbles replace the old blank "Message not supported".
+
+**Edits and deletions.** When a customer edits a message on WhatsApp, the bubble shows the new
+wording, an **Edited** marker, and the earlier versions on demand. When a customer deletes a message
+for everyone, staff still see what it said, marked **Deleted by the customer**; the conversation
+list preview says the same. Neither change counts as a new message or sounds an alert.
+
+**Customers with usernames.** WhatsApp users can adopt a username, and Meta then may withhold their
+phone number. Every contact keeps three identifiers side by side: the phone number when Meta shares
+it, the WhatsApp username, and Meta's business-scoped user ID. A customer known only by user ID is
+still filed, answered (Meta accepts the user ID as the send target), searched by `@username`,
+merged, exported, erased and suppressed; their do-not-contact entry is kept under the user ID and
+still applies once Meta shares the number.
+
+**The business's own username.** Settings → Business profile claims, changes or removes the
+number's WhatsApp username, with Meta's reserved suggestions and the option to move a username from
+another number in the same business portfolio. Meta allows two changes in any fourteen days; Meta's
+approval, reservation or revocation updates the card live.
+
+**The WhatsApp Business app on the same number.** On a number shared with the WhatsApp Business app,
+replies typed in the app appear in the thread marked **Business app**, the app's imported chat
+history appears marked **Chat history** (without unread counts or automations), and contacts saved
+in the app's address book are added as contacts.
+
+**Sending.** The composer's interactive message now also builds photo and video carousels (two to ten
+cards, each with a caption and either a link button or quick replies), product carousels (two to
+ten catalogue products) and a whole-catalog message. The attach menu sends stickers, converting a PNG
+or JPEG into WhatsApp's 512 × 512 WebP format. The template builder adds catalog templates for
+several products ("View items") and for one product, whose photo is the header, and product
+carousels: Meta approves two product cards (each with a View button or a link), and every send
+then shows two to ten products picked from the catalog, from the inbox or a campaign. A product
+template is refused before sending, or before a campaign launches, when the number has no catalog.
+
+Groups and calling are separate future work.
+
+### 22.25 Marketing Messages API, ads, QR codes and account tools
+
+These live in **WhatsApp settings**, the **Templates** page and **WhatsApp analytics**. Everything
+that changes something at Meta is recorded in the audit trail.
+
+**Marketing Messages API.** Meta's endpoint for marketing templates adds delivery optimisation,
+automatic creative improvements, delivery deadlines of twelve hours to thirty days, an optional
+maximum price, and click, landing-page and conversion reporting. The business accepts Meta's terms
+once in WhatsApp Manager (Overview → Alerts); the settings card then shows the account as
+onboarded, on its own. Staff choose whether marketing templates go through it, what happens if the
+account is not onboarded (send the ordinary way, or fail), and whether to share read activity with
+Meta. A switch at Meta can block marketing templates on the ordinary endpoint altogether; when it
+is on, every marketing send goes through the Marketing Messages API, and a send Meta refuses on
+the ordinary endpoint for that reason is sent again through it automatically. Each sent message
+records which endpoint it used.
+
+**Creative improvements and maximum price.** The account-wide improvements (image touch-ups, a
+promotion tag, a headline taken from the message and seven more) are switched on or off in
+settings; Meta's default for the account is off. Each marketing template has its own choices
+(default on), set while building it or later with **Optimise** on the Templates page, which also
+sets a maximum price per 1,000 deliveries (with per-country adjustments) and the delivery
+deadline. A maximum price needs Meta's max-price agreement: settings sends it to the person who
+signs for the business, and shows when it is accepted. Meta's reach estimate shows likely
+deliveries and cost at several maximum prices, for planning.
+
+**Marketing results.** WhatsApp analytics shows link clicks and landing-page views as Meta reports
+them, messages sent through the Marketing Messages API, and Meta's per-template figures, including
+website and app purchases, carts and checkouts where the Meta Pixel or Conversions API is set up on
+the site or app. Clicks count clicks: Meta also reports how many people clicked, and that figure is
+not added to them. The general template table (Meta's analytics) adds each marketing template's
+sends through the Marketing Messages API to its ordinary ones and shows how many went that way; if
+Meta will not give those figures for the account, the table says so. A message sent through the
+Marketing Messages API is labelled in the thread, and a campaign shows how many of its sends went
+each way.
+
+**Conversions reported to Meta.** With the Conversions API switched on (settings → Conversions API,
+after connecting the account's dataset), every conversion recorded in a thread, on a campaign or by
+a website or CRM is reported to Meta: matched by the ad click id when the customer came from a
+click-to-WhatsApp ad, or by their hashed number when a Facebook Page is set. Each conversion can
+say what it was (purchase, lead, order shipped and so on; a default is set in settings). Delivery
+is retried for about a day and a conversion is never sent twice; Meta throttling the requests is
+retried like an outage rather than given up on, and the retry queue takes whichever conversions are
+due, oldest first, so a backlog cannot hold newer ones back. One Meta could not take shows why and
+can be sent again, from the campaign or from the conversation (where conversions from ads, which
+usually have no campaign, are listed). Conversions older than seven days, with nothing to match on,
+or for a contact who asked to be erased are marked as not sent. The currency set there is the one
+conversion values are recorded in: every screen and export shows them in it, and Meta is told it.
+Hire Adda's monitoring alerts when conversions keep failing, when one has waited more than a day,
+and when marketing sends keep failing or keep being refused on the ordinary endpoint.
+
+**QR codes and chat links.** Settings → QR codes and chat links creates codes that open a chat with
+a message already typed (up to 140 characters, 2,000 codes per number). The text can be changed or
+the code deleted later without reprinting; codes download as PNG or SVG. A plain wa.me link with an
+optional message is also built there.
+
+**Ad welcome messages.** Settings → Ad welcome messages creates what a person sees first after
+tapping a click-to-WhatsApp ad: a greeting, a message typed for them, and up to four suggested
+questions. The sequence is then chosen in Ads Manager (the ad's message template → Partner app). A
+sequence attached to a running ad cannot be changed or deleted until it is detached there.
+
+**Template groups.** The Templates page gathers templates by purpose into groups (each template in
+one group) and reads Meta's figures for up to ten groups at a time: sends, deliveries, reads, link
+clicks and spend over 7, 30 or 90 days. Meta's template analytics must be switched on for the
+account once; it cannot be switched off again.
+
+**Display name and blue tick.** Settings → Display name and blue tick requests a new display name
+(Meta allows ten requests in thirty days). Meta's verdict arrives days later and updates the card;
+a refusal, with Meta's reason in words, also appears in the account-notice banner. After approval
+the number must be re-registered within fourteen days, and the card shows the date. The same card
+requests the Official Business Account badge with the business's website, country, language and
+up to five press links.
+
+**Flows encryption key.** Dynamic WhatsApp Flows are encrypted to a key Meta holds for the number.
+Settings creates and uploads the key, checks daily that Meta still holds the right one, and rotates
+it; the previous key keeps working for seven days so forms already open on phones still answer.
+The private key never leaves the server and is stored encrypted. A key set in the server's
+configuration keeps working beside it.
+
+**Messages and templates.** A voice note the customer has played shows WhatsApp's blue microphone.
+Photo and video carousel cards may now go without text of their own (on every card or on none) and
+may carry a call button. Coupon codes take up to twenty characters. Templates with a link button
+and an image, text or no header can be sent with the whole message tappable, opening a page under
+a title the sender chooses, from the inbox or a campaign. The messaging limit shown for each number
+is the business portfolio's (Meta moved it there in October 2025) and updates the moment Meta
+changes it.
+
+**Meta setup.** Subscribe the app to the `phone_number_name_update` and `account_update` webhook
+fields (beside `messages` and `business_capability_update`). The Conversions API needs the token's
+`whatsapp_business_manage_events` permission; the max-price agreement needs `business_management`.
+Maximum price is a Meta beta.
+
+---
+
+### 22.26 Routing, automations, the free assistant, groups and campaign experiments
+
+These arrived together in November 2026. Each is a page or a settings tab of the WhatsApp suite,
+and every change it makes is recorded in the audit trail.
+
+**Routing and reply targets** (Settings → Routing & SLA, and the **Wallboard** page). Each admin who
+answers chats is an agent with a status (online, away, offline, set from the inbox's "My status" and
+set offline when they close it), a limit of open chats, languages, skills and a manager flag. New
+chats waiting for a person go to an agent who is online and under their limit, in turn or to the
+least busy, by rules that match the chat's labels, its number or the customer's language (read
+from the script they write in, or Hindi words in Latin letters, or the contact's language field).
+First-reply and next-reply targets (in business hours only, if chosen) warn the assignee when a
+chat is nearly due and tell the managers when it is overdue, optionally handing it to someone
+else; the inbox shows each waiting chat's time left ("Reply in 12 min", amber when nearly due) or
+how far past it is ("Overdue 6 min"), in the list and above the message box. A rating at or under a
+set score alerts the managers too; with nobody marked a manager, every agent is told. Alerts go to the bell and push, never email. The wallboard shows, live, who is
+waiting and for how long, the agents and their loads. While a colleague types in a thread, the
+others see "Ravi is replying".
+
+**Contact fields and lead scoring** (Settings → Fields & scoring). Fields have a type (text, number,
+yes/no, date or a choice from a list); values are checked as they are entered, imported values are
+converted where they can be, and segments filter by them with operators that fit the type
+(greater than, before, is one of). Messages, templates, bots and automations read them as
+`{{attr.<field>}}`, picked from the list shown under every template's values. Lifecycle stages were already there. Scoring rules give or take
+points when something happens to a contact (a message, an order, a click, a form, a rating, a tag,
+a field or stage changing, a reply to a campaign), each time, once, or once a day, and points can
+count only for a window of days. The contact panel shows the score and its history, and contacts
+can be sorted by it.
+
+**Automations** (the **Automations** page). An automation starts when something happens to a
+contact, or when time passes (a date in one of their fields arrives, they have not replied, they
+have gone quiet), checks conditions on the contact, and runs steps in order: tag or untag, set a
+field or a stage, add points, send a message or a template, start a bot flow or a drip, label the
+chat or take a label off, assign it, tell a colleague, a team (the agents with a skill) or every
+agent, call a web address (HTTPS to a public address, nothing internal, no
+redirects), and wait. Each run is listed with its outcome and can be stopped while it waits; an
+automation can run once per contact or after a pause.
+
+**Bot flows, further.** Steps can branch on conditions (answers, fields, tags, labels, the score, business
+hours, the time of day, the day of the week), wait for a time, call an API and branch on its answer, label the chat, add a tag, or jump to another flow. A template step fills its values from the answers and from the contact's
+name, number and fields.
+Each step counts how many reached it and how many left there, a simulator plays sample replies
+through a flow, and a flow is published as a version: customers get the live version while the
+draft is edited, and an earlier version can be made live or restored.
+
+**WhatsApp Flows, further.** The builder adds photo and document uploads (the files are kept with the
+submission), date ranges, chips, navigation menus, images, and fields shown only when an earlier
+answer matches. Hire Adda's forms can also offer choices read live from lists kept on the Flows
+page, answered by Hire Adda's own endpoint.
+
+**Sending from other systems.** A key made under Settings → Marketing & ads can be allowed to send:
+a website or CRM posts a template by name (with its variables) or a text, gets the message id back,
+and may send the same request twice safely with an idempotency key; each key has a limit a minute.
+
+**Groups** (the **Groups** page). On a number with the blue tick, staff create groups (a name, a
+description, and whether people join at once or are approved), share the invite link (copied,
+reset, or sent to a contact in their own chat), let people in or turn them away, remove people,
+rename or delete the group, and talk to it: text and files, with messages pinned for everyone for
+up to thirty days. WhatsApp allows up to eight people besides the business. Group messages stay in
+the group's own thread, out of the inbox, and bots and automations do not answer them.
+
+**The free assistant** (the light bulb beside the message box, and Settings → Assistant). Everything
+it reads comes from word lists on Hire Adda's own server, so nothing is sent anywhere and nothing
+is paid for: replies the team already wrote that fit what the customer asked (FAQs and saved
+replies), what the chat is about and how the customer feels (English, Hindi and Hinglish; staff add
+their own topics and words), and a short summary. When a bot hands a chat to a person, the summary
+is left as a note. Optionally, an FAQ that clearly covers a question asked in the customer's own
+words is sent by itself, and contacts are tagged with what they ask about, for automations to act
+on. On desktop Chrome 138 or later the panel also translates the customer's messages and the reply
+being written, and writes a fuller summary, using Chrome's built-in AI on the agent's own computer.
+Each agent can also have customers' messages translated as they come, under each message (a switch
+in the panel, kept in their browser). The assistant can hand a chat to a person: when the customer
+asks for one ("agent", "customer care", "kisi se baat karni hai"), or also when no FAQ answers
+their question, with an optional line telling them so. The inbox marks upset customers and each
+chat's topic, and filters by both.
+
+**Platform 360 for jobs.** For a contact linked to a Hire Adda account, the panel beside a chat shows a
+candidate's headline, role, experience, place, top skills, CV and applications, and the jobs they
+saved; for an employer, their company (whether they own it or joined its team), its jobs on Hire
+Adda by state with the latest few and their applications, and the plan.
+
+**Reminders on WhatsApp.** The profile reminders (a profile not updated for months, or for a year)
+and the reminder to finish setting up a company now also go on WhatsApp to a verified number, once
+Meta approves their two templates; the employer reminder goes on WhatsApp only with the first and
+the last of its emails.
+
+**Campaign experiments.** A broadcast can hold back a share of its audience, chosen at random, as a
+control group: the campaign page then compares replies, forms and purchases between those who got
+it and those who did not, and says whether the difference is real or too early to tell. A broadcast
+can also go to each person at their own best hour (when they usually read or write, between 9:00
+and 21:00, within a day of the launch). The ads report follows each click-to-WhatsApp ad from chats
+to those who wrote again, forms filled and purchases.
+
+**Approval for large broadcasts** (Settings → Marketing & ads). Above a set audience size, a campaign
+launches only after someone other than the person who asked approves it on the campaign page
+(admins with "Approve large sends"; a super admin may approve their own). A scheduled one waits at
+its time, and changing a campaign's message or audience takes its approval back.
+
+**When WhatsApp cannot deliver** (Settings → Inbox & audiences). A message an agent or a bot sent that
+WhatsApp could not deliver (or refused outright) marks its chat "Follow up" with the reason in plain words, until the
+customer writes again or someone marks it done. Customers who are Hire Adda users can also be
+emailed the message (a setting; at most one a day per person and fifty a day; not when the fault
+was ours, such as a template WhatsApp refused). Campaign sends are
+left to the campaign page, which can mark the chats of everyone it could not reach "Follow up" in
+one go. The inbox filters to the chats to follow up, and to replies due soon or overdue.
+
+**Media library** (the **Media library** page, and the folder beside the message box). Files the team
+sends again and again are uploaded once, named, captioned and tagged, and sent from any chat.
+
+**Meta setup.** Groups need the app subscribed to `group_lifecycle_update`,
+`group_participants_update`, `group_settings_update` and `group_status_update`. The two reminder
+templates (`profile_last_updated`, `company_registration_incomplete`) must be created and approved in
+WhatsApp Manager.
 
 ---
 
@@ -18032,26 +19121,26 @@ What the live feed does keep is the shape of the work: which staff member, which
 
 Every period below is enforced by a scheduled job that runs on its own, reports what it removed, and is bounded so it cannot overrun.
 
-| Data                                             | Kept for                                                                 | How it is enforced                                                                                                        |
-| ------------------------------------------------ | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- |
-| Personal data export file                        | Not stored at all; emailed as an attachment                              | By design                                                                                                                 |
-| Employer candidate export and resume archive     | 8 days in storage; the download link expires at 7 days                   | Cleanup job every night at 5am                                                                                            |
-| Account after a deletion request                 | 30 days, then deleted or anonymised                                      | Soft-delete grace period, cancellable by signing in                                                                       |
-| Expired and revoked sign-in tokens               | Removed nightly                                                          | Cleanup job every night at 3am; both naturally expired and explicitly revoked tokens are physically deleted               |
-| Staff activity feed                              | 90 days                                                                  | Hourly sweep                                                                                                              |
-| Candidate search history                         | 90 days                                                                  | Scheduled prune                                                                                                           |
-| Raw WhatsApp webhook payloads                    | **14 days, always**                                                      | Nightly prune, independent of message retention, because the raw payload holds a second plaintext copy of inbound content |
-| WhatsApp messages and their media                | A configurable window, or unlimited if none is set                       | Nightly prune; media files in storage are removed alongside the message, up to 20,000 rows per table per night            |
-| Raw inbound email                                | 14 days                                                                  | Nightly prune at 3:45am                                                                                                   |
-| Email analytics events, send logs and click logs | A configurable window                                                    | The same nightly prune                                                                                                    |
-| Email unsubscribes and suppression entries       | **Never pruned**                                                         | Deliberate: proof of opt-out must outlive the analytics                                                                   |
-| Database backups                                 | 30 days                                                                  | Backup cleanup job                                                                                                        |
-| Tax invoice documents                            | Approximately 7 years                                                    | Statutory retention setting                                                                                               |
-| Compliance audit entries                         | Archived rather than deleted                                             | Archival flag against a cutoff date                                                                                       |
-| Job application records                          | Up to 2 years after the job closes, unless earlier deletion is requested | Published policy                                                                                                          |
-| Anonymised, aggregated statistics                | Indefinitely                                                             | Cannot identify anyone                                                                                                    |
-| Cookie preference                                | 1 year, then the visitor is asked again                                  | Browser cookie expiry                                                                                                     |
-| Consent records                                  | Retained permanently, including revoked entries                          | Append-only by design                                                                                                     |
+| Data                                             | Kept for                                                                 | How it is enforced                                                                                                                           |
+| ------------------------------------------------ | ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Personal data export file                        | Not stored at all; emailed as an attachment                              | By design                                                                                                                                    |
+| Employer candidate export and resume archive     | 8 days in storage; the download link expires at 7 days                   | Cleanup job every night at 5am                                                                                                               |
+| Account after a deletion request                 | 30 days, then deleted or anonymised                                      | Soft-delete grace period, cancellable by signing in                                                                                          |
+| Expired and revoked sign-in tokens               | Removed nightly                                                          | Cleanup job every night at 3am; both naturally expired and explicitly revoked tokens are physically deleted                                  |
+| Staff activity feed                              | 90 days                                                                  | Hourly sweep                                                                                                                                 |
+| Candidate search history                         | 90 days                                                                  | Scheduled prune                                                                                                                              |
+| Raw WhatsApp webhook payloads                    | **14 days, always**                                                      | Hourly prune, independent of message retention, because the raw payload holds a second plaintext copy of inbound content                     |
+| WhatsApp messages, their media and form answers  | A configurable window, or unlimited if none is set                       | Hourly prune; media files in storage are removed alongside the message, each pass working to a time limit that the next pass carries on from |
+| Raw inbound email                                | 14 days                                                                  | Nightly prune at 3:45am                                                                                                                      |
+| Email analytics events, send logs and click logs | A configurable window                                                    | The same nightly prune                                                                                                                       |
+| Email unsubscribes and suppression entries       | **Never pruned**                                                         | Deliberate: proof of opt-out must outlive the analytics                                                                                      |
+| Database backups                                 | 30 days                                                                  | Backup cleanup job                                                                                                                           |
+| Tax invoice documents                            | Approximately 7 years                                                    | Statutory retention setting                                                                                                                  |
+| Compliance audit entries                         | Archived rather than deleted                                             | Archival flag against a cutoff date                                                                                                          |
+| Job application records                          | Up to 2 years after the job closes, unless earlier deletion is requested | Published policy                                                                                                                             |
+| Anonymised, aggregated statistics                | Indefinitely                                                             | Cannot identify anyone                                                                                                                       |
+| Cookie preference                                | 1 year, then the visitor is asked again                                  | Browser cookie expiry                                                                                                                        |
+| Consent records                                  | Retained permanently, including revoked entries                          | Append-only by design                                                                                                                        |
 
 Session-level limits complement these: a signed-in session expires after 24 hours of inactivity, a cross-site request token is valid for 24 hours, a payment idempotency key is remembered for 24 hours, and a temporary block on an abusive address lasts 60 seconds.
 
@@ -18604,7 +19693,7 @@ PostgreSQL 16 holds the record of truth: 150 tables and 116 fixed value lists, e
 | Billing credits            | Entitlements, per-unit balances, resource ledger, billing ledger, price adjustments, upgrade records                                                                                                                                                                                                                                                                  |
 | Money movement             | Refunds, refund requests, settlements, settlement transactions, disputes, coupons, coupon redemptions                                                                                                                                                                                                                                                                 |
 | Billing risk               | Fraud signals, fraud rules, billing notifications                                                                                                                                                                                                                                                                                                                     |
-| WhatsApp suite             | Channels, contacts, conversations, messages, templates, campaigns and their recipients, steps and variants, webhook events, canned replies, FAQs, notes, keyword rules, settings, short links and clicks, channel health snapshots, scheduled messages, suppressions, segments, conversions                                                                           |
+| WhatsApp suite             | Channels, contacts, conversations, messages, templates, campaigns and their recipients, steps and variants, webhook events, canned replies, FAQs, notes, keyword rules, settings, tracked links with their clicks and signing keys, channel health snapshots, scheduled messages, suppressions, segments, conversions and the keys that report them                   |
 | Email suite                | Senders, contacts, segments, static sets and their members, suppressions, templates and versions, snippets, campaigns and blueprints, recipients, steps, variants, events, links and clicks, unsubscribes, bulk jobs and undo snapshots, send logs, threads, messages, notes, canned replies, rules, scheduled messages, inbound messages, settings, mailbox accounts |
 | Admin permissions          | Individual grants, roles, role permissions, role assignments, activity log, edit locks                                                                                                                                                                                                                                                                                |
 | Off-platform               | Candidates and resumes handled for the watermarking service without an account being created                                                                                                                                                                                                                                                                          |
@@ -18732,6 +19821,7 @@ Fifty-seven recurring jobs run on one shared scheduler rather than fifty-seven s
 | Vendor lead expiry           | Releases leads no vendor claimed                              |
 | Recurring WhatsApp campaigns | Re-runs campaigns set to repeat                               |
 | Recurring email campaigns    | The same for email                                            |
+| WhatsApp retention prune     | Deletes WhatsApp data past its retention period (half past)   |
 
 **Every six hours**
 
@@ -18755,7 +19845,6 @@ Fifty-seven recurring jobs run on one shared scheduler rather than fifty-seven s
 | 2:00am  | Full database backup to Cloudflare R2                    |
 | 3:00am  | Delete expired verification and refresh tokens           |
 | 3:30am  | Send upcoming-charge and failed-payment reminders        |
-| 3:30am  | Prune WhatsApp data past its retention period            |
 | 3:45am  | Prune email events, logs and inbound mail past retention |
 | 4:15am  | Verify the sending domain's email authentication records |
 | 5:00am  | Delete expired report and export files from storage      |
@@ -19622,16 +20711,17 @@ Two libraries exist.
 
 Administrators author campaign templates in a builder inside the platform, submit them to Meta, and see the approval state mirrored back — local, draft, pending, approved, rejected, paused, disabled or under appeal, each with Meta's quality grade and, where relevant, the rejection reason. Approval state is refreshed from Meta every six hours and also arrives as a push notification the moment it changes. Only an approved template can be sent, and a campaign using an unapproved template cannot be launched; an approved template that Meta later pauses or rejects immediately becomes unsendable rather than failing silently at send time.
 
-Separately, the platform's own automated messages use a fixed registry of **45 templates pre-approved by Meta** — 5 marketing, 3 authentication and 37 utility. Twenty-two carry a button that deep-links into the site, three carry a copy-code button for passcodes, and the rest are text only. All are English, and none uses a header or footer.
+Separately, the platform's own automated messages use a fixed registry of **66 templates pre-approved by Meta** — 5 marketing, 3 authentication and 58 utility. Forty-three carry a button that deep-links into the site, three carry a copy-code button for passcodes, and the rest are text only. All are English, and none uses a header or footer.
 
-| Group                         | What it covers                                                                                                                                                                                                                                                                                   |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Onboarding and authentication | Welcome message, login passcode, profile-completion nudge                                                                                                                                                                                                                                        |
-| Jobs and applications         | Job alert, interview invitation, application status change, job offer, job match, new application received, application submitted, application withdrawn, job posted, job match digest                                                                                                           |
-| Support and account           | Support ticket reply, ticket status change, admin alert, document request, account status change, verification result, data export ready                                                                                                                                                         |
-| Billing                       | Fifteen templates: order placed, payment succeeded, payment failed, subscription renewed, subscription failed, subscription activated, subscription cancelled, renewal reminder, plan expired, refund processed, custom quote ready, fraud alert, quote received, plan upgraded, plan downgraded |
-| Security                      | Security alert, password reset, recovery passcode, two-factor change, email change, sessions revoked                                                                                                                                                                                             |
-| Engagement                    | Team invitation, ownership transfer, new vendor lead, assisted-hiring delivery                                                                                                                                                                                                                   |
+| Group                         | What it covers                                                                                                                                                                                                                                                                                                                                          |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Onboarding and authentication | Welcome message, login passcode, profile-completion nudge                                                                                                                                                                                                                                                                                               |
+| Jobs and applications         | Job alert, interview invitation, application status change, job offer, job match, new application received, application submitted, application withdrawn, job posted, job match digest, candidates matched to a job, and a job posting not approved, taken down, about to expire or expired                                                             |
+| Support and account           | Support ticket reply, ticket status change, a ticket awaiting the customer's reply, a feedback request, admin alert, document request, account status change, verification result, data export ready                                                                                                                                                    |
+| Billing                       | Eighteen templates: order placed, payment succeeded, payment failed, subscription renewed, subscription failed, subscription activated, subscription cancelled, renewal reminder, renewal coming up, plan expired, refund requested, refund processed, refund rejected, custom quote ready, fraud alert, quote received, plan upgraded, plan downgraded |
+| Security                      | Security alert, password reset, recovery passcode, two-factor change, email change, sessions revoked                                                                                                                                                                                                                                                    |
+| Engagement                    | Team invitation, a request to join a team, ownership transfer, new vendor lead, a vendor's response to a lead, hiring enquiry received, assisted-hiring delivery, call scheduled, call reminder and brief reminder                                                                                                                                      |
+| Company standing              | A company placed under review, restricted or cleared, a look-alike company alert, and verification renewal due                                                                                                                                                                                                                                          |
 
 Two operational conventions keep that library working, because Meta is unforgiving about detail. Every deep-link button carries only the destination's path, with the fixed part configured once at Meta's end, so a single dynamic button definition serves every destination on the site. And every value the platform substitutes into a template is stripped of line breaks, tabs and runs of spaces first — Meta rejects an entire send when a parameter contains any of those, and job titles pasted out of a job description routinely carry all three.
 
@@ -19744,7 +20834,7 @@ Data rights apply here too. An access request exports everything held about a Wh
 
 Every exported spreadsheet is escaped against formula injection, so a contact name crafted to execute when the file is opened in Excel is rendered inert.
 
-Message retention is configurable, and can be set to keep forever. Raw copies of the callbacks Meta sends are always deleted after 14 days regardless, because they hold a second plaintext copy of the customer's phone number and message content.
+Message retention is configurable, and can be set to keep forever; the answers customers submit through WhatsApp forms follow the same setting. Raw copies of the callbacks Meta sends are always deleted after 14 days regardless, because they hold a second plaintext copy of the customer's phone number and message content.
 
 ---
 
@@ -19758,7 +20848,7 @@ Meta's authoritative figures are pulled from Meta directly and cached for thirty
 
 Seven live metrics feed the operations dashboards and alerts: message throughput by direction and status, send failures by error code, incoming notification counts split by whether the signature verified, send latency, the time of the last received notification, the channel quality rating, and the daily recipient limit. The last-received time drives a silence alert, because a connection that has quietly been disabled produces no errors — only an absence of traffic.
 
-WhatsApp events are also published onto the platform's Kafka backbone and dispatched to any external webhook subscribers the business configures, so a CRM or automation tool can react to a new contact, an inbound message, an opt-out or a completed campaign.
+WhatsApp events are dispatched to the URLs Hire Adda's staff register under WhatsApp → Webhooks, so a CRM or automation tool can react to messages and their delivery status, contacts, opt-ins and opt-outs, template and quality changes and campaigns; four of them (inbound message, contact created, opt-out, campaign completed) are also published onto the platform's Kafka backbone.
 
 An optional bridge exists that mirrors the same number into a self-hosted Chatwoot helpdesk, should the business ever want that interface. It is switched off by default. Even when enabled, Hire Adda remains the single sender and the single receiver — so every message still lands in the platform's own record and audit trail, and the same blocked-contact, opted-out and messaging-window rules apply to anything the bridge tries to send.
 
@@ -19958,7 +21048,7 @@ The same engineering discipline applies to all six channels.
 
 Three patterns repeat across every channel, because each solves a failure that actually happened. Every send is claimed atomically before it happens, so a retry or a restart cannot duplicate it. Temporary failures return the work to the pending pool for a scheduled recovery job rather than being marked failed, so a deliverable message is never permanently dropped because of a network blip. And permanent failures are recognised as permanent and stop immediately, so a malformed message does not consume three attempts against a provider that will never accept it.
 
-**Recovery sweeps exist for every path that can stall.** Unprocessed WhatsApp callbacks are re-queued every five minutes. Stalled email and WhatsApp campaigns are healed every ten minutes — a campaign with nothing left to send is closed out, and a campaign with work remaining but no activity for five minutes is re-queued. Scheduled campaigns are launched, and send-later messages dispatched, every minute on both channels, so a campaign fires within sixty seconds of the time it was set for, in the timezone the administrator chose rather than the server's. Drip sequences advance every five minutes on both channels. Recurring campaigns re-run every hour. Retention pruning runs nightly, in the small hours. These sweeps are safe to run against a live campaign precisely because every recipient is claimed atomically before their message is composed — re-queuing can only ever pick up work that was never started.
+**Recovery sweeps exist for every path that can stall.** Unprocessed WhatsApp callbacks are re-queued every five minutes. Stalled email and WhatsApp campaigns are healed every ten minutes — a campaign with nothing left to send is closed out, and a campaign with work remaining but no activity for five minutes is re-queued. Scheduled campaigns are launched, and send-later messages dispatched, every minute on both channels, so a campaign fires within sixty seconds of the time it was set for, in the timezone the administrator chose rather than the server's. Drip sequences advance every five minutes on both channels. Recurring campaigns re-run every hour. Retention pruning runs every hour for WhatsApp, and nightly, in the small hours, for email. These sweeps are safe to run against a live campaign precisely because every recipient is claimed atomically before their message is composed — re-queuing can only ever pick up work that was never started.
 
 **Every message can be traced end to end.** Each queued job carries the trace context of the request that caused it, so a support question — "why did this person get this message?" — is answerable from the originating click through to the provider's response, through the platform's distributed tracing.
 
@@ -19977,7 +21067,7 @@ Communications data is among the most sensitive data the platform holds, and it 
 | Data                                                | Retention                                                                                                                                                                                 |
 | --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Raw WhatsApp callback records                       | Fixed at 14 days, always. They hold a second plaintext copy of message content, sender number and media references, and must be purged quickly regardless of any longer message retention |
-| WhatsApp messages and archived media                | Configurable; unset means keep indefinitely. Pruning deletes the stored media file first, in batches, capped per run so a nightly job cannot run away                                     |
+| WhatsApp messages, archived media and form answers  | Configurable; unset means keep indefinitely. Pruning deletes the stored media file first, in batches, every hour, each pass working to a time limit so it cannot run away                 |
 | Raw inbound email records                           | Fixed at 14 days, always                                                                                                                                                                  |
 | Email analytics events, send logs and click records | Configurable; unset means keep indefinitely, pruned in batches of five thousand                                                                                                           |
 | Unsubscribe and suppression records                 | Never pruned — the compliance audit trail must outlive the analytics it came from                                                                                                         |
@@ -20999,7 +22089,7 @@ Live counters are driven directly from this fan-out: a registration increments n
 
 #### WhatsApp events take two paths
 
-WhatsApp events are dispatched to external webhook subscribers **directly**, at the source, and separately published to the backbone for analytics. The consumer therefore treats WhatsApp events as analytics-only. Routing them through both paths would deliver every WhatsApp event to customers twice. The direct path has a second benefit: **an employer's CRM keeps receiving WhatsApp events even when the backbone itself is down or switched off entirely.**
+WhatsApp events are dispatched to webhook subscribers **directly**, at the source, and four of them are separately published to the backbone for analytics. The consumer therefore treats WhatsApp events as analytics-only. Routing them through both paths would deliver every WhatsApp event twice. The direct path has a second benefit: **a URL registered under WhatsApp → Webhooks keeps receiving WhatsApp events even when the backbone itself is down or switched off entirely.** Those URLs are Hire Adda's own, added by staff who hold the WhatsApp webhooks permission; an employer's webhooks never receive WhatsApp events.
 
 #### One consumer per cluster
 
@@ -21049,7 +22139,7 @@ Employers, admins and super-admins can use it. Candidates cannot register webhoo
 | Application status changed | An application moves stage — shortlisted, interviewed, rejected, hired |
 | Candidate profile updated  | A candidate in scope edits their profile                               |
 
-Beyond those six subscriber-selectable events, the same delivery pipeline carries internal event types published by other parts of the platform: company profile updated, company verified, verification approved and verification rejected; the four WhatsApp events — inbound message, contact created, contact opted out and campaign completed; email opened, email clicked and email unsubscribed; email bounced and email complained; and a synthetic test event used by the Test button.
+Beyond those six subscriber-selectable events, the same delivery pipeline carries internal event types published by other parts of the platform: company profile updated, company verified, verification approved and verification rejected; the twelve WhatsApp events (inbound and outbound messages, delivery status, contact created, opted in and opted out, channel quality degraded, template status changed, campaign started, completed and unscheduled, and the weekly report), which only URLs registered under WhatsApp → Webhooks can choose (section 22); email opened, email clicked and email unsubscribed; email bounced and email complained; and a synthetic test event used by the Test button.
 
 The subscription list is stored as open text rather than a fixed database list. That single decision is what lets a new subsystem — the WhatsApp module and the email marketing module both did exactly this — publish through the existing pipeline without a database change or a deploy.
 
@@ -21308,6 +22398,26 @@ The New accounts view follows every account made in a period, candidates and emp
 #### Where visitors come from
 
 Each visit's campaign (the `utm_` tags of a campaign link), referring site, landing page and, for ad clicks, which ad platform sent it, are kept with the visit, so the Sources tab shows visits, conversions and revenue by source, campaign and landing page.
+
+#### Hire Adda's own visitor analytics
+
+Since 16 November 2026 the same page also holds the platform's own visitor analytics. Every page shown is recorded with how long it was in use, how far down it was read, what was clicked on it and what was clicked to reach it, so staff can see how visitors move through the site without a third-party tool. Eleven views sit beside the conversion reports; none replaces them.
+
+| View                | What it shows                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Needs attention     | Alerts raised by an hourly check: visits falling or jumping, the tracker going silent, a kind of page, a channel, a conversion or the sign-up, sign-in and enquiry pages losing half their visits, a landing page most visitors leave at once, missing pages people keep reaching, script errors, rage and dead clicks, slow pages. Staff acknowledge, snooze or resolve them; an alert clears itself when the problem goes, and new critical ones reach the staff in the app. The sidebar counts the open ones |
+| Traffic             | Who is on the site right now; visits, page views, people, engaged visits, bounce rate, pages and time per visit and conversion rate against the period before; visits by day and by hour of the week; channels, devices, browsers, systems, countries and consent                                                                                                                                                                                                                                               |
+| Pages               | Every page (or every kind of address) with its views, visits, time in use, reading depth, exits, the visits that converted after it, its problems, its change on the period before and a 0–100 score; the pages growing, falling, new and gone quiet; the best and worst; and each page's own report: where its visitors came from and went next, what they clicked to arrive and to go on, its speed                                                                                                           |
+| Landing pages       | Where visits begin, the channel and source that brought them, what they did next (the next page, the page they left from, the sign-up, sign-in, enquiry, contact and pricing pages, the conversions), which source lands where and how each kind of landing page's visits ended                                                                                                                                                                                                                                 |
+| Journeys            | The paths visits take: a flow diagram of the first five steps, the commonest paths and how many converted, which kind of page leads to which, how far visits go and how long each step takes, where they end, and the paths to each conversion (where those visits began, the page they converted from, how many pages and how long it took)                                                                                                                                                                    |
+| Entry points & CTAs | How people reach the sign-up, sign-in, enquiry, contact, pricing and checkout pages and the contact, callback and enquiry windows: from which page, which button or link and where it sat, which source or campaign, and what they then converted; every call to action that led somewhere                                                                                                                                                                                                                      |
+| Heatmaps            | For any page and kind of device, the clicks drawn over the live page (all clicks, rage clicks or dead clicks), a scroll map, and the elements clicked most                                                                                                                                                                                                                                                                                                                                                      |
+| Geography           | Visits by country, region and city on a map, with engagement and conversions against the period before                                                                                                                                                                                                                                                                                                                                                                                                          |
+| Problems            | Pages not found and the links to them, script errors, rage and dead clicks, slow pages by Google's Web Vitals, landing pages left within five seconds and pages people go straight back from                                                                                                                                                                                                                                                                                                                    |
+| Visits              | Single visits, page by page with the time on each and the events on the way, never who made them (a separate permission)                                                                                                                                                                                                                                                                                                                                                                                        |
+| Campaign links      | A link builder for promotions, posts, emails and WhatsApp messages, what each link brought, and every campaign visits arrived with                                                                                                                                                                                                                                                                                                                                                                              |
+
+How it is counted. With analytics consent a visit spans page loads; without it each page load is its own visit and nothing is kept on the device, so journeys across page loads need consent while every page view is still counted. Where visitors are comes from Cloudflare: the country always; the region, city and a position rounded to about 10 km once Cloudflare's "Add visitor location headers" managed transform is on. No IP address is kept. Clicks are kept as positions on the page with the element's kind; the words of a link or button only on public pages, nothing typed, nothing in an area marked private. Page views are kept as long as the rest of the platform's measurement, click positions at most 90 days, resolved alerts 180 days. The staff consoles and the heatmap's own preview of a page are never counted. Reading the views needs the conversions permission; single visits need `analytics.journeys`; acting on alerts and campaign links needs `analytics.manage`, and every such change is audited.
 
 #### The tags, and what staff can change
 
@@ -24360,6 +25470,7 @@ that, the platform adds explicit keyboard handling in the places where a browser
 | --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Command palette                   | Command-K or Control-K opens and closes it; Escape closes; Up and Down move the selection, stopping at the ends rather than wrapping around; Enter opens the selected destination |
 | Dashboard sidebar section headers | Up and Down move between sections and wrap around; Home and End jump to the first and last section                                                                                |
+| Tab strips                        | Left and Right move to the previous and next tab and open it, wrapping around; Home and End jump to the first and last tab; only the open tab is in the Tab order                 |
 | Collapsed sidebar fly-out         | Opens on focus, closes on blur and on Escape                                                                                                                                      |
 | Terms and privacy dialog          | Escape closes; Tab and Shift-Tab are trapped inside the dialog and wrap around                                                                                                    |
 | Welcome screen                    | Escape dismisses                                                                                                                                                                  |

@@ -159,7 +159,7 @@ const TA_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'candidate-interview-prep': {
     question: 'Hire Adda interview preparation-க்கு உதவுகிறதா?',
     answer:
-      'Hire Adda மூலம் employer interview schedule செய்யும் போது, application விவர பக்கம் ஒரு tailored prep panel காண்பிக்கிறது: employer ஐ historically கேட்ட top skills, அவர்களின் successful hires சராசரியாக preparation time, மற்றும் கொண்டுவர வேண்டிய artefacts checklist (resume, ID, certificates). Role + city-க்கு குறைந்தது 3 hires முடிந்தால் salary-range data-வையும் காண்பிக்கிறோம்.',
+      'Hire Adda interview schedule செய்வதில்லை, interview preparation-க்கான tool எதுவும் இல்லை: employer-கள் உங்களுடன் நேரடியாக interview ஏற்பாடு செய்கிறார்கள். தயாராக, employer என்ன கேட்டிருக்கிறார் என்பதை job page-இல் படியுங்கள் (skills, experience, role விவரங்கள், அவர்கள் பகிரும் போது salary), company page-இல் அதன் profile, office புகைப்படங்கள், அங்கு வேலை செய்வது பற்றி மக்கள் எழுதிய reviews ஆகியவற்றைப் பாருங்கள். Applications-இல் ஒவ்வொரு application எந்த நிலையில் உள்ளது என்று பார்க்கலாம்; ஒரு employer உங்களை shortlist செய்ததும், application-இல் recruiter-இன் contact காண்பிக்கப்படும், எனவே நீங்கள் அவரை நேரடியாகத் தொடர்பு கொள்ளலாம்.',
   },
   'candidate-resume-templates': {
     question: 'Candidate Premium-இல் என்ன resume templates உள்ளன?',

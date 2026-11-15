@@ -19,6 +19,7 @@ import { getGlobalSettings } from '../policy/global-settings';
 import { SLOW_RUNS_PER_SOURCE, slowBoards } from './lanes';
 import { createRun } from './operations';
 import { nextRunAfter, nextWindowStart, outsideQuietHours, withinWindow } from './schedule';
+import { boardCadenceMinutes } from './board-freshness';
 
 /**
  * The minute dispatcher (free-routes §3.1, §3.13; task 1.25)
@@ -166,7 +167,7 @@ export async function dispatchDue(): Promise<{ queued: number; skipped: string[]
             // It stays due, and goes when one of this source's long runs ends.
             const isSlow = slow.has(board.id);
             if (isSlow && slowSlots <= 0) continue;
-            const cadence = Math.max(30, board.cadenceMinutes ?? op.intervalMinutes ?? 60);
+            const cadence = boardCadenceMinutes(board, op.intervalMinutes);
             const { duplicate } = await createRun({
               sourceId: source.id,
               boardId: board.id,

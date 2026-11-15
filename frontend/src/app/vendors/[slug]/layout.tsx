@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { generateMetadata as buildMetadata } from '@/components/common/SEO';
 import JsonLd from '@/components/seo/JsonLd';
 import { aggregateRatingSchema, breadcrumbSchema, companySchema, graph } from '@/lib/json-ld';
+import { serverRenderHeaders } from '@/lib/server-api';
 
 /**
  * A vendor's page is a client page, so its title and canonical live here.
@@ -30,6 +31,7 @@ async function fetchVendor(slug: string): Promise<VendorLite | null> {
     process.env.NEXT_PUBLIC_API_URL ||
     'http://localhost:5000/api/v1';
   const res = await fetch(`${apiBase}/vendors/${encodeURIComponent(slug)}`, {
+    headers: serverRenderHeaders(),
     next: { revalidate: 300 },
   });
   if (res.status === 404) return null;

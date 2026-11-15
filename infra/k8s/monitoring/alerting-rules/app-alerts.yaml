@@ -263,6 +263,48 @@ spec:
             description: '{{ $value | humanize }} jobs on {{ $labels.queue }} stalled in 15 minutes: a worker died or blocked its event loop mid-job.'
             runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#bullmqstalledjobs'
 
+        # ── Worker leadership (jobs/worker-leader.ts) ──
+        # One backend pod holds a Redis lock (30 s TTL, renewed every 10 s) and
+        # runs every BullMQ worker, the Kafka consumers and the scheduler; the
+        # others stand by. wa_worker_leader is 1 on the holder: named for the
+        # WhatsApp module it came with (13 Nov 2026), but it covers every queue.
+        # app="backend": the ingest worker registers the same series, never set.
+        - alert: BullMQNoWorkerLeader
+          expr: |
+            sum(wa_worker_leader{app="backend"}) == 0
+          for: 2m
+          labels:
+            severity: critical
+            team: backend
+          annotations:
+            summary: 'No worker leader: no background queue is being processed'
+            description: 'Every backend pod is in standby, so emails, notifications, outgoing webhooks, WhatsApp sends and scheduled jobs are piling up unprocessed. The leadership lock lives in Redis.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#bullmqnoworkerleader'
+
+        - alert: BullMQSplitBrainWorkers
+          expr: |
+            sum(wa_worker_leader{app="backend"}) > 1
+          for: 2m
+          labels:
+            severity: critical
+            team: backend
+          annotations:
+            summary: '{{ $value }} backend pods think they are the worker leader'
+            description: 'More than one pod runs the workers, so jobs (emails, WhatsApp sends, scheduled tasks) can run twice.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#bullmqsplitbrainworkers'
+
+        - alert: BullMQWorkerLeaderFlapping
+          expr: |
+            sum(increase(wa_worker_leader_renew_failures_total{app="backend"}[15m])) > 3
+          for: 5m
+          labels:
+            severity: warning
+            team: backend
+          annotations:
+            summary: 'The worker leader keeps failing to renew its lock'
+            description: '{{ $value | humanize }} lock renewals failed in 15 minutes. A lock that lapses hands the workers to another pod mid-job.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#bullmqworkerleaderflapping'
+
         # ── Node.js heap ──
         # V8 gives up before the limit: the frontend and the ingest worker died of
         # "JavaScript heap out of memory" (exit 139) at ~490 of 560 MiB, about 87%,
@@ -355,6 +397,140 @@ spec:
             summary: 'WhatsApp inbound queue has {{ $value }} waiting jobs'
             description: 'The whatsapp-inbound-queue backlog has exceeded 2,000 waiting jobs for 10 minutes — webhook processing is falling behind.'
             runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#whatsappinboundqueuebacklog'
+
+        # ── The webhook heartbeat's verdict (jobs/whatsapp-cron.worker.ts, every 15m) ──
+        # 1 when messages Meta accepted got no delivery updates for
+        # WA_WEBHOOK_STALE_MINUTES (120), when no webhook has ever arrived, or
+        # when Meta no longer lists the app as subscribed. A quiet channel, with
+        # nothing sent, stays 0. Set on the worker leader; max() across pods.
+        - alert: WhatsAppWebhookStale
+          expr: |
+            max(wa_webhook_stale{app="backend"}) == 1
+          for: 15m
+          labels:
+            severity: critical
+            team: backend
+          annotations:
+            summary: 'WhatsApp webhook delivery is broken'
+            description: 'Sent messages are getting no delivery updates, or Meta no longer lists the app as subscribed. Inbound customer messages are not arriving either, and Meta does not resend what it failed to deliver.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#whatsappwebhookstale'
+
+        # ── Webhook POSTs answered 200 and dropped ──
+        # Oversized, malformed, raw body missing, or past the per-minute ceiling.
+        # The route answers 200 so Meta doesn't disable the subscription, which
+        # also means Meta never retries them.
+        - alert: WhatsAppWebhookEventsDropped
+          expr: |
+            sum by (reason) (rate(wa_webhook_rejected_total{app="backend"}[10m])) > 0
+          for: 10m
+          labels:
+            severity: warning
+            team: backend
+          annotations:
+            summary: 'Inbound WhatsApp webhooks are being dropped ({{ $labels.reason }})'
+            description: 'Meta POSTs are answered 200 without being stored, so they are never retried. Sustained, customer messages and delivery updates are being thrown away.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#whatsappwebhookeventsdropped'
+
+        # ── A quarter of sends failing ──
+        # Only with at least 20 sends in the window: the channel is quiet, and
+        # one failed send on its own would otherwise read as 100%.
+        - alert: WhatsAppSendFailureRatio
+          expr: |
+            (
+              sum(increase(wa_send_failures_total[30m]))
+                / clamp_min(sum(increase(wa_messages_total{direction="outbound"}[30m])), 1)
+            ) > 0.25
+            and on ()
+            sum(increase(wa_messages_total{direction="outbound"}[30m])) >= 20
+          for: 30m
+          labels:
+            severity: warning
+            team: backend
+          annotations:
+            summary: 'More than a quarter of WhatsApp sends are failing'
+            description: '{{ $value | humanizePercentage }} of sends failed over 30 minutes. Break it down with sum by (error_code) (increase(wa_send_failures_total[30m])).'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#whatsappsendfailureratio'
+
+        # ── Channel quality YELLOW for an hour (RED is the next step) ──
+        - alert: WhatsAppQualityYellow
+          expr: |
+            max(wa_channel_quality) == 2
+          for: 1h
+          labels:
+            severity: warning
+            team: backend
+          annotations:
+            summary: 'WhatsApp channel quality rating is YELLOW'
+            description: 'Meta has rated the number YELLOW for an hour. RED cuts the messaging limit and risks the number.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#whatsappqualityyellow'
+
+        # ── Marketing template sends failing (either endpoint) ──
+        - alert: WhatsAppMarketingSendFailureRatio
+          expr: |
+            (
+              sum(increase(wa_marketing_sends_total{result="error"}[30m]))
+                / clamp_min(sum(increase(wa_marketing_sends_total[30m])), 1)
+            ) > 0.25
+            and on ()
+            sum(increase(wa_marketing_sends_total[30m])) >= 20
+          for: 30m
+          labels:
+            severity: warning
+            team: backend
+          annotations:
+            summary: 'More than a quarter of WhatsApp marketing sends are failing'
+            description: '{{ $value | humanizePercentage }} of marketing template sends failed over 30 minutes. Split by endpoint: sum by (endpoint) (increase(wa_marketing_sends_total{result="error"}[30m])).'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#whatsappmarketingsendfailureratio'
+
+        # ── Meta keeps refusing marketing on /messages (each send costs two calls) ──
+        - alert: WhatsAppMarketingFallbackSteady
+          expr: |
+            sum(increase(wa_marketing_fallback_total[1h])) > 20
+          for: 1h
+          labels:
+            severity: info
+            team: backend
+          annotations:
+            summary: 'Marketing templates keep being refused on /messages and resent'
+            description: '{{ $value }} templates in the last hour were refused on the ordinary endpoint (131063/131061) and resent through the Marketing Messages API. Switch routing on in WhatsApp settings.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#whatsappmarketingfallbacksteady'
+
+        # ── Conversions API giving up on conversions ──
+        - alert: WhatsAppCapiFailures
+          expr: |
+            sum(increase(wa_capi_events_total{outcome="failed"}[1h])) >= 5
+          for: 15m
+          labels:
+            severity: warning
+            team: backend
+          annotations:
+            summary: "Conversions are failing to reach Meta's Conversions API"
+            description: '{{ $value }} conversions were given up on in the last hour. The reason is on the Conversions API card (WhatsApp settings) and on each conversion.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#whatsappcapifailures'
+
+        # ── Conversions API queue not draining (Meta drops events after 7 days) ──
+        - alert: WhatsAppCapiBacklogAging
+          expr: |
+            max(wa_capi_oldest_pending_seconds) > 86400
+          for: 30m
+          labels:
+            severity: warning
+            team: backend
+          annotations:
+            summary: 'A conversion has waited more than a day to reach Meta'
+            description: 'The oldest queued conversion is {{ $value | humanizeDuration }} old; wa_capi_pending says how many are waiting. Meta refuses events older than seven days.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#whatsappcapibacklogaging'
+        - alert: WhatsAppCapiBacklogNearLimit
+          expr: |
+            max(wa_capi_oldest_pending_seconds) > 432000
+          for: 15m
+          labels:
+            severity: critical
+            team: backend
+          annotations:
+            summary: 'A queued conversion is two days from being dropped by Meta'
+            description: 'The oldest queued conversion is {{ $value | humanizeDuration }} old. Meta refuses events older than seven days.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#whatsappcapibacklognearlimit'
 
     # ── External jobs engine (external-jobs-free-routes-scope.md §3.12, task 1.13) ──
     # Engine series come from the ingest worker (app="ingest-worker"); the API

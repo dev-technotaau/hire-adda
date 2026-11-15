@@ -806,6 +806,13 @@ export const PERMISSION_TREE: PermissionNode[] = [
             description: 'Browse and sync platform accounts into contacts.',
           },
           {
+            segment: 'merge',
+            label: 'Merge duplicates',
+            description:
+              'Fold a duplicate contact into another: its history moves over and the number it used is retired. Cannot be undone.',
+            sensitive: true,
+          },
+          {
             segment: 'erase',
             label: 'Erase (DPDP)',
             description: 'Hard-erase a contact and its messages for a data-deletion request.',
@@ -819,6 +826,7 @@ export const PERMISSION_TREE: PermissionNode[] = [
         children: [
           view('message templates and their approval status'),
           create('a message template for Meta approval'),
+          edit('a submitted template (Meta keeps its name and language)'),
           remove('a message template'),
           {
             segment: 'sync',
@@ -876,6 +884,43 @@ export const PERMISSION_TREE: PermissionNode[] = [
             label: 'Scheduled messages',
             description: 'Manage queued one-off sends.',
           },
+          {
+            segment: 'bot_flows',
+            label: 'Bot flows',
+            description: 'Manage multi-step automated conversations.',
+          },
+          {
+            segment: 'rules',
+            label: 'Automations',
+            description:
+              'When something happens to a contact, run steps: tag, set a field, send a message, start a bot, put them on a drip, assign, tell someone, call a webhook.',
+          },
+          {
+            segment: 'flows',
+            label: 'WhatsApp Flows',
+            description:
+              'Build, publish and retire native WhatsApp forms, and read what customers submitted.',
+          },
+        ],
+      },
+      {
+        segment: 'groups',
+        label: 'Groups',
+        description:
+          'WhatsApp groups made through Meta’s Groups API (numbers with the blue tick): up to 8 people besides the business, who join by invite link.',
+        children: [
+          view('groups, their members and messages'),
+          {
+            segment: 'message',
+            label: 'Message',
+            description: 'Send messages and files to a group, pin them, and read its invite link.',
+          },
+          {
+            segment: 'manage',
+            label: 'Manage',
+            description:
+              'Create, rename and delete groups; reset invite links; let people in or turn them away; remove people.',
+          },
         ],
       },
       {
@@ -887,15 +932,18 @@ export const PERMISSION_TREE: PermissionNode[] = [
       {
         segment: 'suppression',
         label: 'Suppression list',
-        children: [view('suppressed numbers'), edit('the suppression list')],
+        children: [
+          view('suppressed numbers'),
+          edit('the suppression list'),
+          exportData('the suppression list'),
+        ],
       },
       {
         segment: 'analytics',
         label: 'Analytics',
-        // No `export` node — unlike the email side there is no WhatsApp
-        // analytics export route.
         children: [
           view('WhatsApp analytics dashboards'),
+          exportData('WhatsApp analytics and click-to-WhatsApp ad leads'),
           {
             segment: 'record',
             label: 'Record conversions',
@@ -910,6 +958,19 @@ export const PERMISSION_TREE: PermissionNode[] = [
         children: [
           view('channel configuration and health'),
           { segment: 'sync', label: 'Sync', description: 'Refresh channel state from Meta.' },
+          {
+            segment: 'manage',
+            label: 'Manage numbers',
+            description:
+              'Connect a number or change its token, choose the default sender, register or deregister a number and set its two-step PIN; request a new display name or the blue tick; manage the Flows encryption keys.',
+            sensitive: true,
+          },
+          {
+            segment: 'profile',
+            label: 'Business profile',
+            description:
+              "Edit what customers see: the number's profile and photo, ice breakers and commands, catalog and cart, QR codes and chat links, and the welcome messages of click-to-WhatsApp ads.",
+          },
         ],
       },
       {
@@ -917,7 +978,25 @@ export const PERMISSION_TREE: PermissionNode[] = [
         label: 'Settings',
         description: 'Business hours, auto-reply behaviour and channel defaults.',
         sensitive: true,
-        children: [view('WhatsApp settings'), edit('WhatsApp settings')],
+        children: [
+          view('WhatsApp settings'),
+          edit('WhatsApp settings'),
+          {
+            segment: 'webhook_events',
+            label: 'Webhook events',
+            description:
+              'Inspect the raw events Meta sent (they carry message content) and reprocess a stuck one.',
+          },
+          {
+            // WhatsApp → Webhooks: Hire Adda's own URLs for the WhatsApp events
+            // (services/webhooks/endpoints.ts, the 'whatsapp' scope)
+            segment: 'webhooks',
+            label: 'Webhooks',
+            description:
+              "Send WhatsApp events, customers' messages included, to Hire Adda's own systems: add, change, test and remove the URLs, and read what each was sent. A URL stops sending if the person who set it up loses this.",
+            sensitive: true,
+          },
+        ],
       },
     ],
   },
@@ -1557,7 +1636,7 @@ export const PERMISSION_TREE: PermissionNode[] = [
         segment: 'manage',
         label: 'Switch off and resend',
         description:
-          "Switch a company's webhook URL off (the company can't switch it back on, and is told why) or on again, send a delivery again, and revoke an API key.",
+          "Switch a company's webhook URL off (the company can't switch it back on, and is told why) or on again, send a delivery again, and revoke an API key. Also needed to keep a webhook URL of your own for the platform's events (every company's), which stops sending if you lose it.",
       },
       {
         segment: 'settings',
@@ -1789,7 +1868,20 @@ export const PERMISSION_TREE: PermissionNode[] = [
         segment: 'conversions',
         label: 'Conversions & tracking',
         description:
-          'Conversions, funnels and the steps people leave them at (sign-up, onboarding, posting a job, checkout, applying), forms, events, traffic sources and campaigns, and which tags load (/super-admin/conversions). Aggregates only, never who did what.',
+          'Conversions, funnels and the steps people leave them at (sign-up, onboarding, posting a job, checkout, applying), forms, events, traffic sources and campaigns, and which tags load (/super-admin/conversions); and the visitor analytics there: traffic, pages and how they grow or fall, landing pages, journeys, the buttons and links that lead to sign-up, sign-in, enquiries and contact, heatmaps, where visitors are, the problems they hit, campaign links and what needs attention. Aggregates only, never who did what.',
+      },
+      {
+        segment: 'journeys',
+        label: 'Visitor journeys, one by one',
+        description:
+          'Single visits at /super-admin/conversions (Visits): the pages in order with the time on each, what was clicked to get there, the source, place, device and the conversions made. Never who made them (no account, name or email), but more detail than the aggregates.',
+        sensitive: true,
+      },
+      {
+        segment: 'manage',
+        label: 'Manage visitor analytics',
+        description:
+          'Acknowledge, snooze and resolve the visitor analytics’ alerts (Needs attention) and make, change, archive and delete campaign links (/super-admin/conversions). Every change is audited.',
       },
       // Analytics exports are gated by `reports.exports.*` (the endpoints
       // live on the reports router), so a second `analytics.export` node
@@ -1936,6 +2028,14 @@ export const PERMISSION_TREE: PermissionNode[] = [
       // endpoints. Platform-wide webhook administration is the staff page's
       // `integrations.*` node (/super-admin/webhooks, 11 Nov 2026). (Razorpay's
       // inbound events are separate, under `billing.webhooks.*`.)
+      //
+      // An admin's own platform endpoint still receives EVERY company's events,
+      // so since 13 Nov an admin needs `integrations.manage` to keep one: checked
+      // in the controller for staff only (controllers/webhook.controller.ts),
+      // and again when each message goes out (services/webhooks/access.ts), so
+      // an admin who loses it stops receiving. The WhatsApp events are not
+      // here at all: they are Hire Adda's own, on WhatsApp → Webhooks
+      // (`whatsapp.settings.webhooks`).
       //
       // Stronger reason it can never come back as-is: the router admits
       // EMPLOYER, and `requirePermission` denies any non-ADMIN outright
