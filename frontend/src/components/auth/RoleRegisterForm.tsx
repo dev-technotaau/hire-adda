@@ -837,23 +837,25 @@ export default function RoleRegisterForm({
                   />
                   <span className="text-sm text-[var(--text-secondary)]">
                     I agree to the{' '}
-                    <button
-                      type="button"
-                      onClick={() => setLegalModal('terms')}
-                      className="text-primary underline underline-offset-2"
-                      title="View Terms of Service"
-                    >
-                      Terms of Service
-                    </button>{' '}
+                    <Tooltip content="View Terms of Service" inline>
+                      <button
+                        type="button"
+                        onClick={() => setLegalModal('terms')}
+                        className="text-primary underline underline-offset-2"
+                      >
+                        Terms of Service
+                      </button>
+                    </Tooltip>{' '}
                     and{' '}
-                    <button
-                      type="button"
-                      onClick={() => setLegalModal('privacy')}
-                      className="text-primary underline underline-offset-2"
-                      title="View Privacy Policy"
-                    >
-                      Privacy Policy
-                    </button>
+                    <Tooltip content="View Privacy Policy" inline>
+                      <button
+                        type="button"
+                        onClick={() => setLegalModal('privacy')}
+                        className="text-primary underline underline-offset-2"
+                      >
+                        Privacy Policy
+                      </button>
+                    </Tooltip>
                   </span>
                 </label>
                 {errors.acceptTerms && (

@@ -31,7 +31,7 @@ import { useCallback, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronRight, Eye, EyeOff, Lock, Mail, ShieldCheck, User } from 'lucide-react';
+import { Building2, ChevronRight, Eye, EyeOff, Lock, Mail, ShieldCheck, User } from 'lucide-react';
 import Modal from '@/components/ui/Modal';
 import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
@@ -45,6 +45,11 @@ import PermissionTree, {
   fromSelection,
   type PermissionSelection,
 } from '@/components/admin/PermissionTree';
+import {
+  IdentityConflictPanel,
+  conflictView,
+} from '@/components/company-integrity/IdentityConflictDialog';
+import { identityConflictOf, type IdentityConflictDetail } from '@/types/company-integrity';
 import { adminService } from '@/services/admin.service';
 import { adminPermissionService } from '@/services/admin-permission.service';
 import { usePasswordRules } from '@/hooks/use-security-config';
@@ -52,7 +57,7 @@ import { createAdminCreatedUserSchema } from '@/validators/auth';
 import { roleColorClass } from '@/constants/permissions';
 import { cn } from '@/lib/utils';
 import type { ApiError } from '@/types/api';
-import type { CreateUserRequest } from '@/types/admin';
+import type { CreateUserRequest, CreatedUser } from '@/types/admin';
 
 type FormValues = {
   firstName: string;
@@ -62,6 +67,8 @@ type FormValues = {
   confirmPassword: string;
   role?: 'CANDIDATE' | 'EMPLOYER' | 'ADMIN';
   mobileNumber?: string;
+  /** Employers only: the company made with the account */
+  companyName?: string;
 };
 
 interface Props {
@@ -86,6 +93,7 @@ const DEFAULTS: FormValues = {
   confirmPassword: '',
   role: 'CANDIDATE',
   mobileNumber: '',
+  companyName: '',
 };
 
 export default function CreateUserModal({
@@ -118,6 +126,19 @@ export default function CreateUserModal({
     deny: new Set<string>(),
   }));
 
+  /**
+   * An employer's company name that resembles a company already on Hire Adda
+   * (409 COMPANY_IDENTITY_CONFLICT, the check sign-up runs): the form gives way
+   * to the matches, and creating it as a separate business sends the same
+   * values again with the acknowledgement. Shown in this dialog rather than a
+   * second one over it: both would close on Escape.
+   */
+  const [conflict, setConflict] = useState<{
+    detail: IdentityConflictDetail;
+    values: FormValues;
+  } | null>(null);
+  const [different, setDifferent] = useState(false);
+
   const {
     register,
     handleSubmit,
@@ -143,6 +164,8 @@ export default function CreateUserModal({
   /** Will this create an admin? True in `admin` mode, or in `user` mode with
    *  the role picker on Admin. Drives the access step below. */
   const creatingAdmin = mode === 'admin' || role === 'ADMIN';
+  /** An employer is made with their company, as at sign-up */
+  const creatingEmployer = mode === 'user' && role === 'EMPLOYER';
 
   /* Clearing on close is event-driven, not an effect: `setState` inside an
      effect trips react-hooks/set-state-in-effect, and there is a real close
@@ -156,11 +179,20 @@ export default function CreateUserModal({
     setShowConfirm(false);
     setSelectedRoleIds([]);
     setPermissionSelection({ allow: new Set<string>(), deny: new Set<string>() });
+    setConflict(null);
+    setDifferent(false);
     onClose();
   }, [mode, onClose, reset]);
 
   const createMutation = useMutation({
-    mutationFn: async (values: FormValues) => {
+    /** `acknowledged`: sent again after a company conflict, as a separate business */
+    mutationFn: async ({
+      values,
+      acknowledged,
+    }: {
+      values: FormValues;
+      acknowledged?: string[];
+    }) => {
       const mobileNumber = values.mobileNumber?.trim() || undefined;
       if (mode === 'admin') {
         const permissions = fromSelection(permissionSelection);
@@ -189,10 +221,19 @@ export default function CreateUserModal({
         // any other role, and sending them would be noise.
         ...(selectedRole === 'ADMIN' && selectedRoleIds.length ? { roleIds: selectedRoleIds } : {}),
         ...(selectedRole === 'ADMIN' && permissions.length ? { permissions } : {}),
+        // An employer's company, made with the account and checked as at sign-up
+        ...(selectedRole === 'EMPLOYER'
+          ? {
+              companyName: values.companyName?.trim() ?? '',
+              ...(acknowledged
+                ? { companyIntent: 'NEW' as const, identityAcknowledged: acknowledged }
+                : {}),
+            }
+          : {}),
       };
       return adminService.createUser(payload);
     },
-    onSuccess: (res, values) => {
+    onSuccess: (res, { values }) => {
       // An admin can be minted from either surface (this modal in `admin`
       // mode, or the users page with role=ADMIN), but each caller's
       // `onCreated` only refreshes its OWN list. Invalidate both here so the
@@ -204,24 +245,40 @@ export default function CreateUserModal({
         void queryClient.invalidateQueries({ queryKey: ['admin', 'users'] });
       }
 
+      const created = (res as unknown as { data?: Partial<CreatedUser> } | undefined)?.data;
+      const madeEmployer = !madeAdmin && values.role === 'EMPLOYER';
       const grantCount = madeAdmin ? selectedRoleIds.length + permissionSelection.allow.size : 0;
       showToast.success(
         mode === 'admin' || madeAdmin
           ? grantCount > 0
             ? 'Admin created with the selected access'
             : 'Admin created — no permissions granted yet'
-          : 'User created successfully',
+          : madeEmployer && created?.company
+            ? `Employer created with their company, ${created.company.companyName}`
+            : 'User created successfully',
       );
+      // Made without its company only if that failed: onboarding makes it then
+      if (madeEmployer && !created?.company) {
+        showToast.warning(
+          "Their company couldn't be created now: they'll set it up when they first sign in.",
+        );
+      }
       /* The backend returns `breachWarning` when the password appears in a known
          breach corpus. It does not block creation — same as registration — but
          the operator should know before handing the credentials over. */
-      const warning = (res as unknown as { data?: { breachWarning?: string } } | undefined)?.data
-        ?.breachWarning;
+      const warning = created?.breachWarning;
       if (warning) showToast.error(warning);
       onCreated();
       closeAndReset();
     },
-    onError: (err) => {
+    onError: (err, { values }) => {
+      // The company resembles one already on Hire Adda: show the matches, not a toast
+      const detail = identityConflictOf(err);
+      if (detail) {
+        setDifferent(false);
+        setConflict({ detail, values });
+        return;
+      }
       const error = err as unknown as ApiError;
       showToast.error(
         error.message || (mode === 'admin' ? 'Failed to create admin' : 'Failed to create user'),
@@ -229,152 +286,205 @@ export default function CreateUserModal({
     },
   });
 
-  const submit = handleSubmit((values) => createMutation.mutate(values));
+  const submit = handleSubmit((values) => createMutation.mutate({ values }));
+  const conflictShown = conflict
+    ? conflictView(conflict.detail, { canConfirm: true, forStaff: true })
+    : null;
 
   return (
     <Modal
       isOpen={isOpen}
       onClose={closeAndReset}
-      title={mode === 'admin' ? 'Create Admin' : 'Create User'}
-      size="md"
+      title={
+        conflictShown ? conflictShown.title : mode === 'admin' ? 'Create Admin' : 'Create User'
+      }
+      size={conflictShown ? 'lg' : 'md'}
       footer={
-        <div className="flex justify-end gap-3">
-          <Button variant="outline" onClick={closeAndReset} tooltip="Cancel and close">
-            Cancel
-          </Button>
-          <Button
-            onClick={() => void submit()}
-            isLoading={createMutation.isPending}
-            disabled={!isValid || createMutation.isPending}
-            tooltip={
-              isValid
-                ? `Create the ${mode === 'admin' ? 'admin' : 'user'} account`
-                : 'Fix the highlighted fields first'
-            }
-          >
-            Create
-          </Button>
-        </div>
+        conflict && conflictShown ? (
+          <div className="flex flex-wrap justify-end gap-3">
+            <Button variant="outline" onClick={() => setConflict(null)}>
+              Back to the form
+            </Button>
+            {conflictShown.confirmable && (
+              <Button
+                disabled={!different || createMutation.isPending}
+                isLoading={createMutation.isPending}
+                onClick={() =>
+                  createMutation.mutate({
+                    values: conflict.values,
+                    acknowledged: conflict.detail.confirmKeys,
+                  })
+                }
+              >
+                {conflictShown.confirmLabel}
+              </Button>
+            )}
+          </div>
+        ) : (
+          <div className="flex justify-end gap-3">
+            <Button variant="outline" onClick={closeAndReset} tooltip="Cancel and close">
+              Cancel
+            </Button>
+            <Button
+              onClick={() => void submit()}
+              isLoading={createMutation.isPending}
+              disabled={!isValid || createMutation.isPending}
+              tooltip={
+                isValid
+                  ? `Create the ${mode === 'admin' ? 'admin' : 'user'} account`
+                  : 'Fix the highlighted fields first'
+              }
+            >
+              Create
+            </Button>
+          </div>
+        )
       }
     >
-      {/* `noValidate` so our messages show rather than the browser's. Enter still
-          submits, matching the registration form. */}
-      <form onSubmit={submit} noValidate className="space-y-4">
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Input
-            label="First Name"
-            placeholder="First name"
-            leftIcon={<User className="h-4 w-4" />}
-            error={errors.firstName?.message}
-            required
-            {...register('firstName')}
-          />
-          <Input
-            label="Last Name"
-            placeholder="Last name"
-            leftIcon={<User className="h-4 w-4" />}
-            error={errors.lastName?.message}
-            required
-            {...register('lastName')}
-          />
-        </div>
-
-        <Input
-          label="Email"
-          type="email"
-          placeholder="user@example.com"
-          leftIcon={<Mail className="h-4 w-4" />}
-          error={errors.email?.message}
-          required
-          {...register('email')}
+      {conflict ? (
+        <IdentityConflictPanel
+          conflict={conflict.detail}
+          different={different}
+          onDifferentChange={setDifferent}
+          canConfirm
+          forStaff
         />
+      ) : (
+        // `noValidate` so our messages show rather than the browser's. Enter still
+        // submits, matching the registration form.
+        <form onSubmit={submit} noValidate className="space-y-4">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Input
+              label="First Name"
+              placeholder="First name"
+              leftIcon={<User className="h-4 w-4" />}
+              error={errors.firstName?.message}
+              required
+              {...register('firstName')}
+            />
+            <Input
+              label="Last Name"
+              placeholder="Last name"
+              leftIcon={<User className="h-4 w-4" />}
+              error={errors.lastName?.message}
+              required
+              {...register('lastName')}
+            />
+          </div>
 
-        {/* Sitewide phone control — country-code picker, emits E.164, which is
+          <Input
+            label="Email"
+            type="email"
+            placeholder="user@example.com"
+            leftIcon={<Mail className="h-4 w-4" />}
+            error={errors.email?.message}
+            required
+            {...register('email')}
+          />
+
+          {/* Sitewide phone control — country-code picker, emits E.164, which is
             the format the backend's e164Phone schema expects. */}
-        <PhoneInput
-          label="Mobile Number"
-          placeholder="9876xxxxxx"
-          error={errors.mobileNumber?.message}
-          helperText="Optional. Used for OTP verification and notifications."
-          value={mobileNumber}
-          onValueChange={(val) => setValue('mobileNumber', val, { shouldValidate: true })}
-        />
-
-        <Input
-          label="Password"
-          type={showPassword ? 'text' : 'password'}
-          placeholder="Create a password"
-          leftIcon={<Lock className="h-4 w-4" />}
-          rightIcon={
-            <Tooltip content={showPassword ? 'Hide password' : 'Show password'}>
-              <button
-                type="button"
-                tabIndex={-1}
-                onClick={() => setShowPassword(!showPassword)}
-                aria-label={showPassword ? 'Hide password' : 'Show password'}
-              >
-                {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-              </button>
-            </Tooltip>
-          }
-          error={errors.password?.message}
-          required
-          {...register('password')}
-        />
-        <PasswordStrength password={password || ''} />
-
-        <Input
-          label="Confirm Password"
-          type={showConfirm ? 'text' : 'password'}
-          placeholder="Re-enter the password"
-          leftIcon={<Lock className="h-4 w-4" />}
-          rightIcon={
-            <Tooltip content={showConfirm ? 'Hide password' : 'Show password'}>
-              <button
-                type="button"
-                tabIndex={-1}
-                onClick={() => setShowConfirm(!showConfirm)}
-                aria-label={showConfirm ? 'Hide password' : 'Show password'}
-              >
-                {showConfirm ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-              </button>
-            </Tooltip>
-          }
-          error={errors.confirmPassword?.message}
-          required
-          {...register('confirmPassword')}
-        />
-
-        {mode === 'user' && (
-          <Select
-            label="Role"
-            options={roleOptions}
-            value={role ?? 'CANDIDATE'}
-            onChange={(val) =>
-              setValue('role', val as FormValues['role'], { shouldValidate: true })
-            }
-            clearable={false}
+          <PhoneInput
+            label="Mobile Number"
+            placeholder="9876xxxxxx"
+            error={errors.mobileNumber?.message}
+            helperText="Optional. Used for OTP verification and notifications."
+            value={mobileNumber}
+            onValueChange={(val) => setValue('mobileNumber', val, { shouldValidate: true })}
           />
-        )}
 
-        {/* Shown whenever the account being created will be an ADMIN —
+          <Input
+            label="Password"
+            type={showPassword ? 'text' : 'password'}
+            placeholder="Create a password"
+            leftIcon={<Lock className="h-4 w-4" />}
+            rightIcon={
+              <Tooltip content={showPassword ? 'Hide password' : 'Show password'}>
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  onClick={() => setShowPassword(!showPassword)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                >
+                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </Tooltip>
+            }
+            error={errors.password?.message}
+            required
+            {...register('password')}
+          />
+          <PasswordStrength password={password || ''} />
+
+          <Input
+            label="Confirm Password"
+            type={showConfirm ? 'text' : 'password'}
+            placeholder="Re-enter the password"
+            leftIcon={<Lock className="h-4 w-4" />}
+            rightIcon={
+              <Tooltip content={showConfirm ? 'Hide password' : 'Show password'}>
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  onClick={() => setShowConfirm(!showConfirm)}
+                  aria-label={showConfirm ? 'Hide password' : 'Show password'}
+                >
+                  {showConfirm ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </Tooltip>
+            }
+            error={errors.confirmPassword?.message}
+            required
+            {...register('confirmPassword')}
+          />
+
+          {mode === 'user' && (
+            <Select
+              label="Role"
+              options={roleOptions}
+              value={role ?? 'CANDIDATE'}
+              onChange={(val) =>
+                setValue('role', val as FormValues['role'], { shouldValidate: true })
+              }
+              clearable={false}
+            />
+          )}
+
+          {/* An employer is made with their company, as at sign-up: checked against
+            the companies already on Hire Adda, with the free employer plan. The
+            account type and the rest are theirs to fill in at onboarding. */}
+          {creatingEmployer && (
+            <Input
+              label="Company name"
+              placeholder="The employer's company"
+              leftIcon={<Building2 className="h-4 w-4" />}
+              error={errors.companyName?.message}
+              helperText="Their company profile is created with this name. They choose the account type and fill in the rest when they first sign in."
+              required
+              {...register('companyName')}
+            />
+          )}
+
+          {/* Shown whenever the account being created will be an ADMIN —
             `admin` mode always, and `user` mode when the role picker is set
             to Admin. Both routes produce the same kind of account, so both
             offer the same provisioning step. */}
-        {creatingAdmin && (
-          <AdminAccessPicker
-            selectedRoleIds={selectedRoleIds}
-            onRolesChange={setSelectedRoleIds}
-            selection={permissionSelection}
-            onSelectionChange={setPermissionSelection}
-          />
-        )}
+          {creatingAdmin && (
+            <AdminAccessPicker
+              selectedRoleIds={selectedRoleIds}
+              onRolesChange={setSelectedRoleIds}
+              selection={permissionSelection}
+              onSelectionChange={setPermissionSelection}
+            />
+          )}
 
-        <p className="text-xs text-[var(--text-muted)]">
-          The account is created unverified — we email a verification code, and the user sets up the
-          rest of their profile on first sign-in.
-        </p>
-      </form>
+          <p className="text-xs text-[var(--text-muted)]">
+            {creatingEmployer
+              ? 'The account is created unverified — we email a verification code. Their company is created now, on the free employer plan; they finish its profile when they first sign in.'
+              : 'The account is created unverified — we email a verification code, and the user sets up the rest of their profile on first sign-in.'}
+          </p>
+        </form>
+      )}
     </Modal>
   );
 }

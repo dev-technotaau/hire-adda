@@ -16,6 +16,7 @@ import {
   useMap,
 } from 'react-leaflet';
 import L from 'leaflet';
+import { MapCredits, MapZoomButtons } from '@/components/common/MapControls';
 import { COUNTRY_CENTRES } from './country-centres';
 import { VIZ, countryName, fmtNum } from './viz';
 
@@ -80,11 +81,17 @@ export default function GeoMap({
       className="h-[420px] w-full rounded-lg"
       scrollWheelZoom={false}
       worldCopyJump
+      zoomControl={false}
+      attributionControl={false}
     >
       <TileLayer
         attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
         url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
       />
+      {/* Leaflet's zoom buttons and credit line, with the site's tooltips
+          (Leaflet's own have native titles) */}
+      <MapZoomButtons />
+      <MapCredits />
       <FitTo places={places} />
       {places.map((p) => (
         <CircleMarker

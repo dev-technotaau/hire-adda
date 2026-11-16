@@ -33,6 +33,7 @@ import {
   th,
   thNum,
 } from './viz';
+import Tooltip from '@/components/ui/Tooltip';
 
 type SortKey =
   | 'views'
@@ -168,14 +169,15 @@ export default function Pages({
                 <ul className="space-y-1.5 text-sm">
                   {data.best.map((b) => (
                     <li key={b.key} className="flex items-center justify-between gap-2">
-                      <button
-                        type="button"
-                        className="min-w-0 truncate text-left hover:underline"
-                        onClick={() => setSelected(b.key)}
-                        title={b.key}
-                      >
-                        {b.key}
-                      </button>
+                      <Tooltip content={b.key} inline className="min-w-0">
+                        <button
+                          type="button"
+                          className="min-w-0 truncate text-left hover:underline"
+                          onClick={() => setSelected(b.key)}
+                        >
+                          {b.key}
+                        </button>
+                      </Tooltip>
                       <ScoreMeter score={b.score} />
                     </li>
                   ))}
@@ -190,14 +192,15 @@ export default function Pages({
                 <ul className="space-y-1.5 text-sm">
                   {data.worst.map((b) => (
                     <li key={b.key} className="flex items-center justify-between gap-2">
-                      <button
-                        type="button"
-                        className="min-w-0 truncate text-left hover:underline"
-                        onClick={() => setSelected(b.key)}
-                        title={b.key}
-                      >
-                        {b.key}
-                      </button>
+                      <Tooltip content={b.key} inline className="min-w-0">
+                        <button
+                          type="button"
+                          className="min-w-0 truncate text-left hover:underline"
+                          onClick={() => setSelected(b.key)}
+                        >
+                          {b.key}
+                        </button>
+                      </Tooltip>
                       <ScoreMeter score={b.score} />
                     </li>
                   ))}
@@ -241,29 +244,27 @@ export default function Pages({
                 <th className={th}>Page</th>
                 <th className={th}>Last {data.days.length} days</th>
                 {COLUMNS.map((c) => (
-                  <th
-                    key={c.key}
-                    className={c.key === 'change' || c.key === 'score' ? th : thNum}
-                    title={c.title}
-                  >
-                    <button
-                      type="button"
-                      className="inline-flex items-center gap-0.5 hover:text-[var(--text)]"
-                      onClick={() =>
-                        setSort((s) => ({ key: c.key, desc: s.key === c.key ? !s.desc : true }))
-                      }
-                      aria-sort={
-                        sort.key === c.key ? (sort.desc ? 'descending' : 'ascending') : undefined
-                      }
-                    >
-                      {c.label}
-                      {sort.key === c.key &&
-                        (sort.desc ? (
-                          <ArrowDown className="h-3 w-3" aria-hidden="true" />
-                        ) : (
-                          <ArrowUp className="h-3 w-3" aria-hidden="true" />
-                        ))}
-                    </button>
+                  <th key={c.key} className={c.key === 'change' || c.key === 'score' ? th : thNum}>
+                    <Tooltip content={c.title} inline>
+                      <button
+                        type="button"
+                        className="inline-flex items-center gap-0.5 hover:text-[var(--text)]"
+                        onClick={() =>
+                          setSort((s) => ({ key: c.key, desc: s.key === c.key ? !s.desc : true }))
+                        }
+                        aria-sort={
+                          sort.key === c.key ? (sort.desc ? 'descending' : 'ascending') : undefined
+                        }
+                      >
+                        {c.label}
+                        {sort.key === c.key &&
+                          (sort.desc ? (
+                            <ArrowDown className="h-3 w-3" aria-hidden="true" />
+                          ) : (
+                            <ArrowUp className="h-3 w-3" aria-hidden="true" />
+                          ))}
+                      </button>
+                    </Tooltip>
                   </th>
                 ))}
               </tr>
@@ -275,14 +276,15 @@ export default function Pages({
                   className={`border-t border-[var(--border)] ${selected === r.key ? 'bg-[var(--primary-50)]' : ''}`}
                 >
                   <td className={`${td} max-w-[22rem]`}>
-                    <button
-                      type="button"
-                      onClick={() => setSelected(r.key)}
-                      className="block max-w-full truncate text-left font-medium text-[var(--primary)] hover:underline"
-                      title={r.key}
-                    >
-                      {r.key}
-                    </button>
+                    <Tooltip content={r.key} inline className="max-w-full">
+                      <button
+                        type="button"
+                        onClick={() => setSelected(r.key)}
+                        className="block max-w-full truncate text-left font-medium text-[var(--primary)] hover:underline"
+                      >
+                        {r.key}
+                      </button>
+                    </Tooltip>
                     <span className="text-[11px] text-[var(--text-muted)]">
                       {pageTypeLabel(r.pageType)}
                     </span>
@@ -310,12 +312,12 @@ export default function Pages({
                   </td>
                   <td className={tdNum}>
                     {problemsOf(r) ? (
-                      <span
-                        title={`${r.rageClicks} rage clicks, ${r.deadClicks} dead clicks, ${r.errors} script errors, ${r.notFound} not found`}
-                        className="text-[var(--text)]"
+                      <Tooltip
+                        content={`${r.rageClicks} rage clicks, ${r.deadClicks} dead clicks, ${r.errors} script errors, ${r.notFound} not found`}
+                        inline
                       >
-                        {fmtNum(problemsOf(r))}
-                      </span>
+                        <span className="text-[var(--text)]">{fmtNum(problemsOf(r))}</span>
+                      </Tooltip>
                     ) : (
                       <span className="text-[var(--text-muted)]">0</span>
                     )}
@@ -360,9 +362,9 @@ function PageReport({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="text-xs text-[var(--text-muted)]">{isRoute ? 'Kind of address' : 'Page'}</p>
-          <h3 className="truncate text-lg font-semibold text-[var(--text)]" title={path}>
-            {path}
-          </h3>
+          <Tooltip content={path}>
+            <h3 className="truncate text-lg font-semibold text-[var(--text)]">{path}</h3>
+          </Tooltip>
         </div>
         <div className="flex flex-wrap gap-2">
           {!isRoute && (

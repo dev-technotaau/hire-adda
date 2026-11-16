@@ -468,14 +468,15 @@ function TemplateRow({
         <div className="flex flex-wrap items-center gap-2">
           {/* Opens the preview: the row shows only the body text, so a media
               header, a footer or the buttons were invisible before sending. */}
-          <button
-            type="button"
-            onClick={() => onPreview(t)}
-            title="Preview what the recipient sees"
-            className="hover:text-primary font-semibold text-[var(--text)] hover:underline"
-          >
-            {t.name}
-          </button>
+          <Tooltip content="Preview what the recipient sees" inline>
+            <button
+              type="button"
+              onClick={() => onPreview(t)}
+              className="hover:text-primary font-semibold text-[var(--text)] hover:underline"
+            >
+              {t.name}
+            </button>
+          </Tooltip>
           <span className="rounded bg-[var(--bg-secondary)] px-1.5 py-0.5 text-[10px] text-[var(--text-muted)]">
             {t.language}
           </span>
@@ -550,30 +551,35 @@ function TemplateRow({
           )}
           {/* Rolling a template out to another language used to mean re-authoring
             it from scratch, header sample upload included. */}
-          <button
-            onClick={() => onAddLanguage(t)}
-            title={`Copy "${t.name}" into a new template in another language — at Meta a template is name + language, so this creates a sibling rather than changing this one`}
-            className="flex items-center gap-1 rounded-md border border-[var(--border)] px-2 py-1 text-[11px] font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-secondary)]"
+          <Tooltip
+            content={`Copy "${t.name}" into a new template in another language — at Meta a template is name + language, so this creates a sibling rather than changing this one`}
+            inline
           >
-            <Languages className="h-3.5 w-3.5" /> New language
-          </button>
+            <button
+              onClick={() => onAddLanguage(t)}
+              className="flex items-center gap-1 rounded-md border border-[var(--border)] px-2 py-1 text-[11px] font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-secondary)]"
+            >
+              <Languages className="h-3.5 w-3.5" /> New language
+            </button>
+          </Tooltip>
           {/* Per-row status re-check. Submitting a template used to mean waiting up
             to six hours for the cron, or re-pulling the entire WABA, to find out
             whether this one row had been approved. */}
           {t.metaId && (
-            <button
-              onClick={() => onRefresh(t)}
-              disabled={refreshing}
-              title="Re-check this template's status at Meta"
-              className="flex items-center gap-1 rounded-md border border-[var(--border)] px-2 py-1 text-[11px] font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-secondary)] disabled:opacity-50"
-            >
-              {refreshing ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <RefreshCw className="h-3.5 w-3.5" />
-              )}{' '}
-              Refresh status
-            </button>
+            <Tooltip content="Re-check this template's status at Meta" inline>
+              <button
+                onClick={() => onRefresh(t)}
+                disabled={refreshing}
+                className="flex items-center gap-1 rounded-md border border-[var(--border)] px-2 py-1 text-[11px] font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-secondary)] disabled:opacity-50"
+              >
+                {refreshing ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <RefreshCw className="h-3.5 w-3.5" />
+                )}{' '}
+                Refresh status
+              </button>
+            </Tooltip>
           )}
           {!isDraft && (
             <button
@@ -584,28 +590,36 @@ function TemplateRow({
             </button>
           )}
           {!isDraft && t.category === 'MARKETING' && (
-            <button
-              onClick={() => onOptimize(t)}
-              title="Creative improvements, maximum price and delivery deadline (Marketing Messages API)"
-              className="flex items-center gap-1 rounded-md border border-[var(--border)] px-2 py-1 text-[11px] font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-secondary)]"
+            <Tooltip
+              content="Creative improvements, maximum price and delivery deadline (Marketing Messages API)"
+              inline
             >
-              <SlidersHorizontal className="h-3.5 w-3.5" /> Optimise
-            </button>
+              <button
+                onClick={() => onOptimize(t)}
+                className="flex items-center gap-1 rounded-md border border-[var(--border)] px-2 py-1 text-[11px] font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-secondary)]"
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5" /> Optimise
+              </button>
+            </Tooltip>
           )}
           {/* Meta publishes no appeal endpoint — appeals are raised in Business
             Manager. Editing and resubmitting is usually the faster fix, but when
             the rejection is wrong an appeal is the only route, and it was
             unreachable from here. */}
           {APPEALABLE.includes(t.status) && !isDraft && (
-            <a
-              href={templateManagerUrl(wabaId)}
-              target="_blank"
-              rel="noopener noreferrer"
-              title="Appeals are raised in Meta’s WhatsApp Manager — Meta exposes no API for them."
-              className="flex items-center gap-1 rounded-md border border-[var(--border)] px-2 py-1 text-[11px] font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-secondary)]"
+            <Tooltip
+              content="Appeals are raised in Meta’s WhatsApp Manager — Meta exposes no API for them."
+              inline
             >
-              <ExternalLink className="h-3.5 w-3.5" /> Appeal at Meta
-            </a>
+              <a
+                href={templateManagerUrl(wabaId)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center gap-1 rounded-md border border-[var(--border)] px-2 py-1 text-[11px] font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-secondary)]"
+              >
+                <ExternalLink className="h-3.5 w-3.5" /> Appeal at Meta
+              </a>
+            </Tooltip>
           )}
           {/* A template name is claimed permanently at Meta, so without a delete a
             typo'd or obsolete template sat in every picker forever. */}
@@ -799,12 +813,11 @@ export default function SuperAdminWhatsappTemplatesPage() {
 
         <div className="flex flex-wrap items-end gap-3">
           <div className="relative max-w-sm flex-1">
-            <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />
             <Input
+              leftIcon={<Search className="h-4 w-4" aria-hidden="true" />}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search templates…"
-              className="pl-9"
             />
           </div>
           <div className="w-48">

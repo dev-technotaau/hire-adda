@@ -27,6 +27,7 @@ import { formatRelativeDate } from '@/lib/utils';
 import { superAdminWebhooksService as svc } from '@/services/super-admin-webhooks.service';
 import type { AdminWebhookRow } from '@/types/webhook';
 import DisableDialog from './DisableDialog';
+import Tooltip from '@/components/ui/Tooltip';
 
 /**
  * Every company's webhook URLs (Super Admin → Webhooks), 11 Nov 2026: how
@@ -107,14 +108,15 @@ export default function EndpointsTable() {
       sortKey: 'url',
       value: (r) => r.url,
       cell: (r) => (
-        <Link
-          href={ROUTES.SUPER_ADMIN.WEBHOOK(r.id)}
-          className="hover:text-primary block max-w-xs truncate font-mono text-xs"
-          title={r.url}
-          onClick={(e) => e.stopPropagation()}
-        >
-          {r.url}
-        </Link>
+        <Tooltip content={r.url}>
+          <Link
+            href={ROUTES.SUPER_ADMIN.WEBHOOK(r.id)}
+            className="hover:text-primary block max-w-xs truncate font-mono text-xs"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {r.url}
+          </Link>
+        </Tooltip>
       ),
     },
     {
@@ -135,7 +137,11 @@ export default function EndpointsTable() {
       header: 'Events',
       type: 'number',
       value: (r) => r.events.length,
-      cell: (r) => <span title={r.events.join(', ')}>{r.events.length}</span>,
+      cell: (r) => (
+        <Tooltip content={r.events.join(', ')} inline>
+          <span>{r.events.length}</span>
+        </Tooltip>
+      ),
     },
     {
       id: 'failureCount',
@@ -145,9 +151,9 @@ export default function EndpointsTable() {
       value: (r) => r.failureCount,
       cell: (r) =>
         r.failureCount > 0 ? (
-          <span className="text-[var(--error)]" title={r.lastError ?? ''}>
-            {r.failureCount}
-          </span>
+          <Tooltip content={r.lastError ?? ''} inline>
+            <span className="text-[var(--error)]">{r.failureCount}</span>
+          </Tooltip>
         ) : (
           '0'
         ),

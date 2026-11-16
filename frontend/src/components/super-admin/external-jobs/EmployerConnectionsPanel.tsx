@@ -24,6 +24,7 @@ import {
   useAct,
   useCan,
 } from './ui';
+import Tooltip from '@/components/ui/Tooltip';
 
 const R = ROUTES.SUPER_ADMIN;
 
@@ -227,7 +228,9 @@ export function EmployerConnectionsPanel({
       cellClassName: `${T.td} whitespace-nowrap`,
       cell: (c) => (
         <>
-          <span title={fmtDateTime(c.connectedAt)}>{fmtAgo(c.connectedAt)}</span>
+          <Tooltip content={fmtDateTime(c.connectedAt)} inline>
+            <span>{fmtAgo(c.connectedAt)}</span>
+          </Tooltip>
           {c.connectedBy && (
             <div className="text-xs text-[var(--text-muted)]">{c.connectedBy.name}</div>
           )}
@@ -243,11 +246,13 @@ export function EmployerConnectionsPanel({
       cellClassName: `${T.td} max-w-xs`,
       cell: (c) => (
         <>
-          <span title={fmtDateTime(c.lastSuccessAt)}>{fmtAgo(c.lastSuccessAt)}</span>
+          <Tooltip content={fmtDateTime(c.lastSuccessAt)} inline>
+            <span>{fmtAgo(c.lastSuccessAt)}</span>
+          </Tooltip>
           {c.lastError && (
-            <div className="mt-0.5 line-clamp-2 text-xs text-red-700" title={c.lastError}>
-              {c.lastError}
-            </div>
+            <Tooltip content={c.lastError}>
+              <div className="mt-0.5 line-clamp-2 text-xs text-red-700">{c.lastError}</div>
+            </Tooltip>
           )}
         </>
       ),
@@ -395,17 +400,18 @@ function IconButton({
   children: React.ReactNode;
 }) {
   return (
-    <button
-      type="button"
-      title={title}
-      aria-label={title}
-      disabled={busy}
-      onClick={onClick}
-      className={`rounded p-1.5 hover:bg-[var(--bg-tertiary)] disabled:opacity-50 ${
-        danger ? 'text-red-600' : 'text-[var(--text-secondary)]'
-      }`}
-    >
-      {children}
-    </button>
+    <Tooltip content={title} inline>
+      <button
+        type="button"
+        aria-label={title}
+        disabled={busy}
+        onClick={onClick}
+        className={`rounded p-1.5 hover:bg-[var(--bg-tertiary)] disabled:opacity-50 ${
+          danger ? 'text-red-600' : 'text-[var(--text-secondary)]'
+        }`}
+      >
+        {children}
+      </button>
+    </Tooltip>
   );
 }

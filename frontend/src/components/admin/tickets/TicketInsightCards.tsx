@@ -28,6 +28,7 @@ import { TICKET_CATEGORY_LABELS } from '@/constants/support-categories';
 import { formatDate, formatRelativeDate } from '@/lib/utils';
 import { TICKET_STATUS_COLORS, TICKET_STATUS_LABELS } from '@/types/ticket';
 import type { SupportTicket, TicketInsights } from '@/types/ticket';
+import Tooltip from '@/components/ui/Tooltip';
 
 const ROLE_VARIANT: Record<string, 'success' | 'warning' | 'error' | 'info' | 'neutral'> = {
   SUPER_ADMIN: 'error',
@@ -176,12 +177,13 @@ export function RequesterCard({
           {r.plans.length > 0 && (
             <>
               <dt className="text-[var(--text-muted)]">Plan</dt>
-              <dd
-                className="truncate text-right text-[var(--text)]"
-                title={r.plans.map((p) => p.name).join(', ')}
-              >
-                {r.plans[0].name}
-                {r.plans.length > 1 ? ` +${r.plans.length - 1}` : ''}
+              <dd className="truncate text-right text-[var(--text)]">
+                <Tooltip content={r.plans.map((p) => p.name).join(', ')}>
+                  <span className="block truncate">
+                    {r.plans[0].name}
+                    {r.plans.length > 1 ? ` +${r.plans.length - 1}` : ''}
+                  </span>
+                </Tooltip>
               </dd>
             </>
           )}

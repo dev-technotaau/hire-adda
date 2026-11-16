@@ -45,6 +45,7 @@ import Pagination from '@/components/ui/Pagination';
 import { ROLE_LABELS } from '@/constants/enums';
 import type { WaContact, WaDuplicateGroup, WaImportJob } from '@/types/whatsapp';
 import { atUsername, contactHandle, realPhone } from '@/lib/wa-identity';
+import Tooltip from '@/components/ui/Tooltip';
 
 const OPT_IN_OPTIONS = [
   { value: '', label: 'All opt-in states' },
@@ -847,15 +848,14 @@ export default function SuperAdminWhatsappContactsPage() {
 
         <div className="flex flex-wrap items-end gap-3">
           <div className="relative min-w-[220px] flex-1">
-            <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />
             <Input
+              leftIcon={<Search className="h-4 w-4" aria-hidden="true" />}
               value={search}
               onChange={(e) => {
                 setSearch(e.target.value);
                 setPage(1);
               }}
               placeholder="Search name, number or @username…"
-              className="pl-9"
             />
           </div>
           <div className="min-w-[160px]">
@@ -1009,23 +1009,24 @@ export default function SuperAdminWhatsappContactsPage() {
                     {c.isBlocked && <Ban className="h-3.5 w-3.5 text-[var(--error)]" />}
                     {/* The lead score, when there is one */}
                     {!!c.score && (
-                      <span
-                        title="Lead score"
-                        className="rounded-full bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800 tabular-nums"
-                      >
-                        {c.score}
-                      </span>
+                      <Tooltip content="Lead score" inline>
+                        <span className="rounded-full bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800 tabular-nums">
+                          {c.score}
+                        </span>
+                      </Tooltip>
                     )}
                     {/* Suppression lives in its own table, so nothing on this row
                         used to say it: the contact kept a green OPTED IN badge
                         while every send to them was refused with 131050. */}
                     {c.suppressed && (
-                      <span
-                        title="On the do-not-contact list — no campaign will send to this number"
-                        className="inline-flex items-center gap-1 rounded-full bg-red-100 px-1.5 py-0.5 text-[10px] font-semibold text-red-700"
+                      <Tooltip
+                        content="On the do-not-contact list — no campaign will send to this number"
+                        inline
                       >
-                        <ShieldX className="h-3 w-3" /> SUPPRESSED
-                      </span>
+                        <span className="inline-flex items-center gap-1 rounded-full bg-red-100 px-1.5 py-0.5 text-[10px] font-semibold text-red-700">
+                          <ShieldX className="h-3 w-3" /> SUPPRESSED
+                        </span>
+                      </Tooltip>
                     )}
                   </div>
                   <p className="text-xs text-[var(--text-muted)]">

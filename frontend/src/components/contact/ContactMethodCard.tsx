@@ -5,6 +5,7 @@ import { ArrowUpRight, Check, Copy, type Mail } from 'lucide-react';
 import BrandIcon, { type BrandIconName } from '@/components/common/BrandIcon';
 import { showToast } from '@/components/ui/Toast';
 import { cn } from '@/lib/utils';
+import Tooltip from '@/components/ui/Tooltip';
 
 /**
  * ContactMethodCard — one card in the Contact page's "how to reach us" rail.
@@ -201,19 +202,20 @@ export default function ContactMethodCard({
                  button rather than a dead patch of the card's link. Visible at
                  60% rather than hover-revealed: on touch there is no hover, and
                  a control that only exists on hover does not exist on a phone. */
-              <button
-                type="button"
-                onClick={onCopy}
-                aria-label={copied ? `${title} copied` : `Copy ${detail}`}
-                title={copied ? 'Copied' : 'Copy'}
-                className="hover:bg-primary-light text-primary relative z-10 -my-1 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md opacity-60 transition-all group-hover:opacity-100 hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-[var(--primary)]/40 focus-visible:outline-none motion-reduce:transition-none"
-              >
-                {copied ? (
-                  <Check className="h-4 w-4 text-emerald-600" aria-hidden="true" />
-                ) : (
-                  <Copy className="h-4 w-4" aria-hidden="true" />
-                )}
-              </button>
+              <Tooltip content={copied ? 'Copied' : 'Copy'} inline>
+                <button
+                  type="button"
+                  onClick={onCopy}
+                  aria-label={copied ? `${title} copied` : `Copy ${detail}`}
+                  className="hover:bg-primary-light text-primary relative z-10 -my-1 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md opacity-60 transition-all group-hover:opacity-100 hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-[var(--primary)]/40 focus-visible:outline-none motion-reduce:transition-none"
+                >
+                  {copied ? (
+                    <Check className="h-4 w-4 text-emerald-600" aria-hidden="true" />
+                  ) : (
+                    <Copy className="h-4 w-4" aria-hidden="true" />
+                  )}
+                </button>
+              </Tooltip>
             )}
           </div>
 

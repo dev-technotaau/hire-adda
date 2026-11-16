@@ -66,6 +66,7 @@ import {
   optionsOf,
 } from '@/components/super-admin/external-jobs/labels';
 import { DataTable, sortParams, type DataTableColumn } from '@/components/ui/data-table';
+import Tooltip from '@/components/ui/Tooltip';
 
 const R = ROUTES.SUPER_ADMIN;
 
@@ -647,16 +648,17 @@ function IconBtn({
   children: ReactNode;
 }) {
   return (
-    <button
-      type="button"
-      title={title}
-      aria-label={title}
-      disabled={busy}
-      onClick={onClick}
-      className="rounded p-1.5 text-[var(--text-secondary)] hover:bg-[var(--bg-tertiary)] disabled:opacity-50"
-    >
-      {children}
-    </button>
+    <Tooltip content={title} inline>
+      <button
+        type="button"
+        aria-label={title}
+        disabled={busy}
+        onClick={onClick}
+        className="rounded p-1.5 text-[var(--text-secondary)] hover:bg-[var(--bg-tertiary)] disabled:opacity-50"
+      >
+        {children}
+      </button>
+    </Tooltip>
   );
 }
 

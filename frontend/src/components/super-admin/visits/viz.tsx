@@ -30,6 +30,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
+import UiTooltip, { usePointerTooltip } from '@/components/ui/Tooltip';
 
 // ═══════════════════════════════════════════════════════════════════════
 // Colours and numbers
@@ -220,14 +221,16 @@ export function Kpi({
   hint?: string;
 }) {
   return (
-    <div className="min-w-0 rounded-xl border border-[var(--border)] bg-white p-4" title={hint}>
-      <p className="truncate text-xs font-medium text-[var(--text-muted)]">{label}</p>
-      <p className="mt-1 text-2xl font-bold text-[var(--text)]">{value}</p>
-      <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-[var(--text-secondary)]">
-        {change !== undefined && <ChangeChip change={change} inverse={inverse} />}
-        {sub}
+    <UiTooltip content={hint}>
+      <div className="min-w-0 flex-1 rounded-xl border border-[var(--border)] bg-white p-4">
+        <p className="truncate text-xs font-medium text-[var(--text-muted)]">{label}</p>
+        <p className="mt-1 text-2xl font-bold text-[var(--text)]">{value}</p>
+        <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-[var(--text-secondary)]">
+          {change !== undefined && <ChangeChip change={change} inverse={inverse} />}
+          {sub}
+        </div>
       </div>
-    </div>
+    </UiTooltip>
   );
 }
 
@@ -423,9 +426,9 @@ export function BarList({
         const body = (
           <>
             <div className="flex items-baseline justify-between gap-3 text-sm">
-              <span className="min-w-0 truncate text-[var(--text)]" title={r.title}>
-                {r.label}
-              </span>
+              <UiTooltip content={r.title} inline className="min-w-0">
+                <span className="min-w-0 truncate text-[var(--text)]">{r.label}</span>
+              </UiTooltip>
               <span className="flex shrink-0 items-baseline gap-2">
                 <span className="font-medium text-[var(--text)] tabular-nums">
                   {format(r.value)}
@@ -824,24 +827,23 @@ export function HeatGrid({
         >
           <div />
           {cols.map((c) => (
-            <div
-              key={c.key}
-              className={`truncate px-0.5 pb-1 text-center text-[11px] text-[var(--text-muted)] ${
-                compactCols ? '' : 'h-24 rotate-180 text-left [writing-mode:vertical-rl]'
-              }`}
-              title={c.label}
-            >
-              {c.label}
-            </div>
+            <UiTooltip key={c.key} content={c.label}>
+              <div
+                className={`truncate px-0.5 pb-1 text-center text-[11px] text-[var(--text-muted)] ${
+                  compactCols ? '' : 'h-24 rotate-180 text-left [writing-mode:vertical-rl]'
+                }`}
+              >
+                {c.label}
+              </div>
+            </UiTooltip>
           ))}
           {rows.map((r) => (
             <div key={r.key} className="contents" role="row">
-              <div
-                className="truncate pr-2 text-right text-xs leading-8 text-[var(--text-secondary)]"
-                title={r.label}
-              >
-                {r.label}
-              </div>
+              <UiTooltip content={r.label}>
+                <div className="truncate pr-2 text-right text-xs leading-8 text-[var(--text-secondary)]">
+                  {r.label}
+                </div>
+              </UiTooltip>
               {cols.map((c) => {
                 const v = value(r.key, c.key);
                 const share = v / max;
@@ -952,22 +954,23 @@ export function Sparkline({
     .join(' ');
   const total = values.reduce((s, v) => s + v, 0);
   return (
-    <svg
-      width={width}
-      height={height}
-      viewBox={`0 0 ${width} ${height}`}
-      role="img"
-      aria-label={`${fmtNum(total)} in all, at most ${fmtNum(max)} a day`}
-    >
-      <title>{`${fmtNum(total)} in all · most in a day ${fmtNum(max)}`}</title>
-      <polyline
-        points={points}
-        fill="none"
-        stroke={colour}
-        strokeWidth={1.5}
-        strokeLinejoin="round"
-      />
-    </svg>
+    <UiTooltip content={`${fmtNum(total)} in all · most in a day ${fmtNum(max)}`} inline>
+      <svg
+        width={width}
+        height={height}
+        viewBox={`0 0 ${width} ${height}`}
+        role="img"
+        aria-label={`${fmtNum(total)} in all, at most ${fmtNum(max)} a day`}
+      >
+        <polyline
+          points={points}
+          fill="none"
+          stroke={colour}
+          strokeWidth={1.5}
+          strokeLinejoin="round"
+        />
+      </svg>
+    </UiTooltip>
   );
 }
 
@@ -978,17 +981,19 @@ export function ScoreMeter({ score }: { score: number | null }) {
   const band = score >= 60 ? 'strong' : score >= 40 ? 'fair' : 'weak';
   const colour = score >= 60 ? VIZ.good : score >= 40 ? VIZ.warning : VIZ.critical;
   return (
-    <span className="inline-flex items-center gap-2" title={`Score ${score} of 100: ${band}`}>
-      <span className="h-1.5 w-14 overflow-hidden rounded-full bg-[var(--bg-tertiary)]">
-        <span
-          className="block h-full rounded-full"
-          style={{ width: `${score}%`, background: colour }}
-        />
+    <UiTooltip content={`Score ${score} of 100: ${band}`} inline>
+      <span className="inline-flex items-center gap-2">
+        <span className="h-1.5 w-14 overflow-hidden rounded-full bg-[var(--bg-tertiary)]">
+          <span
+            className="block h-full rounded-full"
+            style={{ width: `${score}%`, background: colour }}
+          />
+        </span>
+        <span className="text-xs text-[var(--text)] tabular-nums">
+          {score} <span className="text-[var(--text-muted)]">{band}</span>
+        </span>
       </span>
-      <span className="text-xs text-[var(--text)] tabular-nums">
-        {score} <span className="text-[var(--text-muted)]">{band}</span>
-      </span>
-    </span>
+    </UiTooltip>
   );
 }
 
@@ -1096,6 +1101,9 @@ export function FlowDiagram({
   const [focus, setFocus] = useState<string | null>(null);
   const [tip, setTip] = useState<string | null>(null);
   const gradientId = useId();
+  // The bands' and bars' hover text, in the site's tooltip (they were SVG
+  // <title>s, which the browser shows as native tooltips)
+  const { tipFor, tooltip } = usePointerTooltip();
 
   const layout = useMemo(() => {
     const steps = [...new Set(nodes.map((n) => n.step))].sort((a, b) => a - b);
@@ -1200,9 +1208,10 @@ export function FlowDiagram({
                   )
                 }
                 onMouseLeave={() => setTip(null)}
-              >
-                <title>{`${labelOf(from?.label ?? '')} → ${labelOf(to?.label ?? '')}: ${fmtNum(link.sessions)}`}</title>
-              </path>
+                {...tipFor(
+                  `${labelOf(from?.label ?? '')} → ${labelOf(to?.label ?? '')}: ${fmtNum(link.sessions)}`,
+                )}
+              />
             );
           })}
           {nodes.map((n) => {
@@ -1220,6 +1229,7 @@ export function FlowDiagram({
                   setFocus(null);
                   setTip(null);
                 }}
+                {...tipFor(`Step ${n.step}: ${labelOf(n.label)}, ${fmtNum(n.sessions)} visits`)}
               >
                 <rect x={p.x} y={p.y} width={NODE_W} height={p.h} rx={2} fill={nodeColour(n)} />
                 {p.h >= 9 && (
@@ -1232,11 +1242,11 @@ export function FlowDiagram({
                     {label.length > 30 ? `${label.slice(0, 29)}…` : label}
                   </text>
                 )}
-                <title>{`Step ${n.step}: ${labelOf(n.label)}, ${fmtNum(n.sessions)} visits`}</title>
               </g>
             );
           })}
         </svg>
+        {tooltip}
       </div>
       <AsTable
         label="The flow as a table"

@@ -1829,23 +1829,26 @@ export default function SuperAdminWhatsappAnalyticsPage() {
                           <th className="py-1 pr-3 font-medium">Headline</th>
                           <th className="py-1 pr-3 text-right font-medium">Contacts</th>
                           <th className="py-1 pr-3 text-right font-medium">Conversations</th>
-                          <th
-                            className="py-1 pr-3 text-right font-medium"
-                            title="Wrote again after the message the ad opened with"
-                          >
-                            Wrote again
+                          <th className="py-1 pr-3 text-right font-medium">
+                            <UiTooltip
+                              content="Wrote again after the message the ad opened with"
+                              inline
+                            >
+                              Wrote again
+                            </UiTooltip>
                           </th>
-                          <th
-                            className="py-1 pr-3 text-right font-medium"
-                            title="Submitted a WhatsApp Flow form"
-                          >
-                            Forms
+                          <th className="py-1 pr-3 text-right font-medium">
+                            <UiTooltip content="Submitted a WhatsApp Flow form" inline>
+                              Forms
+                            </UiTooltip>
                           </th>
-                          <th
-                            className="py-1 pr-3 text-right font-medium"
-                            title="A recorded conversion or an order in the chat"
-                          >
-                            Bought
+                          <th className="py-1 pr-3 text-right font-medium">
+                            <UiTooltip
+                              content="A recorded conversion or an order in the chat"
+                              inline
+                            >
+                              Bought
+                            </UiTooltip>
                           </th>
                           <th className="py-1 pr-3 text-right font-medium">Conversions</th>
                           <th className="py-1 text-right font-medium">Value</th>

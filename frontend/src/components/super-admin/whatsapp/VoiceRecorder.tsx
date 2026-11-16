@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Mic, Trash2, Send, Square, Loader2 } from 'lucide-react';
 import { showToast } from '@/components/ui/Toast';
 import { blobToMp3 } from '@/lib/audio-to-mp3';
+import Tooltip from '@/components/ui/Tooltip';
 
 type Status = 'idle' | 'recording' | 'processing' | 'preview';
 
@@ -253,16 +254,17 @@ export default function VoiceRecorder({
   // ── Idle: just the mic button ──────────────────────────────────────────────
   if (status === 'idle') {
     return (
-      <button
-        type="button"
-        onClick={start}
-        disabled={disabled}
-        aria-label="Record voice message"
-        title="Record voice message"
-        className="flex h-10 items-center rounded-lg px-2 text-[var(--text-muted)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text)] disabled:opacity-60"
-      >
-        <Mic className="h-5 w-5" />
-      </button>
+      <Tooltip content="Record voice message" inline>
+        <button
+          type="button"
+          onClick={start}
+          disabled={disabled}
+          aria-label="Record voice message"
+          className="flex h-10 items-center rounded-lg px-2 text-[var(--text-muted)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text)] disabled:opacity-60"
+        >
+          <Mic className="h-5 w-5" />
+        </button>
+      </Tooltip>
     );
   }
 
@@ -279,24 +281,26 @@ export default function VoiceRecorder({
             {fmt(seconds)}
           </span>
           <div className="ml-auto flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={cancel}
-              aria-label="Cancel recording"
-              title="Cancel"
-              className="flex h-9 w-9 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-secondary)] hover:text-red-600"
-            >
-              <Trash2 className="h-5 w-5" />
-            </button>
-            <button
-              type="button"
-              onClick={stop}
-              aria-label="Stop recording"
-              title="Stop"
-              className="flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-600 text-white hover:bg-emerald-700"
-            >
-              <Square className="h-4 w-4 fill-current" />
-            </button>
+            <Tooltip content="Cancel" inline>
+              <button
+                type="button"
+                onClick={cancel}
+                aria-label="Cancel recording"
+                className="flex h-9 w-9 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-secondary)] hover:text-red-600"
+              >
+                <Trash2 className="h-5 w-5" />
+              </button>
+            </Tooltip>
+            <Tooltip content="Stop" inline>
+              <button
+                type="button"
+                onClick={stop}
+                aria-label="Stop recording"
+                className="flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-600 text-white hover:bg-emerald-700"
+              >
+                <Square className="h-4 w-4 fill-current" />
+              </button>
+            </Tooltip>
           </div>
         </>
       )}
@@ -310,15 +314,16 @@ export default function VoiceRecorder({
 
       {status === 'preview' && previewUrl && (
         <>
-          <button
-            type="button"
-            onClick={cancel}
-            aria-label="Delete recording"
-            title="Delete"
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-secondary)] hover:text-red-600"
-          >
-            <Trash2 className="h-5 w-5" />
-          </button>
+          <Tooltip content="Delete" inline className="shrink-0">
+            <button
+              type="button"
+              onClick={cancel}
+              aria-label="Delete recording"
+              className="flex h-9 w-9 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-secondary)] hover:text-red-600"
+            >
+              <Trash2 className="h-5 w-5" />
+            </button>
+          </Tooltip>
           <audio src={previewUrl} controls className="h-9 min-w-0 flex-1" />
           {/* Said before sending, not discovered afterwards: on this browser the
               recording goes out as an audio file the customer taps to download,
@@ -328,15 +333,16 @@ export default function VoiceRecorder({
               Sends as an audio file — this browser can’t record a voice note
             </span>
           )}
-          <button
-            type="button"
-            onClick={send}
-            aria-label="Send voice message"
-            title="Send"
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-emerald-600 text-white hover:bg-emerald-700"
-          >
-            <Send className="h-4 w-4" />
-          </button>
+          <Tooltip content="Send" inline className="shrink-0">
+            <button
+              type="button"
+              onClick={send}
+              aria-label="Send voice message"
+              className="flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-600 text-white hover:bg-emerald-700"
+            >
+              <Send className="h-4 w-4" />
+            </button>
+          </Tooltip>
         </>
       )}
     </div>

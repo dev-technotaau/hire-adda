@@ -4,7 +4,9 @@ import {
   useState,
   useRef,
   useLayoutEffect,
+  useEffect,
   useCallback,
+  type CSSProperties,
   type ReactNode,
   type PointerEvent as ReactPointerEvent,
   type FocusEvent as ReactFocusEvent,
@@ -15,7 +17,8 @@ import { cn } from '@/lib/utils';
 type TooltipPosition = 'top' | 'bottom' | 'left' | 'right';
 
 interface TooltipProps {
-  content: string;
+  /** The text. Empty (or null/undefined) shows nothing, as an absent native `title` did. */
+  content: string | null | undefined;
   children: ReactNode;
   /** Preferred position. Defaults to 'auto' which picks the best fit. */
   position?: TooltipPosition | 'auto';
@@ -130,6 +133,32 @@ function getCoords(
 
 const SHOW_DELAY = 600;
 
+// Fits its text up to 20rem, then wraps, and never gets wider than the
+// screen less the edge padding. It was a single unwrapped line, so
+// long text ran off the screen.
+const BUBBLE_STYLE: CSSProperties = {
+  position: 'fixed',
+  top: -9999,
+  left: -9999,
+  maxWidth: `min(20rem, calc(100vw - ${PADDING * 2}px))`,
+};
+const BUBBLE_CLASS =
+  'pointer-events-none z-[9999] w-max rounded-md bg-[var(--text)] px-2.5 py-1.5 text-xs font-medium break-words whitespace-normal text-white shadow-[var(--shadow-md)]';
+
+/** Puts a rendered bubble beside `anchor`, on the side that fits, and points its arrow. */
+function placeBubble(el: HTMLDivElement, anchor: DOMRect, preferred: TooltipPosition | 'auto') {
+  const tw = el.offsetWidth;
+  const th = el.offsetHeight;
+  const resolved = resolvePosition(anchor, tw, th, preferred);
+  const coords = getCoords(anchor, tw, th, resolved);
+  // Direct DOM update to avoid setState in effect
+  el.style.top = `${coords.top}px`;
+  el.style.left = `${coords.left}px`;
+  el.classList.add('animate-fade-in');
+  const arrow = el.querySelector<HTMLSpanElement>('[data-arrow]');
+  if (arrow) arrow.className = `absolute border-4 ${arrowStyles[resolved]}`;
+}
+
 function Tooltip({
   content,
   children,
@@ -152,35 +181,52 @@ function Tooltip({
     // Position relative to the first child element (the actual trigger),
     // not the wrapper div, so tooltip centers on the visible element.
     const trigger = wrapperRef.current.firstElementChild ?? wrapperRef.current;
-    const triggerRect = trigger.getBoundingClientRect();
-    const tw = el.offsetWidth;
-    const th = el.offsetHeight;
-    const resolved = resolvePosition(triggerRect, tw, th, position);
-    const coords = getCoords(triggerRect, tw, th, resolved);
-    // Direct DOM update to avoid setState in effect
-    el.style.top = `${coords.top}px`;
-    el.style.left = `${coords.left}px`;
-    el.classList.add('animate-fade-in');
-    const arrow = el.querySelector<HTMLSpanElement>('[data-arrow]');
-    if (arrow) arrow.className = `absolute border-4 ${arrowStyles[resolved]}`;
+    placeBubble(el, trigger.getBoundingClientRect(), position);
   }, [isVisible, position]);
 
+  // A native `title` also gave screen readers the text, as the element's
+  // description. The bubble exists only while it shows, so the trigger
+  // carries the text as its description instead, unless the trigger already
+  // says it (in its aria-label or its own words, a truncated name's full text
+  // say). Runs after every render, so a swapped trigger or new text is seen.
+  useLayoutEffect(() => {
+    const trigger = wrapperRef.current?.firstElementChild;
+    if (!trigger || !content || trigger.hasAttribute('aria-description')) return;
+    const said = (trigger.getAttribute('aria-label') ?? trigger.textContent ?? '').trim();
+    if (said.includes(content.trim())) return;
+    trigger.setAttribute('aria-description', content);
+    return () => trigger.removeAttribute('aria-description');
+  });
+
+  useEffect(() => () => clearTimeout(timerRef.current), []);
+
+  // Shows after the delay; another call while waiting or shown changes nothing.
   const show = useCallback(() => {
+    if (timerRef.current !== undefined) return;
     timerRef.current = setTimeout(() => setIsVisible(true), SHOW_DELAY);
   }, []);
   const hide = useCallback(() => {
     clearTimeout(timerRef.current);
+    timerRef.current = undefined;
     setIsVisible(false);
   }, []);
-  const onPointerEnter = useCallback(
+  // Only the innermost tooltip shows, as only the innermost native `title`
+  // did: over, or focused in, a nested tooltip's trigger, this one stays
+  // hidden. (pointerover, unlike pointerenter, says which element it is over.)
+  const onPointerOver = useCallback(
     (e: ReactPointerEvent) => {
-      if (e.pointerType === 'mouse') show();
+      if (e.pointerType !== 'mouse') return;
+      const owner = (e.target as Element).closest?.('[data-tooltip]');
+      if (owner === wrapperRef.current) show();
+      else hide();
     },
-    [show],
+    [show, hide],
   );
   const onFocusIn = useCallback(
     (e: ReactFocusEvent) => {
-      if ((e.target as HTMLElement).matches?.(':focus-visible')) show();
+      const target = e.target as HTMLElement;
+      if (!target.matches?.(':focus-visible')) return;
+      if (target.closest?.('[data-tooltip]') === wrapperRef.current) show();
     },
     [show],
   );
@@ -189,20 +235,7 @@ function Tooltip({
     isVisible &&
     content &&
     createPortal(
-      <div
-        ref={tooltipRef}
-        role="tooltip"
-        // Fits its text up to 20rem, then wraps, and never gets wider than the
-        // screen less the edge padding. It was a single unwrapped line, so
-        // long text ran off the screen.
-        style={{
-          position: 'fixed',
-          top: -9999,
-          left: -9999,
-          maxWidth: `min(20rem, calc(100vw - ${PADDING * 2}px))`,
-        }}
-        className="pointer-events-none z-[9999] w-max rounded-md bg-[var(--text)] px-2.5 py-1.5 text-xs font-medium break-words whitespace-normal text-white shadow-[var(--shadow-md)]"
-      >
+      <div ref={tooltipRef} role="tooltip" style={BUBBLE_STYLE} className={BUBBLE_CLASS}>
         {content}
         <span data-arrow className="absolute border-4 border-transparent" />
       </div>,
@@ -210,7 +243,8 @@ function Tooltip({
     );
 
   const handlers = {
-    onPointerEnter,
+    'data-tooltip': '',
+    onPointerOver,
     onPointerLeave: hide,
     onFocus: onFocusIn,
     onBlur: hide,
@@ -235,5 +269,62 @@ function Tooltip({
 }
 
 Tooltip.displayName = 'Tooltip';
+
+type PointerTip = { content: string; x: number; y: number };
+
+/**
+ * The same tooltip for shapes inside an SVG chart (a band, a bar, a dot): the
+ * Tooltip wraps its trigger in a div or span, which can't sit inside an SVG.
+ * Spread `tipFor(text)` on each shape and render `tooltip` once, anywhere.
+ * After the same delay the bubble shows where the pointer is, and it goes
+ * when the pointer leaves the shape (mouse only, as for the Tooltip).
+ */
+export function usePointerTooltip() {
+  const [shown, setShown] = useState<PointerTip | null>(null);
+  const pending = useRef<PointerTip | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const bubbleRef = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    if (shown && bubbleRef.current) {
+      placeBubble(bubbleRef.current, new DOMRect(shown.x, shown.y, 0, 0), 'top');
+    }
+  }, [shown]);
+
+  useEffect(() => () => clearTimeout(timer.current), []);
+
+  const tipFor = useCallback(
+    (content: string) => ({
+      onPointerEnter: (e: ReactPointerEvent) => {
+        if (e.pointerType !== 'mouse' || !content) return;
+        pending.current = { content, x: e.clientX, y: e.clientY };
+        clearTimeout(timer.current);
+        timer.current = setTimeout(() => setShown(pending.current), SHOW_DELAY);
+      },
+      // Until it shows, the bubble follows the pointer; once shown it stays put.
+      onPointerMove: (e: ReactPointerEvent) => {
+        if (pending.current) pending.current = { content, x: e.clientX, y: e.clientY };
+      },
+      onPointerLeave: () => {
+        clearTimeout(timer.current);
+        pending.current = null;
+        setShown(null);
+      },
+    }),
+    [],
+  );
+
+  const tooltip = shown
+    ? createPortal(
+        <div ref={bubbleRef} role="tooltip" style={BUBBLE_STYLE} className={BUBBLE_CLASS}>
+          {shown.content}
+          <span data-arrow className="absolute border-4 border-transparent" />
+        </div>,
+        document.body,
+      )
+    : null;
+
+  return { tipFor, tooltip };
+}
 
 export default Tooltip;

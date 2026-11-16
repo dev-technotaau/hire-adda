@@ -4,6 +4,7 @@ import { forwardRef, useCallback, useRef, useState, type InputHTMLAttributes } f
 import { X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { clearInput } from '@/lib/clear-input';
+import Tooltip from '@/components/ui/Tooltip';
 
 interface SearchFieldProps extends InputHTMLAttributes<HTMLInputElement> {
   /** The box around the input and the X (positioned): its width or flex share */
@@ -46,18 +47,19 @@ const SearchField = forwardRef<HTMLInputElement, SearchFieldProps>(
           {...props}
         />
         {showClear && (
-          <button
-            type="button"
-            onClick={() => {
-              clearInput(inputRef.current);
-              onClear?.();
-            }}
-            aria-label="Clear search"
-            title="Clear"
-            className="absolute top-1/2 right-2 -translate-y-1/2 rounded p-1 text-[var(--text-muted)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text)] focus-visible:outline-2 focus-visible:outline-[var(--primary)]"
-          >
-            <X className="h-4 w-4" aria-hidden />
-          </button>
+          <Tooltip content="Clear" className="absolute top-1/2 right-2 -translate-y-1/2">
+            <button
+              type="button"
+              onClick={() => {
+                clearInput(inputRef.current);
+                onClear?.();
+              }}
+              aria-label="Clear search"
+              className="rounded p-1 text-[var(--text-muted)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text)] focus-visible:outline-2 focus-visible:outline-[var(--primary)]"
+            >
+              <X className="h-4 w-4" aria-hidden />
+            </button>
+          </Tooltip>
         )}
       </div>
     );

@@ -439,17 +439,18 @@ export default function EmployerDashboard() {
               {getDashboardSubtitle(user?.role)}
             </p>
             {team.context && (
-              <Link
-                href={ROUTES.EMPLOYER.TEAM_ROLES}
-                className="mt-2 inline-flex flex-wrap items-center gap-2 text-sm text-[var(--text-secondary)] hover:text-[var(--text)]"
-                title="Your role and what it allows"
-              >
-                <span className="font-medium">{team.context.company.name}</span>
-                <RoleBadge role={team.context.role} />
-                {team.context.title && (
-                  <span className="text-[var(--text-muted)]">{team.context.title}</span>
-                )}
-              </Link>
+              <Tooltip content="Your role and what it allows" inline className="mt-2">
+                <Link
+                  href={ROUTES.EMPLOYER.TEAM_ROLES}
+                  className="inline-flex flex-wrap items-center gap-2 text-sm text-[var(--text-secondary)] hover:text-[var(--text)]"
+                >
+                  <span className="font-medium">{team.context.company.name}</span>
+                  <RoleBadge role={team.context.role} />
+                  {team.context.title && (
+                    <span className="text-[var(--text-muted)]">{team.context.title}</span>
+                  )}
+                </Link>
+              </Tooltip>
             )}
           </div>
           {team.can('jobs.manage') && (
@@ -964,12 +965,11 @@ export default function EmployerDashboard() {
                           <span className="flex items-center gap-1 text-[var(--text-muted)]">
                             <Eye className="h-3.5 w-3.5" /> {job.views}
                           </span>
-                          <span
-                            className="flex items-center gap-1 text-[var(--text-muted)]"
-                            title="Times shared"
-                          >
-                            <Share2 className="h-3.5 w-3.5" /> {job.shares ?? 0}
-                          </span>
+                          <Tooltip content="Times shared" inline>
+                            <span className="flex items-center gap-1 text-[var(--text-muted)]">
+                              <Share2 className="h-3.5 w-3.5" /> {job.shares ?? 0}
+                            </span>
+                          </Tooltip>
                           <span className="text-primary flex items-center gap-1">
                             <Users className="h-3.5 w-3.5" /> {job.applications}
                           </span>

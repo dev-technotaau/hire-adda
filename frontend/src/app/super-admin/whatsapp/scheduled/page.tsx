@@ -27,6 +27,8 @@ import { ROUTES } from '@/constants/routes';
 import { superAdminWhatsappService as svc } from '@/services/super-admin-whatsapp.service';
 import { scheduledPreview } from '@/lib/wa-scheduled';
 import type { WaScheduledMessageStatus, WaScheduledMessageWithContact } from '@/types/whatsapp';
+import Tooltip from '@/components/ui/Tooltip';
+import Card from '@/components/ui/Card';
 
 const STATUS_OPTIONS: Array<{ value: string; label: string }> = [
   { value: '', label: 'All statuses' },
@@ -183,7 +185,9 @@ export default function WhatsappScheduledPage() {
           )}
         </div>
 
-        <div className="overflow-hidden rounded-xl border border-[var(--border)] bg-white">
+        {/* The shared card, padded like every admin table's: its toolbar sat
+          against the border, and the Export button was clipped */}
+        <Card padding="sm">
           {isLoading && (
             <div className="flex justify-center p-10">
               <Spinner />
@@ -324,16 +328,17 @@ export default function WhatsappScheduledPage() {
                   // anything else, so offering the button would be a lie.
                   cell: (row) =>
                     row.status === 'PENDING' ? (
-                      <button
-                        type="button"
-                        onClick={() => void confirmCancel(row)}
-                        disabled={cancelMut.isPending}
-                        aria-label={`Cancel the message to ${recipient(row)}`}
-                        title="Cancel scheduled message"
-                        className="rounded-md p-2 text-[var(--text-muted)] hover:bg-[var(--bg)] hover:text-[var(--error)] disabled:opacity-40"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
+                      <Tooltip content="Cancel scheduled message" inline>
+                        <button
+                          type="button"
+                          onClick={() => void confirmCancel(row)}
+                          disabled={cancelMut.isPending}
+                          aria-label={`Cancel the message to ${recipient(row)}`}
+                          className="rounded-md p-2 text-[var(--text-muted)] hover:bg-[var(--bg)] hover:text-[var(--error)] disabled:opacity-40"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </Tooltip>
                     ) : null,
                 },
               ]}
@@ -355,7 +360,7 @@ export default function WhatsappScheduledPage() {
               />
             </div>
           )}
-        </div>
+        </Card>
       </div>
     </DashboardLayout>
   );

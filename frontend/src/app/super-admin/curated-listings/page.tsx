@@ -53,6 +53,7 @@ import {
   type CuratedUpsertInput,
 } from '@/services/curated.service';
 import { showToast } from '@/components/ui/Toast';
+import Tooltip from '@/components/ui/Tooltip';
 
 const TYPE_OPTIONS: Array<{ value: CuratedType | ''; label: string }> = [
   { value: '', label: 'All types' },
@@ -422,8 +423,8 @@ export default function CuratedListingsAdminPage() {
         <Card padding="md">
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <div className="relative">
-              <SearchIcon className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />
               <Input
+                leftIcon={<SearchIcon className="h-4 w-4" aria-hidden="true" />}
                 type="search"
                 value={q}
                 onChange={(e) => {
@@ -431,7 +432,6 @@ export default function CuratedListingsAdminPage() {
                   setQ(e.target.value);
                 }}
                 placeholder="Search slug, label, meta…"
-                className="pl-9"
               />
             </div>
             <Select
@@ -636,14 +636,29 @@ function CuratedFormModal({ initial, isEdit, onClose, onSubmit, submitting }: Fo
             <span className="mb-1 block text-xs font-semibold text-[var(--text-secondary)]">
               Slug *
             </span>
-            <Input
-              value={form.slug}
-              onChange={(e) => setForm({ ...form, slug: e.target.value })}
-              placeholder="e.g. it-software-jobs"
-              required
-              pattern="[a-z0-9][a-z0-9-]*[a-z0-9]"
-              title="kebab-case lowercase letters, digits, and hyphens"
-            />
+            <Tooltip
+              content="kebab-case lowercase letters, digits, and hyphens"
+              inline
+              className="w-full"
+            >
+              <Input
+                value={form.slug}
+                onChange={(e) => setForm({ ...form, slug: e.target.value })}
+                placeholder="e.g. it-software-jobs"
+                required
+                pattern="[a-z0-9][a-z0-9-]*[a-z0-9]"
+                // The browser's message for a slug that doesn't match, which
+                // the field's title used to supply
+                onInvalid={(e) =>
+                  e.currentTarget.setCustomValidity(
+                    e.currentTarget.validity.patternMismatch
+                      ? 'Please match the requested format: kebab-case lowercase letters, digits, and hyphens'
+                      : '',
+                  )
+                }
+                onInput={(e) => e.currentTarget.setCustomValidity('')}
+              />
+            </Tooltip>
           </label>
           <label className="block">
             <span className="mb-1 block text-xs font-semibold text-[var(--text-secondary)]">

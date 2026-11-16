@@ -780,8 +780,11 @@ export default function SuperAdminWebmailPage() {
     <DashboardLayout
       requiredRole={['ADMIN', 'SUPER_ADMIN']}
       requiredPermission="email.mailbox.view"
+      fitScreen
     >
-      <div className="relative flex h-[calc(100dvh-8rem)] min-h-[520px] overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--bg)]">
+      {/* Fills the screen below the header (DashboardLayout fitScreen), so the
+          page itself never scrolls; never shorter than 520px */}
+      <div className="relative flex min-h-[520px] flex-1 overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--bg)]">
         {noAccounts ? (
           <div className="flex flex-1 flex-col items-center justify-center gap-4 p-8 text-center">
             <h2 className="text-lg font-semibold text-[var(--text)]">Connect a mailbox</h2>

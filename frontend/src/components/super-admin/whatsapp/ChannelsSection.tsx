@@ -25,6 +25,7 @@ import { cn } from '@/lib/utils';
 import { superAdminWhatsappService as svc } from '@/services/super-admin-whatsapp.service';
 import type { WaChannel, WaChannelTestResult } from '@/types/whatsapp';
 import type { ApiError } from '@/types/api';
+import Tooltip from '@/components/ui/Tooltip';
 
 /**
  * GET /whatsapp/channels attaches the pinned Meta Graph API version to every
@@ -290,44 +291,51 @@ function ChannelCard({
         >
           {ch.isActive ? 'Active' : 'Inactive'}
         </span>
-        <span
-          title={
+        <Tooltip
+          content={
             ch.hasToken
               ? 'Sends with its own access token'
               : 'Sends with the token in META_WHATSAPP_TOKEN'
           }
-          className="inline-flex items-center gap-1 rounded-full bg-[var(--bg-secondary)] px-2 py-0.5 text-[10px] font-medium text-[var(--text-muted)]"
+          inline
         >
-          <KeyRound className="h-3 w-3" aria-hidden="true" />
-          {ch.hasToken ? 'Own token' : 'Env token'}
-        </span>
+          <span className="inline-flex items-center gap-1 rounded-full bg-[var(--bg-secondary)] px-2 py-0.5 text-[10px] font-medium text-[var(--text-muted)]">
+            <KeyRound className="h-3 w-3" aria-hidden="true" />
+            {ch.hasToken ? 'Own token' : 'Env token'}
+          </span>
+        </Tooltip>
         {token && (
-          <span
-            title={
+          <Tooltip
+            content={
               ch.tokenScopes?.length
                 ? `Scopes: ${ch.tokenScopes.join(', ')}`
                 : 'Checked against Meta’s debug_token endpoint'
             }
-            className={cn(
-              'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold',
-              TONE_STYLE[token.tone],
-            )}
+            inline
           >
-            <Clock className="h-3 w-3" aria-hidden="true" />
-            {token.label}
-          </span>
+            <span
+              className={cn(
+                'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold',
+                TONE_STYLE[token.tone],
+              )}
+            >
+              <Clock className="h-3 w-3" aria-hidden="true" />
+              {token.label}
+            </span>
+          </Tooltip>
         )}
         {ch.healthStatus && (
-          <span
-            title="Meta’s own send eligibility for this number (health_status)"
-            className={cn(
-              'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold',
-              TONE_STYLE[HEALTH_TONE[ch.healthStatus] ?? 'warn'],
-            )}
-          >
-            <ShieldCheck className="h-3 w-3" aria-hidden="true" />
-            {ch.healthStatus}
-          </span>
+          <Tooltip content="Meta’s own send eligibility for this number (health_status)" inline>
+            <span
+              className={cn(
+                'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold',
+                TONE_STYLE[HEALTH_TONE[ch.healthStatus] ?? 'warn'],
+              )}
+            >
+              <ShieldCheck className="h-3 w-3" aria-hidden="true" />
+              {ch.healthStatus}
+            </span>
+          </Tooltip>
         )}
       </div>
 

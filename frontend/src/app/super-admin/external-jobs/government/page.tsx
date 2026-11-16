@@ -34,6 +34,7 @@ import {
 } from '@/components/super-admin/external-jobs/ui';
 import { DataTable, type DataTableColumn } from '@/components/ui/data-table';
 import DatePicker from '@/components/ui/DatePicker';
+import Tooltip from '@/components/ui/Tooltip';
 
 const R = ROUTES.SUPER_ADMIN;
 
@@ -562,35 +563,37 @@ function WatchesTab({
             >
               Read now
             </Button>
-            <button
-              type="button"
-              aria-label="Edit"
-              title="Edit"
-              className="rounded p-1.5 text-[var(--text-secondary)] hover:bg-[var(--bg-tertiary)]"
-              onClick={() => setEditing(w)}
-            >
-              <Pencil className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              aria-label="Stop watching"
-              title="Stop watching"
-              className="rounded p-1.5 text-red-600 hover:bg-[var(--bg-tertiary)]"
-              disabled={busy === `del-${w.id}`}
-              onClick={() =>
-                act(`del-${w.id}`, () => xjService.deleteGovWatch(w.id), {
-                  confirm: {
-                    title: `Stop watching ${w.name}`,
-                    message: 'Its flags are removed too.',
-                    confirmLabel: 'Stop',
-                    variant: 'danger',
-                  },
-                  success: 'Removed',
-                })
-              }
-            >
-              <Trash2 className="h-4 w-4" />
-            </button>
+            <Tooltip content="Edit" inline>
+              <button
+                type="button"
+                aria-label="Edit"
+                className="rounded p-1.5 text-[var(--text-secondary)] hover:bg-[var(--bg-tertiary)]"
+                onClick={() => setEditing(w)}
+              >
+                <Pencil className="h-4 w-4" />
+              </button>
+            </Tooltip>
+            <Tooltip content="Stop watching" inline>
+              <button
+                type="button"
+                aria-label="Stop watching"
+                className="rounded p-1.5 text-red-600 hover:bg-[var(--bg-tertiary)]"
+                disabled={busy === `del-${w.id}`}
+                onClick={() =>
+                  act(`del-${w.id}`, () => xjService.deleteGovWatch(w.id), {
+                    confirm: {
+                      title: `Stop watching ${w.name}`,
+                      message: 'Its flags are removed too.',
+                      confirmLabel: 'Stop',
+                      variant: 'danger',
+                    },
+                    success: 'Removed',
+                  })
+                }
+              >
+                <Trash2 className="h-4 w-4" />
+              </button>
+            </Tooltip>
           </div>
         ),
     },

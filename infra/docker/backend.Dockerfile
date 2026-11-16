@@ -65,16 +65,20 @@ RUN apt-get update \
 # server newer than itself. The codename comes from the base image (bookworm,
 # pinned in its tag). The PATH entry puts the v16 binaries ahead of Debian's
 # version-picking wrapper.
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends curl \
+# Downloads are retried: on 16 Nov 2026 www.postgresql.org cut the key's HTTP/2
+# stream short from the CI runners twice in a row (curl exit 18) and failed the
+# build. curl retries the key on any error; apt retries its downloads too.
+RUN apt-get -o Acquire::Retries=5 update \
+    && apt-get -o Acquire::Retries=5 install -y --no-install-recommends curl \
     && install -d /usr/share/postgresql-common/pgdg \
-    && curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
+    && curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 \
+         -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
          https://www.postgresql.org/media/keys/ACCC4CF8.asc \
     && . /etc/os-release \
     && echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" \
          > /etc/apt/sources.list.d/pgdg.list \
-    && apt-get update \
-    && apt-get install -y --no-install-recommends postgresql-client-16 \
+    && apt-get -o Acquire::Retries=5 update \
+    && apt-get -o Acquire::Retries=5 install -y --no-install-recommends postgresql-client-16 \
     && apt-get purge -y --auto-remove curl \
     && rm -rf /var/lib/apt/lists/*
 ENV PATH="/usr/lib/postgresql/16/bin:${PATH}"

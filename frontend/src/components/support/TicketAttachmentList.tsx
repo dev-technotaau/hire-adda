@@ -14,6 +14,7 @@ import { showToast } from '@/components/ui/Toast';
 import { formatBytes } from './SupportAttachmentInput';
 import type { TicketAttachment } from '@/types/ticket';
 import type { ApiError } from '@/types/api';
+import Tooltip from '@/components/ui/Tooltip';
 
 type Loader = (attachmentId: string, thumb: boolean) => Promise<Blob>;
 
@@ -80,48 +81,45 @@ export default function TicketAttachmentList({
     <ul className="mt-2 flex flex-wrap gap-2">
       {attachments.map((a) => (
         <li key={a.id}>
-          <button
-            type="button"
-            onClick={() => open(a)}
-            title={`Open ${a.fileName}`}
-            className="group block text-left"
-          >
-            {a.isImage && a.mimeType !== 'image/gif' ? (
-              <span className="relative block">
-                <ImagePreview attachment={a} load={load} />
-                {a.isInternal && (
-                  <Lock className="absolute top-1 right-1 h-3.5 w-3.5 rounded bg-white/90 p-0.5 text-amber-600" />
-                )}
-              </span>
-            ) : (
-              <span
-                className={cn(
-                  'flex max-w-[240px] items-center gap-2 rounded-md border px-2.5 py-2 text-xs transition-colors',
-                  tone === 'dark'
-                    ? 'border-white/30 bg-white/10 text-white hover:bg-white/20'
-                    : 'hover:border-primary border-[var(--border)] bg-white text-[var(--text)]',
-                )}
-              >
-                {a.mimeType.startsWith('video/') ? (
-                  <Video className="h-4 w-4 shrink-0" />
-                ) : (
-                  <FileText className="h-4 w-4 shrink-0" />
-                )}
-                <span className="min-w-0">
-                  <span className="block truncate font-medium">{a.fileName}</span>
-                  <span
-                    className={cn(
-                      'block text-[11px]',
-                      tone === 'dark' ? 'text-white/70' : 'text-[var(--text-muted)]',
-                    )}
-                  >
-                    {formatBytes(a.size)}
-                    {a.isInternal ? ' · internal' : ''}
+          <Tooltip content={`Open ${a.fileName}`}>
+            <button type="button" onClick={() => open(a)} className="group block text-left">
+              {a.isImage && a.mimeType !== 'image/gif' ? (
+                <span className="relative block">
+                  <ImagePreview attachment={a} load={load} />
+                  {a.isInternal && (
+                    <Lock className="absolute top-1 right-1 h-3.5 w-3.5 rounded bg-white/90 p-0.5 text-amber-600" />
+                  )}
+                </span>
+              ) : (
+                <span
+                  className={cn(
+                    'flex max-w-[240px] items-center gap-2 rounded-md border px-2.5 py-2 text-xs transition-colors',
+                    tone === 'dark'
+                      ? 'border-white/30 bg-white/10 text-white hover:bg-white/20'
+                      : 'hover:border-primary border-[var(--border)] bg-white text-[var(--text)]',
+                  )}
+                >
+                  {a.mimeType.startsWith('video/') ? (
+                    <Video className="h-4 w-4 shrink-0" />
+                  ) : (
+                    <FileText className="h-4 w-4 shrink-0" />
+                  )}
+                  <span className="min-w-0">
+                    <span className="block truncate font-medium">{a.fileName}</span>
+                    <span
+                      className={cn(
+                        'block text-[11px]',
+                        tone === 'dark' ? 'text-white/70' : 'text-[var(--text-muted)]',
+                      )}
+                    >
+                      {formatBytes(a.size)}
+                      {a.isInternal ? ' · internal' : ''}
+                    </span>
                   </span>
                 </span>
-              </span>
-            )}
-          </button>
+              )}
+            </button>
+          </Tooltip>
         </li>
       ))}
     </ul>

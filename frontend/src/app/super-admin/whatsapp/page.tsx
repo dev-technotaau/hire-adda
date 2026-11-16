@@ -22,6 +22,7 @@ import {
   BadgeCheck,
   Ban,
   Plus,
+  Minus,
   Smile,
   ChevronUp,
   ChevronDown,
@@ -463,9 +464,11 @@ const STATUS_LABEL: Record<WaMessageStatus, string> = {
  *  is invisible to a sighted operator hovering the tick. */
 function Tick({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <span title={title} aria-label={title} role="img" className="inline-flex">
-      {children}
-    </span>
+    <Tooltip content={title} inline>
+      <span aria-label={title} role="img" className="inline-flex">
+        {children}
+      </span>
+    </Tooltip>
   );
 }
 
@@ -566,21 +569,24 @@ function MessageProvenance({ message }: { message: WaMessage }) {
     const fromApp = message.origin === 'business_app';
     return (
       <div className={row}>
-        <span
-          className={chip}
-          title={
+        <Tooltip
+          content={
             fromApp
               ? 'Sent from the WhatsApp Business app on this number'
               : "Imported from the WhatsApp Business app's chat history"
           }
+          inline
+          className="max-w-full min-w-0"
         >
-          {fromApp ? (
-            <Smartphone className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
-          ) : (
-            <History className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
-          )}
-          {fromApp ? 'Business app' : 'Chat history'}
-        </span>
+          <span className={chip}>
+            {fromApp ? (
+              <Smartphone className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
+            ) : (
+              <History className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
+            )}
+            {fromApp ? 'Business app' : 'Chat history'}
+          </span>
+        </Tooltip>
       </div>
     );
   }
@@ -593,31 +599,41 @@ function MessageProvenance({ message }: { message: WaMessage }) {
     return (
       <div className={row}>
         {message.campaignId && (
-          <Link
-            href={ROUTES.SUPER_ADMIN.WHATSAPP_CAMPAIGN_DETAIL(message.campaignId)}
-            className={cn(chip, 'hover:bg-white/30')}
-            title="Sent by a campaign — open it"
-          >
-            <Send className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
-            Campaign
-          </Link>
+          <Tooltip content="Sent by a campaign — open it" inline className="max-w-full min-w-0">
+            <Link
+              href={ROUTES.SUPER_ADMIN.WHATSAPP_CAMPAIGN_DETAIL(message.campaignId)}
+              className={cn(chip, 'hover:bg-white/30')}
+            >
+              <Send className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
+              Campaign
+            </Link>
+          </Tooltip>
         )}
         {message.templateName && (
-          <span className={chip} title={`Approved template: ${message.templateName}`}>
-            <span className="truncate">Template · {message.templateName}</span>
-          </span>
+          <Tooltip
+            content={`Approved template: ${message.templateName}`}
+            inline
+            className="max-w-full min-w-0"
+          >
+            <span className={chip}>
+              <span className="truncate">Template · {message.templateName}</span>
+            </span>
+          </Tooltip>
         )}
         {/* The endpoint it went through. Recorded on every send and shown
             nowhere, so whether a marketing message got Meta's delivery
             optimisation and click reporting could not be told from the thread. */}
         {message.sentVia === 'MARKETING_MESSAGES' && (
-          <span
-            className={chip}
-            title="Sent through Meta's Marketing Messages API (delivery optimisation, click and conversion reporting)"
+          <Tooltip
+            content="Sent through Meta's Marketing Messages API (delivery optimisation, click and conversion reporting)"
+            inline
+            className="max-w-full min-w-0"
           >
-            <Megaphone className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
-            Marketing Messages API
-          </span>
+            <span className={chip}>
+              <Megaphone className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
+              Marketing Messages API
+            </span>
+          </Tooltip>
         )}
       </div>
     );
@@ -625,9 +641,13 @@ function MessageProvenance({ message }: { message: WaMessage }) {
   if (message.sentByUserId === null) {
     return (
       <div className={row}>
-        <span className={chip} title="Sent automatically, not by an agent">
-          Auto-reply
-        </span>
+        <Tooltip
+          content="Sent automatically, not by an agent"
+          inline
+          className="max-w-full min-w-0"
+        >
+          <span className={chip}>Auto-reply</span>
+        </Tooltip>
       </div>
     );
   }
@@ -896,16 +916,17 @@ function MessageBubble({
                   sees it; staff still do, because an agent may already have
                   acted on what it said. */}
               {message.revokedAt && (
-                <p
-                  className={cn(
-                    'mb-1 flex items-center gap-1 text-[11px] font-medium',
-                    outbound ? 'text-white/85' : 'text-[var(--error)]',
-                  )}
-                  title={new Date(message.revokedAt).toLocaleString()}
-                >
-                  <Trash2 className="h-3 w-3" aria-hidden="true" />
-                  {inbound ? 'Deleted by the customer' : 'Deleted in the WhatsApp Business app'}
-                </p>
+                <Tooltip content={new Date(message.revokedAt).toLocaleString()}>
+                  <p
+                    className={cn(
+                      'mb-1 flex items-center gap-1 text-[11px] font-medium',
+                      outbound ? 'text-white/85' : 'text-[var(--error)]',
+                    )}
+                  >
+                    <Trash2 className="h-3 w-3" aria-hidden="true" />
+                    {inbound ? 'Deleted by the customer' : 'Deleted in the WhatsApp Business app'}
+                  </p>
+                </Tooltip>
               )}
               {quotedText && (
                 <div
@@ -1048,26 +1069,35 @@ function MessageBubble({
                     (it predates the number joining) is just labelled. */}
                 {message.editedAt &&
                   (editCount > 0 && !selectionMode ? (
-                    <button
-                      type="button"
-                      onClick={() => setShowEdits((v) => !v)}
-                      aria-expanded={showEdits}
-                      title={`Edited ${new Date(message.editedAt).toLocaleString()} — show the earlier wording`}
-                      className="font-medium underline-offset-2 hover:underline"
+                    <Tooltip
+                      content={`Edited ${new Date(message.editedAt).toLocaleString()} — show the earlier wording`}
+                      inline
                     >
-                      Edited
-                    </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowEdits((v) => !v)}
+                        aria-expanded={showEdits}
+                        className="font-medium underline-offset-2 hover:underline"
+                      >
+                        Edited
+                      </button>
+                    </Tooltip>
                   ) : (
-                    <span title={`Edited ${new Date(message.editedAt).toLocaleString()}`}>
-                      Edited
-                    </span>
+                    <Tooltip
+                      content={`Edited ${new Date(message.editedAt).toLocaleString()}`}
+                      inline
+                    >
+                      <span>Edited</span>
+                    </Tooltip>
                   ))}
                 {fmtTime(message.createdAt)}
                 {offlineQueued ? (
-                  <span className="inline-flex items-center gap-1" title="Waiting for connection">
-                    <WifiOff className="h-3 w-3" aria-hidden="true" />
-                    <span>Waiting to send</span>
-                  </span>
+                  <Tooltip content="Waiting for connection" inline>
+                    <span className="inline-flex items-center gap-1">
+                      <WifiOff className="h-3 w-3" aria-hidden="true" />
+                      <span>Waiting to send</span>
+                    </span>
+                  </Tooltip>
                 ) : (
                   outbound && (
                     <StatusTick
@@ -1259,61 +1289,56 @@ function ConversationRowMeta({ conv }: { conv: WaConversation }) {
   // WhatsApp could not deliver our last message
   if (conv.followUpAt) {
     bits.push(
-      <span
+      <Tooltip
         key="followup"
-        className="shrink-0 font-medium text-amber-700"
-        title={conv.followUpReason ?? 'WhatsApp could not deliver the last message'}
+        content={conv.followUpReason ?? 'WhatsApp could not deliver the last message'}
+        inline
+        className="shrink-0"
       >
-        Follow up
-      </span>,
+        <span className="font-medium text-amber-700">Follow up</span>
+      </Tooltip>,
     );
   }
 
   // How the customer feels, and what they are writing about (the free assistant)
   if (conv.sentiment === 'negative') {
     bits.push(
-      <span
-        key="mood"
-        className="shrink-0 font-medium text-red-600"
-        title="The customer seems upset"
-      >
-        Upset
-      </span>,
+      <Tooltip key="mood" content="The customer seems upset" inline className="shrink-0">
+        <span className="font-medium text-red-600">Upset</span>
+      </Tooltip>,
     );
   }
   const topic = intentLabel(conv.intent);
   if (topic) {
     bits.push(
-      <span key="intent" className="min-w-0 truncate" title="What the chat is about">
-        {topic}
-      </span>,
+      <Tooltip key="intent" content="What the chat is about" inline className="min-w-0">
+        <span className="min-w-0 truncate">{topic}</span>
+      </Tooltip>,
     );
   }
 
   if (conv.status === 'RESOLVED') {
     bits.push(
-      <span key="st" className="shrink-0 text-emerald-600" title="Resolved">
-        ✓
-      </span>,
+      <Tooltip key="st" content="Resolved" inline className="shrink-0">
+        <span className="text-emerald-600">✓</span>
+      </Tooltip>,
     );
   } else if (conv.status === 'PENDING') {
     bits.push(
-      <span key="st" className="shrink-0 text-amber-600" title="Pending">
-        ●
-      </span>,
+      <Tooltip key="st" content="Pending" inline className="shrink-0">
+        <span className="text-amber-600">●</span>
+      </Tooltip>,
     );
   }
 
   if (conv.assignedTo) {
     const assignee = agentNameById(agents, conv.assignedTo) ?? 'Former admin';
     bits.push(
-      <span
-        key="as"
-        title={`Assigned to ${assignee}`}
-        className="max-w-[80px] shrink-0 truncate rounded-full bg-[var(--bg-secondary)] px-1.5 py-px text-[9px] font-medium text-[var(--text-secondary)]"
-      >
-        {assignee}
-      </span>,
+      <Tooltip key="as" content={`Assigned to ${assignee}`} inline className="shrink-0">
+        <span className="max-w-[80px] truncate rounded-full bg-[var(--bg-secondary)] px-1.5 py-px text-[9px] font-medium text-[var(--text-secondary)]">
+          {assignee}
+        </span>
+      </Tooltip>,
     );
   }
 
@@ -1337,13 +1362,14 @@ function ConversationRowMeta({ conv }: { conv: WaConversation }) {
 
   if (snoozedUntil) {
     bits.push(
-      <span
+      <Tooltip
         key="sn"
-        title={`Snoozed until ${new Date(snoozedUntil).toLocaleString()}`}
-        className="shrink-0 text-[9px] text-[var(--text-muted)]"
+        content={`Snoozed until ${new Date(snoozedUntil).toLocaleString()}`}
+        inline
+        className="shrink-0"
       >
-        ⏳ {fmtTime(snoozedUntil)}
-      </span>,
+        <span className="text-[9px] text-[var(--text-muted)]">⏳ {fmtTime(snoozedUntil)}</span>
+      </Tooltip>,
     );
   }
 
@@ -1519,13 +1545,14 @@ function ConversationRow({
           <ConversationRowMeta conv={conv} />
         </div>
         <div className="flex shrink-0 flex-col items-end gap-1">
-          <span
-            className="text-[10px] text-[var(--text-muted)]"
-            // The exact instant, so shortening the visible label costs nothing.
-            title={conv.lastMessageAt ? new Date(conv.lastMessageAt).toLocaleString() : undefined}
+          <Tooltip
+            content={conv.lastMessageAt ? new Date(conv.lastMessageAt).toLocaleString() : undefined}
+            inline
           >
-            {fmtListTime(conv.lastMessageAt)}
-          </span>
+            <span className="text-[10px] text-[var(--text-muted)]">
+              {fmtListTime(conv.lastMessageAt)}
+            </span>
+          </Tooltip>
           {conv.unreadCount > 0 && (
             <span
               className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-emerald-600 px-1.5 text-[10px] font-bold text-white"
@@ -1619,6 +1646,25 @@ export default function SuperAdminWhatsappInboxPage() {
   /** Inclusive YYYY-MM-DD bounds on last activity; '' = unbounded. */
   const dateFrom = filters.from;
   const dateTo = filters.to;
+  /**
+   * The filters under Sort (last activity to topic, and the number) fold away
+   * behind "More filters", so the conversation list keeps its room (16 Nov
+   * 2026). Folded, the toggle counts the ones set, so none is applied unseen.
+   */
+  const [moreFiltersOpen, setMoreFiltersOpen] = useState(false);
+  const moreFiltersSet = [
+    dateFrom !== DEFAULT_INBOX_FILTERS.from,
+    dateTo !== DEFAULT_INBOX_FILTERS.to,
+    scopeFilter !== DEFAULT_INBOX_FILTERS.scope,
+    statusFilter !== DEFAULT_INBOX_FILTERS.status,
+    assigneeFilter !== DEFAULT_INBOX_FILTERS.assignee,
+    platformFilter !== DEFAULT_INBOX_FILTERS.platform,
+    labelFilter !== DEFAULT_INBOX_FILTERS.label,
+    slaFilter !== DEFAULT_INBOX_FILTERS.sla,
+    moodFilter !== DEFAULT_INBOX_FILTERS.mood,
+    topicFilter !== DEFAULT_INBOX_FILTERS.topic,
+    channelFilter !== DEFAULT_INBOX_FILTERS.channel,
+  ].filter(Boolean).length;
   /**
    * Ordering.
    *
@@ -3612,11 +3658,13 @@ export default function SuperAdminWhatsappInboxPage() {
     <DashboardLayout
       requiredRole={['ADMIN', 'SUPER_ADMIN']}
       requiredPermission="whatsapp.inbox.view"
+      fitScreen
     >
-      {/* dvh: a phone's toolbars don't cover the bottom; never shorter than
-          28rem, so a phone on its side scrolls the page instead of squashing.
-          relative: the details panel overlays the chat from lg to xl */}
-      <div className="relative flex h-[calc(100dvh-9rem)] min-h-112 overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--bg)]">
+      {/* Fills the screen below the header (DashboardLayout fitScreen), so the
+          page itself never scrolls, a Meta account warning above it included;
+          never shorter than 28rem, so a phone on its side scrolls instead of
+          squashing. relative: the details panel overlays the chat from lg to xl */}
+      <div className="relative flex min-h-112 flex-1 overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--bg)]">
         {/* Conversation list — full width on mobile; hidden once a pane other
             than "list" is active below lg. */}
         <aside
@@ -3651,14 +3699,13 @@ export default function SuperAdminWhatsappInboxPage() {
             {/* Whether I take new chats: routing gives them to online agents */}
             <MyStatusSwitch selfKey={operatorId} className="mb-2" />
             <div className="relative">
-              <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />
               <Input
+                leftIcon={<Search className="h-4 w-4" aria-hidden="true" />}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder={
                   searchMessages ? 'Search messages, names, numbers…' : 'Search name or number…'
                 }
-                className="pl-9"
               />
             </div>
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
@@ -3757,10 +3804,38 @@ export default function SuperAdminWhatsappInboxPage() {
                   ]}
                 />
               </div>
+              {/* The filters below fold away under this, so the list keeps its room */}
+              <div className="flex items-end">
+                <button
+                  type="button"
+                  onClick={() => setMoreFiltersOpen((open) => !open)}
+                  aria-expanded={moreFiltersOpen}
+                  aria-controls="wa-more-filters"
+                  className="text-primary inline-flex h-8 items-center gap-1 rounded-md px-1.5 text-xs font-medium hover:underline focus-visible:outline-2 focus-visible:outline-[var(--primary)]"
+                >
+                  {moreFiltersOpen ? (
+                    <Minus className="h-3.5 w-3.5" aria-hidden="true" />
+                  ) : (
+                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                  )}
+                  {moreFiltersOpen ? 'Fewer filters' : 'More filters'}
+                  {moreFiltersSet > 0 && (
+                    <span
+                      className="bg-primary/10 rounded-full px-1.5 text-[10px] font-semibold"
+                      aria-label={`${moreFiltersSet} set`}
+                    >
+                      {moreFiltersSet}
+                    </span>
+                  )}
+                </button>
+              </div>
+            </div>
+            {/* Folded, these are hidden, not unmounted: every filter keeps its state */}
+            <div id="wa-more-filters" className={cn(!moreFiltersOpen && 'hidden')}>
               {/* Hire Adda: its own date pickers, never the browser's (the
                   module used native date inputs), on a row of their own so
                   both fit beside each other in this narrow column. */}
-              <div className="col-span-2">
+              <div className="mt-1.5">
                 <span className="mb-0.5 block text-[10px] font-medium tracking-wide text-[var(--text-muted)] uppercase">
                   Last activity
                 </span>
@@ -3774,116 +3849,116 @@ export default function SuperAdminWhatsappInboxPage() {
                   toLabel="Active until"
                 />
               </div>
-            </div>
-            <div className="mt-2 grid grid-cols-2 gap-1.5">
-              {/* Archived and snoozed are SCOPES, not "also show" checkboxes:
+              <div className="mt-2 grid grid-cols-2 gap-1.5">
+                {/* Archived and snoozed are SCOPES, not "also show" checkboxes:
                   the archive is its own view, and "what did I snooze?" is a
                   question the two old toggles could not ask. */}
-              <Select
-                id="wa-scope-filter"
-                size="sm"
-                clearable={false}
-                value={scopeFilter}
-                onChange={(v) => setInboxFilters({ scope: v as InboxScope })}
-                options={[
-                  { value: 'active', label: 'Active' },
-                  { value: 'snoozed', label: 'Snoozed' },
-                  { value: 'archived', label: 'Archived' },
-                  { value: 'all', label: 'All conversations' },
-                ]}
-              />
-              <Select
-                size="sm"
-                clearable={false}
-                value={statusFilter}
-                onChange={(v) => setInboxFilters({ status: v as string })}
-                options={[
-                  { value: 'all', label: 'All status' },
-                  { value: 'OPEN', label: 'Open' },
-                  { value: 'PENDING', label: 'Pending' },
-                  { value: 'RESOLVED', label: 'Resolved' },
-                ]}
-              />
-              <Select
-                size="sm"
-                clearable={false}
-                value={assigneeFilter}
-                onChange={(v) => setInboxFilters({ assignee: v as string })}
-                options={[
-                  { value: 'all', label: 'Anyone' },
-                  { value: 'me', label: 'Assigned to me' },
-                  { value: 'unassigned', label: 'Unassigned' },
-                ]}
-              />
-              <Select
-                size="sm"
-                clearable={false}
-                value={platformFilter}
-                onChange={(v) => setInboxFilters({ platform: (v || 'all') as InboxPlatform })}
-                options={[
-                  { value: 'all', label: 'All users' },
-                  { value: 'on', label: 'On-platform' },
-                  { value: 'off', label: 'Off-platform' },
-                ]}
-              />
-              <Select
-                size="sm"
-                value={labelFilter}
-                onChange={(v) => setInboxFilters({ label: v ?? '' })}
-                options={[
-                  { value: '', label: 'All labels' },
-                  ...knownLabels.map((l) => ({ value: l, label: l })),
-                ]}
-              />
-              <Select
-                size="sm"
-                clearable={false}
-                aria-label="Reply target"
-                value={slaFilter}
-                onChange={(v) => setInboxFilters({ sla: (v || '') as InboxSla | '' })}
-                options={[
-                  { value: '', label: 'Any reply target' },
-                  { value: 'due_soon', label: 'Reply due soon' },
-                  { value: 'overdue', label: 'Reply overdue' },
-                ]}
-              />
-              <Select
-                size="sm"
-                clearable={false}
-                aria-label="Mood"
-                value={moodFilter}
-                onChange={(v) => setInboxFilters({ mood: (v || '') as InboxMood | '' })}
-                options={[
-                  { value: '', label: 'Any mood' },
-                  { value: 'negative', label: 'Upset' },
-                  { value: 'neutral', label: 'Neutral' },
-                  { value: 'positive', label: 'Happy' },
-                ]}
-              />
-              <TopicFilterSelect
-                value={topicFilter}
-                onChange={(v) => setInboxFilters({ topic: v })}
-              />
-            </div>
-            {/* Only worth screen space once a second number is connected — on a
-                single-number install "All numbers" is the only possible answer. */}
-            {channels.length > 1 && (
-              <div className="mt-1.5">
+                <Select
+                  id="wa-scope-filter"
+                  size="sm"
+                  clearable={false}
+                  value={scopeFilter}
+                  onChange={(v) => setInboxFilters({ scope: v as InboxScope })}
+                  options={[
+                    { value: 'active', label: 'Active' },
+                    { value: 'snoozed', label: 'Snoozed' },
+                    { value: 'archived', label: 'Archived' },
+                    { value: 'all', label: 'All conversations' },
+                  ]}
+                />
                 <Select
                   size="sm"
                   clearable={false}
-                  value={channelFilter}
-                  onChange={(v) => setInboxFilters({ channel: v ?? '' })}
+                  value={statusFilter}
+                  onChange={(v) => setInboxFilters({ status: v as string })}
                   options={[
-                    { value: '', label: 'All numbers' },
-                    ...channels.map((c) => ({
-                      value: c.id,
-                      label: c.displayName || c.displayPhone,
-                    })),
+                    { value: 'all', label: 'All status' },
+                    { value: 'OPEN', label: 'Open' },
+                    { value: 'PENDING', label: 'Pending' },
+                    { value: 'RESOLVED', label: 'Resolved' },
                   ]}
                 />
+                <Select
+                  size="sm"
+                  clearable={false}
+                  value={assigneeFilter}
+                  onChange={(v) => setInboxFilters({ assignee: v as string })}
+                  options={[
+                    { value: 'all', label: 'Anyone' },
+                    { value: 'me', label: 'Assigned to me' },
+                    { value: 'unassigned', label: 'Unassigned' },
+                  ]}
+                />
+                <Select
+                  size="sm"
+                  clearable={false}
+                  value={platformFilter}
+                  onChange={(v) => setInboxFilters({ platform: (v || 'all') as InboxPlatform })}
+                  options={[
+                    { value: 'all', label: 'All users' },
+                    { value: 'on', label: 'On-platform' },
+                    { value: 'off', label: 'Off-platform' },
+                  ]}
+                />
+                <Select
+                  size="sm"
+                  value={labelFilter}
+                  onChange={(v) => setInboxFilters({ label: v ?? '' })}
+                  options={[
+                    { value: '', label: 'All labels' },
+                    ...knownLabels.map((l) => ({ value: l, label: l })),
+                  ]}
+                />
+                <Select
+                  size="sm"
+                  clearable={false}
+                  aria-label="Reply target"
+                  value={slaFilter}
+                  onChange={(v) => setInboxFilters({ sla: (v || '') as InboxSla | '' })}
+                  options={[
+                    { value: '', label: 'Any reply target' },
+                    { value: 'due_soon', label: 'Reply due soon' },
+                    { value: 'overdue', label: 'Reply overdue' },
+                  ]}
+                />
+                <Select
+                  size="sm"
+                  clearable={false}
+                  aria-label="Mood"
+                  value={moodFilter}
+                  onChange={(v) => setInboxFilters({ mood: (v || '') as InboxMood | '' })}
+                  options={[
+                    { value: '', label: 'Any mood' },
+                    { value: 'negative', label: 'Upset' },
+                    { value: 'neutral', label: 'Neutral' },
+                    { value: 'positive', label: 'Happy' },
+                  ]}
+                />
+                <TopicFilterSelect
+                  value={topicFilter}
+                  onChange={(v) => setInboxFilters({ topic: v })}
+                />
               </div>
-            )}
+              {/* Only worth screen space once a second number is connected — on a
+                single-number install "All numbers" is the only possible answer. */}
+              {channels.length > 1 && (
+                <div className="mt-1.5">
+                  <Select
+                    size="sm"
+                    clearable={false}
+                    value={channelFilter}
+                    onChange={(v) => setInboxFilters({ channel: v ?? '' })}
+                    options={[
+                      { value: '', label: 'All numbers' },
+                      ...channels.map((c) => ({
+                        value: c.id,
+                        label: c.displayName || c.displayPhone,
+                      })),
+                    ]}
+                  />
+                </div>
+              )}
+            </div>
           </div>
           {/* Persistent select-all (page) toggle so a selection can be started. */}
           <div className="flex items-center gap-2 border-b border-[var(--border)] bg-[var(--bg)] px-3 py-1.5">
@@ -4425,15 +4500,18 @@ export default function SuperAdminWhatsappInboxPage() {
                       appeared was a row chip in the list they were no longer
                       looking at. */}
                   {selected.assignedTo ? (
-                    <span
-                      className="hidden items-center gap-1 rounded-md border border-[var(--border)] bg-[var(--bg-secondary)] px-2 py-1 text-xs text-[var(--text-secondary)] sm:inline-flex"
-                      title={`Assigned to ${agentNameById(agents, selected.assignedTo) ?? 'a former admin'}`}
+                    <Tooltip
+                      content={`Assigned to ${agentNameById(agents, selected.assignedTo) ?? 'a former admin'}`}
+                      inline
+                      className="hidden sm:inline-flex"
                     >
-                      <UserCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                      {selected.assignedTo === operatorId
-                        ? 'You'
-                        : (agentNameById(agents, selected.assignedTo) ?? 'Former admin')}
-                    </span>
+                      <span className="inline-flex items-center gap-1 rounded-md border border-[var(--border)] bg-[var(--bg-secondary)] px-2 py-1 text-xs text-[var(--text-secondary)]">
+                        <UserCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        {selected.assignedTo === operatorId
+                          ? 'You'
+                          : (agentNameById(agents, selected.assignedTo) ?? 'Former admin')}
+                      </span>
+                    </Tooltip>
                   ) : (
                     <button
                       type="button"

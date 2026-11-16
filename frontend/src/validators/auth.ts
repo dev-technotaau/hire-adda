@@ -184,10 +184,16 @@ export function createAdminCreatedUserSchema(rules: PasswordRules) {
       confirmPassword: z.string().min(1, 'Please confirm the password'),
       role: z.enum(['CANDIDATE', 'EMPLOYER', 'ADMIN']).optional(),
       mobileNumber: phoneSchema.optional().or(z.literal('')),
+      // An employer account is made with its company (sign-up asks the same)
+      companyName: z.string().trim().max(200, 'At most 200 characters').optional(),
     })
     .refine((data) => data.password === data.confirmPassword, {
       message: 'Passwords do not match',
       path: ['confirmPassword'],
+    })
+    .refine((data) => data.role !== 'EMPLOYER' || Boolean(data.companyName?.trim()), {
+      message: 'Company name is required for an employer',
+      path: ['companyName'],
     });
 }
 

@@ -20,6 +20,7 @@ import { formatRelativeDate } from '@/lib/utils';
 import type { PaginatedData } from '@/types/api';
 import type { WebhookDelivery, WebhookDeliveryDetail } from '@/types/webhook';
 import { DELIVERY_STATUS_LABEL, JsonBlock, deliveryStatusOf, errorText, formatMs } from './shared';
+import Tooltip from '@/components/ui/Tooltip';
 
 /**
  * A webhook URL's deliveries (11 Nov 2026): what was sent, when, how it went
@@ -119,9 +120,9 @@ export default function DeliveriesPanel({
       type: 'date',
       value: (d) => new Date(d.createdAt),
       cell: (d) => (
-        <span title={new Date(d.createdAt).toLocaleString('en-IN')}>
-          {formatRelativeDate(d.createdAt)}
-        </span>
+        <Tooltip content={new Date(d.createdAt).toLocaleString('en-IN')} inline>
+          <span>{formatRelativeDate(d.createdAt)}</span>
+        </Tooltip>
       ),
       cellClassName: 'whitespace-nowrap',
     },
@@ -200,9 +201,9 @@ export default function DeliveriesPanel({
       value: (d) => d.error ?? '',
       cell: (d) =>
         d.error ? (
-          <span className="line-clamp-2 max-w-xs text-xs text-[var(--error)]" title={d.error}>
-            {d.error}
-          </span>
+          <Tooltip content={d.error}>
+            <span className="line-clamp-2 max-w-xs text-xs text-[var(--error)]">{d.error}</span>
+          </Tooltip>
         ) : (
           <span className="text-[var(--text-muted)]">—</span>
         ),

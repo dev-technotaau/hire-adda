@@ -56,6 +56,7 @@ import {
   REPORT_REASON_LABEL,
   optionsOf,
 } from '@/components/super-admin/external-jobs/labels';
+import UiTooltip from '@/components/ui/Tooltip';
 
 /*
  * Chart colours: the dataviz reference palette's light steps (the console is
@@ -672,9 +673,9 @@ function BarList({ rows, label }: { rows: KeyCount[]; label?: (key: string) => s
           className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 text-sm"
         >
           <div className="min-w-0">
-            <div className="truncate text-[var(--text)]" title={label ? label(r.key) : r.key}>
-              {label ? label(r.key) : r.key}
-            </div>
+            <UiTooltip content={label ? label(r.key) : r.key}>
+              <div className="truncate text-[var(--text)]">{label ? label(r.key) : r.key}</div>
+            </UiTooltip>
             <div className="mt-0.5 h-1.5 rounded-full bg-[var(--bg-tertiary)]">
               <div
                 className="h-1.5 rounded-full"

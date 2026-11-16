@@ -17,6 +17,7 @@ import { showToast } from '@/components/ui/Toast';
 import { cn } from '@/lib/utils';
 import { resumeWatermarkService as svc } from '@/services/super-admin-resume-watermark.service';
 import type { WatermarkConfig, WatermarkPosition } from '@/types/resume-watermark';
+import Tooltip from '@/components/ui/Tooltip';
 
 const LOGO_SRC = '/icons/logo_square.svg';
 
@@ -256,28 +257,28 @@ export default function WatermarkConfigModal({
                   p === null ? (
                     <div key={`empty-${i}`} aria-hidden />
                   ) : (
-                    <button
-                      key={p}
-                      type="button"
-                      onClick={() => setPosition(p)}
-                      aria-label={POSITION_LABEL[p]}
-                      aria-pressed={position === p}
-                      title={POSITION_LABEL[p]}
-                      className={cn(
-                        'relative aspect-square rounded-lg border transition-colors',
-                        position === p
-                          ? 'border-primary bg-primary'
-                          : 'border-[var(--border)] bg-white hover:bg-[var(--bg-secondary)]',
-                      )}
-                    >
-                      <span
+                    <Tooltip key={p} content={POSITION_LABEL[p]}>
+                      <button
+                        type="button"
+                        onClick={() => setPosition(p)}
+                        aria-label={POSITION_LABEL[p]}
+                        aria-pressed={position === p}
                         className={cn(
-                          'absolute h-1.5 w-1.5 rounded-full',
-                          DOT_CLASS[p],
-                          position === p ? 'bg-white' : 'bg-[var(--text-muted)]',
+                          'relative aspect-square rounded-lg border transition-colors',
+                          position === p
+                            ? 'border-primary bg-primary'
+                            : 'border-[var(--border)] bg-white hover:bg-[var(--bg-secondary)]',
                         )}
-                      />
-                    </button>
+                      >
+                        <span
+                          className={cn(
+                            'absolute h-1.5 w-1.5 rounded-full',
+                            DOT_CLASS[p],
+                            position === p ? 'bg-white' : 'bg-[var(--text-muted)]',
+                          )}
+                        />
+                      </button>
+                    </Tooltip>
                   ),
                 )}
               </div>

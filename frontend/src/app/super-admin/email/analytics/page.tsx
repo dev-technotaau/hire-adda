@@ -37,6 +37,7 @@ import { DataTable, sortParams, type DataTableColumn } from '@/components/ui/dat
 import { showToast } from '@/components/ui/Toast';
 import { useUrlDate, useUrlNumber, useUrlParam, useUrlServerSort } from '@/hooks/use-url-state';
 import type { EmailNameCount } from '@/types/email';
+import UiTooltip from '@/components/ui/Tooltip';
 
 function Stat({ label, value, sub }: { label: string; value: string | number; sub?: string }) {
   return (
@@ -84,9 +85,9 @@ function BarList({
     <div className="space-y-2">
       {items.map((i) => (
         <div key={i.name} className="flex items-center gap-2 text-sm">
-          <span className="w-28 shrink-0 truncate text-[var(--text-secondary)]" title={i.name}>
-            {i.name}
-          </span>
+          <UiTooltip content={i.name} className="w-28 shrink-0">
+            <span className="truncate text-[var(--text-secondary)]">{i.name}</span>
+          </UiTooltip>
           <div className="h-4 flex-1 overflow-hidden rounded bg-[var(--bg-secondary)]">
             <div
               className="h-full rounded"
@@ -707,15 +708,16 @@ export default function SuperAdminEmailAnalyticsPage() {
                       </td>
                       {row.map((v, h) => (
                         <td key={h}>
-                          <div
-                            title={`${DOW[d]} ${h}:00 — ${v} opens`}
-                            className="h-3.5 w-3.5 rounded-sm"
-                            style={{
-                              backgroundColor: v
-                                ? `rgba(37,99,235,${0.15 + (v / maxHeat) * 0.85})`
-                                : '#f1f5f9',
-                            }}
-                          />
+                          <UiTooltip content={`${DOW[d]} ${h}:00 — ${v} opens`}>
+                            <div
+                              className="h-3.5 w-3.5 rounded-sm"
+                              style={{
+                                backgroundColor: v
+                                  ? `rgba(37,99,235,${0.15 + (v / maxHeat) * 0.85})`
+                                  : '#f1f5f9',
+                              }}
+                            />
+                          </UiTooltip>
                         </td>
                       ))}
                     </tr>
@@ -732,12 +734,11 @@ export default function SuperAdminEmailAnalyticsPage() {
             <div className="space-y-1.5">
               {links.map((l) => (
                 <div key={l.id} className="flex items-center gap-2 text-sm">
-                  <span
-                    className="min-w-0 flex-1 truncate text-[var(--text-secondary)]"
-                    title={l.url}
-                  >
-                    {l.label || l.url}
-                  </span>
+                  <UiTooltip content={l.url} className="flex-1">
+                    <span className="min-w-0 truncate text-[var(--text-secondary)]">
+                      {l.label || l.url}
+                    </span>
+                  </UiTooltip>
                   {l.uniqueClicks != null && (
                     <span className="text-xs text-[var(--text-muted)]">{l.uniqueClicks} uniq</span>
                   )}
@@ -800,12 +801,11 @@ export default function SuperAdminEmailAnalyticsPage() {
                 <div className="space-y-1">
                   {leaderboard!.top.map((c) => (
                     <div key={c.contactId} className="flex items-center gap-2 text-sm">
-                      <span
-                        className="min-w-0 flex-1 truncate text-[var(--text-secondary)]"
-                        title={c.email ?? ''}
-                      >
-                        {c.name || c.email || c.contactId}
-                      </span>
+                      <UiTooltip content={c.email ?? ''} className="flex-1">
+                        <span className="min-w-0 truncate text-[var(--text-secondary)]">
+                          {c.name || c.email || c.contactId}
+                        </span>
+                      </UiTooltip>
                       <span className="text-xs text-[var(--text-muted)]">{c.opens} opens</span>
                       <Badge variant="info" size="sm">
                         {c.clicks} clicks

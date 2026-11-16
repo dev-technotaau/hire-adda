@@ -12,6 +12,7 @@ import { usePermissions } from '@/hooks/use-permissions';
 import { resumeInsightsService } from '@/services/resume-insights.service';
 import type { CandidateResumeFile, ResumeEventRow } from '@/types/resume-insights';
 import type { ApiError } from '@/types/api';
+import Tooltip from '@/components/ui/Tooltip';
 
 const fmtDate = (iso: string | null) =>
   iso
@@ -114,9 +115,9 @@ export default function CandidateResumesCard({ userId }: { userId: string }) {
                       <FileText className="text-primary h-7 w-7 flex-none" aria-hidden="true" />
                     )}
                     <div className="min-w-0">
-                      <p className="truncate font-medium text-[var(--text)]" title={f.name}>
-                        {f.name}
-                      </p>
+                      <Tooltip content={f.name}>
+                        <p className="truncate font-medium text-[var(--text)]">{f.name}</p>
+                      </Tooltip>
                       <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-[var(--text-muted)]">
                         {f.isProfileResume && (
                           <Badge variant="success" size="sm">

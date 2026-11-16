@@ -42,6 +42,7 @@ import type {
   TicketStatus,
 } from '@/types/ticket';
 import type { ApiError } from '@/types/api';
+import Tooltip from '@/components/ui/Tooltip';
 
 const CATEGORY_OPTIONS = SUPPORT_CATEGORIES.map((c) => ({ value: c.value, label: c.label }));
 const AUDIENCE_OPTIONS = [
@@ -236,22 +237,23 @@ function MacroEditor({
           <ul data-lenis-prevent className="max-h-[420px] space-y-1 overflow-y-auto">
             {placeholders.map((p) => (
               <li key={p.key}>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setD({
-                      ...d,
-                      body: isRichTextEmpty(d.body)
-                        ? `<p>{{${p.key}}}</p>`
-                        : d.body.replace(/<\/p>$/, ` {{${p.key}}}</p>`),
-                    })
-                  }
-                  className="w-full rounded-md px-2 py-1 text-left hover:bg-[var(--bg-secondary)]"
-                  title="Add to the end of the reply"
-                >
-                  <span className="block font-mono text-[11px] text-[var(--text)]">{`{{${p.key}}}`}</span>
-                  <span className="block text-[11px] text-[var(--text-muted)]">{p.label}</span>
-                </button>
+                <Tooltip content="Add to the end of the reply">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setD({
+                        ...d,
+                        body: isRichTextEmpty(d.body)
+                          ? `<p>{{${p.key}}}</p>`
+                          : d.body.replace(/<\/p>$/, ` {{${p.key}}}</p>`),
+                      })
+                    }
+                    className="w-full rounded-md px-2 py-1 text-left hover:bg-[var(--bg-secondary)]"
+                  >
+                    <span className="block font-mono text-[11px] text-[var(--text)]">{`{{${p.key}}}`}</span>
+                    <span className="block text-[11px] text-[var(--text-muted)]">{p.label}</span>
+                  </button>
+                </Tooltip>
               </li>
             ))}
           </ul>

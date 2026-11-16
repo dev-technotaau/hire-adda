@@ -171,10 +171,15 @@ export default function SuperAdminEmailInboxPage() {
   }, [socket, qc]);
 
   return (
-    <DashboardLayout requiredRole={['ADMIN', 'SUPER_ADMIN']} requiredPermission="email.inbox.view">
-      {/* dvh: a phone's toolbars don't cover the bottom; never shorter than
-          28rem, so a phone on its side scrolls the page instead of squashing */}
-      <div className="flex h-[calc(100dvh-8rem)] min-h-112 flex-col gap-3">
+    <DashboardLayout
+      requiredRole={['ADMIN', 'SUPER_ADMIN']}
+      requiredPermission="email.inbox.view"
+      fitScreen
+    >
+      {/* Fills the screen below the header (DashboardLayout fitScreen), so the
+          page itself never scrolls; never shorter than 28rem, so a phone on its
+          side scrolls instead of squashing */}
+      <div className="flex min-h-112 flex-1 flex-col gap-3">
         {sel.active && (
           <BulkBar
             count={sel.count}

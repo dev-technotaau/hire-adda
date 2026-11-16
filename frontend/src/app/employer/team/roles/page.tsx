@@ -27,6 +27,7 @@ import {
 } from '@/constants/team-permissions';
 import type { ApiError } from '@/types/api';
 import type { TeamCatalog } from '@/types/team';
+import Tooltip from '@/components/ui/Tooltip';
 
 interface CatalogView {
   groups: Array<{
@@ -216,14 +217,17 @@ function RolesView() {
                             ? 'text-[var(--text)]'
                             : 'text-[var(--text-muted)] line-through decoration-[var(--border)]',
                         )}
-                        title={p.description}
                       >
-                        {has ? (
-                          <Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
-                        ) : (
-                          <Minus className="mt-0.5 h-4 w-4 shrink-0" />
-                        )}
-                        {p.label}
+                        <Tooltip content={p.description} className="flex-1">
+                          <span className="flex items-start gap-2">
+                            {has ? (
+                              <Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+                            ) : (
+                              <Minus className="mt-0.5 h-4 w-4 shrink-0" />
+                            )}
+                            {p.label}
+                          </span>
+                        </Tooltip>
                       </li>
                     );
                   })}

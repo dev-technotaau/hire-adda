@@ -42,6 +42,7 @@ import {
 import { FaLinkedinIn } from 'react-icons/fa6';
 import type { IconType } from 'react-icons';
 import { BRAND_COLOURS } from './brand-colours';
+import Tooltip from '@/components/ui/Tooltip';
 
 /**
  * Canonical brand-icon registry. Centralising the brand-name → SVG
@@ -108,7 +109,10 @@ interface Props {
   className?: string;
   /** Pixel size override. Prefer Tailwind h-/w- classes; this is for inline SVG callers that don't use Tailwind here. */
   size?: number | string;
-  /** Accessible label. Omit for purely decorative icons (the rendered label/text alongside is the actual a11y label). */
+  /**
+   * Accessible label, also shown as the icon's tooltip. Omit for purely decorative icons (the
+   * rendered label/text alongside is the actual a11y label).
+   */
   title?: string;
   /**
    * When true, render the brand's official colour via `style.color` so
@@ -133,5 +137,12 @@ export default function BrandIcon({ name, className, size, title, brandColor }: 
     return null;
   }
   const style = brandColor ? { color: BRAND_COLOURS[name] ?? undefined } : undefined;
-  return <Icon className={className} size={size} title={title} style={style} aria-label={title} />;
+  if (!title) return <Icon className={className} size={size} style={style} />;
+  // The label names the icon; react-icons' own `title` prop is not used: it
+  // draws an SVG <title>, which the browser shows as a native tooltip.
+  return (
+    <Tooltip content={title} inline>
+      <Icon className={className} size={size} style={style} role="img" aria-label={title} />
+    </Tooltip>
+  );
 }

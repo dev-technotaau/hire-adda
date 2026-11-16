@@ -56,6 +56,7 @@ import type {
   WaStoredFile,
   WaTemplate,
 } from '@/types/whatsapp';
+import Tooltip from '@/components/ui/Tooltip';
 
 const TYPE_ICON: Record<ReplyType, LucideIcon> = {
   text: Type,
@@ -364,23 +365,23 @@ export default function ReplyContentEditor({
             const Icon = TYPE_ICON[t.type];
             const active = s.type === t.type;
             return (
-              <button
-                key={t.type}
-                type="button"
-                role="radio"
-                aria-checked={active}
-                title={t.hint}
-                onClick={() => switchType(t.type)}
-                className={cn(
-                  'inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors',
-                  active
-                    ? 'border-emerald-600 bg-emerald-50 text-emerald-800'
-                    : 'border-[var(--border)] text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)]',
-                )}
-              >
-                <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-                {t.label}
-              </button>
+              <Tooltip key={t.type} content={t.hint} inline>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  onClick={() => switchType(t.type)}
+                  className={cn(
+                    'inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors',
+                    active
+                      ? 'border-emerald-600 bg-emerald-50 text-emerald-800'
+                      : 'border-[var(--border)] text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)]',
+                  )}
+                >
+                  <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                  {t.label}
+                </button>
+              </Tooltip>
             );
           })}
         </div>

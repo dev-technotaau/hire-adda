@@ -38,6 +38,7 @@ import {
   th,
   thNum,
 } from './viz';
+import Tooltip from '@/components/ui/Tooltip';
 
 const CONVERTED_OPTIONS = [
   ['', 'All visits'],
@@ -136,15 +137,17 @@ export default function Sessions({
                     </span>
                   </td>
                   <td className={`${td} max-w-[14rem]`}>
-                    <span className="block truncate" title={s.landing}>
-                      {s.landing}
-                    </span>
+                    <Tooltip content={s.landing}>
+                      <span className="block truncate">{s.landing}</span>
+                    </Tooltip>
                     <span className="text-[11px] text-[var(--text-muted)]">
                       {pageTypeLabel(s.landingType)}
                     </span>
                   </td>
-                  <td className={`${td} max-w-[12rem] truncate`} title={s.exitPage}>
-                    {s.exitPage}
+                  <td className={`${td} max-w-[12rem] truncate`}>
+                    <Tooltip content={s.exitPage}>
+                      <span className="block truncate">{s.exitPage}</span>
+                    </Tooltip>
                   </td>
                   <td className={tdNum}>{fmtNum(s.pages)}</td>
                   <td className={tdNum}>{fmtMs(s.activeMs)}</td>
@@ -334,9 +337,9 @@ function Step({ step }: { step: SessionStep }) {
           <span className="ml-2 text-[11px] text-[var(--text-muted)]">{fmtWhen(step.at)}</span>
         </p>
         {props && (
-          <p className="truncate text-[11px] text-[var(--text-muted)]" title={props}>
-            {props}
-          </p>
+          <Tooltip content={props}>
+            <p className="truncate text-[11px] text-[var(--text-muted)]">{props}</p>
+          </Tooltip>
         )}
       </li>
     );
@@ -349,9 +352,11 @@ function Step({ step }: { step: SessionStep }) {
       </span>
       <div className="rounded-lg border border-[var(--border)] p-3">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <p className="min-w-0 truncate font-medium text-[var(--text)]" title={step.path}>
-            {step.seq}. {step.path}
-          </p>
+          <Tooltip content={step.path}>
+            <p className="min-w-0 truncate font-medium text-[var(--text)]">
+              {step.seq}. {step.path}
+            </p>
+          </Tooltip>
           <span className="text-[11px] text-[var(--text-muted)]">{fmtWhen(step.at)}</span>
         </div>
         <p className="text-xs text-[var(--text-muted)]">

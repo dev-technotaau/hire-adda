@@ -323,16 +323,21 @@ export default function CandidateJobCard({
                 </span>
               )}
               {distanceKm != null && (
-                <span
-                  className={cn(
-                    'flex items-center gap-1',
-                    distanceKm < 10 ? 'text-emerald-600' : distanceKm < 30 ? 'text-amber-600' : '',
-                  )}
-                  title={distanceTitle(job.locationApproximate)}
-                >
-                  <Navigation className="h-3.5 w-3.5" />
-                  {distanceLabel(distanceKm, job.locationApproximate)}
-                </span>
+                <Tooltip content={distanceTitle(job.locationApproximate)} inline>
+                  <span
+                    className={cn(
+                      'flex items-center gap-1',
+                      distanceKm < 10
+                        ? 'text-emerald-600'
+                        : distanceKm < 30
+                          ? 'text-amber-600'
+                          : '',
+                    )}
+                  >
+                    <Navigation className="h-3.5 w-3.5" />
+                    {distanceLabel(distanceKm, job.locationApproximate)}
+                  </span>
+                </Tooltip>
               )}
             </div>
 

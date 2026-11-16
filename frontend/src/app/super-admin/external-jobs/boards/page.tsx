@@ -34,6 +34,7 @@ import { BoardsPanel } from '@/components/super-admin/external-jobs/BoardsPanel'
 import { ConnectRequestsPanel } from '@/components/super-admin/external-jobs/ConnectRequestsPanel';
 import { EmployerConnectionsPanel } from '@/components/super-admin/external-jobs/EmployerConnectionsPanel';
 import { DataTable, sortParams, type DataTableColumn } from '@/components/ui/data-table';
+import Tooltip from '@/components/ui/Tooltip';
 
 type BoardsTab = 'boards' | 'employer' | 'connections' | 'seeds';
 
@@ -248,40 +249,42 @@ function SeedsPanel() {
       cell: (s) =>
         canEdit && (
           <div className="flex justify-end gap-1">
-            <button
-              type="button"
-              title="Fingerprint again at the next discovery run"
-              aria-label="Fingerprint again"
-              className="rounded p-1.5 text-[var(--text-secondary)] hover:bg-[var(--bg-tertiary)]"
-              disabled={busy === `reset-${s.id}`}
-              onClick={() =>
-                act(`reset-${s.id}`, () => xjService.resetSeed(s.id), {
-                  success: 'Queued for the next discovery run',
-                })
-              }
-            >
-              <RotateCcw className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              title="Delete"
-              aria-label="Delete"
-              className="rounded p-1.5 text-red-600 hover:bg-[var(--bg-tertiary)]"
-              disabled={busy === `del-${s.id}`}
-              onClick={() =>
-                act(`del-${s.id}`, () => xjService.deleteSeed(s.id), {
-                  confirm: {
-                    title: `Delete ${s.name}`,
-                    message: 'Discovery stops fingerprinting this employer.',
-                    variant: 'danger',
-                    confirmLabel: 'Delete',
-                  },
-                  success: 'Deleted',
-                })
-              }
-            >
-              <Trash2 className="h-4 w-4" />
-            </button>
+            <Tooltip content="Fingerprint again at the next discovery run" inline>
+              <button
+                type="button"
+                aria-label="Fingerprint again"
+                className="rounded p-1.5 text-[var(--text-secondary)] hover:bg-[var(--bg-tertiary)]"
+                disabled={busy === `reset-${s.id}`}
+                onClick={() =>
+                  act(`reset-${s.id}`, () => xjService.resetSeed(s.id), {
+                    success: 'Queued for the next discovery run',
+                  })
+                }
+              >
+                <RotateCcw className="h-4 w-4" />
+              </button>
+            </Tooltip>
+            <Tooltip content="Delete" inline>
+              <button
+                type="button"
+                aria-label="Delete"
+                className="rounded p-1.5 text-red-600 hover:bg-[var(--bg-tertiary)]"
+                disabled={busy === `del-${s.id}`}
+                onClick={() =>
+                  act(`del-${s.id}`, () => xjService.deleteSeed(s.id), {
+                    confirm: {
+                      title: `Delete ${s.name}`,
+                      message: 'Discovery stops fingerprinting this employer.',
+                      variant: 'danger',
+                      confirmLabel: 'Delete',
+                    },
+                    success: 'Deleted',
+                  })
+                }
+              >
+                <Trash2 className="h-4 w-4" />
+              </button>
+            </Tooltip>
           </div>
         ),
     },

@@ -31,6 +31,7 @@ import {
 import type { WaMessage } from '@/types/whatsapp';
 import { API } from '@/constants/api';
 import { pastWhatsappMediaWindow, WA_MEDIA_GONE_TEXT } from '@/lib/wa-media-expiry';
+import Tooltip from '@/components/ui/Tooltip';
 
 /** Header formats that arrive as a file. */
 const TEMPLATE_MEDIA_ICON: Record<string, LucideIcon | undefined> = {
@@ -151,13 +152,12 @@ export function TemplateBubbleBody({
 
       {/* Tap target: the whole message is one tap to this page (sent and preview) */}
       {p.tapTarget && (
-        <div
-          className="mt-1.5 flex items-center gap-1.5 rounded-lg bg-white/15 px-2 py-1 text-[11px] text-white/90"
-          title={p.tapTarget.url}
-        >
-          <ExternalLink className="h-3.5 w-3.5 shrink-0" />
-          <span className="truncate">Whole message opens: {p.tapTarget.title}</span>
-        </div>
+        <Tooltip content={p.tapTarget.url}>
+          <div className="mt-1.5 flex items-center gap-1.5 rounded-lg bg-white/15 px-2 py-1 text-[11px] text-white/90">
+            <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">Whole message opens: {p.tapTarget.title}</span>
+          </div>
+        </Tooltip>
       )}
 
       {p.buttons.length > 0 && (
@@ -170,13 +170,15 @@ export function TemplateBubbleBody({
             // truncated away.
             const label = b.detail ? `${b.text || b.type} · ${b.detail}` : b.text || b.type;
             return (
-              <div key={`${b.text}-${i}`} className={CHIP} title={label}>
-                {Icon && <Icon className="h-3.5 w-3.5 shrink-0" />}
-                <span className="truncate">
-                  {b.text || b.type}
-                  {b.detail && <span className="text-white/70"> · {b.detail}</span>}
-                </span>
-              </div>
+              <Tooltip key={`${b.text}-${i}`} content={label}>
+                <div className={CHIP}>
+                  {Icon && <Icon className="h-3.5 w-3.5 shrink-0" />}
+                  <span className="truncate">
+                    {b.text || b.type}
+                    {b.detail && <span className="text-white/70"> · {b.detail}</span>}
+                  </span>
+                </div>
+              </Tooltip>
             );
           })}
         </div>

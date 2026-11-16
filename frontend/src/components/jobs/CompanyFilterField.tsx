@@ -156,9 +156,9 @@ export default function CompanyFilterField({ value, company, onChange }: Props) 
       {value && (
         <div className="border-primary/30 flex min-w-0 items-center gap-2 rounded-lg border bg-[var(--primary-light)] px-2 py-1.5">
           <CompanyFilterLogo company={company} size="md" />
-          <span className="text-primary min-w-0 flex-1 truncate text-sm font-medium" title={name}>
-            {name}
-          </span>
+          <Tooltip content={name} className="flex-1">
+            <span className="text-primary min-w-0 truncate text-sm font-medium">{name}</span>
+          </Tooltip>
           <Tooltip content="Show every company's jobs" className="shrink-0">
             <button
               type="button"
@@ -195,19 +195,20 @@ export default function CompanyFilterField({ value, company, onChange }: Props) 
           >
             {companies.map((c) => (
               <li key={c.id}>
-                <button
-                  type="button"
-                  onClick={() => pick(c)}
-                  title={`Show only jobs at ${c.name}`}
-                  className="flex w-full min-w-0 items-center gap-2 rounded px-2 py-1.5 text-left text-sm text-[var(--text)] transition-colors hover:bg-[var(--bg-secondary)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--primary)]"
-                >
-                  <CompanyFilterLogo company={c} size="sm" />
-                  <span className="min-w-0 flex-1 truncate">{c.name}</span>
-                  <span className="shrink-0 text-xs text-[var(--text-muted)]">
-                    {c.jobs.toLocaleString('en-IN')}
-                    <span className="sr-only"> {c.jobs === 1 ? 'job' : 'jobs'}</span>
-                  </span>
-                </button>
+                <Tooltip content={`Show only jobs at ${c.name}`}>
+                  <button
+                    type="button"
+                    onClick={() => pick(c)}
+                    className="flex w-full min-w-0 items-center gap-2 rounded px-2 py-1.5 text-left text-sm text-[var(--text)] transition-colors hover:bg-[var(--bg-secondary)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--primary)]"
+                  >
+                    <CompanyFilterLogo company={c} size="sm" />
+                    <span className="min-w-0 flex-1 truncate">{c.name}</span>
+                    <span className="shrink-0 text-xs text-[var(--text-muted)]">
+                      {c.jobs.toLocaleString('en-IN')}
+                      <span className="sr-only"> {c.jobs === 1 ? 'job' : 'jobs'}</span>
+                    </span>
+                  </button>
+                </Tooltip>
               </li>
             ))}
           </ul>

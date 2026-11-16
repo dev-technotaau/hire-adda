@@ -549,7 +549,7 @@ function FlowEditor({ flow, onChanged }: { flow: WaBotFlow; onChanged: () => voi
           leftIcon={<Save className="h-4 w-4" />}
           isLoading={saveMut.isPending}
           disabled={!!cancelError}
-          title={cancelError ?? undefined}
+          tooltip={cancelError ?? undefined}
           onClick={() => saveMut.mutate()}
         >
           Save flow

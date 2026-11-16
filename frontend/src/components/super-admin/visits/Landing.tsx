@@ -32,6 +32,7 @@ import {
   type FlowLink,
   type FlowNode,
 } from './viz';
+import Tooltip from '@/components/ui/Tooltip';
 
 /**
  * Landing pages: where visits begin, where they came from to begin there,
@@ -117,11 +118,13 @@ export default function Landing({ data, query }: { data: LandingReport; query: V
                 <th className={thNum}>Bounce</th>
                 <th className={thNum}>Pages</th>
                 <th className={thNum}>Time</th>
-                <th
-                  className={thNum}
-                  title="Went on to sign up, sign in, enquire, contact, pricing or checkout"
-                >
-                  Key pages
+                <th className={thNum}>
+                  <Tooltip
+                    content="Went on to sign up, sign in, enquire, contact, pricing or checkout"
+                    inline
+                  >
+                    Key pages
+                  </Tooltip>
                 </th>
                 <th className={thNum}>Converted</th>
                 <th className={th}>Mostly from</th>
@@ -135,14 +138,15 @@ export default function Landing({ data, query }: { data: LandingReport; query: V
                   className={`border-t border-[var(--border)] ${selected === r.key ? 'bg-[var(--primary-50)]' : ''}`}
                 >
                   <td className={`${td} max-w-[20rem]`}>
-                    <button
-                      type="button"
-                      onClick={() => setSelected(r.key)}
-                      className="block max-w-full truncate text-left font-medium text-[var(--primary)] hover:underline"
-                      title={r.key}
-                    >
-                      {r.key}
-                    </button>
+                    <Tooltip content={r.key} inline className="max-w-full">
+                      <button
+                        type="button"
+                        onClick={() => setSelected(r.key)}
+                        className="block max-w-full truncate text-left font-medium text-[var(--primary)] hover:underline"
+                      >
+                        {r.key}
+                      </button>
+                    </Tooltip>
                     <span className="text-[11px] text-[var(--text-muted)]">
                       {pageTypeLabel(r.pageType)}
                     </span>
@@ -179,11 +183,12 @@ export default function Landing({ data, query }: { data: LandingReport; query: V
                       <span className="block text-[var(--text-muted)]">{r.topSource}</span>
                     )}
                   </td>
-                  <td
-                    className={`${td} max-w-[14rem] truncate text-xs`}
-                    title={r.topNext ?? undefined}
-                  >
-                    {r.topNext ?? <span className="text-[var(--text-muted)]">left</span>}
+                  <td className={`${td} max-w-[14rem] truncate text-xs`}>
+                    <Tooltip content={r.topNext ?? undefined}>
+                      <span className="block truncate">
+                        {r.topNext ?? <span className="text-[var(--text-muted)]">left</span>}
+                      </span>
+                    </Tooltip>
                   </td>
                 </tr>
               ))}
@@ -244,9 +249,9 @@ function LandingReportPanel({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="text-xs text-[var(--text-muted)]">Landing page</p>
-          <h3 className="truncate text-lg font-semibold text-[var(--text)]" title={path}>
-            {path}
-          </h3>
+          <Tooltip content={path}>
+            <h3 className="truncate text-lg font-semibold text-[var(--text)]">{path}</h3>
+          </Tooltip>
         </div>
         <div className="flex gap-2">
           {query.by !== 'route' && (

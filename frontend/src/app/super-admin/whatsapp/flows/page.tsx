@@ -43,6 +43,7 @@ import FlowChoiceListsManager from '@/components/super-admin/whatsapp/FlowChoice
 import { superAdminWhatsappService as svc } from '@/services/super-admin-whatsapp.service';
 import { WA_FLOW_CATEGORIES, type WaFlow } from '@/types/whatsapp';
 import { cn } from '@/lib/utils';
+import Tooltip from '@/components/ui/Tooltip';
 
 /** Each ready-made form's icon (keys of the backend's FLOW_DATA_SOURCE_KEYS). */
 const SOURCE_ICON: Record<string, LucideIcon> = {
@@ -418,20 +419,24 @@ export default function FlowsPage() {
                         )}
                         {health && HealthIcon && (
                           // Meta's last word on sending it (asked again by Analytics)
-                          <span
-                            className={cn(
-                              'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold',
-                              health.tone,
-                            )}
-                            title={
+                          <Tooltip
+                            content={
                               f.healthCheckedAt
                                 ? `Meta, as of ${new Date(f.healthCheckedAt).toLocaleString()}`
                                 : undefined
                             }
+                            inline
                           >
-                            <HealthIcon className="h-3 w-3" aria-hidden="true" />
-                            {health.label}
-                          </span>
+                            <span
+                              className={cn(
+                                'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold',
+                                health.tone,
+                              )}
+                            >
+                              <HealthIcon className="h-3 w-3" aria-hidden="true" />
+                              {health.label}
+                            </span>
+                          </Tooltip>
                         )}
                       </div>
                       <p className="mt-0.5 font-mono text-[11px] text-[var(--text-muted)]">

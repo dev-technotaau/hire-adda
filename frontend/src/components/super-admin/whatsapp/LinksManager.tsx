@@ -26,6 +26,8 @@ import { usePermissions } from '@/hooks/use-permissions';
 import { PERM } from '@/constants/permissions';
 import { superAdminWhatsappService as svc } from '@/services/super-admin-whatsapp.service';
 import type { WaShortLink } from '@/types/whatsapp';
+import Tooltip from '@/components/ui/Tooltip';
+import Card from '@/components/ui/Card';
 
 const HTTP = /^https?:\/\/\S+$/i;
 
@@ -209,7 +211,9 @@ export default function LinksManager() {
         </div>
       )}
 
-      <div className="overflow-hidden rounded-xl border border-[var(--border)] bg-white">
+      {/* The shared card, padded like every admin table's: its toolbar sat
+        against the border, and the Export button was clipped */}
+      <Card padding="sm">
         {isLoading ? (
           <p className="flex items-center justify-center gap-2 p-8 text-sm text-[var(--text-muted)]">
             <Loader2 className="h-4 w-4 animate-spin" /> Loading links…
@@ -258,27 +262,29 @@ export default function LinksManager() {
                     {l.name && <p className="font-medium text-[var(--text)]">{l.name}</p>}
                     <div className="flex items-center gap-1">
                       <code className="text-xs text-[var(--text-secondary)]">/l/{l.code}</code>
-                      <button
-                        type="button"
-                        onClick={() => copy(l.url ?? `/l/${l.code}`, `url-${l.id}`, 'Link')}
-                        className="rounded p-1 text-[var(--text-muted)] hover:text-[var(--text)]"
-                        aria-label="Copy the link"
-                        title="Copy the link"
-                      >
-                        {copied === `url-${l.id}` ? (
-                          <Check className="h-3.5 w-3.5 text-emerald-500" />
-                        ) : (
-                          <Copy className="h-3.5 w-3.5" />
-                        )}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => copy(l.code, `code-${l.id}`, 'Code')}
-                        className="rounded px-1 text-[10px] font-medium text-[var(--text-muted)] hover:text-[var(--text)]"
-                        title="Copy the code, for a link button's value"
-                      >
-                        {copied === `code-${l.id}` ? 'Code copied' : 'Copy code'}
-                      </button>
+                      <Tooltip content="Copy the link" inline>
+                        <button
+                          type="button"
+                          onClick={() => copy(l.url ?? `/l/${l.code}`, `url-${l.id}`, 'Link')}
+                          className="rounded p-1 text-[var(--text-muted)] hover:text-[var(--text)]"
+                          aria-label="Copy the link"
+                        >
+                          {copied === `url-${l.id}` ? (
+                            <Check className="h-3.5 w-3.5 text-emerald-500" />
+                          ) : (
+                            <Copy className="h-3.5 w-3.5" />
+                          )}
+                        </button>
+                      </Tooltip>
+                      <Tooltip content="Copy the code, for a link button's value" inline>
+                        <button
+                          type="button"
+                          onClick={() => copy(l.code, `code-${l.id}`, 'Code')}
+                          className="rounded px-1 text-[10px] font-medium text-[var(--text-muted)] hover:text-[var(--text)]"
+                        >
+                          {copied === `code-${l.id}` ? 'Code copied' : 'Copy code'}
+                        </button>
+                      </Tooltip>
                     </div>
                   </div>
                 ),
@@ -414,7 +420,7 @@ export default function LinksManager() {
             ]}
           />
         )}
-      </div>
+      </Card>
 
       {editing && (
         <Modal

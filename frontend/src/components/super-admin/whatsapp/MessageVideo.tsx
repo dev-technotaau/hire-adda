@@ -5,6 +5,7 @@ import { Download, Loader2, Maximize, Pause, Play, Volume2, VolumeX } from 'luci
 import { cn } from '@/lib/utils';
 import { API } from '@/constants/api';
 import type { WaMessage } from '@/types/whatsapp';
+import Tooltip from '@/components/ui/Tooltip';
 
 interface MessageVideoProps {
   message: WaMessage;
@@ -149,16 +150,17 @@ export default function MessageVideo({ message, outbound }: MessageVideoProps) {
         </div>
 
         {/* Download affordance (top-right). */}
-        <a
-          href={src}
-          download={filename}
-          aria-label="Download video"
-          title="Download"
-          onClick={(e) => e.stopPropagation()}
-          className="absolute top-1.5 right-1.5 z-10 inline-flex items-center justify-center rounded-md bg-black/45 p-1.5 text-white opacity-80 transition-opacity hover:opacity-100"
-        >
-          <Download className="h-4 w-4" />
-        </a>
+        <Tooltip content="Download" inline className="absolute top-1.5 right-1.5 z-10">
+          <a
+            href={src}
+            download={filename}
+            aria-label="Download video"
+            onClick={(e) => e.stopPropagation()}
+            className="inline-flex items-center justify-center rounded-md bg-black/45 p-1.5 text-white opacity-80 transition-opacity hover:opacity-100"
+          >
+            <Download className="h-4 w-4" />
+          </a>
+        </Tooltip>
 
         {/* Controls overlay (visible on hover or while paused). */}
         <div
@@ -170,15 +172,19 @@ export default function MessageVideo({ message, outbound }: MessageVideoProps) {
         >
           {/* Center play / pause. */}
           <div className="flex flex-1 items-center justify-center">
-            <button
-              type="button"
-              onClick={togglePlay}
-              aria-label={isPlaying ? 'Pause' : 'Play'}
-              title={isPlaying ? 'Pause' : 'Play'}
-              className={cn(iconBtn, 'pointer-events-auto h-12 w-12 bg-black/45 hover:bg-black/60')}
-            >
-              {isPlaying ? <Pause className="h-6 w-6" /> : <Play className="ml-0.5 h-6 w-6" />}
-            </button>
+            <Tooltip content={isPlaying ? 'Pause' : 'Play'} inline>
+              <button
+                type="button"
+                onClick={togglePlay}
+                aria-label={isPlaying ? 'Pause' : 'Play'}
+                className={cn(
+                  iconBtn,
+                  'pointer-events-auto h-12 w-12 bg-black/45 hover:bg-black/60',
+                )}
+              >
+                {isPlaying ? <Pause className="h-6 w-6" /> : <Play className="ml-0.5 h-6 w-6" />}
+              </button>
+            </Tooltip>
           </div>
 
           {/* Bottom bar: seek + time + mute + fullscreen. */}
@@ -207,24 +213,26 @@ export default function MessageVideo({ message, outbound }: MessageVideoProps) {
                 {fmtTime(currentTime)} / {fmtTime(duration)}
               </span>
               <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={toggleMute}
-                  aria-label={muted ? 'Unmute' : 'Mute'}
-                  title={muted ? 'Unmute' : 'Mute'}
-                  className={cn(iconBtn, 'h-7 w-7')}
-                >
-                  {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
-                </button>
-                <button
-                  type="button"
-                  onClick={goFullscreen}
-                  aria-label="Fullscreen"
-                  title="Fullscreen"
-                  className={cn(iconBtn, 'h-7 w-7')}
-                >
-                  <Maximize className="h-4 w-4" />
-                </button>
+                <Tooltip content={muted ? 'Unmute' : 'Mute'} inline>
+                  <button
+                    type="button"
+                    onClick={toggleMute}
+                    aria-label={muted ? 'Unmute' : 'Mute'}
+                    className={cn(iconBtn, 'h-7 w-7')}
+                  >
+                    {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+                  </button>
+                </Tooltip>
+                <Tooltip content="Fullscreen" inline>
+                  <button
+                    type="button"
+                    onClick={goFullscreen}
+                    aria-label="Fullscreen"
+                    className={cn(iconBtn, 'h-7 w-7')}
+                  >
+                    <Maximize className="h-4 w-4" />
+                  </button>
+                </Tooltip>
               </div>
             </div>
           </div>

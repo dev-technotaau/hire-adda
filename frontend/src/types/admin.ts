@@ -211,6 +211,29 @@ export interface CreateUserRequest {
    */
   roleIds?: string[];
   permissions?: { permissionKey: string; effect?: 'ALLOW' | 'DENY' }[];
+  /**
+   * EMPLOYER only, and required for one: the company made with the account,
+   * checked as at sign-up. A name that resembles a company answers a 409
+   * COMPANY_IDENTITY_CONFLICT; sending again with `companyIntent: 'NEW'` and
+   * the acknowledged `confirmKeys` makes it as a separate business.
+   */
+  companyName?: string;
+  companyIntent?: 'NEW';
+  identityAcknowledged?: string[];
+}
+
+/** POST /super-admin/users answers with the new account */
+export interface CreatedUser {
+  id: string;
+  email: string;
+  role: CreateUserRequest['role'];
+  firstName: string;
+  lastName: string;
+  createdAt: string;
+  /** An employer's company, made with the account; null if it couldn't be (onboarding makes it) */
+  company?: { id: string; companyName: string } | null;
+  /** The password appears in a known breach (the account is made anyway) */
+  breachWarning?: string;
 }
 
 export interface UpdateUserProfileRequest {

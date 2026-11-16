@@ -3,6 +3,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { showToast } from '@/components/ui/Toast';
 import { superAdminWhatsappService as svc } from '@/services/super-admin-whatsapp.service';
+import Tooltip from '@/components/ui/Tooltip';
 
 /**
  * The contact fields as template tokens, each copied with a tap: what to type
@@ -27,15 +28,15 @@ export default function ContactFieldTokens() {
       {fields.map((f) => {
         const token = `{{attr.${f.key}}}`;
         return (
-          <button
-            key={f.key}
-            type="button"
-            title={`${f.label}: copy ${token}`}
-            onClick={() => copy(token)}
-            className="rounded border border-[var(--border)] bg-white px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)]"
-          >
-            {token}
-          </button>
+          <Tooltip key={f.key} content={`${f.label}: copy ${token}`} inline>
+            <button
+              type="button"
+              onClick={() => copy(token)}
+              className="rounded border border-[var(--border)] bg-white px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)]"
+            >
+              {token}
+            </button>
+          </Tooltip>
         );
       })}
     </p>

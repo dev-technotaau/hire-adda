@@ -6,6 +6,7 @@ import { fmtNum } from '@/components/super-admin/resume-insights/Overview';
 import { Panel } from '@/components/super-admin/search-insights/Overview';
 import type { AttributionReport, AttributionRow, EventsReport } from '@/types/conversions';
 import { Change, dayLabel, fmtInr, td, th } from './Overview';
+import Tooltip from '@/components/ui/Tooltip';
 
 const CATEGORY_LABEL: Record<string, string> = {
   conversion: 'Conversion',
@@ -141,11 +142,10 @@ export function Events({
                   <td className={`${td} text-xs`}>{r.role?.toLowerCase() ?? '—'}</td>
                   <td className={`${td} text-xs capitalize`}>{r.device ?? '—'}</td>
                   <td className={`${td} text-xs`}>{r.trafficSource}</td>
-                  <td
-                    className={`${td} max-w-[220px] truncate font-mono text-xs`}
-                    title={r.path ?? ''}
-                  >
-                    {r.path ?? '—'}
+                  <td className={`${td} max-w-[220px] truncate font-mono text-xs`}>
+                    <Tooltip content={r.path ?? ''}>
+                      <span className="block truncate">{r.path ?? '—'}</span>
+                    </Tooltip>
                   </td>
                   <td className={`${td} text-right text-xs tabular-nums`}>
                     {r.value !== null ? fmtInr(r.value) : '—'}
@@ -279,11 +279,10 @@ function AttributionTable({
             <tbody>
               {rows.map((r) => (
                 <tr key={r.key} className="border-t border-[var(--border)]">
-                  <td
-                    className={`${td} ${mono ? 'font-mono text-xs' : ''} max-w-[260px] truncate`}
-                    title={r.key}
-                  >
-                    {r.key}
+                  <td className={`${td} ${mono ? 'font-mono text-xs' : ''} max-w-[260px] truncate`}>
+                    <Tooltip content={r.key}>
+                      <span className="block truncate">{r.key}</span>
+                    </Tooltip>
                   </td>
                   <td className={`${td} text-right tabular-nums`}>{fmtNum(r.visits)}</td>
                   {shown.map((c) => (

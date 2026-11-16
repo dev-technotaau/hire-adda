@@ -28,6 +28,7 @@ import { ROUTES } from '@/constants/routes';
 import { superAdminWhatsappService as svc } from '@/services/super-admin-whatsapp.service';
 import { CAMPAIGN_STATUS_STYLE } from '@/components/super-admin/whatsapp/campaign-status-style';
 import type { WaCampaign } from '@/types/whatsapp';
+import Tooltip from '@/components/ui/Tooltip';
 
 // Build marker: WhatsApp release image rebuild (2026-06-29)
 
@@ -156,16 +157,12 @@ export default function SuperAdminWhatsappCampaignsPage() {
             through hundreds of completed rows. */}
         <div className="flex flex-wrap items-end gap-3 rounded-xl border border-[var(--border)] bg-white p-3">
           <div className="relative min-w-[220px] flex-1">
-            <Search
-              className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]"
-              aria-hidden="true"
-            />
             <Input
+              leftIcon={<Search className="h-4 w-4" aria-hidden="true" />}
               aria-label="Search campaigns by name"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search by name…"
-              className="pl-9"
             />
           </div>
           <div className="w-48">
@@ -278,20 +275,25 @@ export default function SuperAdminWhatsappCampaignsPage() {
                   </div>
                 </Link>
                 {removable && !archived && (
-                  <button
-                    type="button"
-                    onClick={() => void confirmRemove(c)}
-                    disabled={removeMut.isPending}
-                    aria-label={c.status === 'DRAFT' ? `Delete ${c.name}` : `Archive ${c.name}`}
-                    title={c.status === 'DRAFT' ? 'Delete draft' : 'Archive campaign'}
-                    className="shrink-0 rounded-md p-2 text-[var(--text-muted)] hover:bg-[var(--bg)] hover:text-[var(--error)] disabled:opacity-40"
+                  <Tooltip
+                    content={c.status === 'DRAFT' ? 'Delete draft' : 'Archive campaign'}
+                    inline
+                    className="shrink-0"
                   >
-                    {c.status === 'DRAFT' ? (
-                      <Trash2 className="h-4 w-4" />
-                    ) : (
-                      <Archive className="h-4 w-4" />
-                    )}
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => void confirmRemove(c)}
+                      disabled={removeMut.isPending}
+                      aria-label={c.status === 'DRAFT' ? `Delete ${c.name}` : `Archive ${c.name}`}
+                      className="rounded-md p-2 text-[var(--text-muted)] hover:bg-[var(--bg)] hover:text-[var(--error)] disabled:opacity-40"
+                    >
+                      {c.status === 'DRAFT' ? (
+                        <Trash2 className="h-4 w-4" />
+                      ) : (
+                        <Archive className="h-4 w-4" />
+                      )}
+                    </button>
+                  </Tooltip>
                 )}
               </div>
             );

@@ -3,6 +3,7 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { RowEdges } from '@/lib/sideways-scroll';
+import Tooltip from '@/components/ui/Tooltip';
 
 interface ScrollArrowsProps {
   /** From useSidewaysScroll: an arrow shows only on a side that hides content */
@@ -21,8 +22,10 @@ interface ScrollArrowsProps {
  * (Tabs: the arrow keys), and an extra tab stop beside a tablist would break that pattern.
  */
 function ScrollArrows({ edges, onScroll, size = 'md' }: ScrollArrowsProps) {
+  // Where an arrow sits, over an end of the row: set on its tooltip's wrapper
+  const place = 'absolute top-1/2 z-10 -translate-y-1/2 [@media(hover:none)]:hidden';
   const button = cn(
-    'absolute top-1/2 z-10 flex -translate-y-1/2 items-center justify-center rounded-full border border-[var(--border)] bg-white text-[var(--text-secondary)] shadow-md transition-colors hover:bg-[var(--bg-secondary)] hover:text-[var(--text)] [@media(hover:none)]:hidden',
+    'flex items-center justify-center rounded-full border border-[var(--border)] bg-white text-[var(--text-secondary)] shadow-md transition-colors hover:bg-[var(--bg-secondary)] hover:text-[var(--text)]',
     size === 'sm' ? 'h-6 w-6' : 'h-7 w-7',
   );
   const icon = size === 'sm' ? 'h-3.5 w-3.5' : 'h-4 w-4';
@@ -30,28 +33,30 @@ function ScrollArrows({ edges, onScroll, size = 'md' }: ScrollArrowsProps) {
   return (
     <>
       {edges.left && (
-        <button
-          type="button"
-          tabIndex={-1}
-          aria-hidden="true"
-          title="Scroll left"
-          onClick={() => onScroll(-1)}
-          className={cn(button, 'left-0')}
-        >
-          <ChevronLeft className={icon} />
-        </button>
+        <Tooltip content="Scroll left" className={cn(place, 'left-0')}>
+          <button
+            type="button"
+            tabIndex={-1}
+            aria-hidden="true"
+            onClick={() => onScroll(-1)}
+            className={button}
+          >
+            <ChevronLeft className={icon} />
+          </button>
+        </Tooltip>
       )}
       {edges.right && (
-        <button
-          type="button"
-          tabIndex={-1}
-          aria-hidden="true"
-          title="Scroll right"
-          onClick={() => onScroll(1)}
-          className={cn(button, 'right-0')}
-        >
-          <ChevronRight className={icon} />
-        </button>
+        <Tooltip content="Scroll right" className={cn(place, 'right-0')}>
+          <button
+            type="button"
+            tabIndex={-1}
+            aria-hidden="true"
+            onClick={() => onScroll(1)}
+            className={button}
+          >
+            <ChevronRight className={icon} />
+          </button>
+        </Tooltip>
       )}
     </>
   );

@@ -75,6 +75,7 @@ import { PERM } from '@/constants/permissions';
 import { ROUTES } from '@/constants/routes';
 import { useUrlParam } from '@/hooks/use-url-state';
 import { cn, formatCurrency } from '@/lib/utils';
+import Tooltip from '@/components/ui/Tooltip';
 
 /**
  * One Assisted Hiring request, worked end to end: the company and its
@@ -798,21 +799,22 @@ function IconButton({
   children: React.ReactNode;
 }) {
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      aria-label={label}
-      title={label}
-      className={cn(
-        'rounded p-1.5 text-[var(--text-muted)] transition-colors disabled:opacity-40',
-        danger
-          ? 'hover:bg-red-50 hover:text-red-600'
-          : 'hover:bg-[var(--bg-secondary)] hover:text-[var(--text)]',
-      )}
-    >
-      {children}
-    </button>
+    <Tooltip content={label} inline>
+      <button
+        type="button"
+        onClick={onClick}
+        disabled={disabled}
+        aria-label={label}
+        className={cn(
+          'rounded p-1.5 text-[var(--text-muted)] transition-colors disabled:opacity-40',
+          danger
+            ? 'hover:bg-red-50 hover:text-red-600'
+            : 'hover:bg-[var(--bg-secondary)] hover:text-[var(--text)]',
+        )}
+      >
+        {children}
+      </button>
+    </Tooltip>
   );
 }
 

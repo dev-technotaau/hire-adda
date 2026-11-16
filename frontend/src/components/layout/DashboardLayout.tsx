@@ -38,6 +38,14 @@ interface DashboardLayoutProps {
   requiredPermission?: string;
   /** Pass when any ONE of several permissions is sufficient. */
   requiredAnyPermission?: string[];
+  /**
+   * The page fills the screen below the header and scrolls inside itself (the
+   * WhatsApp inbox): the content area is exactly that tall, padded the same
+   * all round, and the page's root takes `flex-1` (and a `min-h-*` of its
+   * own) to fill it. A page sized with `calc(100dvh - …)` instead missed the
+   * header's border and the Back to top room, and the whole page scrolled.
+   */
+  fitScreen?: boolean;
 }
 
 export default function DashboardLayout({
@@ -45,6 +53,7 @@ export default function DashboardLayout({
   requiredRole,
   requiredPermission,
   requiredAnyPermission,
+  fitScreen = false,
 }: DashboardLayoutProps) {
   const { user, isAuthenticated, isLoading } = useAuth();
   const { can, canAny, isSuperAdmin, isLoading: permissionsLoading } = usePermissions();
@@ -135,11 +144,17 @@ export default function DashboardLayout({
         {/* Extra bottom padding (pb-20 at every breakpoint, set after each p-* so
             the responsive shorthand can't override it) keeps the last row of
             content — pagination especially — clear of the fixed BackToTop button
-            in the bottom-right corner. */}
+            in the bottom-right corner. A fitScreen page never scrolls the window
+            (BackToTop shows from 400px down), so it is padded evenly instead, and
+            the area is the screen less the header (h-20 and its 1px border). */}
         {/* Dashboards show personal data: recordings and heatmaps keep a
             placeholder for every text in here (lib/analytics/privacy.ts) */}
         <main
-          className="flex flex-1 flex-col overflow-x-hidden p-4 pb-20 sm:p-6 sm:pb-20 lg:p-8 lg:pb-20"
+          className={
+            fitScreen
+              ? 'flex h-[calc(100dvh-5rem-1px)] flex-1 flex-col overflow-x-hidden p-4 sm:p-6 lg:p-8'
+              : 'flex flex-1 flex-col overflow-x-hidden p-4 pb-20 sm:p-6 sm:pb-20 lg:p-8 lg:pb-20'
+          }
           {...PRIVATE}
         >
           {/* Meta's warnings about the WhatsApp number, for anyone who works its

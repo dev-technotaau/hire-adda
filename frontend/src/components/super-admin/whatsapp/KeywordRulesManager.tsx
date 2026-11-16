@@ -15,6 +15,7 @@ import { DataTable } from '@/components/ui/data-table';
 import KeywordRuleModal from './KeywordRuleModal';
 import { useTemplatesByIds } from './TemplatePicker';
 import { agentNameById, useWaAgents } from './wa-agents';
+import Card from '@/components/ui/Card';
 
 const MATCH_TYPE_LABEL: Record<WaKeywordRule['matchType'], string> = {
   exact: 'Exact',
@@ -128,7 +129,9 @@ export default function KeywordRulesManager() {
         matches answers, and nothing after it runs.
       </p>
 
-      <div className="overflow-hidden rounded-xl border border-[var(--border)] bg-white">
+      {/* The shared card, padded like every admin table's: its toolbar sat
+        against the border, and the Export button was clipped */}
+      <Card padding="sm">
         {isLoading && (
           <p className="flex items-center justify-center gap-2 p-8 text-sm text-[var(--text-muted)]">
             <Loader2 className="h-4 w-4 animate-spin" /> Loading rules…
@@ -285,7 +288,7 @@ export default function KeywordRulesManager() {
             ]}
           />
         )}
-      </div>
+      </Card>
 
       {creating && (
         <KeywordRuleModal

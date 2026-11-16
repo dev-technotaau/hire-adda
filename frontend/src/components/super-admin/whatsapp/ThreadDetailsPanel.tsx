@@ -66,6 +66,7 @@ import { CAPI_EVENT_LABEL } from '@/lib/wa-marketing-messages';
 import { canResendToMeta, formatConversionValue } from '@/lib/wa-conversions';
 import { useConversionCurrency } from '@/hooks/use-conversion-currency';
 import ConversionMetaBadge from './ConversionMetaBadge';
+import Tooltip from '@/components/ui/Tooltip';
 
 function agentLabel(a: WaAgent): string {
   const name = [a.firstName, a.lastName].filter(Boolean).join(' ').trim();
@@ -454,13 +455,14 @@ function ContactCard({
                 and the only affordance was Copy — so calling meant copy, switch
                 app, paste. On a desktop with a softphone or a handset this is one
                 tap. The number is E.164 and already dialable as-is. */}
-            <a
-              href={`tel:${phone}`}
-              className="min-w-0 flex-1 truncate text-[11px] text-[var(--text-secondary)] hover:text-[var(--primary)] hover:underline"
-              title={`Call ${phone}`}
-            >
-              {phone}
-            </a>
+            <Tooltip content={`Call ${phone}`} className="flex-1">
+              <a
+                href={`tel:${phone}`}
+                className="min-w-0 truncate text-[11px] text-[var(--text-secondary)] hover:text-[var(--primary)] hover:underline"
+              >
+                {phone}
+              </a>
+            </Tooltip>
             <IconButton onClick={() => copyText(phone)} label="Copy phone number">
               <Copy className="h-3.5 w-3.5" />
             </IconButton>
@@ -491,12 +493,11 @@ function ContactCard({
         {contact.waUserId && (
           <div className="flex items-center gap-1">
             <Fingerprint className="h-3 w-3 shrink-0 text-[var(--text-muted)]" />
-            <span
-              className="min-w-0 flex-1 truncate font-mono text-[10px] text-[var(--text-muted)]"
-              title="Meta's user ID for this customer"
-            >
-              {contact.waUserId}
-            </span>
+            <Tooltip content="Meta's user ID for this customer" className="flex-1">
+              <span className="min-w-0 truncate font-mono text-[10px] text-[var(--text-muted)]">
+                {contact.waUserId}
+              </span>
+            </Tooltip>
             <IconButton onClick={() => copyText(contact.waUserId ?? '')} label="Copy user ID">
               <Copy className="h-3.5 w-3.5" />
             </IconButton>
@@ -510,30 +511,32 @@ function ContactCard({
         {region && (
           <div className="flex items-center gap-1.5">
             <Globe className="h-3 w-3 shrink-0 text-[var(--text-muted)]" />
-            <span
-              className="min-w-0 flex-1 truncate text-[11px] text-[var(--text-secondary)]"
-              title={
+            <Tooltip
+              content={
                 region.multiZone
                   ? `${region.country} spans several time zones — no local time can be inferred from the number alone`
                   : `Estimated from the +${region.code} calling code; the number may be roaming or ported`
               }
+              className="flex-1"
             >
-              {region.country}
-              {localTime && (
-                <>
-                  {' · '}
-                  <span className={cn(unsociable && 'font-medium text-amber-700')}>
-                    {localTime} local
+              <span className="min-w-0 truncate text-[11px] text-[var(--text-secondary)]">
+                {region.country}
+                {localTime && (
+                  <>
+                    {' · '}
+                    <span className={cn(unsociable && 'font-medium text-amber-700')}>
+                      {localTime} local
+                    </span>
+                  </>
+                )}
+                {region.languages.length > 0 && (
+                  <span className="text-[var(--text-muted)]">
+                    {' · '}
+                    {region.languages.join('/').toUpperCase()}
                   </span>
-                </>
-              )}
-              {region.languages.length > 0 && (
-                <span className="text-[var(--text-muted)]">
-                  {' · '}
-                  {region.languages.join('/').toUpperCase()}
-                </span>
-              )}
-            </span>
+                )}
+              </span>
+            </Tooltip>
           </div>
         )}
         {/* Advisory, never a block: a customer who wrote to US first is owed a
@@ -584,15 +587,16 @@ function ContactCard({
             >
               Score
             </span>
-            <button
-              type="button"
-              aria-describedby="wa-contact-score"
-              onClick={() => setRecordOpen(true)}
-              title="Why: the contact record"
-              className="text-sm font-semibold text-[var(--text)] tabular-nums hover:underline"
-            >
-              {contact.score}
-            </button>
+            <Tooltip content="Why: the contact record" inline>
+              <button
+                type="button"
+                aria-describedby="wa-contact-score"
+                onClick={() => setRecordOpen(true)}
+                className="text-sm font-semibold text-[var(--text)] tabular-nums hover:underline"
+              >
+                {contact.score}
+              </button>
+            </Tooltip>
           </div>
         )}
 
@@ -874,28 +878,30 @@ function ContactHistory({ contactId }: { contactId: string }) {
             <span className="min-w-0 flex-1 truncate text-[var(--text)]">
               {r.campaign?.name ?? 'Campaign'}
             </span>
-            <span
-              className={cn(
-                'shrink-0 rounded-full px-1.5 py-px text-[9px] font-semibold',
-                r.status === 'FAILED'
-                  ? 'bg-red-100 text-red-700'
-                  : r.repliedAt
-                    ? 'bg-emerald-100 text-emerald-700'
-                    : r.clickedAt
-                      ? 'bg-sky-100 text-sky-700'
-                      : 'bg-[var(--bg)] text-[var(--text-muted)]',
-              )}
-              // The error code, not just "FAILED" — the two most common reasons
-              // (a closed window, a marketing cap) call for different actions.
-              title={
+            <Tooltip
+              content={
                 r.errorCode ??
                 (r.clickedAt
                   ? `Clicked a link ${new Date(r.clickedAt).toLocaleString('en-IN')}`
                   : undefined)
               }
+              inline
             >
-              {r.repliedAt ? 'replied' : r.clickedAt ? 'clicked' : r.status.toLowerCase()}
-            </span>
+              <span
+                className={cn(
+                  'shrink-0 rounded-full px-1.5 py-px text-[9px] font-semibold',
+                  r.status === 'FAILED'
+                    ? 'bg-red-100 text-red-700'
+                    : r.repliedAt
+                      ? 'bg-emerald-100 text-emerald-700'
+                      : r.clickedAt
+                        ? 'bg-sky-100 text-sky-700'
+                        : 'bg-[var(--bg)] text-[var(--text-muted)]',
+                )}
+              >
+                {r.repliedAt ? 'replied' : r.clickedAt ? 'clicked' : r.status.toLowerCase()}
+              </span>
+            </Tooltip>
           </div>
         ))}
 

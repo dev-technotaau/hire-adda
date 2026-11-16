@@ -39,6 +39,7 @@ import {
 } from 'react';
 import { toast as sonner, Toaster as SonnerToaster, type ExternalToast } from 'sonner';
 import { Check, Copy, Info, Loader2, TriangleAlert, X } from 'lucide-react';
+import Tooltip from '@/components/ui/Tooltip';
 
 type Tone = 'success' | 'error' | 'warning' | 'info' | 'loading';
 
@@ -229,26 +230,28 @@ function ToastCard({
         {(isError || closable) && (
           <div className="flex shrink-0 items-center gap-0.5">
             {isError && (
-              <button
-                type="button"
-                className="ha-toast-icon-button"
-                onClick={copyDetails}
-                aria-label={copied ? 'Copied' : 'Copy error details'}
-                title={copied ? 'Copied' : 'Copy error details'}
-              >
-                {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-              </button>
+              <Tooltip content={copied ? 'Copied' : 'Copy error details'}>
+                <button
+                  type="button"
+                  className="ha-toast-icon-button"
+                  onClick={copyDetails}
+                  aria-label={copied ? 'Copied' : 'Copy error details'}
+                >
+                  {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                </button>
+              </Tooltip>
             )}
             {closable && (
-              <button
-                type="button"
-                className="ha-toast-icon-button"
-                onClick={close}
-                aria-label="Dismiss notification"
-                title="Dismiss"
-              >
-                <X className="h-4 w-4" />
-              </button>
+              <Tooltip content="Dismiss">
+                <button
+                  type="button"
+                  className="ha-toast-icon-button"
+                  onClick={close}
+                  aria-label="Dismiss notification"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </Tooltip>
             )}
           </div>
         )}

@@ -19,6 +19,7 @@ import {
   th,
   thNum,
 } from './viz';
+import Tooltip from '@/components/ui/Tooltip';
 
 /**
  * Entry points and calls to action: how people reach the sign-up, sign-in,
@@ -235,18 +236,22 @@ export default function EntryPoints({ data }: { data: EntryPointsReport }) {
               {data.ctas.map((c, i) => (
                 <tr key={i} className="border-t border-[var(--border)]">
                   <td className={`${td} max-w-[18rem]`}>
-                    <span className="block truncate font-medium" title={c.label ?? c.cta ?? ''}>
-                      {c.label ?? c.cta ?? 'A link or button'}
-                    </span>
+                    <Tooltip content={c.label ?? c.cta ?? ''}>
+                      <span className="block truncate font-medium">
+                        {c.label ?? c.cta ?? 'A link or button'}
+                      </span>
+                    </Tooltip>
                     <span className="text-[11px] text-[var(--text-muted)]">
                       {[c.cta && `marked ${c.cta}`, c.place].filter(Boolean).join(' · ')}
                     </span>
                   </td>
                   <td className={`${td} text-xs`}>{pageTypeLabel(c.fromType)}</td>
                   <td className={`${td} max-w-[14rem] text-xs`}>
-                    <span className="block truncate" title={c.topTarget ?? undefined}>
-                      {c.topTarget ?? pageTypeLabel(c.toType)}
-                    </span>
+                    <Tooltip content={c.topTarget ?? undefined}>
+                      <span className="block truncate">
+                        {c.topTarget ?? pageTypeLabel(c.toType)}
+                      </span>
+                    </Tooltip>
                   </td>
                   <td className={tdNum}>{fmtNum(c.navigations)}</td>
                   <td className={tdNum}>{fmtNum(c.sessions)}</td>

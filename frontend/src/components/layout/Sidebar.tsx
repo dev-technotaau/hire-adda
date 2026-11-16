@@ -2068,7 +2068,9 @@ export default function Sidebar() {
   return (
     <aside
       className={cn(
-        'sticky top-18 hidden h-[calc(100dvh-4.5rem)] flex-col border-r border-[var(--border)] bg-white transition-all duration-300 lg:flex',
+        // Under the header (DashboardHeader: h-20 and a 1px border). 4.5rem left
+        // the sidebar 9px taller than the screen, so every dashboard page scrolled
+        'sticky top-[calc(5rem+1px)] hidden h-[calc(100dvh-5rem-1px)] flex-col border-r border-[var(--border)] bg-white transition-all duration-300 lg:flex',
         sidebarCollapsed ? 'w-16' : 'w-64',
       )}
     >
@@ -2349,16 +2351,17 @@ function NavCounterBadge({ counters }: { counters: NavCounterKey[] }) {
   const { total, label, tone } = useCounterTotal(counters);
   if (total <= 0) return null;
   return (
-    <span
-      title={label}
-      className={cn(
-        'ml-2 inline-flex min-w-[20px] items-center justify-center rounded-full px-1.5 py-0.5 text-[10px] font-bold text-white',
-        tone === 'attention' ? 'bg-amber-500' : 'bg-primary',
-      )}
-    >
-      <span aria-hidden="true">{total > 99 ? '99+' : total}</span>
-      <span className="sr-only">, {label}</span>
-    </span>
+    <Tooltip content={label} inline className="ml-2">
+      <span
+        className={cn(
+          'inline-flex min-w-[20px] items-center justify-center rounded-full px-1.5 py-0.5 text-[10px] font-bold text-white',
+          tone === 'attention' ? 'bg-amber-500' : 'bg-primary',
+        )}
+      >
+        <span aria-hidden="true">{total > 99 ? '99+' : total}</span>
+        <span className="sr-only">, {label}</span>
+      </span>
+    </Tooltip>
   );
 }
 
@@ -2370,15 +2373,16 @@ function GroupCounterBadge({ items }: { items: NavItem[] }) {
   const { total, label, tone } = useCounterTotal(items);
   if (total <= 0) return null;
   return (
-    <span
-      title={label}
-      className={cn(
-        'inline-flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[9px] font-bold text-white',
-        tone === 'attention' ? 'bg-amber-500' : 'bg-primary',
-      )}
-    >
-      <span aria-hidden="true">{total > 99 ? '99+' : total}</span>
-      <span className="sr-only">{label}</span>
-    </span>
+    <Tooltip content={label} inline>
+      <span
+        className={cn(
+          'inline-flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[9px] font-bold text-white',
+          tone === 'attention' ? 'bg-amber-500' : 'bg-primary',
+        )}
+      >
+        <span aria-hidden="true">{total > 99 ? '99+' : total}</span>
+        <span className="sr-only">{label}</span>
+      </span>
+    </Tooltip>
   );
 }

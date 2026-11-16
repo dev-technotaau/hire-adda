@@ -37,6 +37,7 @@ import {
 } from '@/hooks/use-url-state';
 import { cn, formatRelativeDate } from '@/lib/utils';
 import { ROLE_LABEL, type TeamRole } from '@/constants/team-permissions';
+import Tooltip from '@/components/ui/Tooltip';
 
 const FILTERS: Array<{ key: SaTeamFilter; label: string }> = [
   { key: 'all', label: 'All companies' },
@@ -224,12 +225,11 @@ export default function SuperAdminTeamsPage() {
               {row.multiSeat ? 'Over the seat limit' : 'No team plan'}
             </Badge>
           ) : row.ownerHasActivePlan ? (
-            <p
-              className="mt-1 truncate text-xs text-[var(--text-muted)]"
-              title={row.planNames.join(', ')}
-            >
-              {row.planNames.join(', ')}
-            </p>
+            <Tooltip content={row.planNames.join(', ')}>
+              <p className="mt-1 truncate text-xs text-[var(--text-muted)]">
+                {row.planNames.join(', ')}
+              </p>
+            </Tooltip>
           ) : (
             <Badge variant="neutral" size="sm" className="mt-1">
               <AlertCircle className="mr-1 h-3 w-3" /> No plan

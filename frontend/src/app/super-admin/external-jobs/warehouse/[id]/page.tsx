@@ -68,6 +68,7 @@ import {
   STAGED_REASON_LABEL,
 } from '@/components/super-admin/external-jobs/labels';
 import DatePicker from '@/components/ui/DatePicker';
+import Tooltip from '@/components/ui/Tooltip';
 
 const R = ROUTES.SUPER_ADMIN;
 
@@ -479,13 +480,17 @@ export default function RecordPage() {
                 {d.clusterMembers.map((m) => (
                   <li key={m.id} className="flex items-center gap-2">
                     <StatusBadge value={m.state} />
-                    <Link
-                      href={R.XJ_RECORD(m.id)}
-                      className={m.id === r.id ? 'font-semibold' : 'hover:underline'}
-                      title={m.displayTitle && m.displayTitle !== m.title ? m.title : undefined}
+                    <Tooltip
+                      content={m.displayTitle && m.displayTitle !== m.title ? m.title : undefined}
+                      inline
                     >
-                      {m.displayTitle ?? m.title}
-                    </Link>
+                      <Link
+                        href={R.XJ_RECORD(m.id)}
+                        className={m.id === r.id ? 'font-semibold' : 'hover:underline'}
+                      >
+                        {m.displayTitle ?? m.title}
+                      </Link>
+                    </Tooltip>
                     <span className="text-xs text-[var(--text-muted)]">{m.source.key}</span>
                   </li>
                 ))}

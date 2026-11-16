@@ -13,6 +13,7 @@ import { usePermissions } from '@/hooks/use-permissions';
 import { PERM } from '@/constants/permissions';
 import { ContactFieldsList, ContactScorePanel } from './ContactFieldsPanel';
 import type { WaConsentEvidence, WaContact, WaOptInStatus } from '@/types/whatsapp';
+import Tooltip from '@/components/ui/Tooltip';
 
 /** How a consent EVENT type reads to someone who did not build the system. */
 const CONSENT_TYPE_LABEL: Record<string, string> = {
@@ -255,12 +256,11 @@ export default function ContactDetailsDrawer({
                 'Number not shared by WhatsApp'}
             </p>
             {c.waUserId && (
-              <p
-                className="truncate font-mono text-[11px] text-[var(--text-muted)]"
-                title="Meta's user ID for this customer"
-              >
-                {c.waUserId}
-              </p>
+              <Tooltip content="Meta's user ID for this customer">
+                <p className="truncate font-mono text-[11px] text-[var(--text-muted)]">
+                  {c.waUserId}
+                </p>
+              </Tooltip>
             )}
           </div>
           <div className="flex shrink-0 items-center gap-2">

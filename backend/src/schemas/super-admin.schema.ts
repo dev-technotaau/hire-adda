@@ -54,31 +54,43 @@ export const updateConfigSchema = z.object({
 
 /** See the note on `createAdminSchema` about where the password policy lives. */
 export const createUserSchema = z.object({
-  body: z.object({
-    email: z.string().email('Invalid email'),
-    password: z.string().min(8).max(128),
-    firstName: z.string().min(1).max(50),
-    lastName: z.string().min(1).max(50),
-    // `ADMIN` is accepted by the schema but refused at the service unless the
-    // CALLER is a super-admin (see `denyAdminRoleBody` + createUser's actor
-    // check) — `users.create` alone must never mint a peer admin.
-    role: z.enum(['CANDIDATE', 'EMPLOYER', 'ADMIN']),
-    mobileNumber: e164Phone.optional(),
+  body: z
+    .object({
+      email: z.string().email('Invalid email'),
+      password: z.string().min(8).max(128),
+      firstName: z.string().min(1).max(50),
+      lastName: z.string().min(1).max(50),
+      // `ADMIN` is accepted by the schema but refused at the service unless the
+      // CALLER is a super-admin (see `denyAdminRoleBody` + createUser's actor
+      // check) — `users.create` alone must never mint a peer admin.
+      role: z.enum(['CANDIDATE', 'EMPLOYER', 'ADMIN']),
+      mobileNumber: e164Phone.optional(),
 
-    // Initial access, honoured only when `role === 'ADMIN'`. Same shape and
-    // same pre-write validation as `createAdminSchema`, so the two paths
-    // that can produce an admin account behave identically.
-    roleIds: z.array(z.string().uuid()).max(50).optional(),
-    permissions: z
-      .array(
-        z.object({
-          permissionKey: z.string().min(1).max(120),
-          effect: z.enum(['ALLOW', 'DENY']).optional(),
-        })
-      )
-      .max(500)
-      .optional(),
-  }),
+      // An employer's own company, made with the account and checked as at
+      // sign-up (services/new-employer-company.ts). `companyIntent` and
+      // `identityAcknowledged` answer the 409 when it resembles a company.
+      companyName: z.string().trim().min(1).max(200).optional(),
+      companyIntent: z.literal('NEW').optional(),
+      identityAcknowledged: z.array(z.string().max(80)).max(20).optional(),
+
+      // Initial access, honoured only when `role === 'ADMIN'`. Same shape and
+      // same pre-write validation as `createAdminSchema`, so the two paths
+      // that can produce an admin account behave identically.
+      roleIds: z.array(z.string().uuid()).max(50).optional(),
+      permissions: z
+        .array(
+          z.object({
+            permissionKey: z.string().min(1).max(120),
+            effect: z.enum(['ALLOW', 'DENY']).optional(),
+          })
+        )
+        .max(500)
+        .optional(),
+    })
+    .refine((b) => b.role !== 'EMPLOYER' || Boolean(b.companyName), {
+      path: ['companyName'],
+      message: 'Enter the company name: an employer account is made with its company',
+    }),
 });
 
 export const updateUserProfileSchema = z.object({

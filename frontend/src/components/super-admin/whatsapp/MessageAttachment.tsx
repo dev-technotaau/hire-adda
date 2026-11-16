@@ -15,6 +15,7 @@ import type { WaMessage } from '@/types/whatsapp';
 import MessageImage from './MessageImage';
 import MessageVideo from './MessageVideo';
 import MessageAudio from './MessageAudio';
+import Tooltip from '@/components/ui/Tooltip';
 
 interface MessageAttachmentProps {
   message: WaMessage;
@@ -134,13 +135,11 @@ export default function MessageAttachment({
       >
         <span className="text-[var(--text-muted)]">{iconForMime(message.mediaMime)}</span>
         <div className="min-w-0 flex-1">
-          <p
-            dir="auto"
-            className="truncate text-sm font-medium text-[var(--text)]"
-            title={filename}
-          >
-            {filename}
-          </p>
+          <Tooltip content={filename}>
+            <p dir="auto" className="truncate text-sm font-medium text-[var(--text)]">
+              {filename}
+            </p>
+          </Tooltip>
           <p className="text-xs text-[var(--text-muted)]">
             {[message.mediaMime?.split('/')[1]?.toUpperCase(), sizeLabel]
               .filter(Boolean)
@@ -153,18 +152,19 @@ export default function MessageAttachment({
             <p className="text-xs text-amber-600">Not archived — may no longer be available</p>
           )}
         </div>
-        <a
-          href={src}
-          download={filename}
-          aria-label="Download"
-          title="Download"
-          className={cn(
-            'inline-flex shrink-0 items-center justify-center rounded-md border border-[var(--border)] p-2',
-            'text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-secondary)] hover:text-[var(--text)]',
-          )}
-        >
-          <Download className="h-4 w-4" />
-        </a>
+        <Tooltip content="Download" inline className="shrink-0">
+          <a
+            href={src}
+            download={filename}
+            aria-label="Download"
+            className={cn(
+              'inline-flex items-center justify-center rounded-md border border-[var(--border)] p-2',
+              'text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-secondary)] hover:text-[var(--text)]',
+            )}
+          >
+            <Download className="h-4 w-4" />
+          </a>
+        </Tooltip>
       </div>
       {caption && (
         <p

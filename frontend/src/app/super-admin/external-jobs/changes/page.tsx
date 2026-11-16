@@ -29,6 +29,7 @@ import {
   useRouteOptions,
   useSourceOptions,
 } from '@/components/super-admin/external-jobs/ui';
+import Tooltip from '@/components/ui/Tooltip';
 
 const R = ROUTES.SUPER_ADMIN;
 
@@ -248,9 +249,9 @@ export default function ChangesPage() {
                   </span>
                 ))}
                 <StatusBadge value={c.status} />
-                <span className="text-xs text-[var(--text-muted)]" title={fmtDateTime(c.createdAt)}>
-                  {fmtAgo(c.createdAt)}
-                </span>
+                <Tooltip content={fmtDateTime(c.createdAt)} inline>
+                  <span className="text-xs text-[var(--text-muted)]">{fmtAgo(c.createdAt)}</span>
+                </Tooltip>
               </div>
             </div>
             <div className="mt-3">

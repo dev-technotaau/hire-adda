@@ -5,6 +5,7 @@ import { Play, Pause, Mic, Music2, Download } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { API } from '@/constants/api';
 import type { WaMessage } from '@/types/whatsapp';
+import Tooltip from '@/components/ui/Tooltip';
 
 interface MessageAudioProps {
   message: WaMessage;
@@ -130,34 +131,36 @@ export default function MessageAudio({ message, outbound }: MessageAudioProps) {
   );
 
   const PlayPauseButton = (
-    <button
-      type="button"
-      onClick={togglePlay}
-      aria-label={isPlaying ? 'Pause' : 'Play'}
-      title={isPlaying ? 'Pause' : 'Play'}
-      className={cn(
-        'inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-colors',
-        btnBase,
-      )}
-    >
-      {isPlaying ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4 translate-x-px" />}
-    </button>
+    <Tooltip content={isPlaying ? 'Pause' : 'Play'} inline className="shrink-0">
+      <button
+        type="button"
+        onClick={togglePlay}
+        aria-label={isPlaying ? 'Pause' : 'Play'}
+        className={cn(
+          'inline-flex h-9 w-9 items-center justify-center rounded-full transition-colors',
+          btnBase,
+        )}
+      >
+        {isPlaying ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4 translate-x-px" />}
+      </button>
+    </Tooltip>
   );
 
   const DownloadButton = (
-    <a
-      href={src}
-      download={filename}
-      aria-label="Download"
-      title="Download"
-      onClick={(e) => e.stopPropagation()}
-      className={cn(
-        'inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md transition-colors',
-        dlBtn,
-      )}
-    >
-      <Download className="h-3.5 w-3.5" />
-    </a>
+    <Tooltip content="Download" inline className="shrink-0">
+      <a
+        href={src}
+        download={filename}
+        aria-label="Download"
+        onClick={(e) => e.stopPropagation()}
+        className={cn(
+          'inline-flex h-7 w-7 items-center justify-center rounded-md transition-colors',
+          dlBtn,
+        )}
+      >
+        <Download className="h-3.5 w-3.5" />
+      </a>
+    </Tooltip>
   );
 
   // ── VOICE NOTE VARIANT ─────────────────────────────────────────────────────
@@ -232,15 +235,16 @@ export default function MessageAudio({ message, outbound }: MessageAudioProps) {
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
             <Music2 className={cn('h-3.5 w-3.5 shrink-0', accent)} />
-            <p
-              className={cn(
-                'truncate text-sm font-medium',
-                outbound ? 'text-white' : 'text-[var(--text)]',
-              )}
-              title={filename}
-            >
-              {filename}
-            </p>
+            <Tooltip content={filename}>
+              <p
+                className={cn(
+                  'truncate text-sm font-medium',
+                  outbound ? 'text-white' : 'text-[var(--text)]',
+                )}
+              >
+                {filename}
+              </p>
+            </Tooltip>
           </div>
           {/* Thin linear progress / seek bar. */}
           <div

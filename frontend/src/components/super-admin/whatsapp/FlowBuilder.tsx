@@ -90,6 +90,7 @@ import {
   type FlowOption,
   type FlowScreen,
 } from '@/lib/wa-flow-json';
+import Tooltip from '@/components/ui/Tooltip';
 
 /** What each kind is called here, and its icon */
 export const FIELD_KIND_INFO: Record<FlowFieldKind, { label: string; icon: LucideIcon }> = {
@@ -446,19 +447,20 @@ function IconButton({
   destructive?: boolean;
 }) {
   return (
-    <button
-      type="button"
-      aria-label={label}
-      title={label}
-      onClick={onClick}
-      disabled={disabled}
-      className={cn(
-        'rounded-md p-1.5 text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-secondary)] hover:text-[var(--text)] disabled:pointer-events-none disabled:opacity-40',
-        destructive && 'hover:text-red-700',
-      )}
-    >
-      <Icon className="h-4 w-4" aria-hidden="true" />
-    </button>
+    <Tooltip content={label} inline>
+      <button
+        type="button"
+        aria-label={label}
+        onClick={onClick}
+        disabled={disabled}
+        className={cn(
+          'rounded-md p-1.5 text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-secondary)] hover:text-[var(--text)] disabled:pointer-events-none disabled:opacity-40',
+          destructive && 'hover:text-red-700',
+        )}
+      >
+        <Icon className="h-4 w-4" aria-hidden="true" />
+      </button>
+    </Tooltip>
   );
 }
 

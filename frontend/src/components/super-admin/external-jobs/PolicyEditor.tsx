@@ -14,6 +14,7 @@ import type {
   SourcePolicyPatch,
 } from '@/types/external-jobs';
 import { CountTabs, Notice, inputCls, textareaCls } from './ui';
+import Tooltip from '@/components/ui/Tooltip';
 
 /**
  * The policy tabs of master §9.1 (free-routes §3.13): a route's defaults or
@@ -618,9 +619,9 @@ function PolicyField({
       <div className="mb-1.5 flex items-start justify-between gap-2">
         <span className="text-sm font-medium text-[var(--text)]">{spec.label}</span>
         {effective !== undefined && (
-          <span className="shrink-0 text-xs text-[var(--text-muted)]" title="In force now">
-            Now: {show(effective)}
-          </span>
+          <Tooltip content="In force now" inline className="shrink-0">
+            <span className="text-xs text-[var(--text-muted)]">Now: {show(effective)}</span>
+          </Tooltip>
         )}
       </div>
       <Control spec={spec} value={value} onChange={onChange} disabled={disabled} />

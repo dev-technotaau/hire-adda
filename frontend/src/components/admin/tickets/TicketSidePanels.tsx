@@ -38,6 +38,7 @@ import { TICKET_PRIORITY_LABELS } from '@/types/ticket';
 import type { SupportTicket, TicketCategory, TicketPriority } from '@/types/ticket';
 import type { ApiError } from '@/types/api';
 import { slaInfo, SLA_TONE_CLASS } from './sla';
+import Tooltip from '@/components/ui/Tooltip';
 
 const err = (fallback: string) => (e: unknown) =>
   showToast.error((e as unknown as ApiError)?.message || fallback);
@@ -83,15 +84,16 @@ export function SourcePanel({ ticket }: { ticket: SupportTicket }) {
         {ticket.sourceForm && <Row label="Form">{ticket.sourceForm.replace(/-/g, ' ')}</Row>}
         {ticket.sourceUrl && (
           <Row label="Page">
-            <a
-              href={ticket.sourceUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-primary inline-flex items-center gap-1 hover:underline"
-              title={ticket.sourcePageTitle || ticket.sourceUrl}
-            >
-              {pathOf(ticket.sourceUrl)} <ExternalLink className="h-3 w-3 shrink-0" />
-            </a>
+            <Tooltip content={ticket.sourcePageTitle || ticket.sourceUrl} inline>
+              <a
+                href={ticket.sourceUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-primary inline-flex items-center gap-1 hover:underline"
+              >
+                {pathOf(ticket.sourceUrl)} <ExternalLink className="h-3 w-3 shrink-0" />
+              </a>
+            </Tooltip>
           </Row>
         )}
         {ticket.previousUrl && (
@@ -314,15 +316,16 @@ export function SlaPanel({ ticket }: { ticket: SupportTicket }) {
       <div className="mb-3 flex items-center justify-between">
         <h3 className="text-sm font-medium text-[var(--text-secondary)]">Service level</h3>
         {info.label !== '—' && (
-          <span
-            className={cn(
-              'rounded-full px-2 py-0.5 text-xs font-medium',
-              SLA_TONE_CLASS[info.tone],
-            )}
-            title={info.detail}
-          >
-            {info.label}
-          </span>
+          <Tooltip content={info.detail} inline>
+            <span
+              className={cn(
+                'rounded-full px-2 py-0.5 text-xs font-medium',
+                SLA_TONE_CLASS[info.tone],
+              )}
+            >
+              {info.label}
+            </span>
+          </Tooltip>
         )}
       </div>
       <div className="space-y-2">

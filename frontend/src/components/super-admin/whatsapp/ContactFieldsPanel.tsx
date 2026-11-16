@@ -11,6 +11,7 @@ import { cn } from '@/lib/utils';
 import { fieldValueFits } from '@/lib/wa-contact-fields';
 import { superAdminWhatsappService as svc } from '@/services/super-admin-whatsapp.service';
 import type { WaContactField } from '@/types/whatsapp';
+import Tooltip from '@/components/ui/Tooltip';
 
 const inputCls =
   'min-w-0 flex-1 rounded border border-[var(--border)] bg-[var(--bg)] px-2 py-0.5 text-xs text-[var(--text)] outline-none focus:border-[var(--primary)]';
@@ -42,12 +43,9 @@ export function ContactFieldsList({
     <div className="space-y-1.5">
       {fields.map((f) => (
         <div key={f.id} className="flex items-center gap-2">
-          <span
-            className="w-28 shrink-0 truncate text-xs text-[var(--text-muted)]"
-            title={f.description ?? f.label}
-          >
-            {f.label}
-          </span>
+          <Tooltip content={f.description ?? f.label} className="w-28 shrink-0">
+            <span className="truncate text-xs text-[var(--text-muted)]">{f.label}</span>
+          </Tooltip>
           <FieldValueEditor
             field={f}
             value={attrs[f.key]}
@@ -79,9 +77,11 @@ export function FieldValueEditor({
 }) {
   const fits = fieldValueFits(field, value);
   const mark = !fits ? (
-    <span title={`Not a valid ${field.type.toLowerCase()}: kept as it was written`}>
-      <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-600" aria-hidden="true" />
-    </span>
+    <Tooltip content={`Not a valid ${field.type.toLowerCase()}: kept as it was written`} inline>
+      <span>
+        <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-600" aria-hidden="true" />
+      </span>
+    </Tooltip>
   ) : null;
 
   if (field.type === 'BOOLEAN' || field.type === 'SELECT') {

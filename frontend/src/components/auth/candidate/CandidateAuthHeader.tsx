@@ -27,6 +27,7 @@ import { ROUTES } from '@/constants/routes';
 import { WHATSAPP_AVAILABILITY, WHATSAPP_SUPPORT } from '@/constants/support';
 import BrandIcon from '@/components/common/BrandIcon';
 import ContactModal from '@/components/support/ContactModal';
+import Tooltip from '@/components/ui/Tooltip';
 
 interface OfferingItem {
   label: string;
@@ -284,24 +285,25 @@ export default function CandidateAuthHeader({ mode }: { mode: 'login' | 'registe
               helpline's call number before). The logo keeps the bar's icon
               colours, not WhatsApp green. Candidates only: the employer
               header keeps its helpline. */}
-          <a
-            href={WHATSAPP_SUPPORT.href}
-            target="_blank"
-            rel="noopener noreferrer"
-            title={`Chat with us on WhatsApp · ${WHATSAPP_AVAILABILITY}`}
-            aria-label={`Chat with us on WhatsApp, ${WHATSAPP_SUPPORT.display} (opens in a new tab)`}
-            className={cn(
-              'flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors',
-              barItem,
-            )}
-          >
-            <BrandIcon
-              name="whatsapp"
-              className={cn('h-4 w-4', solid ? 'text-primary' : 'text-white/80')}
-            />
-            <span className="hidden xl:inline">{WHATSAPP_SUPPORT.display}</span>
-            <span className="xl:hidden">WhatsApp</span>
-          </a>
+          <Tooltip content={`Chat with us on WhatsApp · ${WHATSAPP_AVAILABILITY}`}>
+            <a
+              href={WHATSAPP_SUPPORT.href}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={`Chat with us on WhatsApp, ${WHATSAPP_SUPPORT.display} (opens in a new tab)`}
+              className={cn(
+                'flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors',
+                barItem,
+              )}
+            >
+              <BrandIcon
+                name="whatsapp"
+                className={cn('h-4 w-4', solid ? 'text-primary' : 'text-white/80')}
+              />
+              <span className="hidden xl:inline">{WHATSAPP_SUPPORT.display}</span>
+              <span className="xl:hidden">WhatsApp</span>
+            </a>
+          </Tooltip>
 
           {/* Cross-link to the employer side — TEMPORARILY HIDDEN.
               Restore this block (and the mobile one below) when ready.

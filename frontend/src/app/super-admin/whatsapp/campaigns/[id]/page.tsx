@@ -82,6 +82,7 @@ import { CAPI_EVENT_LABEL } from '@/lib/wa-marketing-messages';
 import { canResendToMeta, formatConversionValue } from '@/lib/wa-conversions';
 import ConversionMetaBadge from '@/components/super-admin/whatsapp/ConversionMetaBadge';
 import { useConversionCurrency } from '@/hooks/use-conversion-currency';
+import UiTooltip from '@/components/ui/Tooltip';
 
 /** How a conversion's report to Meta's Conversions API went */
 /** The launch refusal for a RED-rated number, which an admin may override. */
@@ -1223,12 +1224,11 @@ export default function CampaignDetailPage() {
                         : 'No value'}
                     </span>
                     {conv.source === 'api' && (
-                      <span
-                        className="ml-2 rounded-full bg-indigo-100 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700"
-                        title="Reported by a website or CRM"
-                      >
-                        {conv.apiKey ? `API · ${conv.apiKey.name}` : 'API'}
-                      </span>
+                      <UiTooltip content="Reported by a website or CRM" inline className="ml-2">
+                        <span className="rounded-full bg-indigo-100 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700">
+                          {conv.apiKey ? `API · ${conv.apiKey.name}` : 'API'}
+                        </span>
+                      </UiTooltip>
                     )}
                     {conv.note && (
                       <span className="ml-2 text-[var(--text-secondary)]">{conv.note}</span>
@@ -1766,12 +1766,14 @@ export default function CampaignDetailPage() {
                     <span className="text-[10px] text-[var(--error)]">{r.errorCode}</span>
                   )}
                   {r.clickedAt && (
-                    <span
-                      title={`Clicked ${new Date(r.clickedAt).toLocaleString('en-IN')}`}
-                      className="rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-semibold text-indigo-700"
+                    <UiTooltip
+                      content={`Clicked ${new Date(r.clickedAt).toLocaleString('en-IN')}`}
+                      inline
                     >
-                      CLICKED
-                    </span>
+                      <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-semibold text-indigo-700">
+                        CLICKED
+                      </span>
+                    </UiTooltip>
                   )}
                   <span
                     className={cn(

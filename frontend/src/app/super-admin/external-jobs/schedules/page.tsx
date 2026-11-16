@@ -39,6 +39,7 @@ import {
 import { OPERATION_LABEL, optionsOf } from '@/components/super-admin/external-jobs/labels';
 import { DataTable, type DataTableColumn } from '@/components/ui/data-table';
 import DatePicker from '@/components/ui/DatePicker';
+import Tooltip from '@/components/ui/Tooltip';
 
 const R = ROUTES.SUPER_ADMIN;
 
@@ -345,30 +346,31 @@ export default function SchedulesPage() {
                       </span>
                     )}
                     {c.kind === 'one-time' && c.scheduledRunId && canEdit && (
-                      <button
-                        type="button"
-                        className="ml-auto rounded p-1 text-[var(--text-muted)] hover:text-red-600"
-                        title="Cancel this run"
-                        aria-label="Cancel this run"
-                        disabled={busy === `cancel-${c.scheduledRunId}`}
-                        onClick={() =>
-                          act(
-                            `cancel-${c.scheduledRunId}`,
-                            () => xjService.cancelScheduledRun(c.scheduledRunId!),
-                            {
-                              confirm: {
-                                title: 'Cancel the scheduled run',
-                                message: 'It will not run.',
-                                confirmLabel: 'Cancel run',
-                                variant: 'warning',
+                      <Tooltip content="Cancel this run" inline className="ml-auto">
+                        <button
+                          type="button"
+                          className="rounded p-1 text-[var(--text-muted)] hover:text-red-600"
+                          aria-label="Cancel this run"
+                          disabled={busy === `cancel-${c.scheduledRunId}`}
+                          onClick={() =>
+                            act(
+                              `cancel-${c.scheduledRunId}`,
+                              () => xjService.cancelScheduledRun(c.scheduledRunId!),
+                              {
+                                confirm: {
+                                  title: 'Cancel the scheduled run',
+                                  message: 'It will not run.',
+                                  confirmLabel: 'Cancel run',
+                                  variant: 'warning',
+                                },
+                                success: 'Cancelled',
                               },
-                              success: 'Cancelled',
-                            },
-                          )
-                        }
-                      >
-                        <X className="h-4 w-4" />
-                      </button>
+                            )
+                          }
+                        >
+                          <X className="h-4 w-4" />
+                        </button>
+                      </Tooltip>
                     )}
                   </li>
                 ))}

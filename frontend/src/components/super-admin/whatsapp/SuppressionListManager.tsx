@@ -32,6 +32,8 @@ import { CONTACT_LIST_ACCEPT } from '@/lib/upload-accept';
 import { superAdminWhatsappService as svc } from '@/services/super-admin-whatsapp.service';
 import type { WaSuppression } from '@/types/whatsapp';
 import { DataTable } from '@/components/ui/data-table';
+import Tooltip from '@/components/ui/Tooltip';
+import Card from '@/components/ui/Card';
 
 /**
  * Bulk-load a supplied do-not-contact list.
@@ -312,20 +314,21 @@ export default function SuppressionListManager() {
       {/* Search. Without it there was no way to answer "is this number
           suppressed?" once the list outgrew a single screen. */}
       <div className="relative">
-        <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />
         <Input
+          leftIcon={<Search className="h-4 w-4" aria-hidden="true" />}
           value={search}
           onChange={(e) => {
             setSearch(e.target.value);
             setPage(1);
           }}
           placeholder="Search a number or reason…"
-          className="pl-9"
         />
       </div>
 
       {/* List */}
-      <div className="overflow-hidden rounded-xl border border-[var(--border)] bg-white">
+      {/* The shared card, padded like every admin table's: its toolbar sat
+        against the border, and the Export button was clipped */}
+      <Card padding="sm">
         {isLoading && (
           <p className="flex items-center justify-center gap-2 p-8 text-sm text-[var(--text-muted)]">
             <Loader2 className="h-4 w-4 animate-spin" /> Loading suppression list…
@@ -365,12 +368,17 @@ export default function SuppressionListManager() {
                 // is hidden behind a username) is listed under that ID
                 cell: (entry) =>
                   entry.phone.startsWith('bsuid:') ? (
-                    <span title="Meta's user ID — WhatsApp doesn't share this customer's number">
-                      <span className="font-sans text-xs font-normal text-[var(--text-muted)]">
-                        Meta user ID{' '}
+                    <Tooltip
+                      content="Meta's user ID — WhatsApp doesn't share this customer's number"
+                      inline
+                    >
+                      <span>
+                        <span className="font-sans text-xs font-normal text-[var(--text-muted)]">
+                          Meta user ID{' '}
+                        </span>
+                        {entry.phone.slice('bsuid:'.length)}
                       </span>
-                      {entry.phone.slice('bsuid:'.length)}
-                    </span>
+                    </Tooltip>
                   ) : (
                     entry.phone
                   ),
@@ -438,7 +446,7 @@ export default function SuppressionListManager() {
             ]}
           />
         )}
-      </div>
+      </Card>
 
       {totalPages > 1 && (
         <Pagination

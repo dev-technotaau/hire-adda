@@ -7,6 +7,7 @@ import { errorMessage } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { superAdminWhatsappService as svc } from '@/services/super-admin-whatsapp.service';
 import type { WaAgentStatus } from '@/types/whatsapp';
+import Tooltip from '@/components/ui/Tooltip';
 
 const DOT: Record<WaAgentStatus, string> = {
   ONLINE: 'bg-emerald-500',
@@ -59,12 +60,9 @@ export default function MyStatusSwitch({
   return (
     <div className={cn('flex items-center gap-1.5', className)}>
       {/* Mine alone: the header's Away switch is the business-wide away reply */}
-      <span
-        className="text-xs text-[var(--text-muted)]"
-        title="Whether automatic assignment gives new chats to you"
-      >
-        My status
-      </span>
+      <Tooltip content="Whether automatic assignment gives new chats to you" inline>
+        <span className="text-xs text-[var(--text-muted)]">My status</span>
+      </Tooltip>
       <span className={cn('h-2 w-2 shrink-0 rounded-full', DOT[me.status])} aria-hidden="true" />
       <div className="w-28">
         <Select

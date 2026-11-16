@@ -15,6 +15,7 @@ import {
 import { cn } from '@/lib/utils';
 import { superAdminWhatsappService as svc } from '@/services/super-admin-whatsapp.service';
 import type { WaConversation } from '@/types/whatsapp';
+import Tooltip from '@/components/ui/Tooltip';
 
 const TONE = {
   ok: 'text-[var(--text-muted)]',
@@ -47,16 +48,16 @@ export default function SlaTimer({ conv, long = false }: { conv: WaConversation;
     if (long) return null;
     if (conv.slaBreachedAt) {
       return (
-        <span className="shrink-0 font-medium text-red-600" title="Reply overdue">
-          Overdue
-        </span>
+        <Tooltip content="Reply overdue" inline className="shrink-0">
+          <span className="font-medium text-red-600">Overdue</span>
+        </Tooltip>
       );
     }
     if (conv.slaWarnedAt) {
       return (
-        <span className="shrink-0 font-medium text-amber-600" title="Reply due soon">
-          Due soon
-        </span>
+        <Tooltip content="Reply due soon" inline className="shrink-0">
+          <span className="font-medium text-amber-600">Due soon</span>
+        </Tooltip>
       );
     }
     return null;
@@ -74,9 +75,11 @@ export default function SlaTimer({ conv, long = false }: { conv: WaConversation;
   const about = `${target}-minute ${kind} reply target${paused ? ', paused outside business hours' : ''}`;
   if (!long) {
     return (
-      <span className={cn('shrink-0 font-medium', TONE[tone])} title={about}>
-        {tone === 'over' ? (left < 0 ? `Overdue ${span}` : 'Overdue') : `Reply in ${span}`}
-      </span>
+      <Tooltip content={about} inline className="shrink-0">
+        <span className={cn('font-medium', TONE[tone])}>
+          {tone === 'over' ? (left < 0 ? `Overdue ${span}` : 'Overdue') : `Reply in ${span}`}
+        </span>
+      </Tooltip>
     );
   }
   return (

@@ -7,6 +7,7 @@ import Link from 'next/link';
 import { Bookmark, BookmarkCheck, User as UserIcon } from 'lucide-react';
 import Button from '@/components/ui/Button';
 import Tooltip from '@/components/ui/Tooltip';
+import { MapCredits } from '@/components/common/MapControls';
 import { ROUTES } from '@/constants/routes';
 import type { CandidateProfile } from '@/types/candidate';
 
@@ -147,6 +148,7 @@ export default function CandidateMapView({
       className="h-full w-full rounded-xl"
       scrollWheelZoom
       zoomControl={false}
+      attributionControl={false}
     >
       <TileLayer
         attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
@@ -154,6 +156,8 @@ export default function CandidateMapView({
         // site's CSP allows it in img-src (src/proxy.ts)
         url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
       />
+      {/* Leaflet's credit line, with the site's tooltip (Leaflet's link has a native title) */}
+      <MapCredits />
 
       <FitBoundsHelper candidates={geoCandidates} />
       <SearchAreaButton onSearchArea={onSearchArea} />

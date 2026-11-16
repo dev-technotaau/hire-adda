@@ -43,6 +43,7 @@ import type {
   CompanyBranding,
   CompanyDetail,
 } from '@/types/external-jobs';
+import Tooltip from '@/components/ui/Tooltip';
 
 const R = ROUTES.SUPER_ADMIN;
 
@@ -209,13 +210,14 @@ export default function CompanyPage() {
               {c.recentJobs.map((j) => (
                 <li key={j.id} className="flex items-center gap-2">
                   <StatusBadge value={j.state} />
-                  <Link
-                    href={R.XJ_RECORD(j.id)}
-                    className="hover:underline"
-                    title={j.displayTitle && j.displayTitle !== j.title ? j.title : undefined}
+                  <Tooltip
+                    content={j.displayTitle && j.displayTitle !== j.title ? j.title : undefined}
+                    inline
                   >
-                    {j.displayTitle ?? j.title}
-                  </Link>
+                    <Link href={R.XJ_RECORD(j.id)} className="hover:underline">
+                      {j.displayTitle ?? j.title}
+                    </Link>
+                  </Tooltip>
                   <span className="text-xs text-[var(--text-muted)]">
                     {j.city ?? ''} · {j.source.key}
                   </span>
@@ -308,25 +310,27 @@ export default function CompanyPage() {
               <span className="flex-1 font-mono text-xs">{a.value}</span>
               <span className="text-xs text-[var(--text-muted)]">{fmtDate(a.createdAt)}</span>
               {canEdit && (
-                <button
-                  type="button"
-                  aria-label="Remove alias"
-                  title="Remove"
-                  className="rounded p-1 text-[var(--text-muted)] hover:text-red-600"
-                  disabled={busy === `alias-${a.id}`}
-                  onClick={() =>
-                    act(`alias-${a.id}`, () => xjService.removeAlias(id, a.id), {
-                      confirm: {
-                        title: 'Remove this alias',
-                        message: 'Later jobs with this value no longer attach here automatically.',
-                        confirmLabel: 'Remove',
-                      },
-                      success: 'Removed',
-                    })
-                  }
-                >
-                  <Trash2 className="h-4 w-4" />
-                </button>
+                <Tooltip content="Remove" inline>
+                  <button
+                    type="button"
+                    aria-label="Remove alias"
+                    className="rounded p-1 text-[var(--text-muted)] hover:text-red-600"
+                    disabled={busy === `alias-${a.id}`}
+                    onClick={() =>
+                      act(`alias-${a.id}`, () => xjService.removeAlias(id, a.id), {
+                        confirm: {
+                          title: 'Remove this alias',
+                          message:
+                            'Later jobs with this value no longer attach here automatically.',
+                          confirmLabel: 'Remove',
+                        },
+                        success: 'Removed',
+                      })
+                    }
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </Tooltip>
               )}
             </li>
           ))}

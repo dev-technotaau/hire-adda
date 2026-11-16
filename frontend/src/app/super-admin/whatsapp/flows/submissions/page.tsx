@@ -15,6 +15,8 @@ import FlowAnswerList from '@/components/super-admin/whatsapp/FlowAnswerList';
 import { ROUTES } from '@/constants/routes';
 import { superAdminWhatsappService as svc } from '@/services/super-admin-whatsapp.service';
 import type { WaFlowSubmission } from '@/types/whatsapp';
+import Tooltip from '@/components/ui/Tooltip';
+import Card from '@/components/ui/Card';
 
 function fmtDateTime(iso: string): string {
   return new Date(iso).toLocaleString([], {
@@ -149,7 +151,9 @@ export default function FlowSubmissionsPage() {
           )}
         </div>
 
-        <div className="overflow-hidden rounded-xl border border-[var(--border)] bg-white">
+        {/* The shared card, padded like every admin table's: its toolbar sat
+          against the border, and the Export button was clipped */}
+        <Card padding="sm">
           {isLoading && (
             <div className="flex justify-center p-10">
               <Spinner />
@@ -245,14 +249,15 @@ export default function FlowSubmissionsPage() {
                   headerClassName: 'px-4 py-2 text-right font-medium',
                   cellClassName: 'px-4 py-2 text-right',
                   cell: (row) => (
-                    <Link
-                      href={ROUTES.SUPER_ADMIN.WHATSAPP_CONVERSATION(row.conversationId)}
-                      aria-label={`Open the chat with ${sender(row)}`}
-                      title="Open chat"
-                      className="inline-flex rounded-md p-2 text-[var(--text-muted)] hover:bg-[var(--bg)] hover:text-[var(--text)]"
-                    >
-                      <MessageSquare className="h-4 w-4" />
-                    </Link>
+                    <Tooltip content="Open chat" inline>
+                      <Link
+                        href={ROUTES.SUPER_ADMIN.WHATSAPP_CONVERSATION(row.conversationId)}
+                        aria-label={`Open the chat with ${sender(row)}`}
+                        className="inline-flex rounded-md p-2 text-[var(--text-muted)] hover:bg-[var(--bg)] hover:text-[var(--text)]"
+                      >
+                        <MessageSquare className="h-4 w-4" />
+                      </Link>
+                    </Tooltip>
                   ),
                 },
               ]}
@@ -274,7 +279,7 @@ export default function FlowSubmissionsPage() {
               />
             </div>
           )}
-        </div>
+        </Card>
       </div>
     </DashboardLayout>
   );

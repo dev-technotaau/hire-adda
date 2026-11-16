@@ -34,6 +34,7 @@ import {
 import { CompanyPicker } from '@/components/super-admin/external-jobs/RecordsPanel';
 import { MAPPING_FIELD_LABEL } from '@/components/super-admin/external-jobs/labels';
 import { DataTable, sortParams, type DataTableColumn } from '@/components/ui/data-table';
+import Tooltip from '@/components/ui/Tooltip';
 
 const R = ROUTES.SUPER_ADMIN;
 
@@ -190,17 +191,18 @@ export default function ReviewPage() {
       cellClassName: `${T.td} max-w-md`,
       cell: (item) => (
         <>
-          <Link
-            href={R.XJ_RECORD(item.id)}
-            className={T.link}
-            title={
+          <Tooltip
+            content={
               item.displayTitle && item.displayTitle !== item.title
                 ? `Source title: ${item.title}`
                 : undefined
             }
+            inline
           >
-            {item.displayTitle ?? item.title}
-          </Link>
+            <Link href={R.XJ_RECORD(item.id)} className={T.link}>
+              {item.displayTitle ?? item.title}
+            </Link>
+          </Tooltip>
           <div className="text-xs text-[var(--text-secondary)]">
             {item.companyName} · {item.locationText ?? '—'}
           </div>

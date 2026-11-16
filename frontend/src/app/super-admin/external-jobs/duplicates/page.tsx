@@ -27,6 +27,7 @@ import {
   optionsOf,
 } from '@/components/super-admin/external-jobs/labels';
 import { DataTable, sortParams, type DataTableColumn } from '@/components/ui/data-table';
+import Tooltip from '@/components/ui/Tooltip';
 
 const R = ROUTES.SUPER_ADMIN;
 
@@ -149,14 +150,15 @@ export default function DuplicatesPage() {
       cell: (c) => (
         <>
           {c.members.map((m) => (
-            <div
+            <Tooltip
               key={m.id}
-              className={m.id === c.canonicalLinkId ? 'font-semibold' : ''}
-              title={m.displayTitle && m.displayTitle !== m.title ? m.title : undefined}
+              content={m.displayTitle && m.displayTitle !== m.title ? m.title : undefined}
             >
-              {m.source.key}: {shown(m)}
-              {m.city ? ` (${m.city})` : ''}
-            </div>
+              <div className={m.id === c.canonicalLinkId ? 'font-semibold' : ''}>
+                {m.source.key}: {shown(m)}
+                {m.city ? ` (${m.city})` : ''}
+              </div>
+            </Tooltip>
           ))}
           {c.memberCount > c.members.length && (
             <div className="text-[var(--text-muted)]">+{c.memberCount - c.members.length} more</div>

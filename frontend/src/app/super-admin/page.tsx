@@ -914,14 +914,18 @@ export default function SuperAdminDashboard() {
                           </div>
                         </div>
                         <div className="flex shrink-0 items-center gap-3 text-xs text-[var(--text-muted)]">
-                          <span className="flex items-center gap-1" title="Views lately">
-                            <Eye className="h-3.5 w-3.5" />
-                            {job.viewCount}
-                          </span>
-                          <span className="flex items-center gap-1" title="Times shared">
-                            <Share2 className="h-3.5 w-3.5" />
-                            {job.shareCount ?? 0}
-                          </span>
+                          <Tooltip content="Views lately" inline>
+                            <span className="flex items-center gap-1">
+                              <Eye className="h-3.5 w-3.5" />
+                              {job.viewCount}
+                            </span>
+                          </Tooltip>
+                          <Tooltip content="Times shared" inline>
+                            <span className="flex items-center gap-1">
+                              <Share2 className="h-3.5 w-3.5" />
+                              {job.shareCount ?? 0}
+                            </span>
+                          </Tooltip>
                         </div>
                       </div>
                     ))}

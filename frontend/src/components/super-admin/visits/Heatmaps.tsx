@@ -17,6 +17,7 @@ import {
   th,
   thNum,
 } from './viz';
+import Tooltip from '@/components/ui/Tooltip';
 
 /** The window the page is shown at, when the clicks don't say */
 const DEVICE_SIZE: Record<HeatDevice, { width: number; height: number }> = {
@@ -243,15 +244,16 @@ export default function Heatmaps({
                     return (
                       <tr key={i} className="border-t border-[var(--border)]">
                         <td className={`${td} max-w-[26rem]`}>
-                          <span className="block truncate font-medium" title={e.label ?? undefined}>
-                            {e.label ?? e.cta ?? '—'}
-                          </span>
-                          <code
-                            className="block truncate text-[11px] text-[var(--text-muted)]"
-                            title={e.element ?? undefined}
-                          >
-                            {e.element}
-                          </code>
+                          <Tooltip content={e.label ?? undefined}>
+                            <span className="block truncate font-medium">
+                              {e.label ?? e.cta ?? '—'}
+                            </span>
+                          </Tooltip>
+                          <Tooltip content={e.element ?? undefined}>
+                            <code className="block truncate text-[11px] text-[var(--text-muted)]">
+                              {e.element}
+                            </code>
+                          </Tooltip>
                         </td>
                         <td className={tdNum}>{fmtNum(e.clicks)}</td>
                         <td className={tdNum}>{e.rage ? fmtNum(e.rage) : '—'}</td>

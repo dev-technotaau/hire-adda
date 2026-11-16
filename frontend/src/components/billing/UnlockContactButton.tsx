@@ -10,6 +10,7 @@ import { useEntitlements } from '@/hooks/use-entitlements';
 import { useTeamContext } from '@/hooks/use-team-context';
 import { useUpgradeModal } from '@/components/billing/UpgradeModal';
 import type { ApiError } from '@/types/api';
+import Tooltip from '@/components/ui/Tooltip';
 
 interface UnlockContactButtonProps {
   candidateId: string;
@@ -56,19 +57,21 @@ export default function UnlockContactButton({
 
   if (!canUnlock && !revealed) {
     return (
-      <span
-        className={className}
-        title="Your role doesn't include unlocking contacts. Ask the company's owner or an admin."
+      <Tooltip
+        content="Your role doesn't include unlocking contacts. Ask the company's owner or an admin."
+        inline={compact}
       >
-        <Button
-          variant="outline"
-          size="sm"
-          className={compact ? 'whitespace-nowrap' : 'w-full whitespace-nowrap'}
-          disabled
-        >
-          <Lock className="mr-1.5 h-3.5 w-3.5 flex-none" /> Unlock not in your role
-        </Button>
-      </span>
+        <span className={className}>
+          <Button
+            variant="outline"
+            size="sm"
+            className={compact ? 'whitespace-nowrap' : 'w-full whitespace-nowrap'}
+            disabled
+          >
+            <Lock className="mr-1.5 h-3.5 w-3.5 flex-none" /> Unlock not in your role
+          </Button>
+        </span>
+      </Tooltip>
     );
   }
 

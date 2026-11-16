@@ -57,6 +57,7 @@ import {
 } from '@/components/super-admin/external-jobs/labels';
 import { DataTable, sortParams, type DataTableColumn } from '@/components/ui/data-table';
 import DatePicker from '@/components/ui/DatePicker';
+import Tooltip from '@/components/ui/Tooltip';
 
 type Tab = 'mapping' | 'unmapped' | 'blocklist';
 const TABS: readonly Tab[] = ['mapping', 'unmapped', 'blocklist'];
@@ -281,35 +282,38 @@ function MappingTab({ prefill }: { prefill: Prefill | null }) {
       cell: (r) =>
         canEdit && (
           <div className="flex justify-end gap-1">
-            <button
-              type="button"
-              aria-label="Edit"
-              title="Edit"
-              className="rounded p-1.5 text-[var(--text-secondary)] hover:bg-[var(--bg-tertiary)]"
-              onClick={() => setEditing(r)}
-            >
-              <Pencil className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              aria-label="Delete"
-              title="Delete"
-              className="rounded p-1.5 text-red-600 hover:bg-[var(--bg-tertiary)]"
-              disabled={busy === `del-${r.id}`}
-              onClick={() =>
-                act(`del-${r.id}`, () => xjService.deleteRule(r.id), {
-                  confirm: {
-                    title: 'Delete this rule',
-                    message: 'Records it mapped keep their values until they are processed again.',
-                    confirmLabel: 'Delete',
-                    variant: 'danger',
-                  },
-                  success: 'Deleted',
-                })
-              }
-            >
-              <Trash2 className="h-4 w-4" />
-            </button>
+            <Tooltip content="Edit" inline>
+              <button
+                type="button"
+                aria-label="Edit"
+                className="rounded p-1.5 text-[var(--text-secondary)] hover:bg-[var(--bg-tertiary)]"
+                onClick={() => setEditing(r)}
+              >
+                <Pencil className="h-4 w-4" />
+              </button>
+            </Tooltip>
+            <Tooltip content="Delete" inline>
+              <button
+                type="button"
+                aria-label="Delete"
+                className="rounded p-1.5 text-red-600 hover:bg-[var(--bg-tertiary)]"
+                disabled={busy === `del-${r.id}`}
+                onClick={() =>
+                  act(`del-${r.id}`, () => xjService.deleteRule(r.id), {
+                    confirm: {
+                      title: 'Delete this rule',
+                      message:
+                        'Records it mapped keep their values until they are processed again.',
+                      confirmLabel: 'Delete',
+                      variant: 'danger',
+                    },
+                    success: 'Deleted',
+                  })
+                }
+              >
+                <Trash2 className="h-4 w-4" />
+              </button>
+            </Tooltip>
           </div>
         ),
     },
@@ -1010,26 +1014,27 @@ function BlocklistTab() {
       cell: (b) =>
         can(PERM.EXTERNAL_JOBS_RULES_EDIT) &&
         b.type !== 'EMPLOYER_OPT_OUT' && (
-          <button
-            type="button"
-            aria-label="Remove"
-            title="Remove"
-            className="rounded p-1.5 text-red-600 hover:bg-[var(--bg-tertiary)]"
-            disabled={busy === `del-${b.id}`}
-            onClick={() =>
-              act(`del-${b.id}`, () => xjService.deleteBlocklistEntry(b.id), {
-                confirm: {
-                  title: 'Remove this entry',
-                  message:
-                    'New jobs it would have blocked are admitted again. Records it closed stay closed.',
-                  confirmLabel: 'Remove',
-                },
-                success: 'Removed',
-              })
-            }
-          >
-            <Trash2 className="h-4 w-4" />
-          </button>
+          <Tooltip content="Remove" inline>
+            <button
+              type="button"
+              aria-label="Remove"
+              className="rounded p-1.5 text-red-600 hover:bg-[var(--bg-tertiary)]"
+              disabled={busy === `del-${b.id}`}
+              onClick={() =>
+                act(`del-${b.id}`, () => xjService.deleteBlocklistEntry(b.id), {
+                  confirm: {
+                    title: 'Remove this entry',
+                    message:
+                      'New jobs it would have blocked are admitted again. Records it closed stay closed.',
+                    confirmLabel: 'Remove',
+                  },
+                  success: 'Removed',
+                })
+              }
+            >
+              <Trash2 className="h-4 w-4" />
+            </button>
+          </Tooltip>
         ),
     },
   ];

@@ -69,6 +69,7 @@ import {
   OPERATION_LABEL,
   RUN_STATUS_LABEL,
 } from './labels';
+import Tooltip from '@/components/ui/Tooltip';
 
 const R = ROUTES.SUPER_ADMIN;
 
@@ -254,15 +255,17 @@ export function BoardsPanel({
           <div className="flex items-center gap-1.5 font-medium text-[var(--text)]">
             {b.displayName ?? b.boardKey}
             {(b.boardUrl || b.careersUrl) && (
-              <a
-                href={b.boardUrl || b.careersUrl || undefined}
-                target="_blank"
-                rel="noopener noreferrer nofollow"
-                className="text-[var(--text-muted)] hover:text-[var(--text)]"
-                title="Open the board"
-              >
-                <ExternalLink className="h-3.5 w-3.5" />
-              </a>
+              <Tooltip content="Open the board" inline>
+                <a
+                  href={b.boardUrl || b.careersUrl || undefined}
+                  target="_blank"
+                  rel="noopener noreferrer nofollow"
+                  className="text-[var(--text-muted)] hover:text-[var(--text)]"
+                  aria-label="Open the board"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" />
+                </a>
+              </Tooltip>
             )}
           </div>
           <div className="font-mono text-xs text-[var(--text-muted)]">{b.boardKey}</div>
@@ -382,12 +385,11 @@ export function BoardsPanel({
         <>
           {fmtAgo(b.lastFetchAt)}
           {b.lastError && (
-            <div
-              className="mt-0.5 line-clamp-2 max-w-[220px] text-xs text-red-600"
-              title={b.lastError}
-            >
-              {b.lastError}
-            </div>
+            <Tooltip content={b.lastError}>
+              <div className="mt-0.5 line-clamp-2 max-w-[220px] text-xs text-red-600">
+                {b.lastError}
+              </div>
+            </Tooltip>
           )}
         </>
       ),
@@ -1093,16 +1095,17 @@ function IconButton({
   children: ReactNode;
 }) {
   return (
-    <button
-      type="button"
-      title={title}
-      aria-label={title}
-      disabled={busy}
-      onClick={onClick}
-      className="rounded p-1.5 text-[var(--text-secondary)] hover:bg-[var(--bg-tertiary)] disabled:opacity-50"
-    >
-      {busy ? <RefreshCw className="h-4 w-4 animate-spin" /> : children}
-    </button>
+    <Tooltip content={title} inline>
+      <button
+        type="button"
+        aria-label={title}
+        disabled={busy}
+        onClick={onClick}
+        className="rounded p-1.5 text-[var(--text-secondary)] hover:bg-[var(--bg-tertiary)] disabled:opacity-50"
+      >
+        {busy ? <RefreshCw className="h-4 w-4 animate-spin" /> : children}
+      </button>
+    </Tooltip>
   );
 }
 

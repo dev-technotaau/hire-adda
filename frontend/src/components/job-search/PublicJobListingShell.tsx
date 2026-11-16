@@ -98,6 +98,7 @@ import {
 } from '@/constants/enums';
 import { cn } from '@/lib/utils';
 import type { AutocompleteResult } from '@/types/search';
+import Tooltip from '@/components/ui/Tooltip';
 
 /**
  * A landing page's own filter that no control shows (its company, its role),
@@ -816,15 +817,20 @@ export default function PublicJobListingShell({
                   className="text-primary inline-flex max-w-full min-w-0 items-center gap-1 rounded-full border border-[var(--primary-light)] bg-[var(--primary-light)] py-1 pr-1 pl-3 text-xs font-medium"
                 >
                   <span className="truncate">{chip.label}</span>
-                  <button
-                    type="button"
-                    onClick={() => handleRemovePreset(chip)}
-                    aria-label={`Remove “${chip.label}”: show jobs without it`}
-                    title={`Show jobs without “${chip.label}”`}
-                    className="hover:text-primary inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[var(--text-secondary)] transition-colors hover:bg-white"
+                  <Tooltip
+                    content={`Show jobs without “${chip.label}”`}
+                    inline
+                    className="shrink-0"
                   >
-                    <X className="h-3.5 w-3.5" aria-hidden />
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => handleRemovePreset(chip)}
+                      aria-label={`Remove “${chip.label}”: show jobs without it`}
+                      className="hover:text-primary inline-flex h-6 w-6 items-center justify-center rounded-full text-[var(--text-secondary)] transition-colors hover:bg-white"
+                    >
+                      <X className="h-3.5 w-3.5" aria-hidden />
+                    </button>
+                  </Tooltip>
                 </span>
               ))}
             </div>

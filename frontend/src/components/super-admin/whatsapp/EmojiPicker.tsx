@@ -9,6 +9,7 @@ import {
   pushEmojiRecent,
   searchEmoji,
 } from '@/lib/wa-emoji';
+import Tooltip from '@/components/ui/Tooltip';
 
 /**
  * The composer's emoji panel: categories, keyword search, and a per-device
@@ -53,20 +54,20 @@ export default function EmojiPicker({
   const grid = (chars: readonly string[], label: string) => (
     <div className="grid grid-cols-8 gap-0.5" role="group" aria-label={label}>
       {chars.map((char) => (
-        <button
-          key={char}
-          type="button"
-          role="menuitem"
-          aria-label={`Insert ${emojiLabel(char)}`}
-          title={emojiLabel(char)}
-          // Keeps focus in the search box, so a picked emoji does not cost the
-          // operator their place when they want a second one.
-          onMouseDown={(ev) => ev.preventDefault()}
-          onClick={() => pick(char)}
-          className="rounded p-1 text-lg leading-none hover:bg-[var(--bg-secondary)]"
-        >
-          {char}
-        </button>
+        <Tooltip key={char} content={emojiLabel(char)}>
+          <button
+            type="button"
+            role="menuitem"
+            aria-label={`Insert ${emojiLabel(char)}`}
+            // Keeps focus in the search box, so a picked emoji does not cost the
+            // operator their place when they want a second one.
+            onMouseDown={(ev) => ev.preventDefault()}
+            onClick={() => pick(char)}
+            className="rounded p-1 text-lg leading-none hover:bg-[var(--bg-secondary)]"
+          >
+            {char}
+          </button>
+        </Tooltip>
       ))}
     </div>
   );
@@ -127,24 +128,24 @@ export default function EmojiPicker({
           aria-label="Emoji categories"
         >
           {EMOJI_CATEGORIES.map((c) => (
-            <button
-              key={c.id}
-              type="button"
-              role="tab"
-              aria-selected={c.id === tab}
-              aria-label={c.label}
-              title={c.label}
-              onMouseDown={(ev) => ev.preventDefault()}
-              onClick={() => setTab(c.id)}
-              className={cn(
-                'flex-1 py-1.5 text-base leading-none transition-colors',
-                c.id === tab
-                  ? 'bg-[var(--bg-secondary)] text-[var(--text)]'
-                  : 'text-[var(--text-muted)] hover:bg-[var(--bg-secondary)]',
-              )}
-            >
-              {c.emojis[0].char}
-            </button>
+            <Tooltip key={c.id} content={c.label} className="flex-1">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={c.id === tab}
+                aria-label={c.label}
+                onMouseDown={(ev) => ev.preventDefault()}
+                onClick={() => setTab(c.id)}
+                className={cn(
+                  'py-1.5 text-base leading-none transition-colors',
+                  c.id === tab
+                    ? 'bg-[var(--bg-secondary)] text-[var(--text)]'
+                    : 'text-[var(--text-muted)] hover:bg-[var(--bg-secondary)]',
+                )}
+              >
+                {c.emojis[0].char}
+              </button>
+            </Tooltip>
           ))}
         </div>
       )}

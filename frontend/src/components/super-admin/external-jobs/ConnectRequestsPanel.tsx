@@ -39,6 +39,7 @@ import {
   useCan,
 } from './ui';
 import { BOARD_STATUS_LABEL } from './labels';
+import Tooltip from '@/components/ui/Tooltip';
 
 const R = ROUTES.SUPER_ADMIN;
 
@@ -239,7 +240,11 @@ export function ConnectRequestsPanel({
       value: (r) => r.createdAt,
       headerClassName: T.th,
       cellClassName: `${T.td} whitespace-nowrap`,
-      cell: (r) => <span title={fmtDateTime(r.createdAt)}>{fmtAgo(r.createdAt)}</span>,
+      cell: (r) => (
+        <Tooltip content={fmtDateTime(r.createdAt)} inline>
+          <span>{fmtAgo(r.createdAt)}</span>
+        </Tooltip>
+      ),
     },
     {
       id: 'status',
@@ -282,7 +287,7 @@ export function ConnectRequestsPanel({
               leftIcon={<CheckIcon className="h-4 w-4" />}
               isLoading={busy === `approve-${r.id}`}
               disabled={r.reason === 'CHECKING'}
-              title={
+              tooltip={
                 r.reason === 'CHECKING'
                   ? 'The website check runs first (a few minutes)'
                   : 'Connect it to this company'

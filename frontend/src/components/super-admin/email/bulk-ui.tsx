@@ -3,6 +3,7 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { Check, Minus, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import Tooltip from '@/components/ui/Tooltip';
 
 /**
  * Shared multi-select UI for the email admin lists — a sticky bulk action bar
@@ -117,27 +118,29 @@ export function HeaderCheckbox({
     if (ref.current) ref.current.indeterminate = indeterminate && !checked;
   }, [indeterminate, checked]);
   return (
-    <label className="inline-flex cursor-pointer items-center" title={title}>
-      <input
-        ref={ref}
-        type="checkbox"
-        checked={checked}
-        onChange={(e) => onChange(e.target.checked)}
-        className="peer sr-only"
-      />
-      <span
-        className={cn(
-          'flex h-[18px] w-[18px] items-center justify-center rounded border border-[var(--border)] bg-white transition-colors',
-          (checked || indeterminate) && 'border-primary bg-primary',
-        )}
-      >
-        {checked ? (
-          <Check className="h-3.5 w-3.5 text-white" strokeWidth={3} />
-        ) : indeterminate ? (
-          <Minus className="h-3.5 w-3.5 text-white" strokeWidth={3} />
-        ) : null}
-      </span>
-    </label>
+    <Tooltip content={title} inline>
+      <label className="inline-flex cursor-pointer items-center">
+        <input
+          ref={ref}
+          type="checkbox"
+          checked={checked}
+          onChange={(e) => onChange(e.target.checked)}
+          className="peer sr-only"
+        />
+        <span
+          className={cn(
+            'flex h-[18px] w-[18px] items-center justify-center rounded border border-[var(--border)] bg-white transition-colors',
+            (checked || indeterminate) && 'border-primary bg-primary',
+          )}
+        >
+          {checked ? (
+            <Check className="h-3.5 w-3.5 text-white" strokeWidth={3} />
+          ) : indeterminate ? (
+            <Minus className="h-3.5 w-3.5 text-white" strokeWidth={3} />
+          ) : null}
+        </span>
+      </label>
+    </Tooltip>
   );
 }
 

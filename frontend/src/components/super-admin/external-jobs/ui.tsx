@@ -18,6 +18,7 @@ import { htmlToText } from '@/lib/html-text';
 import { cn, formatRelativeDate } from '@/lib/utils';
 import { xjService } from '@/services/super-admin-external-jobs.service';
 import type { HealthLight, RecordState } from '@/types/external-jobs';
+import Tooltip from '@/components/ui/Tooltip';
 
 /**
  * Shared pieces of the External Jobs console (§3.10): the page frame,
@@ -198,11 +199,12 @@ const LIGHT: Record<HealthLight, string> = {
 
 export function HealthDot({ light, title }: { light: HealthLight; title?: string }) {
   return (
-    <span
-      className={cn('inline-block h-2.5 w-2.5 shrink-0 rounded-full', LIGHT[light])}
-      title={title ?? light}
-      aria-label={title ?? light}
-    />
+    <Tooltip content={title ?? light} inline className="shrink-0">
+      <span
+        className={cn('inline-block h-2.5 w-2.5 rounded-full', LIGHT[light])}
+        aria-label={title ?? light}
+      />
+    </Tooltip>
   );
 }
 
@@ -717,9 +719,9 @@ export function ValueText({ value, max = 160 }: { value: unknown; max?: number }
   const text = typeof value === 'string' ? value : JSON.stringify(value);
   const plain = htmlToText(text);
   return (
-    <span title={plain.length > max ? plain.slice(0, 2000) : undefined} className="break-words">
-      {plain.length > max ? `${plain.slice(0, max)}…` : plain}
-    </span>
+    <Tooltip content={plain.length > max ? plain.slice(0, 2000) : undefined} inline>
+      <span className="break-words">{plain.length > max ? `${plain.slice(0, max)}…` : plain}</span>
+    </Tooltip>
   );
 }
 

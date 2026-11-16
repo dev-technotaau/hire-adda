@@ -12,6 +12,7 @@ import MessageBody from '@/components/support/MessageBody';
 import TicketAttachmentList from '@/components/support/TicketAttachmentList';
 import { cn, formatDate, formatRelativeDate } from '@/lib/utils';
 import type { TicketMessage } from '@/types/ticket';
+import Tooltip from '@/components/ui/Tooltip';
 
 export default function AgentConversation({
   messages,
@@ -33,17 +34,21 @@ export default function AgentConversation({
         if (msg.senderType === 'SYSTEM') {
           return (
             <div key={msg.id} className="flex justify-center py-1">
-              <div
-                className={cn(
-                  'max-w-[90%] rounded-full px-4 py-1.5 text-center text-xs',
-                  msg.isInternal
-                    ? 'bg-amber-50 text-amber-800'
-                    : 'bg-[var(--bg-secondary)] text-[var(--text-muted)]',
-                )}
-                title={formatDate(msg.createdAt, 'MMM dd, yyyy HH:mm')}
+              <Tooltip
+                content={formatDate(msg.createdAt, 'MMM dd, yyyy HH:mm')}
+                className="max-w-[90%]"
               >
-                <MessageBody html={msg.body} className="[&_p]:my-0" />
-              </div>
+                <div
+                  className={cn(
+                    'rounded-full px-4 py-1.5 text-center text-xs',
+                    msg.isInternal
+                      ? 'bg-amber-50 text-amber-800'
+                      : 'bg-[var(--bg-secondary)] text-[var(--text-muted)]',
+                  )}
+                >
+                  <MessageBody html={msg.body} className="[&_p]:my-0" />
+                </div>
+              </Tooltip>
             </div>
           );
         }
@@ -129,15 +134,16 @@ export default function AgentConversation({
                   tone={isStaff && !msg.isAutoReply ? 'dark' : 'light'}
                 />
               </div>
-              <p
-                className={cn(
-                  'text-xs text-[var(--text-muted)]',
-                  isStaff ? 'text-right' : 'text-left',
-                )}
-                title={formatDate(msg.createdAt, 'MMM dd, yyyy HH:mm')}
-              >
-                {formatRelativeDate(msg.createdAt)}
-              </p>
+              <Tooltip content={formatDate(msg.createdAt, 'MMM dd, yyyy HH:mm')}>
+                <p
+                  className={cn(
+                    'text-xs text-[var(--text-muted)]',
+                    isStaff ? 'text-right' : 'text-left',
+                  )}
+                >
+                  {formatRelativeDate(msg.createdAt)}
+                </p>
+              </Tooltip>
             </div>
           </div>
         );

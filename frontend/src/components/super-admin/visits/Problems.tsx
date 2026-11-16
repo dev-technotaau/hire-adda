@@ -18,6 +18,7 @@ import {
   th,
   thNum,
 } from './viz';
+import Tooltip from '@/components/ui/Tooltip';
 
 const change = (now: number, before: number) =>
   before > 0 ? (now - before) / before : now > 0 ? null : 0;
@@ -102,8 +103,10 @@ export default function Problems({
             <tbody>
               {data.notFound.map((r) => (
                 <tr key={r.path} className="border-t border-[var(--border)]">
-                  <td className={`${td} max-w-[18rem] truncate font-medium`} title={r.path}>
-                    {r.path}
+                  <td className={`${td} max-w-[18rem] truncate font-medium`}>
+                    <Tooltip content={r.path}>
+                      <span className="block truncate">{r.path}</span>
+                    </Tooltip>
                   </td>
                   <td className={tdNum}>{fmtNum(r.views)}</td>
                   <td className={tdNum}>{fmtNum(r.sessions)}</td>
@@ -139,20 +142,19 @@ export default function Problems({
                 {data.errors.map((e, i) => (
                   <tr key={i} className="border-t border-[var(--border)]">
                     <td className={`${td} max-w-[22rem]`}>
-                      <code className="block truncate text-xs" title={e.message}>
-                        {e.message}
-                      </code>
+                      <Tooltip content={e.message}>
+                        <code className="block truncate text-xs">{e.message}</code>
+                      </Tooltip>
                       {e.source && (
                         <span className="text-[11px] text-[var(--text-muted)]">{e.source}</span>
                       )}
                     </td>
                     <td className={tdNum}>{fmtNum(e.count)}</td>
                     <td className={tdNum}>{fmtNum(e.sessions)}</td>
-                    <td
-                      className={`${td} max-w-[12rem] truncate text-xs`}
-                      title={e.pages.join(', ')}
-                    >
-                      {e.pages.join(', ') || '—'}
+                    <td className={`${td} max-w-[12rem] truncate text-xs`}>
+                      <Tooltip content={e.pages.join(', ')}>
+                        <span className="block truncate">{e.pages.join(', ') || '—'}</span>
+                      </Tooltip>
                     </td>
                     <td className={`${td} text-xs whitespace-nowrap`}>{fmtWhen(e.lastAt)}</td>
                   </tr>
@@ -219,8 +221,10 @@ export default function Problems({
             <tbody>
               {data.slow.map((r) => (
                 <tr key={r.route} className="border-t border-[var(--border)]">
-                  <td className={`${td} max-w-[18rem] truncate`} title={r.route}>
-                    {r.route}
+                  <td className={`${td} max-w-[18rem] truncate`}>
+                    <Tooltip content={r.route}>
+                      <span className="block truncate">{r.route}</span>
+                    </Tooltip>
                   </td>
                   <td className={td}>
                     <Rating rating={r.worst} />
@@ -232,13 +236,17 @@ export default function Problems({
                       <td
                         key={c.key}
                         className={`${tdNum} ${rating === 'poor' ? 'font-semibold text-[#a12828]' : rating === 'fair' ? 'text-[#7a5200]' : ''}`}
-                        title={
-                          rating
-                            ? `${rating === 'good' ? 'Good' : rating === 'fair' ? 'Needs work' : 'Poor'}`
-                            : undefined
-                        }
                       >
-                        {v === null ? '—' : c.format(v)}
+                        <Tooltip
+                          content={
+                            rating
+                              ? `${rating === 'good' ? 'Good' : rating === 'fair' ? 'Needs work' : 'Poor'}`
+                              : undefined
+                          }
+                          inline
+                        >
+                          {v === null ? '—' : c.format(v)}
+                        </Tooltip>
                       </td>
                     );
                   })}
@@ -318,16 +326,17 @@ function ClickList({
       {rows.map((r, i) => (
         <li key={i} className="flex items-start justify-between gap-3 py-2">
           <div className="min-w-0">
-            <p
-              className="truncate font-medium text-[var(--text)]"
-              title={r.label ?? r.element ?? undefined}
-            >
-              {r.label ?? r.element ?? 'Something'}
-            </p>
-            <p className="truncate text-xs text-[var(--text-muted)]" title={r.path}>
-              {r.path}
-              {r.label && r.element ? ` · ${r.element}` : ''}
-            </p>
+            <Tooltip content={r.label ?? r.element ?? undefined}>
+              <p className="truncate font-medium text-[var(--text)]">
+                {r.label ?? r.element ?? 'Something'}
+              </p>
+            </Tooltip>
+            <Tooltip content={r.path}>
+              <p className="truncate text-xs text-[var(--text-muted)]">
+                {r.path}
+                {r.label && r.element ? ` · ${r.element}` : ''}
+              </p>
+            </Tooltip>
           </div>
           <div className="flex shrink-0 items-center gap-3">
             <span className="tabular-nums">{fmtNum(r.clicks)}</span>

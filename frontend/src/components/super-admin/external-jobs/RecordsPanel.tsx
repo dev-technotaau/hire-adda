@@ -75,6 +75,7 @@ import {
 } from './labels';
 import { DataTable, type DataTableColumn, type ServerSort } from '@/components/ui/data-table';
 import { FIELD_SPECS, FieldInput, fieldValue } from './RecordFields';
+import Tooltip from '@/components/ui/Tooltip';
 
 const R = ROUTES.SUPER_ADMIN;
 
@@ -268,15 +269,16 @@ export function RecordsPanel({ mode }: { mode: 'warehouse' | 'live' }) {
       cell: (r) => (
         <>
           {/* The title as shown; the source's own on hover. */}
-          <Link
-            href={R.XJ_RECORD(r.id)}
-            className={T.link}
-            title={
+          <Tooltip
+            content={
               r.displayTitle && r.displayTitle !== r.title ? `Source title: ${r.title}` : undefined
             }
+            inline
           >
-            {r.displayTitle ?? r.title}
-          </Link>
+            <Link href={R.XJ_RECORD(r.id)} className={T.link}>
+              {r.displayTitle ?? r.title}
+            </Link>
+          </Tooltip>
           <div className="text-xs text-[var(--text-secondary)]">
             {r.company ? (
               <span>
@@ -426,7 +428,9 @@ export function RecordsPanel({ mode }: { mode: 'warehouse' | 'live' }) {
       cellClassName: T.td,
       cell: (r) => (
         <>
-          <span title={fmtDateTime(r.lastChangedAt)}>{fmtAgo(r.lastChangedAt)}</span>
+          <Tooltip content={fmtDateTime(r.lastChangedAt)} inline>
+            <span>{fmtAgo(r.lastChangedAt)}</span>
+          </Tooltip>
           {r.jobPostId && (
             <div>
               <a
@@ -1091,16 +1095,17 @@ function RowIcon({
   children: ReactNode;
 }) {
   return (
-    <button
-      type="button"
-      title={title}
-      aria-label={title}
-      disabled={busy}
-      onClick={onClick}
-      className="rounded p-1.5 text-[var(--text-secondary)] hover:bg-[var(--bg-tertiary)] disabled:opacity-50"
-    >
-      {busy ? <RefreshCw className="h-4 w-4 animate-spin" /> : children}
-    </button>
+    <Tooltip content={title} inline>
+      <button
+        type="button"
+        aria-label={title}
+        disabled={busy}
+        onClick={onClick}
+        className="rounded p-1.5 text-[var(--text-secondary)] hover:bg-[var(--bg-tertiary)] disabled:opacity-50"
+      >
+        {busy ? <RefreshCw className="h-4 w-4 animate-spin" /> : children}
+      </button>
+    </Tooltip>
   );
 }
 
@@ -1432,14 +1437,14 @@ function BulkFailures({ failures, failed }: { failures: BulkFailure[]; failed: n
               )}
             </div>
             {items.slice(0, 5).map((f) => (
-              <Link
-                key={f.id}
-                href={R.XJ_RECORD(f.id)}
-                title={f.title || undefined}
-                className={`${T.link} block max-w-xs truncate font-normal`}
-              >
-                {f.title || 'Open the record'}
-              </Link>
+              <Tooltip key={f.id} content={f.title || undefined}>
+                <Link
+                  href={R.XJ_RECORD(f.id)}
+                  className={`${T.link} block max-w-xs truncate font-normal`}
+                >
+                  {f.title || 'Open the record'}
+                </Link>
+              </Tooltip>
             ))}
             {items.length > 5 && (
               <div className="text-[var(--text-muted)]">and {fmtNum(items.length - 5)} more</div>

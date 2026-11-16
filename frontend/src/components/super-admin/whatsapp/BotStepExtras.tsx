@@ -10,6 +10,7 @@ import TimePicker from '@/components/ui/TimePicker';
 import { cn } from '@/lib/utils';
 import { superAdminWhatsappService as svc } from '@/services/super-admin-whatsapp.service';
 import type { WaBotApiConfig, WaBotBranch, WaBotBranchRule, WaBotStep } from '@/types/whatsapp';
+import Tooltip from '@/components/ui/Tooltip';
 
 /** The new step kinds' own settings, kept by the step editor */
 export interface BotStepExtrasValue {
@@ -136,18 +137,17 @@ const splitSubject = (s: string): [string, string] => {
 function TimeWindow({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   const [from = '', to = ''] = value.split('-');
   return (
-    <div
-      className="flex items-center gap-1"
-      title="In your business-hours time zone (UTC when none is set)"
-    >
-      <div className="w-24">
-        <TimePicker inputSize="sm" value={from} onChange={(v) => onChange(`${v}-${to}`)} />
+    <Tooltip content="In your business-hours time zone (UTC when none is set)">
+      <div className="flex items-center gap-1">
+        <div className="w-24">
+          <TimePicker inputSize="sm" value={from} onChange={(v) => onChange(`${v}-${to}`)} />
+        </div>
+        <span className="text-xs text-[var(--text-muted)]">to</span>
+        <div className="w-24">
+          <TimePicker inputSize="sm" value={to} onChange={(v) => onChange(`${from}-${v}`)} />
+        </div>
       </div>
-      <span className="text-xs text-[var(--text-muted)]">to</span>
-      <div className="w-24">
-        <TimePicker inputSize="sm" value={to} onChange={(v) => onChange(`${from}-${v}`)} />
-      </div>
-    </div>
+    </Tooltip>
   );
 }
 

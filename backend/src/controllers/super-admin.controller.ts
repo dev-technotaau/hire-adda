@@ -128,17 +128,31 @@ export const updateSystemConfig = async (req: Request, res: Response, next: Next
 export const createUser = async (req: Request, res: Response, next: NextFunction) => {
   try {
     if (!req.user) throw new AppError('Not authorized', 401);
-    const { email, password, firstName, lastName, role, mobileNumber, roleIds, permissions } =
-      req.body as {
-        email: string;
-        password: string;
-        firstName: string;
-        lastName: string;
-        role: Role;
-        mobileNumber?: string;
-        roleIds?: string[];
-        permissions?: { permissionKey: string; effect?: 'ALLOW' | 'DENY' }[];
-      };
+    const {
+      email,
+      password,
+      firstName,
+      lastName,
+      role,
+      mobileNumber,
+      roleIds,
+      permissions,
+      companyName,
+      companyIntent,
+      identityAcknowledged,
+    } = req.body as {
+      email: string;
+      password: string;
+      firstName: string;
+      lastName: string;
+      role: Role;
+      mobileNumber?: string;
+      roleIds?: string[];
+      permissions?: { permissionKey: string; effect?: 'ALLOW' | 'DENY' }[];
+      companyName?: string;
+      companyIntent?: 'NEW';
+      identityAcknowledged?: string[];
+    };
     // Same pre-write validation as `createAdmin`: bad keys 400 before any
     // account exists. Only meaningful for an ADMIN target — grants on a
     // candidate or employer would have nothing to attach to.
@@ -156,7 +170,16 @@ export const createUser = async (req: Request, res: Response, next: NextFunction
     }
 
     const user = await superAdminService.createUser(
-      { email, password, firstName, lastName, role, mobileNumber },
+      {
+        email,
+        password,
+        firstName,
+        lastName,
+        role,
+        mobileNumber,
+        // An employer's company, made with the account (ignored for other roles)
+        ...(role === Role.EMPLOYER ? { companyName, companyIntent, identityAcknowledged } : {}),
+      },
       req.user.id,
       // The caller's role decides whether `role: 'ADMIN'` is permitted.
       req.user.role

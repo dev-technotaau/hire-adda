@@ -32,6 +32,7 @@ import TollFreeBadge from '@/components/support/TollFreeBadge';
 const AUTH_HELPLINE = resolveEmployerHelpline(false);
 const AUTH_HELPLINE_HOURS = resolveEmployerHelplineHours(false);
 import ContactModal from '@/components/support/ContactModal';
+import Tooltip from '@/components/ui/Tooltip';
 
 interface OfferingItem {
   label: string;
@@ -292,20 +293,23 @@ export default function EmployerAuthHeader({ mode }: { mode: 'login' | 'register
           {/* Employer helpline (compact — number visible from xl). Auth pages
               are pre-login, so this is the shared toll-free number; the
               dedicated employer line appears once inside the dashboard. */}
-          <a
-            href={AUTH_HELPLINE.href}
-            title={`Employer helpline · ${AUTH_HELPLINE_HOURS}${
+          <Tooltip
+            content={`Employer helpline · ${AUTH_HELPLINE_HOURS}${
               AUTH_HELPLINE.tollFree ? ' · Toll-free' : ''
             }`}
-            className={cn(
-              'flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors',
-              barItem,
-            )}
           >
-            <Phone className={cn('h-4 w-4', solid ? 'text-primary' : 'text-white/80')} />
-            <span className="hidden xl:inline">{AUTH_HELPLINE.display}</span>
-            <span className="xl:hidden">Helpline</span>
-          </a>
+            <a
+              href={AUTH_HELPLINE.href}
+              className={cn(
+                'flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors',
+                barItem,
+              )}
+            >
+              <Phone className={cn('h-4 w-4', solid ? 'text-primary' : 'text-white/80')} />
+              <span className="hidden xl:inline">{AUTH_HELPLINE.display}</span>
+              <span className="xl:hidden">Helpline</span>
+            </a>
+          </Tooltip>
 
           {/* Cross-link to the candidate side — TEMPORARILY HIDDEN.
               Restore this block (and the mobile one below) when ready.

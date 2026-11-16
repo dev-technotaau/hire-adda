@@ -237,21 +237,14 @@ export const register = async (
       // Refused now, while they can still choose another way, if they'd be refused later
       await assertJoinTarget(joinCompanyId, email);
     } else if (data.companyName) {
-      const { evaluateIdentity, acknowledged, identityConflictError } =
-        await import('./company-identity.service');
-      identity = await evaluateIdentity(
-        { companyName: data.companyName, email },
-        { checkEmailDomain: true }
-      );
-      if (identity.decision === 'BLOCK') throw identityConflictError(identity);
-      if (identity.decision === 'CONFIRM' && !acknowledged(identity, data.identityAcknowledged)) {
-        throw identityConflictError(identity);
-      }
-      // Anything else that matched (an unclaimed page, a registered company):
-      // the person must have seen it and chosen to register their own.
-      if (data.companyIntent !== 'NEW' && identity.matches.length > 0) {
-        throw identityConflictError(identity, { choose: true });
-      }
+      // The same check staff get when they create an employer (new-employer-company.ts)
+      const { checkNewCompany } = await import('./new-employer-company');
+      identity = await checkNewCompany({
+        companyName: data.companyName,
+        email,
+        companyIntent: data.companyIntent,
+        identityAcknowledged: data.identityAcknowledged,
+      });
     }
   }
 
@@ -308,104 +301,22 @@ export const register = async (
       logger.error('Join request not created during registration', err);
     }
   } else if (role === 'EMPLOYER' && data.companyName) {
-    // Create company profile for employers if companyName was provided
-    const hold = identity?.holdOnProceed ?? false;
-    const { holdReasonFor } = await import('./company-integrity.service');
-    const company = await prisma.companyProfile
-      .create({
-        data: {
-          userId: user.id,
-          companyName: data.companyName,
-          // Held: out of search and the directory until it is checked
-          ...(hold && identity
-            ? {
-                integrityStatus: 'UNDER_REVIEW' as const,
-                integrityReason: holdReasonFor(identity),
-                integrityUpdatedAt: new Date(),
-                publicSearchable: false,
-                integrityPrevPublic: true,
-              }
-            : {}),
-        },
-        select: { id: true },
-      })
-      .catch((err) => {
-        logger.error('Failed to create company profile during registration', err);
-        return null;
-      });
-    if (company) {
-      const verdict = identity;
-      void (async () => {
-        try {
-          if (verdict && verdict.decision !== 'ALLOW') {
-            const { openCasesFromVerdict } = await import('./company-integrity.service');
-            // Verified owners hear once this email is confirmed
-            await openCasesFromVerdict({
-              subjectCompanyId: company.id,
-              subjectName: data.companyName ?? null,
-              verdict,
-              source: 'REGISTRATION',
-              confirmed: verdict.decision === 'CONFIRM',
-              linkedCompanyIds: data.linkUnclaimedIds ?? null,
-              alertNow: false,
-            });
-          }
-          // Unclaimed pages with the same name or domain go to the super-admin
-          const { flagRegistrationMatch } = await import('../ingest/companies/registration-match');
-          await flagRegistrationMatch({
-            userId: user.id,
-            companyId: company.id,
-            companyName: data.companyName ?? null,
-            website: null,
-          });
-          if (data.linkUnclaimedIds?.length) {
-            await prisma.companyRegistrationMatch.updateMany({
-              where: {
-                userId: user.id,
-                unclaimedCompanyId: { in: data.linkUnclaimedIds },
-                status: 'OPEN',
-              },
-              data: { employerConfirmedAt: new Date() },
-            });
-          }
-        } catch (err) {
-          logger.warn('Registration integrity follow-ups failed', {
-            userId: user.id,
-            err: err instanceof Error ? err.message : err,
-          });
-        }
-      })();
-    }
+    // Their company, made as staff-created employers' is (new-employer-company.ts)
+    const { createNewEmployerCompany } = await import('./new-employer-company');
+    await createNewEmployerCompany({
+      userId: user.id,
+      companyName: data.companyName,
+      identity,
+      linkUnclaimedIds: data.linkUnclaimedIds,
+      source: 'REGISTRATION',
+    });
   }
 
-  // Auto-grant the EMP_FREE plan so new employers see the dashboard with a
-  // working quota on day one, instead of a paywall (per payment.md spec:
-  // "employer shouldn't get access … until he purchase a plan" — EMP_FREE
-  // IS a plan, just zero-priced). Best-effort — never blocks registration.
+  // The free employer plan, so they see the dashboard with a working quota on
+  // day one instead of a paywall. Best effort: never blocks registration.
   if (role === 'EMPLOYER') {
-    void (async () => {
-      try {
-        const freePlan = await prisma.plan.findUnique({ where: { code: 'EMP_FREE' } });
-        if (!freePlan) {
-          logger.warn('EMP_FREE plan not found in catalog — auto-grant skipped', {
-            userId: user.id,
-          });
-          return;
-        }
-        const { manuallyGrantEntitlement } = await import('./entitlement.service');
-        await manuallyGrantEntitlement({
-          userId: user.id,
-          planId: freePlan.id,
-          validityDays: freePlan.validityDays ?? 7,
-          source: 'BONUS',
-          notes: 'Auto-granted on employer registration',
-          createdBy: null,
-        });
-        logger.info(`Auto-granted EMP_FREE to new employer ${user.id}`);
-      } catch (err) {
-        logger.error('Auto-grant EMP_FREE failed (non-fatal)', err);
-      }
-    })();
+    const { grantStarterPlan } = await import('./new-employer-company');
+    grantStarterPlan(user.id, 'Auto-granted on employer registration');
   }
 
   // Send verification email with OTP

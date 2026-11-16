@@ -102,14 +102,16 @@ export function VariantBuilder({
             placeholder="Subject override (optional)"
             className="min-w-40 flex-1 rounded border border-[var(--border)] px-2 py-1 text-sm"
           />
-          <input
-            type="number"
-            min={1}
-            value={row.weight}
-            onChange={(e) => set(i, { weight: Number(e.target.value) })}
-            className="w-16 rounded border border-[var(--border)] px-2 py-1 text-sm"
-            title="Weight"
-          />
+          <Tooltip content="Weight" inline>
+            <input
+              type="number"
+              min={1}
+              value={row.weight}
+              onChange={(e) => set(i, { weight: Number(e.target.value) })}
+              className="w-16 rounded border border-[var(--border)] px-2 py-1 text-sm"
+              aria-label="Weight"
+            />
+          </Tooltip>
           <button
             onClick={() => setRows((r) => r.filter((_, idx) => idx !== i))}
             className="rounded p-1 text-red-500 hover:bg-red-50"

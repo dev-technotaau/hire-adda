@@ -27,6 +27,7 @@ import type {
   UpdateUserRoleRequest,
   FlagJobRequest,
   CreateUserRequest,
+  CreatedUser,
   UpdateUserProfileRequest,
   AdminResetPasswordRequest,
   UserSession,
@@ -257,7 +258,7 @@ export const adminService = {
 
   // ── Super-Admin User Management ──
 
-  async createUser(data: CreateUserRequest): Promise<ApiResponse<null>> {
+  async createUser(data: CreateUserRequest): Promise<ApiResponse<CreatedUser>> {
     const res = await api.post(API.SUPER_ADMIN.CREATE_USER, data);
     return res.data;
   },

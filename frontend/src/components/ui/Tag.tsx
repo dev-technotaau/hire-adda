@@ -47,8 +47,7 @@ function Tag({
     <span
       // Never wider than its row: a long skill ("Cross-functional
       // Collaboration") ends in an ellipsis on a narrow phone instead of
-      // pushing the page sideways; the title keeps the full text
-      title={title ?? label}
+      // pushing the page sideways; the tooltip keeps the full text
       className={cn(
         'inline-flex max-w-full items-center rounded-md font-medium whitespace-nowrap transition-colors duration-200',
         variantStyles[variant],
@@ -56,12 +55,20 @@ function Tag({
         className,
       )}
     >
-      {icon && (
-        <span aria-hidden="true" className="inline-flex shrink-0">
-          {icon}
+      {/* The hover text covers the icon and label, not the remove button,
+          which has its own tooltip (two would show at once) */}
+      <Tooltip content={title ?? label} inline className="min-w-0">
+        <span
+          className={cn('inline-flex min-w-0 items-center', size === 'sm' ? 'gap-1' : 'gap-1.5')}
+        >
+          {icon && (
+            <span aria-hidden="true" className="inline-flex shrink-0">
+              {icon}
+            </span>
+          )}
+          <span className="min-w-0 truncate">{label}</span>
         </span>
-      )}
-      <span className="min-w-0 truncate">{label}</span>
+      </Tooltip>
       {onRemove && (
         <Tooltip content={`Remove ${label}`}>
           <button

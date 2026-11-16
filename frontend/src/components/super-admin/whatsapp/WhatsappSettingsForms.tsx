@@ -553,7 +553,7 @@ function AutoReplySection({
           leftIcon={<Save className="h-4 w-4" />}
           isLoading={saving}
           disabled={!dirty || saving || !!replyError}
-          title={replyError ?? undefined}
+          tooltip={replyError ?? undefined}
           onClick={() =>
             onSave({
               autoReplyEnabled,
@@ -1012,7 +1012,7 @@ function OptOutConfirmationSection({
           leftIcon={<Save className="h-4 w-4" />}
           isLoading={saving}
           disabled={!dirty || saving || !!replyError}
-          title={replyError ?? undefined}
+          tooltip={replyError ?? undefined}
           onClick={() =>
             onSave({
               // Text alone in the text column; anything more as the whole message

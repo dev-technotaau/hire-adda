@@ -98,20 +98,23 @@ export default function RadiusSlider({
   const label = nearText(near);
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">
-      <span
-        className="flex min-w-0 items-center gap-1 text-xs font-medium text-[var(--text)]"
-        title={
+      <Tooltip
+        content={
           near?.approximate
             ? 'Approximate: your device gave a rough position (Wi-Fi or network)'
             : undefined
         }
+        inline
+        className="min-w-0"
       >
-        <MapPin className="text-primary h-3.5 w-3.5 shrink-0" aria-hidden />
-        <span className="truncate">{label}</span>
-        {near?.approximate && (
-          <span className="shrink-0 font-normal text-[var(--text-muted)]">(approx.)</span>
-        )}
-      </span>
+        <span className="flex min-w-0 items-center gap-1 text-xs font-medium text-[var(--text)]">
+          <MapPin className="text-primary h-3.5 w-3.5 shrink-0" aria-hidden />
+          <span className="truncate">{label}</span>
+          {near?.approximate && (
+            <span className="shrink-0 font-normal text-[var(--text-muted)]">(approx.)</span>
+          )}
+        </span>
+      </Tooltip>
       <div className="flex items-center gap-2">
         <label
           htmlFor="radius-slider"

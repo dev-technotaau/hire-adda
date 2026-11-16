@@ -11,6 +11,7 @@ import {
 import { X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { clearInput } from '@/lib/clear-input';
+import Tooltip from '@/components/ui/Tooltip';
 
 interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
   label?: string;
@@ -104,21 +105,22 @@ const Input = forwardRef<HTMLInputElement, InputProps>(
             {...props}
           />
           {showClear && (
-            <button
-              type="button"
-              onClick={() => {
-                clearInput(inputRef.current);
-                onClear?.();
-              }}
-              aria-label="Clear"
-              title="Clear"
-              className={cn(
-                'absolute top-1/2 -translate-y-1/2 rounded p-1 text-[var(--text-muted)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text)] focus-visible:outline-2 focus-visible:outline-[var(--primary)]',
-                rightIcon ? 'right-9' : 'right-2',
-              )}
+            <Tooltip
+              content="Clear"
+              className={cn('absolute top-1/2 -translate-y-1/2', rightIcon ? 'right-9' : 'right-2')}
             >
-              <X className="h-4 w-4" aria-hidden />
-            </button>
+              <button
+                type="button"
+                onClick={() => {
+                  clearInput(inputRef.current);
+                  onClear?.();
+                }}
+                aria-label="Clear"
+                className="rounded p-1 text-[var(--text-muted)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text)] focus-visible:outline-2 focus-visible:outline-[var(--primary)]"
+              >
+                <X className="h-4 w-4" aria-hidden />
+              </button>
+            </Tooltip>
           )}
           {rightIcon && (
             <div className="absolute top-1/2 right-3 -translate-y-1/2 text-[var(--text-muted)]">

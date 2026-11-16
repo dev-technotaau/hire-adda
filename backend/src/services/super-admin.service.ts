@@ -23,6 +23,12 @@ import {
   passwordResetOtp as passwordResetOtpTemplate,
   passwordReset as passwordResetLinkTemplate,
 } from '../templates/email/auth';
+import {
+  checkNewCompany,
+  createNewEmployerCompany,
+  grantStarterPlan,
+} from './new-employer-company';
+import type { IdentityVerdict } from './company-identity.service';
 
 const SALT_ROUNDS = 12;
 
@@ -212,6 +218,12 @@ class SuperAdminService {
       lastName: string;
       role: Role;
       mobileNumber?: string;
+      /** EMPLOYER: their company's name; the company is made with the account */
+      companyName?: string;
+      /** EMPLOYER: staff saw the companies it resembles and are making a separate one */
+      companyIntent?: 'NEW';
+      /** EMPLOYER: the keys of a "confirm it's a different business" answer */
+      identityAcknowledged?: string[];
     },
     superAdminId: string,
     /**
@@ -247,6 +259,29 @@ class SuperAdminService {
         where: { mobileNumber: data.mobileNumber },
       });
       if (dupMobile) throw new AppError('Mobile number already registered', 400);
+    }
+
+    /* An employer is made with their company, checked as at sign-up (16 Nov
+       2026; services/new-employer-company.ts): a verified company's name or
+       email domain is refused, and one that resembles others answers a 409
+       until staff confirm it is a separate business. Before, only the login
+       was made, with no company or free plan until the employer's onboarding. */
+    const companyName = data.companyName?.trim() || null;
+    let identity: IdentityVerdict | null = null;
+    if (data.role === Role.EMPLOYER) {
+      if (!companyName) {
+        throw new AppError(
+          'Enter the company name: an employer account is made with its company',
+          400,
+          'COMPANY_NAME_REQUIRED'
+        );
+      }
+      identity = await checkNewCompany({
+        companyName,
+        email: data.email,
+        companyIntent: data.companyIntent ?? null,
+        identityAcknowledged: data.identityAcknowledged ?? null,
+      });
     }
 
     /* Same password policy and duplicate checks self-registration runs. Before
@@ -305,13 +340,29 @@ class SuperAdminService {
       logger.error(`Failed to queue verification email for ${data.email}`, error);
     }
 
+    // An employer's company and free plan, as at sign-up. They finish the
+    // company (account type, PAN, details) in onboarding at first sign-in.
+    let company: { id: string; companyName: string } | null = null;
+    if (data.role === Role.EMPLOYER && companyName) {
+      company = await createNewEmployerCompany({
+        userId: user.id,
+        companyName,
+        identity,
+        source: 'ADMIN',
+      });
+      grantStarterPlan(user.id, 'Auto-granted when staff created the employer account');
+    }
+
     await prisma.auditLog.create({
       data: sealAuditEntry({
         action: 'CREATE_USER',
         entity: 'User',
         entityId: user.id,
         performedBy: superAdminId,
-        details: { role: data.role },
+        details: {
+          role: data.role,
+          ...(company ? { companyId: company.id, companyName: company.companyName } : {}),
+        },
       }),
     });
 
@@ -320,8 +371,10 @@ class SuperAdminService {
     );
     /* `breachWarning` mirrors what /auth/register returns: the account is created
        either way, but the operator is told the password appears in a known
-       breach corpus so they can rotate it before handing it over. */
-    return { ...user, breachWarning: breachCheck.warning };
+       breach corpus so they can rotate it before handing it over. `company` is
+       null for an employer only if it couldn't be made: they make it in
+       onboarding then. */
+    return { ...user, company, breachWarning: breachCheck.warning };
   }
 
   async updateUserProfile(

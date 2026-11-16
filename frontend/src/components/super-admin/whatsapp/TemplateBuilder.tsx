@@ -54,6 +54,7 @@ import MarketingTemplateAddOns, {
   CATALOG_BUTTON_LABEL,
   type CatalogKind,
 } from '@/components/super-admin/whatsapp/MarketingTemplateAddOns';
+import Tooltip from '@/components/ui/Tooltip';
 
 const CATEGORY_OPTIONS = [
   { value: 'UTILITY', label: 'Utility (transactional)' },
@@ -438,15 +439,16 @@ function FormatBtn({
   onClick: () => void;
 }) {
   return (
-    <button
-      type="button"
-      title={label}
-      aria-label={label}
-      onClick={onClick}
-      className="rounded-md border border-[var(--border)] bg-white p-1.5 text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-secondary)] hover:text-[var(--text)]"
-    >
-      {icon}
-    </button>
+    <Tooltip content={label} inline>
+      <button
+        type="button"
+        aria-label={label}
+        onClick={onClick}
+        className="rounded-md border border-[var(--border)] bg-white p-1.5 text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-secondary)] hover:text-[var(--text)]"
+      >
+        {icon}
+      </button>
+    </Tooltip>
   );
 }
 

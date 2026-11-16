@@ -15,6 +15,7 @@ import { usePermissions } from '@/hooks/use-permissions';
 import { PERM } from '@/constants/permissions';
 import { superAdminWhatsappService as svc } from '@/services/super-admin-whatsapp.service';
 import type { WaAssistIntent, WaSettings } from '@/types/whatsapp';
+import Tooltip from '@/components/ui/Tooltip';
 
 const CONFIDENCE = [
   { value: '60', label: 'Fairly sure (answers more, sometimes off)' },
@@ -271,13 +272,11 @@ function TopicsCard({ settings, canEdit }: { settings: WaSettings; canEdit: bool
       {intents.length > 0 && (
         <div className="flex flex-wrap gap-1.5">
           {intents.map((i) => (
-            <span
-              key={i.key}
-              title={i.keywords.slice(0, 30).join(', ')}
-              className="rounded-full bg-sky-50 px-2 py-0.5 text-xs text-sky-800"
-            >
-              {i.label}
-            </span>
+            <Tooltip key={i.key} content={i.keywords.slice(0, 30).join(', ')} inline>
+              <span className="rounded-full bg-sky-50 px-2 py-0.5 text-xs text-sky-800">
+                {i.label}
+              </span>
+            </Tooltip>
           ))}
         </div>
       )}

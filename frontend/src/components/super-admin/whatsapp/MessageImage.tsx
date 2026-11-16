@@ -6,6 +6,7 @@ import { cn } from '@/lib/utils';
 import { API } from '@/constants/api';
 import type { WaMessage } from '@/types/whatsapp';
 import { pastWhatsappMediaWindow, WA_MEDIA_GONE_TEXT } from '@/lib/wa-media-expiry';
+import Tooltip from '@/components/ui/Tooltip';
 
 interface MessageImageProps {
   message: WaMessage;
@@ -215,28 +216,30 @@ export default function MessageImage({ message, outbound }: MessageImageProps) {
         >
           {/* Controls */}
           <div className="absolute top-4 right-4 z-10 flex items-center gap-2">
-            <a
-              href={src}
-              download={filename}
-              aria-label="Download"
-              title="Download"
-              onClick={(e) => e.stopPropagation()}
-              className="inline-flex items-center justify-center rounded-full bg-white/10 p-2.5 text-white transition-colors hover:bg-white/20"
-            >
-              <Download className="h-5 w-5" />
-            </a>
-            <button
-              type="button"
-              aria-label="Close"
-              title="Close"
-              onClick={(e) => {
-                e.stopPropagation();
-                setLightboxOpen(false);
-              }}
-              className="inline-flex items-center justify-center rounded-full bg-white/10 p-2.5 text-white transition-colors hover:bg-white/20"
-            >
-              <X className="h-5 w-5" />
-            </button>
+            <Tooltip content="Download" inline>
+              <a
+                href={src}
+                download={filename}
+                aria-label="Download"
+                onClick={(e) => e.stopPropagation()}
+                className="inline-flex items-center justify-center rounded-full bg-white/10 p-2.5 text-white transition-colors hover:bg-white/20"
+              >
+                <Download className="h-5 w-5" />
+              </a>
+            </Tooltip>
+            <Tooltip content="Close" inline>
+              <button
+                type="button"
+                aria-label="Close"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setLightboxOpen(false);
+                }}
+                className="inline-flex items-center justify-center rounded-full bg-white/10 p-2.5 text-white transition-colors hover:bg-white/20"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </Tooltip>
           </div>
 
           {/* eslint-disable-next-line @next/next/no-img-element */}

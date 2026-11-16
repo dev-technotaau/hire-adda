@@ -477,36 +477,39 @@ export default function EntriesPanel({ mode, lists, livePeople, onChanged }: Ent
         <div className="flex items-center justify-end gap-1">
           {canReview && r.status === 'PENDING' && (
             <>
-              <button
-                type="button"
-                onClick={() => reviewOne(r, 'approve')}
-                className="rounded-md p-1.5 text-emerald-700 hover:bg-emerald-50"
-                title="Approve: offer it to everyone"
-                aria-label={`Approve “${r.text}”`}
-              >
-                <Check className="h-4 w-4" aria-hidden />
-              </button>
-              <button
-                type="button"
-                onClick={() => setNoting({ action: 'reject', ids: [r.id], all: false })}
-                className="rounded-md p-1.5 text-red-600 hover:bg-red-50"
-                title="Reject: offer it to no one"
-                aria-label={`Reject “${r.text}”`}
-              >
-                <X className="h-4 w-4" aria-hidden />
-              </button>
+              <Tooltip content="Approve: offer it to everyone" inline>
+                <button
+                  type="button"
+                  onClick={() => reviewOne(r, 'approve')}
+                  className="rounded-md p-1.5 text-emerald-700 hover:bg-emerald-50"
+                  aria-label={`Approve “${r.text}”`}
+                >
+                  <Check className="h-4 w-4" aria-hidden />
+                </button>
+              </Tooltip>
+              <Tooltip content="Reject: offer it to no one" inline>
+                <button
+                  type="button"
+                  onClick={() => setNoting({ action: 'reject', ids: [r.id], all: false })}
+                  className="rounded-md p-1.5 text-red-600 hover:bg-red-50"
+                  aria-label={`Reject “${r.text}”`}
+                >
+                  <X className="h-4 w-4" aria-hidden />
+                </button>
+              </Tooltip>
             </>
           )}
           <Dropdown
             align="right"
             trigger={
-              <span
-                className="inline-flex rounded-md p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text)]"
-                aria-label={`More actions for “${r.text}”`}
-                title="More actions"
-              >
-                <MoreHorizontal className="h-4 w-4" aria-hidden />
-              </span>
+              <Tooltip content="More actions" inline>
+                <span
+                  className="inline-flex rounded-md p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text)]"
+                  aria-label={`More actions for “${r.text}”`}
+                >
+                  <MoreHorizontal className="h-4 w-4" aria-hidden />
+                </span>
+              </Tooltip>
             }
             items={rowMenu(r)}
           />

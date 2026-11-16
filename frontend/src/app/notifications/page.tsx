@@ -479,13 +479,14 @@ function NotificationRow({
             {notification.title}
             {unread && <span className="sr-only"> (unread)</span>}
           </p>
-          <time
-            dateTime={notification.createdAt}
-            title={exact}
-            className="mt-0.5 shrink-0 text-xs whitespace-nowrap text-[var(--text-muted)] max-sm:hidden"
-          >
-            {relative}
-          </time>
+          <Tooltip content={exact} inline className="mt-0.5 shrink-0 max-sm:hidden">
+            <time
+              dateTime={notification.createdAt}
+              className="text-xs whitespace-nowrap text-[var(--text-muted)]"
+            >
+              {relative}
+            </time>
+          </Tooltip>
         </div>
         <p
           className={cn(
@@ -509,13 +510,14 @@ function NotificationRow({
               <span className="truncate">{category.label}</span>
             </span>
           )}
-          <time
-            dateTime={notification.createdAt}
-            title={exact}
-            className="text-xs whitespace-nowrap text-[var(--text-muted)] sm:hidden"
-          >
-            {relative}
-          </time>
+          <Tooltip content={exact} inline className="sm:hidden">
+            <time
+              dateTime={notification.createdAt}
+              className="text-xs whitespace-nowrap text-[var(--text-muted)]"
+            >
+              {relative}
+            </time>
+          </Tooltip>
         </div>
       </div>
     </>

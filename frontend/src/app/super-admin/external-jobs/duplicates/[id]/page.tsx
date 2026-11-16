@@ -35,6 +35,7 @@ import {
   LEGAL_BASIS_LABEL,
   MATCH_TYPE_LABEL,
 } from '@/components/super-admin/external-jobs/labels';
+import Tooltip from '@/components/ui/Tooltip';
 
 const R = ROUTES.SUPER_ADMIN;
 
@@ -245,17 +246,18 @@ export default function ClusterPage() {
                       {m.canonical && (
                         <Crown className="h-4 w-4 shrink-0 text-amber-500" aria-label="Canonical" />
                       )}
-                      <Link
-                        href={R.XJ_RECORD(m.id)}
-                        className={T.link}
-                        title={
+                      <Tooltip
+                        content={
                           m.displayTitle && m.displayTitle !== m.title
                             ? `Source title: ${m.title}`
                             : undefined
                         }
+                        inline
                       >
-                        {m.displayTitle ?? m.title}
-                      </Link>
+                        <Link href={R.XJ_RECORD(m.id)} className={T.link}>
+                          {m.displayTitle ?? m.title}
+                        </Link>
+                      </Tooltip>
                     </div>
                     <div className="text-xs text-[var(--text-secondary)]">
                       {m.companyName}

@@ -160,9 +160,9 @@ export default function AccessMatrixTab() {
                     key={d.key}
                     className="px-2 py-2 text-center text-[11px] font-medium text-[var(--text-muted)]"
                   >
-                    <span className="block max-w-[72px] truncate" title={d.label}>
-                      {d.label}
-                    </span>
+                    <Tooltip content={d.label}>
+                      <span className="block max-w-[72px] truncate">{d.label}</span>
+                    </Tooltip>
                   </th>
                 ))}
               </tr>

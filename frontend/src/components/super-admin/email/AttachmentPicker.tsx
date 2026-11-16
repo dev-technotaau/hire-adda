@@ -96,9 +96,9 @@ export default function AttachmentPicker({
               className="inline-flex max-w-[220px] items-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--bg-secondary)] px-2 py-1 text-xs"
             >
               <FileText className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
-              <span className="truncate text-[var(--text)]" title={a.filename}>
-                {a.filename}
-              </span>
+              <Tooltip content={a.filename} inline className="min-w-0">
+                <span className="truncate text-[var(--text)]">{a.filename}</span>
+              </Tooltip>
               {a.size ? (
                 <span className="shrink-0 text-[var(--text-muted)]">{humanSize(a.size)}</span>
               ) : null}

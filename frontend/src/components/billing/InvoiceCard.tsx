@@ -11,6 +11,7 @@ import {
   getBillingTone,
   type BillingTone,
 } from '@/components/billing/billing-visuals';
+import Tooltip from '@/components/ui/Tooltip';
 
 interface Props {
   invoice: InvoiceListItem;
@@ -82,25 +83,27 @@ export default function InvoiceCard({ invoice }: Props) {
           {/* Actions — bordered icon buttons so they read as tappable
               affordances (they were bare icons with a hover tint before). */}
           <div className="flex items-center gap-1.5">
-            <Link
-              href={`/billing/invoices/${invoice.id}`}
-              aria-label={`View invoice ${invoice.invoiceNumber}`}
-              title="View invoice"
-              className="hover:border-primary hover:text-primary inline-flex items-center justify-center rounded-lg border border-[var(--border)] p-1.5 text-[var(--text-secondary)] transition-colors"
-            >
-              <Eye size={14} />
-            </Link>
-            {invoice.pdfUrl ? (
-              <a
-                href={invoice.pdfUrl}
-                target="_blank"
-                rel="noreferrer"
-                aria-label={`Download invoice ${invoice.invoiceNumber} as PDF`}
-                title="Download PDF"
+            <Tooltip content="View invoice">
+              <Link
+                href={`/billing/invoices/${invoice.id}`}
+                aria-label={`View invoice ${invoice.invoiceNumber}`}
                 className="hover:border-primary hover:text-primary inline-flex items-center justify-center rounded-lg border border-[var(--border)] p-1.5 text-[var(--text-secondary)] transition-colors"
               >
-                <FileDown size={14} />
-              </a>
+                <Eye size={14} />
+              </Link>
+            </Tooltip>
+            {invoice.pdfUrl ? (
+              <Tooltip content="Download PDF">
+                <a
+                  href={invoice.pdfUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  aria-label={`Download invoice ${invoice.invoiceNumber} as PDF`}
+                  className="hover:border-primary hover:text-primary inline-flex items-center justify-center rounded-lg border border-[var(--border)] p-1.5 text-[var(--text-secondary)] transition-colors"
+                >
+                  <FileDown size={14} />
+                </a>
+              </Tooltip>
             ) : null}
           </div>
         </div>

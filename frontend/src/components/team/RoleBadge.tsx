@@ -4,6 +4,7 @@ import { BadgeDollarSign, Briefcase, Crown, Eye, ShieldCheck, UserCheck } from '
 import type { LucideIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { ROLE_BADGE, ROLE_LABEL, type TeamRole } from '@/constants/team-permissions';
+import Tooltip from '@/components/ui/Tooltip';
 
 const ICON: Record<TeamRole, LucideIcon> = {
   OWNER: Crown,
@@ -34,9 +35,8 @@ export default function RoleBadge({
 }) {
   const Icon = ICON[role] ?? Eye;
   const look = ROLE_BADGE[role] ?? ROLE_BADGE.VIEWER;
-  return (
+  const badge = (
     <span
-      title={title}
       className={cn(
         'inline-flex shrink-0 items-center gap-1 rounded-full border font-medium whitespace-nowrap',
         size === 'xs' && 'px-1.5 py-0 text-[10px]',
@@ -49,5 +49,13 @@ export default function RoleBadge({
       <Icon className={cn(size === 'md' ? 'h-3.5 w-3.5' : 'h-3 w-3')} aria-hidden="true" />
       {label ?? ROLE_LABEL[role] ?? role}
     </span>
+  );
+  // The hover text, when there is one, is the site's tooltip
+  return title ? (
+    <Tooltip content={title} inline className="shrink-0">
+      {badge}
+    </Tooltip>
+  ) : (
+    badge
   );
 }

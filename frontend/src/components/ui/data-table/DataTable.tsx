@@ -46,6 +46,7 @@ import type {
   FilterState,
   FilterValue,
 } from './types';
+import Tooltip from '@/components/ui/Tooltip';
 
 const DEFAULT_PAGE_SIZES = [10, 25, 50, 100];
 const count = new Intl.NumberFormat('en-IN');
@@ -112,24 +113,29 @@ function SortButton({
 }) {
   const Icon = dir === 'asc' ? ArrowUp : dir === 'desc' ? ArrowDown : ArrowUpDown;
   return (
-    <button
-      type="button"
-      onClick={(e) => onSort(multi && e.shiftKey)}
-      title={`Sort by ${label}${multi ? ' (Shift-click to add a column to the sort)' : ''}`}
-      className="group/sort focus-visible:outline-primary inline-flex max-w-full items-center gap-1 rounded-sm text-left [letter-spacing:inherit] [color:inherit] [text-transform:inherit] [font:inherit] hover:text-[var(--text)] focus-visible:outline-2 focus-visible:outline-offset-2"
+    <Tooltip
+      content={`Sort by ${label}${multi ? ' (Shift-click to add a column to the sort)' : ''}`}
+      inline
+      className="max-w-full"
     >
-      <span className="min-w-0">{children}</span>
-      <Icon
-        aria-hidden
-        className={cn(
-          'h-3.5 w-3.5 shrink-0',
-          dir ? 'text-primary' : 'opacity-35 group-hover/sort:opacity-80',
+      <button
+        type="button"
+        onClick={(e) => onSort(multi && e.shiftKey)}
+        className="group/sort focus-visible:outline-primary inline-flex max-w-full items-center gap-1 rounded-sm text-left [letter-spacing:inherit] [color:inherit] [text-transform:inherit] [font:inherit] hover:text-[var(--text)] focus-visible:outline-2 focus-visible:outline-offset-2"
+      >
+        <span className="min-w-0">{children}</span>
+        <Icon
+          aria-hidden
+          className={cn(
+            'h-3.5 w-3.5 shrink-0',
+            dir ? 'text-primary' : 'opacity-35 group-hover/sort:opacity-80',
+          )}
+        />
+        {dir && rank > 0 && (
+          <span className="text-primary text-[10px] leading-none tabular-nums">{rank + 1}</span>
         )}
-      />
-      {dir && rank > 0 && (
-        <span className="text-primary text-[10px] leading-none tabular-nums">{rank + 1}</span>
-      )}
-    </button>
+      </button>
+    </Tooltip>
   );
 }
 
@@ -498,15 +504,16 @@ export default function DataTable<T>({
                     {s.label} {s.desc ? '↓' : '↑'}
                   </span>
                 ))}
-                <button
-                  type="button"
-                  onClick={resetSort}
-                  aria-label="Back to the usual order"
-                  title="Back to the usual order"
-                  className="rounded-full p-0.5 text-[var(--text-muted)] hover:bg-[var(--bg-tertiary)] hover:text-[var(--text)]"
-                >
-                  <X className="h-3 w-3" aria-hidden />
-                </button>
+                <Tooltip content="Back to the usual order" inline>
+                  <button
+                    type="button"
+                    onClick={resetSort}
+                    aria-label="Back to the usual order"
+                    className="rounded-full p-0.5 text-[var(--text-muted)] hover:bg-[var(--bg-tertiary)] hover:text-[var(--text)]"
+                  >
+                    <X className="h-3 w-3" aria-hidden />
+                  </button>
+                </Tooltip>
               </span>
             )}
             {filtersOn && (
@@ -544,22 +551,26 @@ export default function DataTable<T>({
               />
             )}
             {exportOn && (
-              <button
-                type="button"
-                onClick={doExport}
-                disabled={sorted.length === 0 || exportCols.length === 0}
-                title={
+              <Tooltip
+                content={
                   server
                     ? 'Download the rows on this page as CSV'
                     : narrowed
                       ? 'Download the rows that match as CSV'
                       : 'Download every row as CSV'
                 }
-                className={toolbarButtonClass}
+                inline
               >
-                <Download className="h-4 w-4" aria-hidden />
-                {server ? 'Export page' : 'Export'}
-              </button>
+                <button
+                  type="button"
+                  onClick={doExport}
+                  disabled={sorted.length === 0 || exportCols.length === 0}
+                  className={toolbarButtonClass}
+                >
+                  <Download className="h-4 w-4" aria-hidden />
+                  {server ? 'Export page' : 'Export'}
+                </button>
+              </Tooltip>
             )}
             {toolbarEnd}
           </div>

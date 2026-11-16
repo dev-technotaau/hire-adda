@@ -25,6 +25,7 @@ import {
   thNum,
 } from './viz';
 import { normaliseTag } from './tags';
+import Tooltip from '@/components/ui/Tooltip';
 
 const SOURCES = [
   'whatsapp',
@@ -172,16 +173,18 @@ export default function CampaignLinks({
               {data.links.map((l) => (
                 <tr key={l.id} className="border-t border-[var(--border)]">
                   <td className={`${td} max-w-[18rem]`}>
-                    <p className="truncate font-medium" title={l.name}>
-                      {l.name}
-                    </p>
-                    <p className="truncate text-[11px] text-[var(--text-muted)]" title={l.url}>
-                      {l.destination}
-                    </p>
-                    {l.notes && (
-                      <p className="truncate text-[11px] text-[var(--text-muted)]" title={l.notes}>
-                        {l.notes}
+                    <Tooltip content={l.name}>
+                      <p className="truncate font-medium">{l.name}</p>
+                    </Tooltip>
+                    <Tooltip content={l.url}>
+                      <p className="truncate text-[11px] text-[var(--text-muted)]">
+                        {l.destination}
                       </p>
+                    </Tooltip>
+                    {l.notes && (
+                      <Tooltip content={l.notes}>
+                        <p className="truncate text-[11px] text-[var(--text-muted)]">{l.notes}</p>
+                      </Tooltip>
                     )}
                   </td>
                   <td className={`${td} text-xs`}>
@@ -338,15 +341,16 @@ function IconButton({
   children: ReactNode;
 }) {
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      title={label}
-      aria-label={label}
-      className="rounded-md p-1.5 text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text)]"
-    >
-      {children}
-    </button>
+    <Tooltip content={label} inline>
+      <button
+        type="button"
+        onClick={onClick}
+        aria-label={label}
+        className="rounded-md p-1.5 text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text)]"
+      >
+        {children}
+      </button>
+    </Tooltip>
   );
 }
 

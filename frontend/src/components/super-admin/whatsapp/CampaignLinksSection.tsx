@@ -13,6 +13,7 @@ import { usePermissions } from '@/hooks/use-permissions';
 import { PERM } from '@/constants/permissions';
 import { superAdminWhatsappService as svc } from '@/services/super-admin-whatsapp.service';
 import type { WaShortLink } from '@/types/whatsapp';
+import Tooltip from '@/components/ui/Tooltip';
 
 interface CampaignLinksSectionProps {
   campaignId: string;
@@ -286,27 +287,29 @@ export default function CampaignLinksSection({ campaignId }: CampaignLinksSectio
                       <code className="truncate text-xs font-medium text-[var(--text-secondary)]">
                         /l/{l.code}
                       </code>
-                      <button
-                        type="button"
-                        onClick={() => copy(shortUrl(l), `url-${l.id}`, 'Link')}
-                        className="rounded p-1 text-[var(--text-muted)] transition-colors hover:text-[var(--text)]"
-                        aria-label="Copy short link"
-                        title="Copy the short link"
-                      >
-                        {copied === `url-${l.id}` ? (
-                          <Check className="h-3.5 w-3.5 text-emerald-500" />
-                        ) : (
-                          <Copy className="h-3.5 w-3.5" />
-                        )}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => copy(l.code, `code-${l.id}`, 'Code')}
-                        className="rounded px-1 text-[10px] font-medium text-[var(--text-muted)] hover:text-[var(--text)]"
-                        title="Copy the code, for a link button's value"
-                      >
-                        {copied === `code-${l.id}` ? 'Code copied' : 'Copy code'}
-                      </button>
+                      <Tooltip content="Copy the short link" inline>
+                        <button
+                          type="button"
+                          onClick={() => copy(shortUrl(l), `url-${l.id}`, 'Link')}
+                          className="rounded p-1 text-[var(--text-muted)] transition-colors hover:text-[var(--text)]"
+                          aria-label="Copy short link"
+                        >
+                          {copied === `url-${l.id}` ? (
+                            <Check className="h-3.5 w-3.5 text-emerald-500" />
+                          ) : (
+                            <Copy className="h-3.5 w-3.5" />
+                          )}
+                        </button>
+                      </Tooltip>
+                      <Tooltip content="Copy the code, for a link button's value" inline>
+                        <button
+                          type="button"
+                          onClick={() => copy(l.code, `code-${l.id}`, 'Code')}
+                          className="rounded px-1 text-[10px] font-medium text-[var(--text-muted)] hover:text-[var(--text)]"
+                        >
+                          {copied === `code-${l.id}` ? 'Code copied' : 'Copy code'}
+                        </button>
+                      </Tooltip>
                       {l.disabledAt && (
                         <Badge variant="neutral" size="sm">
                           Switched off
@@ -324,15 +327,19 @@ export default function CampaignLinksSection({ campaignId }: CampaignLinksSectio
                     </a>
                   </div>
                   <div className="flex shrink-0 items-center gap-3 text-right text-xs">
-                    <span title="Clicks">
-                      <span className="font-semibold text-[var(--text)]">
-                        {l.clickCount.toLocaleString('en-IN')}
-                      </span>{' '}
-                      <span className="text-[var(--text-muted)]">clicks</span>
-                    </span>
-                    <span title="Unique clickers" className="text-[var(--text-secondary)]">
-                      {l.uniqueClickers.toLocaleString('en-IN')} unique
-                    </span>
+                    <Tooltip content="Clicks" inline>
+                      <span>
+                        <span className="font-semibold text-[var(--text)]">
+                          {l.clickCount.toLocaleString('en-IN')}
+                        </span>{' '}
+                        <span className="text-[var(--text-muted)]">clicks</span>
+                      </span>
+                    </Tooltip>
+                    <Tooltip content="Unique clickers" inline>
+                      <span className="text-[var(--text-secondary)]">
+                        {l.uniqueClickers.toLocaleString('en-IN')} unique
+                      </span>
+                    </Tooltip>
                     {l.ctr != null && (
                       <span className="font-semibold text-emerald-600">{l.ctr}%</span>
                     )}

@@ -3,6 +3,7 @@
 import { Info, Sparkles } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { SearchCorrection } from '@/types/search';
+import Tooltip from '@/components/ui/Tooltip';
 
 interface SearchCorrectionNoticeProps {
   /** What the search answered about the words (the response's `search`) */
@@ -52,14 +53,15 @@ export default function SearchCorrectionNotice({
           No {noun} for <q className="font-medium text-[var(--text)]">{typed}</q>. Showing results
           for{' '}
         </span>
-        <button
-          type="button"
-          onClick={() => onSearch(corrected)}
-          className="text-primary font-semibold hover:underline"
-          title={`Search for "${corrected}"`}
-        >
-          {corrected}
-        </button>
+        <Tooltip content={`Search for "${corrected}"`} inline>
+          <button
+            type="button"
+            onClick={() => onSearch(corrected)}
+            className="text-primary font-semibold hover:underline"
+          >
+            {corrected}
+          </button>
+        </Tooltip>
         <span>instead.</span>
       </div>
     );
@@ -89,14 +91,15 @@ export default function SearchCorrectionNotice({
       <div className={cn('flex flex-wrap items-center gap-x-2 gap-y-1 text-sm', className)}>
         <Sparkles className="h-4 w-4 shrink-0 text-[var(--warning)]" aria-hidden />
         <span className="text-[var(--text-secondary)]">Did you mean:</span>
-        <button
-          type="button"
-          onClick={() => onSearch(suggestion)}
-          className="text-primary cursor-pointer font-semibold hover:underline"
-          title={`Search for "${suggestion}" instead`}
-        >
-          {suggestion}
-        </button>
+        <Tooltip content={`Search for "${suggestion}" instead`} inline>
+          <button
+            type="button"
+            onClick={() => onSearch(suggestion)}
+            className="text-primary cursor-pointer font-semibold hover:underline"
+          >
+            {suggestion}
+          </button>
+        </Tooltip>
         <span className="text-[var(--text-secondary)]">?</span>
       </div>
     );

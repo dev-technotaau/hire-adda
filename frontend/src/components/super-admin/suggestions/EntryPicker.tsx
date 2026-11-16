@@ -8,6 +8,7 @@ import { cn } from '@/lib/utils';
 import { suggestionsAdminService } from '@/services/suggestions-admin.service';
 import type { SuggestionEntryRow } from '@/types/suggestions-admin';
 import { STATUS_BADGE, STATUS_LABEL, fmtNum } from './labels';
+import Tooltip from '@/components/ui/Tooltip';
 
 export type PickedEntry = Pick<SuggestionEntryRow, 'id' | 'text' | 'status' | 'useCount'>;
 
@@ -79,15 +80,16 @@ export default function EntryPicker({
               {STATUS_LABEL[value.status]} · used by {fmtNum(value.useCount)}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => onChange(null)}
-            className="rounded p-1 text-[var(--text-muted)] hover:bg-[var(--bg-tertiary)] hover:text-[var(--text)]"
-            aria-label="Choose another entry"
-            title="Choose another entry"
-          >
-            <X className="h-4 w-4" aria-hidden />
-          </button>
+          <Tooltip content="Choose another entry" inline>
+            <button
+              type="button"
+              onClick={() => onChange(null)}
+              className="rounded p-1 text-[var(--text-muted)] hover:bg-[var(--bg-tertiary)] hover:text-[var(--text)]"
+              aria-label="Choose another entry"
+            >
+              <X className="h-4 w-4" aria-hidden />
+            </button>
+          </Tooltip>
         </div>
       </div>
     );

@@ -51,6 +51,7 @@ import {
 } from '@/types/report';
 import type { ApiError } from '@/types/api';
 import DatePicker from '@/components/ui/DatePicker';
+import Tooltip from '@/components/ui/Tooltip';
 
 /** Row-cap choices. The backend clamps to 100k regardless. */
 const LIMIT_OPTIONS = [
@@ -494,14 +495,17 @@ export default function ReportBuilder() {
                       label={c.label}
                     />
                     {c.pii && (
-                      <span
+                      <Tooltip
+                        content="Personal data — needs the opt-in above"
+                        inline
                         className="mt-0.5 flex-none"
-                        title="Personal data — needs the opt-in above"
                       >
-                        <Badge variant={locked ? 'neutral' : 'warning'} size="sm">
-                          PII
-                        </Badge>
-                      </span>
+                        <span>
+                          <Badge variant={locked ? 'neutral' : 'warning'} size="sm">
+                            PII
+                          </Badge>
+                        </span>
+                      </Tooltip>
                     )}
                   </div>
                 );

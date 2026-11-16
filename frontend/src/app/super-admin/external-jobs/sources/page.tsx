@@ -41,6 +41,7 @@ import {
   optionsOf,
 } from '@/components/super-admin/external-jobs/labels';
 import { DataTable, type DataTableColumn } from '@/components/ui/data-table';
+import Tooltip from '@/components/ui/Tooltip';
 
 const R = ROUTES.SUPER_ADMIN;
 
@@ -235,9 +236,9 @@ export default function SourcesPage() {
         <>
           {fmtAgo(s.lastRunAt)}
           {s.lastError && (
-            <div className="mt-0.5 line-clamp-2 max-w-xs text-xs text-red-600" title={s.lastError}>
-              {s.lastError}
-            </div>
+            <Tooltip content={s.lastError}>
+              <div className="mt-0.5 line-clamp-2 max-w-xs text-xs text-red-600">{s.lastError}</div>
+            </Tooltip>
           )}
         </>
       ),

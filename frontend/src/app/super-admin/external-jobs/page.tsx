@@ -28,6 +28,7 @@ import {
   useAct,
   useCan,
 } from '@/components/super-admin/external-jobs/ui';
+import Tooltip from '@/components/ui/Tooltip';
 
 const R = ROUTES.SUPER_ADMIN;
 
@@ -393,9 +394,9 @@ export default function ExternalJobsOverviewPage() {
                         <td className={`${T.td} text-xs text-[var(--text-secondary)]`}>
                           {s.health.reason}
                           {s.lastError && s.health.light !== 'green' ? (
-                            <div className="mt-0.5 line-clamp-2 text-red-600" title={s.lastError}>
-                              {s.lastError}
-                            </div>
+                            <Tooltip content={s.lastError}>
+                              <div className="mt-0.5 line-clamp-2 text-red-600">{s.lastError}</div>
+                            </Tooltip>
                           ) : null}
                         </td>
                       </tr>

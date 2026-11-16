@@ -19,6 +19,7 @@ import type { SuggestionGroupFamily, SuggestionStatus } from '@/types/suggestion
 import EntryPicker from './EntryPicker';
 import { STATUS_BADGE, STATUS_LABEL, errorOf, fmtNum } from './labels';
 import SearchField from '@/components/ui/SearchField';
+import Tooltip from '@/components/ui/Tooltip';
 
 /** One item of a list being edited: an entry, or a text to add on saving. */
 interface DraftItem {
@@ -141,15 +142,16 @@ function FamilyList({
                   )}
                 >
                   <span className="min-w-0 truncate">{g.label}</span>
-                  <span
-                    className={cn(
-                      'shrink-0 text-xs tabular-nums',
-                      g.shown < g.total ? 'text-amber-700' : 'text-[var(--text-muted)]',
-                    )}
-                    title={`${g.shown} of ${g.total} shown`}
-                  >
-                    {g.shown < g.total ? `${g.shown}/${g.total}` : g.total}
-                  </span>
+                  <Tooltip content={`${g.shown} of ${g.total} shown`} inline className="shrink-0">
+                    <span
+                      className={cn(
+                        'text-xs tabular-nums',
+                        g.shown < g.total ? 'text-amber-700' : 'text-[var(--text-muted)]',
+                      )}
+                    >
+                      {g.shown < g.total ? `${g.shown}/${g.total}` : g.total}
+                    </span>
+                  </Tooltip>
                 </button>
               </li>
             ))}
