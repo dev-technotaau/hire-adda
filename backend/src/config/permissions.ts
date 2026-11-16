@@ -857,6 +857,13 @@ export const PERMISSION_TREE: PermissionNode[] = [
             description: 'Control a running campaign.',
           },
           {
+            // Large broadcasts wait for sign-off (POST /campaigns/:id/approval)
+            segment: 'approve',
+            label: 'Approve large broadcasts',
+            description: 'Approve or reject a broadcast that needs sign-off before it can be sent.',
+            sensitive: true,
+          },
+          {
             segment: 'analytics',
             label: 'Campaign analytics',
             description: 'Delivery, read and conversion metrics.',

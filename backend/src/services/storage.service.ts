@@ -9,7 +9,8 @@ import {
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { Upload } from '@aws-sdk/lib-storage';
-import { v4 as uuidv4 } from 'uuid';
+// Node's own v4 UUID: the uuid package (v14) is ES-module-only, which CI's Jest can't load
+import { randomUUID as uuidv4 } from 'crypto';
 import path from 'path';
 import { trace, SpanStatusCode } from '@opentelemetry/api';
 import { scanFile } from '../utils/file-scan';

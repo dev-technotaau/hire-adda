@@ -1,6 +1,7 @@
 import multer from 'multer';
 import path from 'path';
-import { v4 as uuidv4 } from 'uuid';
+// Node's own v4 UUID: the uuid package (v14) is ES-module-only, which CI's Jest can't load
+import { randomUUID as uuidv4 } from 'crypto';
 import { env } from './env';
 
 const UPLOAD_DIR = env.UPLOAD_DIR;
