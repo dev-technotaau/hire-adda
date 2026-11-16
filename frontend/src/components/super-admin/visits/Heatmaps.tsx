@@ -381,7 +381,9 @@ function PageOverlay({
     const res = Math.min(1, Math.sqrt(MAX_CANVAS_PIXELS / Math.max(1, cssW * cssH)));
     canvas.width = Math.max(1, Math.round(cssW * res));
     canvas.height = Math.max(1, Math.round(cssH * res));
-    const ctx = canvas.getContext('2d');
+    // The heat is coloured by reading the pixels back (getImageData below), so the
+    // browser keeps this canvas in memory rather than on the GPU
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
     if (!ctx) return;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     // Page px → canvas px

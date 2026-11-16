@@ -397,8 +397,13 @@ const TIME_BUCKETS: Array<[string, number, number]> = [
 
 /** Active time as buckets, from a column of milliseconds */
 export function timeBucketSql(column: Prisma.Sql): Prisma.Sql {
+  // The open-ended last bucket is the ELSE. Its stand-in bound (MAX_SAFE_INTEGER) must never
+  // be bound: Postgres types it as the column, and an integer column like PageView."activeMs"
+  // made the whole query fail ("value … is out of range for type integer")
   return Prisma.sql`CASE ${Prisma.join(
-    TIME_BUCKETS.map(([label, , to]) => Prisma.sql`WHEN ${column} < ${to} THEN ${label}`),
+    TIME_BUCKETS.slice(0, -1).map(
+      ([label, , to]) => Prisma.sql`WHEN ${column} < ${to} THEN ${label}`
+    ),
     ' '
   )} ELSE ${TIME_BUCKETS[TIME_BUCKETS.length - 1][0]} END`;
 }

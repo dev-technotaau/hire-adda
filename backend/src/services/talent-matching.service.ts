@@ -2,7 +2,7 @@ import { jobClient, ensureTalentCompany } from '../config/talent';
 import { env } from '../config/env';
 import logger from '../config/logger';
 import { trace, SpanStatusCode } from '@opentelemetry/api';
-import elasticClient from '../config/elasticsearch';
+import { searchAs } from '../config/elasticsearch';
 import prisma from '../config/prisma';
 import { ELASTIC_INDICES } from '../constants';
 import { isFeatureEnabled } from '../config/feature-flags';
@@ -442,7 +442,7 @@ export const talentMatchingService = {
               }
             : { bool: { should, filter, minimum_should_match: 1 } };
 
-        const result = await (elasticClient.search as any)({
+        const result = await searchAs('Recommended jobs').search({
           index: ELASTIC_INDICES.JOBS,
           query: searchQuery,
           size: 20,
@@ -694,7 +694,7 @@ export const talentMatchingService = {
               }
             : matches;
 
-        const result = await (elasticClient.search as any)({
+        const result = await searchAs('Recommended candidates').search({
           index: ELASTIC_INDICES.CANDIDATES,
           query: searchQuery,
           size: 20,

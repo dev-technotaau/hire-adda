@@ -2,9 +2,10 @@
 
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Shield, Plus, Trash2, Search, Download, Upload, FileUp } from 'lucide-react';
+import { Shield, Plus, Trash2, Search, Download, Upload } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import Button from '@/components/ui/Button';
+import FileUpload from '@/components/ui/FileUpload';
 import Input from '@/components/ui/Input';
 import Select from '@/components/ui/Select';
 import Tooltip from '@/components/ui/Tooltip';
@@ -23,6 +24,7 @@ import {
   RowCheckbox,
 } from '@/components/super-admin/email/bulk-ui';
 import { parseEmailContactsFile } from '@/lib/parse-contacts-email';
+import { CONTACT_LIST_ACCEPT } from '@/lib/upload-accept';
 import { handleBulkResult } from '@/lib/email-bulk';
 
 const REASON_STYLE: Record<string, string> = {
@@ -282,10 +284,15 @@ function ImportModal({ onClose }: { onClose: () => void }) {
 
   // Upload mode state
   const [fileEmails, setFileEmails] = useState<string[]>([]);
-  const [fileName, setFileName] = useState('');
+  const [file, setFile] = useState<File | null>(null);
   const [parsing, setParsing] = useState(false);
   const [parseError, setParseError] = useState('');
-  const [dragOver, setDragOver] = useState(false);
+
+  function clearFile() {
+    setFile(null);
+    setFileEmails([]);
+    setParseError('');
+  }
 
   const pastedEmails = paste
     .split(/[\n,;]+/)
@@ -296,7 +303,7 @@ function ImportModal({ onClose }: { onClose: () => void }) {
     if (!file) return;
     setParsing(true);
     setParseError('');
-    setFileName(file.name);
+    setFile(file);
     try {
       const parsed = await parseEmailContactsFile(file);
       const emails = parsed.map((p) => p.email).filter(Boolean);
@@ -380,37 +387,14 @@ function ImportModal({ onClose }: { onClose: () => void }) {
           </>
         ) : (
           <>
-            <label
-              onDragOver={(e) => {
-                e.preventDefault();
-                setDragOver(true);
-              }}
-              onDragLeave={() => setDragOver(false)}
-              onDrop={(e) => {
-                e.preventDefault();
-                setDragOver(false);
-                handleFile(e.dataTransfer.files?.[0]);
-              }}
-              className={`flex cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed p-6 text-center text-sm ${
-                dragOver
-                  ? 'border-blue-400 bg-blue-50'
-                  : 'border-[var(--border)] bg-[var(--bg-secondary)]'
-              }`}
-            >
-              <FileUp className="h-6 w-6 text-blue-600" />
-              <span className="font-medium text-[var(--text)]">
-                {fileName || 'Drop a file here or click to browse'}
-              </span>
-              <span className="text-xs text-[var(--text-muted)]">
-                CSV, XLSX, JSON, or vCard (.vcf)
-              </span>
-              <input
-                type="file"
-                accept=".csv,.xlsx,.xls,.json,.vcf,text/csv,application/json"
-                className="hidden"
-                onChange={(e) => handleFile(e.target.files?.[0])}
-              />
-            </label>
+            <FileUpload
+              accept={CONTACT_LIST_ACCEPT}
+              hint="CSV, XLSX, JSON or vCard (.vcf)"
+              disabled={parsing}
+              onDrop={(files) => void handleFile(files[0])}
+              files={file ? [file] : []}
+              onRemove={clearFile}
+            />
             {parsing && <p className="mt-2 text-xs text-[var(--text-muted)]">Parsing…</p>}
             {parseError && <p className="mt-2 text-xs text-red-600">{parseError}</p>}
             {fileEmails.length > 0 && !parsing && (

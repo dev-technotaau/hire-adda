@@ -1,4 +1,6 @@
 import { Client } from '@opensearch-project/opensearch';
+import { currentCaller } from '../audit/context';
+import { searchLabel } from '../services/query-insights';
 import { env } from './env';
 import logger from './logger';
 
@@ -114,13 +116,51 @@ function unwrapNamespace(ns: any): any {
   });
 }
 
+// ─── Searches named for the Engine tab ─────────────────────────────────
+// OpenSearch Query Insights keeps a search's X-Opaque-Id with it (`labels`),
+// so /super-admin/search-insights can say what each slow or heavy search was
+// and what ran it (16 Nov 2026). Every call below goes out named
+// (services/query-insights.ts searchLabel): what from searchAs() (empty for a
+// call it doesn't name), who from the audit context (currentCaller: a route,
+// job, consumer or "system").
+
+/** The calls that run searches in the engine. */
+const SEARCH_METHODS = new Set([
+  'search',
+  'msearch',
+  'count',
+  'searchTemplate',
+  'msearchTemplate',
+  'deleteByQuery',
+  'updateByQuery',
+]);
+
+/** A call's options with its search named (what it is from searchAs, who ran it from here). */
+function namedSearchOptions(options: unknown): Record<string, unknown> {
+  const given = options && typeof options === 'object' ? (options as Record<string, unknown>) : {};
+  const what = typeof given.opaqueId === 'string' ? given.opaqueId : '';
+  let who = 'system';
+  try {
+    who = currentCaller();
+  } catch {
+    // A search is never refused over its name
+  }
+  return { ...given, opaqueId: searchLabel(what, who) };
+}
+
 const elasticClient: any = new Proxy(rawClient, {
   get(target: any, prop: string | symbol) {
     const value = target[prop];
     if (value === null || value === undefined) return value;
     if (typeof value === 'function') {
+      const names = typeof prop === 'string' && SEARCH_METHODS.has(prop);
       return async (...args: any[]) => {
-        const res = await value.apply(target, wrapBodyParams(args));
+        let callArgs = wrapBodyParams(args);
+        // (params, options): never a callback's place
+        if (names && typeof callArgs[1] !== 'function') {
+          callArgs = [callArgs[0] ?? {}, namedSearchOptions(callArgs[1]), ...callArgs.slice(2)];
+        }
+        const res = await value.apply(target, callArgs);
         return res?.body !== undefined ? res.body : res;
       };
     }
@@ -140,5 +180,21 @@ export const checkElasticConnection = async () => {
     // Don't crash app if search is optional, but log it
   }
 };
+
+/**
+ * The client for one kind of search, named for the Engine tab of
+ * /super-admin/search-insights: `searchAs('Job results').search({...})`. What
+ * ran it (a route, a job) is added on the way out; a call made without this
+ * still goes out with that much.
+ */
+export function searchAs(what: string) {
+  const named = (options?: object) => ({ ...options, opaqueId: what });
+  return {
+    search: (params: Record<string, unknown>, options?: object) =>
+      elasticClient.search(params, named(options)),
+    count: (params: Record<string, unknown>, options?: object) =>
+      elasticClient.count(params, named(options)),
+  };
+}
 
 export default elasticClient;

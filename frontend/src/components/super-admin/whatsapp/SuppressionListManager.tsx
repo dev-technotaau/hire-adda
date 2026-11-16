@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
 import {
@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { ROUTES } from '@/constants/routes';
 import Button from '@/components/ui/Button';
+import FileUpload from '@/components/ui/FileUpload';
 import Input from '@/components/ui/Input';
 import Modal from '@/components/ui/Modal';
 import Pagination from '@/components/ui/Pagination';
@@ -27,6 +28,7 @@ import { errorMessage } from '@/lib/api';
 import { confirmDialog } from '@/components/ui/dialog-service';
 import { formatDate } from '@/lib/utils';
 import { parseContactsFile, parseContactsText } from '@/lib/parse-contacts';
+import { CONTACT_LIST_ACCEPT } from '@/lib/upload-accept';
 import { superAdminWhatsappService as svc } from '@/services/super-admin-whatsapp.service';
 import type { WaSuppression } from '@/types/whatsapp';
 import { DataTable } from '@/components/ui/data-table';
@@ -41,7 +43,6 @@ import { DataTable } from '@/components/ui/data-table';
  */
 function ImportSuppressionsModal({ onClose }: { onClose: () => void }) {
   const qc = useQueryClient();
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const [pasted, setPasted] = useState('');
   const [filePhones, setFilePhones] = useState<string[] | null>(null);
   const [fileName, setFileName] = useState('');
@@ -53,11 +54,9 @@ function ImportSuppressionsModal({ onClose }: { onClose: () => void }) {
   const clearFile = () => {
     setFilePhones(null);
     setFileName('');
-    if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
-  const onFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+  const onFile = async (file: File | undefined) => {
     if (!file) return;
     setParsing(true);
     try {
@@ -121,13 +120,6 @@ function ImportSuppressionsModal({ onClose }: { onClose: () => void }) {
           status says.
         </p>
 
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept=".csv,.xlsx,.xls,.json,.vcf,text/csv,application/json,text/vcard"
-          onChange={onFileChange}
-          className="hidden"
-        />
         {filePhones ? (
           <div className="flex items-center justify-between gap-3 rounded-lg border border-[var(--border)] bg-[var(--bg-secondary)] px-3 py-2.5">
             <div className="flex min-w-0 items-center gap-2">
@@ -144,18 +136,12 @@ function ImportSuppressionsModal({ onClose }: { onClose: () => void }) {
             </button>
           </div>
         ) : (
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
+          <FileUpload
+            accept={CONTACT_LIST_ACCEPT}
+            hint={parsing ? 'Reading the file…' : 'CSV, XLSX, JSON or vCard'}
             disabled={parsing}
-            className="hover:border-primary flex w-full flex-col items-center justify-center gap-1.5 rounded-lg border-2 border-dashed border-[var(--border)] px-4 py-6 text-center transition-colors hover:bg-[var(--bg-secondary)] disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            <FileUp className="h-6 w-6 text-[var(--text-muted)]" />
-            <span className="text-sm font-medium text-[var(--text)]">
-              {parsing ? 'Parsing…' : 'Choose a file to upload'}
-            </span>
-            <span className="text-xs text-[var(--text-muted)]">CSV, XLSX, JSON, or vCard</span>
-          </button>
+            onDrop={(files) => void onFile(files[0])}
+          />
         )}
 
         <div className="flex items-center gap-3 text-xs text-[var(--text-muted)]">

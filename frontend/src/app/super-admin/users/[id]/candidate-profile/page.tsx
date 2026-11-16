@@ -25,13 +25,13 @@ import {
   ShieldCheck,
   Trash2,
   Trophy,
-  Upload,
   User,
   Users,
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
+import FileUpload from '@/components/ui/FileUpload';
 import Tooltip from '@/components/ui/Tooltip';
 import Skeleton from '@/components/ui/Skeleton';
 import Switch from '@/components/ui/Switch';
@@ -56,6 +56,7 @@ import { adminService } from '@/services/admin.service';
 import { candidateProfilePayload, candidateProfileToForm } from '@/lib/candidate-profile-form';
 import { formatFileSize, formatRelativeDate } from '@/lib/utils';
 import { FILE_LIMITS, QUERY_KEYS } from '@/constants/config';
+import { RESUME_FILE_ACCEPT } from '@/lib/upload-accept';
 import { ROUTES } from '@/constants/routes';
 import { PERM } from '@/constants/permissions';
 import { usePermissions } from '@/hooks/use-permissions';
@@ -171,7 +172,6 @@ export default function SuperAdminCandidateProfileEditorPage() {
   };
   const initialRef = useRef('');
   const [resumeToDelete, setResumeToDelete] = useState<'uploaded' | 'generated' | null>(null);
-  const resumeInputRef = useRef<HTMLInputElement>(null);
 
   const { data, isLoading, error } = useQuery({
     queryKey,
@@ -285,9 +285,7 @@ export default function SuperAdminCandidateProfileEditorPage() {
     },
   });
 
-  const handleResumeFile = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
+  const handleResumeFile = (file: File | undefined) => {
     if (!file) return;
     const allowed = [
       'application/pdf',
@@ -487,26 +485,17 @@ export default function SuperAdminCandidateProfileEditorPage() {
                         present={Boolean(profile.generatedResumeUrl)}
                         onDelete={() => setResumeToDelete('generated')}
                       />
-                      <div className="flex flex-wrap items-center gap-3">
-                        <input
-                          ref={resumeInputRef}
-                          type="file"
-                          accept=".pdf,.doc,.docx"
-                          className="sr-only"
-                          onChange={handleResumeFile}
+                      <div className="space-y-1.5">
+                        <FileUpload
+                          label={profile.resume ? 'Replace resume' : 'Upload resume'}
+                          accept={RESUME_FILE_ACCEPT}
+                          maxSize={FILE_LIMITS.RESUME_MAX_SIZE}
+                          hint={resumeUpload.isPending ? 'Uploading…' : 'PDF, DOC or DOCX'}
+                          disabled={resumeUpload.isPending}
+                          onDrop={(files) => handleResumeFile(files[0])}
                         />
-                        <Button
-                          variant="outline"
-                          onClick={() => resumeInputRef.current?.click()}
-                          isLoading={resumeUpload.isPending}
-                          tooltip="Upload a PDF, DOC or DOCX file as their resume"
-                        >
-                          <Upload className="mr-1.5 h-4 w-4" />
-                          {profile.resume ? 'Replace resume' : 'Upload resume'}
-                        </Button>
                         <p className="text-xs text-[var(--text-muted)]">
-                          PDF, DOC or DOCX, up to {formatFileSize(FILE_LIMITS.RESUME_MAX_SIZE)}. It
-                          becomes their profile resume, as if they uploaded it.
+                          It becomes their profile resume, as if they uploaded it.
                         </p>
                       </div>
                     </div>

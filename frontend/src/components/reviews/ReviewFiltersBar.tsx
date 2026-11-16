@@ -16,6 +16,8 @@
  */
 import { cn } from '@/lib/utils';
 import Select from '@/components/ui/Select';
+import ScrollArrows from '@/components/ui/ScrollArrows';
+import { useSidewaysScroll } from '@/hooks/use-sideways-scroll';
 import type { ReviewChip, ReviewSort } from '@/types/review';
 
 interface Props {
@@ -55,6 +57,9 @@ export default function ReviewFiltersBar({
   onChipClick,
   onSortChange,
 }: Props) {
+  // The chip row scrolls sideways with its scrollbar hidden: wheel and arrows for a mouse
+  // (destructured: see useSidewaysScroll)
+  const { ref: chipRowRef, edges, scrollPage, maskStyle } = useSidewaysScroll<HTMLDivElement>();
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -78,26 +83,33 @@ export default function ReviewFiltersBar({
         </div>
       </div>
 
-      <div className="-mx-1 flex items-center gap-2 overflow-x-auto px-1 py-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        {CHIPS.map((c) => {
-          const active = activeChip === c.key;
-          return (
-            <button
-              key={c.key}
-              type="button"
-              onClick={() => onChipClick(active ? undefined : c.key)}
-              className={cn(
-                'rounded-full border px-3 py-1 text-xs font-medium whitespace-nowrap transition-all',
-                active
-                  ? 'border-[var(--primary)] bg-[var(--primary)] text-white'
-                  : 'border-[var(--border)] bg-[var(--bg)] text-[var(--text-secondary)] hover:border-[var(--primary)] hover:text-[var(--primary)]',
-              )}
-              aria-pressed={active}
-            >
-              {c.label}
-            </button>
-          );
-        })}
+      <div className="relative">
+        <div
+          ref={chipRowRef}
+          style={maskStyle}
+          className="-mx-1 flex items-center gap-2 overflow-x-auto px-1 py-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        >
+          {CHIPS.map((c) => {
+            const active = activeChip === c.key;
+            return (
+              <button
+                key={c.key}
+                type="button"
+                onClick={() => onChipClick(active ? undefined : c.key)}
+                className={cn(
+                  'rounded-full border px-3 py-1 text-xs font-medium whitespace-nowrap transition-all',
+                  active
+                    ? 'border-[var(--primary)] bg-[var(--primary)] text-white'
+                    : 'border-[var(--border)] bg-[var(--bg)] text-[var(--text-secondary)] hover:border-[var(--primary)] hover:text-[var(--primary)]',
+                )}
+                aria-pressed={active}
+              >
+                {c.label}
+              </button>
+            );
+          })}
+        </div>
+        <ScrollArrows edges={edges} onScroll={scrollPage} size="sm" />
       </div>
     </div>
   );

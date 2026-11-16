@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useEffect, useRef, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useQuery, useMutation } from '@tanstack/react-query';
 import Link from 'next/link';
@@ -19,6 +19,7 @@ import DashboardLayout from '@/components/layout/DashboardLayout';
 import Card from '@/components/ui/Card';
 import Input from '@/components/ui/Input';
 import Textarea from '@/components/ui/Textarea';
+import FileUpload from '@/components/ui/FileUpload';
 import Select from '@/components/ui/Select';
 import DatePicker from '@/components/ui/DatePicker';
 import Button from '@/components/ui/Button';
@@ -39,6 +40,7 @@ import {
   normalizeForDedupe,
   parseContactsFile,
 } from '@/lib/parse-contacts';
+import { CONTACT_LIST_ACCEPT } from '@/lib/upload-accept';
 import { ROUTES } from '@/constants/routes';
 import { superAdminWhatsappService as svc } from '@/services/super-admin-whatsapp.service';
 import {
@@ -244,7 +246,6 @@ function CampaignForm({
   // file is parsed in the browser and its numbers are merged into the SAME
   // textarea state, so the count, the cap check and the submitted audienceFilter
   // all stay on one source of truth.
-  const phoneFileRef = useRef<HTMLInputElement>(null);
   const [parsingPhoneFile, setParsingPhoneFile] = useState(false);
   /**
    * The extra columns an uploaded file carried, keyed by `normalizeForDedupe` of
@@ -312,8 +313,7 @@ function CampaignForm({
     initial?.recurrenceDays ? String(initial.recurrenceDays) : '',
   );
 
-  const onPhoneFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+  const onPhoneFile = async (file: File | undefined) => {
     if (!file) return;
     setParsingPhoneFile(true);
     try {
@@ -343,8 +343,6 @@ function CampaignForm({
       showToast.error((err as Error).message || 'Could not read that file');
     } finally {
       setParsingPhoneFile(false);
-      // Clear the input so re-picking the same file (after fixing it) still fires.
-      if (phoneFileRef.current) phoneFileRef.current.value = '';
     }
   };
 
@@ -1983,28 +1981,17 @@ function CampaignForm({
             </div>
           ) : (
             <div className="mt-4">
-              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                <p className="text-xs text-[var(--text-muted)]">
-                  Upload a CSV, Excel (.xlsx), JSON or vCard file, or paste the numbers below — both
-                  fill the same list, and nothing is saved as a contact.
-                </p>
-                <input
-                  ref={phoneFileRef}
-                  type="file"
-                  accept=".csv,.xlsx,.xls,.json,.vcf,text/csv,application/json,text/vcard"
-                  onChange={onPhoneFile}
-                  className="hidden"
-                />
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  leftIcon={<FileUp className="h-4 w-4" />}
-                  isLoading={parsingPhoneFile}
-                  onClick={() => phoneFileRef.current?.click()}
-                >
-                  Upload a file
-                </Button>
-              </div>
+              <p className="mb-2 text-xs text-[var(--text-muted)]">
+                Upload a CSV, Excel (.xlsx), JSON or vCard file, or paste the numbers below — both
+                fill the same list, and nothing is saved as a contact.
+              </p>
+              <FileUpload
+                accept={CONTACT_LIST_ACCEPT}
+                hint={parsingPhoneFile ? 'Reading the file…' : 'CSV, XLSX, JSON or vCard'}
+                disabled={parsingPhoneFile}
+                onDrop={(files) => void onPhoneFile(files[0])}
+                className="mb-3"
+              />
               <Textarea
                 label="Phone numbers (one per line, with country code)"
                 value={phones}

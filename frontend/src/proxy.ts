@@ -106,7 +106,8 @@ function nextWithCsp(framable = false): NextResponse {
   //                                q.quora.com (beacon)
   //   Microsoft Bing UET ……… bat.bing.com (loader+beacon)
   //   Snap Pixel ……………………………… sc-static.net (loader),
-  //                                tr.snapchat.com (beacon)
+  //                                *.snapchat.com (beacons on tr. and tr6.,
+  //                                and a cookie-matching frame on tr.)
   //   PostHog ……………………………………… *.i.posthog.com, *-assets.i.posthog.com
   //   Cloudflare Web Analytics …  static.cloudflareinsights.com (loader),
   //                                cloudflareinsights.com (beacon)
@@ -212,8 +213,8 @@ function nextWithCsp(framable = false): NextResponse {
       'https://q.quora.com',
       // Bing UET image beacon
       'https://bat.bing.com',
-      // Snap beacon
-      'https://tr.snapchat.com',
+      // Snap beacon (tr., tr6. and any further tracking host)
+      'https://*.snapchat.com',
       // PostHog static assets
       'https://*.i.posthog.com',
       // Adobe AAM
@@ -270,8 +271,10 @@ function nextWithCsp(framable = false): NextResponse {
       'https://q.quora.com https://a.quora.com',
       // Bing UET
       'https://bat.bing.com',
-      // Snap
-      'https://tr.snapchat.com',
+      // Snap: the pixel posts to tr.snapchat.com and tr6.snapchat.com (the
+      // second was blocked until 16 Nov 2026, losing events); the wildcard
+      // covers both and any further tracking host
+      'https://*.snapchat.com',
       // PostHog ingestion
       'https://*.i.posthog.com',
       // Adobe Analytics + AAM
@@ -292,7 +295,8 @@ function nextWithCsp(framable = false): NextResponse {
     // the hosted URL instead of a blob.
     // YouTube (its no-cookie player) and Vimeo: a company page's video
     // plays in their embedded players (lib/video-embed.ts, 12 Nov 2026).
-    `frame-src 'self' blob: https://assets.hireadda.in https://www.googletagmanager.com https://td.doubleclick.net https://*.g.doubleclick.net https://challenges.cloudflare.com https://vercel.live https://*.firebaseapp.com https://api.razorpay.com https://checkout.razorpay.com https://*.contentsquare.net https://*.adobedc.net https://*.demdex.net https://www.youtube-nocookie.com https://www.youtube.com https://player.vimeo.com${firebaseDbRegion ? ` https://*.${firebaseDbRegion}` : ''}`,
+    // *.snapchat.com: the Snap pixel's cookie-matching frame on tr.snapchat.com.
+    `frame-src 'self' blob: https://assets.hireadda.in https://www.googletagmanager.com https://td.doubleclick.net https://*.g.doubleclick.net https://challenges.cloudflare.com https://vercel.live https://*.firebaseapp.com https://api.razorpay.com https://checkout.razorpay.com https://*.contentsquare.net https://*.adobedc.net https://*.demdex.net https://*.snapchat.com https://www.youtube-nocookie.com https://www.youtube.com https://player.vimeo.com${firebaseDbRegion ? ` https://*.${firebaseDbRegion}` : ''}`,
     "worker-src 'self' blob:",
     "manifest-src 'self'",
     "object-src 'none'",

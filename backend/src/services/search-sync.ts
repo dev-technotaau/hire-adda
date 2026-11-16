@@ -1,4 +1,4 @@
-import elasticClient from '../config/elasticsearch';
+import elasticClient, { searchAs } from '../config/elasticsearch';
 import logger from '../config/logger';
 import { prisma } from '../config/prisma';
 import { bumpTags } from './cache-tags';
@@ -188,7 +188,7 @@ async function noteMissing(kind: SyncedKind): Promise<number> {
   for (;;) {
     const ids = await kind.sync.ids(afterId, CHECK_PAGE);
     if (ids.length === 0) break;
-    const res = await elasticClient.search({
+    const res = await searchAs('Index sync: missing check').search({
       index: kind.alias,
       body: { size: ids.length, _source: false, query: { ids: { values: ids } } },
     });

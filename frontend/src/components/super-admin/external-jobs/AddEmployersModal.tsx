@@ -3,11 +3,14 @@
 import { useState } from 'react';
 import { ClipboardList, FileSpreadsheet } from 'lucide-react';
 import Button from '@/components/ui/Button';
+import FileUpload from '@/components/ui/FileUpload';
 import Modal from '@/components/ui/Modal';
 import Select from '@/components/ui/Select';
 import { xjService } from '@/services/super-admin-external-jobs.service';
+import { SHEET_ACCEPT } from '@/lib/upload-accept';
 import {
   ISSUE_LABEL,
+  MAX_FILE_BYTES,
   SEEDS_PER_REQUEST,
   columnLetter,
   guessColumns,
@@ -100,7 +103,7 @@ export default function AddEmployersModal({ onClose }: { onClose: () => void }) 
   const [mode, setMode] = useState<Mode>('paste');
   const [scope, setScope] = useState<SeedScope>('INDIA');
   const [text, setText] = useState('');
-  const [fileName, setFileName] = useState<string | null>(null);
+  const [file, setFile] = useState<File | null>(null);
   const [sheets, setSheets] = useState<Sheet[]>([]);
   const [sheetIndex, setSheetIndex] = useState(0);
   const [choice, setChoice] = useState<ColumnChoice>(NO_CHOICE);
@@ -116,25 +119,35 @@ export default function AddEmployersModal({ onClose }: { onClose: () => void }) 
   const preview = (notesOnly ? noted : rows).slice(0, PREVIEW_ROWS);
   const tooMany = mode === 'paste' && seeds.length > PASTE_MAX;
 
-  async function pickFile(file: File | null) {
-    if (!file) return;
+  async function pickFile(picked: File | undefined) {
+    if (!picked) return;
     setReading(true);
     setReadError(null);
     try {
-      const read = await readSheetFile(file);
+      const read = await readSheetFile(picked);
       setSheets(read);
       setSheetIndex(0);
-      setFileName(file.name);
+      setFile(picked);
       setChoice(guessColumns(read[0]));
       setNotesOnly(false);
     } catch (e) {
       setSheets([]);
-      setFileName(null);
+      setFile(null);
       setChoice(NO_CHOICE);
       setReadError(e instanceof Error ? e.message : 'The file could not be read');
     } finally {
       setReading(false);
     }
+  }
+
+  /** Back to no file: nothing read, no columns chosen */
+  function clearFile() {
+    setSheets([]);
+    setSheetIndex(0);
+    setFile(null);
+    setChoice(NO_CHOICE);
+    setReadError(null);
+    setNotesOnly(false);
   }
 
   async function save() {
@@ -231,18 +244,18 @@ export default function AddEmployersModal({ onClose }: { onClose: () => void }) 
         ) : (
           <div className="space-y-4">
             <Field
+              as="div"
               label="File"
-              hint="CSV, TSV or Excel (.xlsx), up to 10 MB. The columns are guessed from the header row; change them below if they are wrong."
+              hint="The columns are guessed from the header row; change them below if they are wrong."
             >
-              <input
-                type="file"
-                accept=".csv,.tsv,.txt,.xlsx"
+              <FileUpload
+                accept={SHEET_ACCEPT}
+                maxSize={MAX_FILE_BYTES}
+                hint="CSV, TSV or Excel (.xlsx)"
                 disabled={reading}
-                onChange={(e) => {
-                  void pickFile(e.target.files?.[0] ?? null);
-                  e.target.value = '';
-                }}
-                className="block text-sm"
+                onDrop={(files) => void pickFile(files[0])}
+                files={file ? [file] : []}
+                onRemove={clearFile}
               />
             </Field>
             {reading && <p className="text-sm text-[var(--text-muted)]">Reading the file…</p>}
@@ -251,8 +264,7 @@ export default function AddEmployersModal({ onClose }: { onClose: () => void }) 
             {sheet && (
               <>
                 <p className="text-xs text-[var(--text-muted)]">
-                  {fileName}
-                  {sheets.length > 1 ? ` · sheet “${sheet.name}”` : ''} ·{' '}
+                  {sheets.length > 1 ? `Sheet “${sheet.name}” · ` : ''}
                   {fmtNum(sheet.rows.filter((r) => r.some(Boolean)).length)} rows
                 </p>
                 <div className="grid gap-3 sm:grid-cols-2">

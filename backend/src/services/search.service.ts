@@ -1,5 +1,6 @@
 import { createHash } from 'crypto';
-import elasticClient from '../config/elasticsearch';
+import elasticClient, { searchAs } from '../config/elasticsearch';
+import { engineQueryOf, type EngineInsights } from './query-insights';
 import logger from '../config/logger';
 import { ELASTIC_INDICES, JOB_STATUS } from '../constants';
 import { redis } from '../config/redis';
@@ -1313,59 +1314,6 @@ function personalFunctions(
   return functions;
 }
 
-/** One search shape from OpenSearch Query Insights, as the admin page lists it. */
-export interface EngineQuery {
-  /** When it ran (the latest of its shape), ISO */
-  at: string | null;
-  indices: string[];
-  latencyMs: number | null;
-  cpuMs: number | null;
-  memoryBytes: number | null;
-  /** How many searches of this shape ran in the window */
-  count: number;
-  searchType: string | null;
-  /** The query as sent, shortened */
-  source: string;
-}
-
-/** The engine's own view of the last hour's searches (Query Insights). */
-export interface EngineInsights {
-  enabled: boolean;
-  latency: EngineQuery[];
-  cpu: EngineQuery[];
-  memory: EngineQuery[];
-}
-
-/**
- * A Query Insights record as the page needs it. Newer plugins put the
- * numbers under `measurements` (with how many queries of the shape ran),
- * older ones at the top level; CPU comes in nanoseconds.
- */
-function engineQueryOf(record: any, type: 'latency' | 'cpu' | 'memory'): EngineQuery {
-  const measurements = record?.measurements ?? {};
-  const numberOf = (name: string): number | null => {
-    const value = measurements?.[name]?.number ?? record?.[name];
-    return typeof value === 'number' && Number.isFinite(value) ? value : null;
-  };
-  const cpuNs = numberOf('cpu');
-  let source = '';
-  try {
-    source = JSON.stringify(record?.source ?? {});
-  } catch {
-    source = '';
-  }
-  return {
-    at: typeof record?.timestamp === 'number' ? new Date(record.timestamp).toISOString() : null,
-    indices: Array.isArray(record?.indices) ? record.indices.map(String).slice(0, 5) : [],
-    latencyMs: numberOf('latency'),
-    cpuMs: cpuNs === null ? null : cpuNs / 1e6,
-    memoryBytes: numberOf('memory'),
-    count: Number(measurements?.[type]?.count ?? 1) || 1,
-    searchType: typeof record?.search_type === 'string' ? record.search_type : null,
-    source: source.slice(0, 2000),
-  };
-}
-
 /** Other cities where the same company posts the same role (a card's "+N more locations"). */
 export interface OtherLocations {
   /** Distinct other places among the postings read */
@@ -2553,13 +2501,15 @@ class SearchService {
           },
         });
         const bucketsOf = (searchQuery: unknown, field: string, size: number) =>
-          (elasticClient.search as any)({
-            index: ELASTIC_INDICES.JOBS,
-            query: searchQuery,
-            size: 0,
-            _source: false,
-            aggs: { items: { terms: { field, size } } },
-          }).then((r: any) => (r.aggregations?.items?.buckets ?? []) as SuggestionBucket[]);
+          searchAs(`Search box suggestions (${field.split('.')[0]})`)
+            .search({
+              index: ELASTIC_INDICES.JOBS,
+              query: searchQuery,
+              size: 0,
+              _source: false,
+              aggs: { items: { terms: { field, size } } },
+            })
+            .then((r: any) => (r.aggregations?.items?.buckets ?? []) as SuggestionBucket[]);
 
         const [titleB, skillB, companies, placeB] = await Promise.all([
           bucketsOf(typedAs('title.autocomplete', 'title.exact'), 'title.keyword', 40),
@@ -2593,21 +2543,21 @@ class SearchService {
 
       if (type === 'candidates') {
         const [skillRes, locRes, roleRes] = await Promise.all([
-          (elasticClient.search as any)({
+          searchAs('Candidate search box suggestions (skills)').search({
             index: ELASTIC_INDICES.CANDIDATES,
             query: this._autocompleteQuery('skills.autocomplete', 'skills.text', q),
             _source: false,
             size: 0,
             aggs: { items: { terms: { field: 'skills', size: 60 } } },
           }),
-          (elasticClient.search as any)({
+          searchAs('Candidate search box suggestions (location)').search({
             index: ELASTIC_INDICES.CANDIDATES,
             query: this._autocompleteQuery('currentLocation.autocomplete', 'currentLocation', q),
             _source: false,
             size: 0,
             aggs: { items: { terms: { field: 'currentLocation.keyword', size: 20 } } },
           }),
-          (elasticClient.search as any)({
+          searchAs('Candidate search box suggestions (role)').search({
             index: ELASTIC_INDICES.CANDIDATES,
             query: this._autocompleteQuery('currentRole.autocomplete', 'currentRole', q),
             _source: false,
@@ -2697,7 +2647,7 @@ class SearchService {
     const joined = joinedNameForms(searchWords(q))
       .filter((form) => form.rest.length === 0)
       .map((form) => form.form);
-    const res = await (elasticClient.search as any)({
+    const res = await searchAs('Search box suggestions (companies)').search({
       index: ELASTIC_INDICES.JOBS,
       size: 0,
       _source: false,
@@ -2771,7 +2721,7 @@ class SearchService {
 
   /** Company names as typed (the companies search box): listed companies only. */
   private async companyAutocomplete(q: string, limit: number): Promise<AutocompleteResult[]> {
-    const res = await (elasticClient.search as any)({
+    const res = await searchAs('Company search box suggestions').search({
       index: ELASTIC_INDICES.EMPLOYERS,
       size: Math.max(limit * 2, 20),
       _source: ['companyName'],
@@ -2810,7 +2760,7 @@ class SearchService {
   ): Promise<{ text: string; count: number }[]> {
     if (!query || query.length < 1) return [];
     try {
-      const result = await (elasticClient.search as any)({
+      const result = await searchAs('Skill suggestions').search({
         index: [ELASTIC_INDICES.JOBS, ELASTIC_INDICES.CANDIDATES],
         query: { match: { 'skills.autocomplete': { query, operator: 'and' } } },
         _source: false,
@@ -2858,7 +2808,7 @@ class SearchService {
     const q = title.trim().slice(0, 100);
     if (q.length < 2) return [];
     const topSkills = async (match: Record<string, unknown>) => {
-      const result = await (elasticClient.search as any)({
+      const result = await searchAs('Skills for a job title').search({
         index: ELASTIC_INDICES.JOBS,
         query: { match: { title: { query: q, ...match } } },
         size: 0,
@@ -2925,7 +2875,7 @@ class SearchService {
             ...(aliasHubs.length ? [{ terms: { placeCities: aliasHubs } }] : []),
           ]
         : [];
-      const res = await (elasticClient.search as any)({
+      const res = await searchAs('Place suggestions').search({
         index: ELASTIC_INDICES.JOBS,
         size: 0,
         _source: false,
@@ -2962,7 +2912,7 @@ class SearchService {
 
       let found = [...cities, ...written];
       if (found.length < 3) {
-        const near = await (elasticClient.search as any)({
+        const near = await searchAs('Place suggestions (typos)').search({
           index: ELASTIC_INDICES.JOBS,
           size: 0,
           _source: false,
@@ -3018,7 +2968,7 @@ class SearchService {
   ): Promise<{ text: string; count: number }[]> {
     if (!query || query.length < 2) return [];
     try {
-      const result = await (elasticClient.search as any)({
+      const result = await searchAs('Company name suggestions').search({
         index: ELASTIC_INDICES.EMPLOYERS,
         query: {
           bool: {
@@ -3069,7 +3019,7 @@ class SearchService {
   ): Promise<{ text: string; count: number }[]> {
     if (!query || query.length < 2) return [];
     try {
-      const result = await (elasticClient.search as any)({
+      const result = await searchAs('Job title suggestions').search({
         index: ELASTIC_INDICES.JOBS,
         query: {
           bool: {
@@ -3347,7 +3297,7 @@ class SearchService {
           },
         };
       });
-      const result = await (elasticClient.search as any)({
+      const result = await searchAs('Did you mean').search({
         index,
         size: 0,
         _source: false,
@@ -3401,7 +3351,9 @@ class SearchService {
     if (!(await isFeatureEnabled('enableElasticsearch'))) return null;
     try {
       const like = [job.title, ...(job.skillsRequired ?? []).slice(0, 15)].join(' ');
-      const result = await (elasticClient.search as any)({
+      const result = await searchAs(
+        surface === 'matchDigest' ? 'Similar jobs digest' : 'Related jobs'
+      ).search({
         index: ELASTIC_INDICES.JOBS,
         size,
         _source: ['id'],
@@ -3931,7 +3883,7 @@ class SearchService {
     // A count only (the sitemap's thin-landing check): the same filters,
     // without scoring, aggregations or hits.
     if (options.countOnly) {
-      const counted = await (elasticClient.count as any)({
+      const counted = await searchAs('Job count').count({
         index: ELASTIC_INDICES.JOBS,
         query: { bool: { must, filter, ...(mustNot.length > 0 ? { must_not: mustNot } : {}) } },
       });
@@ -3947,7 +3899,7 @@ class SearchService {
     if (options.facets) {
       const spec = options.facets;
       const places = placeAggs(spec.regions);
-      const found = await (elasticClient.search as any)({
+      const found = await searchAs('Landing catalogue counts').search({
         index: ELASTIC_INDICES.JOBS,
         query: {
           bool: {
@@ -4008,7 +3960,7 @@ class SearchService {
     // filed under its company (jobDocument), so it never names one here.
     if (options.companies) {
       const size = Math.min(Math.max(Math.trunc(options.companies.size) || 1, 1), 50);
-      const found = await (elasticClient.search as any)({
+      const found = await searchAs('Company filter list').search({
         index: ELASTIC_INDICES.JOBS,
         query: {
           bool: {
@@ -4301,7 +4253,9 @@ class SearchService {
       span.setAttribute('db.operation', 'search');
       span.setAttribute('db.elasticsearch.index', ELASTIC_INDICES.JOBS);
       try {
-        const res = await (elasticClient.search as any)(searchParams);
+        const res = await searchAs(
+          options.relaxed ? 'Job results (any word)' : 'Job results'
+        ).search(searchParams);
         span.setAttribute('db.elasticsearch.hits', res.hits.total.value);
         span.setStatus({ code: SpanStatusCode.OK });
         return res;
@@ -4488,7 +4442,7 @@ class SearchService {
     const companies = await companiesNamedBy(parsed.text);
     if (companies.length === 0) return null;
     const ids = companies.map((company) => company.id);
-    const res = await (elasticClient.search as any)({
+    const res = await searchAs('Company named in the search').search({
       index: ELASTIC_INDICES.JOBS,
       size: 0,
       timeout: SEARCH_TIMEOUT,
@@ -4567,7 +4521,7 @@ class SearchService {
     const titles = [...new Set(jobs.map((h) => titleKey(h.title)))];
 
     const READ_PER_ROLE = 25;
-    const res = await (elasticClient.search as any)({
+    const res = await searchAs('+N more locations').search({
       index: ELASTIC_INDICES.JOBS,
       size: 0,
       _source: false,
@@ -5342,7 +5296,9 @@ class SearchService {
       span.setAttribute('db.operation', 'search');
       span.setAttribute('db.elasticsearch.index', ELASTIC_INDICES.CANDIDATES);
       try {
-        const res = await (elasticClient.search as any)(params);
+        const res = await searchAs(
+          options.relaxed ? 'Candidate results (any word)' : 'Candidate results'
+        ).search(params);
         span.setAttribute('db.elasticsearch.hits', res.hits.total.value);
         span.setStatus({ code: SpanStatusCode.OK });
         return res;
@@ -5579,7 +5535,7 @@ class SearchService {
       span.setAttribute('db.operation', 'search');
       span.setAttribute('db.elasticsearch.index', ELASTIC_INDICES.EMPLOYERS);
       try {
-        const res = await (elasticClient.search as any)({
+        const res = await searchAs('Company results').search({
           index: ELASTIC_INDICES.EMPLOYERS,
           query: ranked,
           aggs,
@@ -5735,7 +5691,7 @@ class SearchService {
             ? [{ pinned: 'desc' }, { count: 'desc' }, { 'text.keyword': 'asc' }]
             : [{ count: 'desc' }, { 'text.keyword': 'asc' }];
 
-        const result = await (elasticClient.search as any)({
+        const result = await searchAs('Suggestion list').search({
           index: ELASTIC_INDICES.SUGGESTIONS,
           query: esQuery,
           size: limit,

@@ -26,6 +26,7 @@ import Button from '@/components/ui/Button';
 import Dropdown, { type DropdownItem } from '@/components/ui/Dropdown';
 import EmptyState from '@/components/ui/EmptyState';
 import Input from '@/components/ui/Input';
+import ScrollArrows from '@/components/ui/ScrollArrows';
 import Spinner from '@/components/ui/Spinner';
 import { showToast } from '@/components/ui/Toast';
 import { confirmDialog, promptDialog } from '@/components/ui/dialog-service';
@@ -37,6 +38,7 @@ import InviteMembersModal from '@/components/team/InviteMembersModal';
 import EditAccessModal, { type AccessTarget } from '@/components/team/EditAccessModal';
 import JoinDecisionModal, { type JoinDecision } from '@/components/team/JoinDecisionModal';
 import type { AccessGiver } from '@/components/team/TeamPermissionPicker';
+import { useSidewaysScroll } from '@/hooks/use-sideways-scroll';
 import { useTeamContext, TEAM_CONTEXT_KEY } from '@/hooks/use-team-context';
 import { useUrlParam, useUrlSearch } from '@/hooks/use-url-state';
 import { teamService } from '@/services/team.service';
@@ -115,6 +117,13 @@ function RequestsView() {
   const team = useTeamContext();
   const upgrade = useUpgradeModal();
   const [inviteOpen, setInviteOpen] = useState(false);
+  // The tab row scrolls sideways on narrow screens: wheel and arrows for a mouse
+  // (destructured: see useSidewaysScroll)
+  const {
+    ref: tabRowRef,
+    edges: tabEdges,
+    scrollPage: scrollTabs,
+  } = useSidewaysScroll<HTMLDivElement>();
 
   const invitations = useQuery({
     queryKey: ['employer', 'team', 'invitations'],
@@ -167,32 +176,37 @@ function RequestsView() {
       />
       {upgrade.modal}
 
-      <div
-        role="tablist"
-        className="scrollbar-hide flex gap-1 overflow-x-auto rounded-lg bg-[var(--bg-tertiary)] p-1 sm:inline-flex"
-      >
-        {tabs.map((t) => (
-          <button
-            key={t.key}
-            type="button"
-            role="tab"
-            aria-selected={tab === t.key}
-            onClick={() => setTab(t.key)}
-            className={cn(
-              'flex flex-1 items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium whitespace-nowrap transition-all sm:flex-none',
-              tab === t.key
-                ? 'bg-white text-[var(--text)] shadow-[var(--shadow-sm)]'
-                : 'text-[var(--text-muted)] hover:text-[var(--text)]',
-            )}
-          >
-            {t.label}
-            {Boolean(t.count) && (
-              <span className="rounded-full bg-amber-500 px-1.5 py-0.5 text-[10px] leading-none font-semibold text-white">
-                {t.count}
-              </span>
-            )}
-          </button>
-        ))}
+      {/* Shrinks with the row from sm up, as the row itself did, so the arrows sit on its ends */}
+      <div className="relative max-w-full sm:inline-block">
+        <div
+          ref={tabRowRef}
+          role="tablist"
+          className="scrollbar-hide flex gap-1 overflow-x-auto rounded-lg bg-[var(--bg-tertiary)] p-1 sm:inline-flex"
+        >
+          {tabs.map((t) => (
+            <button
+              key={t.key}
+              type="button"
+              role="tab"
+              aria-selected={tab === t.key}
+              onClick={() => setTab(t.key)}
+              className={cn(
+                'flex flex-1 items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium whitespace-nowrap transition-all sm:flex-none',
+                tab === t.key
+                  ? 'bg-white text-[var(--text)] shadow-[var(--shadow-sm)]'
+                  : 'text-[var(--text-muted)] hover:text-[var(--text)]',
+              )}
+            >
+              {t.label}
+              {Boolean(t.count) && (
+                <span className="rounded-full bg-amber-500 px-1.5 py-0.5 text-[10px] leading-none font-semibold text-white">
+                  {t.count}
+                </span>
+              )}
+            </button>
+          ))}
+        </div>
+        <ScrollArrows edges={tabEdges} onScroll={scrollTabs} />
       </div>
 
       {tab === 'invitations' && (

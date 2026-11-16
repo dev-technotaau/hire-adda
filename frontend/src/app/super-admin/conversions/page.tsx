@@ -22,7 +22,7 @@
  * `platform.tracking.*`). Backend: backend/src/tracking.
  */
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Loader2, Search, Target } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
@@ -97,6 +97,19 @@ const VISIT_TABS = new Set<TabKey>([
 ]);
 /** Tabs with a kind-of-page filter and a search */
 const PAGE_FILTER_TABS = new Set<TabKey>(['pages', 'landing', 'visits']);
+
+/**
+ * Eighteen reports in one row ran far past the screen, so they sit in two groups, each with its
+ * own row: the conversion reports, and the visitor analytics (its alerts and the visit reports).
+ * The group always follows the open tab, so a link to `?tab=heatmaps` still opens Heatmaps.
+ */
+const GROUPS = [
+  { key: 'conversions', label: 'Conversions' },
+  { key: 'visitors', label: 'Visitors' },
+] as const;
+type GroupKey = (typeof GROUPS)[number]['key'];
+const VISITOR_TABS = new Set<TabKey>(['attention', ...VISIT_TABS]);
+const groupOf = (key: TabKey): GroupKey => (VISITOR_TABS.has(key) ? 'visitors' : 'conversions');
 
 const PERIODS = [
   { value: '1', label: 'Last 24 hours' },
@@ -387,6 +400,25 @@ export default function ConversionsPage() {
   const tabItems = tabs.map((t) =>
     t.key === 'attention' && openAlerts > 0 ? { ...t, label: `${t.label} (${openAlerts})` } : t,
   );
+  const group = groupOf(tab);
+  // The alert count shows on the group too, so it's seen from the conversion reports
+  const groupItems = GROUPS.map((g) =>
+    g.key === 'visitors' && openAlerts > 0 ? { ...g, label: `${g.label} (${openAlerts})` } : g,
+  );
+  const groupTabs = tabItems.filter((t) => groupOf(t.key) === group);
+  // Switching group returns to the report last open in it
+  const lastTabByGroup = useRef<Partial<Record<GroupKey, TabKey>>>({});
+  useEffect(() => {
+    lastTabByGroup.current[group] = tab;
+  }, [group, tab]);
+  const chooseGroup = (key: string) => {
+    const next = key as GroupKey;
+    if (next === group) return;
+    const remembered = lastTabByGroup.current[next];
+    const first = tabItems.find((t) => groupOf(t.key) === next)?.key;
+    const target = remembered && tabs.some((t) => t.key === remembered) ? remembered : first;
+    if (target) setTab(target);
+  };
   const visitTab = VISIT_TABS.has(tab);
   const pageFilters = PAGE_FILTER_TABS.has(tab);
 
@@ -460,7 +492,22 @@ export default function ConversionsPage() {
           </div>
         </div>
 
-        <Tabs tabs={tabItems} activeTab={tab} onChange={(k) => setTab(k as TabKey)} />
+        <div className="space-y-3">
+          <Tabs
+            variant="pills"
+            tabs={groupItems}
+            activeTab={group}
+            onChange={chooseGroup}
+            ariaLabel="Report groups"
+            className="w-fit max-w-full"
+          />
+          <Tabs
+            tabs={groupTabs}
+            activeTab={tab}
+            onChange={(k) => setTab(k as TabKey)}
+            ariaLabel={group === 'visitors' ? 'Visitor reports' : 'Conversion reports'}
+          />
+        </div>
 
         {pageFilters && (
           <div className="flex flex-wrap items-end gap-2">

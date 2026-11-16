@@ -14,8 +14,9 @@ jest.mock('../../../config/env', () => ({ env: { NEXT_PUBLIC_APP_URL: 'https://h
 import { channelOf, classifyPath, deviceOfWidth, geoOf } from '../classify';
 import { pageClickRows, pageViewRow, type ViewSender } from '../ingest';
 import { buildFlow, LEFT, OTHER } from '../journeys';
-import { pageScore, scrollReach } from '../pages';
-import { outcomeOf } from '../landing';
+import { Prisma } from '@prisma/client';
+import { pageScore, scrollReach, timeBucketSql, TIME_BUCKET_LABELS } from '../pages';
+import { depthBucketSql, DEPTH_LABELS, outcomeOf } from '../landing';
 import { campaignLinkInputSchema, campaignUrl, normaliseTag } from '../campaigns';
 import { alertKey } from '../attention';
 import { KEY_PAGE_TYPES } from '../sql';
@@ -216,6 +217,29 @@ describe('scrollReach', () => {
     expect(reach[0]).toEqual({ depth: 0, reached: 10 });
     expect(reach[5]).toEqual({ depth: 50, reached: 5 });
     expect(reach[10]).toEqual({ depth: 100, reached: 2 });
+  });
+});
+
+describe('bucket SQL', () => {
+  // Postgres types a bound value as the column it's compared with; anything past a 4-byte
+  // integer failed the Journeys report and the page and landing-page drill-downs on 16 Nov 2026
+  const INT4_MAX = 2_147_483_647;
+  const cases: Array<[string, Prisma.Sql, string[]]> = [
+    ['time buckets', timeBucketSql(Prisma.sql`v."activeMs"`), TIME_BUCKET_LABELS],
+    ['depth buckets', depthBucketSql(Prisma.sql`s.views`), DEPTH_LABELS],
+  ];
+
+  it.each(cases)('%s never bind a number beyond a Postgres integer', (_name, sql) => {
+    const numbers = sql.values.filter((v): v is number => typeof v === 'number');
+    expect(numbers.length).toBeGreaterThan(0);
+    for (const n of numbers) expect(Math.abs(n)).toBeLessThanOrEqual(INT4_MAX);
+  });
+
+  it.each(cases)('%s still name every bucket, the last as the ELSE', (_name, sql, labels) => {
+    const strings = sql.values.filter((v): v is string => typeof v === 'string');
+    expect(strings).toEqual(labels);
+    expect(sql.sql.trim().endsWith('END')).toBe(true);
+    expect(sql.sql).toContain('ELSE');
   });
 });
 

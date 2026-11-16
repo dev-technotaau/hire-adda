@@ -5,6 +5,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { FileText } from 'lucide-react';
 import Modal from '@/components/ui/Modal';
 import Button from '@/components/ui/Button';
+import FileUpload from '@/components/ui/FileUpload';
 import Select from '@/components/ui/Select';
 import DatePicker from '@/components/ui/DatePicker';
 import FormattedTextarea from '@/components/super-admin/whatsapp/FormattedTextarea';
@@ -110,17 +111,14 @@ export default function ScheduleMessageModal({
         {kind === 'media' ? (
           <div className="space-y-3">
             <div>
-              <label
-                htmlFor="wa-schedule-file"
-                className="mb-1 block text-sm font-medium text-[var(--text)]"
-              >
-                File
-              </label>
-              <input
-                id="wa-schedule-file"
-                type="file"
-                onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-                className="block w-full rounded-lg border border-[var(--border)] bg-white px-3 py-2 text-sm text-[var(--text)] file:mr-3 file:rounded-md file:border-0 file:bg-[var(--bg-secondary)] file:px-3 file:py-1.5 file:text-sm file:font-medium"
+              <FileUpload
+                label="File"
+                hint="An image, video, audio file or document"
+                onDrop={(files) => {
+                  if (files[0]) setFile(files[0]);
+                }}
+                files={file ? [file] : []}
+                onRemove={() => setFile(null)}
               />
               <p className="mt-1 text-xs text-[var(--text-muted)]">
                 Held in your own storage until it is sent, then uploaded to WhatsApp. A file only

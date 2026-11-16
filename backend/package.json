@@ -28,6 +28,7 @@
     "db:studio": "dotenv -- prisma studio",
     "db:seed": "dotenv -- ts-node src/scripts/seed-super-admin.ts",
     "audit:catalogue": "ts-node --transpile-only src/scripts/audit-catalogue.ts",
+    "audit:body-limits": "ts-node --transpile-only src/scripts/audit-body-limits.ts",
     "db:seed:dev": "dotenv -- ts-node src/scripts/seed-dev.ts",
     "backfill:cloud-talent": "dotenv -- ts-node src/scripts/backfill-cloud-talent.ts",
     "backfill:template-category": "dotenv -- ts-node -T src/scripts/backfill-template-category.ts",

@@ -1,11 +1,12 @@
 'use client';
 
 import ContactFieldTokens from './ContactFieldTokens';
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useQuery, useMutation } from '@tanstack/react-query';
-import { Copy, Save, Send, CalendarClock, FileUp, Pencil } from 'lucide-react';
+import { Copy, Save, Send, CalendarClock, Pencil } from 'lucide-react';
 import Button from '@/components/ui/Button';
+import FileUpload from '@/components/ui/FileUpload';
 import Modal from '@/components/ui/Modal';
 import Input from '@/components/ui/Input';
 import Textarea from '@/components/ui/Textarea';
@@ -19,6 +20,7 @@ import {
   normalizeForDedupe,
   parseContactsFile,
 } from '@/lib/parse-contacts';
+import { CONTACT_LIST_ACCEPT } from '@/lib/upload-accept';
 import { WA_UPLOAD_PAYLOAD_MAX_BYTES } from '@/constants/config';
 import { ROUTES } from '@/constants/routes';
 import { formatFileSize } from '@/lib/utils';
@@ -196,11 +198,9 @@ export default function CampaignManageActions({
   // Same file-upload path as the campaign wizard: the parsed numbers are merged
   // into the draft's phone text, so an audience can be corrected from a file
   // without pasting thousands of lines back into the box by hand.
-  const phoneFileRef = useRef<HTMLInputElement>(null);
   const [parsingPhoneFile, setParsingPhoneFile] = useState(false);
 
-  const onPhoneFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+  const onPhoneFile = async (file: File | undefined) => {
     if (!file) return;
     setParsingPhoneFile(true);
     try {
@@ -232,8 +232,6 @@ export default function CampaignManageActions({
       showToast.error((err as Error).message || 'Could not read that file');
     } finally {
       setParsingPhoneFile(false);
-      // Clear the input so re-picking the same file (after fixing it) still fires.
-      if (phoneFileRef.current) phoneFileRef.current.value = '';
     }
   };
 
@@ -687,27 +685,16 @@ export default function CampaignManageActions({
               </>
             ) : (
               <div>
-                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-xs text-[var(--text-muted)]">
-                    Upload a CSV, Excel (.xlsx), JSON or vCard file, or paste the numbers below.
-                  </p>
-                  <input
-                    ref={phoneFileRef}
-                    type="file"
-                    accept=".csv,.xlsx,.xls,.json,.vcf,text/csv,application/json,text/vcard"
-                    onChange={onPhoneFile}
-                    className="hidden"
-                  />
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    leftIcon={<FileUp className="h-4 w-4" />}
-                    isLoading={parsingPhoneFile}
-                    onClick={() => phoneFileRef.current?.click()}
-                  >
-                    Upload a file
-                  </Button>
-                </div>
+                <p className="mb-2 text-xs text-[var(--text-muted)]">
+                  Upload a CSV, Excel (.xlsx), JSON or vCard file, or paste the numbers below.
+                </p>
+                <FileUpload
+                  accept={CONTACT_LIST_ACCEPT}
+                  hint={parsingPhoneFile ? 'Reading the file…' : 'CSV, XLSX, JSON or vCard'}
+                  disabled={parsingPhoneFile}
+                  onDrop={(files) => void onPhoneFile(files[0])}
+                  className="mb-3"
+                />
                 <Textarea
                   label="Phone numbers (one per line, with country code)"
                   value={draft.phones}

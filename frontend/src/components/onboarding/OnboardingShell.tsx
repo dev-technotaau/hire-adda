@@ -1,11 +1,13 @@
 'use client';
 
-import { type ReactNode, useEffect, useRef, useState, type MouseEvent } from 'react';
+import { type ReactNode, useCallback, useEffect, useRef, useState, type MouseEvent } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, ArrowRight, SkipForward, Check, CornerDownLeft, Loader2 } from 'lucide-react';
 import Logo from '@/components/common/Logo';
 import Button from '@/components/ui/Button';
 import Tooltip from '@/components/ui/Tooltip';
+import ScrollArrows from '@/components/ui/ScrollArrows';
+import { useSidewaysScroll } from '@/hooks/use-sideways-scroll';
 import { cn } from '@/lib/utils';
 import { PRIVATE } from '@/lib/analytics/privacy';
 
@@ -91,6 +93,16 @@ export default function OnboardingShell({
   const inDashboard = variant === 'dashboard';
   const progress = steps.length > 1 ? Math.round((currentStep / (steps.length - 1)) * 100) : 0;
   const scrollRef = useRef<HTMLDivElement>(null);
+  // Besides dragging (below): the wheel, arrow buttons and an edge fade for a mouse
+  const stepRow = useSidewaysScroll<HTMLDivElement>();
+  const setStepRowRef = stepRow.ref;
+  const attachStepRow = useCallback(
+    (node: HTMLDivElement | null) => {
+      scrollRef.current = node;
+      setStepRowRef(node);
+    },
+    [setStepRowRef],
+  );
   const activeTabRef = useRef<HTMLButtonElement>(null);
   const dragStateRef = useRef({ isDown: false, startX: 0, scrollLeft: 0, moved: 0 });
   const [isDragging, setIsDragging] = useState(false);
@@ -190,73 +202,77 @@ export default function OnboardingShell({
         </div>
 
         {/* Step Navigator (Scrollable + Draggable) */}
-        <div
-          ref={scrollRef}
-          className={cn(
-            'scrollbar-hide mb-6 overflow-x-auto select-none',
-            isDragging ? 'cursor-grabbing' : 'cursor-grab',
-          )}
-          onMouseDown={handleDragStart}
-          onMouseMove={handleDragMove}
-          onMouseUp={handleDragEnd}
-          onMouseLeave={handleDragEnd}
-        >
-          <div className="flex min-w-max gap-1">
-            {steps.map((step, i) => {
-              const isCompleted = i < currentStep;
-              const isCurrent = i === currentStep;
-              const maxVisited = highestVisitedStep ?? currentStep;
-              const isClickable = i <= maxVisited;
+        <div className="relative">
+          <div
+            ref={attachStepRow}
+            style={stepRow.maskStyle}
+            className={cn(
+              'scrollbar-hide mb-6 overflow-x-auto select-none',
+              isDragging ? 'cursor-grabbing' : 'cursor-grab',
+            )}
+            onMouseDown={handleDragStart}
+            onMouseMove={handleDragMove}
+            onMouseUp={handleDragEnd}
+            onMouseLeave={handleDragEnd}
+          >
+            <div className="flex min-w-max gap-1">
+              {steps.map((step, i) => {
+                const isCompleted = i < currentStep;
+                const isCurrent = i === currentStep;
+                const maxVisited = highestVisitedStep ?? currentStep;
+                const isClickable = i <= maxVisited;
 
-              return (
-                <button
-                  key={step.key}
-                  ref={isCurrent ? activeTabRef : undefined}
-                  onClick={() => {
-                    // Suppress click triggered at the end of a drag gesture
-                    if (dragStateRef.current.moved > 5) return;
-                    if (isClickable) onGoToStep?.(i);
-                  }}
-                  disabled={!isClickable}
-                  className={cn(
-                    'flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium whitespace-nowrap transition-all',
-                    isCurrent && 'bg-secondary text-white shadow-sm',
-                    isCompleted &&
-                      'bg-success-light hover:bg-success/20 cursor-pointer text-[var(--success-dark)]',
-                    !isCurrent &&
-                      !isCompleted &&
-                      'bg-[var(--bg-tertiary)] text-[var(--text-muted)]',
-                    // `pointer-events-none` on disabled chips: browsers
-                    // suppress mouse events on disabled form controls
-                    // entirely (they don't bubble), which silently broke
-                    // drag-to-scroll whenever the gesture STARTED on a
-                    // not-yet-reachable step chip — the container's
-                    // onMouseDown never fired. Letting events pass
-                    // through to the scroll container restores dragging
-                    // from anywhere in the strip; the chip stays
-                    // non-interactive (disabled + no pointer events).
-                    !isClickable && 'pointer-events-none opacity-60',
-                  )}
-                >
-                  {isCompleted ? (
-                    <Check className="h-3 w-3" />
-                  ) : (
-                    <span
-                      className={cn(
-                        'flex h-4 w-4 items-center justify-center rounded-full text-[10px] font-bold',
-                        isCurrent
-                          ? 'bg-white/20 text-white'
-                          : 'bg-[var(--border)] text-[var(--text-muted)]',
-                      )}
-                    >
-                      {i + 1}
-                    </span>
-                  )}
-                  <span className="hidden sm:inline">{step.label}</span>
-                </button>
-              );
-            })}
+                return (
+                  <button
+                    key={step.key}
+                    ref={isCurrent ? activeTabRef : undefined}
+                    onClick={() => {
+                      // Suppress click triggered at the end of a drag gesture
+                      if (dragStateRef.current.moved > 5) return;
+                      if (isClickable) onGoToStep?.(i);
+                    }}
+                    disabled={!isClickable}
+                    className={cn(
+                      'flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium whitespace-nowrap transition-all',
+                      isCurrent && 'bg-secondary text-white shadow-sm',
+                      isCompleted &&
+                        'bg-success-light hover:bg-success/20 cursor-pointer text-[var(--success-dark)]',
+                      !isCurrent &&
+                        !isCompleted &&
+                        'bg-[var(--bg-tertiary)] text-[var(--text-muted)]',
+                      // `pointer-events-none` on disabled chips: browsers
+                      // suppress mouse events on disabled form controls
+                      // entirely (they don't bubble), which silently broke
+                      // drag-to-scroll whenever the gesture STARTED on a
+                      // not-yet-reachable step chip — the container's
+                      // onMouseDown never fired. Letting events pass
+                      // through to the scroll container restores dragging
+                      // from anywhere in the strip; the chip stays
+                      // non-interactive (disabled + no pointer events).
+                      !isClickable && 'pointer-events-none opacity-60',
+                    )}
+                  >
+                    {isCompleted ? (
+                      <Check className="h-3 w-3" />
+                    ) : (
+                      <span
+                        className={cn(
+                          'flex h-4 w-4 items-center justify-center rounded-full text-[10px] font-bold',
+                          isCurrent
+                            ? 'bg-white/20 text-white'
+                            : 'bg-[var(--border)] text-[var(--text-muted)]',
+                        )}
+                      >
+                        {i + 1}
+                      </span>
+                    )}
+                    <span className="hidden sm:inline">{step.label}</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
+          <ScrollArrows edges={stepRow.edges} onScroll={stepRow.scrollPage} size="sm" />
         </div>
 
         {/* Title */}

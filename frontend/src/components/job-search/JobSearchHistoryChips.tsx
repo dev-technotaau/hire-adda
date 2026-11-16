@@ -20,17 +20,18 @@
  */
 
 import {
+  useCallback,
   useEffect,
   useMemo,
   useRef,
   useState,
   type KeyboardEvent,
   type MouseEvent as ReactMouseEvent,
-  type WheelEvent,
 } from 'react';
 import { useRouter } from 'next/navigation';
 import { Search, X, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useSearchHistory } from '@/hooks/use-search-history';
+import { useSidewaysWheel } from '@/hooks/use-sideways-scroll';
 import type { SearchHistoryEntry, SearchHistoryType } from '@/services/search-history.service';
 
 interface Props {
@@ -102,6 +103,16 @@ export default function JobSearchHistoryChips({
   const basePath = destination ?? (type === 'COMPANY' ? '/companies' : '/jobs');
 
   const carouselRef = useRef<HTMLDivElement>(null);
+  // The wheel turns the row sideways (shared with tab bars). It used to be a React onWheel,
+  // which can't stop the page, so the page scrolled along with the row
+  const setWheelRow = useSidewaysWheel<HTMLDivElement>();
+  const attachCarousel = useCallback(
+    (node: HTMLDivElement | null) => {
+      carouselRef.current = node;
+      setWheelRow(node);
+    },
+    [setWheelRow],
+  );
   const dragState = useRef({ dragging: false, startX: 0, scrollLeft: 0 });
 
   const [showLeft, setShowLeft] = useState(false);
@@ -191,15 +202,6 @@ export default function JobSearchHistoryChips({
     el.scrollLeft = dragState.current.scrollLeft - walk;
   };
 
-  // Convert vertical wheel to horizontal scroll for non-trackpad mice.
-  const onWheel = (e: WheelEvent<HTMLDivElement>) => {
-    const el = carouselRef.current;
-    if (!el) return;
-    if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
-      el.scrollLeft += e.deltaY;
-    }
-  };
-
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const el = carouselRef.current;
     if (!el) return;
@@ -267,14 +269,13 @@ export default function JobSearchHistoryChips({
           </button>
         )}
         <div
-          ref={carouselRef}
+          ref={attachCarousel}
           tabIndex={0}
           role="list"
           onMouseDown={onMouseDown}
           onMouseUp={endDrag}
           onMouseLeave={endDrag}
           onMouseMove={onMouseMove}
-          onWheel={onWheel}
           onKeyDown={onKeyDown}
           className="scrollbar-hide -mx-1 flex gap-2 overflow-x-auto scroll-smooth px-1 py-1 select-none focus:outline-none"
           style={{ cursor: 'grab' }}

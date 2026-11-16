@@ -1,5 +1,5 @@
 import { prisma } from '../config/prisma';
-import elasticClient from '../config/elasticsearch';
+import { searchAs } from '../config/elasticsearch';
 import { ELASTIC_INDICES } from '../constants';
 import logger from '../config/logger';
 import { isFeatureEnabled } from '../config/feature-flags';
@@ -251,7 +251,7 @@ class MatchingService {
         : { match_all: {} };
 
     try {
-      const result = await (elasticClient.search as any)({
+      const result = await searchAs('Matching candidates for a job').search({
         index: ELASTIC_INDICES.CANDIDATES,
         size: 50,
         query: {
@@ -484,7 +484,7 @@ class MatchingService {
     };
 
     try {
-      const result = await (elasticClient.search as any)({
+      const result = await searchAs('Matching jobs for a candidate').search({
         index: ELASTIC_INDICES.JOBS,
         size: MATCHING_JOBS_LIMIT,
         query: {

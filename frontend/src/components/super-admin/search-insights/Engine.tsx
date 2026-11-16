@@ -17,8 +17,46 @@ const fmtBytes = (b: number | null) =>
 const fmtWhen = (iso: string | null) =>
   iso ? new Date(iso).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }) : '—';
 
-/** The index an alias's versioned name stands for ("jobs_3f2a…" → jobs). */
-const indexName = (name: string) => name.replace(/_[0-9a-f]{6,}$/i, '').replace(/-\d{8,}$/, '');
+/** The index an alias's versioned name stands for ("jobs__aa2445717b24_mwdearnk" → jobs). */
+const indexName = (name: string) =>
+  name
+    .replace(/__[0-9a-f]+_[0-9a-z]+$/i, '')
+    .replace(/_[0-9a-f]{6,}$/i, '')
+    .replace(/-\d{8,}$/, '');
+
+/** What ran a search, as people read it: "GET /jobs/search", "Background job: job-alerts". */
+function callerName(caller: string): string {
+  const route = /^([A-Z]+) \/api\/v1(\/.*)?$/.exec(caller);
+  if (route) return `${route[1]} ${route[2] ?? '/'}`;
+  const colon = caller.indexOf(':');
+  const kind = colon > 0 ? caller.slice(0, colon) : '';
+  const name = colon > 0 ? caller.slice(colon + 1) : '';
+  if (name && kind === 'job') return `Background job: ${name}`;
+  if (name && kind === 'consumer') return `Event consumer: ${name}`;
+  if (name && kind === 'webhook') return `Webhook: ${name}`;
+  return caller === 'system' ? 'System' : caller;
+}
+
+/**
+ * What the search was and what ran it. The index shows only when it says something: nearly every
+ * search is on jobs, so it is named when another index was searched, or when the search wasn't.
+ */
+function SearchCell({ q }: { q: EngineQuery }) {
+  const indices = q.indices.map(indexName);
+  const otherIndices = indices.filter((name) => name !== 'jobs');
+  const details = [
+    q.caller ? callerName(q.caller) : null,
+    q.part && otherIndices.length ? otherIndices.join(', ') : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  return (
+    <>
+      <div>{q.part ?? (indices.join(', ') || '—')}</div>
+      {details && <div className="mt-0.5 text-xs text-[var(--text-muted)]">{details}</div>}
+    </>
+  );
+}
 
 const th = 'px-3 py-2 text-left text-xs font-medium whitespace-nowrap text-[var(--text-secondary)]';
 const td = 'px-3 py-2 text-sm text-[var(--text)] align-top';
@@ -34,7 +72,7 @@ function QueryRows({
   if (rows.length === 0) {
     return (
       <p className="py-8 text-center text-sm text-[var(--text-muted)]">
-        No searches recorded in the last hour.
+        No searches recorded in the last hour or two.
       </p>
     );
   }
@@ -43,19 +81,21 @@ function QueryRows({
       <table className="w-full min-w-[640px]">
         <thead>
           <tr className="border-b border-[var(--border)]">
-            <th className={th}>Index</th>
+            <th className={th}>Search</th>
             <th className={`${th} text-right`}>
               {measure === 'latency' ? 'Time' : measure === 'cpu' ? 'CPU' : 'Memory'}
             </th>
             <th className={`${th} text-right`}>Times run</th>
-            <th className={th}>Last at</th>
+            <th className={th}>First at</th>
             <th className={th}>Query</th>
           </tr>
         </thead>
         <tbody>
           {rows.map((q, i) => (
             <tr key={i} className="border-b border-[var(--border)] last:border-0">
-              <td className={td}>{q.indices.map(indexName).join(', ') || '—'}</td>
+              <td className={td}>
+                <SearchCell q={q} />
+              </td>
               <td className={`${td} text-right tabular-nums`}>
                 {measure === 'latency'
                   ? fmtMs(q.latencyMs)
@@ -105,9 +145,11 @@ export default function EngineTab({ data }: { data: EngineInsights }) {
   return (
     <div className="space-y-6">
       <p className="text-xs text-[var(--text-muted)]">
-        From the search engine itself, over the last hour: the searches that took longest, and those
-        that used the most CPU and memory. Searches of the same shape are counted together (“Times
-        run”). Use it to spot slow pages and heavy queries.
+        From the search engine itself, over the last one to two hours (it keeps the current hour and
+        the one before): the searches that took longest, and those that used the most CPU and
+        memory. Searches of the same shape share a row (“Times run”), with figures per search; each
+        row names what the first of them was and the route or background job that ran it. Use it to
+        spot slow pages and heavy queries.
       </p>
       <Panel title="Slowest searches">
         <QueryRows rows={data.latency} measure="latency" />

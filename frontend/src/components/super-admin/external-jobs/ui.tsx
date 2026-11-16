@@ -768,18 +768,24 @@ export function Field({
   hint,
   children,
   className,
+  as: Tag = 'label',
 }: {
   label: ReactNode;
   hint?: ReactNode;
   children: ReactNode;
   className?: string;
+  /**
+   * `div` around an upload area (components/ui/FileUpload): inside a label every click on it
+   * would also go to its hidden file input, opening the picker twice.
+   */
+  as?: 'label' | 'div';
 }) {
   return (
-    <label className={cn('block', className)}>
+    <Tag className={cn('block', className)}>
       <span className="mb-1 block text-xs font-medium text-[var(--text-secondary)]">{label}</span>
       {children}
       {hint && <span className="mt-1 block text-xs text-[var(--text-muted)]">{hint}</span>}
-    </label>
+    </Tag>
   );
 }
 

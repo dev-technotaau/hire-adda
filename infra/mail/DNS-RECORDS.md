@@ -1,146 +1,216 @@
-# DNS Records for hireadda.in Mail Server
+# DNS records for hireadda.in mail
 
-Add these records in **Hostinger hPanel > Domain DNS** for `hireadda.in`.
+The mail server is docker-mailserver (container `hireadda_mailserver`) on the VPS at
+`145.223.19.154` / `2a02:4780:12:8ef5::1`. DNS for `hireadda.in` is on **Cloudflare**
+(`clint.ns.cloudflare.com`, `sue.ns.cloudflare.com`) with **DNSSEC on** (DS record at the
+`.in` registry).
 
-Replace `YOUR_VPS_IP` with your actual Hostinger VPS public IP address.
+Every record below was checked live on 16 Nov 2026.
 
----
-
-## Required Records
-
-### 1. A Record — Mail Server
-
-| Type | Name | Value | TTL |
-|------|------|-------|-----|
-| A | mail | YOUR_VPS_IP | 3600 |
-
-Points `mail.hireadda.in` to your VPS.
+**Rule:** every mail record is **DNS only** (grey cloud). Only `mta-sts` is proxied, because
+it is a web host.
 
 ---
 
-### 2. MX Record — Mail Routing
+## Mail host and routing
 
-| Type | Name | Value | Priority | TTL |
-|------|------|-------|----------|-----|
-| MX | @ | mail.hireadda.in | 10 | 3600 |
+| Type | Name   | Content                | Proxy    |
+| ---- | ------ | ---------------------- | -------- |
+| A    | mail   | `145.223.19.154`       | DNS only |
+| AAAA | mail   | `2a02:4780:12:8ef5::1` | DNS only |
+| MX   | @      | `10 mail.hireadda.in`  |          |
+| MX   | bounce | `10 mail.hireadda.in`  |          |
 
-Tells other mail servers to deliver `@hireadda.in` mail to `mail.hireadda.in`.
-
----
-
-### 3. SPF Record — Sender Authorization
-
-| Type | Name | Value | TTL |
-|------|------|-------|-----|
-| TXT | @ | `v=spf1 mx ip4:YOUR_VPS_IP -all` | 3600 |
-
-Authorizes your VPS IP and MX record to send mail for `hireadda.in`. The `-all` means reject all other sources (strict).
+**Reverse DNS (PTR)** is set in the Hostinger VPS panel, not in Cloudflare. Both addresses
+point to `mail.hireadda.in`, matching the A and AAAA records. Receivers (Gmail above all)
+reject mail from an address without a matching PTR.
 
 ---
 
-### 4. DKIM Record — Email Signing
+## SPF
 
-After running `make mail-setup`, get the DKIM key:
+| Type | Name   | Content                             |
+| ---- | ------ | ----------------------------------- |
+| TXT  | @      | `v=spf1 mx ip4:145.223.19.154 -all` |
+| TXT  | bounce | `v=spf1 a:mail.hireadda.in -all`    |
+| TXT  | mail   | `v=spf1 a -all`                     |
+
+SPF is checked against a different domain depending on what is being sent, so there are three
+records:
+
+- **`@`**: ordinary mail, whose envelope sender is `…@hireadda.in`.
+- **`bounce`**: bulk notifications and email campaigns, whose envelope sender is
+  `bounce+…@bounce.hireadda.in`. This is VERP, from `EMAIL_BOUNCE_DOMAIN` in the backend
+  ConfigMap.
+- **`mail`**: the bounce notices the server itself sends have an empty envelope sender, so
+  receivers check the server's HELO name, `mail.hireadda.in`.
+
+Keep exactly one `v=spf1` record per name.
+
+---
+
+## DKIM
+
+| Type | Name             | Content                                    |
+| ---- | ---------------- | ------------------------------------------ |
+| TXT  | mail.\_domainkey | `v=DKIM1; h=sha256; k=rsa; p=<public key>` |
+
+OpenDKIM signs everything `@hireadda.in` with the selector `mail` (2048-bit RSA).
+
+**Paste the key as one unbroken string.** Print it with:
 
 ```bash
-make mail-dkim
+sudo docker exec hireadda_mailserver cat /tmp/docker-mailserver/opendkim/keys/hireadda.in/mail.txt
 ```
 
-| Type | Name | Value | TTL |
-|------|------|-------|-----|
-| TXT | mail._domainkey | (paste the DKIM public key from the command output) | 3600 |
+That file is in BIND format, with the key split over several quoted lines. Join the pieces
+**without line breaks or spaces** before pasting. Cloudflare splits long values into
+255-character strings itself.
 
-The value will look like: `v=DKIM1; h=sha256; k=rsa; p=MIIBIjANBg...`
+Until 16 Nov 2026 the live record had a line break and two spaces inside `p=`. Google
+tolerated it, but stricter receivers (Microsoft- and Cisco-protected domains in the DMARC
+reports) returned DKIM `permerror`.
 
-**Note:** If the key is too long for a single TXT record, split it into multiple quoted strings (Hostinger may do this automatically).
+Check the published key against the signing key:
 
----
-
-### 5. DMARC Record — Policy & Reporting
-
-| Type | Name | Value | TTL |
-|------|------|-------|-----|
-| TXT | _dmarc | `v=DMARC1; p=quarantine; sp=quarantine; rua=mailto:dmarc@hireadda.in; ruf=mailto:dmarc@hireadda.in; adkim=s; aspf=s; pct=100; fo=1` | 3600 |
-
-Breakdown:
-- `p=quarantine` — Quarantine emails that fail DMARC (start here, upgrade to `reject` after testing)
-- `sp=quarantine` — Same policy for subdomains
-- `rua=mailto:dmarc@hireadda.in` — Aggregate reports sent to your dmarc account
-- `ruf=mailto:dmarc@hireadda.in` — Forensic reports
-- `adkim=s` — Strict DKIM alignment
-- `aspf=s` — Strict SPF alignment
-- `pct=100` — Apply to 100% of messages
-- `fo=1` — Generate forensic reports on any failure
+```bash
+sudo docker exec hireadda_mailserver opendkim-testkey -d hireadda.in -s mail \
+  -k /tmp/docker-mailserver/opendkim/keys/hireadda.in/mail.private -vvv
+# "key OK". The "key not secure" line only means OpenDKIM doesn't validate DNSSEC itself.
+```
 
 ---
 
-## Recommended Records
+## DMARC
 
-### 6. Reverse DNS (PTR Record)
+| Type | Name    | Content                                                                                                                     |
+| ---- | ------- | --------------------------------------------------------------------------------------------------------------------------- |
+| TXT  | \_dmarc | `v=DMARC1; p=reject; sp=reject; rua=mailto:dmarc@hireadda.in; ruf=mailto:dmarc@hireadda.in; adkim=s; aspf=r; pct=100; fo=1` |
 
-Set the PTR record for your VPS IP to `mail.hireadda.in` in the **Hostinger VPS control panel** (not in domain DNS). This is critical for deliverability.
-
-Go to: **Hostinger VPS > Settings > Reverse DNS** and set `mail.hireadda.in`.
+- **`p=reject` / `sp=reject`:** mail that passes neither aligned SPF nor aligned DKIM is
+  refused, for the domain and every subdomain. Forwarded mail whose signature broke on the
+  way is refused too; that is the expected cost of a strict policy.
+- **`adkim=s`:** messages are signed as `d=hireadda.in`, the exact From domain.
+- **`aspf=r`** (relaxed, since 16 Nov 2026): VERP envelopes on `bounce.hireadda.in` only
+  align with `hireadda.in` under relaxed alignment. With `aspf=s`, DKIM would be their only
+  way to pass DMARC.
+- Reports arrive in the `dmarc@hireadda.in` mailbox, which is a real account, not an alias.
+  See [Reading the reports](#reading-the-reports).
 
 ---
 
-### 7. Autodiscover / Autoconfig (for mail clients)
+## MTA-STS and TLS reporting
 
-| Type | Name | Value | TTL |
-|------|------|-------|-----|
-| CNAME | autoconfig | mail.hireadda.in | 3600 |
-| CNAME | autodiscover | mail.hireadda.in | 3600 |
-| SRV | _imaps._tcp | 0 1 993 mail.hireadda.in | 3600 |
-| SRV | _submission._tcp | 0 1 587 mail.hireadda.in | 3600 |
+| Type  | Name         | Content                                          | Proxy   |
+| ----- | ------------ | ------------------------------------------------ | ------- |
+| TXT   | \_mta-sts    | `v=STSv1; id=20260414000000`                     |         |
+| CNAME | mta-sts      | `hireadda.in`                                    | Proxied |
+| TXT   | \_smtp.\_tls | `v=TLSRPTv1; rua=mailto:tls-reports@hireadda.in` |         |
 
-These help email clients (Outlook, Thunderbird, mobile) auto-configure.
+The policy is the static file `frontend/public/.well-known/mta-sts.txt`
+(`mode: enforce`, `mx: mail.hireadda.in`, `max_age: 604800`). It is served at
+`https://mta-sts.hireadda.in/.well-known/mta-sts.txt` by the `mta-sts` host in
+`infra/k8s/ingress/ingress.yaml`.
+
+- That host routes the exact path only. **Never redirect it**: senders don't follow
+  redirects for the policy.
+- **Change the `id`** in the `_mta-sts` record whenever the policy file changes.
+- TLS reports arrive in the `tls-reports@hireadda.in` mailbox.
+
+---
+
+## DANE (TLSA)
+
+| Type | Name             | Content                                           |
+| ---- | ---------------- | ------------------------------------------------- |
+| TLSA | \_25.\_tcp.mail  | `3 1 1 <SHA-256 of the certificate's public key>` |
+| TLSA | \_465.\_tcp.mail | same                                              |
+| TLSA | \_587.\_tcp.mail | same                                              |
+
+These records only take effect because DNSSEC is on. **If they don't match the certificate,
+senders that check DANE refuse to deliver.**
+
+The certificate comes from cert-manager (`infra/k8s/mail-tls/certificate.yaml`) with
+`rotationPolicy: Never`, so the key, and with it the hash, survives every renewal. Hash of the
+live certificate's key:
+
+```bash
+echo QUIT | openssl s_client -connect mail.hireadda.in:465 -servername mail.hireadda.in 2>/dev/null \
+  | openssl x509 -pubkey -noout | openssl pkey -pubin -outform DER | openssl dgst -sha256
+```
+
+If the key ever has to change:
+
+1. Publish the new hash beside the old one (two TLSA records per port).
+2. Wait at least one TTL.
+3. Switch the certificate.
+4. Remove the old records.
+
+---
+
+## Mail client auto-configuration
+
+| Type  | Name                | Content                    | Proxy    |
+| ----- | ------------------- | -------------------------- | -------- |
+| CNAME | autoconfig          | `mail.hireadda.in`         | DNS only |
+| CNAME | autodiscover        | `mail.hireadda.in`         | DNS only |
+| SRV   | \_imaps.\_tcp       | `0 1 993 mail.hireadda.in` |          |
+| SRV   | \_submission.\_tcp  | `0 1 587 mail.hireadda.in` |          |
+| SRV   | \_submissions.\_tcp | `0 1 465 mail.hireadda.in` |          |
+
+---
+
+## Other records
+
+| Type | Name           | Content                                                      |
+| ---- | -------------- | ------------------------------------------------------------ |
+| TXT  | default.\_bimi | `v=BIMI1; l=https://hireadda.in/icons/logo-bimi.svg;`        |
+| CAA  | @              | `0 issue "letsencrypt.org"`, `0 issuewild "letsencrypt.org"` |
+
+- **BIMI:** the logo is SVG Tiny-PS with a `<title>`. Gmail also requires a VMC or CMC
+  certificate (the `a=` tag) before it shows the logo.
+- **CAA:** Cloudflare adds its own certificate authorities for proxied hosts automatically.
 
 ---
 
 ## Verification
 
-After adding all DNS records, wait 15-30 minutes for propagation, then:
+```bash
+dig +short MX hireadda.in                        # 10 mail.hireadda.in.
+dig +short TXT hireadda.in | grep spf1           # one v=spf1 record
+dig +short TXT mail.hireadda.in                  # "v=spf1 a -all"
+dig +short TXT _dmarc.hireadda.in                # "v=DMARC1; p=reject; …"
+dig +short TXT mail._domainkey.hireadda.in       # no spaces or line breaks inside p=
+dig +short TLSA _25._tcp.mail.hireadda.in        # equals the hash from the DANE section
+dig +short -x 145.223.19.154                     # mail.hireadda.in.
+dig +dnssec +short DS hireadda.in                # DNSSEC delegation present
+curl -s https://mta-sts.hireadda.in/.well-known/mta-sts.txt   # mode: enforce
+```
+
+Online tools:
+
+- [MXToolbox SuperTool](https://mxtoolbox.com/SuperTool.aspx): records and blacklists.
+- [mail-tester](https://www.mail-tester.com): a scored test message.
+- [Internet.nl mail test](https://internet.nl/test-mail/): DNSSEC, DANE, MTA-STS and
+  TLS in one run.
+
+---
+
+## Reading the reports
+
+DMARC aggregate reports (XML, gzip or zip attached) and TLS reports (JSON, gzip) arrive as
+mail. Dump a mailbox with:
 
 ```bash
-# Verify MX
-dig MX hireadda.in +short
-# Expected: 10 mail.hireadda.in.
-
-# Verify SPF
-dig TXT hireadda.in +short
-# Expected: "v=spf1 mx ip4:YOUR_VPS_IP -all"
-
-# Verify DKIM
-dig TXT mail._domainkey.hireadda.in +short
-# Expected: "v=DKIM1; h=sha256; k=rsa; p=..."
-
-# Verify DMARC
-dig TXT _dmarc.hireadda.in +short
-# Expected: "v=DMARC1; p=quarantine; ..."
-
-# Verify A record
-dig A mail.hireadda.in +short
-# Expected: YOUR_VPS_IP
-
-# Verify PTR (reverse DNS)
-dig -x YOUR_VPS_IP +short
-# Expected: mail.hireadda.in.
+sudo docker exec hireadda_mailserver doveadm fetch -u dmarc@hireadda.in text mailbox INBOX all
 ```
 
-## Online Verification Tools
+Each message starts with a `text:` line. Decode the attachments and sum the records per
+reporter. Look for:
 
-After your mail server is running:
-- **MX Toolbox:** https://mxtoolbox.com/SuperTool.aspx — check MX, SPF, DKIM, DMARC, blacklists
-- **Mail-tester:** https://www.mail-tester.com — send a test email and get a deliverability score
-- **DKIM Validator:** https://dkimvalidator.com — verify DKIM signing
+- DKIM `fail` or `permerror` on mail from the server's own IPs;
+- SPF `fail` on the server's own IPs;
+- any IP other than the server's sending as `hireadda.in`.
 
-## Upgrading DMARC Policy
-
-After 2-4 weeks of monitoring DMARC reports and confirming no legitimate mail is failing:
-
-1. Change `p=quarantine` to `p=reject`
-2. This tells receiving servers to outright reject spoofed emails
-
-```
-v=DMARC1; p=reject; sp=reject; rua=mailto:dmarc@hireadda.in; ruf=mailto:dmarc@hireadda.in; adkim=s; aspf=s; pct=100; fo=1
-```
+`tls-reports@hireadda.in` works the same way. Its JSON gives successful and failed sessions
+per policy (`sts`, `tlsa`).

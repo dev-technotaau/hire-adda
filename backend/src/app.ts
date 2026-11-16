@@ -405,7 +405,24 @@ app.use(
   ],
   express.json({ limit: '256kb' })
 );
-app.use('/api/v1/super-admin/email', express.json({ limit: '1mb' }));
+// The megabyte parsers below are for staff with a session only: they run before
+// authentication, and without one a request gets the 10 KB parser and a 401
+// (middleware/large-json.ts).
+import { largeJson } from './middleware/large-json';
+/**
+ * The email list imports send the whole file's rows in one body: up to 50,000
+ * suppressions (~45 bytes each, ~2.3 MB) and 20,000 contacts with names and
+ * tags. Past 1 MB, the parser below refused them (16 Nov 2026). Mounted first:
+ * the first parser to run takes the body.
+ */
+app.use(
+  [
+    '/api/v1/super-admin/email/suppressions/import',
+    '/api/v1/super-admin/email/contacts/import-rows',
+  ],
+  largeJson('16mb')
+);
+app.use('/api/v1/super-admin/email', largeJson('1mb'));
 
 /**
  * WhatsApp bulk endpoints. `/contacts/import` validates up to 5000 contacts in
@@ -413,9 +430,11 @@ app.use('/api/v1/super-admin/email', express.json({ limit: '1mb' }));
  * minimal contact entry is ~26 bytes, so 10 KB held a hundred or so once names
  * and tags were present, and the API advertised 5000 and answered a 413 that
  * looks nothing like a size problem. (From the WhatsApp Cloud Module.)
+ * An import also keeps every extra column as a contact attribute, so 5,000 rows
+ * of a sheet with a few more columns pass 2 MB: it gets 8 MB (16 Nov 2026).
  */
-const waBulkJson = express.json({ limit: '2mb' });
-app.use('/api/v1/super-admin/whatsapp/contacts/import', waBulkJson);
+const waBulkJson = largeJson('2mb');
+app.use('/api/v1/super-admin/whatsapp/contacts/import', largeJson('8mb'));
 app.use('/api/v1/super-admin/whatsapp/contacts/bulk', waBulkJson);
 app.use('/api/v1/super-admin/whatsapp/conversations/bulk', waBulkJson);
 app.use('/api/v1/super-admin/whatsapp/suppressions', waBulkJson);
@@ -428,7 +447,24 @@ app.use('/api/v1/super-admin/whatsapp/suppressions', waBulkJson);
  * and mounted on the whole `/campaigns` subtree so sizing an audience (POST
  * /campaigns/preview-audience) cannot fail where creating it works.
  */
-app.use('/api/v1/super-admin/whatsapp/campaigns', express.json({ limit: '8mb' }));
+app.use('/api/v1/super-admin/whatsapp/campaigns', largeJson('8mb'));
+/**
+ * External jobs: lists far past 10 KB, each refused as "The request body is
+ * larger than 10 KB" until 16 Nov 2026. Adding employers to fingerprint sends
+ * up to 5,000 rows a request (ingest/admin/boards.ts seedCreateSchema: a name
+ * up to 200 characters and a website up to 500, about 5.7 MB at most and
+ * ~500 KB for a typical list); warehouse and live-job bulk actions take up to
+ * 5,000 ids (~195 KB), board and notice bulk actions 500 (~20 KB), a rule test
+ * 200 values and a source's manual jobs whole descriptions. The schemas cap
+ * the counts; this only has to hold what they allow.
+ */
+app.use('/api/v1/super-admin/external-jobs', largeJson('8mb'));
+// Every other path whose schemas allow more than 10 KB: user bulk actions,
+// WhatsApp template groups, help desk, beacons… (config/body-limits.ts)
+import { LARGER_JSON_BODIES } from './config/body-limits';
+for (const { limit, paths, sessionOnly } of LARGER_JSON_BODIES) {
+  app.use([...paths], sessionOnly ? largeJson(limit) : express.json({ limit }));
+}
 
 // Body parsing
 app.use(express.json({ limit: '10kb' }));

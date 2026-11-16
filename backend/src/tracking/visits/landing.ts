@@ -343,8 +343,11 @@ const DEPTHS: Array<[string, number, number]> = [
 
 /** Pages in a visit as buckets, from a column of counts */
 export function depthBucketSql(column: Prisma.Sql): Prisma.Sql {
+  // The open-ended last bucket is the ELSE. Its stand-in bound (MAX_SAFE_INTEGER) must never
+  // be bound: Postgres types it as the column, and the integer page counts (COUNT(*)::int)
+  // made the whole query fail ("value … is out of range for type integer")
   return Prisma.sql`CASE ${Prisma.join(
-    DEPTHS.map(([label, , to]) => Prisma.sql`WHEN ${column} <= ${to} THEN ${label}`),
+    DEPTHS.slice(0, -1).map(([label, , to]) => Prisma.sql`WHEN ${column} <= ${to} THEN ${label}`),
     ' '
   )} ELSE ${DEPTHS[DEPTHS.length - 1][0]} END`;
 }

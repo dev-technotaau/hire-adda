@@ -1,5 +1,5 @@
 import { createHash } from 'crypto';
-import elasticClient from '../config/elasticsearch';
+import elasticClient, { searchAs } from '../config/elasticsearch';
 import logger from '../config/logger';
 import { redis } from '../config/redis';
 import { acquireLock, releaseLock, renewLock } from '../utils/distributed-lock';
@@ -211,7 +211,7 @@ export async function scanStale(
 ): Promise<number> {
   if (!kind.keepIds) return 0;
   let stale = 0;
-  let res = await elasticClient.search({
+  let res = await searchAs('Index upkeep: stale check').search({
     index,
     scroll: '2m',
     body: { size: 1000, _source: false, query: { match_all: {} } },

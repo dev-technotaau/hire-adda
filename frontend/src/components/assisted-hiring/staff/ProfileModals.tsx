@@ -1,9 +1,10 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, Ban, Check, FileText, Sparkles, Upload } from 'lucide-react';
+import { AlertTriangle, Ban, Check, FileText, Sparkles } from 'lucide-react';
 import Button from '@/components/ui/Button';
+import FileUpload from '@/components/ui/FileUpload';
 import Modal from '@/components/ui/Modal';
 import Badge from '@/components/ui/Badge';
 import ServerAutoSuggest from '@/components/ui/ServerAutoSuggest';
@@ -20,6 +21,7 @@ import {
   useDebounced,
 } from '@/components/super-admin/external-jobs/ui';
 import { cn } from '@/lib/utils';
+import { RESUME_FILE_ACCEPT } from '@/lib/upload-accept';
 import {
   assistedHiringService,
   type AssistedProfileInput,
@@ -34,8 +36,7 @@ import { SA_ASSISTED_KEY } from '@/hooks/use-assisted-hiring';
  * with their CV. Nothing here reaches the company until it is delivered.
  */
 
-const CV_ACCEPT =
-  '.pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+const CV_ACCEPT = RESUME_FILE_ACCEPT;
 const CV_MAX_BYTES = 10 * 1024 * 1024;
 
 /** A CV file chosen in the browser, checked before upload (the API checks again). */
@@ -257,51 +258,31 @@ function CvPicker({
   onFile: (f: File | null) => void;
   current?: string | null;
 }) {
-  const ref = useRef<HTMLInputElement>(null);
   return (
-    <div className="rounded-lg border border-dashed border-[var(--border)] p-3">
-      <div className="flex flex-wrap items-center gap-3">
-        <FileText className="h-5 w-5 text-[var(--text-muted)]" />
-        <div className="min-w-0 flex-1 text-sm">
-          {file ? (
-            <span className="text-[var(--text)]">{file.name}</span>
-          ) : current ? (
-            <span className="text-[var(--text)]">{current}</span>
-          ) : (
-            <span className="text-[var(--text-muted)]">No CV file</span>
-          )}
-          <span className="block text-xs text-[var(--text-muted)]">
-            PDF or Word, up to 10 MB. Kept private; the company downloads it stamped with Hire
-            Adda&apos;s mark.
-          </span>
-        </div>
-        <input
-          ref={ref}
-          type="file"
-          accept={CV_ACCEPT}
-          className="hidden"
-          onChange={(e) => {
-            const f = e.target.files?.[0] ?? null;
-            const problem = checkCv(f);
-            if (problem) showToast.error(problem);
-            else onFile(f);
-            e.target.value = '';
-          }}
-        />
-        <Button
-          size="sm"
-          variant="outline"
-          leftIcon={<Upload className="h-4 w-4" />}
-          onClick={() => ref.current?.click()}
-        >
-          {file || current ? 'Replace' : 'Choose file'}
-        </Button>
-        {file && (
-          <Button size="sm" variant="ghost" onClick={() => onFile(null)}>
-            Clear
-          </Button>
-        )}
-      </div>
+    <div className="space-y-2">
+      {current && !file && (
+        <p className="flex min-w-0 items-center gap-2 text-sm text-[var(--text)]">
+          <FileText className="h-4 w-4 shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
+          <span className="truncate">Current CV: {current}</span>
+        </p>
+      )}
+      <FileUpload
+        accept={CV_ACCEPT}
+        maxSize={CV_MAX_BYTES}
+        hint={current ? 'PDF or Word; a new file replaces the current CV' : 'PDF or Word'}
+        onDrop={(files) => {
+          const f = files[0];
+          if (!f) return;
+          const problem = checkCv(f);
+          if (problem) showToast.error(problem);
+          else onFile(f);
+        }}
+        files={file ? [file] : []}
+        onRemove={() => onFile(null)}
+      />
+      <p className="text-xs text-[var(--text-muted)]">
+        Kept private; the company downloads it stamped with Hire Adda&apos;s mark.
+      </p>
     </div>
   );
 }

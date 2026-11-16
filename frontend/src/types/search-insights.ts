@@ -165,14 +165,21 @@ export interface SearchInsightsLists {
   opened: OpenedResult[];
 }
 
+/** One search shape from the engine (backend services/query-insights.ts), named for its first search */
 export interface EngineQuery {
+  /** When the first search of its shape ran in the window */
   at: string | null;
   indices: string[];
+  /** Per search: the average over the shape's searches */
   latencyMs: number | null;
   cpuMs: number | null;
   memoryBytes: number | null;
   count: number;
   searchType: string | null;
+  /** What the search was ("Job results", "+N more locations"); null if it wasn't named */
+  part: string | null;
+  /** What ran it: "GET /api/v1/jobs/search", "job:<queue>", "consumer:<event>" or "system" */
+  caller: string | null;
   source: string;
 }
 

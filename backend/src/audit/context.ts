@@ -102,6 +102,22 @@ export function currentRequest(): Request | undefined {
   return storage.getStore()?.req;
 }
 
+/**
+ * What is running now, for naming the searches it sends (config/elasticsearch.ts): a request's
+ * method and the route it matched ("GET /api/v1/jobs/search": the pattern, never the address, so
+ * no ids or words typed), else a job's, consumer's or webhook's source ("job:job-alerts"), else
+ * "system".
+ */
+export function currentCaller(): string {
+  const scope = storage.getStore();
+  const req = scope?.req;
+  if (!req) return scope?.source ?? 'system';
+  const path: unknown = req.route?.path;
+  // Before a route has matched (a middleware), only the router it's in
+  const pattern = typeof path === 'string' ? path : path ? String(path) : '/*';
+  return `${req.method} ${req.baseUrl}${pattern === '/' && req.baseUrl ? '' : pattern}`;
+}
+
 const header = (req: Request | undefined, name: string): string | null => {
   const value = req?.get(name);
   return value && value.trim() ? value.trim() : null;

@@ -1,9 +1,10 @@
 'use client';
 
-import { useCallback } from 'react';
-import { useDropzone, type Accept } from 'react-dropzone';
+import { useCallback, useState } from 'react';
+import { useDropzone, type Accept, type FileRejection } from 'react-dropzone';
 import { cn } from '@/lib/utils';
 import { formatFileSize } from '@/lib/utils';
+import { rejectionMessage } from '@/lib/upload-accept';
 import { Upload, File, X } from 'lucide-react';
 import Tooltip from './Tooltip';
 
@@ -13,6 +14,8 @@ interface FileUploadProps {
   onDrop: (files: File[]) => void;
   multiple?: boolean;
   label?: string;
+  /** The kinds of file it takes, shown in the drop area ("CSV, TSV or Excel (.xlsx)") */
+  hint?: string;
   error?: string;
   disabled?: boolean;
   files?: File[];
@@ -26,18 +29,22 @@ function FileUpload({
   onDrop,
   multiple = false,
   label,
+  hint,
   error,
   disabled = false,
   files = [],
   onRemove,
   className,
 }: FileUploadProps) {
+  const [rejected, setRejected] = useState<string | null>(null);
   const handleDrop = useCallback(
-    (acceptedFiles: File[]) => {
+    (acceptedFiles: File[], rejections: FileRejection[]) => {
+      setRejected(rejectionMessage(rejections, maxSize));
       onDrop(acceptedFiles);
     },
-    [onDrop],
+    [onDrop, maxSize],
   );
+  const message = rejected ?? error;
 
   const { getRootProps, getInputProps, isDragActive, isDragReject } = useDropzone({
     onDrop: handleDrop,
@@ -61,7 +68,7 @@ function FileUpload({
           isDragActive && !isDragReject && 'border-primary bg-[var(--primary-light)]',
           isDragReject && 'border-error bg-[var(--error-light)]',
           disabled && 'cursor-not-allowed opacity-60',
-          error && 'border-error',
+          message && 'border-error',
         )}
       >
         <input {...getInputProps()} />
@@ -82,9 +89,11 @@ function FileUpload({
             <p className="text-sm text-[var(--text)]">
               <span className="text-primary font-medium">Click to upload</span> or drag and drop
             </p>
-            {maxSize && (
+            {(hint || maxSize) && (
               <p className="mt-1 text-xs text-[var(--text-muted)]">
-                Max file size: {formatFileSize(maxSize)}
+                {hint}
+                {hint && maxSize ? ' · ' : ''}
+                {maxSize ? `Max file size: ${formatFileSize(maxSize)}` : ''}
               </p>
             )}
           </>
@@ -120,7 +129,11 @@ function FileUpload({
         </div>
       )}
 
-      {error && <p className="text-error mt-1 text-sm">{error}</p>}
+      {message && (
+        <p className="text-error mt-1 text-sm" role={rejected ? 'alert' : undefined}>
+          {message}
+        </p>
+      )}
     </div>
   );
 }

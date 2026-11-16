@@ -4,15 +4,19 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { FileUp, Plus, Send, Trash2 } from 'lucide-react';
 import Button from '@/components/ui/Button';
+import FileUpload from '@/components/ui/FileUpload';
 import Select from '@/components/ui/Select';
 import { ROUTES } from '@/constants/routes';
 import { JOB_TYPE_LABELS } from '@/constants/enums';
+import { JOBS_FILE_ACCEPT } from '@/lib/upload-accept';
 import { xjService } from '@/services/super-admin-external-jobs.service';
 import type { InboundJob, InboundResult, SourceDetail } from '@/types/external-jobs';
 import { Field, Notice, fmtDateTime, inputCls, textareaCls, useAct } from './ui';
 import DatePicker from '@/components/ui/DatePicker';
 
 const R = ROUTES.SUPER_ADMIN;
+/** As the server takes it (routes/super-admin-external-jobs.routes.ts importUpload) */
+const IMPORT_MAX_BYTES = 50 * 1024 * 1024;
 
 /** Upload a file for a FILE_IMPORT source: stored, then read by its column map (free-routes §6.3). */
 export function ImportTab({ detail, canRun }: { detail: SourceDetail; canRun: boolean }) {
@@ -57,15 +61,17 @@ export function ImportTab({ detail, canRun }: { detail: SourceDetail; canRun: bo
       )}
       {canRun ? (
         <div className="space-y-3 rounded-lg border border-[var(--border)] p-4">
-          <Field
-            label="File"
-            hint="CSV, XLSX or JSON, up to 50 MB. Columns are read with the source's column map."
-          >
-            <input
-              type="file"
-              accept=".csv,.xlsx,.json"
-              onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-              className="block text-sm"
+          <Field as="div" label="File" hint="Columns are read with the source's column map.">
+            <FileUpload
+              accept={JOBS_FILE_ACCEPT}
+              maxSize={IMPORT_MAX_BYTES}
+              hint="CSV, XLSX or JSON"
+              disabled={busy === 'upload'}
+              onDrop={(files) => {
+                if (files[0]) setFile(files[0]);
+              }}
+              files={file ? [file] : []}
+              onRemove={() => setFile(null)}
             />
           </Field>
           <label className="flex items-center gap-2 text-sm">

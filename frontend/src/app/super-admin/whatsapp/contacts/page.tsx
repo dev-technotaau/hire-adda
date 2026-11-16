@@ -23,6 +23,7 @@ import DashboardLayout from '@/components/layout/DashboardLayout';
 import DialogShell from '@/components/ui/DialogShell';
 import Input from '@/components/ui/Input';
 import Button from '@/components/ui/Button';
+import FileUpload from '@/components/ui/FileUpload';
 import Select from '@/components/ui/Select';
 import Textarea from '@/components/ui/Textarea';
 import Checkbox from '@/components/ui/Checkbox';
@@ -35,6 +36,7 @@ import { confirmDialog } from '@/components/ui/dialog-service';
 import { superAdminWhatsappService as svc } from '@/services/super-admin-whatsapp.service';
 import { useUrlNumber, useUrlPageSize, useUrlParam, useUrlSearch } from '@/hooks/use-url-state';
 import { parseContactsText, parseContactsFile, type ParseResult } from '@/lib/parse-contacts';
+import { CONTACT_LIST_ACCEPT } from '@/lib/upload-accept';
 import ContactDpdpActions from '@/components/super-admin/whatsapp/ContactDpdpActions';
 import ContactDetailsDrawer from '@/components/super-admin/whatsapp/ContactDetailsDrawer';
 import ContactBulkActionBar from '@/components/super-admin/whatsapp/ContactBulkActionBar';
@@ -160,7 +162,6 @@ function ImportModal({ onClose }: { onClose: () => void }) {
   const [fileParse, setFileParse] = useState<ParseResult | null>(null);
   const [fileName, setFileName] = useState('');
   const [parsing, setParsing] = useState(false);
-  const fileInputRef = useRef<HTMLInputElement>(null);
   // Id of the queued import this modal is watching. The work no longer happens
   // inside the submit request — a 5000-row file cannot finish inside the server's
   // request budget, and trying used to time the operator out while rows kept
@@ -238,8 +239,7 @@ function ImportModal({ onClose }: { onClose: () => void }) {
   const percent =
     job && job.total > 0 ? Math.min(100, Math.round((job.processed / job.total) * 100)) : 0;
 
-  const onFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+  const onFile = async (file: File | undefined) => {
     if (!file) return;
     setParsing(true);
     try {
@@ -262,7 +262,6 @@ function ImportModal({ onClose }: { onClose: () => void }) {
   const clearFile = () => {
     setFileParse(null);
     setFileName('');
-    if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
   return (
@@ -287,13 +286,6 @@ function ImportModal({ onClose }: { onClose: () => void }) {
           usable in a campaign&apos;s variable mapping.
         </p>
 
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept=".csv,.xlsx,.xls,.json,.vcf,text/csv,application/json,text/vcard"
-          onChange={onFileChange}
-          className="hidden"
-        />
         {fileParse ? (
           <div className="flex items-center justify-between gap-3 rounded-lg border border-[var(--border)] bg-[var(--bg-secondary)] px-3 py-2.5">
             <div className="flex min-w-0 items-center gap-2">
@@ -310,18 +302,12 @@ function ImportModal({ onClose }: { onClose: () => void }) {
             </button>
           </div>
         ) : (
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
+          <FileUpload
+            accept={CONTACT_LIST_ACCEPT}
+            hint={parsing ? 'Reading the file…' : 'CSV, XLSX, JSON or vCard'}
             disabled={parsing}
-            className="hover:border-primary flex w-full flex-col items-center justify-center gap-1.5 rounded-lg border-2 border-dashed border-[var(--border)] px-4 py-6 text-center transition-colors hover:bg-[var(--bg-secondary)] disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            <FileUp className="h-6 w-6 text-[var(--text-muted)]" />
-            <span className="text-sm font-medium text-[var(--text)]">
-              {parsing ? 'Parsing…' : 'Choose a file to upload'}
-            </span>
-            <span className="text-xs text-[var(--text-muted)]">CSV, XLSX, JSON, or vCard</span>
-          </button>
+            onDrop={(files) => void onFile(files[0])}
+          />
         )}
 
         <div className="my-4 flex items-center gap-3 text-xs text-[var(--text-muted)]">

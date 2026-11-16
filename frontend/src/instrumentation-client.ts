@@ -6,9 +6,18 @@ import * as Sentry from '@sentry/nextjs';
 // Before the tracing: zone.js reads its switches as it loads (lib/zone-flags.ts)
 import './lib/zone-flags';
 import { initBrowserOtel } from './lib/otel-browser';
+import { isHeatmapPreview } from './lib/analytics/no-track-path';
+
+// The visitor console's heatmap preview frames the live page (?ha_heatmap=1) only to
+// draw clicks over it. That frame is no visit: it sends Sentry nothing (errors, traces,
+// replays) and starts no browser tracing. isHeatmapPreview never throws.
+const heatmapPreview = isHeatmapPreview();
 
 Sentry.init({
   dsn: 'https://ddac50f607355da437c26072b71f9ab1@o4510877481304064.ingest.us.sentry.io/4510877498277888',
+
+  // Off in the heatmap preview; a disabled client sets up none of the integrations below
+  enabled: !heatmapPreview,
 
   // Integrations — explicitly enable BrowserTracing so Sentry's
   // Performance / Insights tab gets Web Vitals percentiles + slowest
@@ -48,7 +57,7 @@ Sentry.init({
 // to throw: Next.js runs this file before it hydrates the page, so a throw
 // here leaves the page without React (lib/otel-browser.ts catches its own)
 try {
-  initBrowserOtel();
+  if (!heatmapPreview) initBrowserOtel();
 } catch {
   // the page carries on untraced
 }

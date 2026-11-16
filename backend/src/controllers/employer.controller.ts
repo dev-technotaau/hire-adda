@@ -733,7 +733,7 @@ export const getSimilarCandidates = async (
       throw new AppError('candidateId is required', 400, 'INVALID_INPUT');
     }
 
-    const elasticClient = (await import('../config/elasticsearch')).default;
+    const { searchAs } = await import('../config/elasticsearch');
     const { ELASTIC_INDICES } = await import('../constants');
     const { blocksCompanyQuery } = await import('../utils/blocked-companies');
     const { default: prisma } = await import('../config/prisma');
@@ -742,7 +742,7 @@ export const getSimilarCandidates = async (
     const companyName = await visibility.companyNameFor(req.user.id);
     const keptAway = blocksCompanyQuery(companyName);
 
-    const result = await (elasticClient.search as any)({
+    const result = await searchAs('Similar candidates').search({
       index: ELASTIC_INDICES.CANDIDATES,
       size: limit,
       _source: false,

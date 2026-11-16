@@ -31,7 +31,9 @@ import Textarea from '@/components/ui/Textarea';
 import Spinner from '@/components/ui/Spinner';
 import Avatar from '@/components/ui/Avatar';
 import RichTextEditor from '@/components/ui/RichTextEditor';
+import ScrollArrows from '@/components/ui/ScrollArrows';
 import { showToast } from '@/components/ui/Toast';
+import { useSidewaysScroll } from '@/hooks/use-sideways-scroll';
 import { promptDialog } from '@/components/ui/dialog-service';
 import { CompanyCard } from '@/components/admin/tickets/TicketInsightCards';
 import { hiringEnquiryService } from '@/services/hiring-enquiry.service';
@@ -116,6 +118,13 @@ export default function HiringEnquiryDetailPage() {
   const { can } = usePermissions();
   const canManage = can(PERM.SUPPORT_ENQUIRIES_MANAGE);
   const [tab, setTab] = useState<'NOTE' | 'CALL' | 'EMAIL'>('NOTE');
+  // The Note / call / email row scrolls sideways on narrow screens: wheel and arrows for a mouse
+  // (destructured: see useSidewaysScroll)
+  const {
+    ref: tabRowRef,
+    edges: tabEdges,
+    scrollPage: scrollTabs,
+  } = useSidewaysScroll<HTMLDivElement>();
   const [note, setNote] = useState('');
   const [emailSubject, setEmailSubject] = useState('');
   const [emailBody, setEmailBody] = useState('');
@@ -416,28 +425,34 @@ export default function HiringEnquiryDetailPage() {
 
             {canManage && (
               <Card>
-                <div className="scrollbar-hide mb-3 flex gap-1 overflow-x-auto overflow-y-hidden border-b border-[var(--border)]">
-                  {(
-                    [
-                      { k: 'NOTE', label: 'Note', icon: StickyNote },
-                      { k: 'CALL', label: 'Log a call', icon: PhoneCall },
-                      { k: 'EMAIL', label: 'Email them', icon: Mail },
-                    ] as const
-                  ).map((t) => (
-                    <button
-                      key={t.k}
-                      type="button"
-                      onClick={() => setTab(t.k)}
-                      className={cn(
-                        '-mb-px inline-flex shrink-0 items-center gap-1.5 border-b-2 px-3 py-2 text-sm font-medium whitespace-nowrap',
-                        tab === t.k
-                          ? 'border-primary text-primary'
-                          : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text)]',
-                      )}
-                    >
-                      <t.icon className="h-4 w-4" /> {t.label}
-                    </button>
-                  ))}
+                <div className="relative">
+                  <div
+                    ref={tabRowRef}
+                    className="scrollbar-hide mb-3 flex gap-1 overflow-x-auto overflow-y-hidden border-b border-[var(--border)]"
+                  >
+                    {(
+                      [
+                        { k: 'NOTE', label: 'Note', icon: StickyNote },
+                        { k: 'CALL', label: 'Log a call', icon: PhoneCall },
+                        { k: 'EMAIL', label: 'Email them', icon: Mail },
+                      ] as const
+                    ).map((t) => (
+                      <button
+                        key={t.k}
+                        type="button"
+                        onClick={() => setTab(t.k)}
+                        className={cn(
+                          '-mb-px inline-flex shrink-0 items-center gap-1.5 border-b-2 px-3 py-2 text-sm font-medium whitespace-nowrap',
+                          tab === t.k
+                            ? 'border-primary text-primary'
+                            : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text)]',
+                        )}
+                      >
+                        <t.icon className="h-4 w-4" /> {t.label}
+                      </button>
+                    ))}
+                  </div>
+                  <ScrollArrows edges={tabEdges} onScroll={scrollTabs} />
                 </div>
                 {tab === 'EMAIL' ? (
                   <div className="space-y-3">

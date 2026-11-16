@@ -53,13 +53,20 @@ controller:
 # ── Repo Server ──
 repoServer:
   replicas: 1
+  # Limits raised 2026-11-16: a new pod clones the whole repo (157 MB packed) into an
+  # empty cache. At 128Mi the clone thrashed at the limit, every `git fetch` hit the
+  # 90 s exec timeout, and all apps sat in "Unknown" (no auto-sync) until this.
   resources:
     requests:
       memory: '64Mi'
       cpu: '25m'
     limits:
-      memory: '128Mi'
-      cpu: '150m'
+      memory: '512Mi'
+      cpu: '500m'
+  env:
+    # Time a cold clone may take (git and other repo commands; the default is 90s)
+    - name: ARGOCD_EXEC_TIMEOUT
+      value: '5m'
   # Its /healthz?full=true takes about 2 s on this node; the chart's 1 s timeout
   # had it (and argocd-server with it) restarted 38 times since Aug 2026.
   livenessProbe:
