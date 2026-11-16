@@ -44,6 +44,14 @@ jest.mock('../../config/logger', () => ({
   default: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }));
 
+// The audited Worker counts every run for the hourly summary, which starts a 30 s
+// flush timer. It fires after this file is torn down, and its module import then
+// fails the whole Jest run. Nothing here asserts on the counts.
+jest.mock('../../audit/system-activity', () => ({
+  countSystemRun: jest.fn(),
+  noteJobFailure: jest.fn(async () => undefined),
+}));
+
 // Mock the queue module so importing the worker doesn't build a real BullMQ
 // Queue (the worker only wants WHATSAPP_MEDIA_QUEUE_NAME from it).
 jest.mock('../whatsapp-media.queue', () => ({

@@ -104,6 +104,11 @@ jest.mock('../../utils/whatsapp-metrics', () => ({
   waMarketingFallbackTotal: { inc: jest.fn() },
 }));
 
+// Every send tells webhook subscribers about itself. The real fan-out reaches the
+// feature-flag fetch, whose Firebase retries outlive this file, and Jest then fails
+// the whole run for a module required after teardown. A promise: the send chains .catch.
+jest.mock('../whatsapp-events.service', () => ({ emitWaEvent: jest.fn(async () => undefined) }));
+
 import { proxyOutboundToMeta } from '../whatsapp-bridge.service';
 
 /** The stored contact: E.164, reachable, never refused by Meta. */

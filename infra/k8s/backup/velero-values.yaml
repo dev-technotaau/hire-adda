@@ -41,12 +41,14 @@ credentials:
   existingSecret: velero-r2-credentials
 
 # ── Resources ──
+# Limit 512Mi since 2026-11-16: the nightly backups took the server to 255 of
+# its 256Mi that week, one larger backup away from being OOM-killed mid-run.
 resources:
   requests:
     memory: '128Mi'
     cpu: '50m'
   limits:
-    memory: '256Mi'
+    memory: '512Mi'
     cpu: '250m'
 
 # ── Node Agent (for file-level PV backups) ──
