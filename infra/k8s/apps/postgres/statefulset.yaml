@@ -63,11 +63,17 @@ spec:
             # Performance tuning for 16GB VPS
             - name: POSTGRES_INITDB_ARGS
               value: '--encoding=UTF8 --locale=C'
+          # Memory for the 32 GB node (17 Nov 2026). In the 7 days before, 99.7% of
+          # reads came from shared_buffers and only 8 temp files were written, so
+          # work_mem stays; shared_buffers doubles ahead of the ~1.2 GB the discovery
+          # seeds will add. effective_cache_size only informs the planner (it allocates
+          # nothing): shared_buffers plus the page cache that fits in the 2Gi limit,
+          # which counts Postgres's own page cache.
           args:
             - '-c'
-            - 'shared_buffers=256MB'
+            - 'shared_buffers=512MB'
             - '-c'
-            - 'effective_cache_size=512MB'
+            - 'effective_cache_size=1536MB'
             - '-c'
             - 'work_mem=8MB'
             - '-c'
@@ -80,7 +86,7 @@ spec:
             - 'log_min_duration_statement=1000'
           resources:
             requests:
-              memory: '768Mi'
+              memory: '1Gi'
               cpu: '200m'
             limits:
               memory: '2Gi'

@@ -43,6 +43,13 @@ spec:
       containers:
         - name: redis
           image: redis:7-alpine
+          # maxmemory 1gb (17 Nov 2026, the 32 GB node; was 256mb): the busiest normal
+          # day in the month before peaked at 222MB, and only the 2 Nov storm reached
+          # the old cap. The 512Mi request covers that with room to grow: the discovery
+          # crawl keeps each host's robots.txt for a day (~2.4KB a host, 27MB at 11k
+          # hosts a day), and Next's shared page cache (30MB) grows with the jobs. The
+          # 1.5Gi limit covers a full 1gb plus fragmentation and the save fork's copy
+          # (3-5MB).
           command:
             - sh
             - -c
@@ -50,7 +57,7 @@ spec:
               redis-server
               --requirepass "$REDIS_PASSWORD"
               --appendonly yes
-              --maxmemory 256mb
+              --maxmemory 1gb
               --maxmemory-policy noeviction
               --save "900 1"
               --save "300 10"
@@ -66,10 +73,10 @@ spec:
               protocol: TCP
           resources:
             requests:
-              memory: '384Mi'
+              memory: '512Mi'
               cpu: '100m'
             limits:
-              memory: '768Mi'
+              memory: '1536Mi'
               cpu: '750m'
           livenessProbe:
             exec:

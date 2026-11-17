@@ -114,15 +114,37 @@ export async function recordOutcome(
   return shouldOpen;
 }
 
-/** Open the circuit at once (a challenge page). */
-export async function tripCircuit(bucket: string, reason: string): Promise<void> {
+/** The longest pause after a challenge on a platform with its own (`pauseMs`). */
+const MAX_CHALLENGE_PAUSE_MS = 24 * 60 * 60_000;
+
+/**
+ * Open the circuit at once (a challenge page), and return when it may be
+ * probed again (ms). A platform that keeps refusing after a challenge (Workday)
+ * passes `pauseMs`: it rests that long, doubling up to a day while the
+ * challenges go on; a probe that gets through starts it over.
+ */
+export async function tripCircuit(
+  bucket: string,
+  reason: string,
+  pauseMs?: number
+): Promise<number> {
   const state = await load(bucket);
-  state.openUntil = Date.now() + openFor(state.opens);
+  const openMs = pauseMs
+    ? Math.min(pauseMs * 2 ** Math.min(state.opens, 2), MAX_CHALLENGE_PAUSE_MS)
+    : openFor(state.opens);
+  state.openUntil = Date.now() + openMs;
   state.opens += 1;
   state.failures += 1;
   state.reason = reason;
   await save(bucket, state);
   ingestCircuitOpen.set({ target: `host:${bucket}` }, 1);
+  return state.openUntil;
+}
+
+/** When `bucket`'s circuit may be probed again (ms), or null while it is closed. */
+export async function circuitOpenUntil(bucket: string): Promise<number | null> {
+  const state = await load(bucket);
+  return state.openUntil > Date.now() ? state.openUntil : null;
 }
 
 export interface OpenCircuit {

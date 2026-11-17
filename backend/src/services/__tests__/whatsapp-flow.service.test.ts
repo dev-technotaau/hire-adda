@@ -39,11 +39,32 @@ jest.mock('../whatsapp-flow-sources/token', () => ({ readFlowToken: () => null }
 const endpointStatsMock = jest.fn();
 jest.mock('../whatsapp-flow-endpoint-stats', () => ({ flowEndpointStats: endpointStatsMock }));
 
+// A ready-made form (the real ones and their designs are tested in
+// whatsapp-flow-sources/__tests__; loading them here would start their search client)
+jest.mock('../whatsapp-flow-sources', () => ({
+  dataSourceFor: (key: string) =>
+    key === 'job_finder'
+      ? {
+          key: 'job_finder',
+          defaultName: 'Find a job',
+          categories: ['OTHER'],
+          flowJson: () => ({
+            version: '7.0',
+            data_api_version: '3.0',
+            routing_model: {},
+            screens: [],
+          }),
+        }
+      : null,
+}));
+
 import {
   cloneFlow,
+  createFlowFromSource,
   getFlowAnalytics,
   getFlowDesign,
   recordFlowResponse,
+  updateFlowJson,
   updateFlowMeta,
 } from '../whatsapp-flow.service';
 
@@ -304,5 +325,86 @@ describe('recordFlowResponse', () => {
       flowToken: 'operator-token',
       flowId: 'f9',
     });
+  });
+});
+
+describe('updateFlowJson', () => {
+  // Meta takes the design only as a file upload: as a JSON body it answered every
+  // upload "An unknown error has occurred" (17 Nov 2026)
+  it('uploads the design to Meta as a multipart file named flow.json', async () => {
+    meta([[/\/M1\/assets/, { success: true, validation_errors: [] }]]);
+    const design = { version: '7.0', screens: [] };
+
+    await updateFlowJson('f1', design);
+
+    const [call] = calls(/\/M1\/assets/);
+    const init = call[1] as { method: string; headers: Record<string, string>; body: FormData };
+    expect(init.method).toBe('POST');
+    expect(init.body).toBeInstanceOf(FormData);
+    // fetch writes the multipart boundary itself: no Content-Type of ours
+    expect(init.headers['Content-Type']).toBeUndefined();
+    expect(init.body.get('name')).toBe('flow.json');
+    expect(init.body.get('asset_type')).toBe('FLOW_JSON');
+    const file = init.body.get('file') as File;
+    expect(file.name).toBe('flow.json');
+    expect(file.type).toBe('application/json');
+    expect(JSON.parse(await file.text())).toEqual(design);
+    expect(prismaMock.waFlow.update.mock.calls[0][0].data).toMatchObject({ flowJson: design });
+  });
+});
+
+describe('createFlowFromSource', () => {
+  const { env } = jest.requireMock('../../config/env') as {
+    env: Record<string, string | undefined>;
+  };
+  beforeEach(() => {
+    env.WA_FLOW_PRIVATE_KEY = 'key';
+    env.WEBHOOK_CALLBACK_URL = 'https://api.example.com/api/v1/webhooks';
+  });
+  afterEach(() => {
+    delete env.WA_FLOW_PRIVATE_KEY;
+    delete env.WEBHOOK_CALLBACK_URL;
+  });
+
+  it('says the draft was made when its design fails to upload, and how to finish it', async () => {
+    fetchMock.mockImplementation(async (url: string) =>
+      /\/assets/.test(url)
+        ? {
+            ok: false,
+            json: async () => ({ error: { message: 'An unknown error has occurred.', code: 1 } }),
+          }
+        : ok({ id: 'M2' })
+    );
+    prismaMock.waFlow.findUnique.mockResolvedValue(
+      flowRow({ id: 'f2', metaId: 'M2', dataSource: 'job_finder' })
+    );
+
+    await expect(createFlowFromSource({ source: 'job_finder' })).rejects.toMatchObject({
+      code: 'WA_FLOW_DESIGN_UPLOAD_FAILED',
+      statusCode: 502,
+      message: expect.stringContaining('Use "Upload design again" on the draft'),
+    });
+    // The draft stays, named as the form, for "Upload design again"
+    expect(prismaMock.waFlow.create).toHaveBeenCalled();
+    expect(prismaMock.waFlow.update.mock.calls[0][0]).toMatchObject({
+      where: { id: 'f2' },
+      data: { dataSource: 'job_finder' },
+    });
+  });
+
+  it("uploads the form's own design to the new draft", async () => {
+    meta([
+      [/waba1\/flows/, { id: 'M2' }],
+      [/\/M2\/assets/, { success: true, validation_errors: [] }],
+    ]);
+    prismaMock.waFlow.findUnique.mockResolvedValue(
+      flowRow({ id: 'f2', metaId: 'M2', dataSource: 'job_finder' })
+    );
+
+    await createFlowFromSource({ source: 'job_finder' });
+
+    const [upload] = calls(/\/M2\/assets/);
+    const file = (upload[1] as { body: FormData }).body.get('file') as File;
+    expect(JSON.parse(await file.text())).toMatchObject({ data_api_version: '3.0' });
   });
 });

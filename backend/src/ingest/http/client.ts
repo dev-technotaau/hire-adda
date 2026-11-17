@@ -512,10 +512,15 @@ export class IngestHttpClient {
 
       if (isChallenge(res.status, res.headers, read.text)) {
         // Rule L1: a challenge is a refusal. Never retried, never worked around.
-        await tripCircuit(bucket.key, `challenge page (HTTP ${res.status})`);
+        const openUntil = await tripCircuit(
+          bucket.key,
+          `challenge page (HTTP ${res.status})`,
+          bucket.challengePauseMs
+        );
         return {
           ...this.refused(url, 'challenge', `challenge page from ${host}`),
           status: res.status,
+          retryAfterMs: Math.max(0, openUntil - Date.now()),
         };
       }
 

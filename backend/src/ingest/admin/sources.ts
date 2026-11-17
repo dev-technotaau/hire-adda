@@ -24,7 +24,12 @@ import { encryptField, isEncryptionEnabled } from '../../utils/encryption';
 import { detectJobBoard } from '../discovery/ats-fingerprints';
 import { allConnectors, connectorFor, legalGate, usesBoards } from '../connectors/registry';
 import { ingestHttp } from '../http/client';
-import { sourcePolicyPatchSchema } from '../policy/source-policy';
+import {
+  expiryAgeConflict,
+  mergedExpiry,
+  sourcePolicyPatchSchema,
+  type SourcePolicyPatch,
+} from '../policy/source-policy';
 import { fieldPolicyPatchSchema } from '../policy/field-policy';
 import { getGlobalSettings } from '../policy/global-settings';
 import { decryptCredentials, loadSource, policiesFor } from '../runner/context';
@@ -168,9 +173,64 @@ function validateConfig(
   return parsed.data;
 }
 
+// ── Age settings ───────────────────────────────────────────────────────
+
+/** A save that sets either age: "Admit jobs posted within" or "Close at the latest after". */
+function setsAge(patch: SourcePolicyPatch | undefined): boolean {
+  return patch?.expiry?.maxAgeDays !== undefined || patch?.expiry?.hardMaxAgeDays !== undefined;
+}
+
+/**
+ * Refuses age settings that would publish jobs only to close them again
+ * (expiryAgeConflict), for each source the saved settings reach: a route's
+ * sources (or, with none yet, its category, else every category), or the
+ * source being saved under its route's defaults.
+ */
+async function assertAgeSettings(args: {
+  /** Null for a route not created yet */
+  routeId: string | null;
+  routeCategory: JobSourceCategory | null;
+  routeDefaults: unknown;
+  source?: { category: JobSourceCategory; policy: unknown };
+}): Promise<void> {
+  const refuse = (message: string) => {
+    throw new AppError(message, 400, 'POLICY_AGE_CONFLICT');
+  };
+  if (args.source) {
+    const conflict = expiryAgeConflict(
+      mergedExpiry(args.source.category, args.routeDefaults, args.source.policy)
+    );
+    if (conflict) refuse(conflict);
+    return;
+  }
+  const sources = args.routeId
+    ? await prisma.jobSource.findMany({
+        where: { routeId: args.routeId, status: { not: JobSourceStatus.REMOVED } },
+        select: { displayName: true, category: true, policy: true },
+      })
+    : [];
+  for (const s of sources) {
+    const conflict = expiryAgeConflict(mergedExpiry(s.category, args.routeDefaults, s.policy));
+    if (conflict) refuse(`${s.displayName}: ${conflict}`);
+  }
+  if (sources.length > 0) return;
+  const categories = args.routeCategory ? [args.routeCategory] : Object.values(JobSourceCategory);
+  for (const category of categories) {
+    const conflict = expiryAgeConflict(mergedExpiry(category, args.routeDefaults, {}));
+    if (conflict) refuse(conflict);
+  }
+}
+
 // ── Routes ─────────────────────────────────────────────────────────────
 
 export async function createRoute(input: z.infer<typeof routeCreateSchema>, actorId: string) {
+  if (setsAge(input.defaults)) {
+    await assertAgeSettings({
+      routeId: null,
+      routeCategory: input.category ?? null,
+      routeDefaults: input.defaults,
+    });
+  }
   const settings = await getGlobalSettings();
   return prisma.jobRoute.create({
     data: {
@@ -197,6 +257,18 @@ export async function updateRoute(
   input: z.infer<typeof routeUpdateSchema>,
   actorId: string
 ) {
+  if (setsAge(input.defaults)) {
+    const current = await prisma.jobRoute.findUnique({
+      where: { id },
+      select: { category: true },
+    });
+    if (!current) throw new AppError('Route not found', 404);
+    await assertAgeSettings({
+      routeId: id,
+      routeCategory: input.category !== undefined ? input.category : current.category,
+      routeDefaults: input.defaults,
+    });
+  }
   const route = await prisma.jobRoute.update({
     where: { id },
     data: {
@@ -267,6 +339,14 @@ export async function setRoutePaused(
 export async function createSource(input: z.infer<typeof sourceCreateSchema>, actorId: string) {
   const route = await prisma.jobRoute.findUnique({ where: { id: input.routeId } });
   if (!route) throw new AppError('Route not found', 404);
+  if (setsAge(input.policy)) {
+    await assertAgeSettings({
+      routeId: route.id,
+      routeCategory: route.category,
+      routeDefaults: route.defaults,
+      source: { category: input.category, policy: input.policy },
+    });
+  }
   const config = validateConfig(input.kind, input.medium, input.config);
   if (
     input.legalBasis !== JobSourceLegalBasis.PUBLIC_CAREERS_API &&
@@ -322,6 +402,19 @@ export async function updateSource(
 ) {
   const source = await prisma.jobSource.findUnique({ where: { id } });
   if (!source) throw new AppError('Source not found', 404);
+  if (setsAge(input.policy)) {
+    const route = await prisma.jobRoute.findUnique({
+      where: { id: input.routeId ?? source.routeId },
+      select: { id: true, category: true, defaults: true },
+    });
+    if (!route) throw new AppError('Route not found', 404);
+    await assertAgeSettings({
+      routeId: route.id,
+      routeCategory: route.category,
+      routeDefaults: route.defaults,
+      source: { category: input.category ?? source.category, policy: input.policy },
+    });
+  }
   const config = input.config
     ? validateConfig(source.kind, source.medium, input.config)
     : undefined;

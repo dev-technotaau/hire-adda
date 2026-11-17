@@ -169,7 +169,9 @@ spec:
             # collection since the pods started; the app indices are small (jobs
             # 32 MB) and the 30-day log indices are the bulk. 1 GB stays over 3x
             # what's live and frees about 1 GB on the node. Raise it again if
-            # `_nodes/stats/jvm` shows the old generation near 700 MB.
+            # `_nodes/stats/jvm` shows the old generation near 700 MB. Re-checked for
+            # the 32 GB node (17 Nov 2026): the live heap peaked at about 0.5 GB over
+            # 7 days, so it stays at 1 GB.
             - name: OPENSEARCH_JAVA_OPTS
               value: '-Xms1024m -Xmx1024m'
             - name: DISABLE_SECURITY_PLUGIN
@@ -180,10 +182,13 @@ spec:
               value: 'a8b640d2139e475f3b205abffe656faf.r2.cloudflarestorage.com'
             - name: s3.client.default.region
               value: 'us-east-1'
+          # The requests reserve real use (17 Nov 2026): ~1.8GB per node (the heap,
+          # ~0.5GB off-heap and some page cache) and ~0.5 core at busy times, most of
+          # it log indexing.
           resources:
             requests:
-              memory: '1536Mi'
-              cpu: '150m'
+              memory: '2Gi'
+              cpu: '500m'
             limits:
               memory: '3Gi'
               cpu: '1500m'

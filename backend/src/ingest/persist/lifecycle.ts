@@ -75,12 +75,41 @@ const REOPENABLE_REASONS = new Set<string>([
   ExternalCloseReason.DUPLICATE,
 ]);
 
+/** How long after closing a job may still come back. */
+const REOPEN_WITHIN_MS = 30 * 86_400_000;
+
+/** What a fresh sighting of a closed job says about the rules it was closed under. */
+export interface ReopenSighting {
+  /** The time-to-live the sighting gives (the earliest of posted + hard maximum, now + TTL, deadline + a day) */
+  ttlExpiresAt: Date;
+  /** The deadline the sighting carries, or null when it carries none */
+  sourceExpiresAt: Date | null;
+}
+
+/**
+ * Whether a closed record comes back when its job is seen again: the engine's
+ * own closures for 30 days, and, given the sighting, closures by a rule the job
+ * no longer meets. Its age, when the hard maximum was raised: on 17 Nov 2026
+ * "Admit jobs posted within 240 days" over a 120-day maximum published 1,630
+ * jobs and closed them within the hour. Its deadline, when the employer moved
+ * it later or took it off: closed on the old date, such jobs stayed closed
+ * though still listed (51 seen again with a later one).
+ */
 export function isReopenable(
-  link: Pick<ExternalJobLink, 'state' | 'closedReason' | 'closedAt'>
+  link: Pick<ExternalJobLink, 'state' | 'closedReason' | 'closedAt'>,
+  sighting?: ReopenSighting
 ): boolean {
   if (link.state !== ExternalJobState.CLOSED) return false;
-  if (!link.closedReason || !REOPENABLE_REASONS.has(link.closedReason)) return false;
-  return Boolean(link.closedAt && Date.now() - link.closedAt.getTime() <= 30 * 86_400_000);
+  if (!link.closedReason || !link.closedAt) return false;
+  const now = Date.now();
+  if (now - link.closedAt.getTime() > REOPEN_WITHIN_MS) return false;
+  if (REOPENABLE_REASONS.has(link.closedReason)) return true;
+  if (!sighting || sighting.ttlExpiresAt.getTime() <= now) return false;
+  if (link.closedReason === ExternalCloseReason.MAX_AGE) return true;
+  if (link.closedReason === ExternalCloseReason.DEADLINE) {
+    return sighting.sourceExpiresAt === null || sighting.sourceExpiresAt.getTime() > now;
+  }
+  return false;
 }
 
 type Tx = Prisma.TransactionClient;

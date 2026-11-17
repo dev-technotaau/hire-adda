@@ -43,6 +43,7 @@ import {
 import { discoverBoards } from './discover-run';
 import { QUIET_AFTER_RUNS, restQuietBoard } from './quiet-board';
 import { sourceBlockAfterFailure } from './source-block';
+import { platformHoldUntil } from './platform-hold';
 import { checkExpiry } from '../reconcile/expiry';
 import { removeSweep } from '../reconcile/remove';
 import { notifyAdmins } from '../notify/admin';
@@ -359,11 +360,17 @@ async function fetchRun(ctx: RunContext, workDir: string): Promise<RunOutcome> {
   let etag = board?.etag ?? null;
   let lastModified = board?.lastModified ?? null;
   let notModified = false;
+  let partialListing: string | null = null;
   const fctx: FetchContext = {
     info: ctx.info,
     http: ingestHttp,
     ratePerMinute: op?.ratePerMinute ?? null,
     itemLimit: run.itemLimit,
+    partialListing: (reason) => {
+      if (partialListing) return;
+      partialListing = reason;
+      issues.add({ stage: 'FETCH', code: 'LISTING_PARTIAL', severity: 'INFO', message: reason });
+    },
     log: (message) =>
       logger.info(`[ingest ${source.key}${board ? `/${board.boardKey}` : ''}] ${message}`),
     issue: (i) => issues.add(i),
@@ -454,6 +461,7 @@ async function fetchRun(ctx: RunContext, workDir: string): Promise<RunOutcome> {
     !fetchError &&
     !cancelled &&
     !limitHit &&
+    !partialListing &&
     persistFailures === 0 &&
     ctx.capabilities.snapshot === 'complete';
 
@@ -755,6 +763,9 @@ async function afterRun(ctx: RunContext, run: JobIngestRun, outcome: RunOutcome)
   // The source's own breaker: a block on a single-feed source, or repeated failures.
   const sourceFailures = board ? source.consecutiveFailures : source.consecutiveFailures + 1;
   const openSource = !board && (blocked || sourceFailures >= BOARD_CIRCUIT_AFTER);
+  // A platform all of whose boards share one host (Workday) and is refusing us:
+  // the whole source waits until its circuit may be probed (platform-hold.ts).
+  const hold = board && !openSource ? await platformHoldUntil(source.kind) : null;
   // A board that blocks us (an employer's robots.txt, a 403 on its own site)
   // blocks only itself: its circuit and failures above (source-block.ts).
   const block = sourceBlockAfterFailure({
@@ -777,11 +788,13 @@ async function afterRun(ctx: RunContext, run: JobIngestRun, outcome: RunOutcome)
               now.getTime() + Math.max(circuitDelayMs(sourceFailures), retryAfter ?? 0)
             ),
           }
-        : {}),
+        : hold
+          ? { circuitOpenUntil: hold }
+          : {}),
       ...(block.mark ? { blockedSince } : {}),
     },
   });
-  if (openSource) ingestCircuitOpen.set({ target: `source:${source.key}` }, 1);
+  if (openSource || hold) ingestCircuitOpen.set({ target: `source:${source.key}` }, 1);
   // Rule L1: blocked for 24 hours pauses the source and flags it for legal review.
   if (block.pause && source.status === JobSourceStatus.ACTIVE) {
     await prisma.jobSource.update({

@@ -5,15 +5,21 @@
  * one its address carries (DaVita).
  */
 const hgetall = jest.fn();
+const hset = jest.fn();
+const hdel = jest.fn();
+const findLinks = jest.fn();
 
 jest.mock('../../../config/redis', () => ({
   redis: {
     hgetall: (...args: unknown[]) => hgetall(...args),
-    hset: jest.fn().mockResolvedValue(1),
+    hset: (...args: unknown[]) => hset(...args),
+    hdel: (...args: unknown[]) => hdel(...args),
     expire: jest.fn().mockResolvedValue(1),
   },
 }));
-jest.mock('../../../config/prisma', () => ({ prisma: {} }));
+jest.mock('../../../config/prisma', () => ({
+  prisma: { externalJobLink: { findMany: (...args: unknown[]) => findLinks(...args) } },
+}));
 jest.mock('../../../config/logger', () => ({
   __esModule: true,
   default: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
@@ -22,7 +28,14 @@ jest.mock('../../../config/logger', () => ({
 import type { FetchContext } from '../types';
 import type { RawJob } from '../../types';
 import { QUIET_SAMPLE_PAGES, mayBeInIndia, readJsonLdSource } from '../jsonld';
-import { workdayConnector } from '../partners';
+import { workdayConnector, workdayRereadDay } from '../partners';
+
+beforeEach(() => {
+  hgetall.mockReset().mockResolvedValue({});
+  hset.mockReset().mockResolvedValue(1);
+  hdel.mockReset().mockResolvedValue(1);
+  findLinks.mockReset().mockResolvedValue([]);
+});
 
 type Respond = (url: string) => { outcome: string; status: number; body: string };
 
@@ -224,5 +237,155 @@ describe('a Workday site moved to {tenant}.myworkdayjobs.com', () => {
     );
     await expect(collect(workdayConnector.fetch(ctx))).rejects.toThrow();
     expect(requested).toEqual([`${old}/careers/siteMap.xml`]);
+  });
+});
+
+describe('a Workday job we already hold', () => {
+  // 16 Nov 2026: every India page read at every daily run, about 3,500 requests a
+  // day, and Workday answered with challenge pages. A held job is read once a week.
+  const host = 'https://acme.wd5.myworkdayjobs.com';
+  const board = { lastIndiaCount: 2, key: 'acme|wd5|External' };
+  const today = Math.floor((Date.now() + 330 * 60_000) / 86_400_000);
+  const ids = Array.from({ length: 60 }, (_, i) => `R${100_000 + i}`);
+  const due = ids.find((id) => workdayRereadDay(id, today))!;
+  const notDue = ids.find((id) => !workdayRereadDay(id, today))!;
+  const jobUrl = (id: string, placeName = 'Bengaluru-India') =>
+    `${host}/External/job/${placeName}/Data-Analyst_${id}`;
+  const site =
+    (urls: string[], page: (url: string) => string | null): Respond =>
+    (url) =>
+      url.endsWith('siteMap.xml')
+        ? { outcome: 'ok', status: 200, body: sitemap(urls) }
+        : { outcome: 'ok', status: 200, body: page(url) ?? '<html></html>' };
+  const india = () => jobPage({ title: 'Data Analyst', ...place('Bengaluru', 'IN') });
+
+  it('is read once a week, on a day of its own', () => {
+    for (const id of ids) {
+      const days = Array.from({ length: 7 }, (_, d) => workdayRereadDay(id, today + d));
+      expect(days.filter(Boolean)).toHaveLength(1);
+    }
+  });
+
+  it('counts as listed, without a request, on the days its page is not due', async () => {
+    findLinks.mockResolvedValue([{ externalId: notDue, state: 'ACTIVE' }]);
+    const fresh = 'R999999';
+    const { ctx, requested } = context(site([jobUrl(notDue), jobUrl(fresh)], india), board);
+    const items = await collect(workdayConnector.fetch(ctx));
+    expect(requested).not.toContain(jobUrl(notDue));
+    expect(requested).toContain(jobUrl(fresh));
+    expect(items.find((i) => i.externalId === notDue)).toMatchObject({ listedOnly: true });
+    expect(items.find((i) => i.externalId === fresh)?.listedOnly).toBeUndefined();
+    expect(findLinks).toHaveBeenCalledWith({
+      where: { sourceId: 's1', boardId: 'b1' },
+      select: { externalId: true, state: true },
+    });
+  });
+
+  it('is read on its day of the week', async () => {
+    findLinks.mockResolvedValue([{ externalId: due, state: 'ACTIVE' }]);
+    const { ctx, requested } = context(site([jobUrl(due)], india), board);
+    const items = await collect(workdayConnector.fetch(ctx));
+    expect(requested).toContain(jobUrl(due));
+    expect(items).toHaveLength(1);
+    expect(items[0].listedOnly).toBeUndefined();
+  });
+
+  it('is left as it is when its record is closed, until its day', async () => {
+    findLinks.mockResolvedValue([{ externalId: notDue, state: 'CLOSED' }]);
+    const { ctx, requested } = context(site([jobUrl(notDue)], india), board);
+    const items = await collect(workdayConnector.fetch(ctx));
+    expect(requested).not.toContain(jobUrl(notDue));
+    expect(items).toHaveLength(0);
+  });
+
+  it('is read at every run while it is still being decided', async () => {
+    findLinks.mockResolvedValue([{ externalId: notDue, state: 'STAGED' }]);
+    const { ctx, requested } = context(site([jobUrl(notDue)], india), board);
+    await collect(workdayConnector.fetch(ctx));
+    expect(requested).toContain(jobUrl(notDue));
+  });
+
+  it('is marked when its page has no posting left, and then read at the next run', async () => {
+    findLinks.mockResolvedValue([{ externalId: due, state: 'ACTIVE' }]);
+    const first = context(
+      site([jobUrl(due)], () => null),
+      board
+    );
+    expect(await collect(workdayConnector.fetch(first.ctx))).toHaveLength(0);
+    expect(hset).toHaveBeenCalledWith(
+      'ingest:workday:gone:acme.wd5.myworkdayjobs.com:External',
+      due,
+      String(today)
+    );
+
+    // Not its day, but gone at its last read: read again, never counted as listed
+    findLinks.mockResolvedValue([{ externalId: notDue, state: 'ACTIVE' }]);
+    hgetall.mockImplementation((key: string) =>
+      Promise.resolve(key.includes(':gone:') ? { [notDue]: String(today - 1) } : {})
+    );
+    const second = context(
+      site([jobUrl(notDue)], () => null),
+      board
+    );
+    const items = await collect(workdayConnector.fetch(second.ctx));
+    expect(second.requested).toContain(jobUrl(notDue));
+    expect(items).toHaveLength(0);
+
+    // Its posting is back: the mark goes
+    const third = context(site([jobUrl(notDue)], india), board);
+    expect(await collect(workdayConnector.fetch(third.ctx))).toHaveLength(1);
+    expect(hdel).toHaveBeenCalledWith(
+      'ingest:workday:gone:acme.wd5.myworkdayjobs.com:External',
+      notDue
+    );
+  });
+});
+
+describe('a Workday job that names no single place', () => {
+  const host = 'https://acme.wd5.myworkdayjobs.com';
+  const board = { lastIndiaCount: 2, key: 'acme|wd5|External' };
+  const remote = `${host}/External/job/Remote/Engineer_R777`;
+  const respond: Respond = (url) =>
+    url.endsWith('siteMap.xml')
+      ? { outcome: 'ok', status: 200, body: sitemap([remote]) }
+      : {
+          outcome: 'ok',
+          status: 200,
+          body: jobPage({ title: 'Engineer', ...place('Irvine', 'US') }),
+        };
+
+  it('is read once: outside India, its places are kept and it costs no request after', async () => {
+    const first = context(respond, board);
+    const read = await collect(workdayConnector.fetch(first.ctx));
+    expect(first.requested).toContain(remote);
+    expect(read).toHaveLength(1);
+    const [key, id, kept] = hset.mock.calls.find((c) => String(c[0]).includes(':elsewhere:'))!;
+    expect(key).toMatch(
+      /^ingest:workday:elsewhere:\d{4}-\d{2}:acme\.wd5\.myworkdayjobs\.com:External$/
+    );
+    expect(id).toBe('R777');
+
+    hgetall.mockImplementation((k: string) =>
+      Promise.resolve(k.includes(':elsewhere:') ? { R777: kept } : {})
+    );
+    const second = context(respond, board);
+    const items = await collect(workdayConnector.fetch(second.ctx));
+    expect(second.requested).not.toContain(remote);
+    expect(items).toHaveLength(1);
+    expect(items[0].externalId).toBe('R777');
+    expect(items[0].fields.locations).toEqual(
+      expect.arrayContaining([expect.objectContaining({ country: 'US' })])
+    );
+  });
+
+  it('is read again when what was kept is in India or unreadable', async () => {
+    hgetall.mockImplementation((k: string) =>
+      Promise.resolve(
+        k.includes(':elsewhere:') ? { R777: JSON.stringify([{ city: 'Pune', country: 'IN' }]) } : {}
+      )
+    );
+    const { ctx, requested } = context(respond, board);
+    await collect(workdayConnector.fetch(ctx));
+    expect(requested).toContain(remote);
   });
 });

@@ -43,12 +43,19 @@ import { reprocessRecords } from '../warehouse/edit';
  * matching rules change, and its copies are decided again at their next
  * sighting, which a Workday sitemap may never give (61 sat hidden, with no
  * live copy, after the 3 Nov change).
+ *
+ * So are jobs closed for going unlisted (TTL) in the last 30 days, while they
+ * can still come back (17 Nov 2026: 567 Workday jobs closed so, most on sites
+ * whose sitemap lists only the newest 100). Still on their page, they are
+ * decided again and reopen; gone, they stay closed.
  */
 
 /** Records read per run (every 10 minutes). */
 const BATCH = 10;
 /** Not listed for this long: boards run at least daily. */
 const UNSEEN_FOR_MS = 36 * 3_600_000;
+/** A closed job comes back only this long after closing (persist/lifecycle.ts isReopenable). */
+const REOPEN_WITHIN_MS = 30 * 86_400_000;
 const TRIED_TTL_S = 24 * 3_600;
 const triedKey = (id: string) => `ingest:recheck-rejected:tried:${id}`;
 
@@ -72,6 +79,13 @@ export async function recheckRejected(): Promise<{
         { state: ExternalJobState.REJECTED, rejectedBy: null, contentHash: 'reprocess' },
         // A hidden copy with no group, so no live copy of its own
         { state: ExternalJobState.DUPLICATE, clusterId: null },
+        // A published job closed for going unlisted, while it can still come back
+        {
+          state: ExternalJobState.CLOSED,
+          closedReason: ExternalCloseReason.TTL,
+          closedAt: { gte: new Date(Date.now() - REOPEN_WITHIN_MS) },
+          jobPostId: { not: null },
+        },
       ],
       lastSeenAt: { lt: new Date(Date.now() - UNSEEN_FOR_MS) },
       source: { kind: { in: READS_PAGES }, status: JobSourceStatus.ACTIVE },
@@ -81,6 +95,7 @@ export async function recheckRejected(): Promise<{
     take: BATCH * 5,
     select: {
       id: true,
+      state: true,
       sourceId: true,
       sourceUrl: true,
       board: {
@@ -126,6 +141,8 @@ export async function recheckRejected(): Promise<{
     };
     try {
       const page = await readJobPage(ctx, link.sourceUrl);
+      // Closed already, and still gone: it stays as it is
+      if (page === 'gone' && link.state === ExternalJobState.CLOSED) continue;
       if (page === 'gone') {
         await prisma.$transaction(async (tx) => {
           const updated = await tx.externalJobLink.update({
@@ -158,6 +175,8 @@ export async function recheckRejected(): Promise<{
       });
     }
   }
-  if (out.read > 0) logger.info('Rejected jobs read again from their pages', out);
+  if (out.read > 0) {
+    logger.info('Rejected, hidden and expired jobs read again from their pages', out);
+  }
   return out;
 }

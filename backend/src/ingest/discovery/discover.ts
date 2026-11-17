@@ -48,13 +48,19 @@ export const ATS_SOURCE_KIND: Partial<Record<AtsKind, JobSourceKind>> = {
   ORACLE_RECRUITING: JobSourceKind.ORACLE_RECRUITING,
 };
 
-/** Kinds whose public API answers a board-name guess cheaply. */
+/**
+ * Kinds whose public API answers a board-name guess cheaply. Workable joined
+ * on 17 Nov 2026: its feed is cut before its newest jobs, and its India search
+ * names employers but not their accounts (connectors/workable.ts), so a guess
+ * of the account from the name is the way to them.
+ */
 export const NAME_PROBE_KINDS = new Set<JobSourceKind>([
   JobSourceKind.LEVER,
   JobSourceKind.ASHBY,
   JobSourceKind.GREENHOUSE,
   JobSourceKind.PERSONIO,
   JobSourceKind.BREEZY,
+  JobSourceKind.WORKABLE_FEED,
 ]);
 
 const POSTS_FOR_OTHERS =
@@ -216,8 +222,14 @@ export async function upsertDiscoveredBoard(
   }
 }
 
-/** Websites checked at once: each is its own host, paced by the engine's HTTP client. */
-const FINGERPRINT_PARALLEL = 4;
+/**
+ * Websites checked at once: each is its own host, paced by the engine's HTTP
+ * client. A check takes 5–60 seconds (a careers site's sitemap pages), so at 4
+ * an hour's batch of 1,000 didn't finish within the hour, the next hours were
+ * skipped, and 3,263 were done in the day to 18 Nov 2026 against 24,000 allowed.
+ * At 16, about 50,000–70,000 a day.
+ */
+const FINGERPRINT_PARALLEL = 16;
 const FINGERPRINT_LOCK = 'ingest:discovery-fingerprint';
 /** A website is checked again after this long, whatever it answered last time. */
 const RECHECK_MS = 30 * 86_400_000;

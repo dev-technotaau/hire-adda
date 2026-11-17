@@ -1,6 +1,8 @@
 # ============================================================
-# Redis ConfigMap — Configuration for cache + BullMQ
-# Can be mounted as redis.conf or used as env reference
+# Redis ConfigMap — reference only
+# Nothing mounts it: what runs is the StatefulSet's redis-server
+# command line (statefulset.yaml), including maxmemory 1gb with
+# the noeviction policy, not the allkeys-lru below.
 # ============================================================
 apiVersion: v1
 kind: ConfigMap
@@ -16,7 +18,7 @@ metadata:
 data:
   redis.conf: |
     # ── Memory ──
-    maxmemory 256mb
+    maxmemory 1gb
     maxmemory-policy allkeys-lru
 
     # ── Persistence ──

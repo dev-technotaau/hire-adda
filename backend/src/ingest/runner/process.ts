@@ -40,7 +40,9 @@ import {
   observeListLag,
   publishRecord,
   republishRecord,
+  type ReopenSighting,
 } from '../persist/lifecycle';
+import { ttlHorizon } from '../policy/source-policy';
 import { companyForPublish } from '../warehouse/actions';
 import { publishedOverCheck } from '../warehouse/published-over';
 import { admitSeoMode } from '../seo/ramp';
@@ -103,6 +105,26 @@ export interface PreviewItem {
 }
 
 const LIVE: ExternalJobState[] = [ExternalJobState.ACTIVE, ExternalJobState.HIDDEN_TEMP];
+/**
+ * Records not live that a complete run still closes when they go missing
+ * (runner/finalize.ts OPEN_STATES): one the source still lists counts as seen.
+ */
+const LISTED_NOT_LIVE: ExternalJobState[] = [
+  ExternalJobState.STAGED,
+  ExternalJobState.QUARANTINED,
+  ExternalJobState.HELD,
+  ExternalJobState.DUPLICATE,
+  ExternalJobState.REJECTED,
+];
+/**
+ * Jobs closed by a rule they no longer meet (their age, their deadline) that
+ * one run may bring back, as a share of the scope's live jobs: a run changing
+ * 30% of them is held as suspect (finalize.ts), and raising the hard maximum
+ * age on 17 Nov 2026 would have reopened up to twice a board's live jobs at
+ * once. The rest come back at the next runs, still listed.
+ */
+const RULE_REOPEN_SHARE = 0.2;
+const RULE_REOPEN_MIN = 10;
 /** Last-seen is written at most this often for an unchanged record. */
 const SEEN_WRITE_EVERY_MS = 30 * 60_000;
 const TTL_ROLL_WITHIN_MS = 48 * 60 * 60_000;
@@ -165,6 +187,8 @@ export class ItemProcessor {
   private readonly taken = new Set<string>();
   readonly unmappedCounts: Record<string, Record<string, number>> = {};
   private caps!: CapTracker;
+  /** Closures by a rule this run may still undo (init sets it; RULE_REOPEN_SHARE) */
+  private ruleReopensLeft = Number.POSITIVE_INFINITY;
   private readonly nctx: NormaliseContext;
   private readonly now = new Date();
 
@@ -195,6 +219,29 @@ export class ItemProcessor {
       policy: this.ctx.policy,
       sourceId: this.ctx.source.id,
     });
+    const live = await prisma.externalJobLink.count({
+      where: {
+        sourceId: this.ctx.source.id,
+        ...(this.ctx.board ? { boardId: this.ctx.board.id } : {}),
+        state: { in: LIVE },
+      },
+    });
+    this.ruleReopensLeft = Math.max(RULE_REOPEN_MIN, Math.floor(live * RULE_REOPEN_SHARE));
+  }
+
+  /**
+   * Whether a closed record comes back at this sighting (isReopenable): a
+   * closure by a rule only within the run's share (RULE_REOPEN_SHARE).
+   */
+  private mayReopen(link: ExternalJobLink, job: NormalisedJob): boolean {
+    if (!isReopenable(link, this.sighting(job, link))) return false;
+    const byRule =
+      link.closedReason === ExternalCloseReason.MAX_AGE ||
+      link.closedReason === ExternalCloseReason.DEADLINE;
+    if (!byRule) return true;
+    if (this.ruleReopensLeft <= 0) return false;
+    this.ruleReopensLeft--;
+    return true;
   }
 
   private count(outcome: string): void {
@@ -225,8 +272,11 @@ export class ItemProcessor {
 
   /** Process one batch of raw items (up to 200). */
   async processBatch(raws: RawJob[]): Promise<void> {
+    const listed = raws.filter((raw) => raw.listedOnly);
+    if (listed.length) await this.keepListed(listed);
     const prepared: Array<{ raw: RawJob; job: NormalisedJob }> = [];
     for (const raw of raws) {
+      if (raw.listedOnly) continue;
       this.counters.fetched++;
       const result = normaliseJob(raw, this.nctx);
       if (!result.ok) {
@@ -294,6 +344,94 @@ export class ItemProcessor {
           source: this.ctx.source.key,
           externalId: job.externalId,
           err: err instanceof Error ? err.message : err,
+        });
+      }
+    }
+  }
+
+  /**
+   * Jobs the source still lists whose details weren't read this run
+   * (RawJob.listedOnly). A live record of this run's board is kept as seen,
+   * just as an unchanged read would keep it: last seen, its time-to-live
+   * rolled. A record not live that a complete run would close when missing
+   * (staged, held, a hidden copy, a rejection) is kept as seen and left as it
+   * is. Any other id is passed over: the connector reads the details of jobs
+   * it holds no such record of, and the next read applies everything else
+   * (edits, filters, closing).
+   */
+  private async keepListed(raws: RawJob[]): Promise<void> {
+    const ids = [...new Set(raws.flatMap((raw) => (raw.externalId ? [raw.externalId] : [])))];
+    const links = ids.length
+      ? await prisma.externalJobLink.findMany({
+          where: { sourceId: this.ctx.source.id, externalId: { in: ids } },
+        })
+      : [];
+    const byId = new Map(links.map((l) => [l.externalId, l]));
+    for (const raw of raws) {
+      this.counters.fetched++;
+      const link = raw.externalId ? byId.get(raw.externalId) : undefined;
+      const job = (link?.normalised ?? null) as unknown as NormalisedJob | null;
+      const live = Boolean(link && LIVE.includes(link.state));
+      if (
+        !link ||
+        !job ||
+        !(live || LISTED_NOT_LIVE.includes(link.state)) ||
+        link.boardId !== (this.ctx.board?.id ?? null) ||
+        this.taken.has(link.externalId)
+      ) {
+        this.count('listed');
+        continue;
+      }
+      // Filters or the blocklist changed since its last read: its next read decides
+      const failed = validateJob(job, {
+        policy: this.ctx.policy,
+        category: this.ctx.source.category,
+        blocklist: this.ctx.blocklist,
+        boardKey: this.ctx.board?.boardKey,
+      });
+      if (failed) {
+        this.count('listed');
+        continue;
+      }
+      this.taken.add(link.externalId);
+      this.counters.parsed++;
+      this.seen.add(link.externalId);
+      this.inScope++;
+      if (
+        job.sourcePostedAt &&
+        withinMaxAge(
+          new Date(job.sourcePostedAt),
+          this.now,
+          this.ctx.policy.expiry.maxAgeDays,
+          this.now
+        )
+      ) {
+        this.freshInScope++;
+      }
+      if (this.dryRun) {
+        this.counters.unchanged++;
+        this.notePreview(job, raw, 'UNCHANGED');
+        continue;
+      }
+      try {
+        if (live) await this.touch(link, job);
+        else {
+          this.counters.unchanged++;
+          this.count('unchanged');
+          if (link.missingRuns > 0) {
+            await prisma.externalJobLink.update({
+              where: { id: link.id },
+              data: { missingRuns: 0 },
+            });
+          }
+        }
+      } catch (err) {
+        this.issues.add({
+          stage: 'PERSIST',
+          code: 'PERSIST_FAILED',
+          severity: 'ERROR',
+          message: err instanceof Error ? err.message : String(err),
+          externalId: link.externalId,
         });
       }
     }
@@ -520,12 +658,21 @@ export class ItemProcessor {
   }
 
   private ttlFor(job: NormalisedJob, firstSeenAt: Date): Date {
-    const { ttlDays, hardMaxAgeDays } = this.ctx.policy.expiry;
-    const start = job.sourcePostedAt ? new Date(job.sourcePostedAt) : firstSeenAt;
-    const hardMax = start.getTime() + hardMaxAgeDays * 86_400_000;
-    const horizon = this.now.getTime() + ttlDays * 86_400_000;
-    const deadline = job.sourceExpiresAt ? new Date(job.sourceExpiresAt).getTime() : Infinity;
-    return new Date(Math.min(hardMax, horizon, deadline + 86_400_000));
+    return ttlHorizon({
+      postedAt: job.sourcePostedAt ? new Date(job.sourcePostedAt) : null,
+      firstSeenAt,
+      deadline: job.sourceExpiresAt ? new Date(job.sourceExpiresAt) : null,
+      expiry: this.ctx.policy.expiry,
+      now: this.now,
+    });
+  }
+
+  /** What this sighting says about a closed record's age and deadline (isReopenable). */
+  private sighting(job: NormalisedJob, link: ExternalJobLink): ReopenSighting {
+    return {
+      ttlExpiresAt: this.ttlFor(job, link.firstSeenAt),
+      sourceExpiresAt: job.sourceExpiresAt ? new Date(job.sourceExpiresAt) : null,
+    };
   }
 
   /** The warehouse columns that mirror the normalised job. */
@@ -953,7 +1100,7 @@ export class ItemProcessor {
 
     // A closed record that was never published is simply decided again below.
     if (link.state === ExternalJobState.CLOSED && link.jobPostId) {
-      if (isReopenable(link)) {
+      if (this.mayReopen(link, job)) {
         await this.storeContent(link, raw, job, hash, ExternalJobAction.PENDING, {
           pendingPatch: this.reopenPatch(link, true) as unknown as Prisma.InputJsonValue,
           pendingRunId: this.ctx.run.id,
@@ -1061,9 +1208,11 @@ export class ItemProcessor {
       const next = this.ttlFor(job, link.firstSeenAt);
       if (next.getTime() > link.ttlExpiresAt.getTime()) data.ttlExpiresAt = next;
     }
-    if (link.state === ExternalJobState.CLOSED && isReopenable(link)) {
+    if (link.state === ExternalJobState.CLOSED && this.mayReopen(link, job)) {
       if (link.jobPostId) {
-        data.pendingPatch = this.reopenPatch(link, false) as unknown as Prisma.InputJsonValue;
+        // Back past the deadline it closed on: the job's page shows the date it carries now
+        const apply = link.closedReason === ExternalCloseReason.DEADLINE;
+        data.pendingPatch = this.reopenPatch(link, apply) as unknown as Prisma.InputJsonValue;
         data.pendingRunId = this.ctx.run.id;
         this.counters.liveChanges++;
       } else {

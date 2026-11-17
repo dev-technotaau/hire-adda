@@ -104,12 +104,16 @@ spec:
               value: '-Xmx384m -Xms384m'
             - name: KAFKA_AUTO_CREATE_TOPICS_ENABLE
               value: 'true'
+          # 17 Nov 2026 (32 GB node): ~560MB per broker (the fixed 384MB heap,
+          # off-heap and page cache). Only ~150-160MB of the heap is live after each
+          # collection, so the heap stays; the 1Gi limit gives the page cache room for
+          # the ~440MB of log data per broker.
           resources:
             requests:
-              memory: '384Mi'
+              memory: '640Mi'
               cpu: '150m'
             limits:
-              memory: '768Mi'
+              memory: '1Gi'
               cpu: '500m'
           livenessProbe:
             tcpSocket:

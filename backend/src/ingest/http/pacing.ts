@@ -17,8 +17,11 @@ import { redis } from '../../config/redis';
 const DEFAULT_INTERVAL_MS = 1000;
 const DEFAULT_BURST = 2;
 
-/** Shared hosts with their own bucket and pace. */
-const PLATFORM_BUCKETS: Array<[RegExp, string, number]> = [
+/**
+ * Shared hosts with their own bucket and pace, and for some a longer first
+ * pause after a challenge page (http/circuit.ts tripCircuit).
+ */
+const PLATFORM_BUCKETS: Array<[RegExp, string, number, number?]> = [
   [/^api\.lever\.co$/, 'lever-api', 1000],
   [/^jobs(\.eu)?\.lever\.co$/, 'lever-jobs', 1000],
   [/^boards-api\.greenhouse\.io$/, 'greenhouse-api', 500],
@@ -32,8 +35,10 @@ const PLATFORM_BUCKETS: Array<[RegExp, string, number]> = [
   [/\.breezy\.hr$/, 'breezy', 500],
   [/\.bamboohr\.com$/, 'bamboohr', 1000],
   [/\.teamtailor\.com$/, 'teamtailor', 1000],
-  // Workday answers 429 quickly: a request every few seconds (census).
-  [/\.myworkday(jobs|site)\.com$/, 'workday', 3000],
+  // Workday answers 429 quickly (census), and from 16 Nov 2026 it answered every
+  // request with a challenge page after weeks at a request every 3 seconds: now
+  // one every 10 seconds, and 6 hours' rest after a challenge, doubling to a day.
+  [/\.myworkday(jobs|site)\.com$/, 'workday', 10_000, 6 * 60 * 60_000],
   [/^api\.adzuna\.com$/, 'adzuna', 1000],
   [/^jooble\.org$/, 'jooble', 1000],
 ];
@@ -41,13 +46,16 @@ const PLATFORM_BUCKETS: Array<[RegExp, string, number]> = [
 export interface BucketInfo {
   key: string;
   intervalMs: number;
+  /** A platform that keeps refusing after a challenge: the first pause is this long */
+  challengePauseMs?: number;
 }
 
 /** The bucket a host's requests wait in, with its default interval. */
 export function bucketFor(host: string): BucketInfo {
   const lower = host.toLowerCase();
-  for (const [re, key, intervalMs] of PLATFORM_BUCKETS) {
-    if (re.test(lower)) return { key, intervalMs };
+  for (const [re, key, intervalMs, challengePauseMs] of PLATFORM_BUCKETS) {
+    if (!re.test(lower)) continue;
+    return challengePauseMs ? { key, intervalMs, challengePauseMs } : { key, intervalMs };
   }
   return { key: getDomain(lower) ?? lower, intervalMs: DEFAULT_INTERVAL_MS };
 }

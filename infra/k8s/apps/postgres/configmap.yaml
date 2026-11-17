@@ -1,6 +1,7 @@
 # ============================================================
-# PostgreSQL ConfigMap — Tuning for 16GB VPS
-# Mount as postgresql.conf or use env vars
+# PostgreSQL ConfigMap — reference only
+# Nothing mounts it: the settings that run are the StatefulSet's
+# `-c` args (statefulset.yaml), so keep the two in step.
 # ============================================================
 apiVersion: v1
 kind: ConfigMap
@@ -27,9 +28,9 @@ data:
     max_connections = 100
     port = 5432
 
-    # ── Memory (tuned for 16GB VPS, ~1GB allocated to PG) ──
-    shared_buffers = 256MB
-    effective_cache_size = 512MB
+    # ── Memory (32 GB VPS since 17 Nov 2026; PG's limit is 2Gi) ──
+    shared_buffers = 512MB
+    effective_cache_size = 1536MB
     work_mem = 8MB
     maintenance_work_mem = 128MB
     wal_buffers = 16MB

@@ -91,13 +91,15 @@ async function graph(
 ): Promise<GraphJson> {
   const { token } = metaConfig();
   const qs = init.query ? `?${new URLSearchParams(init.query).toString()}` : '';
+  // A form (a file upload) goes as it is: fetch writes its multipart boundary
+  const form = init.body instanceof FormData ? init.body : null;
   const res = await fetch(`${GRAPH}/${graphVersion()}/${path}${qs}`, {
     method: init.method ?? 'GET',
     headers: {
       Authorization: `Bearer ${token}`,
-      ...(init.body ? { 'Content-Type': 'application/json' } : {}),
+      ...(init.body && !form ? { 'Content-Type': 'application/json' } : {}),
     },
-    ...(init.body ? { body: JSON.stringify(init.body) } : {}),
+    ...(form ? { body: form } : init.body ? { body: JSON.stringify(init.body) } : {}),
   });
   const data = (await res.json().catch(() => ({}))) as GraphJson;
   if (!res.ok) {
@@ -296,12 +298,22 @@ export async function createFlow(input: {
  */
 export async function updateFlowJson(id: string, flowJson: unknown) {
   const flow = await getFlow(id);
-  const data = await graph(`${flow.metaId}/assets`, {
-    method: 'POST',
+  // Meta takes the design only as a file upload (multipart, as its docs' `curl -F`
+  // does). Sent as a JSON body, every upload was answered "An unknown error has
+  // occurred" (code 1) until 17 Nov 2026: the three ready-made forms were created
+  // on Meta with its default design, and two were published that way, so sending
+  // them failed ("data_exchange … requires having data_api_version").
+  const form = new FormData();
+  form.append('name', 'flow.json');
+  form.append('asset_type', 'FLOW_JSON');
+  form.append(
+    'file',
     // Indented as the Flows page's editor shows it, so the lines Meta's report
     // points at are the editor's lines
-    body: { name: 'flow.json', asset_type: 'FLOW_JSON', file: JSON.stringify(flowJson, null, 2) },
-  });
+    new Blob([JSON.stringify(flowJson, null, 2)], { type: 'application/json' }),
+    'flow.json'
+  );
+  const data = await graph(`${flow.metaId}/assets`, { method: 'POST', body: form });
   const saved = await prisma.waFlow.update({
     where: { id },
     data: {
@@ -383,7 +395,19 @@ export async function createFlowFromSource(input: {
   // Named before the design goes up: should the upload fail, the draft is still
   // recognisably this form, and "Upload the design again" can finish the job
   await prisma.waFlow.update({ where: { id: created.id }, data: { dataSource: source.key } });
-  return updateFlowJson(created.id, source.flowJson());
+  try {
+    return await updateFlowJson(created.id, source.flowJson());
+  } catch (err) {
+    // The draft is made: say so, or the page reads as nothing happening and the
+    // draft that appears on a reload carries Meta's default design
+    const reason = err instanceof Error ? err.message : String(err);
+    throw new AppError(
+      `The draft "${name}" was created, but its design didn't upload to Meta (${reason}). ` +
+        'Use "Upload design again" on the draft before trying or publishing it.',
+      502,
+      'WA_FLOW_DESIGN_UPLOAD_FAILED'
+    );
+  }
 }
 
 /**

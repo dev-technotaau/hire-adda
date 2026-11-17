@@ -575,10 +575,27 @@ async function flowSendSpec(
   const flow = metaFlowId
     ? await prisma.waFlow.findUnique({
         where: { metaId: metaFlowId },
-        select: { id: true, dataSource: true, status: true, flowJson: true },
+        select: { id: true, name: true, dataSource: true, status: true, flowJson: true },
       })
     : null;
   const draft = flow?.status === 'DRAFT';
+  // A ready-made form opens with `data_exchange`, which Meta refuses unless the
+  // design it holds names `data_api_version`. Without it the form's design never
+  // reached Meta (uploads failed until 17 Nov 2026), and Meta's refusal would only
+  // show on the sent message: say what to do instead
+  const design = flow?.flowJson as { data_api_version?: unknown } | null | undefined;
+  if (flow?.dataSource && !design?.data_api_version) {
+    throw new AppError(
+      draft
+        ? `"${flow.name}" is a ready-made form whose design hasn't reached Meta yet. ` +
+            'Use "Upload design again" on it in Flows, then send it.'
+        : `"${flow.name}" was published without its ready-made design, so Meta can't open it. ` +
+            'Create the form again in Flows, try the new draft, publish it and send that one ' +
+            '(then deprecate this one).',
+      409,
+      'WA_FLOW_DESIGN_MISSING'
+    );
+  }
   // A ready-made form, or a builder form reading choice lists from our endpoint:
   // both open by asking the endpoint, with our signed token
   const { isBuilderEndpointDesign } = await import('./whatsapp-flow-sources/builder-endpoint');

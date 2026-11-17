@@ -45,7 +45,7 @@ spec:
               value: 'production'
             # The JS heap, set rather than left to Node (about half the memory limit).
             - name: NODE_OPTIONS
-              value: '--max-old-space-size=1024'
+              value: '--max-old-space-size=2560'
             - name: BACKEND_INTERNAL_URL
               value: 'http://nginx:80/api/v1'
             - name: BFF_SECRET
@@ -72,13 +72,14 @@ spec:
                   name: backend-config
                   key: REDIS_URL
                   optional: true
+          # Same as apps/frontend/deployment.yaml (sized there).
           resources:
             requests:
-              memory: '768Mi'
-              cpu: '200m'
+              memory: '2Gi'
+              cpu: '500m'
             limits:
-              memory: '1536Mi'
-              cpu: '750m'
+              memory: '3584Mi'
+              cpu: '2000m'
           livenessProbe:
             httpGet:
               path: /

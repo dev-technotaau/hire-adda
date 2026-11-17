@@ -229,7 +229,10 @@ const BASE: SourcePolicy = {
     clickUrlImmutable: true,
     retentionDays: 30,
   },
-  caps: { maxActive: 20_000, maxNewPerDay: 5_000, perBoardMaxActive: 300 },
+  // Owner decision, 18 Nov 2026 (were 20,000 live, 5,000 new a day, 300 a board):
+  // big employers list thousands of open jobs (Kotak 12,130, IDFC First Bank over
+  // 1,100), and 300 a board left them waiting in Staged.
+  caps: { maxActive: 100_000, maxNewPerDay: 50_000, perBoardMaxActive: 10_000 },
   filters: {
     countries: ['IN'],
     // An employer's own job is published whatever its description: some post
@@ -241,7 +244,10 @@ const BASE: SourcePolicy = {
   expiry: {
     maxAgeDays: 45,
     ttlDays: 14,
-    hardMaxAgeDays: 120,
+    // Owner decision, 18 Nov 2026 (was 120): a job still listed closes for its
+    // age only after a year; leaving the source, its page or its deadline still
+    // close it. It must be at least maxAgeDays (expiryAgeConflict).
+    hardMaxAgeDays: 365,
     missingRunsToClose: 1,
     massDropGuardPct: 20,
     massChangeSharePct: 30,
@@ -317,12 +323,12 @@ const CATEGORY_OVERRIDES: Record<JobSourceCategory, PolicyOverrides> = {
       allowJobPostingMarkup: true,
       allowLogo: true,
     },
-    caps: { maxActive: 25_000, maxNewPerDay: 10_000, perBoardMaxActive: 1_000 },
+    caps: { maxActive: 100_000, maxNewPerDay: 50_000, perBoardMaxActive: 10_000 },
     expiry: {
       ...BASE.expiry,
       maxAgeDays: 60,
       ttlDays: 30,
-      hardMaxAgeDays: 180,
+      hardMaxAgeDays: 365,
       missingRunsToClose: 2,
     },
     ranking: { weight: 0.9 },
@@ -336,12 +342,12 @@ const CATEGORY_OVERRIDES: Record<JobSourceCategory, PolicyOverrides> = {
       allowJobPostingMarkup: true,
       allowLogo: true,
     },
-    caps: { maxActive: 25_000, maxNewPerDay: 10_000, perBoardMaxActive: 5_000 },
+    caps: { maxActive: 100_000, maxNewPerDay: 50_000, perBoardMaxActive: 10_000 },
     expiry: {
       ...BASE.expiry,
       maxAgeDays: 60,
       ttlDays: 30,
-      hardMaxAgeDays: 180,
+      hardMaxAgeDays: 365,
       missingRunsToClose: 2,
     },
     ranking: { weight: 0.9 },
@@ -350,12 +356,12 @@ const CATEGORY_OVERRIDES: Record<JobSourceCategory, PolicyOverrides> = {
   },
   [JobSourceCategory.STAFFING_FEED]: {
     permissions: { ...BASE.permissions, allowIndexing: true, allowJobPostingMarkup: true },
-    caps: { maxActive: 25_000, maxNewPerDay: 10_000, perBoardMaxActive: 5_000 },
+    caps: { maxActive: 100_000, maxNewPerDay: 50_000, perBoardMaxActive: 10_000 },
     expiry: {
       ...BASE.expiry,
       maxAgeDays: 60,
       ttlDays: 30,
-      hardMaxAgeDays: 180,
+      hardMaxAgeDays: 365,
       missingRunsToClose: 2,
     },
     ranking: { weight: 0.9 },
@@ -381,7 +387,8 @@ const CATEGORY_OVERRIDES: Record<JobSourceCategory, PolicyOverrides> = {
       allowJobPostingMarkup: false,
       allowSyndicationFeeds: false,
     },
-    caps: { maxActive: 10_000, maxNewPerDay: 3_000, perBoardMaxActive: 300 },
+    caps: { maxActive: 100_000, maxNewPerDay: 50_000, perBoardMaxActive: 10_000 },
+    // Aggregators' listings go stale fast: their ages stay short.
     expiry: {
       ...BASE.expiry,
       maxAgeDays: 30,
@@ -413,7 +420,7 @@ const CATEGORY_OVERRIDES: Record<JobSourceCategory, PolicyOverrides> = {
       allowJobPostingMarkup: true,
       displayFullText: true,
     },
-    caps: { maxActive: 5_000, maxNewPerDay: 500, perBoardMaxActive: 5_000 },
+    caps: { maxActive: 100_000, maxNewPerDay: 50_000, perBoardMaxActive: 10_000 },
     filters: { ...BASE.filters, minDescriptionChars: 0 },
     expiry: {
       ...BASE.expiry,
@@ -470,6 +477,55 @@ export function categoryDefaults(
       ? BASE
       : { ...BASE, ranking: { ...BASE.ranking, weight: opts.defaultWeight } };
   return deepMerge(base, CATEGORY_OVERRIDES[category] ?? {});
+}
+
+/**
+ * A record's time-to-live from a sighting (or a check of its page): the
+ * earliest of its hard maximum age (from when it was posted, or first seen),
+ * the rolling horizon from now, and the day after its deadline.
+ */
+export function ttlHorizon(args: {
+  postedAt: Date | null;
+  firstSeenAt: Date;
+  deadline: Date | null;
+  expiry: Pick<SourcePolicy['expiry'], 'ttlDays' | 'hardMaxAgeDays'>;
+  now: Date;
+}): Date {
+  const start = args.postedAt ?? args.firstSeenAt;
+  const hardMax = start.getTime() + args.expiry.hardMaxAgeDays * 86_400_000;
+  const horizon = args.now.getTime() + args.expiry.ttlDays * 86_400_000;
+  const deadline = args.deadline ? args.deadline.getTime() : Infinity;
+  return new Date(Math.min(hardMax, horizon, deadline + 86_400_000));
+}
+
+/**
+ * Why an age setting can't stand, or null. A job admitted when up to
+ * `maxAgeDays` old closes as soon as it is published when `hardMaxAgeDays` is
+ * lower: on 17 Nov 2026 "Admit jobs posted within 240 days" over the default
+ * 120-day maximum published 1,630 jobs and closed them within the hour.
+ */
+export function expiryAgeConflict(
+  expiry: Pick<SourcePolicy['expiry'], 'maxAgeDays' | 'hardMaxAgeDays'>
+): string | null {
+  if (expiry.hardMaxAgeDays >= expiry.maxAgeDays) return null;
+  return (
+    `"Close at the latest after" (${expiry.hardMaxAgeDays} days) is shorter than ` +
+    `"Admit jobs posted within" (${expiry.maxAgeDays} days): a job older than ` +
+    `${expiry.hardMaxAgeDays} days would be published and closed again at once. ` +
+    `Set it to at least ${expiry.maxAgeDays} days.`
+  );
+}
+
+/** The expiry settings in force for a category, route defaults and source overrides. */
+export function mergedExpiry(
+  category: JobSourceCategory,
+  routeDefaults: unknown,
+  sourcePolicy: unknown
+): SourcePolicy['expiry'] {
+  return deepMerge(
+    deepMerge(categoryDefaults(category), parsePolicyPatch(routeDefaults)),
+    parsePolicyPatch(sourcePolicy)
+  ).expiry;
 }
 
 /** Parse stored overrides, dropping anything that no longer validates. */

@@ -535,6 +535,24 @@ export function PolicyEditor({
   };
   const overrides = (k: SectionKey) =>
     Object.keys(((draft[k] as Obj | undefined) ?? {}) as Obj).length;
+  // "Close at the latest after" under "Admit jobs posted within": a job older
+  // than the first would be published and closed again at once (17 Nov 2026:
+  // 1,630 jobs). The server refuses it too; a route's inherited value is known
+  // only there, so this checks what the editor can see.
+  const ageConflict = useMemo(() => {
+    const own = (draft.expiry as Obj | undefined) ?? {};
+    const saved = (initial.expiry as Obj | undefined) ?? {};
+    const valueOf = (key: 'maxAgeDays' | 'hardMaxAgeDays'): number | undefined => {
+      const set = own[key];
+      if (typeof set === 'number') return set;
+      // Inherited: the value in force, unless the draft just cleared this scope's own
+      if (saved[key] !== undefined) return undefined;
+      return effective?.expiry?.[key];
+    };
+    const admit = valueOf('maxAgeDays');
+    const close = valueOf('hardMaxAgeDays');
+    return admit !== undefined && close !== undefined && close < admit ? { admit, close } : null;
+  }, [draft, initial, effective]);
 
   return (
     <div className="space-y-4">
@@ -551,6 +569,14 @@ export function PolicyEditor({
         {spec.description} Leave a field empty to inherit it; the number beside each section tab
         counts what this {scopeLabel} sets.
       </p>
+      {ageConflict && (
+        <Notice tone="error">
+          Expiry: “Close at the latest after” ({ageConflict.close} days) is shorter than “Admit jobs
+          posted within” ({ageConflict.admit} days), so a job older than {ageConflict.close} days
+          would be published and closed again at once. Set it to at least {ageConflict.admit} days
+          before saving.
+        </Notice>
+      )}
       <div className="grid gap-x-6 gap-y-4 md:grid-cols-2">
         {spec.fields.map((f) => (
           <PolicyField
@@ -583,7 +609,7 @@ export function PolicyEditor({
           <Button
             size="sm"
             leftIcon={<Save className="h-4 w-4" />}
-            disabled={!dirty}
+            disabled={!dirty || ageConflict !== null}
             isLoading={saving}
             onClick={() => onSave(draft as SourcePolicyPatch)}
           >

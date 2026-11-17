@@ -485,12 +485,12 @@ function GlobalForm({ s, live, canEdit }: { s: GlobalSettings; live: number; can
           </Field>
           <Field
             label="Website checks a day"
-            hint="Board discovery reads employers' websites for ATS links and careers sites, hourly, a few at a time. 0 stops it."
+            hint="Board discovery reads employers' websites for ATS links and careers sites, hourly, 16 at a time: about 50,000–70,000 a day at most. 0 stops it."
           >
             <input
               type="number"
               min={0}
-              max={24000}
+              max={200000}
               className={inputCls}
               disabled={disabled}
               value={d.discoveryWebsitesPerDay}
@@ -506,12 +506,12 @@ function GlobalForm({ s, live, canEdit }: { s: GlobalSettings; live: number; can
           </Field>
           <Field
             label="Name probes a day"
-            hint="Board discovery tries employers' names against each public ATS (Lever, Ashby, Greenhouse, Personio, Breezy), hourly, India's employers first. 0 stops it."
+            hint="Board discovery tries employers' names against each public ATS (Lever, Ashby, Greenhouse, Personio, Breezy, Workable), hourly, India's employers first. The guesses share each ATS's pace with its own runs: past about 24,000 they slow those runs. 0 stops it."
           >
             <input
               type="number"
               min={0}
-              max={24000}
+              max={100000}
               className={inputCls}
               disabled={disabled}
               value={d.discoveryNameProbesPerDay}

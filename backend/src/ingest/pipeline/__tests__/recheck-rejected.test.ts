@@ -46,7 +46,7 @@ jest.mock('../../connectors/jsonld', () => ({
 }));
 jest.mock('../../http/client', () => ({ ingestHttp: {} }));
 jest.mock('../../persist/lifecycle', () => ({
-  ExternalCloseReason: { SOURCE_CLOSED: 'SOURCE_CLOSED' },
+  ExternalCloseReason: { SOURCE_CLOSED: 'SOURCE_CLOSED', TTL: 'TTL' },
   addVersion: (...args: unknown[]) => addVersion(...args),
 }));
 jest.mock('../../warehouse/edit', () => ({
@@ -65,8 +65,9 @@ const board = {
   consentAt: null,
   status: 'ACTIVE',
 };
-const record = (id: string) => ({
+const record = (id: string, state = 'REJECTED') => ({
   id,
+  state,
   sourceId: 's1',
   sourceUrl: `https://jabil.wd5.myworkdayjobs.com/Jabil_Careers/job/Ranjangaon/${id}`,
   board,
@@ -91,7 +92,7 @@ beforeEach(() => {
 });
 
 describe('recheckRejected', () => {
-  it('asks only for marked engine rejections, and hidden copies with no group, of page-reading sources not listed for a day and a half', async () => {
+  it('asks only for marked engine rejections, hidden copies with no group and lately expired jobs, of page-reading sources not listed for a day and a half', async () => {
     findMany.mockResolvedValueOnce([]);
     await recheckRejected();
     const where = findMany.mock.calls[0][0].where;
@@ -99,12 +100,26 @@ describe('recheckRejected', () => {
       OR: [
         { state: 'REJECTED', rejectedBy: null, contentHash: 'reprocess' },
         { state: 'DUPLICATE', clusterId: null },
+        { state: 'CLOSED', closedReason: 'TTL', jobPostId: { not: null } },
       ],
       source: { kind: { in: ['WORKDAY_SITEMAP', 'JSONLD'] }, status: 'ACTIVE' },
       board: { status: 'ACTIVE' },
     });
     const unseenFor = Date.now() - (where.lastSeenAt.lt as Date).getTime();
     expect(Math.round(unseenFor / 3_600_000)).toBe(36);
+    // Only while an expired job can still come back: 30 days
+    const closedFor = Date.now() - (where.OR[2].closedAt.gte as Date).getTime();
+    expect(Math.round(closedFor / 86_400_000)).toBe(30);
+  });
+
+  it('decides an expired job still on its page again, and leaves a gone one closed', async () => {
+    // Workday sitemaps of the newest 100 stop listing open jobs (17 Nov 2026: 567 expired)
+    findMany.mockResolvedValueOnce([record('open', 'CLOSED'), record('gone', 'CLOSED')]);
+    readJobPage.mockResolvedValueOnce([{ externalId: 'open' }]).mockResolvedValueOnce('gone');
+    const out = await recheckRejected();
+    expect(out).toEqual({ read: 2, closed: 0, decidedAgain: 1 });
+    expect(reprocessRecords).toHaveBeenCalledWith(['open'], null);
+    expect(linkUpdate).not.toHaveBeenCalled();
   });
 
   it('closes a job gone from its page, and decides an open one again', async () => {

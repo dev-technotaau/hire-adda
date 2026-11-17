@@ -2,10 +2,12 @@ import fs from 'fs';
 import path from 'path';
 import { SaxesParser } from 'saxes';
 import { z } from 'zod';
-import { JobSourceKind, JobSourceMedium } from '@prisma/client';
+import { JobSourceKind, JobSourceMedium, Prisma } from '@prisma/client';
 import { prisma } from '../../config/prisma';
 import type { BoardRef, RawJob, RawLocation } from '../types';
 import { isIndiaJob } from '../geo/india-location';
+import { detectJobBoard } from '../discovery/ats-fingerprints';
+import { normaliseSeedWebsite } from '../discovery/seed-website';
 import {
   FetchError,
   arr,
@@ -40,6 +42,15 @@ import {
  * says it is whole. Then it is parsed from the file; an incomplete download is
  * never retried inline.
  *
+ * Workable's server ends every download of the feed about 61 seconds after the
+ * request, whatever is left (measured 17 Nov 2026, from the server and from an
+ * Indian broadband line alike: gzip about 130 MB in all, some 20 seconds before
+ * the first byte, then 1.5–3 MB a second; its brotli is larger). So no download
+ * is ever whole: 10 of 10 discovery runs failed from 7 to 16 Nov. A cut download
+ * is read as far as it got (MIN_PARTIAL_FEED_BYTES). The feed lists jobs oldest
+ * first, so the part that arrives names the accounts with jobs up to a few weeks
+ * old; an account whose India jobs are all newer waits until the cut reaches them.
+ *
  * Each account the feed names that we don't know yet costs one request (the
  * redirect that gives its board name), so a run looks up at most
  * MAX_ACCOUNT_LOOKUPS of them, the most India jobs first; the next day's run
@@ -50,6 +61,98 @@ export const WORKABLE_FEED_URL = 'https://www.workable.com/boards/workable.xml';
 
 /** New accounts looked up per discovery run (one request each, a second apart). */
 export const MAX_ACCOUNT_LOOKUPS = 300;
+
+/**
+ * A cut download this large (decoded) is read: Workable's server cuts every one
+ * (see above). Below it the cut came too early to be worth a run.
+ */
+export const MIN_PARTIAL_FEED_BYTES = 50 * 1024 * 1024;
+
+/**
+ * Workable's own job search lists the newest jobs in India on pages its
+ * sitemap names (`/search/india/{role}-jobs`, 30 in Nov 2026; its robots.txt
+ * allows `/search/*` without a query string). Each job names its employer and
+ * the employer's own website, though not its Workable account. So each
+ * discovery run reads them and files the employers it doesn't know as
+ * discovery seeds: website checks find their careers pages' ATS (Workable or
+ * any other), and name probes try their Workable account. These are the
+ * newest jobs, which the cut feed never reaches.
+ */
+export const WORKABLE_SEARCH_SITEMAP = 'https://jobs.workable.com/sitemap.xml';
+const INDIA_SEARCH_PAGES_MAX = 60;
+
+/** The employers on a Workable search page: the `company` objects of its job list. */
+export function workableSearchCompanies(html: string): Array<{ name: string; website: string }> {
+  const out = new Map<string, { name: string; website: string }>();
+  for (const m of html.matchAll(/"company":(\{[^{}]*\})/g)) {
+    try {
+      const c = JSON.parse(m[1]) as { title?: unknown; website?: unknown };
+      const name = typeof c.title === 'string' ? c.title.trim() : '';
+      const website = typeof c.website === 'string' ? c.website.trim() : '';
+      if (name.length >= 2 && /^https?:\/\//i.test(website)) {
+        out.set(name.toLowerCase(), { name, website });
+      }
+    } catch {
+      // Not a whole object: skipped
+    }
+  }
+  return [...out.values()];
+}
+
+/** Read Workable's India search pages and file their employers as discovery seeds. */
+async function seedFromIndiaSearch(ctx: FetchContext): Promise<void> {
+  const map = await ctx.http.request(WORKABLE_SEARCH_SITEMAP, {
+    accept: 'application/xml,text/xml',
+    maxBytes: 20 * 1024 * 1024,
+  });
+  ctx.observe({ bytes: map.bytes, status: map.status || map.outcome });
+  if (map.outcome !== 'ok') {
+    ctx.log(`Workable's search sitemap: ${map.error ?? map.outcome}`);
+    return;
+  }
+  const pages = [
+    ...new Set(
+      [
+        ...map.body.matchAll(
+          /<loc>\s*(https:\/\/jobs\.workable\.com\/search\/india\/[^<\s]+)\s*<\/loc>/g
+        ),
+      ].map((m) => m[1])
+    ),
+  ].slice(0, INDIA_SEARCH_PAGES_MAX);
+  const companies = new Map<string, { name: string; website: string }>();
+  for (const url of pages) {
+    const page = await ctx.http.request(url, {
+      accept: 'text/html,application/xhtml+xml',
+      maxBytes: 5 * 1024 * 1024,
+    });
+    ctx.observe({ bytes: page.bytes, status: page.status || page.outcome });
+    if (page.outcome !== 'ok') continue;
+    for (const c of workableSearchCompanies(page.body)) companies.set(c.name.toLowerCase(), c);
+  }
+  let added = 0;
+  for (const c of companies.values()) {
+    const { website, domain } = normaliseSeedWebsite(c.website);
+    if (!website || !domain || detectJobBoard(website)) continue;
+    try {
+      await prisma.ingestDiscoverySeed.create({
+        data: {
+          name: c.name.slice(0, 200),
+          website,
+          domain,
+          scope: 'INDIA',
+          origin: 'workable-search',
+        },
+      });
+      added++;
+    } catch (err) {
+      // A website already known (P2002) stays as it is
+      if (!(err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002')) throw err;
+    }
+  }
+  ctx.log(
+    `Workable's India search: ${pages.length} pages, ${companies.size} employers, ${added} new discovery seeds`
+  );
+}
 
 const configSchema = z
   .object({
@@ -153,13 +256,19 @@ interface FeedCompany {
   sampleUrl: string;
 }
 
-/** Stream the downloaded feed and tally India jobs per company. */
-async function tallyFeed(
+/**
+ * Stream the downloaded feed and tally India jobs per company. A cut file is
+ * read up to its last whole job. `jobs` counts the jobs read, `reached` is the
+ * posting date of the last one (the feed is oldest first).
+ */
+export async function tallyFeed(
   file: string,
   now: number,
   maxAgeDays: number
-): Promise<Map<string, FeedCompany>> {
+): Promise<{ companies: Map<string, FeedCompany>; jobs: number; reached: string | null }> {
   const companies = new Map<string, FeedCompany>();
+  let jobs = 0;
+  let reached: string | null = null;
   const parser = new SaxesParser();
   const kept = new Set(['date', 'url', 'company', 'city', 'state', 'country']);
   let job: Record<string, string> | null = null;
@@ -184,6 +293,8 @@ async function tallyFeed(
     if (tag.name === 'job' && job) {
       const j = job;
       job = null;
+      jobs++;
+      if (j.date) reached = j.date;
       if (!isIndiaJob({ countries: [j.country], texts: j.country ? [] : [j.city, j.state] })) {
         return;
       }
@@ -211,8 +322,9 @@ async function tallyFeed(
     parser.write(decoder.decode(chunk as Buffer, { stream: true }));
   }
   parser.write(decoder.decode());
+  // A cut file leaves its last job open: closing reports it, and it is dropped
   parser.close();
-  return companies;
+  return { companies, jobs, reached };
 }
 
 export const workableConnector: SourceConnector = {
@@ -242,6 +354,12 @@ export const workableConnector: SourceConnector = {
   },
 
   async *listBoards(ctx) {
+    // The newest India jobs first: the cut feed never reaches them
+    try {
+      await seedFromIndiaSearch(ctx);
+    } catch (err) {
+      ctx.log(`Workable's India search: ${err instanceof Error ? err.message : String(err)}`);
+    }
     const feedUrl = str(ctx.info.config.discoveryFeedUrl) ?? WORKABLE_FEED_URL;
     const file = path.join(ctx.workDir, `workable-feed-${Date.now()}.xml`);
     ctx.log(`Downloading the Workable feed to ${file}`);
@@ -256,7 +374,10 @@ export const workableConnector: SourceConnector = {
       `Workable feed: ${dl.outcome}, ${Math.round(dl.bytes / 1_048_576)} MB written` +
         (dl.encoding ? `, sent ${dl.encoding}` : ', sent uncompressed')
     );
-    if (dl.outcome !== 'ok') {
+    // Workable's server cuts every download after about a minute: what arrived is read
+    const cut =
+      dl.outcome === 'network_error' && dl.status === 200 && dl.bytes >= MIN_PARTIAL_FEED_BYTES;
+    if (dl.outcome !== 'ok' && !cut) {
       fs.rmSync(file, { force: true });
       throw new FetchError(
         `Workable feed: ${dl.error ?? dl.outcome}`,
@@ -267,8 +388,14 @@ export const workableConnector: SourceConnector = {
     }
     try {
       const maxAgeDays = 45;
-      const companies = await tallyFeed(file, Date.now(), maxAgeDays);
-      ctx.log(`Workable feed: ${companies.size} companies with India jobs`);
+      const { companies, jobs, reached } = await tallyFeed(file, Date.now(), maxAgeDays);
+      ctx.log(
+        cut
+          ? `Workable feed: cut by the server after ${Math.round(dl.bytes / 1_048_576)} MB ` +
+              `(${dl.error ?? 'connection closed'}); read ${jobs} jobs, posted up to ${reached ?? 'an unknown date'}: ` +
+              `${companies.size} companies with India jobs`
+          : `Workable feed: ${jobs} jobs, ${companies.size} companies with India jobs`
+      );
       // Accounts already known by name need no redirect lookup.
       const known = await prisma.jobSourceBoard.findMany({
         where: { source: { kind: JobSourceKind.WORKABLE_FEED } },

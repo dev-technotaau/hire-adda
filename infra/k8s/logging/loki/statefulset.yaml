@@ -108,12 +108,14 @@ spec:
             - name: http
               containerPort: 3100
               protocol: TCP
+          # 17 Nov 2026: Loki reached its old 256Mi limit every few days (95th
+          # percentile ~205MB).
           resources:
             requests:
-              memory: '128Mi'
+              memory: '256Mi'
               cpu: '50m'
             limits:
-              memory: '256Mi'
+              memory: '512Mi'
               cpu: '250m'
           livenessProbe:
             httpGet:

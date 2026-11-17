@@ -2,17 +2,20 @@ import type { ReactNode } from 'react';
 import EmailAlertListener from '@/components/super-admin/email/EmailAlertListener';
 
 /**
- * Restores native wheel/trackpad scrolling for the email section's nested
- * overflow panels (inbox list, thread, tables) — the global Lenis smooth-scroll
- * provider ignores any subtree marked `data-lenis-prevent`. `contents` keeps the
- * wrapper layout-neutral. Mirrors the WhatsApp section layout. Also mounts the
- * deliverability-alert toast listener once for the whole email section.
+ * Mounts the deliverability-alert toast listener once for the whole email
+ * section.
+ *
+ * The section's pages scroll smoothly like every other page (Lenis, in
+ * components/common/SmoothScroll.tsx). Until 17 Nov 2026 this wrapper carried
+ * `data-lenis-prevent`, from before Lenis left boxes that scroll on their own
+ * (the inbox list, the thread, tables) to the browser (`allowNestedScroll`,
+ * 12 Nov 2026), and that switched smooth scrolling off for every email page.
  */
 export default function EmailSectionLayout({ children }: { children: ReactNode }) {
   return (
-    <div className="contents" data-lenis-prevent>
+    <>
       <EmailAlertListener />
       {children}
-    </div>
+    </>
   );
 }

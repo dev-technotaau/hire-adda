@@ -1,7 +1,8 @@
 import { z } from 'zod';
-import { JobSourceKind, JobSourceMedium } from '@prisma/client';
+import { ExternalJobState, JobSourceKind, JobSourceMedium } from '@prisma/client';
+import { prisma } from '../../config/prisma';
 import { redis } from '../../config/redis';
-import type { RawJob } from '../types';
+import type { RawJob, RawLocation } from '../types';
 import { locationText, locationsInIndia, placeVerdict } from '../geo/india-location';
 import { ashbyItem } from './ashby';
 import { readXmlFeed } from './xml-feed';
@@ -18,6 +19,7 @@ import {
   sampleOf,
   str,
   type FetchContext,
+  type Obj,
   type SourceConnector,
 } from './types';
 
@@ -45,6 +47,8 @@ async function testRead(
   try {
     const items: RawJob[] = [];
     for await (const item of read()) {
+      // A job counted as listed carries no details to show
+      if (item.listedOnly) continue;
       items.push(item);
       if (items.length >= 25) break;
     }
@@ -408,67 +412,274 @@ export const jazzhrConnector: SourceConnector = {
 
 // ── Oracle Recruiting Cloud (D30: listed by default) ─────────────────────
 
-async function* oracle(ctx: FetchContext, boardKey: string): AsyncIterable<RawJob> {
+/** Rows a list page asks for. */
+const ORACLE_PAGE = 100;
+/** Oracle serves at most this many rows of a list: offset 10,000 answers with none. */
+const ORACLE_ROWS_MAX = 10_000;
+/**
+ * Detail requests one run may make. Every Oracle host shares one request a
+ * second (http/pacing.ts), so about 17 minutes; new jobs past it are read by
+ * the next runs.
+ */
+const ORACLE_DETAILS_PER_RUN = 1_000;
+/**
+ * Closed jobs one run may read back, as a share of the board's live jobs: a
+ * run that changes or closes 30% of them is held as suspect (runner/finalize.ts),
+ * and the run's own changes need room too.
+ */
+const ORACLE_REOPEN_SHARE = 0.2;
+const ORACLE_REOPEN_MIN = 10;
+/** A closed job comes back only this long after closing (persist/lifecycle.ts). */
+const ORACLE_REOPEN_WITHIN_MS = 30 * 86_400_000;
+/** Records under review: their details are read at every run. */
+const ORACLE_READ_EVERY_RUN = new Set<ExternalJobState>([
+  ExternalJobState.QUARANTINED,
+  ExternalJobState.HELD,
+]);
+/** Records the list alone keeps as seen on the days their details aren't read (keepListed). */
+const ORACLE_KEPT_LISTED = new Set<ExternalJobState>([
+  ExternalJobState.ACTIVE,
+  ExternalJobState.HIDDEN_TEMP,
+  ExternalJobState.STAGED,
+  ExternalJobState.DUPLICATE,
+  ExternalJobState.REJECTED,
+]);
+/** How far short of Oracle's own count a list may be and still be whole (jobs come and go mid-read). */
+function oracleShortfallAllowed(total: number): number {
+  return Math.max(10, Math.ceil(total * 0.01));
+}
+
+interface OracleHeld {
+  state: ExternalJobState;
+  /** Marked to be decided again (`reconsider`) */
+  reprocess: boolean;
+  closedAt: Date | null;
+  published: boolean;
+}
+
+/** The board's records by requisition id; a connection test without a board holds none. */
+async function heldOracleJobs(ctx: FetchContext): Promise<Map<string, OracleHeld>> {
+  const boardId = ctx.info.board?.id;
+  if (!boardId) return new Map();
+  const rows = await prisma.externalJobLink.findMany({
+    where: { sourceId: ctx.info.sourceId, boardId },
+    select: { externalId: true, state: true, contentHash: true, closedAt: true, jobPostId: true },
+  });
+  return new Map(
+    rows.map((r) => [
+      r.externalId,
+      {
+        state: r.state,
+        reprocess: r.contentHash === 'reprocess',
+        closedAt: r.closedAt,
+        published: Boolean(r.jobPostId),
+      },
+    ])
+  );
+}
+
+/**
+ * A board's jobs. The list is read newest first (Oracle's own order mixes 2023
+ * postings into its first pages) to its real end: an empty page, Oracle's own
+ * count, or the 10,000 rows it serves. Never to the first short page: Oracle
+ * answers 99 rows mid-list now and then, and runs that stopped there read
+ * 1,699 of Kotak's 12,130 jobs and 2,099 of JPMorgan's 6,893, closing every
+ * job past that point as missing (1,644 still open on 17 Nov 2026). A list
+ * that falls short of Oracle's count is partial, so nothing closes as missing.
+ *
+ * The list says where a job is, so only India's jobs get a detail request
+ * (the pipeline drops the rest). A job we hold gets one once a week, on a day
+ * of its own, or while it is under review or due to be decided again; on the
+ * other days its place on the list is its sighting (RawJob.listedOnly).
+ * Reading every India job's details at every run came to 1,700 requests a run
+ * for Kotak alone, six times that for its 10,000 readable jobs. A closed job
+ * still listed is read so it can come back, a share of the live jobs a run.
+ * `maxPages` bounds a connection test.
+ */
+async function* oracle(
+  ctx: FetchContext,
+  boardKey: string,
+  maxPages = Infinity
+): AsyncIterable<RawJob> {
   const [host, site] = boardKey.split('|');
   if (!host || !site) throw new FetchError('An Oracle board is "{host}|{site}"', 'config');
   const api = `https://${host}/hcmRestApi/resources/latest`;
-  for (let offset = 0; offset < 5_000; offset += 100) {
-    const finder = `findReqs;siteNumber=${site},limit=100,offset=${offset}`;
+
+  const listed: Array<{ id: string; req: Obj }> = [];
+  const ids = new Set<string>();
+  let total: number | null = null;
+  let reachedEnd = false;
+  let pages = 0;
+  for (let offset = 0; offset < ORACLE_ROWS_MAX && pages < maxPages; offset += ORACLE_PAGE) {
+    const finder = `findReqs;siteNumber=${site},limit=${ORACLE_PAGE},offset=${offset},sortBy=POSTING_DATES_DESC`;
     const { res, data } = await ctx.http.getJson<unknown>(
       `${api}/recruitingCEJobRequisitions?onlyData=true&expand=requisitionList.secondaryLocations&finder=${encodeURIComponent(finder)}`,
       { maxBytes: 20 * 1024 * 1024, ratePerMinute: ctx.ratePerMinute }
     );
     ctx.observe({ bytes: res.bytes, status: res.status || res.outcome });
     if (res.outcome !== 'ok') failFrom(res, `Oracle ${host}`);
-    const list = arr(obj(arr(obj(data).items)[0]).requisitionList);
+    pages++;
+    const first = obj(arr(obj(data).items)[0]);
+    total ??= num(first.TotalJobsCount);
+    const list = arr(first.requisitionList);
+    if (list.length === 0) {
+      reachedEnd = true;
+      break;
+    }
     for (const r of list) {
       const req = obj(r);
       const id = str(req.Id);
-      if (!id) continue;
-      const locations = [
-        { text: str(req.PrimaryLocation), country: str(req.PrimaryLocationCountry) },
-        ...arr(req.secondaryLocations).map((l) => ({
-          text: str(obj(l).Name),
-          country: str(obj(l).CountryCode),
-        })),
-      ];
-      // The list says where the job is, and the pipeline drops what isn't in
-      // India, so only India's jobs get their own request. At 15 requests a
-      // minute a global employer's 5,000 jobs took over 5 hours for nothing.
-      let d = obj(null);
-      if (locationsInIndia(locations)) {
-        const detail = await ctx.http.getJson<unknown>(
-          `${api}/recruitingCEJobRequisitionDetails?expand=all&onlyData=true&finder=${encodeURIComponent(`ById;Id="${id}",siteNumber=${site}`)}`,
-          { maxBytes: 5 * 1024 * 1024, ratePerMinute: ctx.ratePerMinute }
-        );
-        ctx.observe({ bytes: detail.res.bytes, status: detail.res.status || detail.res.outcome });
-        d = obj(arr(obj(detail.data).items)[0]);
-      }
-      const url = `https://${host}/hcmUI/CandidateExperience/en/sites/${site}/job/${id}`;
-      yield {
-        externalId: id,
-        raw: { requisition: req, detail: d },
-        fields: {
-          title: str(req.Title),
-          companyName: ctx.info.board?.displayName ?? host,
-          description: [
-            str(d.ExternalDescriptionStr),
-            str(d.ExternalResponsibilitiesStr),
-            str(d.ExternalQualificationsStr),
-          ]
-            .filter(Boolean)
-            .join('\n'),
-          descriptionIsHtml: true,
-          locations,
-          workplaceType: str(req.WorkplaceType),
-          employmentType: str(d.JobSchedule) ?? str(req.JobSchedule),
-          postedAt: str(req.PostedDate),
-          applyUrl: url,
-          sourceUrl: url,
-        },
-      };
+      if (!id || ids.has(id)) continue;
+      ids.add(id);
+      listed.push({ id, req });
     }
-    if (list.length < 100) return;
+    if (total !== null && offset + ORACLE_PAGE >= total) {
+      reachedEnd = true;
+      break;
+    }
+  }
+  if (
+    maxPages === Infinity &&
+    (!reachedEnd || (total !== null && ids.size < total - oracleShortfallAllowed(total)))
+  ) {
+    const why =
+      total === null
+        ? `Oracle listed ${ids.size} jobs, as many as it serves, and its list goes on, so none closes for being missing`
+        : `Oracle listed ${ids.size} of the ${total} jobs it counts` +
+          `${total > ORACLE_ROWS_MAX ? ` (it serves the newest ${ORACLE_ROWS_MAX})` : ''},` +
+          ' so none closes for being missing';
+    ctx.log(why);
+    ctx.partialListing?.(why);
+  }
+
+  const employer = ctx.info.board?.displayName ?? host;
+  const locationsOf = (req: Obj): RawLocation[] => [
+    { text: str(req.PrimaryLocation), country: str(req.PrimaryLocationCountry) },
+    ...arr(req.secondaryLocations).map((l) => ({
+      text: str(obj(l).Name),
+      country: str(obj(l).CountryCode),
+    })),
+  ];
+  const item = (id: string, req: Obj, d: Obj, listedOnly = false): RawJob => {
+    const url = `https://${host}/hcmUI/CandidateExperience/en/sites/${site}/job/${id}`;
+    return {
+      externalId: id,
+      raw: { requisition: req, detail: d },
+      fields: {
+        title: str(req.Title),
+        companyName: employer,
+        description: [
+          str(d.ExternalDescriptionStr),
+          str(d.ExternalResponsibilitiesStr),
+          str(d.ExternalQualificationsStr),
+        ]
+          .filter(Boolean)
+          .join('\n'),
+        descriptionIsHtml: true,
+        locations: locationsOf(req),
+        workplaceType: str(req.WorkplaceType),
+        employmentType: str(d.JobSchedule) ?? str(req.JobSchedule),
+        postedAt: str(req.PostedDate),
+        applyUrl: url,
+        sourceUrl: url,
+      },
+      ...(listedOnly ? { listedOnly: true } : {}),
+    };
+  };
+  /** The job's details, or null when Oracle didn't give them (never stored over what we hold). */
+  const details = async (id: string): Promise<Obj | null> => {
+    const { res, data } = await ctx.http.getJson<unknown>(
+      `${api}/recruitingCEJobRequisitionDetails?expand=all&onlyData=true&finder=${encodeURIComponent(`ById;Id="${id}",siteNumber=${site}`)}`,
+      { maxBytes: 5 * 1024 * 1024, ratePerMinute: ctx.ratePerMinute }
+    );
+    ctx.observe({ bytes: res.bytes, status: res.status || res.outcome });
+    if (res.outcome !== 'ok') return null;
+    const d = arr(obj(data).items)[0];
+    return d && typeof d === 'object' ? obj(d) : null;
+  };
+
+  const held = await heldOracleJobs(ctx);
+  const now = Date.now();
+  const today = istDayNumber(now);
+  // Held jobs whose weekly read was done today: a board runs many times a day
+  const readTodayKey = `ingest:oracle:read:${host}:${site}:${today}`;
+  const readToday = new Set<string>(
+    held.size ? await redis.smembers(readTodayKey).catch(() => [] as string[]) : []
+  );
+  let live = 0;
+  for (const h of held.values()) {
+    if (h.state === ExternalJobState.ACTIVE || h.state === ExternalJobState.HIDDEN_TEMP) live++;
+  }
+
+  // Jobs due a detail request, in the order the run's requests go to them
+  const reopen: typeof listed = [];
+  const review: typeof listed = [];
+  const weekly: typeof listed = [];
+  const fresh: typeof listed = [];
+  for (const entry of listed) {
+    const { id, req } = entry;
+    if (!locationsInIndia(locationsOf(req))) {
+      yield item(id, req, {});
+      continue;
+    }
+    const h = held.get(id);
+    if (!h) fresh.push(entry);
+    else if (h.state === ExternalJobState.CLOSED) {
+      // Never published: decided again as a new job is. Published: back if it closed lately.
+      if (!h.published) fresh.push(entry);
+      else if (h.closedAt && now - h.closedAt.getTime() <= ORACLE_REOPEN_WITHIN_MS) {
+        reopen.push(entry);
+      }
+    } else if (ORACLE_READ_EVERY_RUN.has(h.state) || h.reprocess) review.push(entry);
+    else if (ORACLE_KEPT_LISTED.has(h.state)) {
+      if (weeklyReadDay(id, today) && !readToday.has(id)) weekly.push(entry);
+      else yield item(id, req, {}, true);
+    }
+    // A suppressed or purged record is left as it is
+  }
+
+  let left = ORACLE_DETAILS_PER_RUN;
+  let reopensLeft = Math.max(ORACLE_REOPEN_MIN, Math.floor(live * ORACLE_REOPEN_SHARE));
+  for (const { id, req } of reopen) {
+    if (left <= 0 || reopensLeft <= 0) break;
+    left--;
+    reopensLeft--;
+    const d = await details(id);
+    if (d) yield item(id, req, d);
+  }
+  // A held job read this run, or still listed when the run's requests ran out
+  async function* readHeld(entries: typeof listed, weeklyRead: boolean): AsyncIterable<RawJob> {
+    for (const { id, req } of entries) {
+      let d: Obj | null = null;
+      if (left > 0) {
+        left--;
+        d = await details(id);
+      }
+      if (!d) {
+        yield item(id, req, {}, true);
+        continue;
+      }
+      yield item(id, req, d);
+      if (weeklyRead) await redis.sadd(readTodayKey, id).catch(() => {});
+    }
+  }
+  yield* readHeld(review, false);
+  yield* readHeld(weekly, true);
+  if (weekly.length) await redis.expire(readTodayKey, 2 * 86_400).catch(() => {});
+  let waiting = 0;
+  for (const { id, req } of fresh) {
+    if (left <= 0) {
+      waiting++;
+      continue;
+    }
+    left--;
+    const d = await details(id);
+    if (d) yield item(id, req, d);
+  }
+  if (waiting > 0) {
+    ctx.log(
+      `Read the ${ORACLE_DETAILS_PER_RUN} job details a run may: ${waiting} new jobs wait for the next runs`
+    );
   }
 }
 
@@ -491,14 +702,39 @@ export const oracleConnector: SourceConnector = {
     if (!board) {
       return Promise.resolve({ ok: false, message: 'Give a board ("{host}|{site}") to test with' });
     }
-    return testRead('Oracle Recruiting', () => oracle(ctx, board));
+    return testRead('Oracle Recruiting', () => oracle(ctx, board, 1));
   },
 };
 
 // ── Workday careers sites (D7: counsel's clearance; D30: listed by default) ─
 
-/** Job pages one run may read: at Workday's request every 3 seconds, about 50 minutes. */
-const WORKDAY_PAGES_PER_RUN = 1_000;
+/**
+ * Job pages one run may read: at Workday's pace (a request every 10 seconds,
+ * http/pacing.ts) about 80 minutes. A held job counted as listed costs no read.
+ */
+const WORKDAY_PAGES_PER_RUN = 500;
+/**
+ * A job's page is read when the job is new to us, then once a week, on a day of
+ * its own (its id's hash), so a site's pages spread over the week. On the other
+ * days its place in the sitemap is its sighting: a live job counts as listed
+ * (RawJob.listedOnly), and any other record is left as it is. Reading every
+ * India page at every daily run came to about 3,500 requests a day, and from
+ * 16 Nov 2026 Workday answered every request with a challenge page.
+ */
+const WORKDAY_REREAD_EVERY_DAYS = 7;
+/** Records whose job counts as listed on the days its page isn't read */
+const WORKDAY_HELD_LIVE = new Set<ExternalJobState>([
+  ExternalJobState.ACTIVE,
+  ExternalJobState.HIDDEN_TEMP,
+]);
+/** Records still being decided (a cap, a review): their page is read at every run */
+const WORKDAY_READ_EVERY_RUN = new Set<ExternalJobState>([
+  ExternalJobState.STAGED,
+  ExternalJobState.QUARANTINED,
+  ExternalJobState.HELD,
+]);
+/** A page with no posting left is read again at the next run, not counted as listed. */
+const WORKDAY_GONE_TTL_S = 8 * 86_400;
 /** Far above any site seen (4,710 jobs in October 2026). */
 const WORKDAY_URLS_MAX = 20_000;
 /** Pages tried on an unclear place whose pages don't say where they are. */
@@ -594,6 +830,74 @@ function workdayPageInIndia(items: RawJob[]): boolean | null {
   return located.some((i) => locationsInIndia(i.fields.locations));
 }
 
+/** The day's number in India (days since 1970, IST): re-read days turn at midnight IST. */
+function istDayNumber(at: number): number {
+  return Math.floor((at + 330 * 60_000) / 86_400_000);
+}
+
+/**
+ * Whether `day` is the day of the week a held job is read again (its page on
+ * Workday, its details on Oracle): a day of its own, from its id's hash, so a
+ * board's reads spread over the week.
+ */
+export function weeklyReadDay(id: string, day: number): boolean {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < id.length; i++) {
+    hash ^= id.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return ((hash >>> 0) + day) % WORKDAY_REREAD_EVERY_DAYS === 0;
+}
+export const workdayRereadDay = weeklyReadDay;
+
+/** The board's records by job id; a connection test without a board holds none. */
+async function heldWorkdayJobs(ctx: FetchContext): Promise<Map<string, ExternalJobState>> {
+  const boardId = ctx.info.board?.id;
+  if (!boardId) return new Map();
+  const rows = await prisma.externalJobLink.findMany({
+    where: { sourceId: ctx.info.sourceId, boardId },
+    select: { externalId: true, state: true },
+  });
+  return new Map(rows.map((r) => [r.externalId, r.state]));
+}
+
+/** A read page's places, as kept for a job outside India that names no single place. */
+function placesOf(items: RawJob[]): RawLocation[] {
+  return items
+    .flatMap((i) => i.fields.locations ?? [])
+    .filter((l) => locationText(l))
+    .slice(0, 5)
+    .map((l) => ({
+      text: l.text ?? null,
+      city: l.city ?? null,
+      region: l.region ?? null,
+      country: l.country ?? null,
+    }));
+}
+
+/** Places kept by placesOf, or null when what was kept can't be read back. */
+function keptPlaces(raw: string | undefined): RawLocation[] | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed) || parsed.length === 0) return null;
+    const text = (v: unknown) => (typeof v === 'string' ? v : null);
+    const places = parsed.map((p) => {
+      const o = obj(p);
+      return {
+        text: text(o.text),
+        city: text(o.city),
+        region: text(o.region),
+        country: text(o.country),
+      };
+    });
+    // Kept because the page was outside India: anything else is read again
+    return places.some((l) => locationText(l)) && !locationsInIndia(places) ? places : null;
+  } catch {
+    return null;
+  }
+}
+
 async function* workday(ctx: FetchContext, boardKey: string): AsyncIterable<RawJob> {
   const [tenant, wd, site] = boardKey.split('|');
   if (!tenant || !wd || !site) {
@@ -604,9 +908,10 @@ async function* workday(ctx: FetchContext, boardKey: string): AsyncIterable<RawJ
   const host = `${tenant}.${wd}.myworkdayjobs.com`;
   // Some sites list only their newest 100 jobs, so closures come from each job's
   // own page (liveness), never from absence. The list has no dates, but every
-  // job's URL says where it is. All of Workday shares one request every 3 seconds,
-  // and most of a global employer's jobs aren't in India, so the URL decides which
-  // pages are read: India's first, so a cap or an item limit never costs them.
+  // job's URL says where it is. All of Workday shares one request every 10
+  // seconds, and most of a global employer's jobs aren't in India, so the URL
+  // decides which pages are read: India's first, so a cap or an item limit never
+  // costs them. A job we hold is read once a week (WORKDAY_REREAD_EVERY_DAYS).
   const sitemap = await workdaySitemap(ctx, tenant, wd, site);
   const inIndia: WorkdayPage[] = [];
   const unclearPlaces = new Map<string, WorkdayPage[]>();
@@ -629,13 +934,29 @@ async function* workday(ctx: FetchContext, boardKey: string): AsyncIterable<RawJ
   }
 
   let pagesLeft = WORKDAY_PAGES_PER_RUN;
+  const month = new Date().toISOString().slice(0, 7);
+  const held = await heldWorkdayJobs(ctx);
+  const today = istDayNumber(Date.now());
+  // Pages whose last read found no posting: read at every run until one comes
+  // back, never counted as listed (liveness closes the job meanwhile)
+  const goneKey = `ingest:workday:gone:${host}:${site}`;
+  const goneBefore = new Set(
+    held.size ? Object.keys(await redis.hgetall(goneKey).catch(() => ({}))) : []
+  );
   // The board names the employer: the page names a legal entity with an internal
   // code ("123 Cisco Systems (India) Private Limited"), a different one per country.
   const employer = (fromPage?: string | null) => ctx.info.board?.displayName ?? fromPage ?? tenant;
   const read = async (page: WorkdayPage): Promise<RawJob[]> => {
     pagesLeft--;
     const items = await readJobPage(ctx, page.url);
-    if (items === 'gone') return [];
+    if (items === 'gone') {
+      if (page.id && held.has(page.id)) {
+        await redis.hset(goneKey, page.id, String(today)).catch(() => {});
+        await redis.expire(goneKey, WORKDAY_GONE_TTL_S).catch(() => {});
+      }
+      return [];
+    }
+    if (page.id && goneBefore.has(page.id)) await redis.hdel(goneKey, page.id).catch(() => {});
     for (const item of items) {
       item.externalId = page.id ?? item.externalId ?? page.url;
       item.fields.companyName = employer(item.fields.companyName);
@@ -648,15 +969,48 @@ async function* workday(ctx: FetchContext, boardKey: string): AsyncIterable<RawJ
     return items;
   };
 
-  for (const page of inIndia) {
-    if (pagesLeft <= 0) break;
-    yield* await read(page);
+  /**
+   * A page that may be in India: read when the job is new to us, still being
+   * decided, due its weekly read, or gone at its last read; otherwise a live job
+   * counts as listed and any other record is left as it is. A held live job the
+   * run has no read left for counts as listed too: it is still on the list.
+   * `learn` sees what a read page held.
+   */
+  async function* take(
+    page: WorkdayPage,
+    learn?: (items: RawJob[]) => Promise<void>
+  ): AsyncIterable<RawJob> {
+    const state = page.id ? held.get(page.id) : undefined;
+    const due =
+      state === undefined ||
+      WORKDAY_READ_EVERY_RUN.has(state) ||
+      goneBefore.has(page.id!) ||
+      weeklyReadDay(page.id!, today);
+    if (due && pagesLeft > 0) {
+      const items = await read(page);
+      if (learn) await learn(items);
+      yield* items;
+    } else if (state !== undefined && WORKDAY_HELD_LIVE.has(state) && !goneBefore.has(page.id!)) {
+      yield {
+        externalId: page.id,
+        raw: { url: page.url },
+        fields: {
+          title: page.title,
+          companyName: employer(),
+          applyUrl: page.url,
+          sourceUrl: page.url,
+        },
+        listedOnly: true,
+      };
+    }
   }
+
+  for (const page of inIndia) yield* take(page);
   // An unclear place ("Greenville", "Shanghai") is one place: a job or two says
   // where it is, and the other jobs there need no request of their own. The answer
   // lasts the month, so a place costs one read a month, and a site with more places
   // than a run may read gets through them over several runs.
-  const placesKey = `ingest:workday:places:${new Date().toISOString().slice(0, 7)}:${host}:${site}`;
+  const placesKey = `ingest:workday:places:${month}:${host}:${site}`;
   const knownPlaces: Record<string, string> = await redis.hgetall(placesKey).catch(() => ({}));
   for (const [place, group] of unclearPlaces) {
     const known = knownPlaces[place];
@@ -678,18 +1032,46 @@ async function* workday(ctx: FetchContext, boardKey: string): AsyncIterable<RawJ
     if (inPlace === false) {
       elsewhere.push(...group.slice(next));
     } else if (inPlace === true) {
-      for (const page of group.slice(next)) {
-        if (pagesLeft <= 0) break;
-        yield* await read(page);
-      }
+      for (const page of group.slice(next)) yield* take(page);
     }
   }
+  // A job that names no single place ("Remote", "3 Locations") is read once: when
+  // its page puts it outside India, its places are kept for the month and it is
+  // counted below with the others outside India, without a request. Read at every
+  // run, these were most of the requests of big global sites (GE Vernova: about
+  // 140 of its 470 reads a run, Nov 2026).
+  const elsewhereKey = `ingest:workday:elsewhere:${month}:${host}:${site}`;
+  const keptElsewhere: Record<string, string> = noOnePlace.length
+    ? await redis.hgetall(elsewhereKey).catch(() => ({}))
+    : {};
+  const placedElsewhere: Array<{ page: WorkdayPage; places: RawLocation[] }> = [];
   for (const page of noOnePlace) {
-    if (pagesLeft <= 0) break;
-    yield* await read(page);
+    const places = page.id && !held.has(page.id) ? keptPlaces(keptElsewhere[page.id]) : null;
+    if (places) {
+      placedElsewhere.push({ page, places });
+      continue;
+    }
+    yield* take(page, async (items) => {
+      if (!page.id || held.has(page.id) || workdayPageInIndia(items) !== false) return;
+      await redis.hset(elsewhereKey, page.id, JSON.stringify(placesOf(items))).catch(() => {});
+      await redis.expire(elsewhereKey, WORKDAY_PLACES_TTL_S).catch(() => {});
+    });
   }
   if (pagesLeft <= 0) {
     ctx.log(`Read the ${WORKDAY_PAGES_PER_RUN} pages a run may: the rest wait for the next run`);
+  }
+  for (const { page, places } of placedElsewhere) {
+    yield {
+      externalId: page.id ?? page.url,
+      raw: { url: page.url },
+      fields: {
+        title: page.title,
+        companyName: employer(),
+        locations: places,
+        applyUrl: page.url,
+        sourceUrl: page.url,
+      },
+    };
   }
   // Counted as the site's jobs and dropped as outside India, without a request.
   for (const page of elsewhere) {

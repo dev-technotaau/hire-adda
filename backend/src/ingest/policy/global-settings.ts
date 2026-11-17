@@ -68,14 +68,20 @@ export const globalSettingsSchema = z.object({
     searchConsoleHealthy: z.boolean(),
   }),
   livenessBudgetPerDay: z.number().int().min(0).max(1_000_000),
-  /** Board discovery: employers' websites checked a day, in hourly batches; 0 stops it */
-  discoveryWebsitesPerDay: z.number().int().min(0).max(24_000),
+  /**
+   * Board discovery: employers' websites checked a day, in hourly batches; 0
+   * stops it. Each is a different employer's site, 16 at a time (discover.ts):
+   * about 50,000–70,000 a day can be done (owner decision, 18 Nov 2026: was at
+   * most 24,000, for 3.1 million employer websites).
+   */
+  discoveryWebsitesPerDay: z.number().int().min(0).max(200_000),
   /**
    * Board discovery: seeds whose names are tried against each public ATS API
-   * (Lever, Ashby, Greenhouse, Personio, Breezy) a day, in hourly batches, India
-   * seeds first; 0 stops it
+   * (Lever, Ashby, Greenhouse, Personio, Breezy, Workable) a day, in hourly
+   * batches, India seeds first; 0 stops it. The guesses share each ATS's pace
+   * with its sources' runs, so a high number slows those runs.
    */
-  discoveryNameProbesPerDay: z.number().int().min(0).max(24_000),
+  discoveryNameProbesPerDay: z.number().int().min(0).max(100_000),
   /** No scheduled run starts in quiet hours (IST); manual runs still do */
   quietHours: z.object({ enabled: z.boolean(), start: hhmm, end: hhmm }),
   /**

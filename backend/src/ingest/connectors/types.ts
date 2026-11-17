@@ -29,6 +29,12 @@ export interface FetchContext {
   ratePerMinute?: number | null;
   /** Stop yielding after this many items (the run is then not complete) */
   itemLimit?: number | null;
+  /**
+   * The connector couldn't list every open job (the source serves only so many
+   * rows of its list): the run is then not complete, so no job closes for
+   * being missing from it.
+   */
+  partialListing?: (reason: string) => void;
   log: (message: string) => void;
   /** Record a problem with one item or request (capped per code per run) */
   issue: (args: {

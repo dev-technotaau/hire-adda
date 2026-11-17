@@ -6,6 +6,7 @@ import logger from '../../config/logger';
 import { ingestHttp } from '../http/client';
 import { extractJobPostingNodes } from '../extract/jobposting-jsonld';
 import { getGlobalSettings } from '../policy/global-settings';
+import { resolveSourcePolicy, ttlHorizon } from '../policy/source-policy';
 import { ingestDeadLinkRate, livenessChecksTotal } from '../metrics';
 import { ingestLivenessQueue } from '../queues';
 import { ExternalCloseReason, closeRecord } from '../persist/lifecycle';
@@ -63,7 +64,10 @@ const GONE_TEXT =
  * closed and reopened in 30 days). The connectors read a page the same way
  * (readJobPage: no posting, gone).
  */
-function readsPostingPages(source: { kind: JobSourceKind; config: Prisma.JsonValue }): boolean {
+export function readsPostingPages(source: {
+  kind: JobSourceKind;
+  config: Prisma.JsonValue;
+}): boolean {
   if (source.kind === JobSourceKind.WORKDAY_SITEMAP) return true;
   if (source.kind !== JobSourceKind.JSONLD) return false;
   return (source.config as { mode?: unknown } | null)?.mode !== 'feed';
@@ -195,16 +199,55 @@ export async function checkLink(linkId: string): Promise<LivenessResult | null> 
       await queueLivenessCheck(link.id, 'confirm', RECHECK_AFTER_MS + 5 * 60_000);
     }
   } else {
-    await prisma.externalJobLink.update({
-      where: { id: link.id },
-      data: {
-        livenessStatus: outcome.result === 'LIVE' ? LivenessStatus.LIVE : LivenessStatus.ERROR,
-        lastLivenessAt: now,
-        ...(outcome.result === 'LIVE' ? { livenessGoneAt: null } : {}),
-      },
-    });
+    const data: Prisma.ExternalJobLinkUpdateInput = {
+      livenessStatus: outcome.result === 'LIVE' ? LivenessStatus.LIVE : LivenessStatus.ERROR,
+      lastLivenessAt: now,
+      ...(outcome.result === 'LIVE' ? { livenessGoneAt: null } : {}),
+    };
+    // The job's own page still carries it: that is a sighting, whatever the
+    // site's list says. A Workday sitemap of its newest 100 jobs stops listing
+    // open ones, and 567 Workday jobs closed as unseen in the week to 17 Nov 2026.
+    if (outcome.result === 'LIVE' && readsPostingPages(link.source)) {
+      const next = await horizonAfterCheck(link, now);
+      if (next && (!link.ttlExpiresAt || next.getTime() > link.ttlExpiresAt.getTime())) {
+        data.ttlExpiresAt = next;
+      }
+    }
+    await prisma.externalJobLink.update({ where: { id: link.id }, data });
   }
   return outcome.result;
+}
+
+/** The time-to-live a check that found the job on its page gives, under the source's policy. */
+async function horizonAfterCheck(
+  link: {
+    sourceId: string;
+    sourcePostedAt: Date | null;
+    sourceExpiresAt: Date | null;
+    firstSeenAt: Date;
+  },
+  now: Date
+): Promise<Date | null> {
+  const source = await prisma.jobSource.findUnique({
+    where: { id: link.sourceId },
+    include: { route: true },
+  });
+  if (!source) return null;
+  const settings = await getGlobalSettings();
+  const policy = resolveSourcePolicy({
+    category: source.category,
+    routeDefaults: source.route.defaults,
+    sourcePolicy: source.policy,
+    licence: { legalBasis: source.legalBasis, publicApiFullText: settings.publicApiFullText },
+    defaultWeight: settings.ranking.defaultExternalWeight,
+  });
+  return ttlHorizon({
+    postedAt: link.sourcePostedAt,
+    firstSeenAt: link.firstSeenAt,
+    deadline: link.sourceExpiresAt,
+    expiry: policy.expiry,
+    now,
+  });
 }
 
 /** Queue one check (deduplicated per record and hour). */

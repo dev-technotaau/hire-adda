@@ -99,6 +99,13 @@ export interface RawJob {
   /** The item as fetched, kept in the warehouse */
   raw: unknown;
   fields: RawJobFields;
+  /**
+   * The source still lists the job, but its details weren't read this run
+   * (Workday reads a known job's page once a week, not at every run). A live
+   * record of the run's board is kept as seen, as it stands; anything else is
+   * passed over, so a connector reads the details of every job it doesn't hold.
+   */
+  listedOnly?: boolean;
 }
 
 /** The single internal shape of a job (stored as the record's `normalised`). */
