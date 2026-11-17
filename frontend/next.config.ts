@@ -21,11 +21,12 @@ const STATIC_ASSET_CACHE = 'public, max-age=86400, stale-while-revalidate=604800
 const nextConfig: NextConfig = {
   reactCompiler: true,
   output: 'standalone',
-  // CI's Build step only (NEXT_SKIP_BUILD_TYPECHECK=1 in .github/workflows/
-  // ci.yml): its runner was killed for memory at `next build`'s "Running
-  // TypeScript" step twice in a row on 5–6 Nov 2026, and the job's own Type
-  // check step runs the same tsc right before. Every other build, the image CD
-  // ships included, still type-checks.
+  // Skipped (NEXT_SKIP_BUILD_TYPECHECK=1) where the types were checked just
+  // before, in a step of their own: CI's Build step (its Type check step runs
+  // tsc) and the image build (infra/docker/frontend.Dockerfile runs `next
+  // typegen` and tsc first). Checking again inside `next build` got the build
+  // killed for memory: CI's runner twice on 5–6 Nov 2026, CD's image build on
+  // 16 Nov. Any other build, a local one say, still type-checks.
   typescript: { ignoreBuildErrors: process.env.NEXT_SKIP_BUILD_TYPECHECK === '1' },
   // Loaded from node_modules at runtime rather than bundled: prom-client
   // (app/api/metrics) reads Node internals such as cluster and perf_hooks.

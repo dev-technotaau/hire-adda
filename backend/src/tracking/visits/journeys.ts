@@ -138,6 +138,9 @@ export function buildFlow(
   };
 }
 
+// Upper bounds, compared only in JS (the findIndex below). Never pass the last
+// one into SQL: a MAX_SAFE_INTEGER bound there overflows int4, which 500'd this
+// report on 16 Nov 2026 until the shared bucket SQL (landing.ts, pages.ts) changed.
 const TO_CONVERT: Array<[string, number]> = [
   ['Under 1 min', 60_000],
   ['1–5 min', 300_000],

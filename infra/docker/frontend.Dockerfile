@@ -96,10 +96,18 @@ ENV NODE_OPTIONS=--max-old-space-size=6144
 ARG SENTRY_RELEASE=
 ENV SENTRY_RELEASE=${SENTRY_RELEASE}
 
+# Type-checked here, in a step of its own, rather than inside `next build`:
+# Next checks the types while the compiled app is still in memory, and on 16 Nov
+# 2026 (00f18e39) that peak got CD's build killed for memory. `next typegen`
+# first writes the route types the build's own check would have used (the
+# page and layout validator included), so this covers the same ground; the
+# build below then skips its copy of the check (next.config.ts).
+RUN npx next typegen && npm run type-check
+
 # Sentry token mounted as secret, not baked into layer
 RUN --mount=type=secret,id=SENTRY_AUTH_TOKEN \
     SENTRY_AUTH_TOKEN=$(cat /run/secrets/SENTRY_AUTH_TOKEN 2>/dev/null) \
-    npm run build
+    NEXT_SKIP_BUILD_TYPECHECK=1 npm run build
 
 # Production Stage
 FROM node:24-alpine3.24 AS runner

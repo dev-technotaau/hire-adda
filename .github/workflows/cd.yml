@@ -98,6 +98,27 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
+      # A private repo's 2-core runner has about 7 GB of memory, and the frontend build
+      # now peaks past it: on 16 Nov 2026 (00f18e39) CI's runner was shut down at the
+      # end of `next build`, and CD's image build was killed in its type check. Swap
+      # turns a peak into a slower build instead of a killed one. A third of the
+      # temporary disk's free space, at most 10 GB, so the build's own files still fit;
+      # a runner where none can be added only warns.
+      - name: Add swap
+        run: |
+          free -h
+          avail=$(df -BG --output=avail /mnt 2>/dev/null | tail -1 | tr -dc '0-9') || true
+          size=$(( ${avail:-0} / 3 > 10 ? 10 : ${avail:-0} / 3 ))
+          if [ "$size" -ge 2 ] && sudo fallocate -l "${size}G" /mnt/build.swap \
+            && sudo chmod 600 /mnt/build.swap && sudo mkswap /mnt/build.swap > /dev/null \
+            && sudo swapon /mnt/build.swap; then
+            echo "Added ${size} GB of swap"
+          else
+            echo "::warning::No swap added (${avail} GB free on /mnt)"
+          fi
+          swapon --show
+          free -h
+
       - name: Login to GHCR
         uses: docker/login-action@v4
         with:

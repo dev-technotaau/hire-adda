@@ -452,7 +452,9 @@ export default function CreateUserModal({
 
           {/* An employer is made with their company, as at sign-up: checked against
             the companies already on Hire Adda, with the free employer plan. The
-            account type and the rest are theirs to fill in at onboarding. */}
+            account type and the rest are theirs to fill in at onboarding. The
+            backend requires the name for an employer (createUserSchema), so a
+            form without this field gets a 400. */}
           {creatingEmployer && (
             <Input
               label="Company name"
