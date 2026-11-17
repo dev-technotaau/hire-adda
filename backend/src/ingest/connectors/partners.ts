@@ -8,6 +8,7 @@ import { ashbyItem } from './ashby';
 import { readXmlFeed } from './xml-feed';
 import { AUTH_CREDENTIAL_FIELDS, authConfigSchema, authParts, withQuery } from '../mediums/auth';
 import { fieldMapSchema, type FieldMap } from '../mediums/field-map';
+import { reopenBudget } from '../policy/source-policy';
 import { readJobPage, sitemapUrls } from './jsonld';
 import {
   FetchError,
@@ -422,13 +423,6 @@ const ORACLE_ROWS_MAX = 10_000;
  * the next runs.
  */
 const ORACLE_DETAILS_PER_RUN = 1_000;
-/**
- * Closed jobs one run may read back, as a share of the board's live jobs: a
- * run that changes or closes 30% of them is held as suspect (runner/finalize.ts),
- * and the run's own changes need room too.
- */
-const ORACLE_REOPEN_SHARE = 0.2;
-const ORACLE_REOPEN_MIN = 10;
 /** A closed job comes back only this long after closing (persist/lifecycle.ts). */
 const ORACLE_REOPEN_WITHIN_MS = 30 * 86_400_000;
 /** Records under review: their details are read at every run. */
@@ -639,7 +633,9 @@ async function* oracle(
   }
 
   let left = ORACLE_DETAILS_PER_RUN;
-  let reopensLeft = Math.max(ORACLE_REOPEN_MIN, Math.floor(live * ORACLE_REOPEN_SHARE));
+  // Closed jobs read back so they can come back: each one that does counts
+  // toward the run's mass-change guard (runner/finalize.ts)
+  let reopensLeft = reopenBudget(live, ctx.info.massChangeSharePct);
   for (const { id, req } of reopen) {
     if (left <= 0 || reopensLeft <= 0) break;
     left--;

@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Copy, Mail, MoreHorizontal, X, type LucideIcon } from 'lucide-react';
 import BrandIcon, { type BrandIconName } from '@/components/common/BrandIcon';
+import { lockPageScroll } from '@/lib/scroll-lock';
 import {
   canUseShareSheet,
   registerJobShareDialog,
@@ -83,17 +84,18 @@ export default function JobShareDialog() {
       }
     };
     window.addEventListener('keydown', onKey, true);
-    // Whatever held the page still before (another dialog) holds it after
-    const overflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    // Counted, so another dialog's hold on the page outlasts this one (lib/scroll-lock.ts)
+    const unlockScroll = lockPageScroll();
     const frame = requestAnimationFrame(() =>
-      dialogRef.current?.querySelector<HTMLElement>('[data-share-first]')?.focus(),
+      dialogRef.current
+        ?.querySelector<HTMLElement>('[data-share-first]')
+        ?.focus({ preventScroll: true }),
     );
     return () => {
       cancelAnimationFrame(frame);
       window.removeEventListener('keydown', onKey, true);
-      document.body.style.overflow = overflow;
-      returnFocus.current?.focus?.();
+      unlockScroll();
+      returnFocus.current?.focus?.({ preventScroll: true });
     };
   }, [request, close]);
 

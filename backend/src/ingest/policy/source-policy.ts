@@ -499,6 +499,37 @@ export function ttlHorizon(args: {
 }
 
 /**
+ * The mass-change guard (runner/finalize.ts suspectReason) holds a run that
+ * would change or close more than `massChangeSharePct` of its scope's live
+ * jobs, once the scope has this many live jobs.
+ */
+export const MASS_CHANGE_MIN_LIVE = 10;
+/** Closed jobs a run may bring back where the guard doesn't apply */
+const REOPEN_MIN = 10;
+/** And at most this share of the live jobs (in %) where it does */
+const REOPEN_SHARE_PCT = 20;
+
+/**
+ * Closed jobs one run may bring back, from the live jobs its scope had at the
+ * start: the runner's closures by a rule (age, deadline), and the closed jobs
+ * Oracle reads back. Every reopening counts toward the mass-change guard, so a
+ * run reopens at most two thirds of the guard's share (20% by default), which
+ * leaves room for its own changes; the rest come back at the next runs. A flat
+ * minimum of 10 held every run of a Workable board with 19 live jobs (10 of 19
+ * is 53%; 18 Nov 2026).
+ */
+export function reopenBudget(
+  live: number,
+  massChangeSharePct: number = BASE.expiry.massChangeSharePct
+): number {
+  if (live < MASS_CHANGE_MIN_LIVE) return REOPEN_MIN;
+  // In thirds of a percent, so whole numbers stay whole: 30% × 2/3 in floating
+  // point is just under 20%, and would round 6 of 30 down to 5
+  const thirds = Math.min(REOPEN_SHARE_PCT * 3, massChangeSharePct * 2);
+  return Math.floor((live * thirds) / 300);
+}
+
+/**
  * Why an age setting can't stand, or null. A job admitted when up to
  * `maxAgeDays` old closes as soon as it is published when `hardMaxAgeDays` is
  * lower: on 17 Nov 2026 "Admit jobs posted within 240 days" over the default

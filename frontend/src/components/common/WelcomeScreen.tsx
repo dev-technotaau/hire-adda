@@ -42,6 +42,7 @@ import { ArrowRight } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { useAuthStore } from '@/store/auth.store';
 import { wasOnboardingSkipped } from '@/hooks/use-onboarding';
+import { lockPageScroll } from '@/lib/scroll-lock';
 import type { Role } from '@/types/auth';
 
 const STORAGE_KEY_PREFIX = 'ha_welcomed';
@@ -387,7 +388,8 @@ export default function WelcomeScreen() {
       : confetti;
 
     const stopConfetti = fireConfettiCelebration(fire);
-    document.body.style.overflow = 'hidden';
+    // The page behind stays where it is, sticky header included (lib/scroll-lock.ts)
+    const unlockScroll = lockPageScroll();
 
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') handleDismiss();
@@ -400,7 +402,7 @@ export default function WelcomeScreen() {
 
     return () => {
       stopConfetti();
-      document.body.style.overflow = '';
+      unlockScroll();
       document.removeEventListener('keydown', onKey);
       window.clearTimeout(timer);
     };

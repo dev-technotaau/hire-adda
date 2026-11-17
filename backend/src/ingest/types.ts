@@ -228,6 +228,11 @@ export interface ConnectorRunInfo {
   config: Record<string, unknown>;
   /** Decrypted credentials, when the source has any */
   credentials: Record<string, string> | null;
+  /**
+   * The run's mass-change share (policy expiry): a connector that reads closed
+   * jobs back so they can come back keeps under it (Oracle; reopenBudget)
+   */
+  massChangeSharePct?: number;
   board: {
     id: string;
     boardKey: string;

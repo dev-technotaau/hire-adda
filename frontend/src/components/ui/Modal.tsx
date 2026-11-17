@@ -7,6 +7,7 @@ import { X } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import Tooltip from './Tooltip';
 import { noteWindowOpened } from '@/lib/analytics/page-tracker';
+import { lockPageScroll } from '@/lib/scroll-lock';
 
 type ModalSize = 'sm' | 'md' | 'lg' | 'xl' | 'full';
 
@@ -105,19 +106,20 @@ function Modal({
     };
 
     document.addEventListener('keydown', onKeyDown);
-    document.body.style.overflow = 'hidden';
+    // The page behind stays where it is, sticky header and sidebar included
+    const unlockScroll = lockPageScroll();
 
     // Focus the dialog only on initial open
     requestAnimationFrame(() => {
-      dialogRef.current?.focus();
+      dialogRef.current?.focus({ preventScroll: true });
     });
 
     return () => {
       document.removeEventListener('keydown', onKeyDown);
-      document.body.style.overflow = '';
-      // Restore focus on close
+      unlockScroll();
+      // Restore focus on close, without scrolling the page to it
       if (previousFocusRef.current) {
-        previousFocusRef.current.focus();
+        previousFocusRef.current.focus({ preventScroll: true });
         previousFocusRef.current = null;
       }
     };

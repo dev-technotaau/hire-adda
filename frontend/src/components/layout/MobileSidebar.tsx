@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation';
 import { X, LogOut } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { cn } from '@/lib/utils';
+import { lockPageScroll } from '@/lib/scroll-lock';
 import { useAuth } from '@/hooks/use-auth';
 import { useUIStore } from '@/store/ui.store';
 import { ROLE_DASHBOARDS } from '@/constants/routes';
@@ -104,14 +105,9 @@ export default function MobileSidebar() {
     return () => document.removeEventListener('keydown', handler);
   }, [sidebarOpen, setSidebarOpen]);
 
-  // Body scroll lock
+  // The page behind stays put while the drawer is open (lib/scroll-lock.ts)
   useEffect(() => {
-    if (sidebarOpen) {
-      document.body.style.overflow = 'hidden';
-      return () => {
-        document.body.style.overflow = '';
-      };
-    }
+    if (sidebarOpen) return lockPageScroll();
   }, [sidebarOpen]);
 
   return (

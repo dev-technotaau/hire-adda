@@ -5,11 +5,15 @@
  */
 const boards = jest.fn();
 const createSeed = jest.fn();
+const markSeeds = jest.fn();
 
 jest.mock('../../../config/prisma', () => ({
   prisma: {
     jobSourceBoard: { findMany: (...args: unknown[]) => boards(...args) },
-    ingestDiscoverySeed: { create: (...args: unknown[]) => createSeed(...args) },
+    ingestDiscoverySeed: {
+      create: (...args: unknown[]) => createSeed(...args),
+      updateMany: (...args: unknown[]) => markSeeds(...args),
+    },
   },
 }));
 jest.mock('../../../config/logger', () => ({
@@ -20,11 +24,13 @@ jest.mock('../../../config/logger', () => ({
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import { Prisma } from '@prisma/client';
 import type { BoardRef } from '../../types';
 import type { FetchContext } from '../types';
 import {
   MIN_PARTIAL_FEED_BYTES,
   WORKABLE_SEARCH_SITEMAP,
+  seedFromIndiaSearch,
   tallyFeed,
   workableConnector,
   workableSearchCompanies,
@@ -32,6 +38,7 @@ import {
 
 beforeEach(() => {
   createSeed.mockReset().mockResolvedValue({});
+  markSeeds.mockReset().mockResolvedValue({ count: 1 });
 });
 
 /** Two jobs of a Workable India search page, as its job list carries them */
@@ -52,6 +59,44 @@ describe("Workable's India search", () => {
       { name: 'Mrsool', website: 'https://mrsool.co/' },
       { name: 'PriceLabs', website: 'http://pricelabs.co' },
     ]);
+  });
+
+  it("marks an employer it already knows for Workable's name probes, name and origin kept", async () => {
+    createSeed.mockImplementation(async ({ data }: { data: { domain: string } }) => {
+      if (data.domain === 'pricelabs.co') {
+        throw new Prisma.PrismaClientKnownRequestError('Unique constraint failed', {
+          code: 'P2002',
+          clientVersion: 'test',
+        });
+      }
+      return {};
+    });
+    const log = jest.fn();
+    const ctx = {
+      http: {
+        request: async (url: string) =>
+          url === WORKABLE_SEARCH_SITEMAP
+            ? { outcome: 'ok', status: 200, body: SEARCH_SITEMAP, bytes: SEARCH_SITEMAP.length }
+            : { outcome: 'ok', status: 200, body: SEARCH_PAGE, bytes: SEARCH_PAGE.length },
+      },
+      log,
+      observe: jest.fn(),
+    } as unknown as FetchContext;
+    await seedFromIndiaSearch(ctx);
+    expect(createSeed.mock.calls[0][0].data).toMatchObject({
+      name: 'Mrsool',
+      origin: 'workable-search',
+      workableListedAt: expect.any(Date),
+    });
+    expect(markSeeds).toHaveBeenCalledTimes(1);
+    expect(markSeeds).toHaveBeenCalledWith({
+      where: { domain: 'pricelabs.co' },
+      data: { workableListedAt: expect.any(Date) },
+    });
+    expect(log).toHaveBeenCalledWith(
+      "Workable's India search: 1 pages, 2 employers, 1 new discovery seeds, " +
+        "1 known ones marked for Workable's name probes"
+    );
   });
 });
 
@@ -146,10 +191,12 @@ describe('Workable discovery', () => {
         domain: 'mrsool.co',
         scope: 'INDIA',
         origin: 'workable-search',
+        workableListedAt: expect.any(Date),
       },
     });
     expect(log).toHaveBeenCalledWith(
-      "Workable's India search: 1 pages, 2 employers, 2 new discovery seeds"
+      "Workable's India search: 1 pages, 2 employers, 2 new discovery seeds, " +
+        "0 known ones marked for Workable's name probes"
     );
     // The download is removed after it is read
     expect(fs.readdirSync(workDir)).toEqual([]);

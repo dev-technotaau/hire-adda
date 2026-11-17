@@ -151,6 +151,7 @@ export async function loadRunContext(
             ...(decryptCredentials(board.credentialsEnc) ?? {}),
           }
         : decryptCredentials(source.credentialsEnc),
+      massChangeSharePct: policy.expiry.massChangeSharePct,
       board: board
         ? {
             id: board.id,

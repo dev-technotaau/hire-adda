@@ -221,10 +221,39 @@ describe('Oracle Recruiting lists', () => {
     const { ctx } = context(site);
     const items = await read(ctx);
     const reread = items.filter((i) => i.externalId?.startsWith('C') && !i.listedOnly);
-    // 20% of the live jobs (at least 10): under the guard that holds a run changing 30%
-    expect(reread).toHaveLength(Math.max(10, Math.floor(live.length * 0.2)));
+    // 20% of the live jobs: under the guard that holds a run changing 30%
+    expect(reread).toHaveLength(Math.floor(live.length * 0.2));
     // Closed over 30 days ago: it can't come back, so it isn't read
     expect(items.find((i) => i.externalId === 'OLD')).toBeUndefined();
+  });
+
+  it("reads few enough back on a small board that the guard doesn't hold its run", async () => {
+    // 19 live jobs: 10 back at once is 53%, over the guard's 30% (18 Nov 2026)
+    const live = Array.from({ length: 60 }, (_, i) => ({
+      externalId: `L${i}`,
+      state: 'ACTIVE',
+      contentHash: 'h',
+      closedAt: null,
+      jobPostId: `j${i}`,
+    }))
+      .filter((r) => !weeklyReadDay(r.externalId, today))
+      .slice(0, 19);
+    const closed = Array.from({ length: 15 }, (_, i) => ({
+      externalId: `C${i}`,
+      state: 'CLOSED',
+      contentHash: 'h',
+      closedAt: new Date(Date.now() - 3 * DAY),
+      jobPostId: `jc${i}`,
+    }));
+    findLinks.mockResolvedValue([...live, ...closed]);
+    const site = oracleSite({
+      pages: [[...live, ...closed].map((r) => india(r.externalId))],
+      total: live.length + closed.length,
+    });
+    const { ctx } = context(site);
+    const items = await read(ctx);
+    expect(live).toHaveLength(19);
+    expect(items.filter((i) => i.externalId?.startsWith('C') && !i.listedOnly)).toHaveLength(3);
   });
 
   it('keeps a held job by its place when its details fail, and skips a new one', async () => {

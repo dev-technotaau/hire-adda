@@ -11,7 +11,7 @@ import { prisma } from '../../config/prisma';
 import { redis } from '../../config/redis';
 import logger from '../../config/logger';
 import type { FieldPolicy } from '../policy/field-policy';
-import type { SourcePolicy } from '../policy/source-policy';
+import { MASS_CHANGE_MIN_LIVE, type SourcePolicy } from '../policy/source-policy';
 import {
   ExternalCloseReason,
   SoftHideReason,
@@ -108,7 +108,7 @@ export function suspectReason(g: GuardInput): string | null {
       }
     }
   }
-  if (g.liveAtStart >= 10) {
+  if (g.liveAtStart >= MASS_CHANGE_MIN_LIVE) {
     const share = ((g.liveChanges + g.wouldClose) / g.liveAtStart) * 100;
     if (share > g.policy.expiry.massChangeSharePct) {
       return `The run would change or close ${g.liveChanges + g.wouldClose} of ${g.liveAtStart} live jobs (${Math.round(share)}%)`;

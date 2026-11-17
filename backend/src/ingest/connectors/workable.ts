@@ -99,8 +99,13 @@ export function workableSearchCompanies(html: string): Array<{ name: string; web
   return [...out.values()];
 }
 
-/** Read Workable's India search pages and file their employers as discovery seeds. */
-async function seedFromIndiaSearch(ctx: FetchContext): Promise<void> {
+/**
+ * Read Workable's India search pages and file their employers as discovery
+ * seeds, each marked as listed (`workableListedAt`): Workable's name probes try
+ * only these employers (discovery/discover.ts PACED_PROBES). One already known
+ * by its website is marked too.
+ */
+export async function seedFromIndiaSearch(ctx: FetchContext): Promise<void> {
   const map = await ctx.http.request(WORKABLE_SEARCH_SITEMAP, {
     accept: 'application/xml,text/xml',
     maxBytes: 20 * 1024 * 1024,
@@ -130,6 +135,8 @@ async function seedFromIndiaSearch(ctx: FetchContext): Promise<void> {
     for (const c of workableSearchCompanies(page.body)) companies.set(c.name.toLowerCase(), c);
   }
   let added = 0;
+  let known = 0;
+  const listedAt = new Date();
   for (const c of companies.values()) {
     const { website, domain } = normaliseSeedWebsite(c.website);
     if (!website || !domain || detectJobBoard(website)) continue;
@@ -141,16 +148,23 @@ async function seedFromIndiaSearch(ctx: FetchContext): Promise<void> {
           domain,
           scope: 'INDIA',
           origin: 'workable-search',
+          workableListedAt: listedAt,
         },
       });
       added++;
     } catch (err) {
-      // A website already known (P2002) stays as it is
       if (!(err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002')) throw err;
+      // A website already known keeps its name and origin, and is marked as listed
+      const marked = await prisma.ingestDiscoverySeed.updateMany({
+        where: { domain },
+        data: { workableListedAt: listedAt },
+      });
+      known += marked.count;
     }
   }
   ctx.log(
-    `Workable's India search: ${pages.length} pages, ${companies.size} employers, ${added} new discovery seeds`
+    `Workable's India search: ${pages.length} pages, ${companies.size} employers, ` +
+      `${added} new discovery seeds, ${known} known ones marked for Workable's name probes`
   );
 }
 

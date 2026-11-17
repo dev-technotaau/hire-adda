@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, FileText, Shield, ChevronUp } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { lockPageScroll } from '@/lib/scroll-lock';
 import Tooltip from '@/components/ui/Tooltip';
 
 type LegalType = 'terms' | 'privacy';
@@ -179,19 +180,19 @@ export default function LegalModal({ isOpen, onClose, type }: LegalModalProps) {
   }, []);
 
   useEffect(() => {
-    if (isOpen) {
-      previousFocusRef.current = document.activeElement as HTMLElement;
-      document.addEventListener('keydown', handleEscape);
-      document.addEventListener('keydown', handleTab);
-      document.body.style.overflow = 'hidden';
-      requestAnimationFrame(() => dialogRef.current?.focus());
-    }
+    if (!isOpen) return;
+    previousFocusRef.current = document.activeElement as HTMLElement;
+    document.addEventListener('keydown', handleEscape);
+    document.addEventListener('keydown', handleTab);
+    // The page behind stays where it is, sticky header included (lib/scroll-lock.ts)
+    const unlockScroll = lockPageScroll();
+    requestAnimationFrame(() => dialogRef.current?.focus({ preventScroll: true }));
     return () => {
       document.removeEventListener('keydown', handleEscape);
       document.removeEventListener('keydown', handleTab);
-      document.body.style.overflow = '';
+      unlockScroll();
       if (previousFocusRef.current) {
-        previousFocusRef.current.focus();
+        previousFocusRef.current.focus({ preventScroll: true });
         previousFocusRef.current = null;
       }
     };

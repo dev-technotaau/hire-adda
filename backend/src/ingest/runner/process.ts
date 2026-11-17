@@ -42,7 +42,7 @@ import {
   republishRecord,
   type ReopenSighting,
 } from '../persist/lifecycle';
-import { ttlHorizon } from '../policy/source-policy';
+import { reopenBudget, ttlHorizon } from '../policy/source-policy';
 import { companyForPublish } from '../warehouse/actions';
 import { publishedOverCheck } from '../warehouse/published-over';
 import { admitSeoMode } from '../seo/ramp';
@@ -116,15 +116,6 @@ const LISTED_NOT_LIVE: ExternalJobState[] = [
   ExternalJobState.DUPLICATE,
   ExternalJobState.REJECTED,
 ];
-/**
- * Jobs closed by a rule they no longer meet (their age, their deadline) that
- * one run may bring back, as a share of the scope's live jobs: a run changing
- * 30% of them is held as suspect (finalize.ts), and raising the hard maximum
- * age on 17 Nov 2026 would have reopened up to twice a board's live jobs at
- * once. The rest come back at the next runs, still listed.
- */
-const RULE_REOPEN_SHARE = 0.2;
-const RULE_REOPEN_MIN = 10;
 /** Last-seen is written at most this often for an unchanged record. */
 const SEEN_WRITE_EVERY_MS = 30 * 60_000;
 const TTL_ROLL_WITHIN_MS = 48 * 60 * 60_000;
@@ -187,7 +178,12 @@ export class ItemProcessor {
   private readonly taken = new Set<string>();
   readonly unmappedCounts: Record<string, Record<string, number>> = {};
   private caps!: CapTracker;
-  /** Closures by a rule this run may still undo (init sets it; RULE_REOPEN_SHARE) */
+  /**
+   * Closures by a rule (age, deadline) this run may still undo; init sets it
+   * (reopenBudget). Raising the hard maximum age on 17 Nov 2026 would have
+   * reopened up to twice a board's live jobs at once: the rest come back at
+   * the next runs, still listed.
+   */
   private ruleReopensLeft = Number.POSITIVE_INFINITY;
   private readonly nctx: NormaliseContext;
   private readonly now = new Date();
@@ -226,12 +222,12 @@ export class ItemProcessor {
         state: { in: LIVE },
       },
     });
-    this.ruleReopensLeft = Math.max(RULE_REOPEN_MIN, Math.floor(live * RULE_REOPEN_SHARE));
+    this.ruleReopensLeft = reopenBudget(live, this.ctx.policy.expiry.massChangeSharePct);
   }
 
   /**
    * Whether a closed record comes back at this sighting (isReopenable): a
-   * closure by a rule only within the run's share (RULE_REOPEN_SHARE).
+   * closure by a rule only within the run's budget (reopenBudget).
    */
   private mayReopen(link: ExternalJobLink, job: NormalisedJob): boolean {
     if (!isReopenable(link, this.sighting(job, link))) return false;

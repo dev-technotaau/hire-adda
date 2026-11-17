@@ -9665,11 +9665,15 @@ model IngestDiscoverySeed {
   /// Source kinds whose public API was probed with this name
   probedKinds       String[]  @default([])
   lastProbeAt       DateTime?
+  /// When Workable's own India job search last listed this employer
+  /// (connectors/workable.ts): Workable name probes try only these
+  workableListedAt  DateTime?
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
 
   @@index([lastFingerprintAt])
   @@index([origin])
+  @@index([workableListedAt])
 }
 
 /// An official page the government-notice change-watcher reads (free-routes

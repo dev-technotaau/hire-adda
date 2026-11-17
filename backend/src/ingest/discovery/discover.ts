@@ -5,7 +5,7 @@ import logger from '../../config/logger';
 import { withLock } from '../../utils/distributed-lock';
 import { ingestHttp } from '../http/client';
 import { connectorFor, legalGate } from '../connectors/registry';
-import type { FetchContext } from '../connectors/types';
+import { FetchError, type FetchContext } from '../connectors/types';
 import type { BoardRef, RawJob } from '../types';
 import { isIndiaJob } from '../geo/india-location';
 import { loadBlocklist } from '../pipeline/blocklist';
@@ -52,7 +52,7 @@ export const ATS_SOURCE_KIND: Partial<Record<AtsKind, JobSourceKind>> = {
  * Kinds whose public API answers a board-name guess cheaply. Workable joined
  * on 17 Nov 2026: its feed is cut before its newest jobs, and its India search
  * names employers but not their accounts (connectors/workable.ts), so a guess
- * of the account from the name is the way to them.
+ * of the account from the name is the way to them (paced: PACED_PROBES).
  */
 export const NAME_PROBE_KINDS = new Set<JobSourceKind>([
   JobSourceKind.LEVER,
@@ -62,6 +62,55 @@ export const NAME_PROBE_KINDS = new Set<JobSourceKind>([
   JobSourceKind.BREEZY,
   JobSourceKind.WORKABLE_FEED,
 ]);
+
+/**
+ * Name probes that wait between guesses, take a few employers a batch, and only
+ * those a platform's own search listed. Workable's first batch (17 Nov 2026) sent
+ * 47 guesses in a minute, most of them 404s; Workable answered 429, its host
+ * circuit opened and every Workable board run failed for the next 15 minutes
+ * (it serves our board runs about 8 requests a minute). So a Workable guess goes
+ * every 30 seconds, 20 employers a batch (about 20 minutes), and only for the
+ * employers its India job search listed, who post on Workable. The wait is the
+ * probe's own, so each request still takes one ordinary slot of the host's pace
+ * (http/pacing.ts) and board runs never queue behind it.
+ */
+export const PACED_PROBES: Partial<
+  Record<
+    JobSourceKind,
+    { gapMs: number; seedsPerBatch: number; seeds: Prisma.IngestDiscoverySeedWhereInput }
+  >
+> = {
+  [JobSourceKind.WORKABLE_FEED]: {
+    gapMs: 30_000,
+    seedsPerBatch: 20,
+    seeds: { workableListedAt: { not: null } },
+  },
+};
+
+/**
+ * Why a failed guess told nothing about the board, or null when it did (no such
+ * board, or a reply that isn't one). A refusal (429, an open circuit, a
+ * challenge) or a host not reached is no answer: the employer stays untried.
+ */
+export function probeUnanswered(err: unknown): string | null {
+  if (!(err instanceof FetchError)) return err instanceof Error ? err.message : String(err);
+  switch (err.outcome) {
+    case 'not_found':
+    case 'parse_error':
+    case 'empty':
+    case 'too_large':
+    case 'unsafe_host':
+      return null;
+    case 'http_error':
+      return err.status >= 400 && err.status < 500 && ![403, 408, 429].includes(err.status)
+        ? null
+        : err.message;
+    default:
+      return err.message;
+  }
+}
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 const POSTS_FOR_OTHERS =
   /\b(staffing|recruit(ment|ing|ers?)?|placements?|manpower|hr\s+(services|solutions|consult\w*)|talent\s+(solutions|acquisition|partners)|consultan(cy|ts)|outsourcing|executive\s+search|headhunt\w*|jobs?\s+(portal|platform|board)|hiring\s+platform|apna|weekday|cutshort|instahyre|hirect|foundit|naukri|workindia|quess|teamlease|randstad|adecco|ciel\s+hr)\b/i;
@@ -83,7 +132,11 @@ function silentContext(info: FetchContext['info'], workDir: string): FetchContex
   };
 }
 
-/** Read a board once to count its India jobs (and those posted within the window). */
+/**
+ * Read a board once to count its India jobs (and those posted within the
+ * window). `unanswered` says why the platform gave no answer at all
+ * (probeUnanswered): nothing is known about the board then.
+ */
 export async function probeBoardCounts(
   kind: JobSourceKind,
   boardKey: string,
@@ -96,6 +149,7 @@ export async function probeBoardCounts(
   india: number;
   freshIndia: number;
   displayName?: string | null;
+  unanswered?: string;
 }> {
   const connector = connectorFor(kind);
   const ctx = silentContext(
@@ -143,8 +197,15 @@ export async function probeBoardCounts(
       if (total >= 3000) break;
     }
     return { found: true, total, india, freshIndia, displayName };
-  } catch {
-    return { found: false, total: 0, india: 0, freshIndia: 0 };
+  } catch (err) {
+    const unanswered = probeUnanswered(err);
+    return {
+      found: false,
+      total: 0,
+      india: 0,
+      freshIndia: 0,
+      ...(unanswered ? { unanswered } : {}),
+    };
   }
 }
 
@@ -470,7 +531,11 @@ async function fingerprintBatch(
 /**
  * Name probes for one source's ATS: each seed's likely board names against
  * the public API. A board that answers with jobs is filed as a candidate,
- * with its India counts. Paced by the HTTP client, a batch per run.
+ * with its India counts. Paced by the HTTP client, a batch per run; some
+ * platforms more slowly, and only for the employers they list (PACED_PROBES).
+ * A guess the platform doesn't answer (a 429, an open circuit) ends the batch
+ * and leaves that employer untried: on 17 Nov 2026 Workable's refusals marked
+ * about 1,225 employers as tried that it was never asked about.
  */
 export async function nameProbeBoards(args: {
   sourceId: string;
@@ -479,12 +544,19 @@ export async function nameProbeBoards(args: {
   config: Record<string, unknown>;
   workDir: string;
   batch?: number;
+  /** The wait between a paced platform's guesses (tests) */
+  gapMs?: number;
 }): Promise<number> {
   if (!NAME_PROBE_KINDS.has(args.kind)) return 0;
   const variants =
     args.kind === JobSourceKind.PERSONIO || args.kind === JobSourceKind.BREEZY ? 1 : 2;
-  const take = args.batch ?? 100;
-  const pending = { NOT: { probedKinds: { has: args.kind } } };
+  const paced = PACED_PROBES[args.kind];
+  const take = Math.min(args.batch ?? 100, paced?.seedsPerBatch ?? Number.POSITIVE_INFINITY);
+  const gapMs = args.gapMs ?? paced?.gapMs ?? 0;
+  const pending: Prisma.IngestDiscoverySeedWhereInput = {
+    NOT: { probedKinds: { has: args.kind } },
+    ...(paced?.seeds ?? {}),
+  };
   // India's employers first (owner decision, 5 Nov 2026): three in four of the
   // census's have no website to fingerprint, so a name is their only way in.
   const india = await prisma.ingestDiscoverySeed.findMany({
@@ -504,9 +576,17 @@ export async function nameProbeBoards(args: {
         ]
       : india;
   let created = 0;
+  let guesses = 0;
+  let unanswered: string | null = null;
   for (const seed of seeds) {
     for (const guess of slugVariants(seed.name).slice(0, variants)) {
+      if (gapMs > 0 && guesses > 0) await sleep(gapMs);
+      guesses++;
       const counts = await probeBoardCounts(args.kind, guess, args, args.workDir);
+      if (counts.unanswered) {
+        unanswered = counts.unanswered;
+        break;
+      }
       if (!counts.found || counts.total === 0) continue;
       const outcome = await upsertDiscoveredBoard(args.sourceId, {
         boardKey: guess,
@@ -518,6 +598,15 @@ export async function nameProbeBoards(args: {
         freshIndiaJobs: counts.freshIndia,
       });
       if (outcome === 'created') created++;
+      break;
+    }
+    if (unanswered) {
+      // This employer stays untried, and the rest wait for the next batch
+      logger.info('Name probes stopped: the platform gave no answer', {
+        source: args.sourceKey,
+        reason: unanswered,
+        tried: guesses,
+      });
       break;
     }
     await prisma.ingestDiscoverySeed.update({

@@ -2,7 +2,7 @@
  * Jobs closed by a rule they no longer meet come back when seen again, a share
  * of the board's live jobs a run: on 17 Nov 2026 raising the hard maximum age
  * would have reopened up to twice a board's live jobs in one run, and a run
- * changing 30% of them is held as suspect.
+ * changing 30% of them is held as suspect (policy/source-policy.ts reopenBudget).
  */
 const findMany = jest.fn();
 const update = jest.fn();
@@ -143,8 +143,29 @@ beforeEach(() => {
 
 describe('closures by a rule, seen again', () => {
   it('reopens them a share of the live jobs a run, and the rest at later runs', async () => {
-    count.mockResolvedValue(30); // 20% of 30 is 6: at least 10
+    count.mockResolvedValue(30); // 20% of 30
     const ids = Array.from({ length: 15 }, (_, i) => `A${i}`);
+    findMany.mockResolvedValue(ids.map((id) => closed(id, 'MAX_AGE')));
+    const p = processor();
+    await p.init();
+    await p.processBatch(ids.map(raw));
+    expect(reopened()).toHaveLength(6);
+  });
+
+  it("reopens few enough on a small board that the guard doesn't hold its run", async () => {
+    // 18 Nov 2026: a Workable board with 19 live jobs reopened 10 (53%), held every run
+    count.mockResolvedValue(19);
+    const ids = Array.from({ length: 10 }, (_, i) => `W${i}`);
+    findMany.mockResolvedValue(ids.map((id) => closed(id, 'MAX_AGE')));
+    const p = processor();
+    await p.init();
+    await p.processBatch(ids.map(raw));
+    expect(reopened()).toHaveLength(3);
+  });
+
+  it('reopens up to ten where too few jobs are live for the guard to apply', async () => {
+    count.mockResolvedValue(4);
+    const ids = Array.from({ length: 15 }, (_, i) => `T${i}`);
     findMany.mockResolvedValue(ids.map((id) => closed(id, 'MAX_AGE')));
     const p = processor();
     await p.init();

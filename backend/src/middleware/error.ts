@@ -19,7 +19,56 @@ export class AppError extends Error {
 import type { Request, Response, NextFunction } from 'express';
 import { Prisma } from '@prisma/client';
 import { uniqueViolationFields } from '../utils/prisma-errors';
+import { isDatabaseUnavailable } from '../utils/db-unavailable';
 import logger from '../config/logger';
+
+/** How long a 503's client is told to wait before trying again (seconds) */
+const RETRY_AFTER_S = 10;
+/** A pod tells Sentry (and its log) the database can't be reached at most this often */
+const DB_UNAVAILABLE_REPORT_MS = 60_000;
+let dbUnavailableReportedAt = 0;
+let dbUnavailableRequests = 0;
+
+/**
+ * One grouped Sentry warning a minute while the database can't be reached
+ * (utils/db-unavailable), with the requests answered 503 since the last one.
+ * Sentry's own handler leaves these errors out (instrument.ts).
+ */
+function reportDatabaseUnavailable(req: Request, err: Error): void {
+  dbUnavailableRequests++;
+  const now = Date.now();
+  if (now - dbUnavailableReportedAt < DB_UNAVAILABLE_REPORT_MS) return;
+  const requests = dbUnavailableRequests;
+  dbUnavailableReportedAt = now;
+  dbUnavailableRequests = 0;
+  // Prisma's message starts with the invocation; the reason is its last line
+  const reason =
+    String(err.message ?? '')
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .pop() ?? '';
+  const route = `${req.baseUrl ?? ''}${req.route?.path ?? req.path ?? ''}`;
+  logger.warn('The database could not be reached: requests answered 503', {
+    requests,
+    route,
+    reason,
+  });
+  // Loaded when needed, as utils/sentry-billing.ts does: every module imports AppError from here
+  void (async () => {
+    try {
+      const Sentry = await import('@sentry/node');
+      Sentry.captureMessage('Database unreachable: API requests answered 503', {
+        level: 'warning',
+        fingerprint: ['database-unavailable'],
+        tags: { route },
+        extra: { requests, reason },
+      });
+    } catch {
+      /* Sentry optional */
+    }
+  })();
+}
 
 /**
  * Transform Prisma-specific errors into user-friendly AppError instances
@@ -124,6 +173,16 @@ const isPrismaError = (err: Error): boolean => {
 };
 
 export const errorHandler = (err: any, req: Request, res: Response, _next: NextFunction) => {
+  // A database that can't be reached for a while (Postgres restarting): a
+  // 503 the client can retry, not a 500 (17 Nov 2026)
+  if (isDatabaseUnavailable(err)) {
+    reportDatabaseUnavailable(req, err);
+    err = new AppError(
+      'The service is briefly unavailable. Please try again in a few seconds.',
+      503,
+      'DB_UNAVAILABLE'
+    );
+  }
   // Transform Prisma errors into AppErrors
   if (isPrismaError(err)) {
     const prismaError = handlePrismaError(err);
@@ -182,8 +241,17 @@ export const errorHandler = (err: any, req: Request, res: Response, _next: NextF
    */
   const details = (err as AppError & { details?: unknown }).details;
 
+  // A 503 says when to come back: browsers, crawlers and the BFF retry rather
+  // than treat the page as gone
+  const retryLater = () => {
+    if (statusCode === 503 && !res.getHeader('Retry-After')) {
+      res.setHeader('Retry-After', String(RETRY_AFTER_S));
+    }
+  };
+
   if (process.env.NODE_ENV === 'development') {
     logger.error(`[${requestId}] Error: ${err.message}`, err);
+    retryLater();
     res.status(statusCode).json({
       success: false,
       error: {
@@ -198,6 +266,7 @@ export const errorHandler = (err: any, req: Request, res: Response, _next: NextF
   } else {
     // Production
     if (err.isOperational) {
+      retryLater();
       res.status(statusCode).json({
         success: false,
         error: {

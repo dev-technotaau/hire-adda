@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { usePathname } from 'next/navigation';
 import Lenis from 'lenis';
+import { registerSmoothScroll } from '@/lib/scroll-lock';
 
 /**
  * Global smooth scroll provider using Lenis.
@@ -52,6 +53,8 @@ export default function SmoothScroll({ children }: { children: React.ReactNode }
     });
 
     lenisRef.current = lenis;
+    // Paused while a dialog locks the page (lib/scroll-lock.ts)
+    registerSmoothScroll(lenis);
 
     function raf(time: number) {
       lenis.raf(time);
@@ -90,6 +93,7 @@ export default function SmoothScroll({ children }: { children: React.ReactNode }
     };
 
     return () => {
+      registerSmoothScroll(null);
       lenis.destroy();
       lenisRef.current = null;
       Element.prototype.scrollIntoView = originalScrollIntoView;

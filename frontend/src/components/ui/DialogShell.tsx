@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, type ReactNode } from 'react';
+import { lockPageScroll } from '@/lib/scroll-lock';
 
 /**
  * Accessible backdrop for a hand-rolled dialog.
@@ -74,15 +75,15 @@ export default function DialogShell({
     };
 
     document.addEventListener('keydown', onKeyDown);
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    // The page behind stays where it is, sticky header and sidebar included
+    const unlockScroll = lockPageScroll();
 
-    requestAnimationFrame(() => dialogRef.current?.focus());
+    requestAnimationFrame(() => dialogRef.current?.focus({ preventScroll: true }));
 
     return () => {
       document.removeEventListener('keydown', onKeyDown);
-      document.body.style.overflow = previousOverflow;
-      previousFocusRef.current?.focus();
+      unlockScroll();
+      previousFocusRef.current?.focus({ preventScroll: true });
       previousFocusRef.current = null;
     };
   }, []);
