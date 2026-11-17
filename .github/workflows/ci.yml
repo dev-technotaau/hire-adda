@@ -84,23 +84,37 @@ jobs:
       # A private repo's 2-core runner has about 7 GB of memory, and the frontend build
       # now peaks past it: on 16 Nov 2026 (00f18e39) CI's runner was shut down at the
       # end of `next build`, and CD's image build was killed in its type check. Swap
-      # turns a peak into a slower build instead of a killed one. A third of the
-      # temporary disk's free space, at most 10 GB, so the build's own files still fit;
-      # a runner where none can be added only warns.
+      # turns a peak into a slower build instead of a killed one.
+      #
+      # Disk is the other limit: on the Ubuntu 26.04 runners /mnt is on the root disk,
+      # and a swap file sized as a share of its free space filled it during CD's image
+      # build on 17 Nov ("No space left on device"). So unused preinstalled toolchains
+      # go first, and swap only takes what is free beyond the job's own reserve
+      # (node_modules and the build output), at most 10 GB. A runner with no room only warns.
+      - name: Free disk space
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
+
       - name: Add swap
+        env:
+          RESERVE_GB: 10
         run: |
           free -h
           avail=$(df -BG --output=avail /mnt 2>/dev/null | tail -1 | tr -dc '0-9') || true
-          size=$(( ${avail:-0} / 3 > 10 ? 10 : ${avail:-0} / 3 ))
+          size=$(( ${avail:-0} - RESERVE_GB ))
+          [ "$size" -gt 10 ] && size=10
           if [ "$size" -ge 2 ] && sudo fallocate -l "${size}G" /mnt/build.swap \
             && sudo chmod 600 /mnt/build.swap && sudo mkswap /mnt/build.swap > /dev/null \
             && sudo swapon /mnt/build.swap; then
             echo "Added ${size} GB of swap"
           else
-            echo "::warning::No swap added (${avail} GB free on /mnt)"
+            echo "::warning::No swap added (${avail:-?} GB free on /mnt, ${RESERVE_GB} GB kept for the job)"
           fi
           swapon --show
           free -h
+          df -h /
 
       - name: Use Node.js ${{ matrix.node-version }}
         uses: actions/setup-node@v4

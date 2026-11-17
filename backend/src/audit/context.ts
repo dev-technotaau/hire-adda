@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'async_hooks';
 import type { NextFunction, Request, Response } from 'express';
 import { countSystemRun } from './system-activity';
+import { headerText } from '../utils/header-text';
 
 /**
  * Who and where an audit entry comes from (6 Nov 2026)
@@ -123,14 +124,18 @@ const header = (req: Request | undefined, name: string): string | null => {
   return value && value.trim() ? value.trim() : null;
 };
 
-/** Cloudflare's city header can arrive URL-encoded. */
+/**
+ * Cloudflare's city header: UTF-8 that Node read as Latin-1 ("Jhānsi" came as
+ * "JhÄnsi", utils/header-text), and it can arrive URL-encoded.
+ */
 function cityOf(req: Request | undefined): string | null {
   const raw = header(req, 'cf-ipcity');
   if (!raw) return null;
+  const text = headerText(raw);
   try {
-    return decodeURIComponent(raw).slice(0, 100);
+    return decodeURIComponent(text).slice(0, 100) || null;
   } catch {
-    return raw.slice(0, 100);
+    return text.slice(0, 100) || null;
   }
 }
 

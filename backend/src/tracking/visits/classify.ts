@@ -8,6 +8,8 @@
  * report groups by them without parsing anything again.
  */
 
+import { headerText } from '../../utils/header-text';
+
 // ═══════════════════════════════════════════════════════════════════════
 // The kind of page
 // ═══════════════════════════════════════════════════════════════════════
@@ -352,8 +354,8 @@ type Headers = Record<string, string | string[] | undefined>;
 function header(headers: Headers, name: string): string | null {
   const v = headers[name];
   const s = (Array.isArray(v) ? v[0] : v)?.trim();
-  // eslint-disable-next-line no-control-regex -- control characters are what it removes
-  return s ? s.replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 80) || null : null;
+  // Place names come as UTF-8 that Node read as Latin-1 (utils/header-text)
+  return s ? headerText(s).trim().slice(0, 80) || null : null;
 }
 
 function coordinate(value: string | null, limit: number): number | null {

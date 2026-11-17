@@ -89,6 +89,21 @@ describe('geoOf', () => {
   it('keeps no position unless both halves are there', () => {
     expect(geoOf({ 'cf-ipcountry': 'IN', 'cf-iplatitude': '28.6' }).lat).toBeNull();
   });
+
+  it('reads place names as the UTF-8 Cloudflare sends, not as Node read them', () => {
+    // Node hands over each byte as a character: "Jhānsi" as "JhÄ\u0081nsi"
+    const asNodeReadsIt = (sent: string) => Buffer.from(sent, 'utf8').toString('latin1');
+    const g = geoOf({
+      'cf-ipcountry': 'IN',
+      'cf-region': asNodeReadsIt('Uttar Pradesh'),
+      'cf-ipcity': asNodeReadsIt('Jhānsi'),
+    });
+    expect(g.city).toBe('Jhānsi');
+    expect(g.region).toBe('Uttar Pradesh');
+    expect(
+      geoOf({ 'cf-ipcountry': 'FR', 'cf-region': asNodeReadsIt('Île-de-France') }).region
+    ).toBe('Île-de-France');
+  });
 });
 
 describe('deviceOfWidth', () => {

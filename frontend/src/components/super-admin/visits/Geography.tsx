@@ -126,6 +126,8 @@ function GeoTable({
         </thead>
         <tbody>
           {rows.map((r) => {
+            // Places as Cloudflare names them, accents included ("Jhānsi"): the
+            // backend reads its headers as UTF-8 (backend utils/header-text.ts)
             const name =
               kind === 'country'
                 ? countryName(r.country)

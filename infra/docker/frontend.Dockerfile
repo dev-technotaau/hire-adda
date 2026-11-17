@@ -104,6 +104,11 @@ ENV SENTRY_RELEASE=${SENTRY_RELEASE}
 # build below then skips its copy of the check (next.config.ts).
 RUN npx next typegen && npm run type-check
 
+# Disk, too: this stage (npm ci, the build, and CD's cache export of every layer)
+# needs most of a hosted runner's free disk, so CD frees the runner's unused
+# toolchains before building and keeps 25 GB clear of its swap file
+# (.github/workflows/cd.yml, 17 Nov 2026).
+
 # Sentry token mounted as secret, not baked into layer
 RUN --mount=type=secret,id=SENTRY_AUTH_TOKEN \
     SENTRY_AUTH_TOKEN=$(cat /run/secrets/SENTRY_AUTH_TOKEN 2>/dev/null) \
