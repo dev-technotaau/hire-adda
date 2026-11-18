@@ -73,7 +73,7 @@ spec:
               value: 'production'
             # The JS heap, set rather than left to Node (about half the memory limit).
             - name: NODE_OPTIONS
-              value: '--max-old-space-size=2560'
+              value: '--max-old-space-size=2048'
             # NEXT_PUBLIC_* vars are baked at build time in the CD pipeline
             # Only server-side runtime vars needed here:
             - name: BACKEND_INTERNAL_URL
@@ -123,17 +123,20 @@ spec:
           # under 1280Mi, then 1024MB under 1536Mi, still crash-looped under bursts
           # (241 restarts in the week to 12 Nov 2026: Google's 42.6k-request crawl, then
           # a bot farm; 116 OOM kills in the week to 17 Nov, the heap peaking at 983MB).
-          # On the 32 GB node (17 Nov 2026): a 2560MB old space under a 3.5Gi limit,
-          # about 1Gi left for the rest of the process, and request-guard.cjs (in the
-          # image) still caps renders in flight. The 2Gi request reserves what the pods
-          # really use, so a deploy's extra pod (maxSurge 1) always has room. The HPA
-          # stays at 2 replicas.
+          # On the 32 GB node, 18 Nov 2026: a 2048MB old space under a 4Gi limit. Through
+          # a night of ~10k requests an hour over 21k job pages the pods held 1.0-1.4GB of
+          # live heap, a 2.1GB heap in all and 0.7GB of buffers, about 3.2GB. With 2560MB
+          # of old space under 3.5Gi, the heap's allowance plus the rest of the process
+          # came to more than the limit (98% at peak): the kernel would have killed a pod
+          # before V8 collected hard. 2048MB has V8 collect sooner, and 4Gi leaves ~0.8Gi
+          # spare. request-guard.cjs (in the image) still caps renders in flight. The 2Gi
+          # request reserves what the pods really use. The HPA stays at 2 replicas.
           resources:
             requests:
               memory: '2Gi'
               cpu: '500m'
             limits:
-              memory: '3584Mi'
+              memory: '4Gi'
               cpu: '2000m'
           livenessProbe:
             httpGet:
