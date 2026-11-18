@@ -87,11 +87,8 @@ export default function GroupsPanel({ onChanged }: { onChanged: () => void }) {
     <div className="grid gap-4 lg:grid-cols-[minmax(16rem,22rem)_1fr]">
       <Card padding="sm" className="lg:max-h-[75dvh] lg:overflow-y-auto">
         <div className="relative mb-3">
-          <Search
-            className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]"
-            aria-hidden
-          />
           <SearchField
+            leftIcon={<Search className="h-4 w-4" />}
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
             placeholder="Find a contextual list"

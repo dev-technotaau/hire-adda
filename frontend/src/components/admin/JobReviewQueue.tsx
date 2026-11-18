@@ -18,6 +18,7 @@ import {
 import Card from '@/components/ui/Card';
 import Avatar from '@/components/ui/Avatar';
 import Badge from '@/components/ui/Badge';
+import Tag from '@/components/ui/Tag';
 import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
 import Modal from '@/components/ui/Modal';
@@ -543,9 +544,7 @@ function ReviewCard({
           {job.skillsRequired.length > 0 && (
             <div className="flex flex-wrap gap-1.5">
               {job.skillsRequired.slice(0, 8).map((skill) => (
-                <Badge key={skill} variant="neutral" size="sm">
-                  {skill}
-                </Badge>
+                <Tag key={skill} label={skill} size="sm" />
               ))}
               {job.skillsRequired.length > 8 && (
                 <span className="text-xs text-[var(--text-muted)]">

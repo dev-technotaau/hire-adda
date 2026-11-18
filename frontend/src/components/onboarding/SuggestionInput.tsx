@@ -2,6 +2,13 @@
 
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { cn } from '@/lib/utils';
+import {
+  hasListSeparator,
+  pastedText,
+  splitListEntry,
+  takeListEntries,
+  type ListSeparators,
+} from '@/lib/list-entry';
 import { usePopoverPlacement } from '@/hooks/use-popover-placement';
 
 interface SuggestionInputProps {
@@ -23,6 +30,19 @@ interface SuggestionInputProps {
   leftIcon?: React.ReactNode;
   disabled?: boolean;
   className?: string;
+  /**
+   * The field adds to a list (lib/list-entry.ts): a comma, semicolon or line
+   * break adds what's before it, a pasted list adds every item, and Enter
+   * adds what's typed. Receives the items; the field keeps what's still being
+   * typed. A suggestion picked still goes to `onSelect`.
+   */
+  onList?: (items: string[]) => void;
+  /** `lines` keeps commas, for items that hold them ("Pune, Maharashtra") */
+  listSeparators?: ListSeparators;
+  /** A new item longer than this isn't added: it looks like several in one */
+  maxItemLength?: number;
+  /** What one item is called in that message (default "item") */
+  itemNoun?: string;
 }
 
 export default function SuggestionInput({
@@ -39,9 +59,28 @@ export default function SuggestionInput({
   leftIcon,
   disabled,
   className,
+  onList,
+  listSeparators = 'list',
+  maxItemLength,
+  itemNoun = 'item',
 }: SuggestionInputProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [highlightIndex, setHighlightIndex] = useState(-1);
+  // A new item refused as too long: shown under the field until edited
+  const [entryError, setEntryError] = useState<string | null>(null);
+
+  /** Hands a list's items to onList; returns one refused as too long, for the field to keep */
+  const emitItems = (items: string[]): string => {
+    const refused = maxItemLength ? items.find((i) => i.length > maxItemLength) : undefined;
+    const fit = maxItemLength ? items.filter((i) => i.length <= maxItemLength) : items;
+    if (fit.length > 0) onList?.(fit);
+    setEntryError(
+      refused
+        ? `That looks like several ${itemNoun}s in one (${refused.length} characters). Put a comma between them, or add them one at a time.`
+        : null,
+    );
+    return refused ?? '';
+  };
   const wrapperRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -92,6 +131,13 @@ export default function SuggestionInput({
   );
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    // A list field: Enter adds what's typed, unless a suggestion is highlighted
+    if (onList && e.key === 'Enter' && !(showDropdown && highlightIndex >= 0)) {
+      e.preventDefault();
+      if (value.trim()) onChange(emitItems(splitListEntry(value, listSeparators)));
+      setIsOpen(false);
+      return;
+    }
     if (!showDropdown) return;
 
     if (e.key === 'ArrowDown') {
@@ -129,9 +175,25 @@ export default function SuggestionInput({
           type="text"
           value={value}
           onChange={(e) => {
-            onChange(e.target.value);
+            let next = e.target.value;
+            setEntryError(null);
+            // A list field: a typed comma (or semicolon) adds what's before it
+            if (onList) {
+              const { items, rest } = takeListEntries(next, listSeparators);
+              if (items.length > 0) next = emitItems(items) || rest;
+            }
+            onChange(next);
             setIsOpen(true);
             setHighlightIndex(-1);
+          }}
+          onPaste={(e) => {
+            // A pasted list, read from the clipboard: a one-line field would
+            // have joined a pasted column's lines with spaces into one item
+            if (!onList || !hasListSeparator(e.clipboardData.getData('text'), listSeparators)) {
+              return;
+            }
+            e.preventDefault();
+            onChange(emitItems(splitListEntry(pastedText(e), listSeparators)));
           }}
           onFocus={() => {
             if (skipNextFocusOpenRef.current) {
@@ -188,7 +250,12 @@ export default function SuggestionInput({
       )}
 
       {error && <p className="text-error mt-1 text-xs">{error}</p>}
-      {helperText && !error && (
+      {entryError && !error && (
+        <p className="mt-1 text-xs text-[var(--warning-dark)]" role="status">
+          {entryError}
+        </p>
+      )}
+      {helperText && !error && !entryError && (
         <p className="mt-1 text-xs text-[var(--text-muted)]">{helperText}</p>
       )}
     </div>

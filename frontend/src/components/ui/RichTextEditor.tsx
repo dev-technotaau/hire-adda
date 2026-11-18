@@ -17,6 +17,7 @@ import {
   Heading1,
   Heading2,
   Heading3,
+  Heading4,
   List,
   ListOrdered,
   Quote,
@@ -34,11 +35,34 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { isRichTextEmpty } from '@/lib/rich-text';
+import { cleanPastedHtml, normalisePageHeadings, plainTextListsHtml } from '@/lib/rich-text-paste';
 import Tooltip from './Tooltip';
+
+/**
+ * What the text becomes: `page` (the site: job descriptions, help desk
+ * replies), whose sanitiser keeps headings 2–4 (backend utils/rich-text), or
+ * `email`, which keeps every level.
+ */
+export type RichTextKind = 'page' | 'email';
+
+/** The heading levels each kind keeps; the toolbar offers the first three */
+const HEADING_LEVELS: Record<RichTextKind, Array<1 | 2 | 3 | 4 | 5 | 6>> = {
+  page: [2, 3, 4],
+  email: [1, 2, 3, 4, 5, 6],
+};
+const HEADING_ICONS = { 1: Heading1, 2: Heading2, 3: Heading3, 4: Heading4 } as const;
+/** Page fields' headings by what they are; an email's by level */
+const PAGE_HEADING_TITLES: Record<number, string> = {
+  2: 'Heading',
+  3: 'Subheading',
+  4: 'Small heading',
+};
 
 interface RichTextEditorProps {
   value: string;
   onChange: (html: string) => void;
+  /** Default `page`. Email editors pass `email`. */
+  kind?: RichTextKind;
   label?: string;
   placeholder?: string;
   error?: string;
@@ -97,7 +121,8 @@ function ToolbarButton({
 
 const Divider = () => <div className="mx-1 h-5 w-px bg-[var(--border)]" />;
 
-function Toolbar({ editor }: { editor: Editor }) {
+function Toolbar({ editor, kind }: { editor: Editor; kind: RichTextKind }) {
+  const headingLevels = HEADING_LEVELS[kind].slice(0, 3) as Array<1 | 2 | 3 | 4>;
   const setLink = async () => {
     const previousUrl = editor.getAttributes('link').href as string | undefined;
     const url = await promptDialog({
@@ -171,28 +196,20 @@ function Toolbar({ editor }: { editor: Editor }) {
 
       <Divider />
 
-      {/* Headings */}
-      <ToolbarButton
-        onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()}
-        active={editor.isActive('heading', { level: 1 })}
-        title="Heading 1"
-      >
-        <Heading1 className={iconSize} />
-      </ToolbarButton>
-      <ToolbarButton
-        onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()}
-        active={editor.isActive('heading', { level: 2 })}
-        title="Heading 2"
-      >
-        <Heading2 className={iconSize} />
-      </ToolbarButton>
-      <ToolbarButton
-        onClick={() => editor.chain().focus().toggleHeading({ level: 3 }).run()}
-        active={editor.isActive('heading', { level: 3 })}
-        title="Heading 3"
-      >
-        <Heading3 className={iconSize} />
-      </ToolbarButton>
+      {/* Headings: the levels this kind keeps, so what's written is what's saved */}
+      {headingLevels.map((level) => {
+        const Icon = HEADING_ICONS[level];
+        return (
+          <ToolbarButton
+            key={level}
+            onClick={() => editor.chain().focus().toggleHeading({ level }).run()}
+            active={editor.isActive('heading', { level })}
+            title={kind === 'page' ? PAGE_HEADING_TITLES[level] : `Heading ${level}`}
+          >
+            <Icon className={iconSize} />
+          </ToolbarButton>
+        );
+      })}
 
       <Divider />
 
@@ -294,6 +311,7 @@ function Toolbar({ editor }: { editor: Editor }) {
 export default function RichTextEditor({
   value,
   onChange,
+  kind = 'page',
   label,
   placeholder,
   error,
@@ -303,6 +321,8 @@ export default function RichTextEditor({
   onEditorReady,
   contentClassName,
 }: RichTextEditorProps) {
+  // A page's headings at the levels it keeps, so loading never turns one into text
+  const shown = (html: string) => (kind === 'page' ? normalisePageHeadings(html) : html);
   const editor = useEditor({
     immediatelyRender: false,
     // Initial value only — TipTap reads this once at construction, so a
@@ -313,7 +333,7 @@ export default function RichTextEditor({
       // StarterKit already bundles bold/italic/underline/strike/heading/lists/
       // blockquote/horizontalRule + undo/redo. Disable its link so the custom
       // Link config below (no open-on-click) is the single link extension.
-      StarterKit.configure({ link: false }),
+      StarterKit.configure({ link: false, heading: { levels: HEADING_LEVELS[kind] } }),
       Link.configure({ openOnClick: false, HTMLAttributes: { class: 'text-primary underline' } }),
       Placeholder.configure({ placeholder: placeholder || 'Start writing...' }),
       TextAlign.configure({ types: ['heading', 'paragraph'] }),
@@ -321,7 +341,20 @@ export default function RichTextEditor({
       Color,
       Highlight.configure({ multicolor: true }),
     ],
-    content: value,
+    content: shown(value),
+    editorProps: {
+      // What a paste brings in: no other source's colours, Word's text
+      // bullets as lists, headings at this kind's levels (lib/rich-text-paste)
+      transformPastedHTML: (html) => cleanPastedHtml(html, { pageHeadings: kind === 'page' }),
+      // A list pasted as plain text (WhatsApp, Notepad) becomes a list
+      handlePaste: (view, event) => {
+        const data = event.clipboardData;
+        if (!data || data.getData('text/html')) return false;
+        if (view.state.selection.$from.parent.type.spec.code) return false;
+        const html = plainTextListsHtml(data.getData('text/plain'));
+        return html ? view.pasteHTML(html, event) : false;
+      },
+    },
     onUpdate: ({ editor: e }) => {
       onChange(e.getHTML());
     },
@@ -354,10 +387,11 @@ export default function RichTextEditor({
    */
   useEffect(() => {
     if (!editor || editor.isDestroyed) return;
-    if (value === editor.getHTML()) return;
+    const next = kind === 'page' ? normalisePageHeadings(value || '') : value || '';
+    if (next === editor.getHTML()) return;
     if (isRichTextEmpty(value) && editor.isEmpty) return;
-    editor.commands.setContent(value || '', { emitUpdate: false });
-  }, [editor, value]);
+    editor.commands.setContent(next, { emitUpdate: false });
+  }, [editor, value, kind]);
 
   useEffect(() => {
     onEditorReady?.(editor ?? null);
@@ -379,7 +413,7 @@ export default function RichTextEditor({
           disabled && 'cursor-not-allowed bg-[var(--bg-secondary)] opacity-60',
         )}
       >
-        {editor && !disabled && <Toolbar editor={editor} />}
+        {editor && !disabled && <Toolbar editor={editor} kind={kind} />}
         <EditorContent
           editor={editor}
           className={cn(

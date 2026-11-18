@@ -26,11 +26,24 @@ jest.mock('../../../config/logger', () => ({
 
 import type { FetchContext } from '../types';
 import type { RawJob } from '../../types';
-import { oracleConnector, weeklyReadDay } from '../partners';
+import { oracleConnector, oracleJobKey, oracleRequisitionId, weeklyReadDay } from '../partners';
 
 const HOST = 'hcbt.fa.em2.oraclecloud.com';
+const BOARD = `${HOST}|CX`;
 const DAY = 86_400_000;
 const today = Math.floor((Date.now() + 330 * 60_000) / DAY);
+
+/** A job's id as the board stores it: its key and the requisition number */
+const key = (id: string) => `${BOARD}|${id}`;
+/** The requisition number of a yielded item */
+const rid = (item: RawJob) => (item.externalId ?? '').slice(BOARD.length + 1);
+/** Records as the board stores them: ids with the board's key, at this board's addresses */
+const stored = <T extends { externalId: string }>(rows: T[]) =>
+  rows.map((r) => ({
+    applyUrl: `https://${HOST}/hcmUI/CandidateExperience/en/sites/CX/job/${r.externalId}`,
+    ...r,
+    externalId: key(r.externalId),
+  }));
 
 interface Req {
   Id: string;
@@ -150,9 +163,11 @@ describe('Oracle Recruiting lists', () => {
 
   it('asks no details for a job outside India, or for a held live job on its other days', async () => {
     const held = ['1', '2', '3'].find((id) => !weeklyReadDay(id, today))!;
-    findLinks.mockResolvedValue([
-      { externalId: held, state: 'ACTIVE', contentHash: 'h', closedAt: null, jobPostId: 'j1' },
-    ]);
+    findLinks.mockResolvedValue(
+      stored([
+        { externalId: held, state: 'ACTIVE', contentHash: 'h', closedAt: null, jobPostId: 'j1' },
+      ])
+    );
     const site = oracleSite({ pages: [[india(held), abroad('900'), india('901')]], total: 3 });
     const { ctx } = context(site);
     const items = await read(ctx);
@@ -160,8 +175,8 @@ describe('Oracle Recruiting lists', () => {
     // Only the new India job's details
     expect(details).toHaveLength(1);
     expect(decodeURIComponent(details[0])).toContain('Id="901"');
-    expect(items.find((i) => i.externalId === held)?.listedOnly).toBe(true);
-    expect(items.find((i) => i.externalId === '900')?.listedOnly).toBeUndefined();
+    expect(items.find((i) => i.externalId === key(held))?.listedOnly).toBe(true);
+    expect(items.find((i) => i.externalId === key('900'))?.listedOnly).toBeUndefined();
   });
 
   it("reads a held job's details on its weekly day, once that day", async () => {
@@ -175,7 +190,7 @@ describe('Oracle Recruiting lists', () => {
       closedAt: null,
       jobPostId: 'j',
     };
-    findLinks.mockResolvedValue([row]);
+    findLinks.mockResolvedValue(stored([row]));
     let site = oracleSite({ pages: [[india(due)]], total: 1 });
     let { ctx } = context(site);
     let items = await read(ctx);
@@ -215,16 +230,16 @@ describe('Oracle Recruiting lists', () => {
       closedAt: new Date(Date.now() - 40 * DAY),
       jobPostId: 'jo',
     };
-    findLinks.mockResolvedValue([...live, ...closed, stale]);
+    findLinks.mockResolvedValue(stored([...live, ...closed, stale]));
     const list = [...live, ...closed, stale].map((r) => india(r.externalId));
     const site = oracleSite({ pages: [list.slice(0, 100), list.slice(100)], total: list.length });
     const { ctx } = context(site);
     const items = await read(ctx);
-    const reread = items.filter((i) => i.externalId?.startsWith('C') && !i.listedOnly);
+    const reread = items.filter((i) => rid(i).startsWith('C') && !i.listedOnly);
     // 20% of the live jobs: under the guard that holds a run changing 30%
     expect(reread).toHaveLength(Math.floor(live.length * 0.2));
     // Closed over 30 days ago: it can't come back, so it isn't read
-    expect(items.find((i) => i.externalId === 'OLD')).toBeUndefined();
+    expect(items.find((i) => rid(i) === 'OLD')).toBeUndefined();
   });
 
   it("reads few enough back on a small board that the guard doesn't hold its run", async () => {
@@ -245,7 +260,7 @@ describe('Oracle Recruiting lists', () => {
       closedAt: new Date(Date.now() - 3 * DAY),
       jobPostId: `jc${i}`,
     }));
-    findLinks.mockResolvedValue([...live, ...closed]);
+    findLinks.mockResolvedValue(stored([...live, ...closed]));
     const site = oracleSite({
       pages: [[...live, ...closed].map((r) => india(r.externalId))],
       total: live.length + closed.length,
@@ -253,7 +268,7 @@ describe('Oracle Recruiting lists', () => {
     const { ctx } = context(site);
     const items = await read(ctx);
     expect(live).toHaveLength(19);
-    expect(items.filter((i) => i.externalId?.startsWith('C') && !i.listedOnly)).toHaveLength(3);
+    expect(items.filter((i) => rid(i).startsWith('C') && !i.listedOnly)).toHaveLength(3);
   });
 
   it('keeps a held job by its place when its details fail, and skips a new one', async () => {
@@ -261,9 +276,11 @@ describe('Oracle Recruiting lists', () => {
     const id = Array.from({ length: 50 }, (_, i) => String(i + 5)).find((x) =>
       weeklyReadDay(x, today)
     )!;
-    findLinks.mockResolvedValue([
-      { externalId: id, state: 'ACTIVE', contentHash: 'h', closedAt: null, jobPostId: 'j' },
-    ]);
+    findLinks.mockResolvedValue(
+      stored([
+        { externalId: id, state: 'ACTIVE', contentHash: 'h', closedAt: null, jobPostId: 'j' },
+      ])
+    );
     const site = oracleSite({
       pages: [[india(id), india('77')]],
       total: 2,
@@ -271,8 +288,91 @@ describe('Oracle Recruiting lists', () => {
     });
     const { ctx } = context(site);
     const items = await read(ctx);
-    expect(items.find((i) => i.externalId === id)?.listedOnly).toBe(true);
-    expect(items.find((i) => i.externalId === '77')).toBeUndefined();
+    expect(items.find((i) => i.externalId === key(id))?.listedOnly).toBe(true);
+    expect(items.find((i) => rid(i) === '77')).toBeUndefined();
+  });
+
+  it("keys a job by its board, so another employer's same requisition number is another record", async () => {
+    // Williams-Sonoma's 13511 and Jubilant's 13511 were one record that both
+    // boards' runs wrote over, hourly (18 Nov 2026)
+    const site = oracleSite({ pages: [[india('13511')]], total: 1 });
+    const { ctx } = context(site);
+    const [only] = await read(ctx);
+    expect(only.externalId).toBe(`${HOST}|CX|13511`);
+    expect(oracleJobKey('ehac.fa.us6.oraclecloud.com|CX_1', '13511')).not.toBe(only.externalId);
+    // The id it had before, so the board's record under it moves (runner/process.ts)
+    expect(only.formerExternalId).toBe('13511');
+    expect(oracleRequisitionId(BOARD, only.externalId!)).toBe('13511');
+    expect(oracleRequisitionId(BOARD, '13511')).toBe('13511');
+  });
+
+  it('knows its records still stored under the requisition number alone', async () => {
+    const held = ['1', '2', '3'].find((id) => !weeklyReadDay(id, today))!;
+    findLinks.mockResolvedValue([
+      {
+        externalId: held,
+        state: 'ACTIVE',
+        contentHash: 'h',
+        closedAt: null,
+        jobPostId: 'j1',
+        applyUrl: `https://${HOST}/hcmUI/CandidateExperience/en/sites/CX/job/${held}`,
+      },
+    ]);
+    const site = oracleSite({ pages: [[india(held)]], total: 1 });
+    const { ctx } = context(site);
+    const items = await read(ctx);
+    // Held, so kept by its place on the list: no detail request
+    expect(site.requests.filter((u) => u.includes('Details'))).toHaveLength(0);
+    expect(items[0]).toMatchObject({
+      externalId: key(held),
+      formerExternalId: held,
+      listedOnly: true,
+    });
+  });
+
+  it("reads first the live jobs holding another site's job, within the run's share of changes", async () => {
+    // 25 live jobs, 8 written over by another employer's runs (Williams-Sonoma, 18 Nov 2026)
+    const live = stored(
+      Array.from({ length: 80 }, (_, i) => ({
+        externalId: `L${i}`,
+        state: 'ACTIVE',
+        contentHash: 'h',
+        closedAt: null,
+        jobPostId: `j${i}`,
+      }))
+        .filter((r) => !weeklyReadDay(r.externalId, today))
+        .slice(0, 25)
+    );
+    const other =
+      'https://fa-exph-saasfaprod1.fa.ocs.oraclecloud.com/hcmUI/CandidateExperience/en/sites/jubilant/job/';
+    for (const r of live.slice(0, 8)) {
+      r.applyUrl = `${other}${rid({ externalId: r.externalId } as RawJob)}`;
+    }
+    const closed = stored(
+      Array.from({ length: 4 }, (_, i) => ({
+        externalId: `C${i}`,
+        state: 'CLOSED',
+        contentHash: 'h',
+        closedAt: new Date(Date.now() - 3 * DAY),
+        jobPostId: `jc${i}`,
+      }))
+    );
+    findLinks.mockResolvedValue([...live, ...closed]);
+    const list = [...live, ...closed].map((r) =>
+      india(rid({ externalId: r.externalId } as RawJob))
+    );
+    const site = oracleSite({ pages: [list], total: list.length });
+    const { ctx } = context(site);
+    const items = await read(ctx);
+    expect(live).toHaveLength(25);
+    // A fifth of the 25 live jobs a run (two thirds of the guard's 30%): 5 put
+    // right now, 3 kept by their place till the next run, none read back yet
+    const foreignIds = new Set(live.slice(0, 8).map((r) => r.externalId));
+    const foreign = items.filter((i) => foreignIds.has(i.externalId!));
+    expect(foreign.filter((i) => !i.listedOnly)).toHaveLength(5);
+    expect(foreign.filter((i) => i.listedOnly)).toHaveLength(3);
+    expect(items.filter((i) => rid(i).startsWith('C'))).toHaveLength(0);
+    expect(site.requests.filter((u) => u.includes('Details'))).toHaveLength(5);
   });
 
   it('a connection test reads one page and calls nothing partial', async () => {

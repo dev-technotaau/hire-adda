@@ -23,6 +23,7 @@ import DashboardLayout from '@/components/layout/DashboardLayout';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Badge from '@/components/ui/Badge';
+import Tag from '@/components/ui/Tag';
 import Spinner from '@/components/ui/Spinner';
 import Input from '@/components/ui/Input';
 import Select from '@/components/ui/Select';
@@ -536,9 +537,7 @@ export default function VendorJobBoardPage() {
                               <Badge variant="neutral">{job.numberOfOpenings} openings</Badge>
                             )}
                             {job.skillsRequired.slice(0, 5).map((skill) => (
-                              <Badge key={skill} variant="neutral">
-                                {skill}
-                              </Badge>
+                              <Tag key={skill} label={skill} />
                             ))}
                           </div>
                           <p className="mt-2 text-xs text-[var(--text-muted)]">

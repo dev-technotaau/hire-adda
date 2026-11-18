@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef, type KeyboardEvent } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -66,6 +66,7 @@ import { hrDesignationSuggestions } from '@/constants/company-suggestions';
 import { useJobFieldSuggestions } from '@/hooks/use-job-field-suggestions';
 import { formatSalaryAsLPA, jobLanguageName } from '@/utils/format';
 import { saveErrorMessage } from '@/lib/form-fields';
+import { listEntryProps, splitListEntry, withListItems } from '@/lib/list-entry';
 import {
   buildJobPayload,
   defaultLiveDays,
@@ -365,13 +366,20 @@ export default function EditJobPage() {
     | 'specificDegrees'
     | 'noticePeriodPreference';
 
-  const addToArray = (key: ArrayFieldKey, value: string, clearFn: (v: string) => void) => {
-    const trimmed = value.trim();
-    const arr = (form[key] || []) as string[];
-    if (trimmed && !arr.includes(trimmed)) {
-      handleChange(key, [...arr, trimmed]);
-      clearFn('');
-    }
+  // A typed list ("startup, fintech", a pasted column) adds each item (lib/list-entry.ts)
+  const addToArray = (
+    key: ArrayFieldKey,
+    value: string | string[],
+    clearFn: (v: string) => void,
+  ) => {
+    const items =
+      typeof value === 'string'
+        ? splitListEntry(value, key === 'additionalLocations' ? 'lines' : 'list')
+        : value;
+    const current = (form[key] || []) as string[];
+    const next = withListItems(current, items);
+    if (next.length !== current.length) handleChange(key, next);
+    clearFn('');
   };
 
   const removeFromArray = (key: ArrayFieldKey, value: string) => {
@@ -381,12 +389,12 @@ export default function EditJobPage() {
     );
   };
 
-  const handleAddTag = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      addToArray('tags', tagInput, setTagInput);
-    }
-  };
+  // Keywords: a comma, Enter or a pasted list adds each one (lib/list-entry.ts)
+  const tagEntry = listEntryProps({
+    value: tagInput,
+    setValue: setTagInput,
+    add: (items) => addToArray('tags', items, setTagInput),
+  });
 
   const handleRemoveTag = (tag: string) => {
     removeFromArray('tags', tag);
@@ -1122,14 +1130,15 @@ export default function EditJobPage() {
               <div className="mb-2 flex gap-2">
                 <Input
                   value={tagInput}
-                  onChange={(e) => setTagInput(e.target.value)}
-                  onKeyDown={handleAddTag}
+                  onChange={tagEntry.onChange}
+                  onPaste={tagEntry.onPaste}
+                  onKeyDown={tagEntry.onKeyDown}
                   placeholder="e.g. startup, fintech"
                 />
                 <Button
                   variant="outline"
                   className="shrink-0"
-                  onClick={() => addToArray('tags', tagInput, setTagInput)}
+                  onClick={tagEntry.commit}
                   tooltip="Add tag"
                 >
                   <Plus className="h-4 w-4" />

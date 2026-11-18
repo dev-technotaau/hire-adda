@@ -1,6 +1,6 @@
 import type { Request, Response, NextFunction } from 'express';
 import { AppError } from './error';
-import { getPermission, isKnownPermission } from '../config/permissions';
+import { ancestorsOf, getPermission, isKnownPermission } from '../config/permissions';
 import { getEffectivePermissions, resolve } from '../services/permission.service';
 
 /**
@@ -40,8 +40,19 @@ function assertKnown(keys: string[]): void {
   }
 }
 
+/**
+ * A permission named with its path, "Resume watermark › On-platform resumes ›
+ * View": its own label alone ("View") named nothing (18 Nov 2026).
+ */
+function permissionTitle(key: string): string {
+  const labels = [...ancestorsOf(key).reverse(), key]
+    .map((k) => getPermission(k)?.label)
+    .filter((label): label is string => Boolean(label));
+  return labels.length ? labels.join(' › ') : key;
+}
+
 function denial(keys: string[]): AppError {
-  const labels = keys.map((k) => getPermission(k)?.label ?? k);
+  const labels = keys.map(permissionTitle);
   const what = labels.length === 1 ? labels[0] : labels.join(' or ');
   return new AppError(
     `You do not have permission to do this. Required: ${what}.`,

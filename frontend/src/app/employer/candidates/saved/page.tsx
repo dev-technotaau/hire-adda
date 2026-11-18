@@ -581,8 +581,8 @@ export default function SavedCandidatesPage() {
                   </p>
                 )}
                 <div className="relative mb-3">
-                  <Search className="absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />
                   <SearchField
+                    leftIcon={<Search className="h-4 w-4" />}
                     placeholder="Search your jobs..."
                     value={jobSearch}
                     onChange={(e) => setJobSearch(e.target.value)}

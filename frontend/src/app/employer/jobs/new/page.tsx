@@ -44,6 +44,7 @@ import Tooltip from '@/components/ui/Tooltip';
 import DirectHrContactField from '@/components/jobs/DirectHrContactField';
 import AdditionalLocationsField from '@/components/jobs/AdditionalLocationsField';
 import { directHrBlocker } from '@/lib/hr-contact';
+import { listEntryProps, splitListEntry, withListItems } from '@/lib/list-entry';
 import DOMPurify from 'isomorphic-dompurify';
 import { jobService } from '@/services/job.service';
 import PlanGate from '@/components/billing/PlanGate';
@@ -402,6 +403,7 @@ export default function PostJobPage() {
 
   const handleLoadTemplate = (templateData: Record<string, unknown>) => {
     const tplData = templateData as unknown as CreateJobRequest;
+    editedRef.current = true;
     setForm({
       ...initialForm,
       ...tplData,
@@ -419,6 +421,16 @@ export default function PostJobPage() {
   // Draft restore state
   const [draftBanner, setDraftBanner] = useState<FormDraft | null>(null);
   const [isDraftLoading, setIsDraftLoading] = useState(true);
+  /**
+   * The employer changed the form (typed, loaded a template, restored a
+   * draft): only then is it autosaved. The contact details filled in from the
+   * company profile alone aren't a draft.
+   */
+  const editedRef = useRef(false);
+  /** The form as last saved as its draft (JSON): an unchanged form isn't sent again */
+  const savedFormRef = useRef(JSON.stringify(initialForm));
+  /** This form's saved draft: removed once the job is posted */
+  const draftIdRef = useRef<string | null>(null);
 
   // Check for existing drafts on page load
   useEffect(() => {
@@ -441,11 +453,16 @@ export default function PostJobPage() {
   const handleRestoreDraft = () => {
     if (!draftBanner) return;
     const draftData = draftBanner.data as unknown as CreateJobRequest;
-    setForm({
+    const restored = {
       ...initialForm,
       ...draftData,
       skillsRequired: draftData.skillsRequired || [],
-    });
+    };
+    setForm(restored);
+    // The restored draft is this form's draft: saved as it is, and removed once posted
+    editedRef.current = true;
+    savedFormRef.current = JSON.stringify(restored);
+    draftIdRef.current = draftBanner.id;
     setDraftBanner(null);
     showToast.success('Draft restored successfully');
   };
@@ -461,6 +478,7 @@ export default function PostJobPage() {
   };
 
   const updateField = <K extends keyof CreateJobRequest>(key: K, value: CreateJobRequest[K]) => {
+    editedRef.current = true;
     setForm((prev) => ({ ...prev, [key]: value }));
   };
 
@@ -494,13 +512,28 @@ export default function PostJobPage() {
     | 'degreeSpecializations'
     | 'diversityTags';
 
-  const addToArray = (key: ArrayFieldKey, value: string, clearFn: (v: string) => void) => {
-    const trimmed = value.trim();
-    if (trimmed && !(form[key] || []).includes(trimmed)) {
-      updateField(key, [...(form[key] || []), trimmed]);
-      clearFn('');
-    }
+  // A typed list ("startup, fintech", a pasted column) adds each item (lib/list-entry.ts)
+  const addToArray = (
+    key: ArrayFieldKey,
+    value: string | string[],
+    clearFn: (v: string) => void,
+  ) => {
+    const items =
+      typeof value === 'string'
+        ? splitListEntry(value, key === 'additionalLocations' ? 'lines' : 'list')
+        : value;
+    const current = form[key] || [];
+    const next = withListItems(current, items);
+    if (next.length !== current.length) updateField(key, next);
+    clearFn('');
   };
+
+  // Keywords: a comma, Enter or a pasted list adds each one (lib/list-entry.ts)
+  const tagEntry = listEntryProps({
+    value: tagInput,
+    setValue: setTagInput,
+    add: (items) => addToArray('tags', items, setTagInput),
+  });
 
   const removeFromArray = (key: ArrayFieldKey, value: string) => {
     updateField(
@@ -513,25 +546,44 @@ export default function PostJobPage() {
   const formRef = useRef(form);
   formRef.current = form;
 
-  const saveDraft = useCallback(async () => {
+  /**
+   * Saves the form as its draft: every 30 seconds once the employer has
+   * changed it and only when it changed since the last save, or on the Save
+   * Draft button, which says how it went. Saving replaces the draft offered on
+   * arrival, so that offer goes.
+   */
+  const saveDraft = useCallback(async (manual = false) => {
+    const snapshot = JSON.stringify(formRef.current);
+    if (!manual && (!editedRef.current || snapshot === savedFormRef.current)) return;
     try {
-      await draftService.saveDraft({
+      const res = await draftService.saveDraft({
         formType: 'JOB_POSTING',
         data: formRef.current as unknown as Record<string, unknown>,
       });
-    } catch {
-      // silent fail for drafts
+      savedFormRef.current = snapshot;
+      draftIdRef.current = res.data?.draft?.id ?? draftIdRef.current;
+      setDraftBanner(null);
+      if (manual) showToast.success('Draft saved');
+    } catch (err) {
+      // An autosave that fails tries again with the next change
+      if (manual) showToast.error(saveErrorMessage(err, 'Could not save the draft'));
     }
   }, []);
 
   useEffect(() => {
-    const interval = setInterval(saveDraft, 30000);
+    const interval = setInterval(() => void saveDraft(), 30000);
     return () => clearInterval(interval);
   }, [saveDraft]);
 
   const createMutation = useMutation({
     mutationFn: (data: CreateJobRequest) => jobService.createJob(data),
     onSuccess: (response) => {
+      // Posted: its draft isn't one to come back to, and nothing saves it again
+      savedFormRef.current = JSON.stringify(formRef.current);
+      const draftId = draftIdRef.current;
+      draftIdRef.current = null;
+      if (draftId) void draftService.deleteDraft(draftId).catch(() => undefined);
+
       // Extract suggested filters from response
       const responseData = response.data as
         | {
@@ -1031,7 +1083,7 @@ export default function PostJobPage() {
               <Button
                 variant="outline"
                 size="sm"
-                onClick={saveDraft}
+                onClick={() => void saveDraft(true)}
                 tooltip="Save current progress as draft"
               >
                 <Save className="mr-1.5 h-4 w-4" /> Save Draft
@@ -1656,18 +1708,14 @@ export default function PostJobPage() {
                     <Input
                       placeholder="e.g. startup, fintech"
                       value={tagInput}
-                      onChange={(e) => setTagInput(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          e.preventDefault();
-                          addToArray('tags', tagInput, setTagInput);
-                        }
-                      }}
+                      onChange={tagEntry.onChange}
+                      onPaste={tagEntry.onPaste}
+                      onKeyDown={tagEntry.onKeyDown}
                     />
                     <Button
                       variant="outline"
                       className="shrink-0"
-                      onClick={() => addToArray('tags', tagInput, setTagInput)}
+                      onClick={tagEntry.commit}
                       tooltip="Add tag"
                     >
                       <Plus className="h-4 w-4" />

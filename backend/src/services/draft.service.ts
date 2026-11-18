@@ -10,49 +10,33 @@ class DraftService {
    * Limits to MAX_DRAFTS_PER_FORM_TYPE drafts per user per formType.
    */
   async saveDraft(userId: string, formType: FormDraftType, data: any, name?: string) {
-    // Check if user already has too many drafts for this formType
-    const existingCount = await prisma.formDraft.count({
-      where: { userId, formType },
-    });
+    const draftName = name?.trim() || null;
 
-    // If this is a new draft (no matching unique key), enforce the limit
-    const existingDraft = await prisma.formDraft.findUnique({
-      where: {
-        userId_formType_name: {
-          userId,
-          formType,
-          name: (name ?? null) as string,
-        },
-      },
+    // The draft this save replaces, found with a plain query. A form's unnamed
+    // draft (its autosave) can't be looked up by the compound unique key:
+    // Prisma refuses a null part of one, so every unnamed save threw a
+    // PrismaClientValidationError (answered 400) and the job form's autosave
+    // never kept a draft, until 18 Nov 2026. Postgres keeps NULL names apart
+    // anyway, so the key never matched them.
+    const existing = await prisma.formDraft.findFirst({
+      where: { userId, formType, name: draftName },
+      orderBy: { updatedAt: 'desc' },
+      select: { id: true },
     });
+    if (existing) {
+      return prisma.formDraft.update({ where: { id: existing.id }, data: { data } });
+    }
 
-    if (!existingDraft && existingCount >= MAX_DRAFTS_PER_FORM_TYPE) {
+    // A new draft: within the limit per form type
+    const existingCount = await prisma.formDraft.count({ where: { userId, formType } });
+    if (existingCount >= MAX_DRAFTS_PER_FORM_TYPE) {
       throw new AppError(
         `Maximum of ${MAX_DRAFTS_PER_FORM_TYPE} drafts allowed per form type. Please delete an existing draft first.`,
         400
       );
     }
 
-    const draft = await prisma.formDraft.upsert({
-      where: {
-        userId_formType_name: {
-          userId,
-          formType,
-          name: (name ?? null) as string,
-        },
-      },
-      create: {
-        userId,
-        formType,
-        data,
-        name,
-      },
-      update: {
-        data,
-      },
-    });
-
-    return draft;
+    return prisma.formDraft.create({ data: { userId, formType, data, name: draftName } });
   }
 
   /**

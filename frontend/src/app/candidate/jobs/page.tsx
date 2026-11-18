@@ -1266,7 +1266,7 @@ export default function JobSearchPage() {
         {/* ── Search Bar ── */}
         <Card>
           <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
-            <div className="relative flex-1">
+            <div className="flex-1">
               <SearchBar
                 placeholder="Job title, skills, or company..."
                 searchType="jobs"
@@ -1277,13 +1277,10 @@ export default function JobSearchPage() {
                 onCompanySelect={handleKeywordCompany}
                 size="lg"
                 fullWidth
+                // Operator syntax (`+react -php "remote work"`) while the field
+                // is empty; the clear (×) button takes its place once there's text
+                trailing={<KeywordSyntaxHelp />}
               />
-              {/* Operator syntax popover — `+react -php "remote work"`.
-                  Hidden while the keyword field has text so it doesn't
-                  overlap the SearchBar's own clear (×) button. */}
-              <div className="absolute top-1/2 right-2 -translate-y-1/2">
-                <KeywordSyntaxHelp hidden={Boolean(keyword?.trim())} />
-              </div>
             </div>
             <ExperienceSelect
               value={experienceValue}

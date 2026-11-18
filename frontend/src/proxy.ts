@@ -373,8 +373,9 @@ const authPaths = [...guestOnlyPaths, '/auth/reset-password', '/auth/verify-emai
  *   • `DashboardLayout`'s `requiredPermission` gates the render.
  *   • Every API endpoint re-checks via `requirePermission`.
  *
- * This map only answers "does this path need a login at all", which is why
- * the comment below about client-side enforcement still holds.
+ * This map only answers "does this path need a login, and which roles' pages
+ * are these" (another role's signed-in user is sent to their own dashboard),
+ * which is why the comment below about client-side enforcement still holds.
  */
 const rolePrefixMap: Record<string, string[]> = {
   '/candidate': ['CANDIDATE'],
@@ -489,7 +490,7 @@ export function proxy(request: NextRequest) {
   }
 
   // Protected paths: check if the path requires a specific role
-  for (const [prefix] of Object.entries(rolePrefixMap)) {
+  for (const [prefix, roles] of Object.entries(rolePrefixMap)) {
     // A whole path segment: `/employer` guards the employer dashboard, not the
     // public `/employers/*` pages (feeds docs, notice and opt-out links).
     if (pathname === prefix || pathname.startsWith(`${prefix}/`)) {
@@ -499,7 +500,15 @@ export function proxy(request: NextRequest) {
         loginUrl.searchParams.set('redirect', pathname);
         return NextResponse.redirect(loginUrl);
       }
-      // Role-based access is enforced client-side by DashboardLayout
+      // Signed in with another role (staff on /candidate/profile): their own
+      // dashboard, before the page loads and asks the API for what that role
+      // can't have (18 Nov 2026: three refused requests a visit). Only a
+      // current token's role decides; an expired one goes on to the page, and
+      // DashboardLayout checks once the session refreshes.
+      const role = getRoleFromToken(token);
+      const dashboard = role && !framable && !roles.includes(role) ? roleDashboards[role] : null;
+      if (dashboard) return NextResponse.redirect(new URL(dashboard, request.url));
+      // Permissions within the role are enforced client-side by DashboardLayout
       return nextWithCsp(framable);
     }
   }

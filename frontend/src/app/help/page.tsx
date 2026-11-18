@@ -312,10 +312,8 @@ export default function HelpPage() {
             {/* Search + Language picker row */}
             <div className="mx-auto mt-8 grid max-w-3xl gap-3 sm:grid-cols-[1fr_auto]">
               <div className="relative">
-                <div className="pointer-events-none absolute top-1/2 left-4 -translate-y-1/2 text-[var(--text-muted)]">
-                  <Search className="h-5 w-5" />
-                </div>
                 <SearchField
+                  leftIcon={<Search className="ml-1 h-5 w-5" />}
                   placeholder='Try "forgot password", "GST invoice", "post a job"...'
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}

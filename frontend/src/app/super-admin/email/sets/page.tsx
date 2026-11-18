@@ -630,8 +630,8 @@ function ContactPickerModal({ set, onClose }: { set: EmailContactSet; onClose: (
         <p className="mb-3 truncate text-xs text-[var(--text-muted)]">into “{set.name}”</p>
 
         <div className="relative mb-3">
-          <Search className="absolute top-2.5 left-2.5 h-4 w-4 text-[var(--text-muted)]" />
           <SearchField
+            leftIcon={<Search className="h-4 w-4" />}
             value={q}
             onChange={(e) => setQ(e.target.value)}
             placeholder="Search email or name…"

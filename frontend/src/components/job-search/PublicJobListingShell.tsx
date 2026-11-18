@@ -731,7 +731,7 @@ export default function PublicJobListingShell({
           {/* Search Card — parity with /candidate/jobs */}
           <Card className="mt-6">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
-              <div className="relative min-w-0 flex-1">
+              <div className="min-w-0 flex-1">
                 <SearchBar
                   placeholder="Job title, skills, or company"
                   searchType="jobs"
@@ -742,13 +742,10 @@ export default function PublicJobListingShell({
                   onCompanySelect={companyFixed ? undefined : handleKeywordCompany}
                   size="lg"
                   fullWidth
+                  // Operator syntax while the field is empty; the clear (×)
+                  // button takes its place once there's text
+                  trailing={<KeywordSyntaxHelp />}
                 />
-                <div className="absolute top-1/2 right-2 -translate-y-1/2">
-                  {/* Hidden while the keyword field has text — otherwise
-                      the `?` icon overlaps the SearchBar's own clear (×)
-                      button, which lives in the same right-edge slot. */}
-                  <KeywordSyntaxHelp hidden={Boolean(filters.q?.trim())} />
-                </div>
               </div>
               <ExperienceSelect
                 value={experienceValue}

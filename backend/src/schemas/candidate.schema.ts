@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { digestPrefsShape } from './digest-prefs.schema';
+import { skillsList } from './list.schema';
 import { POSTAL_CODE_PATTERN, isValidPincodeFor } from '../utils/country';
 import {
   Gender,
@@ -232,7 +233,8 @@ export const updateCandidateProfileSchema = z.object({
       highestDegree: z.nativeEnum(SpecificDegree, { error: 'Invalid degree' }).optional(),
 
       // Skills & Education
-      skills: z.array(z.string()).optional(),
+      // Each entry split into the skills it holds ("React, TypeScript", a pasted column)
+      skills: skillsList().optional(),
       skillsWithProficiency: z.array(skillWithProficiencySchema).optional(),
       languages: z.array(z.string()).optional(),
       languageProficiency: z.array(languageProficiencySchema).optional(),

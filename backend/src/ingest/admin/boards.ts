@@ -503,35 +503,42 @@ export const seedCreateSchema = z.object({
     .max(5000),
 });
 
+/** Seeds per INSERT: well under Postgres's 65,535 bind parameters (8 columns a row) */
+const SEED_INSERT_BATCH = 1000;
+
 /** Add employers to fingerprint (one or a pasted list); known domains are skipped. */
 export async function addSeeds(input: z.infer<typeof seedCreateSchema>, actorId: string) {
-  let added = 0;
-  let skipped = 0;
   const refused: string[] = [];
+  const rows: Prisma.IngestDiscoverySeedCreateManyInput[] = [];
   for (const s of input.seeds) {
     const { website, domain } = normaliseSeedWebsite(s.website);
     if (website && detectJobBoard(website)) {
       refused.push(s.name);
       continue;
     }
-    try {
-      await prisma.ingestDiscoverySeed.create({
-        data: {
-          name: s.name,
-          website,
-          domain,
-          scope: s.scope,
-          origin: 'admin',
-          submittedBy: actorId,
-        },
-      });
-      added++;
-    } catch (err) {
-      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') skipped++;
-      else throw err;
-    }
+    rows.push({
+      name: s.name,
+      website,
+      domain,
+      scope: s.scope,
+      origin: 'admin',
+      submittedBy: actorId,
+    });
   }
-  return { added, skipped, refused };
+  // One INSERT … ON CONFLICT DO NOTHING a batch: a known domain (or one listed
+  // twice) is skipped by the database. A create per seed took 10–30 s for a
+  // 5,000-row request, and logged every known domain as a Prisma error; two
+  // sheets ran past the 30 s request limit on 18 Nov 2026, and the rest of
+  // their files was never sent.
+  let added = 0;
+  for (let i = 0; i < rows.length; i += SEED_INSERT_BATCH) {
+    const { count } = await prisma.ingestDiscoverySeed.createMany({
+      data: rows.slice(i, i + SEED_INSERT_BATCH),
+      skipDuplicates: true,
+    });
+    added += count;
+  }
+  return { added, skipped: rows.length - added, refused };
 }
 
 /** Fingerprint and probe a seed again at the next discovery run. */

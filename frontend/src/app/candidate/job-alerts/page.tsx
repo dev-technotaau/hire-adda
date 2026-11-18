@@ -84,7 +84,7 @@ const typeOptions = [
 const workModeOptions = [
   { value: '', label: 'Any' },
   { value: 'REMOTE', label: 'Remote' },
-  { value: 'ONSITE', label: 'On-site' },
+  { value: 'ON_SITE', label: 'On-site' },
   { value: 'HYBRID', label: 'Hybrid' },
 ];
 

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { skillsList } from './list.schema';
 import {
   JobType,
   JobStatus,
@@ -181,8 +182,11 @@ export const createJobSchema = z.object({
       // has nothing to match on. This closes that gap; `updateJobSchema`
       // deliberately keeps it optional so partial updates still work, and the
       // clone path bypasses this schema so legacy jobs still duplicate.
-      skillsRequired: z.array(z.string().min(1)).min(1, 'At least one required skill is needed'),
-      niceToHaveSkills: z.array(z.string()).optional(),
+      // Each entry split into the skills it holds ("React, TypeScript", a pasted column)
+      skillsRequired: skillsList().pipe(
+        z.array(z.string()).min(1, 'At least one required skill is needed')
+      ),
+      niceToHaveSkills: skillsList().optional(),
       certificationsRequired: z.array(z.string()).optional(),
       languagesRequired: z.array(languageRequiredSchema).optional(),
 
@@ -301,8 +305,8 @@ export const updateJobSchema = z.object({
       jobPerks: z.array(z.string()).optional(),
 
       // Skills
-      skillsRequired: z.array(z.string()).optional(),
-      niceToHaveSkills: z.array(z.string()).optional(),
+      skillsRequired: skillsList().optional(),
+      niceToHaveSkills: skillsList().optional(),
       certificationsRequired: z.array(z.string()).optional(),
       languagesRequired: z.array(languageRequiredSchema).optional(),
 

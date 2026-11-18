@@ -53,6 +53,7 @@ import { useResourceLock } from '@/hooks/use-resource-lock';
 import BrandIcon from '@/components/common/BrandIcon';
 import Card from '@/components/ui/Card';
 import Badge from '@/components/ui/Badge';
+import Tag from '@/components/ui/Tag';
 import Breadcrumb from '@/components/ui/Breadcrumb';
 import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
@@ -1198,9 +1199,7 @@ function CandidateProfileViewer({ profile }: { profile: CandidateProfile }) {
             <h3 className="mb-3 text-sm font-semibold text-[var(--text)]">Skills</h3>
             <div className="flex flex-wrap gap-2">
               {profile.skills.slice(0, 10).map((skill: string, i: number) => (
-                <Badge key={i} variant="info" size="sm">
-                  {skill}
-                </Badge>
+                <Tag key={i} label={skill} variant="primary" size="sm" />
               ))}
               {profile.skills.length > 10 && (
                 <Badge variant="neutral" size="sm">

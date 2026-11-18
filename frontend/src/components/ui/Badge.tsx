@@ -31,14 +31,22 @@ const sizeStyles: Record<BadgeSize, string> = {
 function Badge({ variant = 'neutral', size = 'md', children, className }: BadgeProps) {
   return (
     <span
+      // Never wider than its row: a long text ends in an ellipsis instead of
+      // running out of its card (a 279-character skill crossed a review
+      // card's buttons, 18 Nov 2026). A list of names (skills) is Tag's job,
+      // which shows the whole text on hover.
       className={cn(
-        'inline-flex items-center rounded-full font-medium whitespace-nowrap',
+        'inline-flex max-w-full items-center rounded-full font-medium whitespace-nowrap',
         variantStyles[variant],
         sizeStyles[size],
         className,
       )}
     >
-      {children}
+      {typeof children === 'string' || typeof children === 'number' ? (
+        <span className="min-w-0 truncate">{children}</span>
+      ) : (
+        children
+      )}
     </span>
   );
 }

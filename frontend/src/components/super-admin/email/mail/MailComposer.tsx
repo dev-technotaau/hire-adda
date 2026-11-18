@@ -381,6 +381,7 @@ export default function MailComposer({
         <RichTextEditor
           value={bodyHtml}
           onChange={setBodyHtml}
+          kind="email"
           label="Message"
           placeholder="Write your message..."
         />

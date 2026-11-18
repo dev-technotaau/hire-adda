@@ -53,6 +53,7 @@ import LlpinInput from '@/components/ui/LlpinInput';
 import TanInput from '@/components/ui/TanInput';
 import CurrencyAmountInput from '@/components/ui/CurrencyAmountInput';
 import { formatCompactCurrency } from '@/lib/currency';
+import { listEntryProps, splitListEntry, withListItems } from '@/lib/list-entry';
 import {
   isValidGstin,
   isValidCin,
@@ -1080,11 +1081,9 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
 
   // --- Tag helpers --------------------------------------------------------
   const addBenefit = useCallback(
-    (value: string) => {
-      const trimmed = value.trim();
-      if (trimmed && !data.benefits.includes(trimmed)) {
-        updateData({ benefits: [...data.benefits, trimmed] });
-      }
+    (value: string | string[]) => {
+      const items = typeof value === 'string' ? splitListEntry(value) : value;
+      if (items.length > 0) updateData({ benefits: withListItems(data.benefits, items) });
       setBenefitInput('');
     },
     [data.benefits, updateData],
@@ -1098,11 +1097,9 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
   );
 
   const addTech = useCallback(
-    (value: string) => {
-      const trimmed = value.trim();
-      if (trimmed && !data.techStack.includes(trimmed)) {
-        updateData({ techStack: [...data.techStack, trimmed] });
-      }
+    (value: string | string[]) => {
+      const items = typeof value === 'string' ? splitListEntry(value) : value;
+      if (items.length > 0) updateData({ techStack: withListItems(data.techStack, items) });
       setTechInput('');
     },
     [data.techStack, updateData],
@@ -1116,11 +1113,9 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
   );
 
   const addLocation = useCallback(
-    (value: string) => {
-      const trimmed = value.trim();
-      if (trimmed && !data.locations.includes(trimmed)) {
-        updateData({ locations: [...data.locations, trimmed] });
-      }
+    (value: string | string[]) => {
+      const items = typeof value === 'string' ? splitListEntry(value, 'lines') : value;
+      if (items.length > 0) updateData({ locations: withListItems(data.locations, items) });
       setLocationInput('');
     },
     [data.locations, updateData],
@@ -1134,11 +1129,9 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
   );
 
   const addSpecialty = useCallback(
-    (value: string) => {
-      const trimmed = value.trim();
-      if (trimmed && !data.specialties.includes(trimmed)) {
-        updateData({ specialties: [...data.specialties, trimmed] });
-      }
+    (value: string | string[]) => {
+      const items = typeof value === 'string' ? splitListEntry(value) : value;
+      if (items.length > 0) updateData({ specialties: withListItems(data.specialties, items) });
       setSpecialtyInput('');
     },
     [data.specialties, updateData],
@@ -1152,15 +1145,28 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
   );
 
   const addCoreValue = useCallback(
-    (value: string) => {
-      const trimmed = value.trim();
-      if (trimmed && !data.coreValues.includes(trimmed)) {
-        updateData({ coreValues: [...data.coreValues, trimmed] });
-      }
+    (value: string | string[]) => {
+      const items = typeof value === 'string' ? splitListEntry(value, 'lines') : value;
+      if (items.length > 0) updateData({ coreValues: withListItems(data.coreValues, items) });
       setCoreValueInput('');
     },
     [data.coreValues, updateData],
   );
+
+  // A perk category's box adds what's typed (Enter, a comma) or pasted as a list
+  const perkEntry = (catIndex: number) =>
+    listEntryProps({
+      value: perkInputs[catIndex] || '',
+      setValue: (v) => setPerkInputs((prev) => ({ ...prev, [catIndex]: v })),
+      add: (items) => {
+        const updated = [...data.structuredPerks];
+        updated[catIndex] = {
+          ...updated[catIndex],
+          perks: withListItems(updated[catIndex].perks, items),
+        };
+        updateData({ structuredPerks: updated });
+      },
+    });
 
   const removeCoreValue = useCallback(
     (value: string) => {
@@ -1682,6 +1688,7 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
                 data.specialties,
               )}
               onSelect={addSpecialty}
+              onList={addSpecialty}
             />
           </div>
           <Button
@@ -1961,6 +1968,8 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
               onChange={setCoreValueInput}
               category="core_value"
               onSelect={addCoreValue}
+              onList={addCoreValue}
+              listSeparators="lines"
             />
           </div>
           <Button
@@ -2068,6 +2077,7 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
               onChange={setBenefitInput}
               category="benefit"
               onSelect={addBenefit}
+              onList={addBenefit}
             />
           </div>
           <Button
@@ -2218,33 +2228,15 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
               <Input
                 placeholder="Add a perk"
                 value={perkInputs[catIndex] || ''}
-                onChange={(e) => setPerkInputs((prev) => ({ ...prev, [catIndex]: e.target.value }))}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    const value = (perkInputs[catIndex] || '').trim();
-                    if (value && !cat.perks.includes(value)) {
-                      const updated = [...data.structuredPerks];
-                      updated[catIndex] = { ...cat, perks: [...cat.perks, value] };
-                      updateData({ structuredPerks: updated });
-                      setPerkInputs((prev) => ({ ...prev, [catIndex]: '' }));
-                    }
-                  }
-                }}
+                onChange={(e) => perkEntry(catIndex).onChange(e)}
+                onPaste={(e) => perkEntry(catIndex).onPaste(e)}
+                onKeyDown={(e) => perkEntry(catIndex).onKeyDown(e)}
                 className="flex-1"
               />
               <Button
                 variant="secondary"
                 className="shrink-0"
-                onClick={() => {
-                  const value = (perkInputs[catIndex] || '').trim();
-                  if (value && !cat.perks.includes(value)) {
-                    const updated = [...data.structuredPerks];
-                    updated[catIndex] = { ...cat, perks: [...cat.perks, value] };
-                    updateData({ structuredPerks: updated });
-                    setPerkInputs((prev) => ({ ...prev, [catIndex]: '' }));
-                  }
-                }}
+                onClick={() => perkEntry(catIndex).commit()}
                 disabled={!(perkInputs[catIndex] || '').trim()}
                 tooltip="Add perk"
               >
@@ -2307,6 +2299,7 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
               // What companies in this industry usually work with comes first
               contextual={notYetAdded(techStackSuggestionsFor(data.industry), data.techStack)}
               onSelect={addTech}
+              onList={addTech}
             />
           </div>
           <Button
@@ -2929,6 +2922,7 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
                 onChange={setLocationInput}
                 category="location"
                 onSelect={addLocation}
+                onList={addLocation}
               />
             </div>
             <Button

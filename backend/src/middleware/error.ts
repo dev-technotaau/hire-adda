@@ -20,27 +20,48 @@ import type { Request, Response, NextFunction } from 'express';
 import { Prisma } from '@prisma/client';
 import { uniqueViolationFields } from '../utils/prisma-errors';
 import { isDatabaseUnavailable } from '../utils/db-unavailable';
+import { isSearchUnavailable } from '../utils/search-unavailable';
 import logger from '../config/logger';
 
 /** How long a 503's client is told to wait before trying again (seconds) */
 const RETRY_AFTER_S = 10;
-/** A pod tells Sentry (and its log) the database can't be reached at most this often */
-const DB_UNAVAILABLE_REPORT_MS = 60_000;
-let dbUnavailableReportedAt = 0;
-let dbUnavailableRequests = 0;
+/** A pod tells Sentry (and its log) a backing service can't be reached at most this often */
+const UNAVAILABLE_REPORT_MS = 60_000;
+
+/** The backing services whose outage is answered 503 (utils/db-unavailable, utils/search-unavailable) */
+type Unavailable = 'database' | 'search';
+
+const UNAVAILABLE: Record<
+  Unavailable,
+  { log: string; sentry: string; reportedAt: number; requests: number }
+> = {
+  database: {
+    log: 'The database could not be reached: requests answered 503',
+    sentry: 'Database unreachable: API requests answered 503',
+    reportedAt: 0,
+    requests: 0,
+  },
+  search: {
+    log: 'OpenSearch could not be reached: requests answered 503',
+    sentry: 'Search unreachable: API requests answered 503',
+    reportedAt: 0,
+    requests: 0,
+  },
+};
 
 /**
- * One grouped Sentry warning a minute while the database can't be reached
- * (utils/db-unavailable), with the requests answered 503 since the last one.
- * Sentry's own handler leaves these errors out (instrument.ts).
+ * One grouped Sentry warning a minute per service while it can't be reached,
+ * with the requests answered 503 since the last one. Sentry's own handler
+ * leaves these errors out (instrument.ts).
  */
-function reportDatabaseUnavailable(req: Request, err: Error): void {
-  dbUnavailableRequests++;
+function reportUnavailable(service: Unavailable, req: Request, err: Error): void {
+  const state = UNAVAILABLE[service];
+  state.requests++;
   const now = Date.now();
-  if (now - dbUnavailableReportedAt < DB_UNAVAILABLE_REPORT_MS) return;
-  const requests = dbUnavailableRequests;
-  dbUnavailableReportedAt = now;
-  dbUnavailableRequests = 0;
+  if (now - state.reportedAt < UNAVAILABLE_REPORT_MS) return;
+  const requests = state.requests;
+  state.reportedAt = now;
+  state.requests = 0;
   // Prisma's message starts with the invocation; the reason is its last line
   const reason =
     String(err.message ?? '')
@@ -49,18 +70,14 @@ function reportDatabaseUnavailable(req: Request, err: Error): void {
       .filter(Boolean)
       .pop() ?? '';
   const route = `${req.baseUrl ?? ''}${req.route?.path ?? req.path ?? ''}`;
-  logger.warn('The database could not be reached: requests answered 503', {
-    requests,
-    route,
-    reason,
-  });
+  logger.warn(state.log, { requests, route, reason });
   // Loaded when needed, as utils/sentry-billing.ts does: every module imports AppError from here
   void (async () => {
     try {
       const Sentry = await import('@sentry/node');
-      Sentry.captureMessage('Database unreachable: API requests answered 503', {
+      Sentry.captureMessage(state.sentry, {
         level: 'warning',
-        fingerprint: ['database-unavailable'],
+        fingerprint: [`${service}-unavailable`],
         tags: { route },
         extra: { requests, reason },
       });
@@ -176,11 +193,19 @@ export const errorHandler = (err: any, req: Request, res: Response, _next: NextF
   // A database that can't be reached for a while (Postgres restarting): a
   // 503 the client can retry, not a 500 (17 Nov 2026)
   if (isDatabaseUnavailable(err)) {
-    reportDatabaseUnavailable(req, err);
+    reportUnavailable('database', req, err);
     err = new AppError(
       'The service is briefly unavailable. Please try again in a few seconds.',
       503,
       'DB_UNAVAILABLE'
+    );
+  } else if (isSearchUnavailable(err)) {
+    // OpenSearch restarting or still starting (18 Nov 2026): the same, for search
+    reportUnavailable('search', req, err);
+    err = new AppError(
+      'Search is briefly unavailable. Please try again in a few seconds.',
+      503,
+      'SEARCH_UNAVAILABLE'
     );
   }
   // Transform Prisma errors into AppErrors

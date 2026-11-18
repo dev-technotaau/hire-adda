@@ -450,24 +450,70 @@ interface OracleHeld {
   reprocess: boolean;
   closedAt: Date | null;
   published: boolean;
+  /**
+   * It holds another site's job (its address is not this board's): written
+   * over by another board's run while ids were requisition numbers alone
+   * (oracleJobKey). Its own job's details are read to put it right.
+   */
+  foreign: boolean;
 }
 
-/** The board's records by requisition id; a connection test without a board holds none. */
-async function heldOracleJobs(ctx: FetchContext): Promise<Map<string, OracleHeld>> {
+/**
+ * An Oracle job's id among all of the source's boards: its board's key and its
+ * requisition number ("host|site|id"). A requisition number is unique only
+ * within one employer's Oracle tenant, and every Oracle board shares one
+ * source, so until 18 Nov 2026 two employers' jobs with the same number were
+ * one record that each board's run wrote over. Williams-Sonoma's 13511
+ * ("Product Engineer") and Jubilant's ("MIT Asst.GDM") swapped every hour; 959
+ * records swapped that day, 773 live pages showed another employer's job, and
+ * the older posting date closed them as too old. The site is in the key too:
+ * a board owns its records outright, and a requisition an employer posts on
+ * two of its sites is two records that the duplicate check pairs.
+ */
+export function oracleJobKey(boardKey: string, requisitionId: string): string {
+  return `${boardKey}|${requisitionId}`;
+}
+
+/** The requisition number in a job key of this board (an id in any other form is returned as is). */
+export function oracleRequisitionId(boardKey: string, externalId: string): string {
+  const prefix = `${boardKey}|`;
+  return externalId.startsWith(prefix) ? externalId.slice(prefix.length) : externalId;
+}
+
+/** Where a board's job pages live: every job it stores links under this. */
+function oracleJobsAddress(boardKey: string): string {
+  const [host, site] = boardKey.split('|');
+  return `https://${host}/hcmUI/CandidateExperience/en/sites/${site}/job/`.toLowerCase();
+}
+
+/** The board's records by requisition number; a connection test without a board holds none. */
+async function heldOracleJobs(
+  ctx: FetchContext,
+  boardKey: string
+): Promise<Map<string, OracleHeld>> {
   const boardId = ctx.info.board?.id;
   if (!boardId) return new Map();
   const rows = await prisma.externalJobLink.findMany({
     where: { sourceId: ctx.info.sourceId, boardId },
-    select: { externalId: true, state: true, contentHash: true, closedAt: true, jobPostId: true },
+    select: {
+      externalId: true,
+      state: true,
+      contentHash: true,
+      closedAt: true,
+      jobPostId: true,
+      applyUrl: true,
+    },
   });
+  const address = oracleJobsAddress(boardKey);
   return new Map(
     rows.map((r) => [
-      r.externalId,
+      oracleRequisitionId(boardKey, r.externalId),
       {
         state: r.state,
         reprocess: r.contentHash === 'reprocess',
         closedAt: r.closedAt,
         published: Boolean(r.jobPostId),
+        foreign: Boolean(r.applyUrl) && !r.applyUrl.toLowerCase().startsWith(address),
       },
     ])
   );
@@ -563,7 +609,9 @@ async function* oracle(
   const item = (id: string, req: Obj, d: Obj, listedOnly = false): RawJob => {
     const url = `https://${host}/hcmUI/CandidateExperience/en/sites/${site}/job/${id}`;
     return {
-      externalId: id,
+      // The requisition number alone is shared with other employers' tenants
+      externalId: oracleJobKey(boardKey, id),
+      formerExternalId: id,
       raw: { requisition: req, detail: d },
       fields: {
         title: str(req.Title),
@@ -598,7 +646,7 @@ async function* oracle(
     return d && typeof d === 'object' ? obj(d) : null;
   };
 
-  const held = await heldOracleJobs(ctx);
+  const held = await heldOracleJobs(ctx, boardKey);
   const now = Date.now();
   const today = istDayNumber(now);
   // Held jobs whose weekly read was done today: a board runs many times a day
@@ -612,6 +660,7 @@ async function* oracle(
   }
 
   // Jobs due a detail request, in the order the run's requests go to them
+  const foreign: typeof listed = [];
   const reopen: typeof listed = [];
   const review: typeof listed = [];
   const weekly: typeof listed = [];
@@ -631,7 +680,13 @@ async function* oracle(
         reopen.push(entry);
       }
     } else if (ORACLE_READ_EVERY_RUN.has(h.state) || h.reprocess) review.push(entry);
-    else if (ORACLE_KEPT_LISTED.has(h.state)) {
+    else if (h.foreign) {
+      // Showing another site's job: a live one is put right within the run's
+      // share of changes, any other at once
+      if (h.state === ExternalJobState.ACTIVE || h.state === ExternalJobState.HIDDEN_TEMP) {
+        foreign.push(entry);
+      } else if (ORACLE_KEPT_LISTED.has(h.state)) review.push(entry);
+    } else if (ORACLE_KEPT_LISTED.has(h.state)) {
       if (weeklyReadDay(id, today) && !readToday.has(id)) weekly.push(entry);
       else yield item(id, req, {}, true);
     }
@@ -639,13 +694,24 @@ async function* oracle(
   }
 
   let left = ORACLE_DETAILS_PER_RUN;
-  // Closed jobs read back so they can come back: each one that does counts
-  // toward the run's mass-change guard (runner/finalize.ts)
-  let reopensLeft = reopenBudget(live, ctx.info.massChangeSharePct);
+  // Live jobs a run may change by reading them: each counts toward the run's
+  // mass-change guard (runner/finalize.ts). A live job holding another site's
+  // job goes first, then closed jobs read back so they can come back.
+  let changesLeft = reopenBudget(live, ctx.info.massChangeSharePct);
+  for (const { id, req } of foreign) {
+    let d: Obj | null = null;
+    if (left > 0 && changesLeft > 0) {
+      left--;
+      changesLeft--;
+      d = await details(id);
+    }
+    // Not read this run: still listed, so still seen, and read at the next
+    yield d ? item(id, req, d) : item(id, req, {}, true);
+  }
   for (const { id, req } of reopen) {
-    if (left <= 0 || reopensLeft <= 0) break;
+    if (left <= 0 || changesLeft <= 0) break;
     left--;
-    reopensLeft--;
+    changesLeft--;
     const d = await details(id);
     if (d) yield item(id, req, d);
   }

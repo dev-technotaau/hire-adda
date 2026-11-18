@@ -7,6 +7,7 @@ import AutoSuggest, {
   type AdditionalSuggestSection,
 } from '@/components/ui/AutoSuggest';
 import { useSuggest } from '@/hooks/use-suggestions';
+import { listEntryFor, type ListSeparators } from '@/lib/list-entry';
 
 interface ServerAutoSuggestProps {
   /** ES suggestion category key (e.g. 'skill', 'location', 'industry') */
@@ -43,6 +44,14 @@ interface ServerAutoSuggestProps {
   inputSize?: 'sm' | 'md' | 'lg';
   className?: string;
   debounceMs?: number;
+  /**
+   * How a typed or pasted list splits (AutoSuggest), and the longest new
+   * value: by default from the category (lib/list-entry.ts listEntryFor).
+   * An employer's eleven skills became one 279-character skill, 18 Nov 2026.
+   */
+  separators?: ListSeparators | 'none';
+  maxItemLength?: number;
+  itemNoun?: string;
 }
 
 const ServerAutoSuggest = forwardRef<AutoSuggestRef, ServerAutoSuggestProps>(
@@ -54,10 +63,14 @@ const ServerAutoSuggest = forwardRef<AutoSuggestRef, ServerAutoSuggestProps>(
       contextual,
       contextualLabel = 'Suggested',
       contextualLoading = false,
+      separators,
+      maxItemLength,
+      itemNoun,
       ...rest
     },
     ref,
   ) => {
+    const fit = listEntryFor(category);
     const [query, setQuery] = useState('');
 
     const { suggestions, isLoading } = useSuggest({
@@ -94,6 +107,11 @@ const ServerAutoSuggest = forwardRef<AutoSuggestRef, ServerAutoSuggestProps>(
       <AutoSuggest
         ref={ref}
         {...rest}
+        // A multiple field that takes new values splits a list (AutoSuggest's
+        // own default), on lines only where the category's values hold commas
+        separators={separators ?? (fit.separators === 'lines' ? 'lines' : undefined)}
+        maxItemLength={maxItemLength ?? fit.maxItemLength}
+        itemNoun={itemNoun ?? fit.itemNoun}
         suggestions={options}
         isLoading={isLoading}
         onInputChange={handleInputChange}

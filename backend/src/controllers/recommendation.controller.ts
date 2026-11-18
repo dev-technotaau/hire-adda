@@ -15,6 +15,8 @@ import {
   withContactPaywall,
 } from '../services/candidate-visibility';
 import { meterCandidateResults } from '../services/search-metering';
+import { ExperienceLevel, JobType, WorkMode } from '@prisma/client';
+import { enumFilter } from '../utils/enum-filter';
 
 /**
  * GET /api/v1/recommendations/jobs
@@ -31,6 +33,14 @@ export const getRecommendedJobs = async (
 
     const page = req.query.page ? Number(req.query.page) : 1;
     const limit = req.query.limit ? Number(req.query.limit) : 20;
+    // Checked before any work is done
+    const workMode = enumFilter(req.query.workMode, WorkMode, 'work mode');
+    const jobType = enumFilter(req.query.type, JobType, 'job type');
+    const experienceLevel = enumFilter(
+      req.query.experienceLevel,
+      ExperienceLevel,
+      'experience level'
+    );
 
     const profile = await prisma.candidateProfile.findUnique({
       where: { userId: req.user.id },
@@ -90,13 +100,9 @@ export const getRecommendedJobs = async (
       status: 'OPEN',
       AND: [await jobSurfaceWhere('recommendations')],
     };
-    if (req.query.workMode && typeof req.query.workMode === 'string') {
-      whereClause.workMode = req.query.workMode;
-    }
-    if (req.query.type && typeof req.query.type === 'string') whereClause.type = req.query.type;
-    if (req.query.experienceLevel && typeof req.query.experienceLevel === 'string') {
-      whereClause.experienceLevel = req.query.experienceLevel;
-    }
+    if (workMode) whereClause.workMode = workMode;
+    if (jobType) whereClause.type = jobType;
+    if (experienceLevel) whereClause.experienceLevel = experienceLevel;
 
     const jobs = await prisma.jobPost.findMany({
       where: whereClause,

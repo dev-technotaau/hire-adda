@@ -60,6 +60,8 @@ export default function CultureSection({
               value={coreValueInput}
               onChange={setCoreValueInput}
               onSelect={(v) => addToArray('coreValues', v, setCoreValueInput)}
+              onList={(items) => addToArray('coreValues', items, setCoreValueInput)}
+              listSeparators="lines"
             />
           </div>
           <Button
@@ -102,6 +104,7 @@ export default function CultureSection({
               value={ergInput}
               onChange={setErgInput}
               onSelect={(v) => addToArray('employeeResourceGroups', v, setErgInput)}
+              onList={(items) => addToArray('employeeResourceGroups', items, setErgInput)}
             />
           </div>
           <Button

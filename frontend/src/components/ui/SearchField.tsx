@@ -1,6 +1,13 @@
 'use client';
 
-import { forwardRef, useCallback, useRef, useState, type InputHTMLAttributes } from 'react';
+import {
+  forwardRef,
+  useCallback,
+  useRef,
+  useState,
+  type InputHTMLAttributes,
+  type ReactNode,
+} from 'react';
 import { X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { clearInput } from '@/lib/clear-input';
@@ -11,6 +18,14 @@ interface SearchFieldProps extends InputHTMLAttributes<HTMLInputElement> {
   wrapperClassName?: string;
   /** After the X emptied it: e.g. re-run a search that only applies on Enter */
   onClear?: () => void;
+  /**
+   * An icon at the start of the field (the magnifier), drawn by the field
+   * itself; the input's left padding (`pl-10` unless the page sets its own)
+   * makes room. One placed beside SearchField by hand is painted over: this
+   * box is positioned and comes later, so the input's background covered the
+   * icon and left an empty gap before the text (18 Nov 2026, 15 search boxes).
+   */
+  leftIcon?: ReactNode;
 }
 
 /**
@@ -20,7 +35,7 @@ interface SearchFieldProps extends InputHTMLAttributes<HTMLInputElement> {
  * built with `Input` get the same button from `type="search"`.
  */
 const SearchField = forwardRef<HTMLInputElement, SearchFieldProps>(
-  ({ className, wrapperClassName, onClear, onInput, type = 'search', ...props }, ref) => {
+  ({ className, wrapperClassName, onClear, onInput, leftIcon, type = 'search', ...props }, ref) => {
     const inputRef = useRef<HTMLInputElement | null>(null);
     const setRefs = useCallback(
       (el: HTMLInputElement | null) => {
@@ -39,13 +54,21 @@ const SearchField = forwardRef<HTMLInputElement, SearchFieldProps>(
         <input
           ref={setRefs}
           type={type}
-          className={cn(className, 'pr-9')}
+          className={cn(leftIcon ? 'pl-10' : undefined, className, 'pr-9')}
           onInput={(e) => {
             setTyped(e.currentTarget.value !== '');
             onInput?.(e);
           }}
           {...props}
         />
+        {leftIcon && (
+          <span
+            aria-hidden
+            className="pointer-events-none absolute top-1/2 left-3 flex -translate-y-1/2 text-[var(--text-muted)]"
+          >
+            {leftIcon}
+          </span>
+        )}
         {showClear && (
           <Tooltip content="Clear" className="absolute top-1/2 right-2 -translate-y-1/2">
             <button

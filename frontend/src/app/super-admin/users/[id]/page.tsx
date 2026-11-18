@@ -64,6 +64,7 @@ import { confirmDialog, promptDialog } from '@/components/ui/dialog-service';
 import VerificationDetailModal from '@/components/verification/VerificationDetailModal';
 import CandidateTrustChips from '@/components/verification/CandidateTrustChips';
 import Badge from '@/components/ui/Badge';
+import Tag from '@/components/ui/Tag';
 import Breadcrumb from '@/components/ui/Breadcrumb';
 import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
@@ -1082,9 +1083,7 @@ export default function SuperAdminUserDetailPage() {
               </h3>
               <div className="flex flex-wrap gap-2">
                 {profile.skills.map((skill: string, i: number) => (
-                  <Badge key={i} variant="info" size="sm">
-                    {skill}
-                  </Badge>
+                  <Tag key={i} label={skill} variant="primary" size="sm" />
                 ))}
               </div>
             </Card>
@@ -3575,11 +3574,13 @@ export default function SuperAdminUserDetailPage() {
                         {activityData.data.items.map((log) => (
                           <div
                             key={log.id}
-                            className="border-l-primary rounded-r-lg border border-l-2 border-[var(--border)] py-2 pl-4"
+                            className="border-l-primary rounded-r-lg border border-l-2 border-[var(--border)] py-2 pr-4 pl-4"
                           >
-                            <div className="flex items-center justify-between">
-                              <span className="font-medium text-[var(--text)]">{log.action}</span>
-                              <span className="text-xs text-[var(--text-muted)]">
+                            <div className="flex items-start justify-between gap-3">
+                              <span className="min-w-0 font-medium break-words text-[var(--text)]">
+                                {log.action}
+                              </span>
+                              <span className="shrink-0 text-xs text-[var(--text-muted)]">
                                 {formatDate(log.createdAt)}
                               </span>
                             </div>

@@ -85,6 +85,7 @@ import { useSkillsForTitle } from '@/hooks/use-suggestions';
 import { issuerSuggestionsFor, testScoreHintFor } from '@/constants/profile-suggestions';
 import { useSuggestionGroups } from '@/hooks/use-suggestion-groups';
 import { isParseResultFresh, isResumeParseRefusal } from '@/lib/resume-parse';
+import { splitListEntry, withListItems } from '@/lib/list-entry';
 import { formatCurrency, formatFileSize } from '@/lib/utils';
 import { authService } from '@/services/auth.service';
 import { candidateService } from '@/services/candidate.service';
@@ -1519,11 +1520,13 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
   // Tag-add helpers
   // -----------------------------------------------------------------------
 
+  // A list typed or pasted into the box adds each item ("React, Python", a
+  // copied column of skills), as Enter or a comma does (lib/list-entry.ts)
+  function addSkills(items: string[]) {
+    if (items.length > 0) updateData({ skills: withListItems(data.skills, items) });
+  }
   function addSkill(value: string) {
-    const trimmed = value.trim();
-    if (trimmed && !data.skills.includes(trimmed)) {
-      updateData({ skills: [...data.skills, trimmed] });
-    }
+    addSkills(splitListEntry(value));
     setSkillInput('');
   }
 
@@ -1551,19 +1554,19 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
     setRoleCatInput('');
   }
 
+  function addHobbies(items: string[]) {
+    if (items.length > 0) updateData({ hobbies: withListItems(data.hobbies, items) });
+  }
   function addHobby(value: string) {
-    const trimmed = value.trim();
-    if (trimmed && !data.hobbies.includes(trimmed)) {
-      updateData({ hobbies: [...data.hobbies, trimmed] });
-    }
+    addHobbies(splitListEntry(value));
     setHobbyInput('');
   }
 
+  function addInterests(items: string[]) {
+    if (items.length > 0) updateData({ interests: withListItems(data.interests, items) });
+  }
   function addInterest(value: string) {
-    const trimmed = value.trim();
-    if (trimmed && !data.interests.includes(trimmed)) {
-      updateData({ interests: [...data.interests, trimmed] });
-    }
+    addInterests(splitListEntry(value));
     setInterestInput('');
   }
 
@@ -2998,8 +3001,9 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
                 (s) => !data.skills.some((added) => added.toLowerCase() === s.toLowerCase()),
               )}
               onSelect={(val) => addSkill(val)}
+              onList={addSkills}
               required
-              helperText="Select from suggestions or type and press Enter"
+              helperText="Select from suggestions, or type and press Enter. Separate several with commas."
             />
             {/* Handle enter key to add custom skill */}
             <div className="mt-1">
@@ -4392,7 +4396,8 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
               onChange={setHobbyInput}
               category="hobby"
               onSelect={(val) => addHobby(val)}
-              helperText="Select from suggestions or type and click add"
+              onList={addHobbies}
+              helperText="Select from suggestions, or type and press Enter"
             />
             {hobbyInput.trim() && (
               <Tooltip content="Add custom hobby" className="mt-1">
@@ -4430,7 +4435,8 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
               onChange={setInterestInput}
               category="interest"
               onSelect={(val) => addInterest(val)}
-              helperText="Select from suggestions or type and click add"
+              onList={addInterests}
+              helperText="Select from suggestions, or type and press Enter"
             />
             {interestInput.trim() && (
               <Tooltip content="Add custom interest" className="mt-1">

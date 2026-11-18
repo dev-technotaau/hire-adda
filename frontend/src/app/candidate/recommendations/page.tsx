@@ -47,7 +47,7 @@ type RecommendedJob = Job & { matchScore?: number };
 const workModeOptions = [
   { value: '', label: 'All Modes' },
   { value: 'REMOTE', label: 'Remote' },
-  { value: 'ONSITE', label: 'On-site' },
+  { value: 'ON_SITE', label: 'On-site' },
   { value: 'HYBRID', label: 'Hybrid' },
 ];
 

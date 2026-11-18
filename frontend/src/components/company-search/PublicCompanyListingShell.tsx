@@ -387,7 +387,7 @@ export default function PublicCompanyListingShell({
           {/* Search Card — parity with /candidate/jobs (no experience field) */}
           <Card className="mt-6">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
-              <div className="relative min-w-0 flex-1">
+              <div className="min-w-0 flex-1">
                 <SearchBar
                   placeholder="Company name, industry, or tagline"
                   searchType="companies"
@@ -396,12 +396,10 @@ export default function PublicCompanyListingShell({
                   onSelect={handleKeywordSelect}
                   size="lg"
                   fullWidth
+                  // Operator syntax (industry:fintech, city:pune) while the field
+                  // is empty; the clear (×) button takes its place once there's text
+                  trailing={<KeywordSyntaxHelp surface="companies" />}
                 />
-                {/* Operator syntax: industry:fintech, city:pune, -motors.
-                    Hidden while there are words, where the clear (×) button sits. */}
-                <div className="absolute top-1/2 right-2 -translate-y-1/2">
-                  <KeywordSyntaxHelp surface="companies" hidden={Boolean(filters.q?.trim())} />
-                </div>
               </div>
               <div className="min-w-0 flex-1 sm:max-w-xs">
                 <AutoSuggest

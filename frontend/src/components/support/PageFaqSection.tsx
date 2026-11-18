@@ -158,10 +158,8 @@ export default function PageFaqSection({
         </div>
 
         <div className="relative mb-4">
-          <div className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-[var(--text-muted)]">
-            <Search className="h-4 w-4" />
-          </div>
           <SearchField
+            leftIcon={<Search className="h-4 w-4" />}
             placeholder="Search this section..."
             value={query}
             onChange={(e) => setQuery(e.target.value)}

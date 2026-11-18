@@ -47,6 +47,7 @@ export default function TechPoliciesSection({
               value={techInput}
               onChange={setTechInput}
               onSelect={(v) => addToArray('techStack', v, setTechInput)}
+              onList={(items) => addToArray('techStack', items, setTechInput)}
             />
           </div>
           <Button
@@ -91,6 +92,7 @@ export default function TechPoliciesSection({
               value={productInput}
               onChange={setProductInput}
               onSelect={(v) => addToArray('productsServices', v, setProductInput)}
+              onList={(items) => addToArray('productsServices', items, setProductInput)}
             />
           </div>
           <Button

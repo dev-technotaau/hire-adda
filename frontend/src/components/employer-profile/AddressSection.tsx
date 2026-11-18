@@ -72,6 +72,7 @@ export default function AddressSection({
               value={locationInput}
               onChange={setLocationInput}
               onSelect={(v) => addToArray('locations', v, setLocationInput)}
+              onList={(items) => addToArray('locations', items, setLocationInput)}
             />
           </div>
           <Button

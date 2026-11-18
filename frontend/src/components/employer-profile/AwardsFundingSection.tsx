@@ -25,7 +25,7 @@ interface AwardsFundingSectionProps {
     key: K,
     value: UpdateCompanyRequest[K],
   ) => void;
-  addToArray: (key: ArrayKey, value: string, clearFn: (v: string) => void) => void;
+  addToArray: (key: ArrayKey, value: string | string[], clearFn: (v: string) => void) => void;
   removeFromArray: (key: ArrayKey, value: string) => void;
   isIndividual?: boolean;
 }
@@ -185,6 +185,7 @@ export default function AwardsFundingSection({
                     value={investorInput}
                     onChange={setInvestorInput}
                     onSelect={(v) => addToArray('investors', v, setInvestorInput)}
+                    onList={(items) => addToArray('investors', items, setInvestorInput)}
                   />
                 </div>
                 <Button

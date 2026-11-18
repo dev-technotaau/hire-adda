@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { skillsList } from './list.schema';
 import {
   AssistedHiringCallOutcome,
   AssistedHiringProfileFeedback,
@@ -56,7 +57,8 @@ const httpsUrl = z
   .url('Enter a full link, starting with https://')
   .refine((v) => /^https:\/\//i.test(v), { message: 'Use an https:// link' });
 
-const skills = z.array(line(60)).max(30, 'Add at most 30 skills');
+// Each entry split into the skills it holds first ("React, TypeScript")
+const skills = skillsList().pipe(z.array(line(60)).max(30, 'Add at most 30 skills'));
 
 export const requestIdParamsSchema = z.object({ id: z.string().uuid() });
 export const profileParamsSchema = z.object({

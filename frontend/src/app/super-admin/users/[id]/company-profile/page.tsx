@@ -40,7 +40,8 @@ import SocialSection from '@/components/employer-profile/SocialSection';
 import OfficePhotosSection, {
   type OfficePhotosApi,
 } from '@/components/employer-profile/OfficePhotosSection';
-import type { ArrayKey } from '@/components/employer-profile/types';
+import { companyListSeparators, type ArrayKey } from '@/components/employer-profile/types';
+import { splitListEntry, withListItems } from '@/lib/list-entry';
 import { adminService } from '@/services/admin.service';
 import {
   companyLegalProblem,
@@ -254,15 +255,16 @@ export default function SuperAdminCompanyProfileEditorPage() {
     });
   };
 
-  const addToArray = (key: ArrayKey, value: string, clearFn: (v: string) => void) => {
-    const trimmed = value.trim();
-    if (trimmed && !((form[key] as string[] | undefined) || []).includes(trimmed)) {
-      updateField(key, [
-        ...((form[key] as string[] | undefined) || []),
-        trimmed,
-      ] as UpdateCompanyRequest[typeof key]);
-      clearFn('');
+  // A typed list ("AWS, Docker", a pasted column) adds each item (lib/list-entry.ts)
+  const addToArray = (key: ArrayKey, value: string | string[], clearFn: (v: string) => void) => {
+    const items =
+      typeof value === 'string' ? splitListEntry(value, companyListSeparators(key)) : value;
+    const current = (form[key] as string[] | undefined) || [];
+    const next = withListItems(current, items);
+    if (next.length !== current.length) {
+      updateField(key, next as UpdateCompanyRequest[typeof key]);
     }
+    clearFn('');
   };
 
   const removeFromArray = (key: ArrayKey, value: string) => {

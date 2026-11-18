@@ -174,8 +174,8 @@ export default function SuperAdminEmailTemplatesPage() {
 
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative w-full sm:w-auto">
-            <Search className="absolute top-2.5 left-2.5 h-4 w-4 text-[var(--text-muted)]" />
             <SearchField
+              leftIcon={<Search className="h-4 w-4" />}
               value={q}
               onChange={(e) => setQ(e.target.value)}
               placeholder="Search templates…"
@@ -772,6 +772,7 @@ function TemplateBuilder({
                   key={editorKey}
                   value={htmlBody}
                   onChange={setHtmlBody}
+                  kind="email"
                   placeholder="Write your email… use {{variable}} tokens; a branded layout + footer + unsubscribe are added automatically."
                 />
               ) : (

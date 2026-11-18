@@ -110,6 +110,13 @@ export interface RawJob {
    * passed over, so a connector reads the details of every job it doesn't hold.
    */
   listedOnly?: boolean;
+  /**
+   * The id the source gave this job before its ids changed form: Oracle's bare
+   * requisition number, before 18 Nov 2026 (connectors/partners.ts
+   * oracleJobKey). A record of the run's board stored under it moves to the
+   * new id when the job is next seen; another board's stays for its own board.
+   */
+  formerExternalId?: string;
 }
 
 /** The single internal shape of a job (stored as the record's `normalised`). */

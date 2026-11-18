@@ -4,6 +4,7 @@ import { useState } from 'react';
 import Card from '@/components/ui/Card';
 import ServerSuggestionInput from '@/components/ui/ServerSuggestionInput';
 import Tag from '@/components/ui/Tag';
+import { withListItems } from '@/lib/list-entry';
 import type { ProfileSectionProps } from './types';
 
 export default function InterestsSection({ form, updateField }: ProfileSectionProps) {
@@ -20,6 +21,11 @@ export default function InterestsSection({ form, updateField }: ProfileSectionPr
     if (val.trim() && !current.includes(val.trim()))
       updateField('interests', [...current, val.trim()]);
   };
+  // What's typed (Enter, a comma) or pasted as a list, not only a suggestion picked
+  const addHobbies = (items: string[]) =>
+    updateField('hobbies', withListItems(form.hobbies, items));
+  const addInterests = (items: string[]) =>
+    updateField('interests', withListItems(form.interests, items));
 
   return (
     <Card
@@ -34,6 +40,7 @@ export default function InterestsSection({ form, updateField }: ProfileSectionPr
             placeholder="Add a hobby..."
             value={hobbyInput}
             onChange={setHobbyInput}
+            onList={addHobbies}
             onSelect={(val) => {
               addHobby(val);
               setHobbyInput('');
@@ -64,6 +71,7 @@ export default function InterestsSection({ form, updateField }: ProfileSectionPr
             placeholder="Add an interest..."
             value={interestInput}
             onChange={setInterestInput}
+            onList={addInterests}
             onSelect={(val) => {
               addInterest(val);
               setInterestInput('');

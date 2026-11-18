@@ -3,8 +3,8 @@ import * as Sentry from '@sentry/node';
 import dotenv from 'dotenv';
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
 import { BatchSpanProcessor } from '@opentelemetry/sdk-trace-base';
-// Imports nothing itself, so it loads nothing Sentry has to trace
-import { isDatabaseUnavailable } from './utils/db-unavailable';
+// Loads nothing Sentry has to trace (only its two import-free siblings)
+import { shouldReportError } from './utils/sentry-filter';
 
 // Load .env before reading SENTRY_DSN (instrument.ts runs before the app's dotenv.config)
 dotenv.config();
@@ -50,17 +50,10 @@ if (SENTRY_DSN) {
     integrations: [
       Sentry.httpIntegration({ breadcrumbs: true }),
       Sentry.expressIntegration({
-        // A database that can't be reached for a while (Postgres restarting) is
-        // answered 503 and reported as one grouped warning a minute
-        // (middleware/error.ts), not as an unhandled error per route and query.
-        // Everything else as Sentry's default: a 5xx, or no status at all.
-        shouldHandleError(error) {
-          if (isDatabaseUnavailable(error)) return false;
-          const status = Number(
-            error.status || error.statusCode || error.status_code || error.output?.statusCode
-          );
-          return (status || 500) >= 500;
-        },
+        // A 5xx or a status-less error; a request we couldn't answer in time;
+        // never a 4xx, nor a database or search cluster briefly out of reach
+        // (one grouped warning a minute instead). See utils/sentry-filter.ts.
+        shouldHandleError: shouldReportError,
       }),
       Sentry.prismaIntegration(),
     ],

@@ -9,7 +9,7 @@ export const draftService = {
     formType: FormDraftType;
     data: Record<string, unknown>;
     name?: string;
-  }): Promise<ApiResponse<FormDraft>> {
+  }): Promise<ApiResponse<{ draft: FormDraft }>> {
     const res = await api.post(API.DRAFTS.SAVE, data);
     return res.data;
   },

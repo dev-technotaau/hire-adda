@@ -317,13 +317,9 @@ export class ItemProcessor {
     }
     if (prepared.length === 0) return;
 
-    const existing = await prisma.externalJobLink.findMany({
-      where: {
-        sourceId: this.ctx.source.id,
-        externalId: { in: [...new Set(prepared.map((p) => p.job.externalId))] },
-      },
-    });
-    const byId = new Map(existing.map((l) => [l.externalId, l]));
+    const byId = await this.recordsFor(
+      prepared.map(({ raw, job }) => ({ externalId: job.externalId, former: raw.formerExternalId }))
+    );
 
     for (const { raw, job } of prepared) {
       try {
@@ -346,6 +342,59 @@ export class ItemProcessor {
   }
 
   /**
+   * The records these jobs are stored under, by the job's id. A job a record
+   * of this run's board holds under its former id (RawJob.formerExternalId)
+   * gets that record, moved to the new id, so the board goes on where it left
+   * off: Oracle's ids took their board on 18 Nov 2026, and its records move as
+   * each board's runs see their jobs (a migration would have moved them before
+   * the live worker's last runs). Another board's record under the former id
+   * is left for its own board.
+   */
+  private async recordsFor(
+    items: Array<{ externalId: string; former?: string }>
+  ): Promise<Map<string, ExternalJobLink>> {
+    const ids = new Set<string>();
+    for (const { externalId, former } of items) {
+      ids.add(externalId);
+      if (former) ids.add(former);
+    }
+    const links = ids.size
+      ? await prisma.externalJobLink.findMany({
+          where: { sourceId: this.ctx.source.id, externalId: { in: [...ids] } },
+        })
+      : [];
+    const byId = new Map(links.map((l) => [l.externalId, l]));
+    const found = new Map<string, ExternalJobLink>();
+    for (const { externalId, former } of items) {
+      const current = byId.get(externalId);
+      if (current) {
+        found.set(externalId, current);
+        continue;
+      }
+      const old = former ? byId.get(former) : undefined;
+      if (!old || old.boardId !== (this.ctx.board?.id ?? null)) continue;
+      byId.delete(old.externalId);
+      if (this.dryRun) {
+        found.set(externalId, old);
+        continue;
+      }
+      try {
+        await prisma.externalJobLink.update({ where: { id: old.id }, data: { externalId } });
+        found.set(externalId, { ...old, externalId });
+      } catch (err) {
+        this.issues.add({
+          stage: 'PERSIST',
+          code: 'PERSIST_FAILED',
+          severity: 'ERROR',
+          message: `Moving the record to its new id failed: ${err instanceof Error ? err.message : String(err)}`,
+          externalId,
+        });
+      }
+    }
+    return found;
+  }
+
+  /**
    * Jobs the source still lists whose details weren't read this run
    * (RawJob.listedOnly). A live record of this run's board is kept as seen,
    * just as an unchanged read would keep it: last seen, its time-to-live
@@ -356,13 +405,11 @@ export class ItemProcessor {
    * (edits, filters, closing).
    */
   private async keepListed(raws: RawJob[]): Promise<void> {
-    const ids = [...new Set(raws.flatMap((raw) => (raw.externalId ? [raw.externalId] : [])))];
-    const links = ids.length
-      ? await prisma.externalJobLink.findMany({
-          where: { sourceId: this.ctx.source.id, externalId: { in: ids } },
-        })
-      : [];
-    const byId = new Map(links.map((l) => [l.externalId, l]));
+    const byId = await this.recordsFor(
+      raws.flatMap((raw) =>
+        raw.externalId ? [{ externalId: raw.externalId, former: raw.formerExternalId }] : []
+      )
+    );
     for (const raw of raws) {
       this.counters.fetched++;
       const link = raw.externalId ? byId.get(raw.externalId) : undefined;
@@ -450,6 +497,23 @@ export class ItemProcessor {
       this.noteDropped(job.externalId, filtered.code, filtered.message, true);
       this.count('filtered');
       this.notePreview(job, raw, 'FILTERED', filtered.code);
+      return;
+    }
+    // Another board's record under this id is never written over, as
+    // keepListed() never counts it. Ids unique only per employer made one
+    // record of two employers' jobs that each board's run rewrote: Oracle's
+    // requisition numbers until 18 Nov 2026 (connectors/partners.ts
+    // oracleJobKey), and a few Workday ones.
+    if (link?.boardId && this.ctx.board && link.boardId !== this.ctx.board.id) {
+      this.issues.count('ID_OF_ANOTHER_BOARD');
+      this.noteDropped(
+        job.externalId,
+        'ID_OF_ANOTHER_BOARD',
+        "Another board's job has this id; it is left as it is",
+        true
+      );
+      this.count('filtered');
+      this.notePreview(job, raw, 'FILTERED', 'ID_OF_ANOTHER_BOARD');
       return;
     }
     this.seen.add(job.externalId);

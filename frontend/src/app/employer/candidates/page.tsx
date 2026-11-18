@@ -1393,7 +1393,7 @@ export default function CandidateSearchPage() {
           {/* Search Bar */}
           <Card>
             <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
-              <div className="relative min-w-0 flex-1">
+              <div className="min-w-0 flex-1">
                 <SearchBar
                   placeholder="Skills, designation, or company..."
                   searchType="candidates"
@@ -1402,12 +1402,10 @@ export default function CandidateSearchPage() {
                   onLocationSelect={handleKeywordPlace}
                   size="lg"
                   fullWidth
+                  // Operator syntax (skill:react, -company:wipro) while the field
+                  // is empty; the clear (×) button takes its place once there's text
+                  trailing={<KeywordSyntaxHelp surface="candidates" />}
                 />
-                {/* Operator syntax: skill:react, -company:wipro, "machine learning".
-                    Hidden while there are words, where the clear (×) button sits. */}
-                <div className="absolute top-1/2 right-2 -translate-y-1/2">
-                  <KeywordSyntaxHelp surface="candidates" hidden={Boolean(keyword?.trim())} />
-                </div>
               </div>
               <ExperienceSelect
                 value={experienceValue}
@@ -2719,8 +2717,8 @@ export default function CandidateSearchPage() {
                         </p>
                       )}
                       <div className="relative mb-3">
-                        <Search className="absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />
                         <SearchField
+                          leftIcon={<Search className="h-4 w-4" />}
                           placeholder="Search your jobs..."
                           value={jobSearch}
                           onChange={(e) => setJobSearch(e.target.value)}

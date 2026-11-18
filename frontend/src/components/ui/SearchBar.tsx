@@ -10,6 +10,7 @@ import {
   type KeyboardEvent,
   type ChangeEvent,
   type MouseEvent as ReactMouseEvent,
+  type ReactNode,
 } from 'react';
 import {
   Search,
@@ -91,6 +92,13 @@ interface SearchBarProps {
   className?: string;
   /** Auto-focus on mount */
   autoFocus?: boolean;
+  /**
+   * A control at the field's right end while it is empty (the search syntax
+   * help). Once there is text the clear (×) button takes its place. Pages
+   * used to draw it on top of the field and hide it by the SUBMITTED words,
+   * so while new words were typed it covered the × (18 Nov 2026).
+   */
+  trailing?: ReactNode;
 }
 
 type NavigableItem = {
@@ -167,6 +175,7 @@ export default function SearchBar({
   showTypeTabs = false,
   className,
   autoFocus = false,
+  trailing,
 }: SearchBarProps) {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
 
@@ -582,12 +591,26 @@ export default function SearchBar({
 
       {/* Input field */}
       <div className="relative">
-        <Search
-          className={cn(
-            'pointer-events-none absolute top-1/2 -translate-y-1/2 text-[var(--text-muted)]',
-            styles.icon,
-          )}
-        />
+        {/* Suggestions loading: the spinner stands in for the magnifier. At
+            the right end it sat beside the ×, past the room the text keeps
+            clear there, so longer words ran under it. */}
+        {isLoadingAutocomplete && debouncedQuery.length >= 2 ? (
+          <span
+            className={cn(
+              'pointer-events-none absolute top-1/2 flex -translate-y-1/2 items-center justify-center',
+              styles.icon,
+            )}
+          >
+            <Spinner size="sm" />
+          </span>
+        ) : (
+          <Search
+            className={cn(
+              'pointer-events-none absolute top-1/2 -translate-y-1/2 text-[var(--text-muted)]',
+              styles.icon,
+            )}
+          />
+        )}
         <input
           ref={inputRef}
           type="text"
@@ -618,23 +641,29 @@ export default function SearchBar({
             'focus:border-primary focus:ring-primary/20 focus:ring-2 focus:outline-none',
             'hover:border-[var(--text-muted)]',
             styles.input,
+            // The trailing control is 24 px, wider than the small sizes' ×
+            trailing && 'pr-10',
           )}
         />
 
-        {/* Clear / loading indicator */}
-        <div className="absolute top-1/2 right-0 flex -translate-y-1/2 items-center gap-1 pr-2.5">
-          {isLoadingAutocomplete && debouncedQuery.length >= 2 && <Spinner size="sm" />}
-          {query && (
-            <button
-              type="button"
-              onClick={handleClear}
-              className="rounded-full p-0.5 text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-tertiary)] hover:text-[var(--text-secondary)]"
-              aria-label="Clear search"
-            >
-              <X className={styles.clear} />
-            </button>
-          )}
-        </div>
+        {/* One control at the right end: the × while there is text, else the
+            page's trailing control (search syntax help) */}
+        {(query || trailing) && (
+          <div className="absolute top-1/2 right-0 flex -translate-y-1/2 items-center pr-2.5">
+            {query ? (
+              <button
+                type="button"
+                onClick={handleClear}
+                className="rounded-full p-0.5 text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-tertiary)] hover:text-[var(--text-secondary)]"
+                aria-label="Clear search"
+              >
+                <X className={styles.clear} />
+              </button>
+            ) : (
+              trailing
+            )}
+          </div>
+        )}
       </div>
 
       {/* Dropdown */}

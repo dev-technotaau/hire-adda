@@ -9,11 +9,19 @@ import {
   useId,
   type KeyboardEvent,
   type ChangeEvent,
+  type ClipboardEvent,
   forwardRef,
   useImperativeHandle,
 } from 'react';
 import { X, Check, ChevronDown, Trash2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import {
+  hasListSeparator,
+  pastedText,
+  splitListEntry,
+  takeListEntries,
+  type ListSeparators,
+} from '@/lib/list-entry';
 import { markWords, matchRank } from '@/lib/search-highlight';
 import Tag from '@/components/ui/Tag';
 import Spinner from '@/components/ui/Spinner';
@@ -94,6 +102,18 @@ interface AutoSuggestProps {
    * ranked, not re-filtered by their letters. Leave off for local lists.
    */
   serverMatched?: boolean;
+  /**
+   * How a list typed or pasted into a multiple field splits into its values
+   * (lib/list-entry.ts): a comma, semicolon or line break adds the value
+   * before it, and a pasted list adds every value. `lines` keeps commas, for
+   * values that hold them ("Pune, Maharashtra"); `none` adds the text whole.
+   * Default: `list` for a multiple field that takes new values, else `none`.
+   */
+  separators?: ListSeparators | 'none';
+  /** A new value longer than this isn't added: it looks like several in one */
+  maxItemLength?: number;
+  /** What one value is called in that message (default "value") */
+  itemNoun?: string;
 }
 
 /* ---------- size styles ---------- */
@@ -131,6 +151,9 @@ const AutoSuggest = forwardRef<AutoSuggestRef, AutoSuggestProps>(
       additionalSections = [],
       focusSections = [],
       serverMatched = false,
+      separators,
+      maxItemLength,
+      itemNoun = 'value',
     },
     ref,
   ) => {
@@ -138,6 +161,10 @@ const AutoSuggest = forwardRef<AutoSuggestRef, AutoSuggestProps>(
     const [inputValue, setInputValue] = useState('');
     const [isOpen, setIsOpen] = useState(false);
     const [activeIndex, setActiveIndex] = useState(-1);
+    // A new value refused as too long: shown under the field until edited
+    const [entryError, setEntryError] = useState<string | null>(null);
+    const splitOn: ListSeparators | 'none' =
+      separators ?? (multiple && allowCreate ? 'list' : 'none');
 
     /* ---- refs ---- */
     const inputRef = useRef<HTMLInputElement>(null);
@@ -235,11 +262,51 @@ const AutoSuggest = forwardRef<AutoSuggestRef, AutoSuggestProps>(
       [multiple, selectedValues, handleChange],
     );
 
+    /**
+     * Adds a list's values in multi-mode, each once (letter case aside), a
+     * suggestion's own spelling where one matches, up to `maxSelections`.
+     * Returns a value refused as too long, for the field to keep.
+     */
+    const addItems = useCallback(
+      (items: string[]): string => {
+        const next = [...selectedValues];
+        const seen = new Set(next.map((v) => v.toLowerCase()));
+        let refused = '';
+        for (const item of items) {
+          if (maxItemLength && item.length > maxItemLength) {
+            refused ||= item;
+            continue;
+          }
+          if (maxSelections && next.length >= maxSelections) break;
+          const key = item.toLowerCase();
+          if (seen.has(key)) continue;
+          seen.add(key);
+          const known = suggestions.find(
+            (s) => s.label.toLowerCase() === key || s.value.toLowerCase() === key,
+          );
+          next.push(known?.value ?? item);
+        }
+        if (next.length !== selectedValues.length) handleChange(next);
+        setEntryError(
+          refused
+            ? `That looks like several ${itemNoun}s in one (${refused.length} characters). Put a comma between them, or add them one at a time.`
+            : null,
+        );
+        setActiveIndex(-1);
+        return refused;
+      },
+      [selectedValues, maxItemLength, maxSelections, suggestions, handleChange, itemNoun],
+    );
+
     const handleCreate = useCallback(
       (text: string) => {
         const trimmed = text.trim();
         if (!trimmed) return;
 
+        if (multiple && splitOn !== 'none') {
+          setInputValue(addItems(splitListEntry(trimmed, splitOn)));
+          return;
+        }
         if (multiple) {
           if (!selectedValues.includes(trimmed) && !isMaxReached) {
             handleChange([...selectedValues, trimmed]);
@@ -253,13 +320,19 @@ const AutoSuggest = forwardRef<AutoSuggestRef, AutoSuggestProps>(
         }
         setActiveIndex(-1);
       },
-      [multiple, selectedValues, isMaxReached, handleChange],
+      [multiple, splitOn, addItems, selectedValues, isMaxReached, handleChange],
     );
 
     /* ---- input change with debounce ---- */
     const handleInputValueChange = useCallback(
       (e: ChangeEvent<HTMLInputElement>) => {
-        const val = e.target.value;
+        let val = e.target.value;
+        setEntryError(null);
+        // A typed comma (or semicolon) adds the value before it
+        if (multiple && splitOn !== 'none') {
+          const { items, rest } = takeListEntries(val, splitOn);
+          if (items.length > 0) val = addItems(items) || rest;
+        }
         setInputValue(val);
         setActiveIndex(-1);
 
@@ -270,7 +343,21 @@ const AutoSuggest = forwardRef<AutoSuggestRef, AutoSuggestProps>(
           onInputChange?.(val.trim());
         }, debounceMs);
       },
-      [isOpen, onInputChange, debounceMs],
+      [isOpen, onInputChange, debounceMs, multiple, splitOn, addItems],
+    );
+
+    /* ---- a pasted list: every value at once ----
+       Read from the clipboard: a one-line field would have joined a pasted
+       column's lines with spaces into one value. */
+    const handlePaste = useCallback(
+      (e: ClipboardEvent<HTMLInputElement>) => {
+        if (!multiple || splitOn === 'none') return;
+        if (!hasListSeparator(e.clipboardData.getData('text'), splitOn)) return;
+        e.preventDefault();
+        setInputValue(addItems(splitListEntry(pastedText(e), splitOn)));
+        onInputChange?.('');
+      },
+      [multiple, splitOn, addItems, onInputChange],
     );
 
     /* ---- build navigable items list ----
@@ -520,6 +607,7 @@ const AutoSuggest = forwardRef<AutoSuggestRef, AutoSuggestProps>(
               if (!disabled) setIsOpen(true);
             }}
             onKeyDown={handleKeyDown}
+            onPaste={handlePaste}
             placeholder={
               multiple && selectedValues.length > 0
                 ? isMaxReached
@@ -577,7 +665,12 @@ const AutoSuggest = forwardRef<AutoSuggestRef, AutoSuggestProps>(
 
         {/* Error / helper */}
         {error && <p className="text-error mt-1 text-sm">{error}</p>}
-        {helperText && !error && (
+        {entryError && !error && (
+          <p className="mt-1 text-sm text-[var(--warning-dark)]" role="status">
+            {entryError}
+          </p>
+        )}
+        {helperText && !error && !entryError && (
           <p className="mt-1 text-sm text-[var(--text-muted)]">{helperText}</p>
         )}
         {multiple && maxSelections && (

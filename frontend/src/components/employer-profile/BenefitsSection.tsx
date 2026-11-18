@@ -5,6 +5,7 @@ import Button from '@/components/ui/Button';
 import Tag from '@/components/ui/Tag';
 import Tooltip from '@/components/ui/Tooltip';
 import ServerSuggestionInput from '@/components/ui/ServerSuggestionInput';
+import { listEntryProps, withListItems } from '@/lib/list-entry';
 import type { UpdateCompanyRequest } from '@/types/employer';
 import type { EmployerProfileSectionProps } from './types';
 
@@ -59,16 +60,20 @@ export default function BenefitsSection({
     });
   };
 
-  const addPerkToCategory = (catIndex: number) => {
-    const value = (perkInputs[catIndex] || '').trim();
-    if (!value) return;
-    const cat = perks[catIndex];
-    if (cat.perks.includes(value)) return;
-    const updated = [...perks];
-    updated[catIndex] = { ...cat, perks: [...cat.perks, value] };
-    updateField('structuredPerks', updated);
-    setPerkInputs((prev) => ({ ...prev, [catIndex]: '' }));
-  };
+  // A category's box adds what's typed (Enter, a comma) or pasted as a list
+  const perkEntry = (catIndex: number) =>
+    listEntryProps({
+      value: perkInputs[catIndex] || '',
+      setValue: (v) => setPerkInputs((prev) => ({ ...prev, [catIndex]: v })),
+      add: (items) => {
+        const updated = [...perks];
+        updated[catIndex] = {
+          ...updated[catIndex],
+          perks: withListItems(updated[catIndex].perks, items),
+        };
+        updateField('structuredPerks', updated);
+      },
+    });
 
   const removePerkFromCategory = (catIndex: number, perk: string) => {
     const updated = [...perks];
@@ -103,6 +108,7 @@ export default function BenefitsSection({
                 value={benefitInput}
                 onChange={setBenefitInput}
                 onSelect={(v) => addToArray('benefits', v, setBenefitInput)}
+                onList={(items) => addToArray('benefits', items, setBenefitInput)}
               />
             </div>
             <Button
@@ -242,19 +248,15 @@ export default function BenefitsSection({
               <Input
                 placeholder="Add a perk"
                 value={perkInputs[catIndex] || ''}
-                onChange={(e) => setPerkInputs((prev) => ({ ...prev, [catIndex]: e.target.value }))}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    addPerkToCategory(catIndex);
-                  }
-                }}
+                onChange={(e) => perkEntry(catIndex).onChange(e)}
+                onPaste={(e) => perkEntry(catIndex).onPaste(e)}
+                onKeyDown={(e) => perkEntry(catIndex).onKeyDown(e)}
                 className="flex-1"
               />
               <Button
                 variant="outline"
                 className="shrink-0"
-                onClick={() => addPerkToCategory(catIndex)}
+                onClick={() => perkEntry(catIndex).commit()}
                 disabled={!(perkInputs[catIndex] || '').trim()}
                 tooltip="Add perk"
               >

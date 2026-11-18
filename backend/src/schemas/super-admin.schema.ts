@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { skillsList } from './list.schema';
 import { CompanyType, FundingStage } from '@prisma/client';
 
 /**
@@ -205,7 +206,7 @@ export const updateCandidateProfileSchema = z.object({
       preferredShift: z.string().max(50).optional(),
       preferredIndustries: z.array(z.string()).optional(),
       preferredRoleCategories: z.array(z.string()).optional(),
-      skills: z.array(z.string()).optional(),
+      skills: skillsList().optional(),
       languages: z.array(z.string()).optional(),
       visaStatus: z.string().max(100).optional(),
       workPermit: z.string().max(100).optional(),

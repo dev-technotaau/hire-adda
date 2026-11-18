@@ -10,6 +10,7 @@ import ServerSuggestionInput from '@/components/ui/ServerSuggestionInput';
 import Select from '@/components/ui/Select';
 import Tag from '@/components/ui/Tag';
 import { useSkillsForTitle } from '@/hooks/use-suggestions';
+import { splitListEntry, withListItems } from '@/lib/list-entry';
 import type { ProfileSectionProps } from './types';
 import type { SkillWithProficiency, ITSkillEntry } from '@/types/candidate';
 
@@ -27,12 +28,12 @@ export default function SkillsSection({ form, updateField }: ProfileSectionProps
   const added = new Set((form.skills || []).map((s) => s.toLowerCase()));
   const skillsForRole = roleSkills.skills.filter((s) => !added.has(s.toLowerCase()));
 
+  // A typed or pasted list adds each skill ("React, Python", a copied column)
+  const addSkills = (skills: string[]) => updateField('skills', withListItems(form.skills, skills));
   const addSkill = () => {
-    const skill = skillInput.trim();
-    if (skill && !form.skills?.includes(skill)) {
-      updateField('skills', [...(form.skills || []), skill]);
-      setSkillInput('');
-    }
+    const skills = splitListEntry(skillInput);
+    if (skills.length > 0) addSkills(skills);
+    setSkillInput('');
   };
 
   const removeSkill = (skill: string) => {
@@ -89,6 +90,7 @@ export default function SkillsSection({ form, updateField }: ProfileSectionProps
                 contextual={skillsForRole}
                 value={skillInput}
                 onChange={setSkillInput}
+                onList={addSkills}
                 onSelect={(val) => {
                   if (val && !form.skills?.includes(val)) {
                     updateField('skills', [...(form.skills || []), val]);

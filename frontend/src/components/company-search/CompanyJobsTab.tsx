@@ -9,7 +9,7 @@
  * in this company's actual job listings:
  *
  *   1. Job type     (FULL_TIME / PART_TIME / CONTRACT / …)
- *   2. Work mode    (REMOTE / HYBRID / ONSITE)
+ *   2. Work mode    (REMOTE / HYBRID / ON_SITE)
  *   3. Location     (cities the company has open jobs in)
  *   4. Experience   (FRESHER / ENTRY / MID / SENIOR / …)
  *   5. Department   (engineering / sales / …)

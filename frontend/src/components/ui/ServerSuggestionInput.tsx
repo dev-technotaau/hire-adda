@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import SuggestionInput from '@/components/onboarding/SuggestionInput';
 import { useSuggest } from '@/hooks/use-suggestions';
+import { listEntryFor, type ListSeparators } from '@/lib/list-entry';
 
 interface ServerSuggestionInputProps {
   /** ES suggestion category key (e.g. 'skill', 'location', 'industry') */
@@ -32,6 +33,16 @@ interface ServerSuggestionInputProps {
   leftIcon?: React.ReactNode;
   disabled?: boolean;
   className?: string;
+  /**
+   * The field adds to a list (SuggestionInput): a comma or line break adds
+   * what's before it, a pasted list every item, Enter what's typed. How it
+   * splits and the longest new item follow the category (listEntryFor)
+   * unless given.
+   */
+  onList?: (items: string[]) => void;
+  listSeparators?: ListSeparators;
+  maxItemLength?: number;
+  itemNoun?: string;
 }
 
 export default function ServerSuggestionInput({
@@ -42,8 +53,12 @@ export default function ServerSuggestionInput({
   contextual,
   value,
   onChange,
+  listSeparators,
+  maxItemLength,
+  itemNoun,
   ...rest
 }: ServerSuggestionInputProps) {
+  const fit = listEntryFor(category);
   const [query, setQuery] = useState(value || '');
 
   const { suggestions } = useSuggest({
@@ -75,6 +90,9 @@ export default function ServerSuggestionInput({
       onChange={handleChange}
       suggestions={merged}
       emptySuggestions={contextual}
+      listSeparators={listSeparators ?? fit.separators}
+      maxItemLength={maxItemLength ?? fit.maxItemLength}
+      itemNoun={itemNoun ?? fit.itemNoun}
     />
   );
 }

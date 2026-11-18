@@ -23,7 +23,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import Button from '@/components/ui/Button';
-import Badge from '@/components/ui/Badge';
+import Tag from '@/components/ui/Tag';
 import { showToast } from '@/components/ui/Toast';
 import { confirmDialog, type ConfirmOptions } from '@/components/ui/dialog-service';
 import {
@@ -872,11 +872,7 @@ function BriefSection({
         <p className="text-xs text-[var(--text-secondary)]">Skills</p>
         <div className="mt-1 flex flex-wrap gap-1">
           {b.preferredSkills.length ? (
-            b.preferredSkills.map((sk) => (
-              <Badge key={sk} variant="neutral" size="sm">
-                {sk}
-              </Badge>
-            ))
+            b.preferredSkills.map((sk) => <Tag key={sk} label={sk} size="sm" />)
           ) : (
             <span className="text-sm text-[var(--text-muted)]">—</span>
           )}

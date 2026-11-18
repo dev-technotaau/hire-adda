@@ -174,11 +174,8 @@ export default function SuperAdminReviewsPage() {
         <Tabs tabs={TAB_LABELS} activeTab={tab} onChange={handleTabChange} />
 
         <div className="relative">
-          <Search
-            className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]"
-            aria-hidden="true"
-          />
           <SearchField
+            leftIcon={<Search className="h-4 w-4" />}
             value={q}
             onChange={(e) => {
               setQ(e.target.value);

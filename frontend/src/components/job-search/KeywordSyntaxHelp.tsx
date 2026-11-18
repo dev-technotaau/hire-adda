@@ -49,26 +49,20 @@ const FIELDS: Record<SyntaxSurface, Array<{ syntax: string; description: string 
   ],
 };
 
+/**
+ * Placed in the keyword field through SearchBar's `trailing`, which shows it
+ * while the field is empty and puts the clear (×) button there once there is
+ * text, so the two never overlap.
+ */
 interface Props {
-  /**
-   * Hide the help icon entirely (returns null). Used by callers that
-   * render this popover absolutely-positioned on top of the SearchBar
-   * input — when the user has typed text, SearchBar shows its own
-   * clear (×) button in the same slot, and both icons overlap.
-   * Toggling `hidden` based on the keyword field's empty state makes
-   * the help icon yield to the clear button without changing layout.
-   */
-  hidden?: boolean;
   /** Which search the field examples are for */
   surface?: SyntaxSurface;
 }
 
-export default function KeywordSyntaxHelp({ hidden = false, surface = 'jobs' }: Props = {}) {
+export default function KeywordSyntaxHelp({ surface = 'jobs' }: Props = {}) {
   const [open, setOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   useClickOutside(menuRef, () => setOpen(false), open);
-
-  if (hidden) return null;
 
   const examples = [...COMMON, ...FIELDS[surface]];
 
