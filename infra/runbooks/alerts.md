@@ -319,8 +319,9 @@ log. Runbook: `infra/EXTERNAL-JOBS-RUNBOOK.md`.
 ### IngestSourceSilent
 
 A source has had no successful run in 3 cadences. Go to External Jobs →
-Sources → the source → Runs for the error. Its jobs go stale and the staleness
-fuse will hide them.
+Sources → the source → Runs for the error. Its jobs stay up, and their
+time-to-live waits until it is read again (since 18 Nov 2026,
+`ingest/reconcile/silent-sources.ts`).
 
 A source with boards is judged by its boards (since 13 Nov 2026,
 `ingest/scheduler/board-freshness.ts`). Its last success is its boards' latest
@@ -376,9 +377,11 @@ Review.
 
 ### IngestGlobalOutage
 
-Several sources went quiet together, so the guard is holding the staleness
-fuse back. Check the ingest worker, Redis and Postgres before any single
-source.
+Several sources went silent at the same time: more than 2, or over 30% of the
+live jobs. That points to our side, so check the ingest worker, Redis and
+Postgres before any single source. Their jobs stay up either way: since 18 Nov
+2026 nothing is hidden for a silent source. A silence the guard lets pass is
+known from then on, so one source's long silence never holds it up.
 
 ### IngestJobReportSlaAtRisk
 

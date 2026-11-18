@@ -296,8 +296,7 @@ export function EmployerConnectionsPanel({
                 act(`pause-${c.id}`, () => xjService.boardAction(c.id, 'pause'), {
                   confirm: {
                     title: `Pause ${c.value}?`,
-                    message:
-                      'Fetching stops. Its live jobs stay until the staleness fuse hides them. The employer stays connected.',
+                    message: 'Fetching stops. Its live jobs stay up. The employer stays connected.',
                     confirmLabel: 'Pause',
                   },
                   success: 'Paused',

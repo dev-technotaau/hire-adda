@@ -19,7 +19,7 @@ import {
   updateGlobalSettings,
   type EngineState,
 } from '../policy/global-settings';
-import { resolveSourcePolicy, staleFuseHoursFor } from '../policy/source-policy';
+import { resolveSourcePolicy, silentAfterHours } from '../policy/source-policy';
 import { restoreSoftHidden, softHide, SoftHideReason } from '../persist/lifecycle';
 import { ALL_INGEST_QUEUES } from '../queues';
 import { lastPageOneAudit } from '../seo/page-one-audit';
@@ -78,11 +78,11 @@ export function sourceHealth(
     sourcePolicy: source.policy,
     licence: { legalBasis: source.legalBasis, publicApiFullText: false },
   });
-  const fuseHours = staleFuseHoursFor(policy, cadence);
+  const silentHours = silentAfterHours(policy, cadence);
   const since = source.lastSuccessAt ?? source.createdAt;
   const ageHours = (now.getTime() - since.getTime()) / 3_600_000;
   const scheduled = fetchOp?.enabled && fetchOp.mode === 'AUTO';
-  if (scheduled && ageHours > fuseHours) {
+  if (scheduled && ageHours > silentHours) {
     return { light: 'red', reason: `No successful run for ${Math.round(ageHours)} h` };
   }
   if (input.suspectOpen > 0) {

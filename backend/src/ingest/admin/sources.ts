@@ -748,7 +748,7 @@ export async function activateReadySources(actorId: string) {
   return { activated, dryRunsStarted, skipped };
 }
 
-/** Pause: fetching stops; jobs stay until the staleness fuse (master §9.14). */
+/** Pause: fetching stops; its jobs stay up, their time-to-live waiting (master §9.14). */
 export async function pauseSource(
   id: string,
   actorId: string,

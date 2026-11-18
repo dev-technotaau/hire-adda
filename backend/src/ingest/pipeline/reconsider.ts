@@ -2,12 +2,15 @@ import {
   DuplicateClusterStatus,
   ExternalJobState,
   JobSourceCategory,
+  JobSourceKind,
   Prisma,
 } from '@prisma/client';
 import logger from '../../config/logger';
 import { prisma } from '../../config/prisma';
 import { redis } from '../../config/redis';
-import { DEDUPE_RULES_VERSION } from '../dedupe/resolve';
+import { oracleWorkplace } from '../connectors/oracle-workplace';
+import { obj } from '../connectors/types';
+import { DEDUPE_RULES_VERSION, siteKeyOf } from '../dedupe/resolve';
 import { DESCRIPTION_RULES_VERSION, noDescriptionHtml } from '../persist/job-data';
 import { categoryDefaults } from '../policy/source-policy';
 import type { NormalisedJob } from '../types';
@@ -38,14 +41,20 @@ import { TITLE_LENGTH_RULES_VERSION } from './validate';
  *                 on an employer's own board is another job unless repeated
  *                 word for word, and a shared description needs the same
  *                 title (1); across boards and sources the requisition
- *                 decides when both records name one (2). The groups no one
- *                 confirmed are dissolved and their hidden copies decided
- *                 again at their next sighting.
+ *                 decides when both records name one (2); on one board
+ *                 another workplace, a branch, is another job (3). The groups
+ *                 no one confirmed are dissolved and their hidden copies
+ *                 decided again at their next sighting; so are the copies at
+ *                 a workplace with no live copy (separateWorkplaces).
  *   titles        TITLE_LENGTH_RULES_VERSION (pipeline/validate): a title of
  *                 any length. TITLE_TOO_SHORT and TITLE_TOO_LONG.
  *   quality       QUALITY_BACKFILL_VERSION: records never scored (rejected
  *                 before the score was kept, then some published by hand)
  *                 get their quality score.
+ *   ttl-closures  TTL_REOPEN_VERSION: jobs read from their own page that
+ *                 closed as TTL only because no check of the page answered
+ *                 reopen, unless they really ended (reconcile/expiry.ts
+ *                 reopenUnansweredClosures).
  *
  * A marked record whose board no longer lists it is read again from its own
  * page instead (pipeline/recheck-rejected).
@@ -53,6 +62,11 @@ import { TITLE_LENGTH_RULES_VERSION } from './validate';
 
 /** Moves to score again the records left with no quality score. 1: 5 Nov 2026. */
 export const QUALITY_BACKFILL_VERSION = 1;
+/**
+ * Moves to reopen again the jobs closed as TTL that no page answered for.
+ * 1: 18 Nov 2026, when no answer stopped closing a job (owner decision).
+ */
+export const TTL_REOPEN_VERSION = 1;
 
 interface RuleSet {
   key: string;
@@ -149,6 +163,123 @@ async function dissolveUnconfirmedClusters(): Promise<number> {
   return marked;
 }
 
+/** Sources that name a job's workplace within its city (connectors/oracle-workplace.ts) */
+const WORKPLACE_SOURCES: JobSourceKind[] = [JobSourceKind.ORACLE_RECRUITING];
+/** The records the duplicate check compares (dedupe/resolve LIVE_OR_PENDING) */
+const COMPARED: ExternalJobState[] = [
+  ExternalJobState.ACTIVE,
+  ExternalJobState.HIDDEN_TEMP,
+  ExternalJobState.STAGED,
+  ExternalJobState.QUARANTINED,
+  ExternalJobState.HELD,
+  ExternalJobState.DUPLICATE,
+];
+
+/**
+ * DEDUPE_RULES_VERSION 3 (18 Nov 2026): on one board, another workplace (a
+ * branch) is another job. The records Oracle sent before then get their
+ * workplace from their stored details (the key only: the job shows the branch
+ * once it is read again). Then a hidden copy whose board has no live copy at
+ * its workplace is decided again at its next sighting, unless it stands behind
+ * another board's or source's copy of the same job. 1,341 openings at other
+ * branches (1,332 of them Kotak's) had been hidden as copies of one live job.
+ * Returns the records changed.
+ */
+export async function separateWorkplaces(): Promise<number> {
+  let filled = 0;
+  let after: string | null = null;
+  for (;;) {
+    const rows: Array<{ id: string; rawPayload: Prisma.JsonValue; normalised: Prisma.JsonValue }> =
+      await prisma.externalJobLink.findMany({
+        where: {
+          source: { kind: { in: WORKPLACE_SOURCES } },
+          state: { in: COMPARED },
+          ...(after ? { id: { gt: after } } : {}),
+        },
+        orderBy: { id: 'asc' },
+        take: 500,
+        select: { id: true, rawPayload: true, normalised: true },
+      });
+    if (rows.length === 0) break;
+    for (const row of rows) {
+      const job = row.normalised;
+      if (!job || typeof job !== 'object' || Array.isArray(job) || siteKeyOf(job)) continue;
+      const place = oracleWorkplace(obj(obj(row.rawPayload).item).detail);
+      if (!place?.siteKey) continue;
+      await prisma.externalJobLink.update({
+        where: { id: row.id },
+        data: { normalised: { ...job, siteKey: place.siteKey } as Prisma.InputJsonValue },
+      });
+      filled += 1;
+    }
+    after = rows[rows.length - 1].id;
+    if (rows.length < 500) break;
+  }
+
+  const hidden = (
+    await prisma.externalJobLink.findMany({
+      where: {
+        state: ExternalJobState.DUPLICATE,
+        source: { kind: { in: WORKPLACE_SOURCES } },
+        boardId: { not: null },
+      },
+      select: {
+        id: true,
+        boardId: true,
+        fingerprint: true,
+        duplicateOfId: true,
+        clusterId: true,
+        normalised: true,
+      },
+    })
+  ).filter((h) => siteKeyOf(h.normalised));
+  if (hidden.length === 0) return filled;
+  // The public copy each stands behind; another board's or source's copy of
+  // the same job (a careers site and its ATS) keeps it hidden
+  const publicCopies = await prisma.externalJobLink.findMany({
+    where: {
+      jobPostId: {
+        in: [...new Set(hidden.map((h) => h.duplicateOfId).filter(Boolean) as string[])],
+      },
+    },
+    select: { jobPostId: true, boardId: true, state: true },
+  });
+  const copyOf = new Map(publicCopies.map((c) => [c.jobPostId, c]));
+  const live = await prisma.externalJobLink.findMany({
+    where: {
+      state: { in: LIVE },
+      boardId: { in: [...new Set(hidden.map((h) => h.boardId as string))] },
+      fingerprint: { in: [...new Set(hidden.map((h) => h.fingerprint))] },
+    },
+    select: { boardId: true, fingerprint: true, normalised: true },
+  });
+  const liveAt = new Set(
+    live.map((l) => `${l.boardId}|${l.fingerprint}|${siteKeyOf(l.normalised) ?? ''}`)
+  );
+  const release = hidden.filter((h) => {
+    const copy = h.duplicateOfId ? copyOf.get(h.duplicateOfId) : undefined;
+    if (copy && copy.boardId !== h.boardId && LIVE.includes(copy.state)) return false;
+    return !liveAt.has(`${h.boardId}|${h.fingerprint}|${siteKeyOf(h.normalised)}`);
+  });
+  const ids = release.map((h) => h.id);
+  for (let i = 0; i < ids.length; i += 500) {
+    await prisma.externalJobLink.updateMany({
+      where: { id: { in: ids.slice(i, i + 500) }, state: ExternalJobState.DUPLICATE },
+      data: { contentHash: 'reprocess', clusterId: null },
+    });
+  }
+  // The groups they leave, counted again
+  for (const clusterId of new Set(release.map((h) => h.clusterId).filter(Boolean) as string[])) {
+    const memberCount = await prisma.externalJobLink.count({ where: { clusterId } });
+    await prisma.jobDuplicateCluster.update({ where: { id: clusterId }, data: { memberCount } });
+  }
+  logger.info('Duplicates: workplaces filled in, copies at another workplace decided again', {
+    filled,
+    released: ids.length,
+  });
+  return filled + ids.length;
+}
+
 /** States whose score matters: anything not ended, and a rejection a person may publish. */
 const SCORED_STATES: ExternalJobState[] = [
   ExternalJobState.ACTIVE,
@@ -218,13 +349,23 @@ const RULE_SETS: RuleSet[] = [
     ),
     also: showMissingDescriptions,
   },
-  { key: 'duplicates', version: DEDUPE_RULES_VERSION, also: dissolveUnconfirmedClusters },
+  {
+    key: 'duplicates',
+    version: DEDUPE_RULES_VERSION,
+    also: async () => (await dissolveUnconfirmedClusters()) + (await separateWorkplaces()),
+  },
   {
     key: 'titles',
     version: TITLE_LENGTH_RULES_VERSION,
     rejectCodes: ['TITLE_TOO_SHORT', 'TITLE_TOO_LONG'],
   },
   { key: 'quality', version: QUALITY_BACKFILL_VERSION, also: scoreUnscored },
+  {
+    key: 'ttl-closures',
+    version: TTL_REOPEN_VERSION,
+    // Loaded when it runs: the sweep's module brings the connectors with it
+    also: async () => (await import('../reconcile/expiry')).reopenUnansweredClosures(),
+  },
 ];
 
 /** Each rule set whose version moved: its rejections decided again, then its own step. */

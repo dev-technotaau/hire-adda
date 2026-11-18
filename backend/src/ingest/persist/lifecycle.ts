@@ -59,6 +59,11 @@ export type ExternalCloseReason = (typeof ExternalCloseReason)[keyof typeof Exte
 
 /** Soft-hide reasons (JobStatus PAUSED, master §6.4). */
 export const SoftHideReason = {
+  /**
+   * The source went silent. No longer applied (18 Nov 2026): a source we
+   * can't read leaves its jobs up. Records hidden for it before come back
+   * (reconcile/silent-sources.ts).
+   */
   STALE_SOURCE: 'STALE_SOURCE',
   SOURCE_PAUSED: 'SOURCE_PAUSED',
   SOURCE_HIDDEN: 'SOURCE_HIDDEN',

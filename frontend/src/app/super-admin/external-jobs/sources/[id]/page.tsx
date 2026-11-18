@@ -177,7 +177,7 @@ export default function SourceDetailPage() {
   async function pause() {
     const reason = await promptDialog({
       title: `Pause ${s.displayName}`,
-      message: 'Fetching stops; its jobs stay live until the staleness fuse soft-hides them.',
+      message: 'Fetching stops; its jobs stay live. Hide the source to take them down.',
       label: 'Reason',
       confirmLabel: 'Pause',
     });

@@ -549,7 +549,7 @@ spec:
             team: backend
           annotations:
             summary: 'The ingest worker has no running pod'
-            description: 'External jobs stop updating and the staleness fuse will soon soft-hide them. Check `kubectl -n hire-adda logs deploy/ingest-worker`.'
+            description: 'External jobs stop updating (they stay up). Check `kubectl -n hire-adda logs deploy/ingest-worker`.'
             runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#ingestworkerdown'
 
         # No success in 3 fetch cadences while the engine is running.
@@ -567,7 +567,7 @@ spec:
             team: backend
           annotations:
             summary: 'Source {{ $labels.source }} has not had a successful run in 3 cadences'
-            description: 'Its jobs go stale and the staleness fuse will soft-hide them. See External Jobs > Sources > {{ $labels.source }} > Runs.'
+            description: 'Its jobs stay up and their time-to-live waits. See External Jobs > Sources > {{ $labels.source }} > Runs.'
             runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#ingestsourcesilent'
 
         - alert: IngestSourceErrorRate
@@ -647,7 +647,7 @@ spec:
             description: 'Decide them in External Jobs > Review.'
             runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#ingestquarantinebacklog'
 
-        # Too many sources would be fused at once: presumed to be our side.
+        # Several sources went silent at the same time: presumed to be our side.
         - alert: IngestGlobalOutage
           expr: |
             max(job_ingest_global_outage{app="ingest-worker"}) == 1
@@ -656,7 +656,7 @@ spec:
             severity: critical
             team: backend
           annotations:
-            summary: 'The external jobs outage guard is holding the staleness fuse back'
+            summary: 'Several external job sources went silent at the same time'
             description: 'Several sources went quiet together: check the ingest worker, Redis and Postgres before any source.'
             runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#ingestglobaloutage'
 

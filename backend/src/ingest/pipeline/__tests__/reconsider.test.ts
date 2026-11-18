@@ -1,23 +1,31 @@
 const linkUpdateMany = jest.fn();
 const linkFindMany = jest.fn();
 const linkUpdate = jest.fn();
+const linkCount = jest.fn();
 const postUpdate = jest.fn();
 const clusterFindMany = jest.fn();
 const clusterUpdateMany = jest.fn();
+const clusterUpdate = jest.fn();
 const redisGet = jest.fn();
 const redisSet = jest.fn();
+const reopenUnanswered = jest.fn();
 
+jest.mock('../../reconcile/expiry', () => ({
+  reopenUnansweredClosures: (...args: unknown[]) => reopenUnanswered(...args),
+}));
 jest.mock('../../../config/prisma', () => ({
   prisma: {
     externalJobLink: {
       updateMany: (...args: unknown[]) => linkUpdateMany(...args),
       findMany: (...args: unknown[]) => linkFindMany(...args),
       update: (...args: unknown[]) => linkUpdate(...args),
+      count: (...args: unknown[]) => linkCount(...args),
     },
     jobPost: { update: (...args: unknown[]) => postUpdate(...args) },
     jobDuplicateCluster: {
       findMany: (...args: unknown[]) => clusterFindMany(...args),
       updateMany: (...args: unknown[]) => clusterUpdateMany(...args),
+      update: (...args: unknown[]) => clusterUpdate(...args),
     },
   },
 }));
@@ -43,7 +51,12 @@ import { JobSourceCategory } from '@prisma/client';
 import { DEDUPE_RULES_VERSION } from '../../dedupe/resolve';
 import { DESCRIPTION_RULES_VERSION, noDescriptionHtml } from '../../persist/job-data';
 import { PLACE_RULES_VERSION } from '../infer-place';
-import { QUALITY_BACKFILL_VERSION, reconsiderRules } from '../reconsider';
+import {
+  QUALITY_BACKFILL_VERSION,
+  TTL_REOPEN_VERSION,
+  reconsiderRules,
+  separateWorkplaces,
+} from '../reconsider';
 import { TITLE_LENGTH_RULES_VERSION } from '../validate';
 
 /** Every rule set already done: a test sets back the one it reads. */
@@ -53,6 +66,7 @@ const allDone = () => ({
   'ingest:reconsider:duplicates': String(DEDUPE_RULES_VERSION),
   'ingest:reconsider:titles': String(TITLE_LENGTH_RULES_VERSION),
   'ingest:reconsider:quality': String(QUALITY_BACKFILL_VERSION),
+  'ingest:reconsider:ttl-closures': String(TTL_REOPEN_VERSION),
 });
 
 /** Redis as the rule sets left it: their versions, by key. */
@@ -72,6 +86,7 @@ beforeEach(() => {
   postUpdate.mockResolvedValue({});
   clusterFindMany.mockResolvedValue([]);
   clusterUpdateMany.mockResolvedValue({ count: 0 });
+  reopenUnanswered.mockResolvedValue(0);
 });
 
 const rejections = (code: string) =>
@@ -80,6 +95,16 @@ const rejections = (code: string) =>
   )?.[0] as { where: Record<string, unknown>; data: unknown } | undefined;
 
 describe('reconsiderRules', () => {
+  it('reopens once the jobs closed as TTL that no page answered for', async () => {
+    stored = { ...allDone(), 'ingest:reconsider:ttl-closures': '0' };
+    reopenUnanswered.mockResolvedValue(607);
+    const out = await reconsiderRules();
+    expect(out).toEqual({ 'ttl-closures': { marked: 0, also: 607 } });
+    expect(stored['ingest:reconsider:ttl-closures']).toBe(String(TTL_REOPEN_VERSION));
+    expect(await reconsiderRules()).toEqual({});
+    expect(reopenUnanswered).toHaveBeenCalledTimes(1);
+  });
+
   it("sends the engine's rejections for no place back for a fresh decision", async () => {
     await reconsiderRules();
     expect(rejections('LOCATION_UNRESOLVED')).toEqual({
@@ -242,5 +267,85 @@ describe('reconsiderRules', () => {
     const out = await reconsiderRules();
     expect(Object.keys(out)).toEqual(['descriptions']);
     expect(rejections('LOCATION_UNRESOLVED')).toBeUndefined();
+  });
+});
+
+describe('separateWorkplaces', () => {
+  const stored = (id: string, name: string) => ({
+    item: {
+      detail: { workLocation: [{ LocationId: id, LocationName: name, TownOrCity: 'Mumbai' }] },
+    },
+  });
+  const hidden = (
+    id: string,
+    siteKey: string | null,
+    duplicateOfId = 'j1',
+    clusterId: string | null = 'c1'
+  ) => ({
+    id,
+    boardId: 'kotak',
+    fingerprint: 'fp',
+    duplicateOfId,
+    clusterId,
+    normalised: siteKey ? { siteKey } : {},
+  });
+
+  it('fills in workplaces from stored details and decides again the copies at another branch', async () => {
+    linkFindMany
+      // The records Oracle sent before: one without its workplace yet, one with
+      .mockResolvedValueOnce([
+        {
+          id: 'a',
+          rawPayload: stored('1354', '1354-Mumbai - Dadar (East)-MAH'),
+          normalised: { title: 'PAM' },
+        },
+        {
+          id: 'b',
+          rawPayload: stored('0631', 'x'),
+          normalised: { title: 'PAM', siteKey: 'oracle:0631' },
+        },
+      ])
+      // The hidden copies
+      .mockResolvedValueOnce([
+        hidden('d1', 'oracle:0960'), // another branch: decided again
+        hidden('d2', 'oracle:1354'), // the live copy's branch: stays a copy
+        hidden('d3', 'oracle:1279', 'j9', 'c2'), // behind a careers site's copy of the same job
+        hidden('d4', null), // names no branch
+      ])
+      // The public copies they stand behind
+      .mockResolvedValueOnce([
+        { jobPostId: 'j1', boardId: 'kotak', state: 'ACTIVE' },
+        { jobPostId: 'j9', boardId: 'kotak-careers', state: 'ACTIVE' },
+      ])
+      // Live copies on the board
+      .mockResolvedValueOnce([
+        { boardId: 'kotak', fingerprint: 'fp', normalised: { siteKey: 'oracle:1354' } },
+      ]);
+    linkCount.mockResolvedValue(2);
+    clusterUpdate.mockResolvedValue({});
+
+    const changed = await separateWorkplaces();
+
+    // Only the key: the job shows its branch once it is read again
+    expect(linkUpdate).toHaveBeenCalledTimes(1);
+    expect(linkUpdate).toHaveBeenCalledWith({
+      where: { id: 'a' },
+      data: { normalised: { title: 'PAM', siteKey: 'oracle:1354' } },
+    });
+    expect(linkUpdateMany).toHaveBeenCalledWith({
+      where: { id: { in: ['d1'] }, state: 'DUPLICATE' },
+      data: { contentHash: 'reprocess', clusterId: null },
+    });
+    expect(clusterUpdate).toHaveBeenCalledWith({ where: { id: 'c1' }, data: { memberCount: 2 } });
+    expect(changed).toBe(2);
+  });
+
+  it('changes nothing where no record names a workplace', async () => {
+    linkFindMany.mockResolvedValueOnce([
+      { id: 'a', rawPayload: { item: { detail: {} } }, normalised: { title: 'PAM' } },
+    ]);
+    expect(await separateWorkplaces()).toBe(0);
+    expect(linkUpdate).not.toHaveBeenCalled();
+    expect(linkUpdateMany).not.toHaveBeenCalled();
   });
 });

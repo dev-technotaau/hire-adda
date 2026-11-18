@@ -9,7 +9,7 @@ import logger from '../config/logger';
  * push API, a re-check) and report the queues' sizes as metrics.
  *
  *   ingest-dispatch   repeatable housekeeping: the minute dispatcher, TTL
- *                     sweep, staleness fuse, notices, digests, retention…
+ *                     sweep, silent sources, notices, digests, retention…
  *   ingest-sync       one job per source or board run (fetch → pipeline)
  *   ingest-sync-slow  the runs that take long, moved here as they start, so they
  *                     never hold ingest-sync's slots (scheduler/lanes.ts)

@@ -137,6 +137,18 @@ function ruledPlace(mapping: MappingEngine, text: string): IndiaPlace | null {
 
 const REMOTE_WORDS = /\b(remote|work\s+from\s+home|wfh|anywhere|distributed|pan[-\s]?india)\b/i;
 
+/**
+ * A workplace's name as shown before its city: none when it only repeats the
+ * city, and without the city when it starts with it ("Mumbai, Kalina" is "Kalina").
+ */
+export function workplaceShown(site: string | null, city: string): string | null {
+  if (!site) return null;
+  const c = city.trim().toLowerCase();
+  let shown = site.trim();
+  if (c && shown.toLowerCase().startsWith(`${c}, `)) shown = shown.slice(c.length + 2).trim();
+  return shown && shown.toLowerCase() !== c ? shown : null;
+}
+
 export function normaliseJob(raw: RawJob, ctx: NormaliseContext): NormaliseResult {
   const f = raw.fields;
   const flags = new Set<string>();
@@ -162,7 +174,14 @@ export function normaliseJob(raw: RawJob, ctx: NormaliseContext): NormaliseResul
     };
   }
 
-  const places: Array<{ text: string; place: IndiaPlace | null; remote: boolean }> = [];
+  const places: Array<{
+    text: string;
+    place: IndiaPlace | null;
+    remote: boolean;
+    /** The workplace within the city the source names (RawLocation.site, siteKey) */
+    site: string | null;
+    siteKey: string | null;
+  }> = [];
   for (const loc of locations) {
     const text = locationText(loc);
     const inIndia =
@@ -176,7 +195,7 @@ export function normaliseJob(raw: RawJob, ctx: NormaliseContext): NormaliseResul
         resolveIndiaPlace([loc.city, loc.region].filter(Boolean).join(', '));
     }
     if (place && !place.state && loc.region) place.state = stateOf(loc.region);
-    places.push({ text, place, remote });
+    places.push({ text, place, remote, site: loc.site ?? null, siteKey: loc.siteKey ?? null });
   }
   const primary =
     places.find((p) => p.place?.city) ?? places.find((p) => p.place?.state) ?? places[0];
@@ -237,6 +256,16 @@ export function normaliseJob(raw: RawJob, ctx: NormaliseContext): NormaliseResul
       flags.add(`LOCATION_FROM_${inferred.from.toUpperCase()}`);
     }
   }
+
+  // ── The workplace within the city (a branch, an office) ────────────
+  // Where the source names one for the job's own place: shown before the city
+  // ("Dadar (East), Mumbai, Maharashtra"), and what tells one branch's opening
+  // from another's with the same title and text (dedupe/resolve.ts; 18 Nov 2026).
+  const fromPrimary = place !== null && place === primary?.place;
+  const siteKey = fromPrimary ? (primary?.siteKey ?? null) : null;
+  const site =
+    fromPrimary && place?.city ? workplaceShown(primary?.site ?? null, place.city) : null;
+  if (site) shownLocation = `${site}, ${shownLocation}`;
 
   // ── Classification, experience, salary, skills ─────────────────────
   const cls = classify(ctx.mapping, {
@@ -325,6 +354,8 @@ export function normaliseJob(raw: RawJob, ctx: NormaliseContext): NormaliseResul
     city: place?.city ?? null,
     region: place?.state ?? null,
     country: 'IN',
+    site,
+    siteKey,
     additionalLocations,
     isRemote,
     workMode: (isRemote ? 'REMOTE' : cls.workMode) as WorkMode | null,

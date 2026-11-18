@@ -106,8 +106,7 @@ const BULK_CONFIRM: Record<Exclude<BulkAction, 'reject'>, { label: string; messa
   approve: { label: 'Approve', message: APPROVE_MESSAGE },
   pause: {
     label: 'Pause',
-    message:
-      'Fetching stops for these boards. Their live jobs stay until the staleness fuse hides them.',
+    message: 'Fetching stops for these boards. Their live jobs stay up.',
   },
   resume: { label: 'Resume', message: 'These boards are fetched again at their next run.' },
   run: { label: 'Run now', message: 'A run is queued for each of these boards that is active.' },

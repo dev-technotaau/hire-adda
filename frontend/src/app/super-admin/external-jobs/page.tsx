@@ -51,7 +51,7 @@ export default function ExternalJobsOverviewPage() {
         message:
           action === 'stop'
             ? 'Runs in progress are cancelled at their next batch and nothing starts. Live jobs stay up unless you also hide them.'
-            : 'Nothing new starts; runs in progress finish. Live jobs stay until their staleness fuse soft-hides them.',
+            : 'Nothing new starts; runs in progress finish. Live jobs stay up, and none closes as unseen while nothing is read.',
         label: 'Reason (kept in the audit log)',
         confirmLabel: action === 'stop' ? 'Stop' : 'Pause',
         required: true,

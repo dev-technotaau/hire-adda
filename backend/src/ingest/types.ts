@@ -29,6 +29,10 @@ export interface RawLocation {
   /** ISO code or country name */
   country?: string | null;
   postalCode?: string | null;
+  /** The workplace within the city (a branch, an office), shown before it: "Dadar (East)" */
+  site?: string | null;
+  /** The source's own id for that workplace (connectors/oracle-workplace.ts) */
+  siteKey?: string | null;
 }
 
 /** What a connector could read from one item, under common names. */
@@ -131,6 +135,14 @@ export interface NormalisedJob {
   /** Indian state or territory */
   region: string | null;
   country: 'IN';
+  /**
+   * The workplace within the city where the source names one (a branch, an
+   * office), already in `location`; and the source's id for it, which tells
+   * one branch's opening from another's (dedupe/resolve.ts). Left out of the
+   * content hash. Absent on records stored before 18 Nov 2026 until filled in.
+   */
+  site?: string | null;
+  siteKey?: string | null;
   additionalLocations: string[];
   isRemote: boolean;
   workMode: WorkMode | null;

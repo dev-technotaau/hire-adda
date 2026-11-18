@@ -8,6 +8,7 @@ import { ashbyItem } from './ashby';
 import { readXmlFeed } from './xml-feed';
 import { AUTH_CREDENTIAL_FIELDS, authConfigSchema, authParts, withQuery } from '../mediums/auth';
 import { fieldMapSchema, type FieldMap } from '../mediums/field-map';
+import { oracleWorkplace } from './oracle-workplace';
 import { reopenBudget } from '../policy/source-policy';
 import { readJobPage, sitemapUrls } from './jsonld';
 import {
@@ -547,8 +548,13 @@ async function* oracle(
   }
 
   const employer = ctx.info.board?.displayName ?? host;
-  const locationsOf = (req: Obj): RawLocation[] => [
-    { text: str(req.PrimaryLocation), country: str(req.PrimaryLocationCountry) },
+  /** The requisition's places; with its details, the branch or office it names (oracle-workplace.ts). */
+  const locationsOf = (req: Obj, detail?: Obj): RawLocation[] => [
+    {
+      text: str(req.PrimaryLocation),
+      country: str(req.PrimaryLocationCountry),
+      ...(detail ? (oracleWorkplace(detail, str(req.PrimaryLocation)) ?? {}) : {}),
+    },
     ...arr(req.secondaryLocations).map((l) => ({
       text: str(obj(l).Name),
       country: str(obj(l).CountryCode),
@@ -570,7 +576,7 @@ async function* oracle(
           .filter(Boolean)
           .join('\n'),
         descriptionIsHtml: true,
-        locations: locationsOf(req),
+        locations: locationsOf(req, d),
         workplaceType: str(req.WorkplaceType),
         employmentType: str(d.JobSchedule) ?? str(req.JobSchedule),
         postedAt: str(req.PostedDate),

@@ -1,7 +1,7 @@
 import type { VerifiedEmployment } from '@/types/candidate';
 
 export type JobType = 'FULL_TIME' | 'PART_TIME' | 'CONTRACT' | 'INTERNSHIP' | 'FREELANCE';
-/** PAUSED: an external job soft-hidden while its source is paused or silent. */
+/** PAUSED: an external job soft-hidden: its source hidden by staff, every external job hidden, or reported. */
 /**
  * PENDING_REVIEW (10 Nov 2026): a job from a company that isn't verified,
  * waiting for our team before it goes live (backend job-review.service.ts).

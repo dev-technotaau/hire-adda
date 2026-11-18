@@ -387,7 +387,7 @@ Metrics per source (`job_ingest_items_total`, `job_ingest_active_jobs`, run dura
 
 - R1–R6 are seeded with the legal basis, defaults and sources of §4–§9.
 - The super-admin can add a route and set its defaults for the sources under it: legal basis, publish mode, schedules, caps, surfaces and SEO mode. Routes can be edited, and removed once they have no sources. A route whose sources still have live jobs must have those sources purged or moved first.
-- **Pause and resume a whole route.** Every source, board and operation under it stops at the next dispatch. Jobs stay live until the staleness fuse soft-hides them, as with a source pause (master §9.14). Resume restarts the schedules.
+- **Pause and resume a whole route.** Every source, board and operation under it stops at the next dispatch. Jobs stay live, as with a source pause (master §9.14; 18 Nov 2026). Resume restarts the schedules.
 
 **Sources (`JobSource`).**
 
@@ -438,7 +438,7 @@ Changes to jobs that are already live apply automatically in every mode (D26, §
 **Engine state.** `SystemConfig` `ingest.global.state`, set from the Overview page:
 
 - **`RUNNING`**: normal operation.
-- **`PAUSED`**: the dispatcher starts nothing new, and runs in progress finish. Live jobs stay live until their staleness fuse soft-hides them. **Resume** applies each operation's missed-run rule.
+- **`PAUSED`**: the dispatcher starts nothing new, and runs in progress finish. Live jobs stay live (18 Nov 2026: silence hides nothing). **Resume** applies each operation's missed-run rule.
 - **`STOPPED`**: runs in progress are cancelled at the next batch boundary and nothing starts. Live jobs stay up unless the super-admin also presses **Hide all external jobs** (master §9.14). The super-admin restarts the engine from Overview.
 
 The Firebase code flag and scaling `ingest-worker` to zero (master §9.14) remain as the engineering-level switches.

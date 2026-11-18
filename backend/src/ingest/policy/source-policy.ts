@@ -83,7 +83,12 @@ export const expirySchema = z.object({
   massDropGuardPct: z.number().min(1).max(100),
   /** A run that would change or close more than this share of live jobs is held */
   massChangeSharePct: z.number().min(1).max(100),
-  /** Null: max(3 × cadence, 12 h) */
+  /**
+   * A source or board with no successful sync for this long is silent: red on
+   * the health board, its jobs' time-to-live waits, and it counts toward the
+   * outage guard (reconcile/silent-sources.ts). Its jobs stay up: until 18 Nov
+   * 2026 a staleness fuse soft-hid them, hence the name. Null: max(3 × cadence, 12 h)
+   */
   staleFuseHours: z
     .number()
     .min(1)
@@ -634,8 +639,8 @@ export function applyLicenceCaps(policy: SourcePolicy, licence: LicenceContext):
   return out;
 }
 
-/** The staleness fuse for a cadence: the policy's, or max(3 × cadence, 12 h). */
-export function staleFuseHoursFor(policy: SourcePolicy, cadenceMinutes: number): number {
+/** When a scope reading at this cadence counts as silent: the policy's hours, or max(3 × cadence, 12 h). */
+export function silentAfterHours(policy: SourcePolicy, cadenceMinutes: number): number {
   if (policy.expiry.staleFuseHours) return policy.expiry.staleFuseHours;
   return Math.max((3 * cadenceMinutes) / 60, 12);
 }

@@ -129,6 +129,30 @@ describe("findDuplicates on an employer's own board", () => {
     const verdict = await findDuplicates(subject({ atsIdentity: 'ORACLE|kotak|1' }));
     expect(verdict.matches[0]).toMatchObject({ matchType: 'ATS_IDENTITY', identical: false });
   });
+
+  // Kotak opens the same role, word for word, at many branches of one city (18 Nov 2026)
+  it('takes the same posting at another branch for another opening', async () => {
+    const atDadar = row({ normalised: { descriptionText: TEMPLATE, siteKey: 'oracle:1354' } });
+    found.fingerprint = [atDadar];
+    found.simhash = [atDadar];
+    const verdict = await findDuplicates(subject({ siteKey: 'oracle:0631' }));
+    expect(verdict.matches).toEqual([]);
+    expect(verdict.winner).toBeNull();
+  });
+
+  it('takes the same posting at the same branch for one job', async () => {
+    found.fingerprint = [
+      row({ normalised: { descriptionText: TEMPLATE, siteKey: 'oracle:1354' } }),
+    ];
+    const verdict = await findDuplicates(subject({ siteKey: 'oracle:1354' }));
+    expect(verdict.matches[0]).toMatchObject({ linkId: 'k2', identical: true });
+  });
+
+  it('compares no branch where only one record names one', async () => {
+    found.fingerprint = [row()];
+    const verdict = await findDuplicates(subject({ siteKey: 'oracle:0631' }));
+    expect(verdict.matches[0]).toMatchObject({ linkId: 'k2', identical: true });
+  });
 });
 
 describe('findDuplicates across sources', () => {

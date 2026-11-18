@@ -116,7 +116,7 @@ export default function RouteDetailPage() {
       const r = await promptDialog({
         title: `Pause ${route!.key}`,
         message:
-          'Every source, board and operation under this route stops at the next dispatch. Live jobs stay until their staleness fuse soft-hides them.',
+          'Every source, board and operation under this route stops at the next dispatch. Live jobs stay up.',
         label: 'Reason',
         confirmLabel: 'Pause route',
       });

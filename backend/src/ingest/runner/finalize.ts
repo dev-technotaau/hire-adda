@@ -493,7 +493,11 @@ export async function reconcileAbsence(args: {
   return closed;
 }
 
-/** A successful sync brings back what the staleness fuse soft-hid in its scope. */
+/**
+ * A successful sync brings back anything in its scope still hidden for a
+ * silent source (STALE_SOURCE). Nothing is hidden for that since 18 Nov 2026;
+ * reconcile/silent-sources.ts brings back the rest every 10 minutes.
+ */
 export function restoreAfterSync(scope: ScopeRef): Promise<number> {
   return restoreSoftHidden(scopeWhere(scope), [SoftHideReason.STALE_SOURCE]);
 }

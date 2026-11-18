@@ -583,8 +583,12 @@ export function changeKinds(diff: FieldDiff): string[] {
 /** Changes a super-admin hears about at once (free-routes §3.15). */
 export const NOTABLE_KINDS = new Set(['TITLE', 'SALARY', 'LOCATION', 'COMPANY', 'REOPENED']);
 
-/** A content hash over everything that would change the public job. */
+/**
+ * A content hash over everything that would change the public job. The
+ * workplace's own fields (18 Nov 2026) are left out, so adding them made no
+ * stored job look changed: a workplace the job shows is in `location`, which counts.
+ */
 export function contentHash(job: NormalisedJob): string {
-  const { unmapped: _unmapped, ...rest } = job;
+  const { unmapped: _unmapped, site: _site, siteKey: _siteKey, ...rest } = job;
   return crypto.createHash('sha256').update(JSON.stringify(rest)).digest('hex');
 }

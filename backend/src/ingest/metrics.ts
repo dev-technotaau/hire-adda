@@ -91,7 +91,7 @@ export const ingestEngineState = new client.Gauge({
 
 export const ingestGlobalOutage = new client.Gauge({
   name: 'job_ingest_global_outage',
-  help: '1 while the global outage guard holds the staleness fuse back',
+  help: '1 while several sources went silent at the same time (presumed Hire Adda side)',
 });
 
 export const ingestDeadLinkRate = new client.Gauge({

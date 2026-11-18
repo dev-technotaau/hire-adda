@@ -432,8 +432,8 @@ async function fetchRun(ctx: RunContext, workDir: string): Promise<RunOutcome> {
   // A board that lists nothing while jobs of its own are live here has most
   // likely moved or emptied its listing: AXA's sitemap emptied on 11 Nov 2026
   // and ten runs "succeeded" with nothing, so no guard or alert noticed. Such
-  // a run fails, as an unreachable site's does: the board's failure count, its
-  // notices and in time the staleness fuse treat it the same. Once none of its
+  // a run fails, as an unreachable site's does: the board's failure count and
+  // its notices treat it the same, and in time it counts as silent. Once none of its
   // jobs is live, an empty listing is just a quiet board (quiet-board.ts).
   if (
     !fetchError &&

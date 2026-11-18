@@ -207,9 +207,9 @@ export const POLICY_SECTIONS: Array<{
       },
       {
         key: 'staleFuseHours',
-        label: 'Staleness fuse (hours)',
+        label: 'Silent after (hours)',
         type: 'fuse',
-        hint: 'Soft-hide the jobs when no run has succeeded for this long.',
+        hint: 'No run succeeded for this long: the source shows red and its jobs stop counting down to closing as unseen. They stay up.',
       },
       {
         key: 'reportsToHide',

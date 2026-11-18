@@ -27,9 +27,12 @@ import { normaliseForMatch } from '../pipeline/text';
  * with a description within simhash distance 3 and the same title, and city
  * where both say (medium). An employer's own board lists each vacancy once,
  * so another requisition on the same board is another job unless it is the
- * same posting word for word (title, city and description): employers fill
- * one template description in for many vacancies (Kotak, 155 of them across
- * 51 cities, Nov 2026). A word-for-word repeat settles itself. Across boards
+ * same posting word for word (title, city, workplace and description):
+ * employers fill one template description in for many vacancies (Kotak, 155
+ * of them across 51 cities, Nov 2026), and open the same role at many
+ * branches of one city (Kotak: 29 "Premier Acquisition Manager" openings in
+ * Mumbai at 21 branches, 18 Nov 2026). The workplace counts where both
+ * records name one (NormalisedJob.siteKey). A word-for-word repeat settles itself. Across boards
  * and sources, when both records name a requisition, its number decides: the
  * same number is the same job and settles itself; another number is another
  * job, whatever the title (5 Nov 2026: Cisco's careers site and its Workday
@@ -99,8 +102,10 @@ export function precedenceOf(args: {
  * dissolved and their hidden copies decided again (pipeline/reconsider).
  *   1: same-board copies only word for word (D35, 3 Nov 2026)
  *   2: across boards and sources, the requisition decides (5 Nov 2026)
+ *   3: on one board, another workplace (a branch) is another job, where both
+ *      records name one (18 Nov 2026; pipeline/reconsider separateWorkplaces)
  */
-export const DEDUPE_RULES_VERSION = 2;
+export const DEDUPE_RULES_VERSION = 3;
 
 /** An id that names a requisition: a short prefix, four digits or more, a posting number. */
 const REQUISITION_LIKE = /^[a-z]{0,4}[-_]?\d{4,}(-\d{1,3})?$/i;
@@ -142,6 +147,8 @@ export interface DedupeSubject {
   companyName: string;
   title: string;
   city: string | null;
+  /** The workplace within the city the source names (NormalisedJob.siteKey) */
+  siteKey?: string | null;
   postedAt: Date | null;
 }
 
@@ -249,6 +256,12 @@ function descLength(normalised: Prisma.JsonValue): number {
   return descriptionOf(normalised).length;
 }
 
+/** The workplace a stored record names within its city (NormalisedJob.siteKey), if any. */
+export function siteKeyOf(normalised: Prisma.JsonValue): string | null {
+  const key = (normalised as { siteKey?: unknown } | null)?.siteKey;
+  return typeof key === 'string' && key ? key : null;
+}
+
 /** Find the subject's copies and decide which one is public. */
 export async function findDuplicates(subject: DedupeSubject): Promise<DedupeVerdict> {
   const matches = new Map<string, DedupeMatch>();
@@ -259,10 +272,20 @@ export async function findDuplicates(subject: DedupeSubject): Promise<DedupeVerd
   /** The employer's own board: another requisition there is another vacancy. */
   const sameBoard = (row: LinkRow) =>
     row.sourceId === subject.sourceId && row.boardId !== null && row.boardId === subject.boardId;
-  /** The same posting word for word: title, city and description. */
+  /**
+   * The same workplace where both records name one: on an employer's board,
+   * another branch is another opening (18 Nov 2026).
+   */
+  const subjectSite = subject.siteKey ?? null;
+  const sameSite = (row: LinkRow) => {
+    const site = siteKeyOf(row.normalised);
+    return !subjectSite || !site || site === subjectSite;
+  };
+  /** The same posting word for word: title, city, workplace and description. */
   const identical = (row: LinkRow) =>
     sameTitle(row) &&
     cityOf(row) === subjectCity &&
+    sameSite(row) &&
     descriptionKey(descriptionOf(row.normalised)) === subject.descriptionKey;
   const subjectRequisition = requisitionKey(subject.externalId);
   /**

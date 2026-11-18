@@ -114,3 +114,35 @@ describe("normaliseJob: a place the location fields don't name", () => {
     expect(placed.externalId).toBe(unplaced.externalId);
   });
 });
+
+describe('normaliseJob: the workplace within the city', () => {
+  const branch = (site: string | null, siteKey: string | null) => ({
+    ...raw([]),
+    fields: {
+      ...raw([]).fields,
+      locations: [{ text: 'Mumbai, Maharashtra, India', country: 'IN', site, siteKey }],
+    },
+  });
+
+  it('shows the branch before the city, and keeps its key for the duplicate check', () => {
+    const job = normalised(branch('Dadar (East)', 'oracle:300000123'));
+    expect(job.location).toBe('Dadar (East), Mumbai, Maharashtra');
+    expect(job.city).toBe('Mumbai');
+    expect(job.site).toBe('Dadar (East)');
+    expect(job.siteKey).toBe('oracle:300000123');
+  });
+
+  it('shows no branch that only repeats the city, and keeps the key all the same', () => {
+    const job = normalised(branch('Mumbai', 'oracle:300000124'));
+    expect(job.location).toBe('Mumbai, Maharashtra');
+    expect(job.site).toBeNull();
+    expect(job.siteKey).toBe('oracle:300000124');
+  });
+
+  it('names none where the source names none', () => {
+    const job = normalised(raw(['Mumbai, Maharashtra, India']));
+    expect(job.location).toBe('Mumbai, Maharashtra');
+    expect(job.site).toBeNull();
+    expect(job.siteKey).toBeNull();
+  });
+});

@@ -432,10 +432,9 @@ export default function JobDetailPage() {
           >
             <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-[var(--warning-dark)]" />
             <p>
-              <span className="font-semibold">Temporarily unavailable.</span> We couldn&apos;t
-              confirm this job with {external.attribution?.sourceName ?? 'its source'} recently, so
-              it&apos;s out of search while we check. It may have closed: check the employer&apos;s
-              site before you apply.
+              <span className="font-semibold">Temporarily unavailable.</span> This job is out of
+              search while we check it. It may have closed: check the employer&apos;s site before
+              you apply.
             </p>
           </div>
         )}

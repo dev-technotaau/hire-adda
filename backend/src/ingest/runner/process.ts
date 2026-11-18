@@ -606,6 +606,7 @@ export class ItemProcessor {
       companyName: job.companyName,
       title: job.title,
       city: job.city,
+      siteKey: job.siteKey ?? null,
       postedAt: job.sourcePostedAt ? new Date(job.sourcePostedAt) : null,
     });
     if (verdict.templateSpam) {

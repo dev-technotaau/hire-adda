@@ -25,7 +25,7 @@ import { boardSourceFreshness, type BoardTiming } from './scheduler/board-freshn
 import { usesBoards } from './connectors/registry';
 import { requeueLostRuns } from './scheduler/lost-runs';
 import { ttlSweep } from './reconcile/expiry';
-import { runStaleFuse } from './reconcile/stale-fuse';
+import { watchSilentSources } from './reconcile/silent-sources';
 import { sampleDeadLinks } from './reconcile/liveness';
 import { processNoticePeriods } from './notices/notices';
 import { flushChangeNotifications, maybeSendDailyDigest, notifyAdmins } from './notify/admin';
@@ -55,7 +55,8 @@ export const HOUSEKEEPING: Array<{ name: string; pattern: string }> = [
   { name: 'dispatch', pattern: '* * * * *' },
   { name: 'metrics', pattern: '* * * * *' },
   { name: 'change-notify', pattern: '*/5 * * * *' },
-  { name: 'stale-fuse', pattern: '*/10 * * * *' },
+  // Sources gone silent: their jobs stay up, the outage guard watches (reconcile/silent-sources.ts)
+  { name: 'silent-sources', pattern: '*/10 * * * *' },
   { name: 'sla-check', pattern: '*/10 * * * *' },
   { name: 'stuck-runs', pattern: '*/10 * * * *' },
   { name: 'ttl-sweep', pattern: '*/15 * * * *' },
@@ -148,8 +149,10 @@ export async function runHousekeeping(name: string): Promise<unknown> {
       return updateGauges();
     case 'change-notify':
       return flushChangeNotifications();
+    // 'stale-fuse' was its name until 18 Nov 2026: a schedule a worker still running the old code adds back
+    case 'silent-sources':
     case 'stale-fuse':
-      return runStaleFuse();
+      return watchSilentSources();
     case 'sla-check':
       return slaCheck();
     case 'stuck-runs': {
