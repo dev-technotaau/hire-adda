@@ -34,6 +34,7 @@ export async function discoverBoards(
   const { run, source, policy } = ctx;
   let found = 0;
   let created = 0;
+  let approved = 0;
   let fetchError: FetchError | undefined;
   const http: Record<string, number> = {};
   let bytes = 0;
@@ -41,10 +42,17 @@ export async function discoverBoards(
     if (source.kind === JobSourceKind.JSONLD && ctx.capabilities.multiBoard) {
       // Careers sites come from fingerprinting the seeds (D31): the next batch, now.
       // It files any ATS boards it finds under their own sources too.
-      const result = await fingerprintSeeds({ workDir, batch: 50 });
-      if (result.skipped) throw new FetchError(result.skipped, 'rate_limited');
+      // Boards are approved as they're filed, when their source approves them
+      // (never in a dry run)
+      const result = await fingerprintSeeds({ workDir, batch: 50, approve: !run.dryRun });
+      // The hourly website check holds the lock: its batch files (and approves)
+      // boards itself; this run still approves those waiting, below
+      if (result.skipped) {
+        logger.info(`[ingest ${source.key} discover] ${result.skipped}: approving waiting boards`);
+      }
       found = result.seeds;
       created = result.careersSites;
+      approved += result.approved ?? 0;
     } else if (ctx.connector.listBoards) {
       const fctx: FetchContext = {
         info: ctx.info,
@@ -84,7 +92,6 @@ export async function discoverBoards(
   }
 
   // Auto-approval, when the source asks for it (off by default).
-  let approved = 0;
   if (policy.boards.autoApproveDiscovered && !run.dryRun) {
     const candidates = await prisma.jobSourceBoard.findMany({
       where: {
@@ -97,12 +104,17 @@ export async function discoverBoards(
       take: 200,
     });
     for (const c of candidates) {
-      await approveBoard(c.id, 'system').catch((err) =>
-        logger.warn('Auto-approving a board failed', {
-          err: err instanceof Error ? err.message : err,
-        })
+      // Counted when it went through: the run's preview says how many were
+      const ok = await approveBoard(c.id, 'system').then(
+        () => true,
+        (err: unknown) => {
+          logger.warn('Auto-approving a board failed', {
+            err: err instanceof Error ? err.message : err,
+          });
+          return false;
+        }
       );
-      approved++;
+      if (ok) approved++;
     }
   }
 

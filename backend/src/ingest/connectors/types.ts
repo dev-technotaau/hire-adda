@@ -35,6 +35,14 @@ export interface FetchContext {
    * being missing from it.
    */
   partialListing?: (reason: string) => void;
+  /**
+   * The connector read the board's whole list, though its source is read job by
+   * job otherwise (a careers-site board on a platform's public list,
+   * connectors/careers-platforms.ts, or a listing that holds every job itself):
+   * the run is then complete, and a job no longer listed closes as on any whole
+   * list.
+   */
+  wholeListing?: () => void;
   log: (message: string) => void;
   /** Record a problem with one item or request (capped per code per run) */
   issue: (args: {

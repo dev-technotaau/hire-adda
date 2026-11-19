@@ -130,6 +130,11 @@ export async function registerHousekeeping(): Promise<number> {
 
 /** Seeds looked up on Wikipedia an hour (at most three article reads each). */
 const SEED_WEBSITE_LOOKUPS_PER_HOUR = 50;
+/**
+ * Seeds whose website no longer exists looked up again an hour (Wikipedia, then
+ * up to five other endings of the name, most of which don't resolve).
+ */
+const DEAD_WEBSITE_LOOKUPS_PER_HOUR = 100;
 
 function workDir(name: string): string {
   const dir = path.join(
@@ -209,8 +214,11 @@ export async function runHousekeeping(name: string): Promise<unknown> {
       if ((await getGlobalSettings()).discoveryWebsitesPerDay === 0) {
         return { looked: 0, found: 0, skipped: 'Website checks are off (Settings)' };
       }
-      const { findSeedWebsites } = await import('./discovery/seed-websites');
-      return findSeedWebsites({ batch: SEED_WEBSITE_LOOKUPS_PER_HOUR });
+      const { findSeedWebsites, relookDeadWebsites } = await import('./discovery/seed-websites');
+      const missing = await findSeedWebsites({ batch: SEED_WEBSITE_LOOKUPS_PER_HOUR });
+      // …and a new website for those whose website no longer exists
+      const dead = await relookDeadWebsites({ batch: DEAD_WEBSITE_LOOKUPS_PER_HOUR });
+      return { ...missing, deadLooked: dead.looked, deadFound: dead.found };
     }
     case 'promote-copies': {
       // The database and publishing only: no request leaves.

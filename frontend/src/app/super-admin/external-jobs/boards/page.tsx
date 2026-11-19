@@ -229,13 +229,22 @@ function SeedsPanel() {
       sortKey: 'lastFingerprintAt',
       value: (s) => s.lastFingerprintAt,
       exportValue: (s) =>
-        s.lastStatus ? `${s.lastFingerprintAt ?? ''} (${s.lastStatus})` : s.lastFingerprintAt,
+        s.lastStatus
+          ? `${s.lastFingerprintAt ?? ''} (${s.lastStatus}${s.lastError ? `: ${s.lastError}` : ''})`
+          : s.lastFingerprintAt,
       headerClassName: T.th,
       cellClassName: T.td,
       cell: (s) => (
         <>
           {fmtAgo(s.lastFingerprintAt)}
           {s.lastStatus && <div className="text-xs text-[var(--text-muted)]">{s.lastStatus}</div>}
+          {s.lastError && (
+            <Tooltip content={s.lastError}>
+              <div className="max-w-[18rem] truncate text-xs text-[var(--text-muted)]">
+                {s.lastError}
+              </div>
+            </Tooltip>
+          )}
         </>
       ),
     },

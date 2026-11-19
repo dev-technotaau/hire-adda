@@ -123,6 +123,9 @@ const sections: { key: Section; label: string; icon: React.ElementType }[] = [
   { key: 'social', label: 'Social Links', icon: Globe },
 ];
 
+/** What deleting a resume leaves alone (the backend keeps a file an application was sent with). */
+const SENT_RESUMES_STAY = 'Applications you’ve already sent keep the resume they were sent with.';
+
 export default function CandidateProfilePage() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
@@ -770,8 +773,8 @@ export default function CandidateProfilePage() {
                                   const confirmed = await confirmDialog({
                                     title: 'Delete resume',
                                     message: isGenerated
-                                      ? 'Are you sure you want to delete your generated resume? This action cannot be undone.'
-                                      : 'Are you sure you want to delete your resume? This action cannot be undone.',
+                                      ? `Are you sure you want to delete your generated resume? This action cannot be undone. ${SENT_RESUMES_STAY}`
+                                      : `Are you sure you want to delete your resume? This action cannot be undone. ${SENT_RESUMES_STAY}`,
                                     confirmLabel: 'Delete',
                                     variant: 'danger',
                                   });
@@ -1223,8 +1226,8 @@ export default function CandidateProfilePage() {
                                 variant="ghost"
                                 onClick={async () => {
                                   const message = isAlreadyActive
-                                    ? 'This is your active profile resume. Deleting it will remove it from your profile. Continue?'
-                                    : 'Are you sure you want to delete this generated resume? This action cannot be undone.';
+                                    ? `This is your active profile resume. Deleting it will remove it from your profile. ${SENT_RESUMES_STAY} Continue?`
+                                    : `Are you sure you want to delete this generated resume? This action cannot be undone. ${SENT_RESUMES_STAY}`;
                                   const confirmed = await confirmDialog({
                                     title: 'Delete resume',
                                     message,

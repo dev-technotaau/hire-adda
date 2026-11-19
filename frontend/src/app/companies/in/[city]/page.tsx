@@ -6,7 +6,8 @@ import Breadcrumbs from '@/components/common/Breadcrumbs';
 import JsonLd from '@/components/seo/JsonLd';
 import { breadcrumbSchema, collectionPageSchema, graph } from '@/lib/json-ld';
 import { generateMetadata as buildMetadata } from '@/components/common/SEO';
-import { displayName, isIndia } from '@/lib/job-slug-resolver';
+import { placeForAddress } from '@/lib/company-landing-names';
+import { isIndia } from '@/lib/job-slug-resolver';
 import { landingWorthIndexing } from '@/lib/landing-index';
 import { fetchCompanyTotal } from '@/lib/public-counts';
 import { companyLandingItemList } from '@/lib/company-landing-list';
@@ -20,9 +21,11 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { city } = await params;
   if (isIndia(city)) return buildMetadata({ title: 'Companies', url: '/companies' });
-  // A city, a district ("pune-district") or a state: the API reads the name.
-  const label = displayName(city);
-  const total = await fetchCompanyTotal({ location: label });
+  // A city, a district ("pune-district") or a state: the API reads the name,
+  // as companies give it ("bhubaneswar-odisha" is "Bhubaneswar, Odisha").
+  const place = await placeForAddress(city);
+  const label = place.label;
+  const total = await fetchCompanyTotal({ location: place.filter });
   return buildMetadata({
     title: `Companies in ${label}`,
     description: `Browse companies hiring in ${label}. Filter by industry and size, and view open roles and company profiles on Hire Adda.`,
@@ -36,9 +39,10 @@ export default async function CompanyByCityPage({ params }: { params: Promise<{ 
   const { city } = await params;
   // India is every company: the directory itself.
   if (isIndia(city)) permanentRedirect('/companies');
-  const label = displayName(city);
+  const place = await placeForAddress(city);
+  const label = place.label;
   // One set of filters for the listing and the ItemList of what it lists first
-  const filters = { location: label };
+  const filters = { location: place.filter };
 
   const jsonLd = graph(
     collectionPageSchema({

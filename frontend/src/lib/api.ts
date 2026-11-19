@@ -87,6 +87,19 @@ api.interceptors.response.use(
       _authRetry?: boolean;
     };
 
+    // A request for a file (responseType 'blob') gets its error body as a Blob:
+    // read it, so the server's message and code reach the page (and the checks
+    // below) as any other error's do. A file that isn't there said only "An
+    // unexpected error occurred" (19 Nov 2026).
+    const body: unknown = error.response?.data;
+    if (typeof Blob !== 'undefined' && body instanceof Blob && /json/i.test(body.type)) {
+      try {
+        (error.response as { data: unknown }).data = JSON.parse(await body.text());
+      } catch {
+        // Not JSON after all: left as it came
+      }
+    }
+
     // Handle 403 CSRF token mismatch — re-fetch token and retry once
     if (error.response?.status === 403 && !originalRequest._csrfRetry) {
       const errorData = error.response.data as RawErrorBody;

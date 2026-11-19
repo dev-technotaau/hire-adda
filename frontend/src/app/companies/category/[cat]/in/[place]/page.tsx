@@ -2,7 +2,8 @@ import type { Metadata } from 'next';
 import { permanentRedirect } from 'next/navigation';
 import CompanyPlaceLanding from '@/components/company-search/CompanyPlaceLanding';
 import { generateMetadata as buildMetadata } from '@/components/common/SEO';
-import { displayName, isIndia, placeName } from '@/lib/job-slug-resolver';
+import { placeForAddress } from '@/lib/company-landing-names';
+import { displayName, isIndia } from '@/lib/job-slug-resolver';
 import { landingWorthIndexing } from '@/lib/landing-index';
 import { fetchCompanyTotal } from '@/lib/public-counts';
 
@@ -22,8 +23,10 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
       url: `/companies/category/${cat}`,
     });
   }
-  const heading = `${displayName(cat)} Companies in ${placeName(place)}`;
-  const total = await fetchCompanyTotal({ curated: listingSlug(cat), location: placeName(place) });
+  // The place as companies give it: "bhubaneswar-odisha" is "Bhubaneswar, Odisha"
+  const at = await placeForAddress(place);
+  const heading = `${displayName(cat)} Companies in ${at.label}`;
+  const total = await fetchCompanyTotal({ curated: listingSlug(cat), location: at.filter });
   return buildMetadata({
     title: heading,
     description: `Browse ${heading} on Hire Adda, with their open roles and company profiles.`,
@@ -37,7 +40,8 @@ export default async function CategoryCompaniesInPlacePage({ params }: Params) {
   const { cat, place } = await params;
   // India is every company: the category's own page.
   if (isIndia(place)) permanentRedirect(`/companies/category/${cat}`);
-  const where = placeName(place);
+  const at = await placeForAddress(place);
+  const where = at.label;
   const heading = `${displayName(cat)} Companies in ${where}`;
   return (
     <CompanyPlaceLanding
@@ -46,7 +50,7 @@ export default async function CategoryCompaniesInPlacePage({ params }: Params) {
       subtitle={`${displayName(cat)} companies hiring in ${where}`}
       intro={`Hire Adda lists ${heading} hiring now. Browse their open jobs and company profiles, and apply for free. Filter by company size to narrow the results.`}
       url={`/companies/category/${cat}/in/${place}`}
-      filters={{ curated: listingSlug(cat), location: where }}
+      filters={{ curated: listingSlug(cat), location: at.filter }}
       crumbs={[
         { name: `${displayName(cat)} Companies`, url: `/companies/category/${cat}` },
         { name: where, url: `/companies/category/${cat}/in/${place}` },

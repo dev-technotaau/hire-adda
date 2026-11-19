@@ -1,9 +1,12 @@
 import type { Prisma } from '@prisma/client';
+import * as cheerio from 'cheerio';
+import { getDomain, getDomainWithoutSuffix } from 'tldts';
 import { prisma } from '../../config/prisma';
 import logger from '../../config/logger';
 import { ingestHttp, type IngestHttpClient } from '../http/client';
 import { decodeEntities } from '../pipeline/text';
 import { detectJobBoard } from './ats-fingerprints';
+import { looksParked } from './fingerprint';
 import { normaliseSeedWebsite } from './seed-website';
 
 /**
@@ -174,6 +177,178 @@ export async function findSeedWebsites(
   }
   if (found > 0) {
     logger.info('Discovery: websites found for seeds on Wikipedia', {
+      looked: seeds.length,
+      found,
+    });
+  }
+  return { looked: seeds.length, found };
+}
+
+// ── Websites that no longer exist (19 Nov 2026) ─────────────────────────
+
+/**
+ * Seeds whose website's name no longer resolves, at its www host either
+ * (`lastError` ENOTFOUND: 43 of 60 "unreachable" seeds sampled on 19 Nov
+ * 2026), are looked up once more: the company may have moved. Its Wikipedia
+ * article first (as above), then its name at the usual other endings
+ * (acmeinfotech.in gone → acmeinfotech.com, .co.in, …), taken only when that
+ * site answers, isn't a parked "for sale" page and names the company.
+ */
+export const DEAD_WEBSITE_RELOOKUP = 'WEBSITE_RELOOKUP';
+
+/** Words of a company's name that don't tell it from others */
+const NAME_STOP = new Set(
+  'pvt private ltd limited llp inc incorporated co company corporation corp the and of for india indian group services service solutions solution technologies technology tech industries industry enterprises enterprise international global systems system infotech consultants consultancy consulting ventures holdings trading traders exports imports products manufacturing engineering engineers works associates foundation trust society'.split(
+    ' '
+  )
+);
+
+/** The words of a company's name that tell it apart ("Acme Infotech Pvt Ltd" → ["acme"]) */
+export function distinctiveWords(name: string): string[] {
+  return [
+    ...new Set(
+      name
+        .toLowerCase()
+        .replace(/&/g, ' ')
+        .split(/[^a-z0-9]+/)
+        .filter((w) => w.length >= 3 && !NAME_STOP.has(w))
+    ),
+  ];
+}
+
+/** Whether a page names the company: its title, site name or heading holds the name's own words */
+export function namesCompany(html: string, name: string): boolean {
+  const words = distinctiveWords(name);
+  if (words.length === 0) return false;
+  const $ = cheerio.load(html);
+  const said = [
+    $('title').first().text(),
+    $('meta[property="og:site_name"]').attr('content') ?? '',
+    $('meta[property="og:title"]').attr('content') ?? '',
+    $('h1').first().text(),
+    $('footer').text().slice(0, 2_000),
+  ]
+    .join(' ')
+    .toLowerCase();
+  const has = (w: string) => new RegExp(`\\b${w}\\b`).test(said);
+  const found = words.filter(has).length;
+  return words.length <= 2 ? found === words.length : found >= 2 && has(words[0]!);
+}
+
+/** The addresses a dead domain's name may have moved to: the same name at the usual endings */
+export function domainVariants(deadDomain: string): string[] {
+  const label = getDomainWithoutSuffix(deadDomain)?.toLowerCase();
+  if (!label || label.length < 3) return [];
+  const dead = deadDomain.toLowerCase();
+  return [`${label}.com`, `${label}.in`, `${label}.co.in`, `${label}india.com`, `${label}.net`]
+    .filter((d) => d !== dead)
+    .slice(0, 5);
+}
+
+/** The company's site at an address, when it answers there as the company's own */
+async function answersAs(
+  http: IngestHttpClient,
+  website: string,
+  name: string,
+  checkName: boolean
+): Promise<string | null> {
+  const res = await http.request(website, {
+    accept: 'text/html,application/xhtml+xml',
+    maxBytes: 3 * 1024 * 1024,
+    timeoutMs: 30_000,
+    retries: 0,
+  });
+  if (res.outcome !== 'ok' || !res.body || looksParked(res.body)) return null;
+  if (checkName && !namesCompany(res.body, name)) return null;
+  return res.url || website;
+}
+
+/**
+ * One batch: seeds whose website's name no longer resolves, not yet looked up
+ * again, India first. A new website found is stored when it isn't a job
+ * board's and no other seed has its domain; the seed is then due for a check.
+ */
+export async function relookDeadWebsites(
+  opts: { batch?: number; http?: IngestHttpClient } = {}
+): Promise<{ looked: number; found: number }> {
+  const take = opts.batch ?? 100;
+  const http = opts.http ?? ingestHttp;
+  const dead: Prisma.IngestDiscoverySeedWhereInput = {
+    website: { not: null },
+    lastStatus: 'unreachable',
+    lastError: { contains: 'ENOTFOUND' },
+    NOT: { probedKinds: { has: DEAD_WEBSITE_RELOOKUP } },
+  };
+  const select = { id: true, name: true, domain: true } as const;
+  const india = await prisma.ingestDiscoverySeed.findMany({
+    where: { ...dead, scope: 'INDIA' },
+    orderBy: { createdAt: 'asc' },
+    take,
+    select,
+  });
+  const seeds =
+    india.length < take
+      ? [
+          ...india,
+          ...(await prisma.ingestDiscoverySeed.findMany({
+            where: { ...dead, scope: { not: 'INDIA' } },
+            orderBy: { createdAt: 'asc' },
+            take: take - india.length,
+            select,
+          })),
+        ]
+      : india;
+  let found = 0;
+  for (const seed of seeds) {
+    const tried = { probedKinds: { push: DEAD_WEBSITE_RELOOKUP }, lastProbeAt: new Date() };
+    try {
+      let website: string | null = null;
+      const wiki = await lookUpWebsite(http, seed.name);
+      const wikiSite = normaliseSeedWebsite(wiki?.website);
+      if (wikiSite.website && wikiSite.domain && wikiSite.domain !== seed.domain) {
+        website = await answersAs(http, wikiSite.website, seed.name, false);
+      }
+      for (const variant of seed.domain && !website ? domainVariants(seed.domain) : []) {
+        website = await answersAs(http, `https://${variant}/`, seed.name, true);
+        if (website) break;
+      }
+      const next = normaliseSeedWebsite(website);
+      const usable =
+        next.website &&
+        next.domain &&
+        next.domain !== seed.domain &&
+        getDomain(next.domain) &&
+        !detectJobBoard(next.website) &&
+        !(await prisma.ingestDiscoverySeed.findUnique({
+          where: { domain: next.domain },
+          select: { id: true },
+        }));
+      await prisma.ingestDiscoverySeed.update({
+        where: { id: seed.id },
+        data: usable
+          ? {
+              ...tried,
+              website: next.website,
+              domain: next.domain,
+              lastFingerprintAt: null,
+              lastStatus: null,
+              lastError: null,
+            }
+          : tried,
+      });
+      if (usable) found++;
+    } catch (err) {
+      logger.debug('Dead website lookup failed', {
+        seed: seed.name,
+        err: err instanceof Error ? err.message : err,
+      });
+      await prisma.ingestDiscoverySeed
+        .update({ where: { id: seed.id }, data: tried })
+        .catch(() => undefined);
+    }
+  }
+  if (found > 0) {
+    logger.info('Discovery: new websites found for seeds whose website no longer exists', {
       looked: seeds.length,
       found,
     });

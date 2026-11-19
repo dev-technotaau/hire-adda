@@ -5,6 +5,8 @@ import { redis } from '../../config/redis';
 import logger from '../../config/logger';
 import { ingestHttp } from '../http/client';
 import { extractJobPostingNodes } from '../extract/jobposting-jsonld';
+import { jobFromPageText } from '../extract/job-page-text';
+import { roleStillListed } from '../extract/job-roles-inline';
 import { getGlobalSettings } from '../policy/global-settings';
 import { resolveSourcePolicy, ttlHorizon } from '../policy/source-policy';
 import { ingestDeadLinkRate, livenessChecksTotal } from '../metrics';
@@ -64,22 +66,56 @@ const GONE_TEXT =
  * closed and reopened in 30 days). The connectors read a page the same way
  * (readJobPage: no posting, gone).
  */
-export function readsPostingPages(source: {
-  kind: JobSourceKind;
-  config: Prisma.JsonValue;
-}): boolean {
+export function readsPostingPages(
+  source: {
+    kind: JobSourceKind;
+    config: Prisma.JsonValue;
+  },
+  board?: { config: Prisma.JsonValue } | null
+): boolean {
   if (source.kind === JobSourceKind.WORKDAY_SITEMAP) return true;
   if (source.kind !== JobSourceKind.JSONLD) return false;
-  return (source.config as { mode?: unknown } | null)?.mode !== 'feed';
+  if ((source.config as { mode?: unknown } | null)?.mode === 'feed') return false;
+  // A careers-site board read from a whole list (its platform's, its feeds, its
+  // site's own data): absence closes, as on any list
+  const settings = boardSettings(board);
+  const feeds = Array.isArray(settings.feedUrls) && settings.feedUrls.length > 0;
+  return !settings.platform && !feeds && !settings.dataSource;
 }
 
-/** Check a record's job: on the page its posting was read from, else at its apply link. */
+/** The settings of a job's careers-site board that its checks heed */
+function boardSettings(board?: { config: Prisma.JsonValue } | null): {
+  platform?: unknown;
+  extraction?: unknown;
+  feedUrls?: unknown;
+  dataSource?: unknown;
+} {
+  const config = board?.config;
+  return config && typeof config === 'object' && !Array.isArray(config)
+    ? (config as {
+        platform?: unknown;
+        extraction?: unknown;
+        feedUrls?: unknown;
+        dataSource?: unknown;
+      })
+    : {};
+}
+
+/**
+ * Check a record's job: on the page its posting was read from, else at its
+ * apply link. A careers-site board set to read page content (`extraction:
+ * 'page'`) has its jobs checked by that content when their page has no markup.
+ */
 function probeLink(
   link: { applyUrl: string; sourceUrl: string },
-  source: { kind: JobSourceKind; config: Prisma.JsonValue }
+  source: { kind: JobSourceKind; config: Prisma.JsonValue },
+  board?: { config: Prisma.JsonValue } | null
 ): Promise<{ result: LivenessResult; detail: string }> {
-  const postingPage = readsPostingPages(source);
-  return probeUrl(postingPage ? link.sourceUrl : link.applyUrl, { postingRequired: postingPage });
+  const postingPage = readsPostingPages(source, board);
+  return probeUrl(postingPage ? link.sourceUrl : link.applyUrl, {
+    postingRequired: postingPage,
+    pageText: postingPage && boardSettings(board).extraction === 'page',
+  });
 }
 const RECHECK_AFTER_MS = 60 * 60_000;
 const BUDGET_KEY = (day: string) => `ingest:liveness:budget:${day}`;
@@ -105,11 +141,14 @@ export type LivenessResult = 'LIVE' | 'GONE' | 'UNKNOWN';
 /**
  * Check one URL. With `postingRequired`, the URL is the page the job was read
  * from and its posting decides (readsPostingPages): there and not expired,
- * LIVE; gone, GONE. The page's wording isn't read then.
+ * LIVE; gone, GONE. The page's wording isn't read then, unless the job was
+ * read from the page's content (`pageText`, extract/job-page-text.ts): that
+ * content still describing an open role is LIVE; saying the role closed, or
+ * describing none, GONE.
  */
 export async function probeUrl(
   url: string,
-  opts: { postingRequired?: boolean } = {}
+  opts: { postingRequired?: boolean; pageText?: boolean } = {}
 ): Promise<{ result: LivenessResult; detail: string }> {
   const original = new URL(url);
   const res = await ingestHttp.request(url, {
@@ -129,7 +168,7 @@ export async function probeUrl(
   if (originalDepth >= 2 && finalDepth <= 1 && final.toString() !== original.toString()) {
     return { result: 'GONE', detail: `Redirected to ${final.pathname || '/'}` };
   }
-  const postings = extractJobPostingNodes(res.body);
+  const postings = extractJobPostingNodes(res.body, res.url);
   for (const p of postings) {
     const until = typeof p.validThrough === 'string' ? Date.parse(p.validThrough) : NaN;
     if (Number.isFinite(until) && until < Date.now()) {
@@ -137,9 +176,23 @@ export async function probeUrl(
     }
   }
   if (opts.postingRequired) {
-    return postings.length > 0
-      ? { result: 'LIVE', detail: `HTTP ${res.status}: the job is on its page` }
-      : { result: 'GONE', detail: 'The job page no longer carries the job' };
+    if (postings.length > 0) {
+      return { result: 'LIVE', detail: `HTTP ${res.status}: the job is on its page` };
+    }
+    if (opts.pageText) {
+      // A role its page lists among others (`…/careers#account-executive`)
+      const listed = roleStillListed(res.body, url);
+      if (listed === true) {
+        return { result: 'LIVE', detail: `HTTP ${res.status}: its page still lists the role` };
+      }
+      if (listed === false) return { result: 'GONE', detail: 'Its page no longer lists the role' };
+      const read = jobFromPageText(res.body, url);
+      if (read.posting) {
+        return { result: 'LIVE', detail: `HTTP ${res.status}: its page still describes the job` };
+      }
+      if (read.closed) return { result: 'GONE', detail: 'The page says the job is closed' };
+    }
+    return { result: 'GONE', detail: 'The job page no longer carries the job' };
   }
   if (GONE_TEXT.test(res.body.slice(0, 200_000))) {
     return { result: 'GONE', detail: 'The page says the job is closed' };
@@ -151,7 +204,10 @@ export async function probeUrl(
 export async function checkLink(linkId: string): Promise<LivenessResult | null> {
   const link = await prisma.externalJobLink.findUnique({
     where: { id: linkId },
-    include: { source: { select: { key: true, category: true, kind: true, config: true } } },
+    include: {
+      source: { select: { key: true, category: true, kind: true, config: true } },
+      board: { select: { config: true } },
+    },
   });
   if (
     !link ||
@@ -164,7 +220,7 @@ export async function checkLink(linkId: string): Promise<LivenessResult | null> 
   if (!(await takeBudget())) return null;
   let outcome: { result: LivenessResult; detail: string };
   try {
-    outcome = await probeLink(link, link.source);
+    outcome = await probeLink(link, link.source, link.board);
   } catch (err) {
     outcome = { result: 'UNKNOWN', detail: err instanceof Error ? err.message : String(err) };
   }
@@ -207,7 +263,7 @@ export async function checkLink(linkId: string): Promise<LivenessResult | null> 
     // The job's own page still carries it: that is a sighting, whatever the
     // site's list says. A Workday sitemap of its newest 100 jobs stops listing
     // open ones, and 567 Workday jobs closed as unseen in the week to 17 Nov 2026.
-    if (outcome.result === 'LIVE' && readsPostingPages(link.source)) {
+    if (outcome.result === 'LIVE' && readsPostingPages(link.source, link.board)) {
       const next = await horizonAfterCheck(link, now);
       if (next && (!link.ttlExpiresAt || next.getTime() > link.ttlExpiresAt.getTime())) {
         data.ttlExpiresAt = next;

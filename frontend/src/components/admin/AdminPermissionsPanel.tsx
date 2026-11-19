@@ -87,6 +87,13 @@ export default function AdminPermissionsPanel({
 
   const sameSet = (a: Set<string>, b: Set<string>) =>
     a.size === b.size && [...a].every((k) => b.has(k));
+  /**
+   * The same grants, by content. A refetch hands back a new copy even when
+   * nothing changed (a role toggle refetches this admin): only a real change
+   * may re-seed the editor or raise "changed somewhere else".
+   */
+  const sameSelection = (a: PermissionSelection | null, b: PermissionSelection | null) =>
+    Boolean(a && b && sameSet(a.allow, b.allow) && sameSet(a.deny, b.deny));
 
   /**
    * Unsaved edits, measured against what we LAST SEEDED FROM — not against
@@ -103,36 +110,33 @@ export default function AdminPermissionsPanel({
   // overwrote the tree: ticking six boxes and then clicking a role chip
   // invalidated `['admin-control']`, which prefix-matches this panel's own
   // query, and the six ticks vanished behind a "Roles updated" toast.
-  if (serverSelection && serverSelection !== seededFrom && !hasUnsaved) {
+  if (serverSelection && !sameSelection(serverSelection, seededFrom) && !hasUnsaved) {
     setSeededFrom(serverSelection);
     setSelection(serverSelection);
   }
 
   /** A server change arrived while the editor was dirty — offer, don't clobber. */
   const serverMovedWhileDirty = Boolean(
-    hasUnsaved && serverSelection && serverSelection !== seededFrom,
+    hasUnsaved && serverSelection && !sameSelection(serverSelection, seededFrom),
   );
 
   const assignedRoleIds = useMemo(
     () => new Set((detail?.assignments ?? []).map((a) => a.roleId)),
     [detail],
   );
+  /**
+   * The roles a click just asked for, shown at once while they're saved, until
+   * this admin's refetched copy takes over. The chips used to wait for a page
+   * reload: a toggle refetched the role list, never this admin (19 Nov 2026).
+   */
+  const [pendingRoleIds, setPendingRoleIds] = useState<Set<string> | null>(null);
+  const shownRoleIds = pendingRoleIds ?? assignedRoleIds;
 
   const dirty = hasUnsaved;
 
   const invalidate = () => {
     queryClient.invalidateQueries({ queryKey: ['admin-control'] });
     queryClient.invalidateQueries({ queryKey: ['super-admin', 'admin-detail', adminId] });
-  };
-
-  /**
-   * Narrow invalidation for the role-toggle path. A role change does not
-   * alter `detail.direct`, so refetching this panel's own query would only
-   * risk stomping the in-progress tree edit for no benefit.
-   */
-  const invalidateRolesOnly = () => {
-    queryClient.invalidateQueries({ queryKey: ['admin-control', 'roles'] });
-    queryClient.invalidateQueries({ queryKey: ['admin-control', 'matrix'] });
   };
 
   const save = useMutation({
@@ -155,14 +159,24 @@ export default function AdminPermissionsPanel({
 
   const toggleRole = useMutation({
     mutationFn: (roleIds: string[]) => adminPermissionService.setAdminRoles(adminId, roleIds),
-    onSuccess: () => {
+    onMutate: (roleIds) => setPendingRoleIds(new Set(roleIds)),
+    onSuccess: async () => {
       showToast.success('Roles updated');
-      // Narrow, so an in-progress direct-grant edit survives a role toggle.
-      invalidateRolesOnly();
+      // This admin's own copy holds the chips and the effective count: waited
+      // for, so the chips go from the click's roles to the server's without a
+      // flicker. Unsaved direct-grant ticks survive it (sameSelection).
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['admin-control', 'admin', adminId] }),
+        queryClient.invalidateQueries({ queryKey: ['admin-control', 'roles'] }),
+        queryClient.invalidateQueries({ queryKey: ['admin-control', 'matrix'] }),
+        queryClient.invalidateQueries({ queryKey: ['super-admin', 'admin-detail', adminId] }),
+      ]);
     },
     onError: (err: unknown) => {
       showToast.error((err as unknown as ApiError)?.message || 'Failed to update roles');
     },
+    // Failed, the chips fall back to what the server holds
+    onSettled: () => setPendingRoleIds(null),
   });
 
   const revokeAll = useMutation({
@@ -273,7 +287,7 @@ export default function AdminPermissionsPanel({
         ) : (
           <div className="flex flex-wrap gap-2">
             {roles.map((role) => {
-              const assigned = assignedRoleIds.has(role.id);
+              const assigned = shownRoleIds.has(role.id);
               return (
                 <Tooltip
                   key={role.id}
@@ -284,7 +298,7 @@ export default function AdminPermissionsPanel({
                     aria-pressed={assigned}
                     disabled={toggleRole.isPending}
                     onClick={() => {
-                      const next = new Set(assignedRoleIds);
+                      const next = new Set(shownRoleIds);
                       if (assigned) next.delete(role.id);
                       else next.add(role.id);
                       toggleRole.mutate([...next]);

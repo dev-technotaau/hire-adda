@@ -35,6 +35,8 @@ jest.mock('../../pipeline/blocklist', () => ({}));
 jest.mock('../careers-check', () => ({}));
 jest.mock('../careers-site', () => ({}));
 jest.mock('../fingerprint', () => ({}));
+// Approval lists a board and tells its employer: not loaded here (its queues)
+jest.mock('../../notices/boards', () => ({ approveBoard: jest.fn() }));
 
 import { JobSourceKind } from '@prisma/client';
 import { FetchError } from '../../connectors/types';

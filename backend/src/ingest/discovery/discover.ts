@@ -9,11 +9,20 @@ import { FetchError, type FetchContext } from '../connectors/types';
 import type { BoardRef, RawJob } from '../types';
 import { isIndiaJob } from '../geo/india-location';
 import { loadBlocklist } from '../pipeline/blocklist';
-import type { AtsKind } from './ats-fingerprints';
+import { getGlobalSettings } from '../policy/global-settings';
+import { resolveSourcePolicy } from '../policy/source-policy';
+import { approveBoard } from '../notices/boards';
+import { platformBoardOf } from '../connectors/careers-platforms';
+import type { AtsKind, AtsReference } from './ats-fingerprints';
 import { boardKeyProblem } from './board-key';
 import { needsCareersSiteCheck } from './careers-check';
-import { careersSiteSource, findCareersSite, type CareersSiteFinding } from './careers-site';
-import { fingerprintWebsite } from './fingerprint';
+import {
+  careersSiteSource,
+  findCareersSite,
+  type CareersSiteCandidate,
+  type CareersSiteFinding,
+} from './careers-site';
+import { fingerprintWebsite, type FingerprintResult } from './fingerprint';
 import { slugVariants } from './names';
 
 /**
@@ -142,7 +151,9 @@ export async function probeBoardCounts(
   boardKey: string,
   sourceInfo: { sourceId: string; sourceKey: string; config: Record<string, unknown> },
   workDir: string,
-  freshDays = 45
+  freshDays = 45,
+  /** The board's own settings (a careers-site board on a platform) */
+  boardConfig: Record<string, unknown> | null = null
 ): Promise<{
   found: boolean;
   total: number;
@@ -168,6 +179,7 @@ export async function probeBoardCounts(
         careersUrl: null,
         primaryDomain: null,
         displayName: null,
+        config: boardConfig,
       },
     },
     workDir
@@ -358,6 +370,200 @@ async function requeueUnreadAtsSeeds(readable: (ats: string) => boolean): Promis
   return ids.length;
 }
 
+/**
+ * Bump to send every website checked so far back to a check once, when the
+ * check learns to find what it missed. Version 1 (19 Nov 2026): websites that
+ * answer at their www or bare host or over http, chains completed, careers
+ * hosts and script-built navigation, Keka and Zoho Recruit lists, Freshteam,
+ * listing pages and page content (owner: "make the checked employers check
+ * again to recover all").
+ */
+const RECHECK_ALL_VERSION = 1;
+const RECHECK_ALL_MARKER = 'ingest.discovery.recheckAll';
+
+/** Once per RECHECK_ALL_VERSION: every seed checked before is due again. */
+async function requeueCheckedSeeds(): Promise<number> {
+  const marker = await prisma.systemConfig.findUnique({ where: { key: RECHECK_ALL_MARKER } });
+  if ((marker?.value as { version?: number } | null)?.version === RECHECK_ALL_VERSION) return 0;
+  const { count } = await prisma.ingestDiscoverySeed.updateMany({
+    where: { lastFingerprintAt: { not: null } },
+    data: { lastFingerprintAt: null },
+  });
+  const value = { version: RECHECK_ALL_VERSION, requeued: count, at: new Date().toISOString() };
+  await prisma.systemConfig.upsert({
+    where: { key: RECHECK_ALL_MARKER },
+    create: { key: RECHECK_ALL_MARKER, value, updatedBy: 'system' },
+    update: { value, updatedBy: 'system' },
+  });
+  logger.info('Discovery: every website checked so far sent back to a check', { requeued: count });
+  return count;
+}
+
+/**
+ * The employer's accounts on ATSs no source reads whose job pages a careers-site
+ * board can list: Jobvite's full job list, Freshteam's public job list (its
+ * robots.txt allows only `/jobs`, not its widget's JSON), a SuccessFactors
+ * career site. Not iCIMS: its robots.txt refuses every crawler (`Disallow: /`,
+ * 19 Nov 2026).
+ */
+export function atsHostCandidates(refs: AtsReference[]): CareersSiteCandidate[] {
+  const out: CareersSiteCandidate[] = [];
+  for (const ref of refs) {
+    let host: string;
+    try {
+      host = new URL(ref.url).hostname.toLowerCase();
+    } catch {
+      continue;
+    }
+    // Jobvite's own paths (`__assets__`, its iframe script) name no employer
+    if (
+      ref.ats === 'JOBVITE' &&
+      host === 'jobs.jobvite.com' &&
+      /^[a-z0-9][\w-]*$/i.test(ref.board)
+    ) {
+      const company = ref.board.toLowerCase();
+      out.push({
+        boardKey: `jobs.jobvite.com/${company}`,
+        scope: { host, pathPrefix: `/${company}/` },
+        // "/jobs" lists teams; "/jobs/viewall" every job, each linking to its page
+        listingUrls: [`https://jobs.jobvite.com/${company}/jobs/viewall`],
+        own: true,
+        // Jobvite's sitemaps list every employer's jobs
+        sitemaps: false,
+      });
+    } else if (ref.ats === 'FRESHTEAM' && host.endsWith('.freshteam.com')) {
+      out.push({
+        // Its reach is its job list (connectors/jsonld boardScope)
+        boardKey: `${host}/jobs`,
+        scope: { host, pathPrefix: '/jobs/' },
+        listingUrls: [`https://${host}/jobs`],
+        own: true,
+        sitemaps: false,
+      });
+    } else if (ref.ats === 'SUCCESSFACTORS' && host.endsWith('.jobs2web.com')) {
+      out.push({ boardKey: host, scope: { host }, own: true });
+    }
+  }
+  return out.filter((c, i) => out.findIndex((o) => o.boardKey === c.boardKey) === i).slice(0, 3);
+}
+
+/** The careers-site board settings a finding gives (only what it has) */
+function careersBoardConfig(site: CareersSiteFinding): Record<string, unknown> {
+  return {
+    ...(site.sitemapUrls.length ? { sitemapUrls: site.sitemapUrls } : {}),
+    ...(site.urlPattern ? { urlPattern: site.urlPattern } : {}),
+    ...(site.listingUrls.length ? { listingUrls: site.listingUrls } : {}),
+    ...(site.extraction === 'page' ? { extraction: 'page' } : {}),
+    ...(site.platform ? { platform: site.platform } : {}),
+    ...(site.platformRef ? { platformRef: site.platformRef } : {}),
+    ...(site.feedUrls?.length ? { feedUrls: site.feedUrls } : {}),
+    ...(site.dataSource ? { dataSource: site.dataSource } : {}),
+    discovery: {
+      at: new Date().toISOString(),
+      via: site.via,
+      jobPages: site.jobPages,
+      pagesRead: site.pagesRead,
+      withMarkup: site.withMarkup,
+      postings: site.postings,
+      india: site.india,
+      freshIndia: site.freshIndia,
+      employer: site.employer,
+      ...(site.own ? {} : { anotherCompanysSite: true }),
+    },
+  };
+}
+
+/** A thrown error's words, for a seed's last error */
+function errorText(err: unknown): string {
+  return (err instanceof Error ? `${err.name}: ${err.message}` : String(err)).slice(0, 500);
+}
+
+/** A source discovery may approve boards of, as the approval rule needs it */
+type ApprovingSource = Parameters<typeof legalGate>[0] & {
+  id: string;
+  status: JobSourceStatus;
+  policy: Prisma.JsonValue;
+  route: { defaults: Prisma.JsonValue };
+};
+
+/**
+ * The sources whose policy approves discovered boards automatically (Routes or
+ * Sources → Policy → Boards: "Approve discovered boards automatically"), with
+ * the India jobs a board needs (at least one). Only a running source whose
+ * legal gate is open: a draft's boards would never be read, yet approving one
+ * sends its employer the listing notice.
+ */
+export async function autoApprovingSources(
+  sources: ApprovingSource[]
+): Promise<Map<string, number>> {
+  const settings = await getGlobalSettings();
+  const out = new Map<string, number>();
+  for (const source of sources) {
+    if (source.status !== JobSourceStatus.ACTIVE || legalGate(source)) continue;
+    const policy = resolveSourcePolicy({
+      category: source.category,
+      routeDefaults: source.route.defaults,
+      sourcePolicy: source.policy,
+      licence: { legalBasis: source.legalBasis, publicApiFullText: settings.publicApiFullText },
+      defaultWeight: settings.ranking.defaultExternalWeight,
+    });
+    if (policy.boards.autoApproveDiscovered) {
+      out.set(source.id, Math.max(1, policy.boards.minIndiaJobs));
+    }
+  }
+  return out;
+}
+
+/**
+ * Approve a board discovery just filed or refreshed, when its source approves
+ * discovered boards (autoApprovingSources): a candidate with the India jobs the
+ * source asks for that doesn't post for other employers. As the source's weekly
+ * Discover run does (runner/discover-run.ts), within the hour of the check that
+ * found it. Approval lists it and notifies its employer as a person's does.
+ */
+export async function approveIfAllowed(
+  sourceId: string,
+  boardKey: string,
+  approving: Map<string, number>
+): Promise<boolean> {
+  const minIndia = approving.get(sourceId);
+  if (minIndia === undefined) return false;
+  const board = await prisma.jobSourceBoard.findUnique({
+    where: { sourceId_boardKey: { sourceId, boardKey } },
+    select: { id: true, status: true, postsForOthers: true, lastIndiaCount: true },
+  });
+  if (!board || board.status !== JobBoardStatus.CANDIDATE || board.postsForOthers) return false;
+  if ((board.lastIndiaCount ?? 0) < minIndia) return false;
+  try {
+    await approveBoard(board.id, 'system');
+    return true;
+  } catch (err) {
+    logger.warn('Auto-approving a board failed', {
+      sourceId,
+      boardKey,
+      err: err instanceof Error ? err.message : err,
+    });
+    return false;
+  }
+}
+
+/**
+ * Whether a board discovery is filing could be approved: not filed yet, or a
+ * candidate still, and not one posting for other employers (approveIfAllowed)
+ */
+async function awaitsApproval(
+  sourceId: string,
+  boardKey: string,
+  employer: string
+): Promise<boolean> {
+  const board = await prisma.jobSourceBoard.findUnique({
+    where: { sourceId_boardKey: { sourceId, boardKey } },
+    select: { status: true, postsForOthers: true },
+  });
+  if (!board) return !postsForOthers(employer);
+  return board.status === JobBoardStatus.CANDIDATE && !board.postsForOthers;
+}
+
 /** Run `fn` over `items`, at most `limit` at a time. */
 async function eachLimit<T>(
   items: T[],
@@ -373,18 +579,30 @@ async function eachLimit<T>(
 
 /**
  * Fingerprint the seeds due for it (never, or more than 30 days ago) and file
- * every ATS board found under the source that reads it. An employer with no
- * ATS whose own careers site carries JobPosting markup becomes a board of the
- * careers-site reader (D31), unless it opted out. Hourly, a batch at a time
- * (Settings → website checks a day), a few websites at once; one batch runs
- * at a time, so a slow one is never doubled by the next.
+ * every ATS board found under the source that reads it. An employer on Keka,
+ * or Zoho Recruit gets a careers-site board reading the platform's
+ * list of its jobs; one with no ATS a running source reads, a careers-site
+ * board when its careers site lists jobs the reader can read (D31;
+ * careers-site.ts), unless it opted out. Hourly, a batch at a time (Settings →
+ * website checks a day), a few websites at once; one batch runs at a time, so
+ * a slow one is never doubled by the next. A check that fails in our own code
+ * is recorded as `error` with its message (it used to read as `unreachable`,
+ * hiding bugs among dead websites), and logged.
  */
 export async function fingerprintSeeds(opts: {
   batch?: number;
   workDir: string;
-}): Promise<{ seeds: number; boards: number; careersSites: number; skipped?: string }> {
+  /** Approve boards found for sources that approve them (never in a dry run) */
+  approve?: boolean;
+}): Promise<{
+  seeds: number;
+  boards: number;
+  careersSites: number;
+  approved?: number;
+  skipped?: string;
+}> {
   const done = await withLock(FINGERPRINT_LOCK, 2 * 60 * 60, () =>
-    fingerprintBatch(opts.batch ?? 150)
+    fingerprintBatch(opts.batch ?? 150, opts.workDir, opts.approve ?? true)
   );
   return (
     done ?? { seeds: 0, boards: 0, careersSites: 0, skipped: 'Another website check is running' }
@@ -392,14 +610,28 @@ export async function fingerprintSeeds(opts: {
 }
 
 async function fingerprintBatch(
-  batch: number
-): Promise<{ seeds: number; boards: number; careersSites: number }> {
+  batch: number,
+  workDir: string,
+  mayApprove: boolean
+): Promise<{ seeds: number; boards: number; careersSites: number; approved: number }> {
   const sources = await prisma.jobSource.findMany({
     where: {
       kind: { in: Object.values(ATS_SOURCE_KIND) as JobSourceKind[] },
       status: { not: 'REMOVED' },
     },
-    select: { id: true, key: true, kind: true, config: true, status: true },
+    select: {
+      id: true,
+      key: true,
+      kind: true,
+      config: true,
+      status: true,
+      category: true,
+      policy: true,
+      legalBasis: true,
+      licenceRef: true,
+      licenceEndsAt: true,
+      route: { select: { defaults: true } },
+    },
   });
   const sourceByKind = new Map(sources.map((s) => [s.kind, s]));
   /** An ATS a running source reads (a draft one files boards, but never reads them). */
@@ -407,6 +639,7 @@ async function fingerprintBatch(
     const kind = ATS_SOURCE_KIND[ats as AtsKind];
     return kind !== undefined && sourceByKind.get(kind)?.status === JobSourceStatus.ACTIVE;
   };
+  await requeueCheckedSeeds();
   await requeueUnreadAtsSeeds(readable);
   const due = await prisma.ingestDiscoverySeed.findMany({
     where: {
@@ -419,55 +652,138 @@ async function fingerprintBatch(
     orderBy: [{ lastFingerprintAt: { sort: 'asc', nulls: 'first' } }, { createdAt: 'asc' }],
     take: batch,
   });
-  if (due.length === 0) return { seeds: 0, boards: 0, careersSites: 0 };
+  if (due.length === 0) return { seeds: 0, boards: 0, careersSites: 0, approved: 0 };
   const careers = await careersSiteSource();
   const blocklist = careers ? await loadBlocklist(null) : null;
+  const careersRoute =
+    mayApprove && careers
+      ? await prisma.jobRoute.findUnique({
+          where: { id: careers.routeId },
+          select: { defaults: true },
+        })
+      : null;
+  // Sources whose policy approves what discovery files, at once
+  const approving = mayApprove
+    ? await autoApprovingSources([
+        ...sources,
+        ...(careers && careersRoute ? [{ ...careers, route: careersRoute }] : []),
+      ])
+    : new Map<string, number>();
   let boards = 0;
   let careersSites = 0;
+  let approved = 0;
+  const approve = async (sourceId: string, boardKey: string) => {
+    if (await approveIfAllowed(sourceId, boardKey, approving)) approved++;
+  };
   await eachLimit(due, FINGERPRINT_PARALLEL, async (seed) => {
     try {
-      let result;
+      let result: FingerprintResult;
+      let crashed: string | null = null;
       try {
         result = await fingerprintWebsite(ingestHttp, seed.website!);
       } catch (err) {
-        logger.debug('Fingerprinting failed', {
+        // Our own code failed, not the website: told apart, and seen
+        crashed = errorText(err);
+        logger.warn('Discovery: a website check failed in our code', {
           seed: seed.name,
-          err: err instanceof Error ? err.message : err,
+          website: seed.website,
+          err: crashed,
         });
-        result = { status: 'unreachable' as const, ats: [], jobBoards: [] };
+        result = { status: 'ok', ats: [], jobBoards: [] };
       }
-      const careersUrl = 'careersUrl' in result ? (result.careersUrl ?? null) : null;
-      // No ATS a running source reads: its own careers site, when it has one
-      // with the markup (D31).
+      const careersUrl = result.careersUrl ?? null;
+      const opted = (domain: string | null | undefined) =>
+        Boolean(domain && blocklist?.companyDomain(domain));
+
+      // Keka, Zoho Recruit: the platform's list of the employer's jobs
+      let platformJobs = 0;
+      if (careers && !crashed && !opted(seed.domain)) {
+        const seen = new Set<string>();
+        for (const ref of result.ats) {
+          const platform = platformBoardOf(ref);
+          if (!platform || seen.has(platform.host)) continue;
+          seen.add(platform.host);
+          const config = {
+            platform: platform.platform,
+            ...(platform.ref ? { platformRef: platform.ref } : {}),
+          };
+          const counts = await probeBoardCounts(
+            JobSourceKind.JSONLD,
+            platform.host,
+            {
+              sourceId: careers.id,
+              sourceKey: careers.key,
+              config: (careers.config ?? {}) as Record<string, unknown>,
+            },
+            workDir,
+            45,
+            // Counted from its list alone (Taleo: not each job's page)
+            { ...config, listOnly: true }
+          );
+          if (!counts.found) continue;
+          platformJobs += counts.total;
+          const outcome = await upsertDiscoveredBoard(careers.id, {
+            boardKey: platform.host,
+            displayName: seed.name,
+            careersUrl: careersUrl ?? seed.website,
+            primaryDomain: seed.domain,
+            discoveredVia: 'fingerprint',
+            jobCount: counts.total,
+            indiaJobs: counts.india,
+            freshIndiaJobs: counts.freshIndia,
+            config: { ...config, discovery: { at: new Date().toISOString(), via: 'platform' } },
+          });
+          if (outcome === 'created') careersSites++;
+          if (outcome !== 'skipped') await approve(careers.id, platform.host);
+        }
+      }
+
+      // No ATS a running source reads, and no platform list with jobs: its own
+      // careers site (D31), or its pages on an ATS host no source reads
       const checkSite =
         careers &&
+        !crashed &&
         result.status === 'ok' &&
+        platformJobs === 0 &&
         needsCareersSiteCheck(result.ats, readable) &&
-        !blocklist?.companyDomain(seed.domain);
+        !opted(seed.domain);
       let site: CareersSiteFinding | null = null;
       if (checkSite) {
         site = await findCareersSite(ingestHttp, {
-          website: ('homeUrl' in result ? result.homeUrl : undefined) ?? seed.website!,
+          website: result.homeUrl ?? seed.website!,
           careersUrl,
+          careersPage: result.careersPage,
+          dataEndpoints: result.dataEndpoints,
+          atsHosts: atsHostCandidates(result.ats.filter((r) => !readable(r.ats))),
+          indiaDefault: seed.scope === 'INDIA',
         }).catch((err: unknown) => {
-          logger.debug('Careers-site check failed', {
+          crashed = errorText(err);
+          logger.warn('Discovery: a careers-site check failed in our code', {
             seed: seed.name,
-            err: err instanceof Error ? err.message : err,
+            website: seed.website,
+            err: crashed,
           });
           return null;
         });
         // Its site may live on another domain than the seed's (a redirect): never an opted-out one.
-        if (site && blocklist?.companyDomain(site.domain)) site = null;
+        if (site && opted(site.domain)) site = null;
       }
       await prisma.ingestDiscoverySeed.update({
         where: { id: seed.id },
         data: {
           lastFingerprintAt: new Date(),
-          lastStatus: result.status,
+          lastStatus: crashed ? 'error' : result.status,
+          lastError: crashed ?? result.error?.slice(0, 500) ?? null,
           atsRefs: [
             ...result.ats.map((r) => ({ ats: r.ats, board: r.board, url: r.url })),
             ...(site
-              ? [{ ats: 'CAREERS_SITE', board: site.domain, url: site.sitemapUrls[0] }]
+              ? [
+                  {
+                    ats: 'CAREERS_SITE',
+                    board: site.boardKey,
+                    url: site.sitemapUrls[0] ?? site.listingUrls[0] ?? `https://${site.boardKey}`,
+                  },
+                ]
               : []),
           ] as Prisma.InputJsonValue,
           jobBoards: result.jobBoards,
@@ -479,43 +795,55 @@ async function fingerprintBatch(
       });
       if (site && careers) {
         const outcome = await upsertDiscoveredBoard(careers.id, {
-          boardKey: site.domain,
-          displayName: seed.name,
+          boardKey: site.boardKey,
+          // Another company's site (a group's) is named by the employer its jobs name
+          displayName: site.own ? seed.name : (site.employer ?? seed.name),
           careersUrl: careersUrl ?? seed.website,
-          primaryDomain: site.domain,
+          primaryDomain: site.own ? (seed.domain ?? site.domain) : site.domain,
           discoveredVia: 'fingerprint',
           jobCount: site.jobPages,
           indiaJobs: site.indiaEstimate,
           freshIndiaJobs: site.freshIndiaEstimate,
-          config: {
-            sitemapUrls: site.sitemapUrls,
-            urlPattern: site.urlPattern,
-            discovery: {
-              at: new Date().toISOString(),
-              jobPages: site.jobPages,
-              pagesRead: site.pagesRead,
-              withMarkup: site.withMarkup,
-              postings: site.postings,
-              india: site.india,
-              freshIndia: site.freshIndia,
-              employer: site.employer,
-            },
-          },
+          config: careersBoardConfig(site),
         });
         if (outcome === 'created') careersSites++;
+        if (outcome !== 'skipped') await approve(careers.id, site.boardKey);
       }
       for (const ref of result.ats) {
         const kind = ATS_SOURCE_KIND[ref.ats];
         const source = kind ? sourceByKind.get(kind) : undefined;
         if (!source) continue;
+        // A source that approves what it's given: a new candidate's India jobs
+        // counted first, from its public list (one request); never a reader that
+        // reads job by job (Workday, Oracle, SmartRecruiters, BambooHR: those wait
+        // for a person), nor a board filed past a candidate (a seed checked again)
+        const counts =
+          approving.has(source.id) &&
+          !connectorFor(source.kind).readsJobByJob &&
+          (await awaitsApproval(source.id, ref.board, seed.name))
+            ? await probeBoardCounts(
+                source.kind,
+                ref.board,
+                {
+                  sourceId: source.id,
+                  sourceKey: source.key,
+                  config: (source.config ?? {}) as Record<string, unknown>,
+                },
+                workDir
+              )
+            : null;
         const outcome = await upsertDiscoveredBoard(source.id, {
           boardKey: ref.board,
           displayName: seed.name,
           careersUrl: careersUrl ?? seed.website,
           primaryDomain: seed.domain,
           discoveredVia: 'fingerprint',
+          ...(counts?.found
+            ? { jobCount: counts.total, indiaJobs: counts.india, freshIndiaJobs: counts.freshIndia }
+            : {}),
         });
         if (outcome === 'created') boards++;
+        if (outcome !== 'skipped') await approve(source.id, ref.board);
       }
     } catch (err) {
       // One employer's trouble (a database error) never stops the batch.
@@ -525,7 +853,12 @@ async function fingerprintBatch(
       });
     }
   });
-  return { seeds: due.length, boards, careersSites };
+  if (approved > 0) {
+    logger.info('Discovery: boards approved as they were found (their source approves them)', {
+      approved,
+    });
+  }
+  return { seeds: due.length, boards, careersSites, approved };
 }
 
 /**
@@ -546,6 +879,8 @@ export async function nameProbeBoards(args: {
   batch?: number;
   /** The wait between a paced platform's guesses (tests) */
   gapMs?: number;
+  /** Sources that approve what discovery files (autoApprovingSources): a board found is approved at once */
+  approving?: Map<string, number>;
 }): Promise<number> {
   if (!NAME_PROBE_KINDS.has(args.kind)) return 0;
   const variants =
@@ -598,6 +933,9 @@ export async function nameProbeBoards(args: {
         freshIndiaJobs: counts.freshIndia,
       });
       if (outcome === 'created') created++;
+      if (outcome !== 'skipped' && args.approving) {
+        await approveIfAllowed(args.sourceId, guess, args.approving);
+      }
       break;
     }
     if (unanswered) {
@@ -631,9 +969,11 @@ export async function probeNamesForAll(args: {
 }): Promise<{ sources: number; boards: number; skipped: string[] }> {
   const sources = await prisma.jobSource.findMany({
     where: { kind: { in: [...NAME_PROBE_KINDS] }, status: JobSourceStatus.ACTIVE },
-    include: { route: { select: { status: true } } },
+    include: { route: { select: { status: true, defaults: true } } },
     orderBy: { key: 'asc' },
   });
+  // Sources that approve what discovery files: a board a guess finds is approved at once
+  const approving = await autoApprovingSources(sources);
   let probed = 0;
   let boards = 0;
   const skipped: string[] = [];
@@ -652,6 +992,7 @@ export async function probeNamesForAll(args: {
           config: (source.config ?? {}) as Record<string, unknown>,
           workDir: args.workDir,
           batch: args.perSource,
+          approving,
         })
       );
       if (created === null) {

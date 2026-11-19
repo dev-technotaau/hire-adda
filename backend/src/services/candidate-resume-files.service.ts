@@ -20,9 +20,11 @@ import crypto from 'crypto';
 import path from 'path';
 import { Role } from '@prisma/client';
 import { prisma } from '../config/prisma';
+import logger from '../config/logger';
 import { AppError, NotFoundError } from '../exceptions';
 import { RESUME_TEMPLATES } from '../config/resume-templates';
 import { convertDocxToPdf, fetchResumeBuffer } from './resume-watermark.service';
+import { StorageFileMissingError } from './storage.service';
 import { candidateResumeActivity, lastGeneratedTemplate } from './resume-insights.service';
 
 export type ResumeFileKind = 'profile' | 'additional' | 'generated';
@@ -175,6 +177,28 @@ const safeName = (s: string) =>
     .slice(0, 120) || 'resume';
 
 /**
+ * Why a stored resume couldn't be read, as the console says it: a file no
+ * longer in storage is a 404 (deleted when it was replaced, before 19 Nov
+ * 2026: resume-file-retention.ts), storage failing a 502. The cause is logged
+ * either way; it used to be dropped.
+ */
+function unreadableResume(
+  err: unknown,
+  where: Record<string, string>,
+  message: { missing: string; failed: string }
+): AppError {
+  if (err instanceof StorageFileMissingError) {
+    logger.warn('A resume file is missing from storage', where);
+    return new AppError(message.missing, 404, 'RESUME_FILE_MISSING');
+  }
+  logger.warn('A resume file could not be read from storage', {
+    ...where,
+    err: err instanceof Error ? err.message : String(err),
+  });
+  return new AppError(message.failed, 502, 'RESUME_FETCH_FAILED');
+}
+
+/**
  * One file, read through the server. `asPdf`: a Word file converted to a PDF,
  * to view it in the browser (a PDF is sent as it is).
  */
@@ -190,11 +214,14 @@ export async function readCandidateResume(
   let buffer: Buffer;
   try {
     buffer = await fetchResumeBuffer(file.url);
-  } catch {
-    throw new AppError(
-      'The resume file could not be read from storage.',
-      502,
-      'RESUME_FETCH_FAILED'
+  } catch (err) {
+    throw unreadableResume(
+      err,
+      { userId, fileId: id, kind: file.kind },
+      {
+        missing: 'This resume file is no longer in storage: the candidate may have replaced it.',
+        failed: 'The resume file could not be read from storage.',
+      }
     );
   }
 
@@ -240,11 +267,14 @@ export async function readApplicationResume(
   let buffer: Buffer;
   try {
     buffer = await fetchResumeBuffer(app.resumeSnapshot);
-  } catch {
-    throw new AppError(
-      'The resume sent with this application could not be read from storage (it may have been replaced since).',
-      502,
-      'RESUME_FETCH_FAILED'
+  } catch (err) {
+    throw unreadableResume(
+      err,
+      { applicationId },
+      {
+        missing: 'The resume sent with this application is no longer in storage.',
+        failed: 'The resume sent with this application could not be read from storage.',
+      }
     );
   }
   const mimeType = sniffMime(buffer);

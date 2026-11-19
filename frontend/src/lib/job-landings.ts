@@ -11,6 +11,8 @@
  * neighbours (`fetchRelatedLandings`, grouped by `relatedLandings`), so none
  * is an orphan only the sitemap knows about.
  */
+import { unstable_rethrow } from 'next/navigation';
+import { fetchFailure, fetchOnceMore } from '@/lib/fetch-once-more';
 import { serverRenderHeaders } from '@/lib/server-api';
 import {
   curatedSlugFromMatch,
@@ -114,7 +116,7 @@ export async function fetchLandingFeed(opts: {
     ...(opts.plain ? { plain: '1' } : {}),
   });
   try {
-    const res = await fetch(`${apiBase()}/public/sitemap/job-landings?${qs.toString()}`, {
+    const res = await fetchOnceMore(`${apiBase()}/public/sitemap/job-landings?${qs.toString()}`, {
       headers: serverRenderHeaders(),
       next: { revalidate: 600 },
     });
@@ -135,8 +137,10 @@ export async function fetchLandingFeed(opts: {
  * set of addresses (the backend splits the catalogue by a hash of each),
  * sorted by address, after `after`; `cursor` is where the next page starts,
  * null when none follows. `bucket` is the file the backend says it read: null
- * from a backend that doesn't split the catalogue yet. Null when the page
- * can't be read.
+ * from a backend that doesn't split the catalogue yet. Throws when the page
+ * can't be read, saying why: its answer's status, an answer that couldn't be
+ * read, or the connection's error, once tried again (fetchOnceMore). It used to
+ * answer null for all three, and the reason was lost (19 Nov 2026).
  */
 export async function fetchLandingFile(opts: {
   kinds: ReadonlyArray<JobLanding['kind']>;
@@ -148,7 +152,7 @@ export async function fetchLandingFile(opts: {
   landings: JobLanding[];
   cursor: string | null;
   bucket: { level: number; index: number } | null;
-} | null> {
+}> {
   const qs = new URLSearchParams({
     kinds: opts.kinds.join(','),
     level: String(opts.level),
@@ -156,25 +160,37 @@ export async function fetchLandingFile(opts: {
     limit: String(opts.limit),
     ...(opts.after ? { after: opts.after } : {}),
   });
+  let res: Response;
   try {
-    const res = await fetch(`${apiBase()}/public/sitemap/job-landings?${qs.toString()}`, {
+    res = await fetchOnceMore(`${apiBase()}/public/sitemap/job-landings?${qs.toString()}`, {
       headers: serverRenderHeaders(),
       next: { revalidate: 600 },
     });
-    if (!res.ok) return null;
-    const data = (await res.json())?.data;
-    const named = data?.bucket;
-    return {
-      landings: Array.isArray(data?.landings) ? (data.landings as JobLanding[]) : [],
-      cursor: typeof data?.cursor === 'string' && data.cursor !== '' ? data.cursor : null,
-      bucket:
-        named && Number.isInteger(named.level) && Number.isInteger(named.index)
-          ? { level: named.level, index: named.index }
-          : null,
-    };
-  } catch {
-    return null;
+  } catch (err) {
+    unstable_rethrow(err);
+    throw new Error(`the catalogue page couldn't be fetched (${fetchFailure(err)})`, {
+      cause: err,
+    });
   }
+  if (!res.ok) throw new Error(`the catalogue page answered ${res.status}`);
+  let data;
+  try {
+    data = (await res.json())?.data;
+  } catch (err) {
+    unstable_rethrow(err);
+    throw new Error(`the catalogue page's answer couldn't be read (${fetchFailure(err)})`, {
+      cause: err,
+    });
+  }
+  const named = data?.bucket;
+  return {
+    landings: Array.isArray(data?.landings) ? (data.landings as JobLanding[]) : [],
+    cursor: typeof data?.cursor === 'string' && data.cursor !== '' ? data.cursor : null,
+    bucket:
+      named && Number.isInteger(named.level) && Number.isInteger(named.index)
+        ? { level: named.level, index: named.index }
+        : null,
+  };
 }
 
 /** "{Company} Jobs", "{Company} Software Engineer Jobs in Pune". */

@@ -361,6 +361,7 @@ async function fetchRun(ctx: RunContext, workDir: string): Promise<RunOutcome> {
   let lastModified = board?.lastModified ?? null;
   let notModified = false;
   let partialListing: string | null = null;
+  let wholeListing = false;
   const fctx: FetchContext = {
     info: ctx.info,
     http: ingestHttp,
@@ -370,6 +371,9 @@ async function fetchRun(ctx: RunContext, workDir: string): Promise<RunOutcome> {
       if (partialListing) return;
       partialListing = reason;
       issues.add({ stage: 'FETCH', code: 'LISTING_PARTIAL', severity: 'INFO', message: reason });
+    },
+    wholeListing: () => {
+      wholeListing = true;
     },
     log: (message) =>
       logger.info(`[ingest ${source.key}${board ? `/${board.boardKey}` : ''}] ${message}`),
@@ -463,7 +467,8 @@ async function fetchRun(ctx: RunContext, workDir: string): Promise<RunOutcome> {
     !limitHit &&
     !partialListing &&
     persistFailures === 0 &&
-    ctx.capabilities.snapshot === 'complete';
+    // A board read to the end of a whole list counts, whatever its source reads otherwise
+    (ctx.capabilities.snapshot === 'complete' || wholeListing);
 
   let status: IngestRunStatus = IngestRunStatus.SUCCEEDED;
   let reason: string | null = null;

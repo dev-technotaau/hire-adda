@@ -5,7 +5,7 @@ import Breadcrumbs from '@/components/common/Breadcrumbs';
 import JsonLd from '@/components/seo/JsonLd';
 import { breadcrumbSchema, collectionPageSchema, graph } from '@/lib/json-ld';
 import { generateMetadata as buildMetadata } from '@/components/common/SEO';
-import { displayName } from '@/lib/job-slug-resolver';
+import { industryForAddress } from '@/lib/company-landing-names';
 import { landingWorthIndexing } from '@/lib/landing-index';
 import { fetchCompanyTotal } from '@/lib/public-counts';
 import { companyLandingItemList } from '@/lib/company-landing-list';
@@ -18,8 +18,10 @@ export async function generateMetadata({
   params: Promise<{ ind: string }>;
 }): Promise<Metadata> {
   const { ind } = await params;
-  const label = displayName(ind);
-  const total = await fetchCompanyTotal({ industry: label });
+  // The industry as companies give it: "oil-and-energy" is "Oil & Energy"
+  const industry = await industryForAddress(ind);
+  const label = industry.label;
+  const total = await fetchCompanyTotal({ industry: industry.filter });
   return buildMetadata({
     title: `${label} Industry Companies`,
     description: `Discover ${label} companies hiring in India. View their open roles and company profiles on Hire Adda.`,
@@ -35,9 +37,10 @@ export default async function CompanyByIndustryPage({
   params: Promise<{ ind: string }>;
 }) {
   const { ind } = await params;
-  const label = displayName(ind);
+  const industry = await industryForAddress(ind);
+  const label = industry.label;
   // One set of filters for the listing and the ItemList of what it lists first
-  const filters = { industry: label };
+  const filters = { industry: industry.filter };
 
   const jsonLd = graph(
     collectionPageSchema({

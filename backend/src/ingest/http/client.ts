@@ -1,5 +1,7 @@
 import fs from 'fs';
 import path from 'path';
+import tls from 'tls';
+import { X509Certificate } from 'crypto';
 import { BOT_FROM, BOT_USER_AGENT } from './identity';
 import { bucketFor, getCooldown, reserveSlot, setCooldown, sleep } from './pacing';
 import { circuitAllows, recordOutcome, tripCircuit } from './circuit';
@@ -119,6 +121,54 @@ function retryDelayMs(headers: Headers | undefined, attempt: number): number {
     if (Number.isFinite(at)) return Math.min(Math.max(at - Date.now(), 0), RETRY_AFTER_CAP_MS);
   }
   return Math.random() * 2000 * 2 ** attempt;
+}
+
+/**
+ * Certificate errors of a server that sends its own certificate without the
+ * intermediate one linking it to a trusted root. Browsers fetch the missing one
+ * from the address the certificate names (Authority Information Access); so
+ * does the engine (completeChain). 2 of 8 certificate failures in a sample of
+ * unreachable employer websites, 19 Nov 2026 (cafecoffeeday.com).
+ */
+const CHAIN_INCOMPLETE = new Set([
+  'UNABLE_TO_VERIFY_LEAF_SIGNATURE',
+  'UNABLE_TO_GET_ISSUER_CERT',
+  'UNABLE_TO_GET_ISSUER_CERT_LOCALLY',
+]);
+/** A host's chain is completed at most this often (per process) */
+const CHAIN_RETRY_MS = 6 * 60 * 60_000;
+const chainTried = new Map<string, number>();
+const intermediatesAdded = new Set<string>();
+
+/** The certificate a host presents (a handshake only, nothing sent), or null */
+function presentedCertificate(host: string, port: number): Promise<X509Certificate | null> {
+  return new Promise((resolve) => {
+    const socket = tls.connect({
+      host,
+      port,
+      servername: host,
+      // Read, never trusted: only to learn where its issuer's certificate is.
+      rejectUnauthorized: false,
+      timeout: 15_000,
+    });
+    const done = (cert: X509Certificate | null) => {
+      socket.destroy();
+      resolve(cert);
+    };
+    socket.once('secureConnect', () => done(socket.getPeerX509Certificate() ?? null));
+    socket.once('error', () => done(null));
+    socket.once('timeout', () => done(null));
+  });
+}
+
+/** The "CA Issuers" address in a certificate's Authority Information Access */
+function issuerAddress(cert: X509Certificate): string | null {
+  const line = cert.infoAccess
+    ?.split('\n')
+    .find((l) => l.startsWith('CA Issuers - URI:'))
+    ?.slice('CA Issuers - URI:'.length)
+    .trim();
+  return line && /^https?:\/\//i.test(line) ? line : null;
 }
 
 class Semaphore {
@@ -405,6 +455,49 @@ export class IngestHttpClient {
   }
 
   /**
+   * Complete a host's certificate chain (CHAIN_INCOMPLETE): fetch the issuer
+   * certificate its own names, and the next one up when that is needed too,
+   * and add each to the trusted store as an intermediate. Nothing becomes
+   * trusted that wasn't: a self-signed certificate is never added, each must
+   * have signed the one below it, and a chain must still end at a root already
+   * trusted (no partial chains). True when one was added: the request is worth
+   * one more try.
+   */
+  private async completeChain(url: URL): Promise<boolean> {
+    const host = url.hostname;
+    const last = chainTried.get(host);
+    if (last && Date.now() - last < CHAIN_RETRY_MS) return false;
+    chainTried.set(host, Date.now());
+    let cert = await presentedCertificate(host, Number(url.port) || 443);
+    const found: string[] = [];
+    for (let hop = 0; cert && hop < 2; hop++) {
+      const address = issuerAddress(cert);
+      if (!address || (await unsafeUrlReason(address))) break;
+      const res = await this.raw(
+        address,
+        { binary: true, maxBytes: 64 * 1024, timeoutMs: 15_000, retries: 1, maxRedirects: 0 },
+        0
+      );
+      if (res.outcome !== 'ok' || !res.data) break;
+      let issuer: X509Certificate;
+      try {
+        issuer = new X509Certificate(res.data);
+      } catch {
+        break; // a PKCS#7 bundle or not a certificate
+      }
+      const signed = cert.checkIssued(issuer) && cert.verify(issuer.publicKey);
+      const selfSigned = issuer.checkIssued(issuer);
+      if (!signed || !issuer.ca || selfSigned) break;
+      if (!intermediatesAdded.has(issuer.fingerprint256)) found.push(issuer.toString());
+      intermediatesAdded.add(issuer.fingerprint256);
+      cert = issuer;
+    }
+    if (found.length === 0) return false;
+    tls.setDefaultCACertificates([...tls.getCACertificates('default'), ...found]);
+    return true;
+  }
+
+  /**
    * One request (plus retries) without the robots check: robots.txt itself,
    * and each robots-approved hop.
    */
@@ -419,6 +512,7 @@ export class IngestHttpClient {
     const maxBytes = options.maxBytes ?? 20 * 1024 * 1024;
     const configuredInterval = options.ratePerMinute ? 60_000 / options.ratePerMinute : 0;
     const intervalMs = Math.max(bucket.intervalMs, crawlDelayMs, configuredInterval);
+    let chainCompleted = false;
 
     for (let attempt = 0; ; attempt++) {
       const cooldown = await getCooldown(bucket.key);
@@ -467,6 +561,19 @@ export class IngestHttpClient {
         this.gate.release();
         ingestHttpRequests.inc({ host: bucket.key, code: 'network' });
         const errorCode = causeCode(err);
+        // A chain the server sent incomplete: completed once, then tried again
+        if (
+          errorCode &&
+          CHAIN_INCOMPLETE.has(errorCode) &&
+          !chainCompleted &&
+          url.startsWith('https:')
+        ) {
+          chainCompleted = true;
+          if (await this.completeChain(new URL(url)).catch(() => false)) {
+            attempt--;
+            continue;
+          }
+        }
         // DNS and certificate failures won't fix themselves in seconds.
         const permanent =
           errorCode === 'ENOTFOUND' || /CERT|SIGNATURE|SELF_SIGNED|ERR_TLS/.test(errorCode ?? '');

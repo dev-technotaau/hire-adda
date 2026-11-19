@@ -17,7 +17,11 @@ import archiver from 'archiver';
 import { PDFDocument, degrees } from 'pdf-lib';
 import { prisma } from '../config/prisma';
 import { AppError } from '../middleware/error';
-import { extractR2KeyFromUrl, downloadFileFromR2 } from './storage.service';
+import {
+  extractR2KeyFromUrl,
+  downloadFileFromR2,
+  StorageFileMissingError,
+} from './storage.service';
 
 export type WatermarkPosition =
   | 'background' // large, centred, rotated, faint — the classic "behind the text" mark
@@ -311,11 +315,13 @@ export async function watermarkResume(
 }
 
 // ── Fetch source bytes for a stored resume URL (R2 key or legacy public URL) ──
+/** A file that isn't there throws StorageFileMissingError, wherever it was kept. */
 export async function fetchResumeBuffer(url: string): Promise<Buffer> {
   const key = extractR2KeyFromUrl(url);
   if (key) return downloadFileFromR2(key);
   // Legacy / non-R2 (e.g. Cloudinary) public URL — fetch over HTTP.
   const res = await fetch(url);
+  if (res.status === 404 || res.status === 410) throw new StorageFileMissingError(url);
   if (!res.ok) {
     throw new AppError('Could not fetch the resume file from storage.', 502, 'RESUME_FETCH_FAILED');
   }

@@ -1,4 +1,5 @@
 import { isIndiaJob } from '../geo/india-location';
+import { markupJobPostings } from './jobposting-markup';
 
 /**
  * schema.org `JobPosting` markup read from a page's JSON-LD blocks
@@ -101,7 +102,8 @@ function readPlace(place: unknown, countries: string[], places: string[]): void 
   }
 }
 
-function summarise(node: Json): JobPostingSummary {
+/** A JobPosting (any form, or read from page text) summarised for discovery */
+export function summarisePosting(node: Json): JobPostingSummary {
   const countries: string[] = [];
   const places: string[] = [];
   readPlace(node.jobLocation, countries, places);
@@ -162,20 +164,20 @@ export function extractJsonLdNodes(html: string): Json[] {
   return nodes(parsed);
 }
 
-/** Every `JobPosting` object on a page, as published (for the ingest's field map). */
-export function extractJobPostingNodes(html: string): Json[] {
+/**
+ * Every `JobPosting` object on a page, as published (for the ingest's field
+ * map): its JSON-LD, else the same markup as microdata or RDFa
+ * (jobposting-markup.ts), shaped alike. `baseUrl` resolves the latter's links.
+ */
+export function extractJobPostingNodes(html: string, baseUrl?: string): Json[] {
   const parsed = jsonLdBlocks(html)
     .map(parseLenient)
     .filter((v) => v !== undefined);
-  return nodes(parsed).filter((node) => isType(node, 'JobPosting'));
+  const fromJsonLd = nodes(parsed).filter((node) => isType(node, 'JobPosting'));
+  return fromJsonLd.length ? fromJsonLd : markupJobPostings(html, baseUrl);
 }
 
-/** Every `JobPosting` on a page, summarised. */
-export function extractJobPostings(html: string): JobPostingSummary[] {
-  const parsed = jsonLdBlocks(html)
-    .map(parseLenient)
-    .filter((v) => v !== undefined);
-  return nodes(parsed)
-    .filter((node) => isType(node, 'JobPosting'))
-    .map(summarise);
+/** Every `JobPosting` on a page, summarised (any of the three forms). */
+export function extractJobPostings(html: string, baseUrl?: string): JobPostingSummary[] {
+  return extractJobPostingNodes(html, baseUrl).map(summarisePosting);
 }

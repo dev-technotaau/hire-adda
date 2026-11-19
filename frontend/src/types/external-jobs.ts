@@ -1065,7 +1065,10 @@ export interface DiscoverySeed {
   origin: string;
   submittedBy: string | null;
   lastFingerprintAt: string | null;
+  /** ok | unreachable | robots | challenge | http_error | parked | error (our code failed) */
   lastStatus: string | null;
+  /** Why the last check failed (the network or TLS error, or our code's message) */
+  lastError?: string | null;
   atsRefs: unknown;
   jobBoards: string[];
   careersUrl: string | null;
@@ -1193,8 +1196,11 @@ export interface RunDetail {
   pendingChanges: number;
   /** An undecided held run's changes by kind: apply, suppress, close, quarantine, reopen */
   pendingByAction: Record<string, number>;
-  /** The board's newest clean run after this held one: Confirm would replay an old snapshot */
-  laterSuccessAt: string | null;
+  /**
+   * The board's newest run after this held one that read it (clean or not):
+   * Confirm would replay an old snapshot, closing jobs listed since
+   */
+  laterReadAt: string | null;
 }
 
 /** A held run's decision: "apply" applies its content updates only. */
@@ -1205,11 +1211,19 @@ export interface SuspectBulkOutcome {
   succeeded: number;
   failed: number;
   failures: Array<{ id: string; error: string }>;
+  /**
+   * Runs Confirm left undecided, every one this request: their board was read
+   * after them (`readAt`), so confirming would close jobs listed since
+   */
+  skipped: number;
+  skips: Array<{ id: string; readAt: string }>;
   remaining: number;
   applied: number;
   recheck: number;
   dropped: number;
   discarded: number;
+  /** Jobs closed by confirmed runs */
+  closed: number;
 }
 
 // ── Warehouse ────────────────────────────────────────────────────────────

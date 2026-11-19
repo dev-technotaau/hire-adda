@@ -225,9 +225,9 @@ export default function RunDetailPage() {
               : ''}
             .
           </p>
-          {data.laterSuccessAt && (
+          {data.laterReadAt && (
             <p className="mt-1 font-medium">
-              This board has run cleanly since ({fmtDateTime(data.laterSuccessAt)}). Confirm would
+              This board has been read again since ({fmtDateTime(data.laterReadAt)}). Confirm would
               close jobs by this run&apos;s old snapshot, including ones listed since: apply its
               changes only, or ignore it.
             </p>
@@ -280,8 +280,8 @@ export default function RunDetailPage() {
                   act('confirm', () => xjService.decideRun(id, 'confirm'), {
                     confirm: {
                       title: 'Confirm the suspect run',
-                      message: data.laterSuccessAt
-                        ? 'The board has run cleanly since this run. Its held changes are applied to the live jobs, and jobs missing from this run’s old snapshot are closed, even ones listed since.'
+                      message: data.laterReadAt
+                        ? 'The board has been read again since this run. Its held changes are applied to the live jobs, and jobs missing from this run’s old snapshot are closed, even ones listed since.'
                         : 'Its held changes are applied to the live jobs, and jobs it found missing are closed.',
                       confirmLabel: 'Confirm and apply',
                       variant: 'warning',

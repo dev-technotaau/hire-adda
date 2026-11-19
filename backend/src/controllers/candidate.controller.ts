@@ -357,15 +357,8 @@ export const generateResumePdf = async (
       userId,
     });
 
-    // Delete old generated resume from R2
-    const { uploadFileToR2, extractR2KeyFromUrl, deleteFileFromR2 } =
-      await import('../services/storage.service');
-    if (profile.generatedResumeUrl) {
-      const oldKey = extractR2KeyFromUrl(profile.generatedResumeUrl as string);
-      if (oldKey) deleteFileFromR2(oldKey).catch(() => {});
-    }
-
-    // Save to R2
+    // Save to R2 first: should the upload fail, the old resume is still there
+    const { uploadFileToR2 } = await import('../services/storage.service');
     const filename = `resume-${profile.user.firstName || 'candidate'}-${Date.now()}.pdf`;
     const { url } = await uploadFileToR2(
       pdfBuffer,
@@ -374,11 +367,17 @@ export const generateResumePdf = async (
       'application/pdf'
     );
 
-    // Persist URL in profile
+    // Persist URL in profile. A profile resume that is the generated one moves
+    // to the new file with it; it used to keep pointing at the old file, which
+    // was deleted (18 Nov 2026)
+    const { deleteResumeFileUnlessSent, regeneratedProfileData } =
+      await import('../services/resume-file-retention');
     await prisma.candidateProfile.update({
       where: { userId },
-      data: { generatedResumeUrl: url, generatedResumeAt: new Date() },
+      data: regeneratedProfileData(profile, url, new Date()),
     });
+    // The old generated file goes, unless an application was sent with it
+    void deleteResumeFileUnlessSent(profile.id, profile.generatedResumeUrl);
 
     const { recordResumeEvent } = await import('../services/resume-insights.service');
     await recordResumeEvent({
@@ -436,13 +435,6 @@ export const useGeneratedResume = async (
       );
     }
 
-    // Delete old uploaded resume from R2 (skip if it's the same as generated)
-    if (profile.resume && profile.resume !== profile.generatedResumeUrl) {
-      const { extractR2KeyFromUrl, deleteFileFromR2 } = await import('../services/storage.service');
-      const oldKey = extractR2KeyFromUrl(profile.resume);
-      if (oldKey) deleteFileFromR2(oldKey).catch(() => {});
-    }
-
     await prisma.candidateProfile.update({
       where: { userId: req.user.id },
       data: {
@@ -453,6 +445,12 @@ export const useGeneratedResume = async (
         resumeUploadedAt: new Date(),
       },
     });
+
+    // The uploaded resume it replaces goes, unless an application was sent with it
+    if (profile.resume && profile.resume !== profile.generatedResumeUrl) {
+      const { deleteResumeFileUnlessSent } = await import('../services/resume-file-retention');
+      void deleteResumeFileUnlessSent(profile.id, profile.resume);
+    }
 
     // Counted for the resume insights page, with the template it was made in
     const { recordResumeEvent, lastGeneratedTemplate } =
@@ -976,7 +974,7 @@ export const getResumeDownloadUrl = async (
     }
 
     // Extract R2 key and generate signed URL
-    const { extractR2KeyFromUrl, getSignedDownloadUrl } =
+    const { extractR2KeyFromUrl, getSignedDownloadUrl, r2ObjectMissing } =
       await import('../services/storage.service');
     const key = extractR2KeyFromUrl(resumeUrl);
 
@@ -984,6 +982,18 @@ export const getResumeDownloadUrl = async (
       // Fallback: if URL is not R2 (e.g. Cloudinary legacy), redirect directly
       res.status(200).json({ status: 'success', data: { url: resumeUrl } });
       return;
+    }
+
+    // A file no longer in storage is said so, rather than handed out as a link
+    // to nothing (19 Nov 2026: four of these went out for one candidate)
+    if (await r2ObjectMissing(key)) {
+      throw new AppError(
+        applicationId
+          ? 'The resume sent with this application is no longer available.'
+          : "This candidate's resume is no longer available: they may have replaced it.",
+        404,
+        'RESUME_FILE_MISSING'
+      );
     }
 
     const signedUrl = await getSignedDownloadUrl(key, 300); // 5 minutes

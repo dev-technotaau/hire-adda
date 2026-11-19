@@ -138,18 +138,15 @@ export class CandidateService {
    * Upload Resume to R2
    */
   async uploadResume(userId: string, file: Express.Multer.File) {
-    const { uploadFileToR2, extractR2KeyFromUrl, deleteFileFromR2 } =
-      await import('./storage.service');
+    const { uploadFileToR2 } = await import('./storage.service');
 
-    // Delete old resume from R2 if it exists
     const existing = await prisma.candidateProfile.findUnique({
       where: { userId },
-      select: { resume: true, generatedResumeUrl: true },
+      select: { id: true, resume: true, generatedResumeUrl: true },
     });
-    if (existing?.resume && existing.resume !== existing.generatedResumeUrl) {
-      const oldKey = extractR2KeyFromUrl(existing.resume);
-      if (oldKey) deleteFileFromR2(oldKey).catch(() => {});
-    }
+    // The uploaded resume this replaces (a generated one stays the generated resume)
+    const replaced =
+      existing?.resume && existing.resume !== existing.generatedResumeUrl ? existing.resume : null;
 
     const { url } = await uploadFileToR2(file.buffer, file.originalname, 'resumes', file.mimetype);
 
@@ -172,6 +169,12 @@ export class CandidateService {
       },
       include: { user: true },
     });
+
+    // The old file goes, unless an application was sent with it
+    if (existing && replaced) {
+      const { deleteResumeFileUnlessSent } = await import('./resume-file-retention');
+      void deleteResumeFileUnlessSent(existing.id, replaced);
+    }
 
     // Conversion: resume_uploaded (src/tracking)
     void trackServerEvent(userId, { name: 'resume_uploaded' }, { role: 'CANDIDATE' });
@@ -273,12 +276,11 @@ export class CandidateService {
    * Delete Resume (both uploaded and generated)
    */
   async deleteResume(userId: string, resumeType: 'uploaded' | 'generated' | 'both' = 'both') {
-    const { extractR2KeyFromUrl, deleteFileFromR2 } = await import('./storage.service');
-
     // Fetch current resume URLs for cleanup
     const existing = await prisma.candidateProfile.findUnique({
       where: { userId },
       select: {
+        id: true,
         resume: true,
         generatedResumeUrl: true,
         resumeOriginalName: true,
@@ -294,15 +296,17 @@ export class CandidateService {
     const deleteGeneratedResume = resumeType === 'generated' || resumeType === 'both';
 
     const updateData: any = {};
+    // Files the profile lets go of: deleted once it's updated, unless an
+    // application was sent with one (it keeps the resume it was sent with)
+    const letGo: string[] = [];
 
     // Handle uploaded resume deletion
     if (deleteUploadedResume && existing.resume) {
       const isGeneratedResume = existing.resume === existing.generatedResumeUrl;
 
       if (!isGeneratedResume) {
-        // It's a manually uploaded resume - delete from R2
-        const resumeKey = extractR2KeyFromUrl(existing.resume);
-        if (resumeKey) deleteFileFromR2(resumeKey).catch(() => {});
+        // It's a manually uploaded resume: its file goes (below)
+        letGo.push(existing.resume);
 
         // Clear uploaded resume fields
         updateData.resume = null;
@@ -318,8 +322,7 @@ export class CandidateService {
 
     // Handle generated resume deletion
     if (deleteGeneratedResume && existing.generatedResumeUrl) {
-      const generatedKey = extractR2KeyFromUrl(existing.generatedResumeUrl);
-      if (generatedKey) deleteFileFromR2(generatedKey).catch(() => {});
+      letGo.push(existing.generatedResumeUrl);
 
       updateData.generatedResumeUrl = null;
       updateData.generatedResumeAt = null;
@@ -336,6 +339,11 @@ export class CandidateService {
       data: updateData,
       include: { user: true },
     });
+
+    if (letGo.length > 0) {
+      const { deleteResumeFileUnlessSent } = await import('./resume-file-retention');
+      for (const url of letGo) void deleteResumeFileUnlessSent(existing.id, url);
+    }
 
     // Tracking: resume_deleted (src/tracking)
     void trackServerEvent(

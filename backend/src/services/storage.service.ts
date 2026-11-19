@@ -4,6 +4,7 @@ import {
   CopyObjectCommand,
   DeleteObjectCommand,
   GetObjectCommand,
+  HeadObjectCommand,
   ListObjectsV2Command,
   PutObjectCommand,
 } from '@aws-sdk/client-s3';
@@ -170,6 +171,42 @@ export const getSignedDownloadUrl = async (
 };
 
 /**
+ * A stored file that isn't in the bucket: deleted, or never there. Told apart
+ * from storage failing, so a caller can say the file is missing (a 404)
+ * rather than that storage is down (18 Nov 2026: a resume deleted on
+ * regeneration read as a 502).
+ */
+export class StorageFileMissingError extends Error {
+  constructor(readonly key: string) {
+    super('The file is missing from storage');
+    this.name = 'StorageFileMissingError';
+  }
+}
+
+/** Whether a failed S3/R2 call says the object isn't there. */
+function objectMissing(error: unknown): boolean {
+  const name = (error as { name?: unknown })?.name;
+  return r2HttpStatus(error) === 404 || name === 'NoSuchKey' || name === 'NotFound';
+}
+
+/**
+ * Whether an object is known to be missing from the bucket (a HEAD request; no
+ * bytes are read). False when it's there, and when storage couldn't say: a
+ * check that fails never stops a download that might work.
+ */
+export const r2ObjectMissing = async (key: string): Promise<boolean> => {
+  if (!r2Client) return false;
+  try {
+    await r2Client.send(new HeadObjectCommand({ Bucket: R2_BUCKET_NAME, Key: key }));
+    return false;
+  } catch (error) {
+    if (objectMissing(error)) return true;
+    logger.warn('R2 Head Error', { key, err: error instanceof Error ? error.message : error });
+    return false;
+  }
+};
+
+/**
  * Downloads a file from R2 and returns its contents as a Buffer.
  * Used by background workers (e.g. bulk resume ZIP export).
  *
@@ -177,6 +214,9 @@ export const getSignedDownloadUrl = async (
  * they are written straight into a buffer of that size; this used to copy every
  * chunk and then copy them all again into one buffer, briefly holding a 100 MB
  * file three times over.
+ *
+ * An object that isn't there throws StorageFileMissingError; any other failure
+ * a plain Error.
  */
 export const downloadFileFromR2 = async (key: string): Promise<Buffer> => {
   if (!r2Client) throw new Error('R2 storage is not configured');
@@ -209,6 +249,10 @@ export const downloadFileFromR2 = async (key: string): Promise<Buffer> => {
     for await (const chunk of stream) chunks.push(chunk as Uint8Array);
     return Buffer.concat(chunks);
   } catch (error) {
+    if (objectMissing(error)) {
+      logger.warn('R2 object missing', { key });
+      throw new StorageFileMissingError(key);
+    }
     logger.error('R2 Download Error:', error);
     throw new Error('Failed to download file from storage');
   }

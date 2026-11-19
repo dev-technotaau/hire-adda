@@ -381,9 +381,12 @@ export const xjService = {
     post<{ cancelled?: boolean; cancelRequested?: boolean }>(`/runs/${id}/cancel`),
   decideRun: (id: string, decision: SuspectDecision) =>
     post<Record<string, unknown>>(`/runs/${id}/decision`, { decision }),
-  /** Decide many held runs: apply their changes only, or ignore them (never confirm). */
+  /**
+   * Decide many held runs: confirm them, apply their changes only, or ignore
+   * them. Confirm skips a run whose board has been read since (`skips`).
+   */
   decideRuns: (body: {
-    decision: Exclude<SuspectDecision, 'confirm'>;
+    decision: SuspectDecision;
     selection:
       | { ids: string[] }
       | {

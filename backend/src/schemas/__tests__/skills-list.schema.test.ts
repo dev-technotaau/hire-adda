@@ -3,6 +3,14 @@
  * are stored as the skills they hold (18 Nov 2026), on every route that takes
  * a list of skills.
  */
+// The rich text sanitiser's DOMPurify loads jsdom, whose @exodus/bytes is an ES
+// module CI's Jest can't require (18 Nov 2026); skills hold no HTML.
+jest.mock('isomorphic-dompurify', () => ({
+  __esModule: true,
+  default: { sanitize: (dirty: string) => dirty },
+  clearWindow: () => undefined,
+}));
+
 import { requirementBodySchema } from '../assisted-hiring.schema';
 import { updateCandidateProfileSchema } from '../candidate.schema';
 import { createJobSchema, updateJobSchema } from '../job.schema';

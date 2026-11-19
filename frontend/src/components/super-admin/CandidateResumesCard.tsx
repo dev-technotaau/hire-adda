@@ -72,11 +72,14 @@ export default function CandidateResumesCard({ userId }: { userId: string }) {
       .catch((err) => {
         const e = err as Partial<ApiError> | undefined;
         showToast.error(
-          e?.statusCode === 404
-            ? 'That resume is no longer on the profile.'
-            : e?.statusCode === 403
-              ? 'You don’t have permission to open resumes.'
-              : 'The resume couldn’t be opened. Please try again.',
+          // On the profile, but its file is gone from storage (replaced before 19 Nov 2026)
+          e?.code === 'RESUME_FILE_MISSING'
+            ? (e.message ?? 'This resume file is no longer in storage.')
+            : e?.statusCode === 404
+              ? 'That resume is no longer on the profile.'
+              : e?.statusCode === 403
+                ? 'You don’t have permission to open resumes.'
+                : 'The resume couldn’t be opened. Please try again.',
         );
       })
       .finally(() => setBusy((b) => (b === key ? null : b)));

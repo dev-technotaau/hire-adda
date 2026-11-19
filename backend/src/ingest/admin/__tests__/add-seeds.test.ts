@@ -11,6 +11,20 @@ jest.mock('../../../config/prisma', () => ({
   prisma: { ingestDiscoverySeed: mockSeeds },
   default: { ingestDiscoverySeed: mockSeeds },
 }));
+// What admin/boards.ts reaches that adding seeds never uses: the queues (BullMQ
+// would connect at load, and CI runs with REDIS_ENABLED=false: "reading
+// 'keyPrefix'", 18 Nov 2026), notices, runs and the connectors.
+jest.mock('../../queues', () => ({ FEW_RUNS: 3 }));
+jest.mock('../../notices/boards', () => ({
+  approveBoard: jest.fn(),
+  pauseBoard: jest.fn(),
+  rejectBoard: jest.fn(),
+  resumeBoard: jest.fn(),
+}));
+jest.mock('../../scheduler/operations', () => ({ createRun: jest.fn() }));
+jest.mock('../../persist/lifecycle', () => ({ ExternalCloseReason: {}, purgeRecords: jest.fn() }));
+jest.mock('../../discovery/discover', () => ({ upsertDiscoveredBoard: jest.fn() }));
+jest.mock('../../connectors/registry', () => ({ connectorFor: jest.fn(), usesBoards: jest.fn() }));
 
 import { addSeeds } from '../boards';
 

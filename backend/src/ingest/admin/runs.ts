@@ -106,6 +106,33 @@ export const issueFilterSchema = z.object({
   limit: z.coerce.number().int().min(1).max(200).default(50),
 });
 
+/**
+ * The latest run that read a held run's board after it: the same board and
+ * operation, not a dry run, one that read jobs (or is reading them now),
+ * whatever its outcome. Confirm closes by the held run's own snapshot, so once
+ * such a run has listed jobs the snapshot lacks (a held run creates new ones
+ * too), Confirm would close them; Apply changes only wouldn't.
+ */
+export function laterRead(run: {
+  sourceId: string;
+  boardId: string | null;
+  operation: IngestOperation;
+  startedAt: Date;
+}): Promise<{ startedAt: Date; status: IngestRunStatus } | null> {
+  return prisma.jobIngestRun.findFirst({
+    where: {
+      sourceId: run.sourceId,
+      boardId: run.boardId,
+      operation: run.operation,
+      dryRun: false,
+      startedAt: { gt: run.startedAt },
+      OR: [{ status: IngestRunStatus.RUNNING }, { fetched: { gt: 0 } }],
+    },
+    orderBy: { startedAt: 'desc' },
+    select: { startedAt: true, status: true },
+  });
+}
+
 export async function runDetail(id: string, f: z.infer<typeof issueFilterSchema>) {
   const run = await prisma.jobIngestRun.findUnique({
     where: { id },
@@ -125,7 +152,7 @@ export async function runDetail(id: string, f: z.infer<typeof issueFilterSchema>
     ...(f.stage ? { stage: f.stage } : {}),
   };
   const undecided = run.status === IngestRunStatus.SUSPECT && !run.suspectDecision;
-  const [issues, issueTotal, byCode, reruns, pendingChanges, pendingRows, laterSuccess] =
+  const [issues, issueTotal, byCode, reruns, pendingChanges, pendingRows, later] =
     await Promise.all([
       prisma.jobIngestIssue.findMany({
         where: issueWhere,
@@ -168,20 +195,8 @@ export async function runDetail(id: string, f: z.infer<typeof issueFilterSchema>
           WHERE "pendingRunId" = ${id}
           GROUP BY 1`
         : Promise.resolve([]),
-      // The board has run cleanly since: Confirm would replay this run's old snapshot.
-      undecided
-        ? prisma.jobIngestRun.findFirst({
-            where: {
-              sourceId: run.sourceId,
-              boardId: run.boardId,
-              operation: run.operation,
-              status: IngestRunStatus.SUCCEEDED,
-              startedAt: { gt: run.startedAt },
-            },
-            orderBy: { startedAt: 'desc' },
-            select: { startedAt: true },
-          })
-        : Promise.resolve(null),
+      // The board has been read since: Confirm would replay this run's old snapshot.
+      undecided ? laterRead(run) : Promise.resolve(null),
     ]);
   return {
     run: serialiseRun(run),
@@ -195,7 +210,7 @@ export async function runDetail(id: string, f: z.infer<typeof issueFilterSchema>
     reruns,
     pendingChanges,
     pendingByAction: Object.fromEntries(pendingRows.map((r) => [r.action, Number(r.n)])),
-    laterSuccessAt: laterSuccess?.startedAt ?? null,
+    laterReadAt: later?.startedAt ?? null,
   };
 }
 
@@ -300,15 +315,21 @@ export async function decideSuspect(
 }
 
 /**
- * Decide many held runs at once: "apply changes only" or "ignore", never
- * "confirm" (each confirm closes by its own run's snapshot, which wants a look
- * at that run). The runs picked, or every undecided one matching the Runs
- * page's filter. Oldest first, for about BULK_BUDGET_MS a request, so no
- * proxy cuts it off: `remaining` says how many are left, and the page asks
- * again with the runs that failed in `excludeIds`.
+ * Decide many held runs at once, each as its run page's button does: confirm,
+ * apply changes only, or ignore. The runs picked, or every undecided one
+ * matching the Runs page's filter. Oldest first, for about BULK_BUDGET_MS a
+ * request, so no proxy cuts it off: `remaining` says how many are left, and
+ * the page asks again with the runs that failed or were skipped in
+ * `excludeIds`.
+ *
+ * Confirm closes by each run's own snapshot, so a run whose board has been
+ * read since (laterRead; its page warns of it) is skipped and left undecided:
+ * confirming it would close jobs listed since (a held JPMorgan run confirmed
+ * on 3 Nov 2026 closed 12 posted after it). Apply changes only, or a look at
+ * the run, decides those.
  */
 export const suspectBulkSchema = z.object({
-  decision: z.enum(['apply', 'ignore']),
+  decision: z.enum(SUSPECT_DECISIONS),
   selection: z.union([
     z.object({ ids: z.array(z.string().uuid()).min(1).max(200) }),
     z.object({
@@ -350,20 +371,29 @@ export async function decideSuspectBulk(input: z.infer<typeof suspectBulkSchema>
   }
   const runs = await prisma.jobIngestRun.findMany({
     where,
-    select: { id: true },
+    select: { id: true, sourceId: true, boardId: true, operation: true, startedAt: true },
     orderBy: { startedAt: 'asc' },
     take: BULK_BATCH,
   });
 
   const started = Date.now();
-  const totals = { applied: 0, recheck: 0, dropped: 0, discarded: 0 };
+  const totals = { applied: 0, recheck: 0, dropped: 0, discarded: 0, closed: 0 };
   const failures: Array<{ id: string; error: string }> = [];
+  /** Runs Confirm left undecided: their board was read at `readAt`, after them */
+  const skips: Array<{ id: string; readAt: string }> = [];
   let succeeded = 0;
-  for (const { id } of runs) {
-    // Always at least one run, so every request makes progress.
+  for (const run of runs) {
+    // Always at least one run decided or tried, so every request makes progress.
     if (succeeded + failures.length > 0 && Date.now() - started > BULK_BUDGET_MS) break;
+    if (input.decision === 'confirm') {
+      const later = await laterRead(run);
+      if (later) {
+        skips.push({ id: run.id, readAt: later.startedAt.toISOString() });
+        continue;
+      }
+    }
     try {
-      const outcome = await decideSuspect(id, input.decision, actorId);
+      const outcome = await decideSuspect(run.id, input.decision, actorId);
       succeeded++;
       if ('recheck' in outcome) {
         totals.applied += outcome.applied;
@@ -371,19 +401,25 @@ export async function decideSuspectBulk(input: z.infer<typeof suspectBulkSchema>
         totals.dropped += outcome.dropped;
       } else if ('discarded' in outcome) {
         totals.discarded += outcome.discarded;
+      } else {
+        totals.applied += outcome.applied;
+        totals.closed += outcome.closed;
       }
     } catch (err) {
-      failures.push({ id, error: err instanceof Error ? err.message : String(err) });
+      failures.push({ id: run.id, error: err instanceof Error ? err.message : String(err) });
     }
   }
-  const failedIds = failures.map((f) => f.id);
+  const leftOut = [...failures.map((f) => f.id), ...skips.map((s) => s.id)];
   const remaining = await prisma.jobIngestRun.count({
-    where: failedIds.length ? { AND: [where, { id: { notIn: failedIds } }] } : where,
+    where: leftOut.length ? { AND: [where, { id: { notIn: leftOut } }] } : where,
   });
   return {
     succeeded,
     failed: failures.length,
     failures: failures.slice(0, 50),
+    // Every one (a batch's at most): the page leaves them out of its next requests
+    skipped: skips.length,
+    skips,
     remaining,
     ...totals,
   };

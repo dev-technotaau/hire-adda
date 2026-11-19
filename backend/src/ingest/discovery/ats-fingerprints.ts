@@ -102,12 +102,37 @@ function safeDecode(s: string): string {
   }
 }
 
+/**
+ * Subdomains of an ATS that are its own, not an employer's: `assets.freshteam.com`
+ * (a stylesheet) was read as a Freshteam board named "assets", `cdn.keka.com` as
+ * one named "cdn" (19 Nov 2026).
+ */
+const PLATFORM_HOSTS = new Set([
+  'www',
+  'app',
+  'api',
+  'cdn',
+  'assets',
+  'static',
+  'media',
+  'images',
+  'img',
+  'files',
+  'content',
+  'help',
+  'support',
+  'docs',
+  'status',
+  'blog',
+]);
+
 /** The leftmost label of `host` when it ends in `suffix` (`acme.breezy.hr` → `acme`). */
 function subdomainOf(host: string, suffix: string): string | undefined {
   if (!host.endsWith(suffix)) return undefined;
   const rest = host.slice(0, -suffix.length).replace(/\.$/, '');
   const label = rest.split('.').pop();
-  if (!label || label === 'www' || label === 'app' || label === 'api') return undefined;
+  // The platform's own hosts (its site, app, API, files), never an employer's
+  if (!label || PLATFORM_HOSTS.has(label)) return undefined;
   return label;
 }
 

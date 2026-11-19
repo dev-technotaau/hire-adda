@@ -390,6 +390,7 @@ export const POLICY_SECTIONS: Array<{
         key: 'autoApproveDiscovered',
         label: 'Approve discovered boards automatically',
         type: 'bool',
+        hint: "As discovery finds them (hourly) and at the weekly Discover run: boards with the India jobs below that don't post for other employers. Workday, Oracle, SmartRecruiters and BambooHR boards aren't counted when found, so they wait for a person.",
       },
       { key: 'minIndiaJobs', label: 'India jobs a board needs', type: 'int', min: 0 },
       {

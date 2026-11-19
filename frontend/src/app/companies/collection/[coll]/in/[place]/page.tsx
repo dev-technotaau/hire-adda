@@ -2,7 +2,8 @@ import type { Metadata } from 'next';
 import { permanentRedirect } from 'next/navigation';
 import CompanyPlaceLanding from '@/components/company-search/CompanyPlaceLanding';
 import { generateMetadata as buildMetadata } from '@/components/common/SEO';
-import { displayName, isIndia, placeName } from '@/lib/job-slug-resolver';
+import { placeForAddress } from '@/lib/company-landing-names';
+import { displayName, isIndia } from '@/lib/job-slug-resolver';
 import { landingWorthIndexing } from '@/lib/landing-index';
 import { fetchCompanyTotal } from '@/lib/public-counts';
 
@@ -16,10 +17,12 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
   if (isIndia(place)) {
     return buildMetadata({ title: displayName(coll), url: `/companies/collection/${coll}` });
   }
-  const heading = `${displayName(coll)} in ${placeName(place)}`;
+  // The place as companies give it: "bhubaneswar-odisha" is "Bhubaneswar, Odisha"
+  const at = await placeForAddress(place);
+  const heading = `${displayName(coll)} in ${at.label}`;
   const total = await fetchCompanyTotal({
     curated: coll.toLowerCase(),
-    location: placeName(place),
+    location: at.filter,
   });
   return buildMetadata({
     title: heading,
@@ -34,7 +37,8 @@ export default async function CollectionCompaniesInPlacePage({ params }: Params)
   const { coll, place } = await params;
   // India is every company: the collection's own page.
   if (isIndia(place)) permanentRedirect(`/companies/collection/${coll}`);
-  const where = placeName(place);
+  const at = await placeForAddress(place);
+  const where = at.label;
   const heading = `${displayName(coll)} in ${where}`;
   return (
     <CompanyPlaceLanding
@@ -43,7 +47,7 @@ export default async function CollectionCompaniesInPlacePage({ params }: Params)
       subtitle={`${displayName(coll)} hiring in ${where}`}
       intro={`Hire Adda lists ${heading} hiring now. Browse their open jobs and company profiles, and apply for free. Filter by industry and company size to narrow the results.`}
       url={`/companies/collection/${coll}/in/${place}`}
-      filters={{ curated: coll.toLowerCase(), location: where }}
+      filters={{ curated: coll.toLowerCase(), location: at.filter }}
       crumbs={[
         { name: displayName(coll), url: `/companies/collection/${coll}` },
         { name: where, url: `/companies/collection/${coll}/in/${place}` },

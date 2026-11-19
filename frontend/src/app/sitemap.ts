@@ -362,6 +362,8 @@ import {
 } from '@/lib/sitemap-shards';
 import { displayName, parseJobSearchSlug, presetFromSlug } from '@/lib/job-slug-resolver';
 import { landingWorthIndexing } from '@/lib/landing-index';
+import { nameToAddress } from '@/lib/company-landing-names';
+import { fetchOnceMore } from '@/lib/fetch-once-more';
 import { fetchLandingFeed, fetchLandingFile, type JobLanding } from '@/lib/job-landings';
 import { serverRenderHeaders } from '@/lib/server-api';
 import { fetchCuratedCounts } from '@/services/curated.service';
@@ -392,7 +394,8 @@ class SitemapFeedError extends Error {
 /**
  * A sitemap list's JSON body. With `missingOk`, null when it answers 404: a list
  * the backend doesn't have yet (help and news articles), which is simply empty.
- * Any other failure throws SitemapFeedError.
+ * Any other failure throws SitemapFeedError; a connection that fails before any
+ * answer is tried once more first (fetchOnceMore).
  */
 async function readFeed<T>(
   url: string,
@@ -401,7 +404,7 @@ async function readFeed<T>(
 ): Promise<T | null> {
   let res: Response;
   try {
-    res = await fetch(url, init);
+    res = await fetchOnceMore(url, init);
   } catch (err) {
     // Next.js's own signals (a render going dynamic) aren't failures to report.
     unstable_rethrow(err);
@@ -636,8 +639,9 @@ async function jobLandingItems(kinds: ReadonlyArray<JobLanding['kind']>): Promis
 }
 
 /**
- * A name as a company landing page's address, or null when the page couldn't
- * read it back: no address finds "Venture Capital & Private Equity".
+ * A name as a vendor place page's address, or null when the page couldn't
+ * read it back. Company landing pages look their names up instead
+ * (lib/company-landing-names.ts), so they take any name.
  */
 function landingSlug(name: string): string | null {
   const slug = name.trim().toLowerCase().replace(/\s+/g, '-');
@@ -658,6 +662,9 @@ interface CompanyLandingsFeed {
 /**
  * The company pages worth a search engine's time: by city, district and
  * state, by industry, and each industry, category and collection in each place.
+ * Each name at the address its page looks it up by (nameToAddress): a name with
+ * punctuation ("Oil & Energy", "Bhubaneswar, Odisha") used to be left out, as
+ * its page couldn't find it (19 Nov 2026: 78 pages).
  */
 async function fetchCompanyLandingItems(): Promise<ShardItem[]> {
   const apiBase =
@@ -675,8 +682,8 @@ async function fetchCompanyLandingItems(): Promise<ShardItem[]> {
       ? [{ url: `${BASE_URL}${path}`, changeFrequency: 'weekly', priority }]
       : [];
   const under = (base: string, name: string) => {
-    const slug = landingSlug(name);
-    return slug ? `${base}/${slug}` : null;
+    const address = nameToAddress(name);
+    return address ? `${base}/${address}` : null;
   };
   return [
     ...[...(data.cities ?? []), ...(data.regions ?? [])].flatMap(({ name, count }) =>
@@ -836,15 +843,20 @@ async function fetchCartesianComboItems(file: SplitFile): Promise<ShardItem[]> {
   const items: ShardItem[] = [];
   let after: string | null = null;
   for (;;) {
-    const page: Awaited<ReturnType<typeof fetchLandingFile>> = await fetchLandingFile({
-      kinds: COMBINATION_KINDS,
-      level: file.level,
-      bucket: file.bucket,
-      after,
-      limit: SITEMAP_FEED_PAGE,
-    });
-    if (!page)
-      throw new SitemapFeedError(`the landing catalogue's file ${file.level}/${file.bucket}`);
+    let page: Awaited<ReturnType<typeof fetchLandingFile>>;
+    try {
+      page = await fetchLandingFile({
+        kinds: COMBINATION_KINDS,
+        level: file.level,
+        bucket: file.bucket,
+        after,
+        limit: SITEMAP_FEED_PAGE,
+      });
+    } catch (err) {
+      unstable_rethrow(err);
+      // Why it couldn't be read goes with it, as its cause
+      throw new SitemapFeedError(`the landing catalogue's file ${file.level}/${file.bucket}`, err);
+    }
     if (page.bucket?.level !== file.level || page.bucket?.index !== file.bucket) {
       if (file.level !== 0 || after !== null) {
         throw new SitemapFeedError("the landing catalogue doesn't split files yet");

@@ -110,6 +110,7 @@ export async function ttlSweep(
             route: { select: { defaults: true } },
           },
         },
+        board: { select: { config: true } },
       },
       orderBy: { id: 'asc' },
       take: 200,
@@ -119,7 +120,7 @@ export async function ttlSweep(
     silent ??= new Set((await silentScopes(now)).map(scopeKey));
     for (const link of due) {
       const silentScope = silent.has(scopeKey(link));
-      if (silentScope || readsPostingPages(link.source)) {
+      if (silentScope || readsPostingPages(link.source, link.board)) {
         let expiry = expiries.get(link.sourceId);
         if (!expiry) {
           expiry = mergedExpiry(
@@ -262,6 +263,7 @@ export async function reopenUnansweredClosures(): Promise<number> {
             route: { select: { defaults: true } },
           },
         },
+        board: { select: { config: true } },
       },
       orderBy: { id: 'asc' },
       take: 200,
@@ -269,7 +271,7 @@ export async function reopenUnansweredClosures(): Promise<number> {
     if (closed.length === 0) break;
     after = closed[closed.length - 1].id;
     for (const link of closed) {
-      if (!readsPostingPages(link.source)) continue;
+      if (!readsPostingPages(link.source, link.board)) continue;
       if (link.sourceExpiresAt && link.sourceExpiresAt.getTime() <= now.getTime()) continue;
       let expiry = expiries.get(link.sourceId);
       if (!expiry) {

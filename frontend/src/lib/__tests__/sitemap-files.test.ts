@@ -217,6 +217,64 @@ describe('a sitemap file', () => {
     expect(init?.cache).toBeUndefined();
     expect(init?.next?.revalidate).toBe(600);
   });
+
+  it('lists company pages under names with punctuation, at the address their page finds them by', async () => {
+    routes.push(
+      (url) =>
+        url.pathname.endsWith('/public/curated/menu')
+          ? { status: 200, body: { data: {} } }
+          : undefined,
+      (url) =>
+        /\/public\/curated\/JOB_(COLLECTION|DEPARTMENT)$/.test(url.pathname)
+          ? { status: 200, body: { data: { items: [] } } }
+          : undefined,
+      (url) =>
+        url.pathname.endsWith('/public/sitemap/job-landings')
+          ? { status: 200, body: { data: { landings: [], pagination: { total: 0 } } } }
+          : undefined,
+      (url) =>
+        url.pathname.endsWith('/public/sitemap/company-landings')
+          ? {
+              status: 200,
+              body: {
+                data: {
+                  cities: [
+                    { name: 'Pune', count: 3 },
+                    { name: 'Bhubaneswar, Odisha', count: 2 },
+                  ],
+                  regions: [],
+                  industries: [
+                    { name: 'Software Development', count: 5 },
+                    { name: 'Oil & Energy', count: 2 },
+                    { name: 'Nobody Here', count: 0 },
+                  ],
+                  industryPlaces: [{ industry: 'Oil & Energy', place: 'Mumbai', count: 1 }],
+                  listingPlaces: [
+                    {
+                      slug: 'hiring-now',
+                      type: 'COMPANY_COLLECTION',
+                      place: 'Bhubaneswar, Odisha',
+                      count: 1,
+                    },
+                  ],
+                },
+              },
+            }
+          : undefined,
+    );
+    const { default: sitemap } = await loadSitemap();
+    const urls = (await sitemap({ id: 1 })).map((entry) =>
+      entry.url.replace(/^https?:\/\/[^/]+/, ''),
+    );
+    expect(urls).toEqual([
+      '/companies/in/pune',
+      '/companies/in/bhubaneswar-odisha',
+      '/companies/industry/software-development',
+      '/companies/industry/oil-and-energy',
+      '/companies/industry/oil-and-energy/in/mumbai',
+      '/companies/collection/hiring-now/in/bhubaneswar-odisha',
+    ]);
+  });
 });
 
 describe('the sitemap file map', () => {
@@ -404,5 +462,36 @@ describe('files split by key (6 Nov 2026)', () => {
       ['1', '5', null],
       ['1', '5', '/jobs/b-jobs'],
     ]);
+  });
+
+  it('says why a combination page could not be read, as its cause (Sentry WEB-10)', async () => {
+    routes.push((url) =>
+      url.pathname.endsWith('/public/sitemap/job-landings') && url.searchParams.has('bucket')
+        ? { status: 503 }
+        : undefined,
+    );
+    const { default: sitemap } = await loadSitemap();
+    const failure = await sitemap({ id: 3005 }).catch((err: unknown) => err);
+    expect(failure).toMatchObject({
+      name: 'SitemapFeedError',
+      message: "Sitemap list unreadable: the landing catalogue's file 1/5",
+      cause: expect.objectContaining({ message: 'the catalogue page answered 503' }),
+    });
+  });
+
+  it('reads a list once more when the connection fails before any answer', async () => {
+    let tries = 0;
+    routes.push((url) => {
+      if (!url.pathname.endsWith('/public/sitemap/jobs') || !url.searchParams.has('bucket')) {
+        return undefined;
+      }
+      tries++;
+      if (tries === 1) throw new TypeError('fetch failed');
+      return filePage(url, [{ slug: 'a-1' }], null);
+    });
+    const { default: sitemap } = await loadSitemap();
+    const entries = await sitemap({ id: 2 });
+    expect(entries.map((entry) => entry.url)).toEqual([expect.stringMatching(/\/jobs\/a-1$/)]);
+    expect(tries).toBe(2);
   });
 });

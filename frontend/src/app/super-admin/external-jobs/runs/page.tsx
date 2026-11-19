@@ -4,7 +4,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
-import { Check as CheckIcon, X } from 'lucide-react';
+import { CheckCheck, Check as CheckIcon, X } from 'lucide-react';
 import Button from '@/components/ui/Button';
 import DateRangeFilter from '@/components/ui/DateRangeFilter';
 import { useBulkSelect } from '@/hooks/use-bulk-select';
@@ -65,6 +65,9 @@ const STATUS_TABS: Array<{ key: RunStatus | 'ALL'; label: string }> = [
 
 const STATUS_KEYS = STATUS_TABS.map((t) => t.key);
 
+/** Runs a bulk decision may leave out of its next requests at most (the API's excludeIds) */
+const EXCLUDE_MAX = 1000;
+
 /** Run history, retries and suspect runs (master §9.15). */
 export default function RunsPage() {
   const params = useSearchParams();
@@ -124,11 +127,13 @@ export default function RunsPage() {
   const pageIds = rows.filter(undecided).map((r) => r.id);
 
   /**
-   * Apply the changes of, or ignore, every held run picked (or every one the
-   * filter matches). The API decides them a batch at a time, so this asks
-   * again until none is left, leaving out any that failed.
+   * Confirm, apply the changes of, or ignore every held run picked (or every
+   * one the filter matches). The API decides them a batch at a time, so this
+   * asks again until none is left, leaving out any that failed, and any that
+   * Confirm skipped: their board has been read since, so confirming would
+   * close jobs listed since.
    */
-  async function decideMany(decision: Exclude<SuspectDecision, 'confirm'>) {
+  async function decideMany(decision: SuspectDecision) {
     const n = sel.allMatching ? (data?.total ?? 0) : sel.count;
     const selection = sel.allMatching
       ? {
@@ -144,49 +149,74 @@ export default function RunsPage() {
     const done = await act(
       `bulk-${decision}`,
       async () => {
-        const total = { succeeded: 0, applied: 0, recheck: 0, discarded: 0 };
+        const total = { succeeded: 0, applied: 0, recheck: 0, discarded: 0, closed: 0 };
         const failed: string[] = [];
+        const skipped: string[] = [];
         let firstError: string | null = null;
         try {
           for (let round = 0; round < 100; round++) {
+            const leftOut = [...failed, ...skipped];
             const r = await xjService.decideRuns({
               decision,
               selection,
-              excludeIds: failed.length ? failed : undefined,
+              excludeIds: leftOut.length ? leftOut : undefined,
             });
             total.succeeded += r.succeeded;
             total.applied += r.applied;
             total.recheck += r.recheck;
             total.discarded += r.discarded;
+            total.closed += r.closed ?? 0;
             failed.push(...r.failures.map((f) => f.id));
+            skipped.push(...(r.skips ?? []).map((s) => s.id));
             firstError ??= r.failures[0]?.error ?? null;
-            setProgress(`${fmtNum(total.succeeded + failed.length)} of ${fmtNum(n)} decided…`);
-            if (r.remaining === 0 || r.succeeded + r.failed === 0) break;
+            setProgress(
+              `${fmtNum(total.succeeded + failed.length + skipped.length)} of ${fmtNum(n)} done…`,
+            );
+            if (
+              r.remaining === 0 ||
+              r.succeeded + r.failed + (r.skipped ?? 0) === 0 ||
+              failed.length + skipped.length >= EXCLUDE_MAX
+            ) {
+              break;
+            }
           }
         } finally {
           setProgress(null);
         }
-        return { ...total, failed: failed.length, firstError };
+        return { ...total, failed: failed.length, skipped: skipped.length, firstError };
       },
       {
         confirm:
-          decision === 'apply'
+          decision === 'confirm'
             ? {
-                title: `Apply the changes of ${fmtNum(n)} held run(s) only`,
+                title: `Confirm ${fmtNum(n)} held run(s)`,
                 message:
-                  'Each run’s content updates go live. Its hides and closures are left to its board’s next run, and nothing is closed for being missing. Confirm isn’t offered for many runs at once: each closes jobs by its own run’s snapshot.',
-                confirmLabel: 'Apply changes only',
+                  'Each run’s held changes are applied to its live jobs, and the jobs it found missing are closed. A run whose board has been read since is left undecided: confirming it would close jobs listed since by its old snapshot, so apply its changes only.',
+                confirmLabel: 'Confirm and apply',
+                variant: 'warning',
               }
-            : {
-                title: `Ignore ${fmtNum(n)} held run(s)`,
-                message: 'Their held changes are discarded; the live jobs stay as they are.',
-                confirmLabel: 'Ignore',
-              },
+            : decision === 'apply'
+              ? {
+                  title: `Apply the changes of ${fmtNum(n)} held run(s) only`,
+                  message:
+                    'Each run’s content updates go live. Its hides and closures are left to its board’s next run, and nothing is closed for being missing.',
+                  confirmLabel: 'Apply changes only',
+                }
+              : {
+                  title: `Ignore ${fmtNum(n)} held run(s)`,
+                  message: 'Their held changes are discarded; the live jobs stay as they are.',
+                  confirmLabel: 'Ignore',
+                },
         success: (t) =>
-          (decision === 'apply'
-            ? `${fmtNum(t.succeeded)} held run(s) decided: ${fmtNum(t.applied)} change(s) applied` +
-              (t.recheck ? `, ${fmtNum(t.recheck)} for the next run to check again` : '')
-            : `${fmtNum(t.succeeded)} held run(s) ignored: ${fmtNum(t.discarded)} change(s) discarded`) +
+          (decision === 'confirm'
+            ? `${fmtNum(t.succeeded)} held run(s) confirmed: ${fmtNum(t.applied)} change(s) applied, ${fmtNum(t.closed)} job(s) closed` +
+              (t.skipped
+                ? `. ${fmtNum(t.skipped)} left undecided: their board has been read since, so apply their changes only`
+                : '')
+            : decision === 'apply'
+              ? `${fmtNum(t.succeeded)} held run(s) decided: ${fmtNum(t.applied)} change(s) applied` +
+                (t.recheck ? `, ${fmtNum(t.recheck)} for the next run to check again` : '')
+              : `${fmtNum(t.succeeded)} held run(s) ignored: ${fmtNum(t.discarded)} change(s) discarded`) +
           (t.failed ? `. ${fmtNum(t.failed)} failed: ${t.firstError ?? 'see the run'}` : ''),
       },
     );
@@ -464,6 +494,16 @@ export default function RunsPage() {
             onClick={() => decideMany('apply')}
           >
             Apply changes only
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            leftIcon={<CheckCheck className="h-4 w-4" />}
+            isLoading={busy === 'bulk-confirm'}
+            disabled={Boolean(busy)}
+            onClick={() => decideMany('confirm')}
+          >
+            Confirm and apply
           </Button>
           <Button
             size="sm"

@@ -9655,8 +9655,10 @@ model IngestDiscoverySeed {
   origin            String    @default("admin")
   submittedBy       String?
   lastFingerprintAt DateTime?
-  /// ok | unreachable | robots | challenge | http_error
+  /// ok | unreachable | robots | challenge | http_error | parked | error (our code failed)
   lastStatus        String?
+  /// Why the last check failed: the website's network or TLS error, or our code's message
+  lastError         String?
   /// ATS references found: [{ ats, board, url }]
   atsRefs           Json?
   /// Job boards the careers page links to (never sources)
