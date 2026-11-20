@@ -37,10 +37,15 @@ import {
   Bell,
   FileDown,
   Lock,
+  AlertCircle,
+  Footprints,
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import CandidateMatchTools from '@/components/matching/employer/CandidateMatchTools';
 import { useTeamContext } from '@/hooks/use-team-context';
 import PlanGate from '@/components/billing/PlanGate';
+import MatchBadge from '@/components/matching/MatchBadge';
+import CvUnlocksOnJobsNote from '@/components/billing/CvUnlocksOnJobsNote';
 import PremiumLockBadge from '@/components/billing/PremiumLockBadge';
 import VerifiedBadge from '@/components/billing/VerifiedBadge';
 import CandidateTrustChips from '@/components/verification/CandidateTrustChips';
@@ -1022,6 +1027,17 @@ export default function CandidateSearchPage() {
       });
       return;
     }
+    // "Best fit for <job>" orders the best-match order: picking a job switches to it
+    if (key === 'rankForJob') {
+      setFilters((prev) => ({
+        ...prev,
+        rankForJob: value,
+        // The tools that read one job wait for one (20 Nov 2026)
+        ...(value ? { sortBy: undefined } : { mustHaves: undefined, closeFits: undefined }),
+        page: '1',
+      }));
+      return;
+    }
     setFilters((prev) => ({ ...prev, [key]: value, page: '1' }));
   };
 
@@ -1179,6 +1195,8 @@ export default function CandidateSearchPage() {
         'page',
         'limit',
         'sortBy',
+        // An order, not a filter
+        'rankForJob',
         'keyword',
         'location',
         'experienceBucket',
@@ -1381,6 +1399,9 @@ export default function CandidateSearchPage() {
         require={['feature.cv_db_access']}
         feature="CV Database"
         upgradeHref="/pricing/employer?from=cv_db_access#employer_cv_database"
+        // A job-posting plan's CV unlocks are spent on its jobs' matches: where
+        // to find them, above the CV Database offer (19 Nov 2026)
+        aboveUpgrade={<CvUnlocksOnJobsNote />}
       >
         <div className="space-y-6">
           <div>
@@ -2314,6 +2335,26 @@ export default function CandidateSearchPage() {
                       onChange={(v) => handleFilterChange('sortBy', v || undefined)}
                     />
                   </div>
+                  {/* Best fit for one of the company's open jobs (the match engine):
+                      the best-match order follows it, and each card shows that job's match */}
+                  {(activeJobsData?.data?.items?.length ?? 0) > 0 && (
+                    <div className="flex items-center gap-2">
+                      <label className="hidden shrink-0 text-sm whitespace-nowrap text-[var(--text-muted)] sm:inline">
+                        Best fit for:
+                      </label>
+                      <Select
+                        options={[
+                          { value: '', label: 'Any of my jobs' },
+                          ...(activeJobsData?.data?.items ?? []).map((j) => ({
+                            value: j.id,
+                            label: j.title,
+                          })),
+                        ]}
+                        value={filters.rankForJob || ''}
+                        onChange={(v) => handleFilterChange('rankForJob', v || undefined)}
+                      />
+                    </div>
+                  )}
                   {pagination && (
                     <span className="text-sm whitespace-nowrap text-[var(--text-muted)]">
                       {pagination.total.toLocaleString()} candidates found
@@ -2321,6 +2362,20 @@ export default function CandidateSearchPage() {
                   )}
                 </div>
               </div>
+
+              {/* The match tools (20 Nov 2026): the lowest match, every
+                  must-have, close fits; with a company job to rank against */}
+              {(activeJobsData?.data?.items?.length ?? 0) > 0 && (
+                <CandidateMatchTools
+                  minMatch={filters.minMatch}
+                  mustHaves={filters.mustHaves}
+                  closeFits={filters.closeFits}
+                  jobPicked={Boolean(filters.rankForJob)}
+                  keptFrom={pagination?.matchFiltered?.window}
+                  hiringPriorities={pagination?.hiringPriorities}
+                  onChange={(key, value) => handleFilterChange(key, value)}
+                />
+              )}
 
               {/* Save Search Dialog */}
               {showSaveSearch && (
@@ -2601,7 +2656,7 @@ export default function CandidateSearchPage() {
                     </Badge>
                   </div>
                   <p className="text-xs text-[var(--text-muted)]">
-                    Based on your recent open job postings and hiring patterns
+                    The candidates who fit your recent open jobs best, and which job each fits
                   </p>
                   <div className="space-y-4">
                     {recommendedCandidates.slice(0, 5).map((candidate) => {
@@ -2655,6 +2710,7 @@ export default function CandidateSearchPage() {
                             onToggleCompare={() => handleToggleCompare(candidate.id)}
                           />
                         );
+                      // The card shows their match and which job (as search results do)
                       return <div key={candidate.id}>{card}</div>;
                     })}
                   </div>
@@ -3075,23 +3131,84 @@ function CandidateCard({
               )}
             </div>
 
-            {/* Skill Match Badge */}
-            {skillMatchCount > 0 && requiredSkills && requiredSkills.size > 0 && (
-              <div className="mt-2">
-                <span
-                  className={cn(
-                    'inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-[10px] font-semibold',
-                    skillMatchPct >= 70
-                      ? 'bg-emerald-50 text-emerald-700'
-                      : skillMatchPct >= 40
-                        ? 'bg-amber-50 text-amber-700'
-                        : 'bg-slate-100 text-slate-600',
-                  )}
-                >
-                  <CheckCircle className="h-3 w-3" />
-                  {skillMatchCount}/{requiredSkills.size} skills match ({skillMatchPct}%)
-                </span>
+            {/* Their best match among the company's live jobs (the match
+                engine), else the old count of skills shared with them */}
+            {candidate.match ? (
+              <div className="mt-2 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--text-muted)]">
+                <MatchBadge
+                  size="xs"
+                  score={candidate.match.score}
+                  label={candidate.match.label}
+                  reasons={candidate.match.reasons}
+                  gaps={candidate.match.gaps}
+                />
+                {candidate.matchedJob && (
+                  <span className="min-w-0">
+                    for{' '}
+                    <Link
+                      href={ROUTES.EMPLOYER.JOB_DETAIL(candidate.matchedJob.id)}
+                      className="text-primary hover:underline"
+                    >
+                      {candidate.matchedJob.title}
+                    </Link>
+                  </span>
+                )}
+                {candidate.match.reasons[0] && (
+                  <span className="min-w-0 truncate">· {candidate.match.reasons[0]}</span>
+                )}
+                {/* The top reasons and the main gap (every CV plan, 20 Nov 2026) */}
+                {(candidate.match.reasons.length > 1 || candidate.match.gaps[0]) && (
+                  <ul className="w-full space-y-0.5 text-[11px]">
+                    {candidate.match.reasons.slice(1, 3).map((reason) => (
+                      <li key={reason} className="flex min-w-0 items-center gap-1">
+                        <CheckCircle
+                          className="h-3 w-3 shrink-0 text-[var(--success-dark)]"
+                          aria-hidden
+                        />
+                        <span className="truncate">{reason}</span>
+                      </li>
+                    ))}
+                    {candidate.match.gaps[0] && (
+                      <li className="flex min-w-0 items-center gap-1">
+                        <AlertCircle
+                          className="h-3 w-3 shrink-0 text-[var(--warning-dark)]"
+                          aria-hidden
+                        />
+                        <span className="truncate">{candidate.match.gaps[0]}</span>
+                      </li>
+                    )}
+                  </ul>
+                )}
+                {/* A close fit: the change that would make them a good match */}
+                {candidate.closeFit && (
+                  <span className="bg-primary/10 text-primary inline-flex max-w-full items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium">
+                    <Footprints className="h-3 w-3 shrink-0" aria-hidden />
+                    <span className="truncate">
+                      {candidate.closeFit.title}: {candidate.closeFit.projected}%
+                    </span>
+                  </span>
+                )}
               </div>
+            ) : (
+              skillMatchCount > 0 &&
+              requiredSkills &&
+              requiredSkills.size > 0 && (
+                <div className="mt-2">
+                  <span
+                    className={cn(
+                      'inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-[10px] font-semibold',
+                      skillMatchPct >= 70
+                        ? 'bg-emerald-50 text-emerald-700'
+                        : skillMatchPct >= 40
+                          ? 'bg-amber-50 text-amber-700'
+                          : 'bg-slate-100 text-slate-600',
+                    )}
+                  >
+                    <CheckCircle className="h-3 w-3" />
+                    {skillMatchCount}/{requiredSkills.size} skills match ({skillMatchPct}%)
+                  </span>
+                </div>
+              )
             )}
 
             {shownSkills.length > 0 && (
@@ -3571,19 +3688,34 @@ function CompactCandidateCard({
 
           {/* Center: Skills with match */}
           <div className="hidden max-w-xs flex-wrap items-center gap-1.5 md:flex">
-            {skillMatchCount > 0 && requiredSkills && requiredSkills.size > 0 && (
-              <span
-                className={cn(
-                  'inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[9px] font-semibold whitespace-nowrap',
-                  skillMatchPct >= 70
-                    ? 'bg-emerald-50 text-emerald-700'
-                    : skillMatchPct >= 40
-                      ? 'bg-amber-50 text-amber-700'
-                      : 'bg-slate-100 text-slate-600',
-                )}
-              >
-                {skillMatchCount}/{requiredSkills.size} match
-              </span>
+            {candidate.match ? (
+              <MatchBadge
+                size="xs"
+                score={candidate.match.score}
+                label={candidate.match.label}
+                reasons={[
+                  ...(candidate.matchedJob ? [`For ${candidate.matchedJob.title}`] : []),
+                  ...candidate.match.reasons,
+                ]}
+                gaps={candidate.match.gaps}
+              />
+            ) : (
+              skillMatchCount > 0 &&
+              requiredSkills &&
+              requiredSkills.size > 0 && (
+                <span
+                  className={cn(
+                    'inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[9px] font-semibold whitespace-nowrap',
+                    skillMatchPct >= 70
+                      ? 'bg-emerald-50 text-emerald-700'
+                      : skillMatchPct >= 40
+                        ? 'bg-amber-50 text-amber-700'
+                        : 'bg-slate-100 text-slate-600',
+                  )}
+                >
+                  {skillMatchCount}/{requiredSkills.size} match
+                </span>
+              )
             )}
             {shownSkills.slice(0, 4).map((skill) => (
               <Tag

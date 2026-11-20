@@ -155,6 +155,126 @@ const UPGRADE_PRESETS: Record<string, UpgradeMeta> = {
       'Priority WhatsApp support',
     ],
   },
+  // Premium matching (20 Nov 2026; backend matching/coach.ts, priorities.ts)
+  'feature.candidate_match_coach': {
+    planCode: 'CAND_PREMIUM',
+    planName: 'Candidate Premium',
+    pricePaise: 19_900,
+    priceLabel: '₹199 / month',
+    title: 'Know exactly how you fit every job',
+    subtitle:
+      'The Match Coach checks every requirement, says what holds your match down, and shows the steps that would raise it, with the score each one reaches.',
+    bullets: [
+      'Every requirement checked: met, partly met or missing',
+      'The steps that would raise your match, with the score each reaches',
+      'Jobs one step away from a good match',
+      'The skills your target role asks for most',
+      'Where you stand among other applicants',
+      'A ready application note from what fits',
+    ],
+  },
+  'feature.candidate_priority_alerts': {
+    planCode: 'CAND_PREMIUM',
+    planName: 'Candidate Premium',
+    pricePaise: 19_900,
+    priceLabel: '₹199 / month',
+    title: 'Hear about strong matches first',
+    subtitle:
+      'Jobs that fit you 70% or more reach you right away, not in tomorrow’s digest. Your quiet hours still apply.',
+    bullets: [
+      'Instant alerts for jobs that fit you 70% or more',
+      'In the app, by push, email and WhatsApp',
+      'Match Coach on every job',
+      'Your priorities in every list you see',
+      'Top visibility in recruiter searches',
+      'Verified Badge and 7 days of Profile Boost',
+    ],
+  },
+  'feature.candidate_smart_ranking': {
+    planCode: 'CAND_PREMIUM',
+    planName: 'Candidate Premium',
+    pricePaise: 19_900,
+    priceLabel: '₹199 / month',
+    title: 'Rank jobs by what matters to you',
+    subtitle:
+      'Say what matters most (pay, remote, close to you, a step up) and your recommendations and search follow it. Your match scores stay the same.',
+    bullets: [
+      'Up to 3 priorities, most important first',
+      'Your recommendations and search order follow them',
+      'Search by match: 60%, 70% or 80% and up',
+      'Jobs one step away from a good match',
+      'Match Coach on every job',
+      'Instant alerts for strong matches',
+    ],
+  },
+  'feature.candidate_one_step_jobs': {
+    planCode: 'CAND_PREMIUM',
+    planName: 'Candidate Premium',
+    pricePaise: 19_900,
+    priceLabel: '₹199 / month',
+    title: 'See the jobs one step away',
+    subtitle:
+      'Jobs you fit a little that one true change to your profile would make a good match, each with that change and the score it would reach.',
+    bullets: [
+      'Jobs at 35–54% that one step lifts to 60% or more',
+      'The exact change, and the score it reaches',
+      'Skill gaps for your target role',
+      'Match Coach on every job',
+      'Instant alerts for strong matches',
+      'Top visibility in recruiter searches',
+    ],
+  },
+  'feature.candidate_skill_gaps': {
+    planCode: 'CAND_PREMIUM',
+    planName: 'Candidate Premium',
+    pricePaise: 19_900,
+    priceLabel: '₹199 / month',
+    title: 'Know the skills your next role asks for',
+    subtitle:
+      'Across the open jobs for your target role: the skills asked most that you don’t list, and how many more jobs each would make a good match.',
+    bullets: [
+      'The most-asked skills you don’t list yet',
+      'How many more jobs each would open up',
+      'The skills you already have that they want',
+      'Jobs one step away from a good match',
+      'Match Coach on every job',
+      'Top visibility in recruiter searches',
+    ],
+  },
+  'feature.candidate_search_filters': {
+    planCode: 'CAND_PREMIUM',
+    planName: 'Candidate Premium',
+    pricePaise: 19_900,
+    priceLabel: '₹199 / month',
+    title: 'Search by how well jobs fit you',
+    subtitle:
+      'Filter any job search by match, by the jobs you qualify for, or by jobs one step away, in any sort order.',
+    bullets: [
+      'Match filters: 60%, 70% or 80% and up',
+      'Only the jobs you qualify for',
+      'Jobs one step away, with the step',
+      'Your priorities in every list',
+      'Match Coach on every job',
+      'Instant alerts for strong matches',
+    ],
+  },
+  'feature.candidate_applicant_standing': {
+    planCode: 'CAND_PREMIUM',
+    planName: 'Candidate Premium',
+    pricePaise: 19_900,
+    priceLabel: '₹199 / month',
+    title: 'See how you compare',
+    subtitle:
+      'Where your match sits among each job’s applicants: top 10%, top 25% or top half. Never a count of anyone.',
+    bullets: [
+      'Your band among each job’s applicants',
+      'The way to raise it, on the job’s Match Coach',
+      'Matched first among equal fits for employers',
+      'Recruiter contact when you’re shortlisted',
+      'Instant alerts for strong matches',
+      'Verified Badge and 7 days of Profile Boost',
+    ],
+  },
 
   // ─── Employer Premium (₹999 / 30d) ───────────────────────────
   'feature.urgent_hiring_badge': {
@@ -183,7 +303,7 @@ const UPGRADE_PRESETS: Record<string, UpgradeMeta> = {
       'Boosted jobs sit above standard listings on the candidate search results page — 3× more applications on average.',
     bullets: [
       'Top Listing Boost included',
-      '10 CV database unlocks',
+      '10 CV unlocks for candidates matching your jobs',
       '250 applications per job',
       'Candidate contact details access',
       'WhatsApp support',
@@ -203,7 +323,7 @@ const UPGRADE_PRESETS: Record<string, UpgradeMeta> = {
       'A job in as many locations as you need',
       '15 days live, up to 250 applications',
       'Top Listing Boost included',
-      '10 CV database unlocks + candidate contact access',
+      '10 CV unlocks for candidates matching your jobs',
       'WhatsApp support',
     ],
   },
@@ -237,6 +357,137 @@ const UPGRADE_PRESETS: Record<string, UpgradeMeta> = {
       '20 CV unlocks included',
       'Top search visibility + Urgent badge',
       'Priority WhatsApp support',
+    ],
+  },
+
+  // ─── The employer plans' matching (20 Nov 2026; backend matching/employer-coach.ts) ───
+  'feature.applicant_breakdown': {
+    planCode: 'EMP_STANDARD',
+    planName: 'Standard',
+    pricePaise: 49_900,
+    priceLabel: '₹499 / 15 days',
+    title: 'See why each applicant fits, or doesn’t',
+    subtitle:
+      'Every applicant checked against your job: each requirement met, close or missing, what holds their match down, and a clear verdict.',
+    bullets: [
+      'Every requirement checked for every applicant',
+      'A verdict: shortlist, worth a look, a stretch, not a fit',
+      'The one change to the job that would lift them most',
+      'The job coach: what limits your job and what reaches more people',
+      'Hiring priorities that order your applicants your way',
+      'Top listing boost + 10 CV unlocks',
+    ],
+  },
+  'feature.job_coach': {
+    planCode: 'EMP_STANDARD',
+    planName: 'Standard',
+    pricePaise: 49_900,
+    priceLabel: '₹499 / 15 days',
+    title: 'See what limits your job',
+    subtitle:
+      'How many people fit your job, what rules most of them out, and the changes that would reach more, each with how many more good matches it brings.',
+    bullets: [
+      'Strong and good matches among people like your job',
+      'What rules out most of those who fit on role and skills',
+      'Changes that reach more people, each scored',
+      'What people in the role have and expect',
+      'The applicant breakdown and hiring priorities',
+      'Top listing boost + 10 CV unlocks',
+    ],
+  },
+  'feature.hiring_priorities': {
+    planCode: 'EMP_STANDARD',
+    planName: 'Standard',
+    pricePaise: 49_900,
+    priceLabel: '₹499 / 15 days',
+    title: 'Order your applicants your way',
+    subtitle:
+      'Say what matters most for a job, like joining soon, close by or within budget, and its applicants and matches follow it. Match scores stay the same.',
+    bullets: [
+      'Up to three priorities per job, in order',
+      'Applicants, matched candidates and CV search follow them',
+      'The applicant breakdown and verdict',
+      'The job coach on every job',
+      'Top listing boost + 10 CV unlocks',
+    ],
+  },
+  'feature.close_fits': {
+    planCode: 'EMP_PREMIUM',
+    planName: 'Premium',
+    pricePaise: 99_900,
+    priceLabel: '₹999 / 30 days',
+    title: 'Find people one change from a good match',
+    subtitle:
+      'People your job fits a little whom one change, like a wider experience range or another city, would make a good match, each with that change.',
+    bullets: [
+      'Close fits on every live job, with the change for each',
+      'Instant alerts for strong matches',
+      'How your job compares with similar jobs',
+      'The job coach and applicant breakdown',
+      '3 job posts, 30 days live, 20 CV unlocks',
+    ],
+  },
+  'feature.strong_match_alerts': {
+    planCode: 'EMP_PREMIUM',
+    planName: 'Premium',
+    pricePaise: 99_900,
+    priceLabel: '₹999 / 30 days',
+    title: 'Hear about strong matches at once',
+    subtitle:
+      'People who fit your job 80% or more reach you right away, not in tomorrow’s digest, and strong applicants are flagged as they apply.',
+    bullets: [
+      'Instant alerts for strong matches, up to 5 a day',
+      'Strong applicants flagged as they apply',
+      'Close fits one change from a good match',
+      'How your job compares with similar jobs',
+      '3 job posts, 30 days live, 20 CV unlocks',
+    ],
+  },
+  'feature.job_benchmark': {
+    planCode: 'EMP_PREMIUM',
+    planName: 'Premium',
+    pricePaise: 99_900,
+    priceLabel: '₹999 / 30 days',
+    title: 'See how your job compares',
+    subtitle:
+      'Your pay, the experience and skills you ask, your applicants’ fit and interest, beside similar jobs at other companies. Bands only, never names.',
+    bullets: [
+      'Pay, experience and skills beside similar jobs',
+      'Applicant quality and interest beside similar jobs',
+      'Close fits and instant strong-match alerts',
+      'The job coach and applicant breakdown',
+      '3 job posts, 30 days live, 20 CV unlocks',
+    ],
+  },
+  'feature.fit_search_alerts': {
+    planCode: 'CVDB_PRO',
+    planName: 'CV Pro',
+    pricePaise: 3_99_900,
+    priceLabel: '₹3 999 / 30 days',
+    title: 'Know which new people fit your jobs',
+    subtitle:
+      'Your saved searches’ alerts also say how many of the new people fit one of your jobs strongly.',
+    bullets: [
+      'Strong fits counted in every saved-search alert',
+      'Full applicant breakdown on every profile',
+      'Close fits and must-have filters in search',
+      'Hiring priorities in the search order',
+      '500 CV unlocks, advanced filters',
+    ],
+  },
+  'feature.cv_fit_ranking': {
+    planCode: 'CVDB_LITE',
+    planName: 'CV Lite',
+    pricePaise: 1_99_900,
+    priceLabel: '₹1 999 / 15 days',
+    title: 'Rank the CV database by fit to your jobs',
+    subtitle:
+      'Order any search by how well each person fits one of your jobs, keep only those above a match you choose, and see why each one fits.',
+    bullets: [
+      'Results ranked by fit to your jobs',
+      'A minimum-match filter',
+      'Top reasons on every result',
+      '200 CV unlocks, 500 search results',
     ],
   },
 

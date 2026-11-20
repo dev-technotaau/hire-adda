@@ -22,6 +22,9 @@ import { getPlanTier, getPlanTierVisual } from '@/components/billing/plan-theme'
 import { isMultiQuantityPlan, MAX_PLAN_PURCHASE_QUANTITY } from '@/constants/billing';
 import type { ApiError } from '@/types/api';
 import BadgeFeatureNote from '@/components/billing/BadgeFeatureNote';
+import PremiumFeatureGroups from '@/components/billing/candidate-premium/PremiumFeatureGroups';
+import EmployerFeatureGroups from '@/components/billing/employer-premium/EmployerFeatureGroups';
+import { lineOfCategory } from '@/components/billing/employer-premium/catalog';
 import { analytics } from '@/lib/analytics/track';
 import { formFailed, formSucceeded, trackFunnelStep } from '@/lib/analytics/funnel';
 
@@ -315,23 +318,31 @@ export default function CheckoutPage() {
               {plan.shortDescription && (
                 <p className="mt-1 text-sm text-[var(--text-muted)]">{plan.shortDescription}</p>
               )}
-              <ul className="mt-4 space-y-2 text-sm">
-                {plan.features
-                  .filter((f) => f.included)
-                  .sort((a, b) => a.displayOrder - b.displayOrder)
-                  .map((f) => (
-                    <li key={f.key} className="flex items-start gap-2">
-                      <CheckCircle2
-                        className={`mt-0.5 h-4 w-4 flex-none ${planVisual.text}`}
-                        aria-hidden="true"
-                      />
-                      <span className="text-[var(--text)]">
-                        {f.label}
-                        <BadgeFeatureNote featureKey={f.key} />
-                      </span>
-                    </li>
-                  ))}
-              </ul>
+              {plan.category === 'CANDIDATE_PREMIUM' ? (
+                // Candidate Premium: its features as the four things it does
+                <PremiumFeatureGroups className="mt-5" features={plan.features} />
+              ) : lineOfCategory(plan.category) ? (
+                // A job or CV plan (20 Nov 2026): its features as what they do for hiring
+                <EmployerFeatureGroups className="mt-5" features={plan.features} />
+              ) : (
+                <ul className="mt-4 space-y-2 text-sm">
+                  {plan.features
+                    .filter((f) => f.included)
+                    .sort((a, b) => a.displayOrder - b.displayOrder)
+                    .map((f) => (
+                      <li key={f.key} className="flex items-start gap-2">
+                        <CheckCircle2
+                          className={`mt-0.5 h-4 w-4 flex-none ${planVisual.text}`}
+                          aria-hidden="true"
+                        />
+                        <span className="text-[var(--text)]">
+                          {f.label}
+                          <BadgeFeatureNote featureKey={f.key} />
+                        </span>
+                      </li>
+                    ))}
+                </ul>
+              )}
             </div>
           </div>
 

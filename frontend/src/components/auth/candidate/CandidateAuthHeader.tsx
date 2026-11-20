@@ -66,8 +66,8 @@ const OFFERINGS_COLUMNS: OfferingGroup[][] = [
       heading: 'Grow Your Career',
       items: [
         {
-          label: 'Premium Profile',
-          sublabel: 'Stand out to recruiters & unlock premium perks',
+          label: 'Candidate Premium',
+          sublabel: 'A Match Coach on every job, instant alerts & top visibility',
           href: `${ROUTES.BILLING.PRICING_CANDIDATE}#candidate_premium`,
           icon: Sparkles,
           badge: 'Premium',

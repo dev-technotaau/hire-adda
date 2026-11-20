@@ -86,6 +86,8 @@ import {
 } from '@/lib/job-form';
 import { formatDate } from '@/lib/utils';
 import type { UpdateJobRequest, UpdateJobPayload, ScreeningQuestionInput } from '@/types/job';
+import { DraftJobCoach } from '@/components/matching/employer/JobCoachCard';
+import { coachFieldsFromForm } from '@/lib/job-coach-fields';
 
 function toSelectOptions(labels: Record<string, string>): SelectOption[] {
   return Object.entries(labels).map(([value, label]) => ({ value, label }));
@@ -1504,6 +1506,10 @@ export default function EditJobPage() {
         </Card>
         {/* Buying a job plan (a copy went to publish with no credit left) */}
         {upgrade.modal}
+
+        {/* The job coach as the job now reads (the job plans, 20 Nov 2026):
+            who the edit reaches and what limits it, read again as it changes */}
+        {form.title && <DraftJobCoach fields={coachFieldsFromForm(form, id)} />}
 
         {/* Bottom Save */}
         <div className="flex items-center justify-end gap-3 pt-2">

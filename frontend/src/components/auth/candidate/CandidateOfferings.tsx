@@ -15,13 +15,14 @@ import { ROUTES } from '@/constants/routes';
  */
 const CATEGORIES: OfferingCardData[] = [
   {
-    title: 'Premium Profile',
-    description: 'Stand out to recruiters with a verified, boosted profile and premium-only perks.',
+    title: 'Candidate Premium',
+    description:
+      'Know exactly how you fit every job, hear first about strong matches, and stand out to recruiters.',
     features: [
-      'Priority recruiter visibility',
-      'Verified badge & profile boost',
+      'Match Coach on every job',
+      'Instant alerts for strong matches',
+      'Top visibility, verified badge & profile boost',
       'Recruiter contact & Call / WhatsApp HR',
-      'Premium-only perks',
     ],
     href: `${ROUTES.BILLING.PRICING_CANDIDATE}#candidate_premium`,
     ctaLabel: 'View plans',

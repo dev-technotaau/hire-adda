@@ -18,9 +18,60 @@ interface MatchJobsData {
   userId: string;
   /** Set on a digest the policy held back and rescheduled (see 'notify-match-digest'). */
   held?: boolean;
+  /** Candidate Premium's instant alert for strong matches (see priorityDecision). */
+  priority?: boolean;
 }
 
 type MatchingJobData = MatchCandidatesData | MatchJobsData;
+
+/**
+ * Candidate Premium's priority alerts (20 Nov 2026): a match this strong
+ * (0–1, as JobCandidateMatch stores it) reaches a holder at once instead of
+ * in the once-a-day digest; at most PRIORITY_DAILY_MAX such sends a rolling
+ * day, and never in their quiet hours.
+ */
+const STRONG_MATCH = 0.7;
+const PRIORITY_DAILY_MAX = 3;
+const PRIORITY_FEATURE = 'feature.candidate_priority_alerts';
+const prioritySentKey = (userId: string) => `matching:priority-sent:${userId}`;
+/** One digest send at a time per candidate (a priority and a daily one can meet). */
+const digestLockKey = (userId: string) => `matching:digest-lock:${userId}`;
+
+/**
+ * Whether a priority digest goes now: they hold the feature, a strong match
+ * is waiting, they haven't turned match alerts off, it isn't their quiet
+ * hours, and their priority sends today are under the limit. 'skip' hands
+ * the waiting matches back to the usual digest; quiet hours hold it.
+ */
+async function priorityDecision(userId: string): Promise<'send' | 'skip' | { retryAt: Date }> {
+  const { getUsersWithFeature } = await import('../services/entitlement.service');
+  const holders = await getUsersWithFeature([userId], PRIORITY_FEATURE).catch(
+    () => new Set<string>()
+  );
+  if (!holders.has(userId)) return 'skip';
+  const strong = await prisma.jobCandidateMatch.count({
+    where: { candidateId: userId, notificationsSent: false, matchScore: { gte: STRONG_MATCH } },
+  });
+  if (!strong) return 'skip';
+  // No cadence (no last-sent time given) and outside the shared budget
+  const decision = await digestPolicy.canSend(userId, 'job_match', null, new Date(), {
+    ignoreBudget: true,
+  });
+  if (!decision.ok) {
+    return decision.reason === 'quiet_hours' && decision.retryAt
+      ? { retryAt: decision.retryAt }
+      : 'skip';
+  }
+  try {
+    const sent = await redis.incr(prioritySentKey(userId));
+    if (sent === 1) await redis.expire(prioritySentKey(userId), 24 * 60 * 60);
+    if (sent > PRIORITY_DAILY_MAX) return 'skip';
+  } catch {
+    // Unknown budget: the usual digest instead
+    return 'skip';
+  }
+  return 'send';
+}
 
 /**
  * Quiet period between job-match sends to one candidate.
@@ -72,8 +123,26 @@ async function lastMatchDigestAt(userId: string): Promise<number | null> {
  * `lastSentAt` (ms) can be passed when the caller already looked it up; null
  * means never sent.
  */
-async function scheduleMatchDigest(userId: string, lastSentAt?: number | null): Promise<void> {
+async function scheduleMatchDigest(
+  userId: string,
+  lastSentAt?: number | null,
+  /**
+   * `priority`: a strong match for a Candidate Premium holder of priority
+   * alerts: sent at once (or once the short cooldown after the last digest
+   * has passed); when it can't go, the usual digest takes the matches.
+   */
+  opts: { priority?: boolean } = {}
+): Promise<void> {
   const last = lastSentAt === undefined ? await lastMatchDigestAt(userId) : lastSentAt;
+  if (opts.priority) {
+    const soon = last === null ? 0 : Math.max(0, MATCH_COOLDOWN_MS - (Date.now() - last));
+    await matchingQueue.add(
+      'notify-match-digest',
+      { userId, priority: true },
+      { delay: soon, deduplication: { id: `match-digest-priority-${userId}` } }
+    );
+    return;
+  }
   const gap = Math.max(MATCH_COOLDOWN_MS, DUE_AFTER_MS.DAILY);
   const delay = last === null ? 0 : Math.max(0, gap - (Date.now() - last));
 
@@ -154,6 +223,19 @@ export function createMatchingWorker(): Worker<MatchingJobData> {
                     }
                   }
 
+                  // Candidate Premium's priority alerts: who of those this job
+                  // fits strongly hold them (one query for the whole job)
+                  const strongIds = eligible
+                    .filter((m) => m.score >= STRONG_MATCH)
+                    .map((m) => m.userId);
+                  let priorityHolders = new Set<string>();
+                  if (strongIds.length > 0) {
+                    const { getUsersWithFeature } = await import('../services/entitlement.service');
+                    priorityHolders = await getUsersWithFeature(strongIds, PRIORITY_FEATURE).catch(
+                      () => new Set<string>()
+                    );
+                  }
+
                   let notified = 0;
                   for (const match of matches) {
                     if (match.score >= 0.5) {
@@ -189,7 +271,11 @@ export function createMatchingWorker(): Worker<MatchingJobData> {
                         // lost when the schedule call joins an existing one.
                         await scheduleMatchDigest(
                           match.userId,
-                          lastSentByCandidate.get(match.userId) ?? null
+                          lastSentByCandidate.get(match.userId) ?? null,
+                          {
+                            priority:
+                              match.score >= STRONG_MATCH && priorityHolders.has(match.userId),
+                          }
                         );
 
                         notified++;
@@ -202,16 +288,35 @@ export function createMatchingWorker(): Worker<MatchingJobData> {
                     }
                   }
 
-                  // Notify employer about matching candidates
+                  // Notify employer about matching candidates: only those the
+                  // employer may find (the job page shows those; private
+                  // profiles were counted before, 20 Nov 2026), and those
+                  // pairs are settled for the employer digests
                   if (notified > 0 && jobDetails.company?.userId) {
-                    notificationService
-                      .notifyMatchingCandidatesFound(
-                        jobDetails.company.userId,
+                    const matchedUserIds = matches
+                      .filter((m) => m.score >= 0.5)
+                      .map((m) => m.userId);
+                    const { DISCOVERABLE_CANDIDATE } =
+                      await import('../services/candidate-visibility');
+                    const findable = await prisma.candidateProfile.findMany({
+                      where: { userId: { in: matchedUserIds }, ...DISCOVERABLE_CANDIDATE },
+                      select: { userId: true },
+                    });
+                    if (findable.length > 0) {
+                      notificationService
+                        .notifyMatchingCandidatesFound(
+                          jobDetails.company.userId,
+                          jobId,
+                          jobTitle,
+                          findable.length
+                        )
+                        .catch(() => {});
+                      const { markToldForJob } = await import('./employer-match-alerts');
+                      await markToldForJob(
                         jobId,
-                        jobTitle,
-                        notified
-                      )
-                      .catch(() => {});
+                        findable.map((f) => f.userId)
+                      ).catch(() => {});
+                    }
                   }
 
                   logger.info(`Notified ${notified} candidates for job ${jobId}`);
@@ -221,6 +326,21 @@ export function createMatchingWorker(): Worker<MatchingJobData> {
                 case 'match-jobs': {
                   const { userId } = job.data as MatchJobsData;
                   logger.info(`Processing match-jobs job ${job.id} for userId=${userId}`);
+
+                  // The other direction first (20 Nov 2026): employers whose
+                  // live jobs this profile fits hear in their daily digest.
+                  // Never in the way of the candidate's own matches below.
+                  try {
+                    const { matchEmployersForCandidate } = await import('./employer-match-alerts');
+                    const employers = await matchEmployersForCandidate(userId);
+                    if (employers > 0) {
+                      logger.info(`Candidate ${userId} fits jobs of ${employers} employer(s)`);
+                    }
+                  } catch (err) {
+                    logger.warn(`Employer matching failed for candidate ${userId}`, {
+                      err: err instanceof Error ? err.message : err,
+                    });
+                  }
 
                   const matches = await matchingService.findMatchingJobs(userId);
                   logger.info(
@@ -289,7 +409,17 @@ export function createMatchingWorker(): Worker<MatchingJobData> {
 
                   // The rows above are pending until the digest marks them
                   // sent, so a failed send is retried rather than dropped.
-                  await scheduleMatchDigest(userId);
+                  // A strong one for a holder of Premium's priority alerts goes at once.
+                  let priority = false;
+                  if (fresh.some((m) => m.score >= STRONG_MATCH)) {
+                    const { getUsersWithFeature } = await import('../services/entitlement.service');
+                    priority = (
+                      await getUsersWithFeature([userId], PRIORITY_FEATURE).catch(
+                        () => new Set<string>()
+                      )
+                    ).has(userId);
+                  }
+                  await scheduleMatchDigest(userId, undefined, { priority });
 
                   logger.info(
                     `Queued match digest for user ${userId}: ${fresh.length} new matching job(s) ` +
@@ -303,11 +433,44 @@ export function createMatchingWorker(): Worker<MatchingJobData> {
                   return handleSimilarJobsNudge(job as Job);
                 }
 
+                // An employer's daily digest of new candidates fitting their
+                // live jobs (jobs/employer-match-alerts.ts, 20 Nov 2026)
+                case 'notify-employer-matches': {
+                  const { employerUserId } = job.data as unknown as { employerUserId: string };
+                  const { notifyEmployerMatches } = await import('./employer-match-alerts');
+                  return notifyEmployerMatches(employerUserId);
+                }
+
+                // The employer Premium plan's instant strong-match alerts
+                // (jobs/employer-match-alerts.ts, 20 Nov 2026): new people
+                // who fit a live job strongly, and strong applicants
+                case 'notify-employer-strong': {
+                  const { employerUserId, jobId } = job.data as unknown as {
+                    employerUserId: string;
+                    jobId: string;
+                  };
+                  const { notifyEmployerStrong } = await import('./employer-match-alerts');
+                  return notifyEmployerStrong(employerUserId, jobId);
+                }
+                case 'notify-strong-applicant': {
+                  const { applicationId } = job.data as unknown as { applicationId: string };
+                  const { notifyStrongApplicant } = await import('./employer-match-alerts');
+                  return notifyStrongApplicant(applicationId);
+                }
+
+                // An edit to what a job asks: its applicants scored again
+                // (matching/engine.ts rescoreApplications, 20 Nov 2026)
+                case 'rescore-applications': {
+                  const { jobId } = job.data as unknown as { jobId: string };
+                  const { rescoreApplications } = await import('../matching/engine');
+                  return { rescored: await rescoreApplications(jobId) };
+                }
+
                 case 'notify-match-digest': {
                   // The coalesced send for both directions. Every
                   // JobCandidateMatch row still flagged unsent for this
                   // candidate becomes ONE "top 5 + view all" message.
-                  const { userId, held } = job.data as MatchJobsData;
+                  const { userId, held, priority } = job.data as MatchJobsData;
 
                   const waiting = await prisma.jobCandidateMatch.count({
                     where: { candidateId: userId, notificationsSent: false },
@@ -317,107 +480,166 @@ export function createMatchingWorker(): Worker<MatchingJobData> {
                     return { notifiedCount: 0 };
                   }
 
-                  // The `job_match` digest policy (task 0.8): cadence (daily
-                  // by default), quiet hours and the shared daily budget.
-                  const last = await lastMatchDigestAt(userId);
-                  const decision = await digestPolicy.canSend(
-                    userId,
-                    'job_match',
-                    last === null ? null : new Date(last)
-                  );
-                  if (!decision.ok) {
-                    if (decision.reason === 'opted_out') {
-                      // Turned off: clear what's waiting so it doesn't pile up.
-                      await prisma.jobCandidateMatch.updateMany({
-                        where: { candidateId: userId, notificationsSent: false },
-                        data: { notificationsSent: true, notifiedAt: new Date() },
-                      });
-                      await redis.del(moreMatchesKey(userId)).catch(() => {});
-                      return { notifiedCount: 0, held: 'opted_out' };
-                    }
-                    // Held, not dropped: the rows stay pending and the digest
-                    // runs again when it may go. This job still holds its own
-                    // deduplication id, so the retry takes the other one.
-                    const retryAt = decision.retryAt?.getTime() ?? Date.now() + 60 * 60_000;
+                  // One send at a time per candidate: Premium's instant digest
+                  // and the daily one can meet, and each would send what waits
+                  const locked = await redis
+                    .set(digestLockKey(userId), '1', 'EX', 120, 'NX')
+                    .catch(() => 'OK');
+                  if (locked !== 'OK') {
                     await matchingQueue.add(
                       'notify-match-digest',
-                      { userId, held: !held },
+                      { userId, held, priority },
                       {
-                        delay: Math.max(60_000, retryAt - Date.now()),
-                        deduplication: {
-                          id: held ? `match-digest-${userId}` : `match-digest-held-${userId}`,
-                        },
+                        delay: 2 * 60_000,
+                        deduplication: { id: `match-digest-busy-${userId}` },
                       }
                     );
-                    return { notifiedCount: 0, held: decision.reason };
+                    return { notifiedCount: 0, held: 'busy' };
                   }
 
-                  // "20+": the last search stopped at its limit, or more are
-                  // waiting than one digest reads
-                  const flagged = await redis.getdel(moreMatchesKey(userId)).catch(() => null);
-                  const more = flagged !== null || waiting > MATCH_DIGEST_MAX_ROWS;
+                  try {
+                    let sendAsPriority = false;
+                    if (priority) {
+                      // Candidate Premium's strong matches at once (20 Nov
+                      // 2026), else back to the usual digest
+                      const go = await priorityDecision(userId);
+                      if (go === 'skip') {
+                        await scheduleMatchDigest(userId);
+                        return { notifiedCount: 0, priority: 'skipped' };
+                      }
+                      if (go !== 'send') {
+                        await matchingQueue.add(
+                          'notify-match-digest',
+                          { userId, priority: true, held: !held },
+                          {
+                            delay: Math.max(60_000, go.retryAt.getTime() - Date.now()),
+                            deduplication: {
+                              id: held
+                                ? `match-digest-priority-${userId}`
+                                : `match-digest-priority-held-${userId}`,
+                            },
+                          }
+                        );
+                        return { notifiedCount: 0, held: 'quiet_hours' };
+                      }
+                      sendAsPriority = true;
+                    } else {
+                      // The `job_match` digest policy (task 0.8): cadence (daily
+                      // by default), quiet hours and the shared daily budget.
+                      const last = await lastMatchDigestAt(userId);
+                      const decision = await digestPolicy.canSend(
+                        userId,
+                        'job_match',
+                        last === null ? null : new Date(last)
+                      );
+                      if (!decision.ok) {
+                        if (decision.reason === 'opted_out') {
+                          // Turned off: clear what's waiting so it doesn't pile up.
+                          await prisma.jobCandidateMatch.updateMany({
+                            where: { candidateId: userId, notificationsSent: false },
+                            data: { notificationsSent: true, notifiedAt: new Date() },
+                          });
+                          await redis.del(moreMatchesKey(userId)).catch(() => {});
+                          return { notifiedCount: 0, held: 'opted_out' };
+                        }
+                        // Held, not dropped: the rows stay pending and the digest
+                        // runs again when it may go. This job still holds its own
+                        // deduplication id, so the retry takes the other one.
+                        const retryAt = decision.retryAt?.getTime() ?? Date.now() + 60 * 60_000;
+                        await matchingQueue.add(
+                          'notify-match-digest',
+                          { userId, held: !held },
+                          {
+                            delay: Math.max(60_000, retryAt - Date.now()),
+                            deduplication: {
+                              id: held ? `match-digest-${userId}` : `match-digest-held-${userId}`,
+                            },
+                          }
+                        );
+                        return { notifiedCount: 0, held: decision.reason };
+                      }
+                    }
 
-                  const pending = await prisma.jobCandidateMatch.findMany({
-                    where: { candidateId: userId, notificationsSent: false },
-                    orderBy: { matchScore: 'desc' },
-                    take: MATCH_DIGEST_MAX_ROWS,
-                    include: {
-                      job: {
-                        select: {
-                          id: true,
-                          title: true,
-                          status: true,
-                          company: { select: { companyName: true } },
+                    // "20+": the last search stopped at its limit, or more are
+                    // waiting than one digest reads
+                    const flagged = await redis.getdel(moreMatchesKey(userId)).catch(() => null);
+                    const more = flagged !== null || waiting > MATCH_DIGEST_MAX_ROWS;
+
+                    const pending = await prisma.jobCandidateMatch.findMany({
+                      where: { candidateId: userId, notificationsSent: false },
+                      // The job plans' "matched first" (20 Nov 2026): among
+                      // equal matches, Premium jobs, then Standard ones
+                      orderBy: [
+                        { matchScore: 'desc' },
+                        { job: { isPremium: 'desc' } },
+                        { job: { isFeatured: 'desc' } },
+                      ],
+                      take: MATCH_DIGEST_MAX_ROWS,
+                      include: {
+                        job: {
+                          select: {
+                            id: true,
+                            title: true,
+                            status: true,
+                            company: { select: { companyName: true } },
+                          },
                         },
                       },
-                    },
-                  });
+                    });
 
-                  // A job closed or expired between the match and the digest
-                  // should not be advertised — but its row is still cleared so
-                  // it cannot linger and be re-sent forever.
-                  const sendable = pending.filter((p) => p.job && p.job.status === 'OPEN');
+                    // A job closed or expired between the match and the digest
+                    // should not be advertised — but its row is still cleared so
+                    // it cannot linger and be re-sent forever.
+                    const sendable = pending.filter((p) => p.job && p.job.status === 'OPEN');
 
-                  if (sendable.length === 0) {
-                    if (pending.length > 0) {
-                      await prisma.jobCandidateMatch.updateMany({
-                        where: { id: { in: pending.map((p) => p.id) } },
-                        data: { notificationsSent: true, notifiedAt: new Date() },
-                      });
+                    if (sendable.length === 0) {
+                      if (pending.length > 0) {
+                        await prisma.jobCandidateMatch.updateMany({
+                          where: { id: { in: pending.map((p) => p.id) } },
+                          data: { notificationsSent: true, notifiedAt: new Date() },
+                        });
+                      }
+                      logger.info(`Match digest for ${userId}: nothing sendable`);
+                      return { notifiedCount: 0 };
                     }
-                    logger.info(`Match digest for ${userId}: nothing sendable`);
-                    return { notifiedCount: 0 };
+
+                    await notificationService.notifyJobMatchDigest(
+                      userId,
+                      sendable.map((p) => ({
+                        jobId: p.jobId,
+                        title: p.job!.title,
+                        companyName: p.job!.company?.companyName || '',
+                        score: p.matchScore ?? 0,
+                      })),
+                      5,
+                      'job_match',
+                      { more, priority: sendAsPriority }
+                    );
+
+                    await prisma.jobCandidateMatch.updateMany({
+                      where: { id: { in: pending.map((p) => p.id) } },
+                      data: {
+                        notificationsSent: true,
+                        emailSent: true,
+                        pushSent: true,
+                        smsSent: true,
+                        whatsappSent: true,
+                        notifiedAt: new Date(),
+                      },
+                    });
+
+                    logger.info(
+                      `Sent 1 ${sendAsPriority ? 'priority ' : ''}match digest to ${userId} ` +
+                        `covering ${sendable.length} job(s)`
+                    );
+                    return {
+                      notifiedCount: sendable.length,
+                      digests: 1,
+                      ...(sendAsPriority ? { priority: true } : {}),
+                    };
+                  } finally {
+                    await redis.del(digestLockKey(userId)).catch(() => {});
                   }
-
-                  await notificationService.notifyJobMatchDigest(
-                    userId,
-                    sendable.map((p) => ({
-                      jobId: p.jobId,
-                      title: p.job!.title,
-                      companyName: p.job!.company?.companyName || '',
-                      score: p.matchScore ?? 0,
-                    })),
-                    5,
-                    'job_match',
-                    { more }
-                  );
-
-                  await prisma.jobCandidateMatch.updateMany({
-                    where: { id: { in: pending.map((p) => p.id) } },
-                    data: {
-                      notificationsSent: true,
-                      emailSent: true,
-                      pushSent: true,
-                      smsSent: true,
-                      whatsappSent: true,
-                      notifiedAt: new Date(),
-                    },
-                  });
-
-                  logger.info(
-                    `Sent 1 match digest to ${userId} covering ${sendable.length} job(s)`
-                  );
-                  return { notifiedCount: sendable.length, digests: 1 };
                 }
 
                 default:

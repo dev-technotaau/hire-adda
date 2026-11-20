@@ -15,20 +15,36 @@ import RatingBadge from '@/components/reviews/RatingBadge';
 import { isOptimisableImageHost } from '@/lib/image-host';
 import SearchHighlight, { SearchSnippet } from '@/components/ui/SearchHighlight';
 import type { PublicCompanyCardData } from '@/services/public-companies.service';
+import MatchBadge from '@/components/matching/MatchBadge';
+import type { CompanyFit } from '@/types/match';
 
 interface Props {
   company: PublicCompanyCardData;
   searchKeyword?: string;
+  /** How its open jobs fit a signed-in candidate (else the company's own `fit`, when sent) */
+  fit?: CompanyFit;
 }
 
 function detailHref(company: PublicCompanyCardData): string {
   return company.slug ? `/companies/${company.slug}` : `/company/${company.id}`;
 }
 
-export default function PublicCompanyCard({ company, searchKeyword }: Props) {
+/** "3 jobs fit you", "6+ jobs fit you", "1 job fits you". */
+export function fittingText(fit: CompanyFit): string {
+  const count = `${fit.fitting}${fit.more ? '+' : ''}`;
+  return fit.fitting === 1 && !fit.more ? '1 job fits you' : `${count} jobs fit you`;
+}
+
+/** The job page of a company's best-fitting job. */
+export function fitJobHref(fit: CompanyFit): string {
+  return fit.job.slug ? `/jobs/${fit.job.slug}` : `/jobs/${fit.job.id}`;
+}
+
+export default function PublicCompanyCard({ company, searchKeyword, fit: givenFit }: Props) {
   // What the search matched: the name, tagline and industry marked, and a
   // passage of the description when that's where the words were
   const marks = company._highlight;
+  const fit = givenFit ?? company.fit;
   return (
     // @container: laid out by the card's own width. In a narrow card (any
     // phone) the Follow / View column moves under the details: beside them it
@@ -133,6 +149,19 @@ export default function PublicCompanyCard({ company, searchKeyword }: Props) {
               </Badge>
             )}
           </div>
+          {/* A signed-in candidate: how its open jobs fit them, and the best one */}
+          {fit && fit.fitting > 0 && (
+            <div className="mt-2 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+              <MatchBadge score={fit.score} label={fit.label} size="xs" />
+              <span className="font-medium text-[var(--text-secondary)]">{fittingText(fit)}</span>
+              <Link
+                href={fitJobHref(fit)}
+                className="hover:text-primary min-w-0 truncate text-[var(--text-muted)] transition-colors"
+              >
+                Best fit: {fit.job.title}
+              </Link>
+            </div>
+          )}
         </div>
         <div className="flex shrink-0 items-center gap-2 @max-sm:w-full @max-sm:justify-between @max-sm:border-t @max-sm:border-[var(--border)] @max-sm:pt-3 @sm:flex-col @sm:items-end @sm:self-center">
           {/* Compact follow button — visible on every card so users

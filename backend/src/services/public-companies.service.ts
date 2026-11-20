@@ -100,10 +100,20 @@ export interface PublicCompanySearchInput {
    */
   featured?: boolean;
   sortBy?: 'relevance' | 'recency' | 'openJobsCount' | 'alphabetical';
+  /**
+   * These companies only (by id): a signed-in candidate's "companies hiring
+   * for you" (matching/engine.ts, 20 Nov 2026). Never from the address.
+   */
+  ids?: string[];
   page?: number;
   limit?: number;
   /** A search that finds nothing is retried, corrected or loosened (the companies page). */
   correct?: boolean;
+  /**
+   * False: not counted as a search (a second page fetched for the same one:
+   * "Best fit for you" reads two, matching/engine.ts). Never from the address.
+   */
+  track?: boolean;
   authenticated?: boolean;
   /**
    * A server-side render (feeds, sitemaps, landing pages; see
@@ -163,6 +173,11 @@ export async function searchPublicCompanies(input: PublicCompanySearchInput) {
   if (input.isVerified) filters.isVerified = input.isVerified;
   // The directory's index doesn't hold who is hiring: ask for them by id.
   if (input.hasOpenJobs) filters.ids = await companyIdsWithOpenJobs(1);
+  // Given companies only; with "who is hiring" too, the ones in both
+  if (input.ids) {
+    const hiring = Array.isArray(filters.ids) ? new Set(filters.ids as string[]) : null;
+    filters.ids = hiring ? input.ids.filter((id) => hiring.has(id)) : input.ids;
+  }
 
   // Until Phase 4 ships `searchService.searchCompanies`, this falls
   // back to a Prisma query so the public surface still works on day 1.
@@ -173,6 +188,7 @@ export async function searchPublicCompanies(input: PublicCompanySearchInput) {
   try {
     const es = await searchService.searchCompanies(input.query || '', filters, {
       correct: input.correct,
+      track: input.track,
     });
     result = { items: es.hits, total: es.total };
     if (es.correctedQuery || es.relaxed) {
@@ -290,6 +306,8 @@ function pickedCompanyConditions(input: PublicCompanySearchInput) {
   if (input.hasOpenJobs) {
     conditions.push({ jobs: { some: { status: 'OPEN', publicSearchable: true } } });
   }
+  // A candidate's own list (no ids given means no such narrowing; none means none)
+  if (input.ids) conditions.push({ id: { in: input.ids } });
   return conditions;
 }
 

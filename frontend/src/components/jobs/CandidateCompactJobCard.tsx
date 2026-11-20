@@ -45,6 +45,7 @@ import type { Job } from '@/types/job';
 import { salaryHidden } from '@/lib/job-stats';
 import ExternalApplyLink from '@/components/jobs/ExternalApplyLink';
 import JobShareButton from '@/components/jobs/JobShareButton';
+import MatchBadge from '@/components/matching/MatchBadge';
 import type { JobShareSurface } from '@/lib/job-share';
 import {
   CompanyLogoFilter,
@@ -175,6 +176,15 @@ export default function CandidateCompactJobCard({
             <span className="inline-flex shrink-0 items-center rounded-full bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-600">
               New
             </span>
+          )}
+          {job.match && job.match.score >= 55 && (
+            <MatchBadge
+              size="xs"
+              score={job.match.score}
+              label={job.match.label}
+              reasons={job.match.reasons}
+              gaps={job.match.gaps}
+            />
           )}
         </div>
         <div className="flex items-center gap-2 text-xs text-[var(--text-muted)]">

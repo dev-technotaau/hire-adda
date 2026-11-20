@@ -915,6 +915,45 @@ export const API = {
     CANDIDATES: (jobId: string) => `/recommendations/candidates/${jobId}`,
     CANDIDATES_FOR_EMPLOYER: '/recommendations/candidates',
     DISMISS_JOB: (jobId: string) => `/recommendations/jobs/${jobId}/dismiss`,
+    JOB_MATCH: (jobId: string) => `/recommendations/jobs/${jobId}/match`,
+    /** The candidate's match on a page's jobs (?ids=) */
+    JOBS_MATCH: '/recommendations/jobs/match',
+    /** Searches to offer the candidate ("Searches for you") */
+    SEARCHES: '/recommendations/searches',
+    /** "Companies hiring for you" */
+    COMPANIES: '/recommendations/companies',
+    /** How listed companies' open jobs fit the candidate (?ids=) */
+    COMPANIES_FIT: '/recommendations/companies/fit',
+    /** The companies search in the candidate's best-fit order */
+    COMPANIES_SEARCH: '/recommendations/companies/search',
+    // Candidate Premium (20 Nov 2026)
+    /** The match coach for one job */
+    JOB_COACH: (jobId: string) => `/recommendations/jobs/${jobId}/coach`,
+    /** Jobs one profile step away */
+    ONE_STEP: '/recommendations/jobs/one-step',
+    /** Skill gaps for the target role */
+    SKILL_GAPS: '/recommendations/skill-gaps',
+    /** What matters most to the candidate */
+    PRIORITIES: '/recommendations/priorities',
+    /** Where they stand among applicants (?jobIds=) */
+    STANDING: '/recommendations/applications/standing',
+    // The employer plans' matching (20 Nov 2026)
+    /** The job coach for one of the company's jobs */
+    EMPLOYER_JOB_COACH: (jobId: string) => `/recommendations/employer/jobs/${jobId}/coach`,
+    /** The job coach for a job being written (POST its fields) */
+    EMPLOYER_DRAFT_COACH: '/recommendations/employer/job-coach',
+    /** People one change to the job from a good match */
+    EMPLOYER_CLOSE_FITS: (jobId: string) => `/recommendations/employer/jobs/${jobId}/close-fits`,
+    /** A job's hiring priorities (GET, PUT) */
+    EMPLOYER_PRIORITIES: (jobId: string) => `/recommendations/employer/jobs/${jobId}/priorities`,
+    /** How a job compares with similar ones */
+    EMPLOYER_BENCHMARK: (jobId: string) => `/recommendations/employer/jobs/${jobId}/benchmark`,
+    /** An applicant against the job they applied to */
+    EMPLOYER_APPLICATION_BREAKDOWN: (applicationId: string) =>
+      `/recommendations/employer/applications/${applicationId}/breakdown`,
+    /** A candidate against one of the company's jobs (?jobId=) */
+    EMPLOYER_CANDIDATE_BREAKDOWN: (candidateId: string) =>
+      `/recommendations/employer/candidates/${candidateId}/breakdown`,
   },
   ADVANCED_ANALYTICS: {
     USER_GROWTH: '/analytics/advanced/user-growth',

@@ -36,6 +36,12 @@ export interface PaginatedData<T> {
   personalized?: boolean;
   /** Searches that found nothing: what the words find alone, with no filter (search insights) */
   wordsAlone?: number;
+  /** The CV search's match tools kept these from its first `window` results (20 Nov 2026) */
+  matchFiltered?: { window: number };
+  /** The CV search's match tools asked for that the plan doesn't have */
+  matchFiltersLocked?: string[];
+  /** The CV search ranked for a job: that job's hiring priorities, in use */
+  hiringPriorities?: string[];
   /** Job searches: the listed company the words name, with its open jobs (types/search.ts NamedCompany) */
   namedCompany?: {
     id: string;

@@ -537,6 +537,41 @@ export const matchingCandidatesFound = (
 });
 
 /**
+ * Instant strong-match alert (20 Nov 2026, the employer Premium plan): people
+ * who fit a live job strongly just joined or updated their profiles. Counts
+ * only, never who; the job's page shows them.
+ */
+export const strongCandidatesFound = (
+  employerName: string,
+  jobTitle: string,
+  count: number,
+  bestScore: number,
+  jobId: string
+): EmailTemplate => ({
+  subject: `${count === 1 ? 'A strong match' : `${count} strong matches`} for ${jobTitle}`,
+  html: emailLayout(
+    `
+        ${iconCircle('&#9889;', BRAND.successLight)}
+        ${heading(count === 1 ? 'A Strong Match For Your Job' : 'Strong Matches For Your Job')}
+        ${subtitle('Told to you at once, as your plan has instant strong-match alerts.')}
+        ${greeting(employerName)}
+        ${paragraph(`<strong>${count} ${count === 1 ? 'person who fits' : 'people who fit'}</strong> your <strong>${escapeText(jobTitle)}</strong> position strongly just joined Hire Adda or updated their profile${count === 1 ? '' : 's'}.`)}
+        ${infoBox([
+          { label: 'Position', value: escapeText(jobTitle) },
+          { label: 'Strong matches', value: count.toString() },
+          { label: 'Best match', value: `${bestScore}%` },
+        ])}
+        ${button('See them on the job page', `${BRAND.url}/employer/jobs/${jobId}`)}
+        ${divider()}
+        ${smallText('Strong means an 80% match or more on skills, experience, location and what the job asks. Up to five alerts like this a day; your quiet hours still apply.')}
+        ${signature()}
+    `,
+    `${count} strong match${count === 1 ? '' : 'es'} for ${jobTitle}`
+  ),
+  text: `Hi ${employerName}, ${count} ${count === 1 ? 'person who fits' : 'people who fit'} your ${jobTitle} position strongly (best ${bestScore}%) just joined or updated their profile. See them at ${BRAND.url}/employer/jobs/${jobId}`,
+});
+
+/**
  * Application withdrawn notification sent to the employer.
  */
 export const applicationWithdrawn = (

@@ -110,6 +110,10 @@ import CompareBar from '@/components/jobs/CompareBar';
 import CompareModal from '@/components/jobs/CompareModal';
 import SwipeableCard from '@/components/jobs/SwipeableCard';
 import CandidateJobCard from '@/components/jobs/CandidateJobCard';
+import SuggestedSearchChips from '@/components/jobs/SuggestedSearchChips';
+import MatchSearchFilters, { type MatchSearchValues } from '@/components/jobs/MatchSearchFilters';
+import { FEATURE_KEYS } from '@/types/entitlement';
+import type { SuggestedSearch } from '@/types/match';
 import CandidateCompactJobCard from '@/components/jobs/CandidateCompactJobCard';
 const MapView = dynamic(() => import('@/components/jobs/MapView'), {
   ssr: false,
@@ -551,6 +555,10 @@ const FILTER_URL_KEYS = [
   'longitude',
   'radiusKm',
   'sortBy',
+  // Candidate Premium's match filters (20 Nov 2026)
+  'minMatch',
+  'qualifyOnly',
+  'oneStep',
   'page',
 ] as const;
 
@@ -804,6 +812,10 @@ export default function JobSearchPage() {
           'location',
           'postedAfter',
           'postedBefore',
+          // The match filters show as their own chips
+          'minMatch',
+          'qualifyOnly',
+          'oneStep',
         ].includes(key),
     ).length + (postedDays ? 1 : 0);
 
@@ -964,6 +976,41 @@ export default function JobSearchPage() {
       setFilters((prev) => ({ ...prev, keyword: undefined, employer: company.id, page: '1' }));
     },
     [rememberEmployer],
+  );
+
+  // Candidate Premium's match filters: the set the row picked, the rest left as they are
+  const handleMatchFilters = useCallback((next: MatchSearchValues) => {
+    setFilters((prev) => {
+      const out: JobSearchFilters = { ...prev, page: '1' };
+      delete out.minMatch;
+      delete out.qualifyOnly;
+      delete out.oneStep;
+      if (next.minMatch) out.minMatch = next.minMatch;
+      if (next.qualifyOnly) out.qualifyOnly = next.qualifyOnly;
+      if (next.oneStep) out.oneStep = next.oneStep;
+      return out;
+    });
+  }, []);
+
+  // "Searches for you": its words, and its place (instead of "near me") or Remote
+  const handleSuggestedSearch = useCallback(
+    (search: SuggestedSearch) => {
+      setKeyword(search.q);
+      setFilters((prev) => {
+        const next: JobSearchFilters = { ...prev, keyword: search.q, page: '1' };
+        if (search.location) {
+          next.location = search.location;
+          delete next.latitude;
+          delete next.longitude;
+          delete next.radiusKm;
+          if (next.sortBy === 'distance') delete next.sortBy;
+        }
+        if (search.remote) next.workMode = 'REMOTE';
+        return next;
+      });
+      if (search.location) addLocationHistory.mutate(search.location);
+    },
+    [addLocationHistory],
   );
 
   const handleLocationChange = useCallback(
@@ -1251,7 +1298,8 @@ export default function JobSearchPage() {
                 Get matched first with Candidate Premium
               </p>
               <p className="mt-0.5 text-sm text-[var(--text-secondary)]">
-                Boosted profiles get 4× more recruiter views. Includes Verified Badge, AI Resume
+                Boosted profiles get 4× more recruiter views. Includes the Match Coach on every job,
+                instant alerts for strong matches, search by match, Verified Badge, AI Resume
                 Premium, 7-day Profile Boost, recruiter contact when shortlisted and Call or
                 WhatsApp HR — ₹199/month.
               </p>
@@ -1342,6 +1390,10 @@ export default function JobSearchPage() {
             onSearch={handleKeywordSearch}
             className="mt-3"
           />
+          {/* Before any words: searches from their profile and recent searches */}
+          {!filters.keyword && (
+            <SuggestedSearchChips onPick={handleSuggestedSearch} className="mt-3" />
+          )}
         </Card>
 
         {/* ── Date Posted Pills ── */}
@@ -1363,6 +1415,21 @@ export default function JobSearchPage() {
             </Tooltip>
           ))}
         </div>
+
+        {/* ── Match filters (Candidate Premium) ── */}
+        <MatchSearchFilters
+          premium={hasFeature(FEATURE_KEYS.CANDIDATE_SEARCH_FILTERS)}
+          values={{
+            minMatch: filters.minMatch,
+            qualifyOnly: filters.qualifyOnly,
+            oneStep: filters.oneStep,
+          }}
+          onChange={handleMatchFilters}
+          window={
+            (data?.data as unknown as { matchFiltered?: { window: number; searched: number } })
+              ?.matchFiltered
+          }
+        />
 
         {/* ── Active Filter Tags ── */}
         <ActiveFilterTags

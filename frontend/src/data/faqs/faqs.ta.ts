@@ -134,7 +134,7 @@ const TA_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'candidate-premium-benefits': {
     question: 'Candidate Premium (₹199) என்ன அளிக்கிறது?',
     answer:
-      '₹199-க்கு (ஒரு முறை) Candidate Premium ஐந்து பலன்களை அளிக்கிறது: AI Resume Premium (4 கட்டண templates), சுயவிவரத்தில் Verified Badge, 7 நாட்கள் Profile Boost (recruiter searches-இல் முதலில்), Priority WhatsApp ஆதரவு, மற்றும் உங்கள் திறன்களுக்கு Top Visibility தரவரிசை. திட்டம் 30 நாட்களுக்கு செல்லுபடியாகும்.',
+      'Candidate Premium ₹199 (ஒருமுறை) கட்டணத்தில் 30 நாட்களுக்கு கிடைக்கும். உங்களைப் புரிந்துகொள்ளும் matching இதில் உள்ளது: ஒவ்வொரு job-லும் Match Coach (உங்கள் profile-உடன் ஒவ்வொரு requirement-ம் சரிபார்ப்பு, உங்கள் match எதனால் குறைகிறது, எந்த steps அதை உயர்த்தும், ஒவ்வொன்றிலும் score எவ்வளவு ஆகும், apply செய்யலாமா, மற்றும் தயாரான application note), நல்ல match-க்கு ஒரு step தூரத்தில் உள்ள jobs, உங்கள் target role-க்கான skill gaps, ஒவ்வொரு list-லும் உங்கள் priorities, match மற்றும் நீங்கள் qualify ஆகும் jobs அடிப்படையில் search, ஒரு job-ன் applicants-இடையே உங்கள் நிலை. முதலில் தெரிந்துகொள்ளுங்கள்: 70% அல்லது அதற்கு மேல் பொருந்தும் jobs உடனே app, push, email மற்றும் WhatsApp-ல் (நாளுக்கு 3 வரை, quiet hours மதிக்கப்படும்). முதலில் தெரியுங்கள்: recruiter searches-ல் Top Visibility, employers-ன் lists-ல் சமமான fit உள்ளவர்களுக்கு முன்னால், 7 நாள் Profile Boost மற்றும் Verified Badge (ID verify ஆனதும்). AI Resume Premium (4 premium templates), மாதம் 5 AI resume parses, மேலும் hiring செய்பவர்களுடன் நேரடி தொடர்பு: shortlist ஆனதும் recruiter-ன் contact, இந்த வசதி உள்ள jobs-ல் Call அல்லது WhatsApp HR, மற்றும் Priority WhatsApp ஆதரவு.',
   },
   'candidate-applications-track': {
     question: 'எனது applications-ஐ எப்படி track செய்வது?',
@@ -164,7 +164,7 @@ const TA_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'candidate-resume-templates': {
     question: 'Candidate Premium-இல் என்ன resume templates உள்ளன?',
     answer:
-      'Premium 4 paid templates-ஐ unlock செய்கிறது (default free-க்கு கூடுதலாக): Modern Minimal (clean two-column), Executive Classic (single-column traditional), Creative Bold (design / marketing roles-க்கு color accents), மற்றும் ATS Pro (applicant-tracking-system parsing-க்கு optimised). ஒவ்வொரு template-ம் உங்கள் existing profile data-ஐ auto-format செய்கிறது — re-typing இல்லை. வாங்கும் முன் அனைத்து 5-ம் (1 free + 4 premium) preview செய்யலாம்.',
+      'Premium இலவச Classic template-க்கு கூடுதலாக 4 premium templates-ஐ unlock செய்கிறது: Modern, Executive, Minimal மற்றும் Tech. ஒவ்வொரு template-ம் உங்கள் தற்போதைய profile data-விலிருந்து தானாகவே தயாராகிறது — மீண்டும் type செய்ய வேண்டியதில்லை. வாங்கும் முன் அனைத்து 5-ஐயும் (1 free + 4 premium) preview செய்யலாம்; non-premium users premium previews-ல் watermark பார்ப்பார்கள்.',
   },
   'candidate-saved-jobs': {
     question: 'Saved jobs எப்படி வேலை செய்கின்றன?',
@@ -204,12 +204,17 @@ const TA_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'employer-free-plan': {
     question: 'Free Job Post திட்டம் (₹0) என்ன கொண்டுள்ளது?',
     answer:
-      'Free திட்டத்தில் 1 வேலை பதிவு 7 நாட்களுக்கு நேரடியாக, அதிகபட்சம் 50 விண்ணப்பங்கள், 1 இடம், அடிப்படை candidate dashboard அணுகல் மற்றும் standard listing visibility கிடைக்கின்றன. Validity நீட்டிக்க, application cap உயர்த்த மற்றும் CV-database அணுகல் பெற Standard (₹499) அல்லது Premium (₹999) ஆக மேம்படுத்தலாம்.',
+      'Free திட்டத்தில் 1 வேலை பதிவு 7 நாட்களுக்கு நேரடியாக, அதிகபட்சம் 50 விண்ணப்பங்கள், 1 இடம், அடிப்படை candidate dashboard அணுகல் மற்றும் standard listing visibility கிடைக்கின்றன. ஒவ்வொரு விண்ணப்பதாரரின் match அதன் முக்கிய காரணங்கள் மற்றும் முக்கிய குறையுடன் தெரியும், விண்ணப்பதாரர்களை best match வரிசையில் பார்க்கலாம், உங்கள் வேலையை அதிகம் கட்டுப்படுத்துவது எது என்பதை job coach சொல்லும். நீண்ட validity, அதிக application cap, உங்கள் வேலைகளுக்குப் பொருந்துபவர்களுக்கான CV unlocks, முழு applicant breakdown மற்றும் job coach பெற Standard (₹499) அல்லது Premium (₹999) ஆக மேம்படுத்தலாம்.',
   },
   'employer-cv-database': {
     question: 'CV Database (Talent Vault) என்றால் என்ன?',
     answer:
-      'CV Database ஒவ்வொரு candidate profile-ம் searchable index. Skills, location, experience, salary, last-active, education போன்றவற்றால் filter செய்யவும். ஒவ்வொரு plan-ம் நிலையான எண்ணிக்கை "CV unlocks" அளிக்கிறது — candidate-இன் contact details (email + phone) பார்த்தால் ஒரு unlock quota-இலிருந்து consume ஆகிறது. Search இலவசம்; contact info reveal செய்வதற்கு மட்டுமே cost. CV Lite = 200, CV Pro = 500, CV Enterprise = 1000+.',
+      'CV Database என்பது employers கண்டறியக்கூடிய candidate சுயவிவரங்களின் தேடக்கூடிய குறியீடு. skills, location, experience, salary, last-active, education போன்றவற்றால் வடிகட்டுங்கள்; எந்தத் தேடலையும் ஒவ்வொருவரும் உங்கள் ஏதேனும் ஒரு வேலைக்கு எவ்வளவு பொருந்துகிறார் என்ற அடிப்படையில் வரிசைப்படுத்துங்கள் — minimum-match வடிகட்டி மற்றும் ஒவ்வொரு முடிவிலும் முக்கிய காரணங்களுடன். ஒவ்வொரு திட்டமும் குறிப்பிட்ட எண்ணிக்கையில் "CV unlocks" தருகிறது — ஒரு candidate-இன் தொடர்பு விவரங்களை (மின்னஞ்சல் + தொலைபேசி) பார்ப்பது ஒரு unlock-ஐ செலவழிக்கும். CV Lite = 200 unlocks, CV Pro = 500, CV Enterprise = 1000+ (custom). CV Pro மற்றும் Enterprise-இல் advanced filters, ஒவ்வொரு சுயவிவரத்திலும் முழு breakdown, every-must-have மற்றும் close-fit வடிகட்டிகள், உங்கள் வேலையின் hiring priorities வரிசை, strong fits-ஐ எண்ணும் saved-search alerts ஆகியவை கூடுதலாக கிடைக்கும்.',
+  },
+  'employer-matching-plans': {
+    question: 'Standard மற்றும் Premium வேலை திட்டங்கள் matching-இல் என்ன சேர்க்கின்றன?',
+    answer:
+      'ஒவ்வொரு திட்டத்திலும் ஒவ்வொரு விண்ணப்பதாரரின் match அதன் முக்கிய காரணங்களுடன் தெரியும். Standard (₹499) முழு applicant breakdown-ஐ சேர்க்கிறது — ஒவ்வொரு requirement-உம் பூர்த்தி, கிட்டத்தட்ட பூர்த்தி அல்லது இல்லை, ஒரு verdict, மற்றும் அவர்களை அதிகம் உயர்த்தும் வேலையின் அந்த ஒரு மாற்றம் — கூடவே job coach (உங்கள் வேலையை எது கட்டுப்படுத்துகிறது, எந்த மாற்றங்கள் அதிகமானவர்களைச் சென்றடையும், ஒவ்வொன்றின் மதிப்பெண்ணுடன்) மற்றும் உங்கள் விண்ணப்பதாரர்களையும் matches-ஐயும் உங்கள் விருப்பப்படி வரிசைப்படுத்தும் hiring priorities. Premium (₹999) கூடுதலாக close fits (வேலையில் ஒரு மாற்றத்தால் நல்ல match ஆகக்கூடியவர்கள்), 80%+ matches-க்கு உடனடி alerts, ஒத்த வேலைகளுடன் ஒப்பீடு (bands மட்டும், பெயர்கள் ஒருபோதும் இல்லை), சம fit உள்ள candidate matches-இல் உங்கள் வேலை முதலில் ஆகியவற்றை சேர்க்கிறது. Standard அல்லது Premium-இல் பதிவிடப்பட்ட வேலை இவற்றை அதன் முழு காலத்துக்கும் பெறுகிறது.',
   },
   'employer-applications-cap': {
     question: 'Job-ன் applications cap முடிந்தால் என்ன நடக்கும்?',

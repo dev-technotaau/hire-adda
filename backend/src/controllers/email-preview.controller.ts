@@ -905,6 +905,12 @@ export const TEMPLATE_REGISTRY: Record<
     sampleArgs: () => ['Acme Corp', 'Senior React Developer', 12, 'job-123'],
     description: 'Tells an employer their new job matched candidates',
   },
+  'job.strongCandidatesFound': {
+    module: '../templates/email/job',
+    export: 'strongCandidatesFound',
+    sampleArgs: () => ['Acme Corp', 'Senior React Developer', 2, 86, 'job-123'],
+    description: 'Instant (employer Premium): strong matches for a live job, counts only',
+  },
 
   // ── Recurring digests (marketing-class, opt-out per category) ──
   'digest.followedCompanyJobs': {
@@ -1008,12 +1014,13 @@ export const TEMPLATE_REGISTRY: Record<
     sampleArgs: () => [
       'Acme Corp',
       [
-        { name: 'React devs, Bengaluru, 5+ yrs', count: 12 },
+        { name: 'React devs, Bengaluru, 5+ yrs', count: 12, strong: 3 },
         { name: 'DevOps, Remote', count: 4 },
       ],
       16,
     ],
-    description: 'Weekly (employer): new candidates in saved CV searches',
+    description:
+      'Weekly (employer): new candidates in saved CV searches; CV Pro and Enterprise also see strong fits',
   },
 
   // ── Billing / payments ──

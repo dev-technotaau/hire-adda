@@ -6,6 +6,7 @@ import EmployerOfferings from './EmployerOfferings';
 import EmployerTeamsIntegrations from './EmployerTeamsIntegrations';
 import EmployerHiringSimple from './EmployerHiringSimple';
 import EmployerAuthCta from './EmployerAuthCta';
+import EmployerPremiumShowcase from '@/components/billing/employer-premium/EmployerPremiumShowcase';
 import TestimonialCarousel from '@/components/common/TestimonialCarousel';
 import { EMPLOYER_TESTIMONIALS } from '@/data/testimonials';
 import PageFaqSection from '@/components/support/PageFaqSection';
@@ -93,6 +94,10 @@ export default function EmployerAuthShell({ mode, children }: EmployerAuthShellP
 
       {/* ── What Hire Adda offers (employer plans grid) ── */}
       <EmployerOfferings />
+
+      {/* ── The plans' matching (20 Nov 2026): a verdict on every applicant,
+           the job coach, close fits, instant alerts, CV search by fit ── */}
+      <EmployerPremiumShowcase mode="discover" id="employer-premium" />
 
       {/* ── Teams & integrations: Connect your ATS, Webhooks & API, hiring teams ── */}
       <EmployerTeamsIntegrations />

@@ -65,6 +65,23 @@ import { isCompanyId, normaliseCompanyId } from '../utils/company-id';
 import { applicantBand, COUNTED_APPLICATION } from '../utils/applicant-band';
 import { moderationService } from './moderation.service';
 import { talentMatchingService } from './talent-matching.service';
+import {
+  activeHiringPriorities,
+  applicantsByPriorities,
+  applicationMatchScore,
+  fillApplicationScores,
+  filterSearchHits,
+  forgetRecommendations,
+  hasMatchFilters,
+  matchJobRows,
+  matchSearchHits,
+  paidCandidateVisibility,
+  rerankSearchHits,
+  type MatchSummary,
+  type SearchMatchFilters,
+} from '../matching/engine';
+import type { CoachStep } from '../matching/coach';
+import { JOB_DOC_FIELDS, JOB_MATCH_SELECT, type JobMatchRow } from '../matching/features';
 import { withLock } from '../utils/distributed-lock';
 import { unlockForPipeline, type PipelineUnlock } from './cv-unlock.service';
 import {
@@ -503,6 +520,252 @@ async function personalPrefs(userId: string): Promise<CandidateSearchPrefs | nul
     prefs.experienceYears !== null ||
     prefs.functionalArea !== null;
   return anything ? prefs : null;
+}
+
+/**
+ * The job fields the match reads (matching/features.ts JOB_MATCH_SELECT):
+ * an edit to any of them scores the job's applicants again.
+ */
+const MATCH_FIELDS = [
+  'title',
+  'roleCategory',
+  'department',
+  'skillsRequired',
+  'niceToHaveSkills',
+  'location',
+  'additionalLocations',
+  'workMode',
+  'isRemote',
+  'experienceMin',
+  'experienceMax',
+  'experienceKnown',
+  'experienceLevel',
+  'salaryMin',
+  'salaryMax',
+  'salaryType',
+  'salaryDisclosed',
+  'currency',
+  'type',
+  'jobTypeKnown',
+  'functionalArea',
+  'industry',
+  'educationRequired',
+  'specificDegrees',
+  'shiftType',
+  'noticePeriodPreference',
+  'languagesRequired',
+  'drivingLicenseRequired',
+] as const;
+
+/**
+ * Store an application's match score (0–100, as the employer reads it,
+ * matching/engine.ts) once the application exists: after the apply returns,
+ * so it never slows or blocks one. One that can't be scored keeps none.
+ */
+export function scoreApplicationLater(
+  applicationId: string,
+  profileId: string,
+  jobId: string
+): void {
+  void applicationMatchScore(profileId, jobId)
+    .then(async (score) => {
+      if (score === null) return null;
+      // Both the match as the job reads now and as it was when they applied:
+      // a later edit to the job scores the first again, never the second
+      await prisma.jobApplication.update({
+        where: { id: applicationId },
+        data: { matchScore: score, appliedMatchScore: score },
+      });
+      // A strong applicant, told at once where the job's plan has instant
+      // strong-match alerts (jobs/employer-match-alerts.ts, 20 Nov 2026)
+      const { STRONG_ALERT, queueStrongApplicant } = await import('../jobs/employer-match-alerts');
+      if (score >= STRONG_ALERT) await queueStrongApplicant(applicationId);
+      return score;
+    })
+    .catch((err) =>
+      logger.warn('Application match score failed', {
+        applicationId,
+        err: err instanceof Error ? err.message : err,
+      })
+    );
+}
+
+/** A search result with the signed-in candidate's match badge, when it has one. */
+function withMatch<T extends { id?: unknown }>(
+  job: T,
+  badges: Map<string, MatchSummary> | null
+): T {
+  const match = typeof job.id === 'string' ? badges?.get(job.id) : undefined;
+  return match ? { ...job, matchScore: match.score, match } : job;
+}
+
+/** How many of a candidate's best-match results are re-ranked by their match (6 pages of 20). */
+const RERANK_WINDOW = 120;
+
+/**
+ * A page of a candidate's search results in their best-match order: the
+ * first RERANK_WINDOW results read light (the fields scoring needs), ordered
+ * by rerankSearchHits, external jobs capped in the first ten as the search
+ * caps them, then the page's jobs read whole with the same words, so their
+ * marks and "+N more locations" come back. Total and facets are the search's.
+ * Null when the search found nothing (the usual path corrects the words) or
+ * the candidate has no profile.
+ */
+async function searchReranked(
+  keyword: string | undefined,
+  esFilters: Record<string, unknown>,
+  o: {
+    page: number;
+    limit: number;
+    skip: number;
+    userId: string;
+    personalize: CandidateSearchPrefs | null;
+    nameCompanies?: boolean;
+  }
+) {
+  const window = await searchService.searchJobs(
+    keyword,
+    { ...esFilters, from: 0, size: RERANK_WINDOW },
+    {
+      personalize: o.personalize,
+      nameCompanies: o.nameCompanies,
+      // What scoring reads, and the paid placement the order keeps
+      sourceFields: [...JOB_DOC_FIELDS, 'sourceKey', 'isPremium', 'isFeatured'],
+    }
+  );
+  if (!window.total || !window.hits.length) return null;
+  const ranked = await rerankSearchHits(o.userId, window.hits, { hasWords: !!keyword?.trim() });
+  if (!ranked) return null;
+  const byId = new Map(window.hits.map((h: any) => [h.id as string, h]));
+  const ordered = await searchService.capExternalShare(
+    ranked.order.map((id) => byId.get(id)).filter((h): h is any => !!h),
+    new Set(window.namedCompany ? [window.namedCompany.id] : [])
+  );
+  const pageIds = ordered.slice(o.skip, o.skip + o.limit).map((h: any) => h.id as string);
+  let jobs: any[] = [];
+  if (pageIds.length) {
+    const found = await searchService.searchJobs(
+      keyword,
+      { ...esFilters, ids: pageIds, from: 0, size: pageIds.length },
+      { personalize: o.personalize, nameCompanies: o.nameCompanies }
+    );
+    const cards = new Map(found.hits.map((h: any) => [h.id as string, h]));
+    jobs = pageIds.map((id) => cards.get(id)).filter(Boolean);
+  }
+  return {
+    // As the usual search answers: contacts stripped, hidden pay masked
+    jobs: jobs.map((hit: any) =>
+      withMatch(
+        maskUndisclosedSalary(maskConfidentialCompany(stripJobContacts(hit))),
+        ranked.badges
+      )
+    ),
+    pagination: {
+      total: window.total,
+      page: o.page,
+      limit: o.limit,
+      pages: Math.ceil(window.total / o.limit),
+    },
+    facets: window.facets || {},
+    // Never corrected or loosened here (that search goes the usual way)
+    search: undefined,
+    related: window.relatedSearches?.length ? window.relatedSearches : undefined,
+    // Ranked for the candidate's profile
+    personalized: true as const,
+    namedCompany: window.namedCompany ?? undefined,
+    wordsAlone: undefined,
+  };
+}
+
+/** How many of the search's results a Premium candidate's match filters read (10 pages of 20). */
+const FILTER_WINDOW = 200;
+
+/** A job with the one profile step that would lift it ("one step away"), when it has one. */
+function withStep<T extends { id?: unknown }>(job: T, steps: Map<string, CoachStep>) {
+  const step = typeof job.id === 'string' ? steps.get(job.id) : undefined;
+  return step
+    ? { ...job, oneStep: { title: step.title, detail: step.detail, projected: step.projected } }
+    : job;
+}
+
+/**
+ * A page of a Candidate Premium search kept by their match filters (20 Nov
+ * 2026; matching/engine.ts filterSearchHits): the first FILTER_WINDOW results
+ * for the words and filters, in the order asked (their best-match order when
+ * by relevance, else the search's: newest, highest pay), those their match
+ * filters keep, a page at a time with the page's jobs read whole. The total
+ * counts what was kept; `matchFiltered` says how many results were read.
+ * Null when the search found nothing or the candidate has no profile.
+ */
+async function searchMatchFiltered(
+  keyword: string | undefined,
+  esFilters: Record<string, unknown>,
+  o: {
+    page: number;
+    limit: number;
+    skip: number;
+    userId: string;
+    personalize: CandidateSearchPrefs | null;
+    nameCompanies?: boolean;
+    filters: SearchMatchFilters;
+    byFit: boolean;
+  }
+) {
+  const window = await searchService.searchJobs(
+    keyword,
+    { ...esFilters, from: 0, size: FILTER_WINDOW },
+    {
+      personalize: o.personalize,
+      nameCompanies: o.nameCompanies,
+      sourceFields: [...JOB_DOC_FIELDS, 'sourceKey', 'isPremium', 'isFeatured'],
+    }
+  );
+  if (!window.total || !window.hits.length) return null;
+  const kept = await filterSearchHits(o.userId, window.hits, {
+    hasWords: !!keyword?.trim(),
+    byFit: o.byFit,
+    filters: o.filters,
+  });
+  if (!kept) return null;
+  const byId = new Map(window.hits.map((h: any) => [h.id as string, h]));
+  const keptHits = kept.order.map((id) => byId.get(id)).filter((h): h is any => !!h);
+  // External jobs capped in the first ten, as the search caps them, in its own order too
+  const ordered = await searchService.capExternalShare(
+    keptHits,
+    new Set(window.namedCompany ? [window.namedCompany.id] : [])
+  );
+  const pageIds = ordered.slice(o.skip, o.skip + o.limit).map((h: any) => h.id as string);
+  let jobs: any[] = [];
+  if (pageIds.length) {
+    const found = await searchService.searchJobs(
+      keyword,
+      { ...esFilters, ids: pageIds, from: 0, size: pageIds.length },
+      { personalize: o.personalize, nameCompanies: o.nameCompanies }
+    );
+    const cards = new Map(found.hits.map((h: any) => [h.id as string, h]));
+    jobs = pageIds.map((id) => cards.get(id)).filter(Boolean);
+  }
+  const total = ordered.length;
+  return {
+    jobs: jobs.map((hit: any) =>
+      withStep(
+        withMatch(
+          maskUndisclosedSalary(maskConfidentialCompany(stripJobContacts(hit))),
+          kept.badges
+        ),
+        kept.steps
+      )
+    ),
+    pagination: { total, page: o.page, limit: o.limit, pages: Math.ceil(total / o.limit) },
+    facets: window.facets || {},
+    search: undefined,
+    related: window.relatedSearches?.length ? window.relatedSearches : undefined,
+    personalized: o.byFit ? (true as const) : undefined,
+    namedCompany: window.namedCompany ?? undefined,
+    wordsAlone: undefined,
+    // The match filters read the first `window` of the `searched` results
+    matchFiltered: { window: FILTER_WINDOW, searched: window.total },
+  };
 }
 
 export class JobService {
@@ -1252,7 +1515,21 @@ export class JobService {
      * `nameCompanies`: words that name a company bring its jobs first, and
      * the answer names it with its open jobs (the search page only).
      */
-    options: { correct?: boolean; personalizeFor?: string; nameCompanies?: boolean } = {}
+    options: {
+      correct?: boolean;
+      personalizeFor?: string;
+      nameCompanies?: boolean;
+      /**
+       * A signed-in candidate's user id: each job carries their match
+       * (`matchScore`, `match`: matching/engine.ts), whatever the order.
+       */
+      matchFor?: string;
+      /**
+       * A Candidate Premium's match filters (the caller checks the plan):
+       * the lowest match, only jobs they qualify for, jobs one step away.
+       */
+      matchFilters?: SearchMatchFilters;
+    } = {}
   ) {
     const page = filters.page || PAGINATION.DEFAULT_PAGE;
     const limit = filters.limit || PAGINATION.DEFAULT_LIMIT;
@@ -1288,6 +1565,53 @@ export class JobService {
         const personalize = options.personalizeFor
           ? await personalPrefs(options.personalizeFor)
           : null;
+        // A signed-in candidate's best-match order (20 Nov 2026): the first
+        // RERANK_WINDOW results for the words, ordered by how well each also
+        // fits their profile (matching/engine.ts), a page at a time. A date,
+        // pay or distance order, a deeper page, or a search that needs its
+        // words corrected searches as before.
+        const byScore = !filters.sortBy || String(filters.sortBy) === 'relevance';
+        // A Candidate Premium's match filters (20 Nov 2026): the first
+        // FILTER_WINDOW results kept by their match, in any order
+        if (options.matchFor && hasMatchFilters(options.matchFilters)) {
+          const filtered = await searchMatchFiltered(filters.keyword, esFilters, {
+            page,
+            limit,
+            skip,
+            userId: options.matchFor,
+            personalize,
+            nameCompanies: options.nameCompanies,
+            filters: options.matchFilters as SearchMatchFilters,
+            byFit: byScore && Boolean(options.personalizeFor),
+          }).catch((err) => {
+            logger.warn('Match-filtered job search failed; searching as usual', {
+              err: err instanceof Error ? err.message : err,
+            });
+            return null;
+          });
+          if (filtered) return filtered;
+        }
+        if (
+          options.matchFor &&
+          options.personalizeFor &&
+          byScore &&
+          skip + limit <= RERANK_WINDOW
+        ) {
+          const ranked = await searchReranked(filters.keyword, esFilters, {
+            page,
+            limit,
+            skip,
+            userId: options.matchFor,
+            personalize,
+            nameCompanies: options.nameCompanies,
+          }).catch((err) => {
+            logger.warn('Re-ranked job search failed; searching as usual', {
+              err: err instanceof Error ? err.message : err,
+            });
+            return null;
+          });
+          if (ranked) return ranked;
+        }
         const {
           hits,
           total,
@@ -1325,11 +1649,17 @@ export class JobService {
             : 0;
         }
 
+        // The candidate's match on each job, read from the documents found
+        // (before the masking below: hidden pay counts, unnamed)
+        const badges = options.matchFor
+          ? await matchSearchHits(options.matchFor, hits).catch(() => null)
+          : null;
+
         return {
           // Results reach the public search and job-alert emails.
           // Pay the employer didn't disclose leaves too (the index kept it to filter on)
           jobs: hits.map((hit: any) =>
-            maskUndisclosedSalary(maskConfidentialCompany(stripJobContacts(hit)))
+            withMatch(maskUndisclosedSalary(maskConfidentialCompany(stripJobContacts(hit))), badges)
           ),
           pagination: { total, page, limit, pages: Math.ceil(total / limit) },
           facets: facets || {},
@@ -1523,9 +1853,15 @@ export class JobService {
       prisma.jobPost.count({ where }),
     ]);
 
+    const badges = options.matchFor
+      ? await matchJobRows(options.matchFor, rawJobs as unknown as JobMatchRow[]).catch(() => null)
+      : null;
     const jobs = rawJobs.map(({ applications, ...job }) =>
-      maskUndisclosedSalary(
-        maskConfidentialCompany(stripJobContacts({ ...job, _hiredCount: applications.length }))
+      withMatch(
+        maskUndisclosedSalary(
+          maskConfidentialCompany(stripJobContacts({ ...job, _hiredCount: applications.length }))
+        ),
+        badges
       )
     );
 
@@ -1658,6 +1994,11 @@ export class JobService {
       });
     }
 
+    // How well they fit (matching/engine.ts), for the applicants' "Match"
+    // column and sort; their recommendations drop the job
+    scoreApplicationLater(application.id, candidate.id, jobId);
+    void forgetRecommendations(userId);
+
     // Publish Kafka event
     publishEvent(KafkaTopics.APPLICATION_SUBMITTED, application.id, {
       applicationId: application.id,
@@ -1771,10 +2112,17 @@ export class JobService {
     jobId: string,
     page: number = PAGINATION.DEFAULT_PAGE,
     limit: number = PAGINATION.DEFAULT_LIMIT,
-    status?: ApplicationStatus
+    status?: ApplicationStatus,
+    /**
+     * newest (the default), oldest, or match (20 Nov 2026, every plan): the
+     * best match first, those not scored yet last; a job whose plan has
+     * hiring priorities leans on them (matching/hiring-priorities.ts)
+     */
+    sortBy: 'newest' | 'oldest' | 'match' = 'newest'
   ) {
     const job = await prisma.jobPost.findFirst({
       where: { id: jobId, company: companyAccessWhere(userId) },
+      select: { ...JOB_MATCH_SELECT, matchPriorities: true },
     });
 
     if (!job) {
@@ -1784,34 +2132,77 @@ export class JobService {
     const cappedLimit = Math.min(limit, PAGINATION.MAX_LIMIT);
     const skip = (page - 1) * cappedLimit;
     const where = { jobId, ...(status ? { status } : {}) };
-
-    const [applications, total] = await prisma.$transaction([
-      prisma.jobApplication.findMany({
-        where,
+    const include = {
+      candidate: {
         include: {
-          candidate: {
-            include: {
-              user: {
-                select: {
-                  id: true,
-                  firstName: true,
-                  lastName: true,
-                  email: true,
-                  avatar: true,
-                },
-              },
+          user: {
+            select: {
+              id: true,
+              firstName: true,
+              lastName: true,
+              email: true,
+              avatar: true,
             },
           },
-          screeningAnswers: {
-            include: { question: true },
-          },
         },
-        orderBy: { appliedAt: 'desc' },
-        skip,
-        take: cappedLimit,
-      }),
-      prisma.jobApplication.count({ where }),
-    ]);
+      },
+      screeningAnswers: {
+        include: { question: true },
+      },
+    } satisfies Prisma.JobApplicationInclude;
+
+    // Best match with the job's hiring priorities: the order is made over all
+    // its applications, then read a page at a time
+    const priorities =
+      sortBy === 'match' ? await activeHiringPriorities(userId, job).catch(() => []) : [];
+    const leaning = priorities.length
+      ? await applicantsByPriorities(job, where, priorities).catch(() => null)
+      : null;
+
+    let applications: Array<Prisma.JobApplicationGetPayload<{ include: typeof include }>>;
+    let total: number;
+    if (leaning) {
+      const pageIds = leaning.slice(skip, skip + cappedLimit);
+      const rows = pageIds.length
+        ? await prisma.jobApplication.findMany({ where: { id: { in: pageIds } }, include })
+        : [];
+      const byId = new Map(rows.map((r) => [r.id, r]));
+      applications = pageIds
+        .map((id) => byId.get(id))
+        .filter((r): r is NonNullable<typeof r> => !!r);
+      total = leaning.length;
+    } else {
+      [applications, total] = await prisma.$transaction([
+        prisma.jobApplication.findMany({
+          where,
+          include,
+          // By match: not scored yet last (Postgres puts NULLs first in a
+          // descending order), the newest first among equals
+          orderBy:
+            sortBy === 'match'
+              ? [{ matchScore: { sort: 'desc', nulls: 'last' } }, { appliedAt: 'desc' }]
+              : { appliedAt: sortBy === 'oldest' ? 'asc' : 'desc' },
+          skip,
+          take: cappedLimit,
+        }),
+        prisma.jobApplication.count({ where }),
+      ]);
+      // Candidate Premium's "matched first": its holders lead equal scores on the page
+      if (sortBy === 'match' && applications.length > 1) {
+        const { top } = await paidCandidateVisibility();
+        const paidFirst = (a: (typeof applications)[number]) =>
+          top.has(a.candidate.userId) ? 0 : 1;
+        applications = applications
+          .map((a, i) => ({ a, i }))
+          .sort(
+            (x, y) =>
+              (y.a.matchScore ?? -1) - (x.a.matchScore ?? -1) ||
+              paidFirst(x.a) - paidFirst(y.a) ||
+              x.i - y.i
+          )
+          .map(({ a }) => a);
+      }
+    }
 
     // Strip raw R2 URLs — employers must use the signed download endpoint;
     // add each applicant's verifications ("ID verified", verified jobs)
@@ -2760,6 +3151,32 @@ export class JobService {
     }
     announceStatusWebhooks(jobId, statusBefore, updated.status, Boolean(statusPatch.publishedAt));
 
+    // What the job asks changed: its applicants' match scores are worked out
+    // again (matching/engine.ts rescoreApplications, 20 Nov 2026). Before, a
+    // score stayed as it was the day they applied, and the best-match order
+    // with it. One run per job, shortly after the last of a quick run of edits.
+    if (MATCH_FIELDS.some((field) => updateData[field] !== undefined)) {
+      import('../jobs/matching.queue')
+        .then(({ matchingQueue }) =>
+          matchingQueue.add(
+            'rescore-applications',
+            { jobId },
+            {
+              delay: 30_000,
+              deduplication: { id: `rescore-applications-${jobId}` },
+              removeOnComplete: true,
+              removeOnFail: 100,
+            }
+          )
+        )
+        .catch((err) =>
+          logger.warn('Applicant re-score could not be queued', {
+            jobId,
+            err: err instanceof Error ? err.message : err,
+          })
+        );
+    }
+
     // Replace screening questions if provided (delete all + recreate)
     if (sqInput !== undefined) {
       await prisma.screeningQuestion.deleteMany({ where: { jobId } });
@@ -3088,6 +3505,7 @@ export class JobService {
             source: 'EMPLOYER_SHORTLISTED',
           },
         });
+        scoreApplicationLater(application.id, candidateProfileId, jobId);
       }
 
       publishEvent(KafkaTopics.APPLICATION_STATUS_CHANGED, application.id, {
@@ -3173,6 +3591,7 @@ export class JobService {
             source: 'EMPLOYER_SELECTED',
           },
         });
+        scoreApplicationLater(application.id, candidateProfileId, jobId);
       }
 
       publishEvent(KafkaTopics.APPLICATION_STATUS_CHANGED, application.id, {
@@ -3245,11 +3664,13 @@ export class JobService {
       };
     }
 
+    // By match: applications not scored yet last (Postgres puts NULLs first
+    // in a descending order), the newest first among equals
     const orderBy: any =
       filters.sortBy === 'oldest'
         ? { appliedAt: 'asc' }
         : filters.sortBy === 'matchScore'
-          ? { matchScore: 'desc' }
+          ? [{ matchScore: { sort: 'desc', nulls: 'last' } }, { appliedAt: 'desc' }]
           : { appliedAt: 'desc' };
 
     const [applications, total] = await prisma.$transaction([
@@ -3278,8 +3699,25 @@ export class JobService {
       prisma.jobApplication.count({ where }),
     ]);
 
+    // Candidate Premium's "matched first" (20 Nov 2026): by match, its holders
+    // lead equal scores on the page; a better match always stays ahead
+    let ordered = applications;
+    if (filters.sortBy === 'matchScore' && applications.length > 1) {
+      const { top } = await paidCandidateVisibility();
+      const paidFirst = (a: (typeof applications)[number]) => (top.has(a.candidate.userId) ? 0 : 1);
+      ordered = applications
+        .map((a, i) => ({ a, i }))
+        .sort(
+          (x, y) =>
+            (y.a.matchScore ?? -1) - (x.a.matchScore ?? -1) ||
+            paidFirst(x.a) - paidFirst(y.a) ||
+            x.i - y.i
+        )
+        .map(({ a }) => a);
+    }
+
     return {
-      applications: await withApplicantTrust(applications),
+      applications: await withApplicantTrust(ordered),
       pagination: { total, page, limit: cappedLimit, pages: Math.ceil(total / cappedLimit) },
     };
   }
@@ -3292,13 +3730,20 @@ export class JobService {
  */
 async function withApplicantTrust<T extends { candidate: { userId: string } }>(apps: T[]) {
   const { candidateTrustFor } = await import('./candidate-trust');
-  const trust = await candidateTrustFor(apps.map((a) => a.candidate.userId)).catch(
-    () => new Map<string, never>()
-  );
+  const [trust, scores] = await Promise.all([
+    candidateTrustFor(apps.map((a) => a.candidate.userId)).catch(() => new Map<string, never>()),
+    // Match scores for applications from before they were stored (matching/engine.ts)
+    fillApplicationScores(apps as unknown as Array<Record<string, unknown>>).catch(
+      () => new Map<string, number>()
+    ),
+  ]);
   return apps.map((a) => {
     const t = trust.get(a.candidate.userId);
+    const id = (a as { id?: unknown }).id;
+    const filled = typeof id === 'string' ? scores.get(id) : undefined;
     return {
       ...a,
+      ...(filled !== undefined && { matchScore: filled }),
       candidate: {
         ...a.candidate,
         idVerified: Boolean(t?.idVerified),

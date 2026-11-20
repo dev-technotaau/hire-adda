@@ -147,8 +147,8 @@ const serviceMenuGroups: ServiceMenuGroup[] = [
     heading: 'Candidate Services',
     items: [
       {
-        label: 'Premium Profile',
-        sublabel: 'Verified badge, top visibility & profile boost',
+        label: 'Candidate Premium',
+        sublabel: 'Match Coach, instant alerts & top visibility',
         href: `${ROUTES.BILLING.PRICING_CANDIDATE}#candidate_premium`,
         icon: GraduationCap,
       },

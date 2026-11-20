@@ -77,6 +77,7 @@ import { publicJobsService, type JobSearchCompanyRef } from '@/services/public-j
 import { companyFilterSection, useEmployerChoice } from '@/components/jobs/CompanyFilterField';
 import { searchHistoryService } from '@/services/search-history.service';
 import { useAuthStore } from '@/store/auth.store';
+import { useJobMatches } from '@/hooks/use-recommendations';
 import { useDidYouMean, useSuggestLocations } from '@/hooks/use-search';
 import SearchCorrectionNotice from '@/components/ui/SearchCorrectionNotice';
 import CompanyNoJobsNotice from '@/components/job-search/CompanyNoJobsNotice';
@@ -625,6 +626,8 @@ export default function PublicJobListingShell({
   }
 
   const items = data?.items ?? [];
+  // A signed-in candidate's match on each (the listing is the same for everyone)
+  const matches = useJobMatches(items.map((job) => job.id));
   // Search insights: each page of results shown, and each job opened from it
   const openHandlers = useSearchReporting('JOBS', filters, {
     ready: Boolean(data) && !isPlaceholderData && !isLoading,
@@ -1002,6 +1005,7 @@ export default function PublicJobListingShell({
                         userLat={hasPoint ? Number(filters.latitude) : undefined}
                         userLng={hasPoint ? Number(filters.longitude) : undefined}
                         onCompanyFilter={companyFixed ? undefined : handleCompanyFilter}
+                        match={matches.get(c.data.id)}
                       />
                     </li>
                   ),

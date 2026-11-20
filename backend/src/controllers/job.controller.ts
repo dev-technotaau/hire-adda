@@ -5,6 +5,7 @@ import { revealHrContact as revealHrContactForJob } from '../services/recruiter-
 import { AppError } from '../middleware/error';
 import { picksOf } from '../lib/filter-picks';
 import type { JobStatus, ApplicationStatus } from '@prisma/client';
+import { hasMatchFilters, holdsPremium, type SearchMatchFilters } from '../matching/engine';
 
 /** Convert service result to standard PaginatedData shape */
 function toPaginatedData<T>(
@@ -118,10 +119,29 @@ export const searchJobs = async (req: Request, res: Response, next: NextFunction
     // they turned it off (?personalized=false)
     const personalizeFor =
       req.user?.role === 'CANDIDATE' && q.personalized !== 'false' ? req.user.id : undefined;
+    // Candidate Premium's match filters (20 Nov 2026): the lowest match, only
+    // jobs they qualify for, jobs one step away. Asked for without the plan,
+    // the search runs without them and says so (`matchFiltersLocked`).
+    let matchFilters: SearchMatchFilters | undefined;
+    let matchFiltersLocked = false;
+    const minMatch = Number(q.minMatch);
+    const asked: SearchMatchFilters = {
+      ...(Number.isFinite(minMatch) &&
+        minMatch > 0 && { minMatch: Math.min(95, Math.round(minMatch)) }),
+      ...(q.qualifyOnly === 'true' && { qualifyOnly: true }),
+      ...(q.oneStep === 'true' && { oneStep: true }),
+    };
+    if (req.user?.role === 'CANDIDATE' && hasMatchFilters(asked)) {
+      if (await holdsPremium(req.user.id, 'searchFilters')) matchFilters = asked;
+      else matchFiltersLocked = true;
+    }
     const result = await jobService.searchJobs(filters, {
       correct: true,
       personalizeFor,
       nameCompanies: true,
+      // Each job's match for a signed-in candidate, in any order
+      matchFor: req.user?.role === 'CANDIDATE' ? req.user.id : undefined,
+      matchFilters,
     });
 
     res.status(200).json({
@@ -140,6 +160,11 @@ export const searchJobs = async (req: Request, res: Response, next: NextFunction
         ...('wordsAlone' in result && typeof result.wordsAlone === 'number'
           ? { wordsAlone: result.wordsAlone }
           : {}),
+        // Premium match filters: how many results they read, or that they need the plan
+        ...('matchFiltered' in result && result.matchFiltered
+          ? { matchFiltered: result.matchFiltered }
+          : {}),
+        ...(matchFiltersLocked ? { matchFiltersLocked: true } : {}),
         facets: result.facets || {},
         // The Company filter's chip names the company, also on a link opened afresh
         ...(filters.employer ? { employer: await employerSummary(filters.employer) } : {}),
@@ -197,12 +222,18 @@ export const getJobApplications = async (req: Request, res: Response, next: Next
     const page = req.query.page ? Number(req.query.page) : undefined;
     const limit = req.query.limit ? Number(req.query.limit) : undefined;
     const status = req.query.status as ApplicationStatus | undefined;
+    // Newest first, oldest first, or best match (every plan, 20 Nov 2026)
+    const sortBy =
+      req.query.sortBy === 'match' || req.query.sortBy === 'oldest'
+        ? (req.query.sortBy as 'match' | 'oldest')
+        : 'newest';
     const data = await jobService.getJobApplications(
       req.user.id,
       req.params.id as string,
       page,
       limit,
-      status
+      status,
+      sortBy
     );
 
     res.status(200).json({

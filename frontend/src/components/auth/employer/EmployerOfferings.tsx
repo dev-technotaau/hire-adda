@@ -22,7 +22,7 @@ const CATEGORIES: OfferingCardData[] = [
     features: [
       'Reach lakhs of active job seekers',
       'Featured & urgent job boosts',
-      'Applicant tracking dashboard',
+      'Why each applicant fits, with a verdict',
     ],
     href: `${ROUTES.BILLING.PRICING_EMPLOYER}#employer_job_post`,
     ctaLabel: 'View plans',
@@ -34,7 +34,7 @@ const CATEGORIES: OfferingCardData[] = [
     title: 'CV Database / HireDex',
     description: 'Search and unlock verified candidate CVs from the Talent Vault.',
     features: [
-      'Advanced search & filters',
+      'Ranked by fit to your jobs',
       'Unlock candidate contact details',
       'Save searches & get alerts',
     ],

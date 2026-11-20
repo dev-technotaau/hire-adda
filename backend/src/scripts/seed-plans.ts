@@ -21,9 +21,78 @@ import {
   ResourceUnit,
 } from '@prisma/client';
 import { upsertPlanByCode } from '../services/plan.service';
-import type { CreatePlanInput } from '../types/billing.types';
+import type { CreatePlanInput, PlanFeatureDTO } from '../types/billing.types';
 import logger from '../config/logger';
 import { disconnectPrisma } from '../config/prisma';
+
+/** What a job-posting plan's CV unlocks are for (its plan page shows it under the feature) */
+const JOB_PLAN_CV_UNLOCKS =
+  "Unlock the contact details of candidates who match your live jobs, on each job's page: 1 CV unlock each. Searching the whole CV database is part of the CV Database plans.";
+
+/** The paid job plans' boosts with "matched first" (20 Nov 2026) */
+const TOP_LISTING_BOOST =
+  "Your job is placed higher in job listings, and among a candidate's equally good matches it comes first in their recommendations and alerts.";
+const TOP_SEARCH_VISIBILITY =
+  "Your jobs rank at the top of job search, and among a candidate's equally good matches they come first in their recommendations and alerts.";
+
+/**
+ * The employer plans' matching features (20 Nov 2026), one per capability,
+ * each checked by its own key (matching/engine.ts EMPLOYER_MATCHING; the CV
+ * search's fit ranking comes with CV database access). Migration
+ * 20261120150000_employer_premium_matching adds the same rows to live plans.
+ */
+const employerFeature =
+  (key: string, label: string, description: string) =>
+  (displayOrder: number): PlanFeatureDTO => ({
+    key,
+    label,
+    description,
+    kind: PlanFeatureKind.BOOLEAN,
+    included: true,
+    displayOrder,
+  });
+const EMPLOYER_MATCHING_FEATURES = {
+  breakdown: employerFeature(
+    'feature.applicant_breakdown',
+    'Applicant breakdown & verdict',
+    'Every applicant, and every profile you open, checked against your job: each requirement met, close or missing, what holds their match down, a verdict (shortlist, worth a look, a stretch, not a fit) and the one change to the job that would lift them most.'
+  ),
+  coach: employerFeature(
+    'feature.job_coach',
+    'Job coach: what limits your job',
+    'On every job and while you write one: how many people fit it strongly or well, what rules out most of those who fit on role and skills, and the changes that would reach more of them, each with how many more good matches it brings.'
+  ),
+  priorities: employerFeature(
+    'feature.hiring_priorities',
+    'Hiring priorities in every list',
+    'Say what matters most for a job (joining soon, close by, within budget, more experience, a verified identity, recently active, every must-have skill) and its applicants, matched candidates, close fits and CV search order follow it. Match scores stay the same.'
+  ),
+  closeFits: employerFeature(
+    'feature.close_fits',
+    'Close fits: one change from a good match',
+    "People your job fits a little whom one change to it (a wider experience range, a skill made nice to have, another city) would make a good match, each with that change and the score they'd reach."
+  ),
+  alerts: employerFeature(
+    'feature.strong_match_alerts',
+    'Instant alerts for strong matches',
+    'Strong matches (80%+) reach you at once instead of in the daily digest: new people who fit a live job (counts only) and strong applicants. Up to 5 a day; your quiet hours still apply.'
+  ),
+  benchmark: employerFeature(
+    'feature.job_benchmark',
+    'How your job compares',
+    'How your job compares with similar jobs at other companies on pay, experience and skills asked, applicant quality and interest, as bands. Never counts or names.'
+  ),
+  searchAlerts: employerFeature(
+    'feature.fit_search_alerts',
+    'Saved-search alerts with strong fits',
+    "Your saved searches' alerts also say how many of the new people fit one of your jobs strongly. CV Pro reads 5 saved searches, Enterprise 10."
+  ),
+  fitRanking: employerFeature(
+    'feature.cv_fit_ranking',
+    'Rank results by fit to your jobs',
+    'Order any search by how well each person fits one of your jobs, keep only those above a match you choose, and see the top reasons on every result.'
+  ),
+};
 
 const PLANS: CreatePlanInput[] = [
   // ===========================================================
@@ -46,13 +115,82 @@ const PLANS: CreatePlanInput[] = [
     highlight: true,
     badgeText: 'Most Popular',
     shortDescription:
-      'AI Resume Premium, Verified Badge, Profile Boost, Priority Support, Recruiter Contact & Call/WhatsApp HR',
+      'Match Coach, Instant Strong-Match Alerts, AI Resume Premium, Verified Badge, Profile Boost, Priority Support, Recruiter Contact & Call/WhatsApp HR',
     status: PlanStatus.ACTIVE,
     isPublic: true,
     features: [
+      // Premium matching (20 Nov 2026), listed first: one feature per
+      // capability, each checked by its own key (matching/engine.ts
+      // PREMIUM_MATCHING; priority alerts in jobs/matching.worker.ts). Live
+      // databases got these rows from migration 20261120120000.
+      {
+        key: 'feature.candidate_match_coach',
+        label: 'Match Coach on every job',
+        description:
+          'On every job: each requirement checked against your profile, what holds your match down, the steps that would raise it with the score each reaches, whether to apply, and a ready application note.',
+        kind: PlanFeatureKind.BOOLEAN,
+        included: true,
+        displayOrder: 1,
+      },
+      {
+        key: 'feature.candidate_priority_alerts',
+        label: 'Instant alerts for strong matches',
+        description:
+          'Jobs that fit you 70% or more reach you right away, in the app, by push, email and WhatsApp, instead of in the once-a-day digest. Up to 3 a day; your quiet hours still apply.',
+        kind: PlanFeatureKind.BOOLEAN,
+        included: true,
+        displayOrder: 2,
+      },
+      {
+        key: 'feature.candidate_one_step_jobs',
+        label: 'Jobs one step from a good match',
+        description:
+          'Jobs you fit a little that one true change to your profile would make a good match (60% or more), each with that change and the score it would reach.',
+        kind: PlanFeatureKind.BOOLEAN,
+        included: true,
+        displayOrder: 3,
+      },
+      {
+        key: 'feature.candidate_skill_gaps',
+        label: 'Skill gaps for your target role',
+        description:
+          "The skills the open jobs for your target role ask for most that you don't list, how often each is asked, and how many more jobs each would make a good match.",
+        kind: PlanFeatureKind.BOOLEAN,
+        included: true,
+        displayOrder: 4,
+      },
+      {
+        key: 'feature.candidate_smart_ranking',
+        label: 'Your priorities in every list',
+        description:
+          'Say what matters most (pay, remote, close to you, a step up, using your skills, the newest jobs, easy apply) and your recommendations and search order follow it. Your match scores stay the same.',
+        kind: PlanFeatureKind.BOOLEAN,
+        included: true,
+        displayOrder: 5,
+      },
+      {
+        key: 'feature.candidate_search_filters',
+        label: 'Search by match & jobs you qualify for',
+        description:
+          'Filter your job search by match (60%, 70% or 80% and up), by the jobs you qualify for, and by jobs one step away.',
+        kind: PlanFeatureKind.BOOLEAN,
+        included: true,
+        displayOrder: 6,
+      },
+      {
+        key: 'feature.candidate_applicant_standing',
+        label: 'How you compare among applicants',
+        description:
+          "Where your match sits among a job's applicants: top 10%, top 25%, top half or lower half. Never a count.",
+        kind: PlanFeatureKind.BOOLEAN,
+        included: true,
+        displayOrder: 7,
+      },
       {
         key: 'feature.candidate_ai_resume_premium',
         label: 'AI Resume Premium',
+        description:
+          '4 premium resume templates (Modern, Executive, Minimal and Tech) beyond the free Classic one, each laid out from your profile.',
         kind: PlanFeatureKind.BOOLEAN,
         included: true,
         displayOrder: 10,
@@ -62,6 +200,8 @@ const PLANS: CreatePlanInput[] = [
         // from migration 20261008150000. See resume-parse-quota.service.
         key: 'feature.resume_parse',
         label: '5 AI Resume Parses a Month',
+        description:
+          '5 AI resume parses a month to fill your profile from your resume (1 a month on the free plan).',
         kind: PlanFeatureKind.COUNTABLE,
         countableLimit: 5,
         included: true,
@@ -70,6 +210,8 @@ const PLANS: CreatePlanInput[] = [
       {
         key: 'feature.candidate_verified_badge',
         label: 'Verified Badge',
+        description:
+          'The Verified badge on your profile, applications and search results, once your ID is verified (a free, one-time check).',
         kind: PlanFeatureKind.BOOLEAN,
         included: true,
         displayOrder: 20,
@@ -77,6 +219,8 @@ const PLANS: CreatePlanInput[] = [
       {
         key: 'feature.candidate_profile_boost',
         label: '7 Days Profile Boost',
+        description:
+          '7 days of Profile Boost, started when you choose: your profile rises in recruiter searches while it runs.',
         kind: PlanFeatureKind.COUNTABLE,
         countableLimit: 7,
         included: true,
@@ -85,13 +229,18 @@ const PLANS: CreatePlanInput[] = [
       {
         key: 'feature.whatsapp_priority',
         label: 'Priority WhatsApp Support',
+        description: 'Priority support over WhatsApp from the Hire Adda team.',
         kind: PlanFeatureKind.BOOLEAN,
         included: true,
         displayOrder: 40,
       },
       {
+        // Also "matched first": Premium leads equal fits on employers' lists
+        // (matching/engine.ts paidCandidateVisibility, 20 Nov 2026)
         key: 'feature.candidate_top_visibility',
-        label: 'Top Visibility',
+        label: 'Top visibility & matched first',
+        description:
+          "Top of recruiter searches for your skills, and ahead of equal fits wherever employers see their matches: a job's matched candidates, their recommendations and applicant lists.",
         kind: PlanFeatureKind.BOOLEAN,
         included: true,
         displayOrder: 50,
@@ -102,6 +251,8 @@ const PLANS: CreatePlanInput[] = [
         // The recruiter's contact in an application once shortlisted.
         key: 'feature.recruiter_contact',
         label: 'Recruiter contact when shortlisted',
+        description:
+          "The recruiter's name, designation, email and phone in your application once you're shortlisted, where the employer shares them.",
         kind: PlanFeatureKind.BOOLEAN,
         included: true,
         displayOrder: 60,
@@ -110,6 +261,8 @@ const PLANS: CreatePlanInput[] = [
         // "Call HR" / "WhatsApp HR" on walk-in, urgent and entry-level jobs.
         key: 'feature.direct_hr_contact',
         label: 'Call or WhatsApp HR directly',
+        description:
+          'Call HR or WhatsApp HR directly on the walk-in, urgent and entry-level jobs that offer it.',
         kind: PlanFeatureKind.BOOLEAN,
         included: true,
         displayOrder: 70,
@@ -204,7 +357,7 @@ const PLANS: CreatePlanInput[] = [
     hsnCode: '998314',
     validityDays: 15,
     displayOrder: 20,
-    shortDescription: 'Top listing boost + 10 CV unlocks',
+    shortDescription: 'Applicant breakdown, job coach, top listing boost + 10 CV unlocks',
     status: PlanStatus.ACTIVE,
     isPublic: true,
     features: [
@@ -232,16 +385,25 @@ const PLANS: CreatePlanInput[] = [
         included: true,
         displayOrder: 30,
       },
+      // The job plans' matching (20 Nov 2026, matching/engine.ts EMPLOYER_MATCHING)
+      EMPLOYER_MATCHING_FEATURES.breakdown(31),
+      EMPLOYER_MATCHING_FEATURES.coach(32),
+      EMPLOYER_MATCHING_FEATURES.priorities(33),
       {
         key: 'feature.top_listing_boost',
-        label: 'Top Listing Boost',
+        label: 'Top Listing Boost & matched first',
+        description: TOP_LISTING_BOOST,
         kind: PlanFeatureKind.BOOLEAN,
         included: true,
         displayOrder: 40,
       },
       {
+        // Spent on the candidates matching the company's live jobs, on each
+        // job's page: the plan has no CV database search (19 Nov 2026; it
+        // was "10 Database CV Access", migration job_plan_cv_unlock_labels)
         key: 'feature.cv_unlock',
-        label: '10 Database CV Access',
+        label: '10 CV Unlocks for Candidates Matching Your Jobs',
+        description: JOB_PLAN_CV_UNLOCKS,
         kind: PlanFeatureKind.COUNTABLE,
         countableLimit: 10,
         included: true,
@@ -294,7 +456,8 @@ const PLANS: CreatePlanInput[] = [
     displayOrder: 30,
     highlight: true,
     badgeText: 'Best Value',
-    shortDescription: '3 job posts, unlimited applications, 20 CV unlocks, urgent badge',
+    shortDescription:
+      '3 job posts, job coach, close fits, instant strong-match alerts, 20 CV unlocks',
     status: PlanStatus.ACTIVE,
     isPublic: true,
     features: [
@@ -314,9 +477,19 @@ const PLANS: CreatePlanInput[] = [
         included: true,
         displayOrder: 20,
       },
+      // The job plans' matching (20 Nov 2026, matching/engine.ts EMPLOYER_MATCHING)
+      EMPLOYER_MATCHING_FEATURES.breakdown(21),
+      EMPLOYER_MATCHING_FEATURES.coach(22),
+      EMPLOYER_MATCHING_FEATURES.closeFits(23),
+      EMPLOYER_MATCHING_FEATURES.alerts(24),
+      EMPLOYER_MATCHING_FEATURES.benchmark(25),
+      EMPLOYER_MATCHING_FEATURES.priorities(26),
       {
+        // As on Standard: the candidates matching the company's live jobs
+        // (was "Access to 20 Database CVs")
         key: 'feature.cv_unlock',
-        label: 'Access to 20 Database CVs',
+        label: '20 CV Unlocks for Candidates Matching Your Jobs',
+        description: JOB_PLAN_CV_UNLOCKS,
         kind: PlanFeatureKind.COUNTABLE,
         countableLimit: 20,
         included: true,
@@ -324,7 +497,8 @@ const PLANS: CreatePlanInput[] = [
       },
       {
         key: 'feature.top_search_visibility',
-        label: 'Top Search Visibility',
+        label: 'Top Search Visibility & matched first',
+        description: TOP_SEARCH_VISIBILITY,
         kind: PlanFeatureKind.BOOLEAN,
         included: true,
         displayOrder: 40,
@@ -393,7 +567,7 @@ const PLANS: CreatePlanInput[] = [
     hsnCode: '998314',
     validityDays: 15,
     displayOrder: 10,
-    shortDescription: '200 CV unlocks + 500 search results',
+    shortDescription: '200 CV unlocks + 500 search results, ranked by fit to your jobs',
     status: PlanStatus.ACTIVE,
     isPublic: true,
     features: [
@@ -404,6 +578,7 @@ const PLANS: CreatePlanInput[] = [
         included: true,
         displayOrder: 5,
       },
+      EMPLOYER_MATCHING_FEATURES.fitRanking(7),
       {
         key: 'feature.cv_unlock',
         label: 'Access to 200 Database CVs',
@@ -474,7 +649,7 @@ const PLANS: CreatePlanInput[] = [
     displayOrder: 20,
     highlight: true,
     badgeText: 'Recommended',
-    shortDescription: '500 CV unlocks + advanced filters + contact details',
+    shortDescription: '500 CV unlocks, advanced & match filters, close fits, contact details',
     status: PlanStatus.ACTIVE,
     isPublic: true,
     features: [
@@ -485,6 +660,11 @@ const PLANS: CreatePlanInput[] = [
         included: true,
         displayOrder: 5,
       },
+      EMPLOYER_MATCHING_FEATURES.fitRanking(7),
+      EMPLOYER_MATCHING_FEATURES.breakdown(31),
+      EMPLOYER_MATCHING_FEATURES.closeFits(32),
+      EMPLOYER_MATCHING_FEATURES.priorities(33),
+      EMPLOYER_MATCHING_FEATURES.searchAlerts(34),
       {
         key: 'feature.cv_unlock',
         label: 'Access to 500 Database CVs',
@@ -574,6 +754,11 @@ const PLANS: CreatePlanInput[] = [
         included: true,
         displayOrder: 5,
       },
+      EMPLOYER_MATCHING_FEATURES.fitRanking(7),
+      EMPLOYER_MATCHING_FEATURES.breakdown(21),
+      EMPLOYER_MATCHING_FEATURES.closeFits(22),
+      EMPLOYER_MATCHING_FEATURES.priorities(23),
+      EMPLOYER_MATCHING_FEATURES.searchAlerts(24),
       {
         key: 'feature.cv_unlock_unlimited',
         label: '1000+ CV Access / Custom',

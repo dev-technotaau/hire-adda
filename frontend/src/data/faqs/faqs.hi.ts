@@ -85,7 +85,7 @@ const HI_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'candidate-premium-benefits': {
     question: 'Candidate Premium (₹199) में क्या-क्या शामिल है?',
     answer:
-      '₹199 (एक-बार) में Candidate Premium पाँच ठोस लाभ देता है: AI Resume Premium (4 paid templates ऑटो-formatting के साथ), प्रोफ़ाइल पर Verified Badge, 7 दिन का Profile Boost (recruiter searches में सबसे ऊपर), Priority WhatsApp सहायता (+91 80540 50551 पर chat, आम तौर पर 30 मिनट के भीतर जवाब), और आपके कौशल से संबंधित candidate searches में Top Visibility रैंकिंग। प्लान 30 दिन के लिए मान्य है।',
+      'Candidate Premium ₹199 (एक-बार) में 30 दिनों के लिए मिलता है। इसमें ऐसी matching है जो आपको समझती है: हर job पर Match Coach (आपकी प्रोफ़ाइल से हर requirement की जाँच, आपका match किस वजह से कम है, कौन-से steps उसे बढ़ाएँगे और हर step से score कितना होगा, apply करें या नहीं, और तैयार application note), good match से एक step दूर की jobs, आपके target role के skill gaps, हर list में आपकी priorities, match से और उन jobs से search जिनके लिए आप qualify करते हैं, और job के applicants में आपकी स्थिति। सबसे पहले खबर: 70% या उससे अधिक fit होने वाली jobs तुरंत app, push, email और WhatsApp पर (दिन में 3 तक, quiet hours का ध्यान रखते हुए)। सबसे पहले दिखें: recruiter searches में Top Visibility, employers की lists में बराबर fit वालों से आगे, 7 दिन का Profile Boost और Verified Badge (ID verify होने पर)। AI Resume Premium (4 premium templates) और हर महीने 5 AI resume parses, साथ ही hiring करने वालों से सीधी बात: shortlist होने पर recruiter का contact, जिन jobs पर यह सुविधा है वहाँ Call या WhatsApp HR, और Priority WhatsApp सहायता (+91 80540 50551 पर chat)।',
   },
   'whatsapp-support-channel': {
     question: 'WhatsApp सहायता से कैसे संपर्क करें?',
@@ -125,12 +125,17 @@ const HI_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'employer-free-plan': {
     question: 'Free Job Post प्लान (₹0) में क्या मिलता है?',
     answer:
-      'Free प्लान में 1 जॉब पोस्ट 7 दिनों तक लाइव, अधिकतम 50 एप्लिकेशन, 1 स्थान, बेसिक कैंडिडेट डैशबोर्ड एक्सेस और स्टैंडर्ड लिस्टिंग विज़िबिलिटी मिलती है। employer onboarding पूरा होने पर यह स्वतः मिलता है — कार्ड की ज़रूरत नहीं। नवीनीकरण भुगतान के साथ है; validity बढ़ाने, application cap बढ़ाने और CV-database access पाने के लिए कभी भी Standard (₹499) या Premium (₹999) में अपग्रेड कर सकते हैं।',
+      'Free प्लान में 1 जॉब पोस्ट 7 दिनों तक लाइव, अधिकतम 50 एप्लिकेशन, 1 स्थान, बेसिक कैंडिडेट डैशबोर्ड एक्सेस और स्टैंडर्ड लिस्टिंग विज़िबिलिटी मिलती है। हर आवेदक का match उसके मुख्य कारणों और सबसे बड़ी कमी के साथ दिखता है, आप आवेदकों को best match के क्रम में देख सकते हैं, और job coach बताता है कि आपकी जॉब को सबसे ज़्यादा क्या सीमित कर रहा है। employer onboarding पूरा होने पर यह स्वतः मिलता है — कार्ड की ज़रूरत नहीं। नवीनीकरण भुगतान के साथ है; लंबी validity, ज़्यादा application cap, आपकी जॉब से मेल खाते लोगों के लिए CV unlocks, और पूरा applicant breakdown व job coach पाने के लिए कभी भी Standard (₹499) या Premium (₹999) में अपग्रेड करें।',
   },
   'employer-cv-database': {
     question: 'CV Database (Talent Vault) क्या है और कैसे काम करता है?',
     answer:
-      'CV Database हर candidate प्रोफ़ाइल की searchable index है। कौशल, स्थान, अनुभव, salary, last-active, education आदि से फ़िल्टर करें। हर प्लान निश्चित संख्या में "CV unlocks" देता है — किसी candidate के संपर्क विवरण (ईमेल + फ़ोन) देखने पर एक unlock खर्च होता है। सर्च मुफ़्त है; केवल contact जानकारी रिवील करने पर खर्च। CV Lite = 200 unlocks, CV Pro = 500, CV Enterprise = 1000+ (कस्टम)।',
+      'CV Database उन कैंडिडेट प्रोफ़ाइलों का सर्च करने योग्य इंडेक्स है जिन्हें employers ढूँढ सकते हैं। skills, location, experience, salary, last-active, education आदि से फ़िल्टर करें, और किसी भी सर्च को इस आधार पर क्रम दें कि हर व्यक्ति आपकी किसी जॉब से कितना मेल खाता है — minimum-match फ़िल्टर और हर रिज़ल्ट पर मुख्य कारणों के साथ। हर प्लान में तय संख्या में "CV unlocks" मिलते हैं — किसी कैंडिडेट का संपर्क (ईमेल + फ़ोन) देखने पर एक unlock खर्च होता है। CV Lite = 200 unlocks, CV Pro = 500, CV Enterprise = 1000+ (custom)। CV Pro और Enterprise में advanced filters, हर प्रोफ़ाइल पर पूरा breakdown, every-must-have और close-fit फ़िल्टर, आपकी जॉब की hiring priorities के अनुसार क्रम, और strong fits गिनने वाले saved-search alerts मिलते हैं।',
+  },
+  'employer-matching-plans': {
+    question: 'Standard और Premium जॉब प्लान matching में क्या जोड़ते हैं?',
+    answer:
+      'हर प्लान में हर आवेदक का match उसके मुख्य कारणों के साथ दिखता है। Standard (₹499) में पूरा applicant breakdown मिलता है — हर requirement पूरी, लगभग पूरी या अधूरी, एक verdict, और जॉब में वह एक बदलाव जो उन्हें सबसे ज़्यादा ऊपर ले जाए — साथ ही job coach (आपकी जॉब को क्या सीमित करता है और कौन से बदलाव ज़्यादा लोगों तक पहुँचेंगे, हर एक के स्कोर के साथ) और hiring priorities, जो आपके आवेदकों और matches को आपके हिसाब से क्रम देती हैं। Premium (₹999) में close fits (वे लोग जो जॉब में एक बदलाव से अच्छे match बन जाएँ), 80%+ matches के लिए तुरंत alerts, समान जॉब्स से तुलना (सिर्फ़ bands में, कभी नाम नहीं), और बराबर fit वाले कैंडिडेट matches में आपकी जॉब सबसे पहले — ये भी मिलते हैं। Standard या Premium पर पोस्ट की गई जॉब को ये सुविधाएँ उसके पूरे समय तक मिलती हैं।',
   },
   'employer-applications-cap': {
     question: 'मेरी जॉब का applications cap पूरा होने पर क्या होता है?',
@@ -290,7 +295,7 @@ const HI_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'candidate-resume-templates': {
     question: 'Candidate Premium में कौन-से resume templates शामिल हैं?',
     answer:
-      'Premium डिफ़ॉल्ट free के अलावा 4 paid templates unlock करता है: Modern Minimal (साफ़ two-column), Executive Classic (single-column पारंपरिक), Creative Bold (design / marketing roles के लिए colour accents), और ATS Pro (applicant-tracking-system parsing के लिए optimized)। प्रत्येक template आपके मौजूदा प्रोफ़ाइल डेटा को auto-format करता है — कोई re-typing नहीं। खरीदने से पहले सभी 5 (1 free + 4 premium) देख सकते हैं; non-premium users paid previews पर watermark देखते हैं।',
+      'Premium मुफ़्त Classic template के अलावा 4 premium templates unlock करता है: Modern, Executive, Minimal और Tech। हर template आपके मौजूदा प्रोफ़ाइल डेटा से अपने-आप तैयार होता है — कोई re-typing नहीं। खरीदने से पहले सभी 5 (1 free + 4 premium) देख सकते हैं; non-premium users premium previews पर watermark देखते हैं।',
   },
   'candidate-saved-jobs': {
     question: 'Saved jobs कैसे काम करते हैं?',

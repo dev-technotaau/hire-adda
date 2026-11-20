@@ -70,6 +70,8 @@ import {
   jobCompanyRef,
 } from '@/components/jobs/CompanyFilterTrigger';
 import type { JobSearchCompanyRef } from '@/services/public-jobs.service';
+import MatchBadge from '@/components/matching/MatchBadge';
+import type { MatchSummary } from '@/types/match';
 
 /**
  * The public JobCard accepts a relaxed Job shape — server-side
@@ -163,6 +165,8 @@ interface Props {
    * its jobs. Left out elsewhere, where they are plain.
    */
   onCompanyFilter?: (company: JobSearchCompanyRef) => void;
+  /** A signed-in candidate's match on it ("86% match"), when known */
+  match?: MatchSummary;
 }
 
 function isPostedWithin(postedAt: string, hours: number): boolean {
@@ -184,6 +188,7 @@ export default function PublicJobCard({
   userLat,
   userLng,
   onCompanyFilter,
+  match,
 }: Props) {
   // The company its logo and name can filter the listing to
   const companyRef = onCompanyFilter ? jobCompanyRef(job) : null;
@@ -294,6 +299,15 @@ export default function PublicJobCard({
                   <Flame className="h-2.5 w-2.5" />
                   Hot
                 </span>
+              )}
+              {match && (
+                <MatchBadge
+                  score={match.score}
+                  label={match.label}
+                  reasons={match.reasons}
+                  gaps={match.gaps}
+                  size="xs"
+                />
               )}
             </div>
 

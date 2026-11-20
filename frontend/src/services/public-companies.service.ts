@@ -3,6 +3,7 @@
  */
 import api from '@/lib/api';
 import type { SearchCorrection } from '@/types/search';
+import type { CompanyFit } from '@/types/match';
 import type { TopJobProfile } from '@/types/review';
 import type { IndustryOption } from './public-jobs.service';
 
@@ -26,6 +27,8 @@ export interface PublicCompanyCardData {
   totalReviews?: number;
   /** A search result's matches (name, tagline, industry, a passage of the description) */
   _highlight?: Record<string, string[] | undefined>;
+  /** A signed-in candidate's "Best fit for you": how its open jobs fit them */
+  fit?: CompanyFit;
 }
 
 interface BackendEnvelope<T> {

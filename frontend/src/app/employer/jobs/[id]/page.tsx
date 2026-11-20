@@ -37,6 +37,10 @@ import Tag from '@/components/ui/Tag';
 import Tooltip from '@/components/ui/Tooltip';
 import JobContactVisibility from '@/components/jobs/JobContactVisibility';
 import JobMatchedCandidates from '@/components/jobs/JobMatchedCandidates';
+import JobCoachCard from '@/components/matching/employer/JobCoachCard';
+import HiringPrioritiesCard from '@/components/matching/employer/HiringPrioritiesCard';
+import JobBenchmarkCard from '@/components/matching/employer/JobBenchmarkCard';
+import CloseFitsPanel from '@/components/matching/employer/CloseFitsPanel';
 import JobReviewBanner from '@/components/jobs/JobReviewBanner';
 import JobReviewStatus from '@/components/jobs/JobReviewStatus';
 import JobShareButton from '@/components/jobs/JobShareButton';
@@ -112,7 +116,9 @@ export default function JobDetailPage() {
     enabled: !!id && canSeeApplicants,
   });
 
-  const { data: aiCandidatesData } = useRecommendedCandidates(canSearchCandidates ? id : '');
+  const { data: aiCandidatesData, isSuccess: aiCandidatesLoaded } = useRecommendedCandidates(
+    canSearchCandidates ? id : '',
+  );
   const aiCandidates = canSearchCandidates ? aiCandidatesData?.data || [] : [];
 
   const deactivateMutation = useMutation({
@@ -632,10 +638,13 @@ export default function JobDetailPage() {
         </Card>
 
         {/* Candidates matching the job, right under its pipeline (9 Nov 2026: it
-            sat at the very bottom): where a job-posting plan's CV unlocks are spent */}
+            sat at the very bottom): where a job-posting plan's CV unlocks are spent.
+            A live job with none yet still says so (19 Nov 2026) */}
         <JobMatchedCandidates
           jobId={id}
           candidates={aiCandidates}
+          live={job.status === 'OPEN'}
+          loaded={canSearchCandidates && aiCandidatesLoaded}
           searchHref={`${ROUTES.EMPLOYER.CANDIDATES}?${(() => {
             const params = new URLSearchParams();
             if (job.skillsRequired?.length) params.set('skills', job.skillsRequired.join(','));
@@ -653,6 +662,20 @@ export default function JobDetailPage() {
             return params.toString();
           })()}`}
         />
+
+        {/* The job plans' matching (20 Nov 2026): the job coach, what matters
+            most for the job, how it compares, and its close fits. Each says
+            itself what the plan gets. */}
+        <div className="grid gap-6 lg:grid-cols-3">
+          <div className="lg:col-span-2">
+            <JobCoachCard jobId={id} />
+          </div>
+          <div className="space-y-6">
+            <HiringPrioritiesCard jobId={id} canEdit={canManageJobs} />
+            {job.status === 'OPEN' && <JobBenchmarkCard jobId={id} />}
+          </div>
+        </div>
+        {canSearchCandidates && job.status === 'OPEN' && <CloseFitsPanel jobId={id} />}
 
         {/* Job Details */}
         <div className="grid gap-6 lg:grid-cols-3">

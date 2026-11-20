@@ -25,6 +25,18 @@ import {
   verifiedBadgeHolders,
   type VerifiedEmployment,
 } from './candidate-trust';
+import {
+  hasCandidateMatchFilters,
+  rankCandidatesForEmployer,
+  rankCandidatesForJob,
+  type CandidateMatchFilters,
+} from '../matching/engine';
+import type { HiringPriority } from '../matching/hiring-priorities';
+
+/** How many of a search's results are ordered by fit for a job (5 pages of 20). */
+const RANK_WINDOW = 100;
+/** The results the CV search's match filters read (20 Nov 2026). */
+const FILTER_WINDOW = 200;
 
 export class CandidateService {
   /**
@@ -438,8 +450,27 @@ export class CandidateService {
     /**
      * `correct`: a search that finds nothing is retried with the words
      * corrected, else any of them (the search page; never digests).
+     * `rankForJob`: one of the searcher's jobs (checked by the caller): in the
+     * best-match order, the first RANK_WINDOW results are ordered by how well
+     * they fit it (matching/engine.ts), each carrying that match (20 Nov 2026)
      */
-    options: { correct?: boolean } = {}
+    options: {
+      correct?: boolean;
+      rankForJob?: string;
+      /**
+       * An employer (user id): with no job picked, the best-match order
+       * follows how candidates fit its live jobs (20 Nov 2026)
+       */
+      rankForEmployer?: string;
+      /**
+       * The CV search's match tools the searcher's plan allows (20 Nov 2026,
+       * matching/engine.ts CandidateMatchFilters): kept over the first
+       * FILTER_WINDOW results for the words, whatever the order
+       */
+      matchFilters?: CandidateMatchFilters;
+      /** The picked job's hiring priorities, when the plan has them */
+      hiringPriorities?: HiringPriority[];
+    } = {}
   ) {
     const page = filters.page || PAGINATION.DEFAULT_PAGE;
     const cappedLimit = Math.min(filters.limit || PAGINATION.DEFAULT_LIMIT, PAGINATION.MAX_LIMIT);
@@ -577,20 +608,103 @@ export class CandidateService {
     );
     if (query || hasSearchCriteria) {
       try {
-        const { hits, total, facets, correctedQuery, originalQuery, relaxed } =
-          await searchService.searchCandidates(
-            query || filters.keyword,
+        // "Best fit for <job>": the first RANK_WINDOW results by the words,
+        // ordered by their fit for the job; a page of them is shown (and
+        // only that page uses search results). Another order, or a deeper
+        // page, searches as before.
+        // Without a job picked, an employer's best-match order follows its
+        // live jobs the same way (the best of them for each candidate)
+        // Match filters (20 Nov 2026) read a wider window, in any order
+        const canRank = Boolean(options.rankForJob || options.rankForEmployer);
+        const filtering = canRank && hasCandidateMatchFilters(options.matchFilters);
+        const window = filtering ? FILTER_WINDOW : RANK_WINDOW;
+        const fitOrder = !filters.sortBy || filters.sortBy === 'relevance';
+        const byFit = (filtering || fitOrder) && skip + cappedLimit <= window && canRank;
+        const searched = await searchService.searchCandidates(
+          query || filters.keyword,
+          {
+            ...filters,
+            from: byFit ? 0 : skip,
+            size: byFit ? window : cappedLimit,
+            hiddenFromCompany: hiddenFromCompany ?? undefined,
+            // Private profiles and those with the resume search off
+            discoverableOnly: !isPrivilegedSearcher,
+            onlyUserIds,
+          },
+          { correct: options.correct }
+        );
+        const { total, facets, correctedQuery, originalQuery, relaxed } = searched;
+        let hits = searched.hits;
+        type RankedHit = { userId?: string; _score?: number };
+        const userIds = (hits as RankedHit[])
+          .map((h) => h.userId)
+          .filter((id): id is string => !!id);
+        // The search's own scores (its words, paid weights) go into the blend
+        const rankOpts = {
+          scores: new Map(
+            (hits as RankedHit[])
+              .filter((h) => h.userId)
+              .map((h) => [h.userId as string, Number(h._score) || 0])
+          ),
+          hasWords: Boolean((query || filters.keyword || '').trim()),
+        };
+        const matchFilters = filtering ? options.matchFilters : undefined;
+        // Each ranked candidate's match, the job it's for, and (a close fit) its change
+        let ranking: {
+          order: string[];
+          matches: Map<
+            string,
             {
-              ...filters,
-              from: skip,
-              size: cappedLimit,
-              hiddenFromCompany: hiddenFromCompany ?? undefined,
-              // Private profiles and those with the resume search off
-              discoverableOnly: !isPrivilegedSearcher,
-              onlyUserIds,
-            },
-            { correct: options.correct }
-          );
+              match: unknown;
+              job: { id: string; title: string };
+              closeFit?: { title: string; projected: number };
+            }
+          >;
+          filtered: boolean;
+        } | null = null;
+        if (byFit && options.rankForJob) {
+          const forJob = await rankCandidatesForJob(options.rankForJob, userIds, {
+            ...rankOpts,
+            filters: matchFilters,
+            priorities: options.hiringPriorities,
+          }).catch(() => null);
+          if (forJob) {
+            ranking = {
+              order: forJob.order,
+              matches: new Map(
+                [...forJob.matches].map(([id, match]) => [
+                  id,
+                  { match, job: forJob.job, closeFit: forJob.closeFits.get(id) },
+                ])
+              ),
+              filtered: forJob.filtered,
+            };
+          }
+        } else if (byFit && options.rankForEmployer) {
+          ranking = await rankCandidatesForEmployer(options.rankForEmployer, userIds, {
+            ...rankOpts,
+            minMatch: matchFilters?.minMatch,
+          }).catch(() => null);
+        }
+        // Filtered in the search's own order (newest, recently active…): the
+        // kept ones as the search had them
+        if (ranking?.filtered && !fitOrder) {
+          const kept = new Set(ranking.order);
+          ranking.order = userIds.filter((id) => kept.has(id));
+        }
+        if (byFit) {
+          if (ranking) {
+            const byUser = new Map((hits as RankedHit[]).map((h) => [h.userId, h]));
+            hits = ranking.order
+              .slice(skip, skip + cappedLimit)
+              .map((id) => byUser.get(id))
+              .filter((h): h is NonNullable<typeof h> => !!h) as typeof hits;
+          } else {
+            hits = hits.slice(skip, skip + cappedLimit);
+          }
+        }
+        // The match filters keep part of the window: its count is the total
+        const matchKept = ranking?.filtered ? ranking.order.length : null;
 
         // The ES `_source` doesn't carry the profile image, so the hit
         // serialiser returns user.avatar = null and every result card falls
@@ -619,7 +733,8 @@ export class CandidateService {
 
         // Plan-level result cap — if the searcher's plan limits
         // SEARCH_RESULT, clamp total + pages so they can't paginate past it.
-        const cappedTotal = resultCap !== null ? Math.min(total, resultCap) : total;
+        const shownTotal = matchKept ?? total;
+        const cappedTotal = resultCap !== null ? Math.min(shownTotal, resultCap) : shownTotal;
 
         // A search page's words that found nothing: how many profiles they
         // find alone, with none of the searcher's filters but the same
@@ -653,7 +768,22 @@ export class CandidateService {
             : 0;
         }
         return {
-          candidates: enrichedHits,
+          // Ranked by fit: each carries their match, and the job it's for
+          candidates: ranking
+            ? enrichedHits.map((c: any) => {
+                const found = ranking.matches.get(c.userId);
+                return found
+                  ? {
+                      ...c,
+                      match: found.match,
+                      matchedJob: found.job,
+                      ...(found.closeFit ? { closeFit: found.closeFit } : {}),
+                    }
+                  : c;
+              })
+            : enrichedHits,
+          // The match filters kept these from the first FILTER_WINDOW results
+          matchFiltered: matchKept !== null ? { window: FILTER_WINDOW } : undefined,
           pagination: {
             total: cappedTotal,
             page,

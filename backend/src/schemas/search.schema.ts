@@ -71,6 +71,14 @@ export const searchJobsSchema = z.object({
     sortBy: z.enum(['relevance', 'date', 'salary', 'distance']).optional(),
     // "false": a signed-in candidate's results without personal ranking
     personalized: z.enum(['true', 'false']).optional(),
+    // Candidate Premium's match filters (20 Nov 2026): the lowest match, only
+    // jobs they qualify for, jobs one profile step away
+    minMatch: z
+      .string()
+      .regex(/^\d{1,2}$/, { error: 'Invalid match' })
+      .optional(),
+    qualifyOnly: z.enum(['true', 'false']).optional(),
+    oneStep: z.enum(['true', 'false']).optional(),
 
     // Pagination
     page: z.string().optional(),

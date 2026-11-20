@@ -15,12 +15,14 @@ import { generateMetadata as buildMetadata } from '@/components/common/SEO';
 import { breadcrumbSchema, collectionPageSchema, graph, productSchema } from '@/lib/json-ld';
 import { GraduationCap } from 'lucide-react';
 import FunnelStepMarker from '@/components/analytics/FunnelStepMarker';
+import CandidatePremiumShowcase from '@/components/billing/candidate-premium/CandidatePremiumShowcase';
+import PremiumComparison from '@/components/billing/candidate-premium/PremiumComparison';
 
 const PAGE_DESCRIPTION =
-  'Stand out to recruiters with Hire Adda Candidate Premium — AI Resume, Verified Badge, 7-day Profile Boost, Top Visibility & Priority WhatsApp support.';
+  'Hire Adda Candidate Premium: a Match Coach on every job, instant alerts for strong matches, top visibility, a Verified Badge, Profile Boost, AI Resume Premium and a direct line to recruiters.';
 
 export const metadata: Metadata = buildMetadata({
-  title: 'Candidate Premium — Verified Badge, Profile Boost & Top Visibility',
+  title: 'Candidate Premium — Match Coach, Instant Alerts & Top Visibility',
   description: PAGE_DESCRIPTION,
   url: '/pricing/candidate',
 });
@@ -91,9 +93,9 @@ export default async function CandidatePricingPage({
               Stand out and get hired faster
             </h1>
             <p className="mt-5 text-lg text-[var(--text-muted)]">
-              Premium gives your profile top visibility in recruiter searches, an AI-polished
-              resume, a verified badge and priority WhatsApp support — for the price of two coffees
-              a month.
+              Premium shows you exactly how you fit every job and what would make you fit better,
+              tells you first about the jobs that fit you best, and puts you at the top when
+              recruiters search — for the price of two coffees a month.
             </p>
             <p className="mt-3 text-sm text-[var(--text-muted)]">
               All prices include 18% GST · Pay via UPI, cards, netbanking, wallets or EMI
@@ -114,6 +116,11 @@ export default async function CandidatePricingPage({
             </p>
           </section>
         )}
+
+        {/* Everything Premium does, each a card to land on (#premium-coach …),
+            then the free plan beside it (#premium-compare) */}
+        <CandidatePremiumShowcase mode="buy" id="premium-features" />
+        <PremiumComparison />
 
         <PageFaqSection
           pageContext="pricing-candidate"

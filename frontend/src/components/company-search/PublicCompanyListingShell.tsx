@@ -37,6 +37,11 @@ import AdvancedFilters, {
   type FilterSection,
 } from '@/components/ui/AdvancedFilters';
 import PublicCompanyCard from './PublicCompanyCard';
+import CompaniesForYouRail from './CompaniesForYouRail';
+import Select from '@/components/ui/Select';
+import { recommendationService } from '@/services/recommendation.service';
+import { useCompanyFits, useIsCandidate } from '@/hooks/use-recommendations';
+import { QUERY_KEYS } from '@/constants/config';
 import LoginToContinueBanner from '@/components/job-search/LoginToContinueBanner';
 import InlineSignupCard from '@/components/job-search/InlineSignupCard';
 import SidebarSignupCard from '@/components/job-search/SidebarSignupCard';
@@ -66,7 +71,21 @@ interface Props {
   heroH1?: string;
   heroSubtitle?: string;
   seoIntro?: string;
+  /**
+   * A signed-in candidate's order when they pick none: "fit" is Best fit for
+   * you (the candidate panel's Find Companies). Relevance otherwise.
+   */
+  defaultSort?: 'fit';
 }
+
+/** The orders the companies search offers (its index holds no open-jobs count). */
+const SORT_OPTIONS = [
+  { value: 'relevance', label: 'Relevance' },
+  { value: 'recency', label: 'Recently updated' },
+  { value: 'alphabetical', label: 'Name (A–Z)' },
+];
+/** A signed-in candidate's own order: their best-fitting companies first. */
+const FIT_SORT_OPTION = { value: 'fit', label: 'Best fit for you' };
 
 const FILTER_KEYS = [
   'q',
@@ -152,6 +171,7 @@ export default function PublicCompanyListingShell({
   heroH1,
   heroSubtitle,
   seoIntro,
+  defaultSort,
 }: Props) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -159,6 +179,7 @@ export default function PublicCompanyListingShell({
   useRememberAddress();
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const role = useAuthStore((s) => s.user?.role);
+  const isCandidate = useIsCandidate();
 
   const [filters, setFilters] = useState<Record<string, string>>(() => ({
     ...(initialFilters ?? {}),
@@ -177,9 +198,27 @@ export default function PublicCompanyListingShell({
     }
   }, [filters, page, router, searchParams, initialFilters]);
 
+  // The order: the visitor's pick, else a candidate's default, else relevance.
+  // "Best fit for you" is a signed-in candidate's (their own search, 20 Nov 2026)
+  const defaultSortBy = isCandidate && defaultSort === 'fit' ? 'fit' : 'relevance';
+  const sortBy =
+    filters.sortBy && (filters.sortBy !== 'fit' || isCandidate) ? filters.sortBy : defaultSortBy;
+  const featured = filters.featured === 'true';
+  const byFit = sortBy === 'fit' && isCandidate && !featured;
   const { data, isLoading, isFetching, isPlaceholderData } = useQuery({
-    queryKey: ['public-companies', filters, page],
-    queryFn: () => publicCompaniesService.search({ ...filters, page, limit: 20 }),
+    queryKey: byFit
+      ? QUERY_KEYS.RECOMMENDATIONS.COMPANIES_SEARCH({ ...filters, page })
+      : ['public-companies', filters, page],
+    queryFn: () =>
+      byFit
+        ? recommendationService.searchCompaniesForYou({ ...filters, page, limit: 20 })
+        : publicCompaniesService.search({
+            ...filters,
+            // Relevance is the search's own default (one shared cache entry)
+            sortBy: sortBy === 'relevance' || sortBy === 'fit' ? undefined : sortBy,
+            page,
+            limit: 20,
+          }),
     placeholderData: (prev) => prev,
   });
   // A company name spelled the way the directory has it, for words that
@@ -296,6 +335,15 @@ export default function PublicCompanyListingShell({
     });
     setPage(1);
   }
+  function handleSortChange(value: string) {
+    setFilters((prev) => {
+      const next = { ...prev };
+      if (!value || value === defaultSortBy) delete next.sortBy;
+      else next.sortBy = value;
+      return next;
+    });
+    setPage(1);
+  }
   function handleClearAdvanced() {
     setFilters((prev) => {
       const next = { ...prev };
@@ -320,6 +368,15 @@ export default function PublicCompanyListingShell({
   }
 
   const items = data?.items ?? [];
+  // A signed-in candidate: how each company's open jobs fit them (the
+  // best-fit order brings its own)
+  const fits = useCompanyFits(
+    items.map((company) => company.id),
+    { enabled: !byFit },
+  );
+  const sortOptions = isCandidate ? [FIT_SORT_OPTION, ...SORT_OPTIONS] : SORT_OPTIONS;
+  // Their own companies on the directory's first page, before any words or landing filters
+  const showForYou = isCandidate && page === 1 && !filters.q && !initialFilters && !featured;
   const total = data?.pagination.total ?? 0;
   const cap = data?.pagination.cap;
   const loginRequired = data?.pagination.loginRequired;
@@ -481,6 +538,7 @@ export default function PublicCompanyListingShell({
           </aside>
 
           <div className="min-w-0">
+            {showForYou && <CompaniesForYouRail className="mb-6" />}
             {/* "Showing results for…", loosened words, or "Did you mean" */}
             {!isPlaceholderData && (
               <SearchCorrectionNotice
@@ -492,7 +550,7 @@ export default function PublicCompanyListingShell({
                 className="mb-3"
               />
             )}
-            <div className="mb-4 flex items-center justify-between">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
               <p className="text-sm text-[var(--text-secondary)]">
                 {isLoading ? (
                   <span className="inline-flex items-center gap-1">
@@ -512,22 +570,35 @@ export default function PublicCompanyListingShell({
                   </>
                 )}
               </p>
-              <button
-                type="button"
-                aria-label="Open filters"
-                onClick={() => setAdvancedOpen(true)}
-                className={cn(
-                  'inline-flex items-center gap-1 rounded-lg border border-[var(--border)] bg-white px-3 py-1.5 text-xs text-[var(--text-secondary)] lg:hidden',
+              <div className="flex items-center gap-2">
+                {/* The featured list has its own order */}
+                {!featured && (
+                  <Select
+                    options={sortOptions}
+                    value={sortBy}
+                    onChange={handleSortChange}
+                    clearable={false}
+                    size="sm"
+                    className="w-36 sm:w-44"
+                  />
                 )}
-              >
-                <FilterIcon className="h-3.5 w-3.5" />
-                Filters
-                {activeFilterCount > 0 && (
-                  <span className="bg-primary inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-semibold text-white">
-                    {activeFilterCount}
-                  </span>
-                )}
-              </button>
+                <button
+                  type="button"
+                  aria-label="Open filters"
+                  onClick={() => setAdvancedOpen(true)}
+                  className={cn(
+                    'inline-flex items-center gap-1 rounded-lg border border-[var(--border)] bg-white px-3 py-1.5 text-xs text-[var(--text-secondary)] lg:hidden',
+                  )}
+                >
+                  <FilterIcon className="h-3.5 w-3.5" />
+                  Filters
+                  {activeFilterCount > 0 && (
+                    <span className="bg-primary inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-semibold text-white">
+                      {activeFilterCount}
+                    </span>
+                  )}
+                </button>
+              </div>
             </div>
 
             {(isLoading || isPlaceholderData) && items.length === 0 ? (
@@ -555,7 +626,11 @@ export default function PublicCompanyListingShell({
                     </li>
                   ) : (
                     <li key={c.data.id} {...openHandlers(c.data.id, c.index)}>
-                      <PublicCompanyCard company={c.data} searchKeyword={filters.q} />
+                      <PublicCompanyCard
+                        company={c.data}
+                        searchKeyword={filters.q}
+                        fit={fits.get(c.data.id)}
+                      />
                     </li>
                   ),
                 )}

@@ -110,6 +110,8 @@ import type { CreateJobRequest, SpecificDegree, NoticePeriodPreference } from '@
 import type { ApiError } from '@/types/api';
 import type { FormDraft } from '@/types/draft';
 import { analytics } from '@/lib/analytics/track';
+import { DraftJobCoach } from '@/components/matching/employer/JobCoachCard';
+import { coachFieldsFromForm } from '@/lib/job-coach-fields';
 import {
   errorCodeOf,
   formFailed,
@@ -2194,6 +2196,11 @@ export default function PostJobPage() {
                     </div>
                   );
                 })()}
+
+                {/* The job coach (the job plans, 20 Nov 2026): who the job as
+                    written reaches, what limits it, and the changes that would
+                    reach more; read again as the fields change */}
+                <DraftJobCoach fields={coachFieldsFromForm(form)} />
 
                 {/* Affordance hint — mirrors the onboarding review step, so the
                     clickable headings are discoverable rather than a surprise. */}

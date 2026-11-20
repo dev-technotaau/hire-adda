@@ -929,6 +929,9 @@ model CandidateProfile {
   dateOfAvailability       DateTime?
   willingToRelocate        Boolean?   @default(false)
   travelWillingnessPercent Int?       @default(0)
+  /// What matters most to them, in order (matching/priorities.ts): Candidate
+  /// Premium's recommendations and search order lean on it, never the score
+  matchPriorities          String[]   @default([])
 
   // Education Summary (matches JobPost education filters)
   highestEducationLevel EducationLevel? // Matches JobPost.educationRequired
@@ -1332,6 +1335,10 @@ model JobPost {
   isPremium         Boolean       @default(false)
   isConfidential    Boolean       @default(false)
   referenceCode     String?
+  /// What matters most to the employer for this job, in order (matching/
+  /// hiring-priorities.ts): orders its applicants and matches while its plan
+  /// has hiring priorities; never the match score
+  matchPriorities   String[]      @default([])
 
   // Content & SEO
   tags     String[] @default([])
@@ -1560,7 +1567,12 @@ model JobApplication {
   resumeSnapshot String? // Link to resume at time of application
 
   // Match & Source
-  matchScore     Float? // Pre-computed match score at apply time
+  /// The match as the job reads now: scored at apply time, and again when the
+  /// job's requirements are edited (matching/engine.ts rescoreApplications)
+  matchScore     Float?
+  /// The match when they applied (first scored), kept as it was: the
+  /// applicant breakdown's "64% when they applied"
+  appliedMatchScore Float?
   source         String? // "SEARCH", "RECOMMENDATION", "DIRECT", "WALK_IN", "REFERRAL"
   candidateNotes String? // Candidate's own notes about the application
 
@@ -3171,6 +3183,9 @@ model JobCandidateMatch {
   whatsappSent      Boolean   @default(false)
   createdAt         DateTime  @default(now())
   notifiedAt        DateTime?
+  /// When the job's employer was told the candidate fits it (jobs/employer-match-alerts.ts,
+  /// 20 Nov 2026); null = not yet. The candidate's own flags above are separate
+  employerNotifiedAt DateTime?
 
   job       JobPost @relation(fields: [jobId], references: [id], onDelete: Cascade)
   candidate User    @relation("CandidateMatches", fields: [candidateId], references: [id], onDelete: Cascade)
@@ -3180,6 +3195,7 @@ model JobCandidateMatch {
   @@index([candidateId])
   @@index([notificationsSent])
   @@index([createdAt])
+  @@index([employerNotifiedAt])
 }
 
 // --- System Configuration ---
@@ -3861,6 +3877,10 @@ model DismissedRecommendation {
   id        String   @id @default(uuid())
   userId    String
   jobId     String
+  /// Why they turned it down (matching/signals.ts DISMISS_REASONS): ROLE,
+  /// LOCATION, SALARY, COMPANY, SENIORITY or OTHER; null when not said.
+  /// Their later recommendations sink jobs like it (19 Nov 2026)
+  reason    String?
   createdAt DateTime @default(now())
 
   user User    @relation(fields: [userId], references: [id], onDelete: Cascade)

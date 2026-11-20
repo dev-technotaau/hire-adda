@@ -267,7 +267,7 @@ const SECTIONS: Section[] = [
       {
         label: 'Candidate Pricing',
         href: '/pricing/candidate',
-        description: 'Premium profile, verified badge & top visibility',
+        description: 'Match Coach, instant alerts, verified badge & top visibility',
       },
       {
         label: 'Per-plan Detail',

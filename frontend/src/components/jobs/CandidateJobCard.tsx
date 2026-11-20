@@ -31,6 +31,7 @@ import {
   GitCompareArrows,
   CheckCircle,
   Globe,
+  Footprints,
 } from 'lucide-react';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
@@ -42,6 +43,7 @@ import OtherLocations from '@/components/jobs/OtherLocations';
 import { markedValues, snippetParts, valueMatches } from '@/lib/search-highlight';
 import { isOptimisableImageHost } from '@/lib/image-host';
 import RatingBadge from '@/components/reviews/RatingBadge';
+import MatchBadge from '@/components/matching/MatchBadge';
 import {
   cn,
   formatRelativeDate,
@@ -216,7 +218,29 @@ export default function CandidateJobCard({
                   Hot
                 </span>
               )}
+              {/* How well it fits their profile (shown from Good up) */}
+              {job.match && job.match.score >= 55 && (
+                <MatchBadge
+                  size="xs"
+                  score={job.match.score}
+                  label={job.match.label}
+                  reasons={job.match.reasons}
+                  gaps={job.match.gaps}
+                />
+              )}
             </div>
+            {/* A Premium search's "one step away": the step, and the match it reaches */}
+            {job.oneStep && (
+              <p className="text-primary mt-1 flex flex-wrap items-center gap-1 text-xs font-medium">
+                <Footprints className="h-3 w-3 shrink-0" aria-hidden />
+                <span>{job.oneStep.title}</span>
+                {job.oneStep.projected !== null && job.match && (
+                  <span className="text-[var(--text-muted)]">
+                    ({job.match.score}% → {job.oneStep.projected}%)
+                  </span>
+                )}
+              </p>
+            )}
             <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm text-[var(--text-secondary)]">
               {job.isConfidential ? (
                 <span className="text-[var(--text-muted)]">Confidential Company</span>

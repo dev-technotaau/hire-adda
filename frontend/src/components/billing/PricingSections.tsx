@@ -29,13 +29,14 @@ export const ALL_PRICING_SECTIONS: PricingSectionConfig[] = [
   {
     category: 'EMPLOYER_JOB_POST',
     icon: Building2,
-    description: 'Post jobs and reach the right candidates fast.',
+    description:
+      'Post jobs and see why each applicant fits. Standard and Premium explain every requirement, coach your job and find the people one change away.',
   },
   {
     category: 'EMPLOYER_CV_DATABASE',
     icon: Search,
     description:
-      'Search and unlock candidate CVs from the Talent Vault / HireDex database — from self-serve tiers to bespoke enterprise access.',
+      'Search and unlock candidate CVs from the Talent Vault / HireDex database, ranked by fit to your jobs — from self-serve tiers to bespoke enterprise access.',
     // Enterprise is the top CV Database tier, so it sits in this grid.
     alsoIncludes: ['EMPLOYER_CV_ENTERPRISE_CUSTOM'],
   },
@@ -53,7 +54,8 @@ export const ALL_PRICING_SECTIONS: PricingSectionConfig[] = [
   {
     category: 'CANDIDATE_PREMIUM',
     icon: GraduationCap,
-    description: 'Boost your profile, get verified & stand out to recruiters.',
+    description:
+      'A Match Coach on every job, instant alerts for strong matches, top visibility, a Verified Badge and a direct line to recruiters.',
   },
 ];
 

@@ -42,6 +42,7 @@ import {
   jobMatchFound as jobMatchEmailTemplate,
   jobMatchDigest as jobMatchDigestEmailTemplate,
   matchingCandidatesFound as matchingCandidatesFoundEmailTemplate,
+  strongCandidatesFound as strongCandidatesFoundEmailTemplate,
   interviewScheduled as interviewEmailTemplate,
   jobOfferReceived as offerEmailTemplate,
   jobRejection as rejectionEmailTemplate,
@@ -356,7 +357,13 @@ class NotificationService {
     jobTitle: string,
     companyName: string,
     jobId: string,
-    matchScore: number
+    matchScore: number,
+    /**
+     * `priority`: Candidate Premium's instant alert for a strong match
+     * (matching.worker): the in-app and push title say so. Email and
+     * WhatsApp keep their own approved wording.
+     */
+    opts: { priority?: boolean } = {}
   ): Promise<void> {
     // Dedup: skip if candidate was already notified about this job
     const existing = await prisma.notification.findFirst({
@@ -412,12 +419,12 @@ class NotificationService {
 
     await this.send({
       userId: candidateUserId,
-      title: 'New Job Match',
+      title: opts.priority ? 'Strong match for you' : 'New Job Match',
       message: `${jobTitle} at ${companyName} matches your profile (${Math.round(matchScore * 100)}% match)`,
       type: NotificationType.SUCCESS,
       category: 'job_match',
       link: `/candidate/jobs/${jobId}`,
-      metadata: { jobId, matchScore },
+      metadata: { jobId, matchScore, ...(opts.priority ? { priority: true } : {}) },
       channels,
       emailOptions,
       whatsappOptions,
@@ -460,9 +467,11 @@ class NotificationService {
     category: 'job_match' | 'job_recommendations' = 'job_match',
     /**
      * `more`: the search stopped at its limit, so more jobs may match than
-     * `matches` holds; the count reads "20+" (mayHaveMoreMatches)
+     * `matches` holds; the count reads "20+" (mayHaveMoreMatches).
+     * `priority`: Candidate Premium's instant alert for strong matches; the
+     * in-app and push title say so (email and WhatsApp keep their templates).
      */
-    opts: { more?: boolean } = {}
+    opts: { more?: boolean; priority?: boolean } = {}
   ): Promise<void> {
     if (!matches.length) return;
 
@@ -479,7 +488,8 @@ class NotificationService {
         only.title,
         only.companyName,
         only.jobId,
-        only.score
+        only.score,
+        { priority: opts.priority }
       );
       return;
     }
@@ -542,7 +552,13 @@ class NotificationService {
 
     await this.send({
       userId: candidateUserId,
-      title: total === 1 ? 'New Job Match' : `${count} New Job Matches`,
+      title: opts.priority
+        ? total === 1
+          ? 'Strong match for you'
+          : `${count} strong matches for you`
+        : total === 1
+          ? 'New Job Match'
+          : `${count} New Job Matches`,
       message:
         total === 1
           ? `${top[0]!.title} at ${top[0]!.companyName} matches your profile (${Math.round(top[0]!.score * 100)}% match)`
@@ -557,6 +573,7 @@ class NotificationService {
         total,
         digest: true,
         ...(opts.more ? { more: true } : {}),
+        ...(opts.priority ? { priority: true } : {}),
       },
       channels,
       emailOptions,
@@ -2256,6 +2273,104 @@ class NotificationService {
       channels,
       emailOptions,
       whatsappOptions,
+    });
+  }
+
+  /**
+   * Instant strong-match alert (20 Nov 2026, the employer Premium plan;
+   * jobs/employer-match-alerts.ts): people who fit a live job strongly just
+   * joined or updated their profiles. Counts only, never who, on every
+   * channel; WhatsApp reuses the approved `candidates_matched` template.
+   */
+  async notifyStrongCandidates(
+    employerUserId: string,
+    jobId: string,
+    jobTitle: string,
+    count: number,
+    bestScore: number
+  ): Promise<void> {
+    if (count <= 0) return;
+    const user = await prisma.user.findUnique({
+      where: { id: employerUserId },
+      select: {
+        email: true,
+        firstName: true,
+        mobileNumber: true,
+        whatsappNumber: true,
+        isEmailVerified: true,
+        isWhatsappVerified: true,
+      },
+    });
+    if (!user) return;
+
+    const channels: NotificationChannel[] = ['in_app', 'fcm', 'web_push'];
+    let emailOptions;
+    let whatsappOptions;
+    if (user.isEmailVerified) {
+      channels.push('email');
+      const tmpl = strongCandidatesFoundEmailTemplate(
+        user.firstName || 'Hiring Manager',
+        jobTitle,
+        count,
+        bestScore,
+        jobId
+      );
+      emailOptions = { to: user.email, subject: tmpl.subject, html: tmpl.html, text: tmpl.text };
+    }
+    const whatsappTarget = this.getWhatsappTarget(user, employerUserId, 'notifyStrongCandidates');
+    if (whatsappTarget) {
+      channels.push('whatsapp');
+      const waTmpl = candidatesMatchedWhatsapp(
+        count,
+        jobTitle,
+        `${process.env.FRONTEND_URL || 'https://hireadda.in'}/employer/jobs/${jobId}`
+      );
+      whatsappOptions = {
+        to: whatsappTarget,
+        templateName: waTmpl.templateName,
+        components: waTmpl.components,
+      };
+    }
+
+    await this.send({
+      userId: employerUserId,
+      title: count === 1 ? 'A strong match for your job' : 'Strong matches for your job',
+      message: `${count} ${count === 1 ? 'person who fits' : 'people who fit'} "${jobTitle}" strongly (best ${bestScore}%) just joined or updated their profile.`,
+      type: NotificationType.SUCCESS,
+      category: 'job_match',
+      link: `/employer/jobs/${jobId}`,
+      metadata: { jobId, matchCount: count, bestScore, strong: true },
+      channels,
+      emailOptions,
+      whatsappOptions,
+    });
+  }
+
+  /**
+   * A strong applicant (20 Nov 2026, the employer Premium plan): which of a
+   * job's new applicants fit it strongly, in the app (and by push outside
+   * quiet hours). The new-application notice already went on every channel.
+   */
+  async notifyStrongApplicant(
+    userId: string,
+    a: {
+      applicationId: string;
+      jobId: string;
+      jobTitle: string;
+      candidateName: string;
+      score: number;
+      push: boolean;
+    }
+  ): Promise<void> {
+    await this.send({
+      userId,
+      title: 'A strong applicant',
+      message: `${a.candidateName} applied for ${a.jobTitle}: a ${a.score}% match.`,
+      type: NotificationType.SUCCESS,
+      category: 'application_update',
+      link: `/employer/applications/${a.applicationId}`,
+      metadata: { jobId: a.jobId, applicationId: a.applicationId, matchScore: a.score },
+      channels: a.push ? ['in_app', 'fcm', 'web_push'] : ['in_app'],
     });
   }
 

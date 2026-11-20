@@ -6,6 +6,8 @@ import logger from '../config/logger';
 import { notificationService, type NotificationChannel } from '../services/notification.service';
 import { digestPolicy, type DigestCategory } from '../services/digest-policy.service';
 import { getEmployerContext } from '../services/employer-context.service';
+import { RECOMMEND_MIN, matchRowsFor } from '../matching/engine';
+import { JOB_MATCH_SELECT } from '../matching/features';
 import type { TeamPermission } from '../config/team-permissions';
 import {
   followedCompanyJobs,
@@ -57,7 +59,9 @@ interface DigestSpec {
    */
   build(
     user: { id: string; firstName: string | null; email: string; isEmailVerified: boolean },
-    now: Date
+    now: Date,
+    /** When this category last went to them (its notification history), or null */
+    lastSentAt: Date | null
   ): Promise<{
     title: string;
     message: string;
@@ -133,7 +137,7 @@ async function runDigest(spec: DigestSpec, now = new Date()) {
             continue;
           }
 
-          const payload = await spec.build(user, now);
+          const payload = await spec.build(user, now, lastSent.get(user.id) ?? null);
           if (!payload) {
             bump('nothing_to_say');
             continue;
@@ -475,7 +479,7 @@ export const handleCvSearchAlertsDigest = (job: Job) => {
   return runDigest({
     category: 'cv_search_alerts',
     role: 'EMPLOYER',
-    async build(user, now) {
+    async build(user, now, lastSentAt) {
       // A team member whose role no longer searches the CV database hears nothing
       const ctx = await getEmployerContext(user.id);
       if (ctx && (ctx.status !== 'ACTIVE' || !ctx.permissions.includes('candidates.search'))) {
@@ -484,9 +488,26 @@ export const handleCvSearchAlertsDigest = (job: Job) => {
       const searches = await prisma.savedSearch.findMany({
         where: { userId: user.id, searchType: 'CANDIDATE_SEARCH' },
         select: { id: true, name: true, filters: true },
+        orderBy: { createdAt: 'asc' },
         take: 10,
       });
       if (searches.length === 0) return null;
+
+      // CV Pro and Enterprise (feature.fit_search_alerts, 20 Nov 2026): each
+      // search also says how many of its new people fit one of the company's
+      // jobs strongly (the job the search is ranked for, else its live ones),
+      // and Enterprise's alerts read 10 searches, not 5. Counts only.
+      const { employerHolds, strongFitCount } = await import('../matching/engine');
+      const { getActiveEntitlementsForUser } = await import('../services/entitlement.service');
+      const fitAlerts = await employerHolds(user.id, 'searchAlerts');
+      const enterprise = fitAlerts
+        ? Boolean(
+            (await getActiveEntitlementsForUser(user.id).catch(() => null))?.features[
+              'feature.search_unlimited'
+            ]
+          )
+        : false;
+      const searchesRead = enterprise ? 10 : 5;
 
       // ── Replay each saved filter set ──
       // This is the employer mirror of candidate job alerts, so it has to
@@ -497,13 +518,24 @@ export const handleCvSearchAlertsDigest = (job: Job) => {
       // the query against the employer's SEARCH_RESULT credits, so simply
       // being notified would silently spend the results they paid for.
       const { candidateService } = await import('../services/candidate.service');
-      const since = new Date(now.getTime() - days(7));
+      // New since they last heard (20 Nov 2026), at most a month back; the
+      // first time, the past week. Before, it always looked back 7 days, so
+      // an employer on the daily cadence was told the same people for a week.
+      const floor = new Date(now.getTime() - days(30));
+      const since = lastSentAt
+        ? lastSentAt > floor
+          ? lastSentAt
+          : floor
+        : new Date(now.getTime() - days(7));
 
-      const rows: Array<{ name: string; count: number }> = [];
-      for (const saved of searches.slice(0, 5)) {
+      const rows: Array<{ name: string; count: number; strong?: number }> = [];
+      for (const saved of searches.slice(0, searchesRead)) {
         try {
           const filters = (saved.filters ?? {}) as Record<string, unknown>;
-          const { query, ...rest } = filters as { query?: string };
+          const { query, rankForJob, ...rest } = filters as {
+            query?: string;
+            rankForJob?: unknown;
+          };
           const result = (await candidateService.searchCandidates(
             typeof query === 'string' ? query : '',
             {
@@ -512,11 +544,27 @@ export const handleCvSearchAlertsDigest = (job: Job) => {
               // what turns a saved search into an ALERT rather than a re-count
               // of everything it has ever matched.
               modifiedAfter: since.toISOString(),
-              limit: 1,
+              // Fit alerts read the new people themselves (up to 50) to score them
+              limit: fitAlerts ? 50 : 1,
             } as never
-          )) as { pagination?: { total?: number } };
+          )) as {
+            pagination?: { total?: number };
+            candidates?: Array<{ userId?: string; user?: { id?: string } }>;
+          };
           const count = result?.pagination?.total ?? 0;
-          if (count > 0) rows.push({ name: saved.name, count });
+          if (count <= 0) continue;
+          let strong: number | undefined;
+          if (fitAlerts) {
+            const ids = (result.candidates ?? [])
+              .map((c) => c.userId ?? c.user?.id)
+              .filter((id): id is string => typeof id === 'string');
+            strong = await strongFitCount(
+              user.id,
+              ids,
+              typeof rankForJob === 'string' ? rankForJob : null
+            ).catch(() => undefined);
+          }
+          rows.push({ name: saved.name, count, ...(strong ? { strong } : {}) });
         } catch (err) {
           // A saved search with filters the current schema no longer accepts
           // must not sink the whole digest.
@@ -526,12 +574,15 @@ export const handleCvSearchAlertsDigest = (job: Job) => {
       if (rows.length === 0) return null;
 
       const freshCandidates = rows.reduce((a, r) => a + r.count, 0);
+      const strongFits = rows.reduce((a, r) => a + (r.strong ?? 0), 0);
       const tmpl = cvSearchAlerts(name(user), rows, freshCandidates);
       return {
         title: 'New Candidates In Your Saved Searches',
-        message: `${freshCandidates} new candidate(s) across ${rows.length} saved search(es).`,
+        message:
+          `${freshCandidates} new candidate(s) across ${rows.length} saved search(es)` +
+          (strongFits ? `, ${strongFits} of them strong fits for your jobs.` : '.'),
         link: '/employer/candidates',
-        metadata: { total: freshCandidates, searches: searches.length },
+        metadata: { total: freshCandidates, searches: searches.length, strongFits },
         ...tmpl,
       };
     },
@@ -605,12 +656,8 @@ export async function handleSimilarJobsNudge(job: Job) {
   // when search is off. External jobs only where their source allows match
   // digests, and never from the same company: "more of the same employer"
   // reads as a plug.
-  const select = {
-    id: true,
-    title: true,
-    location: true,
-    company: { select: { companyName: true } },
-  } as const;
+  // What the match engine reads (title, location and company among it)
+  const select = JOB_MATCH_SELECT;
   const onDigest = await jobSurfaceWhere('matchDigest');
   const ids = await searchService.relatedJobIds(
     {
@@ -621,7 +668,7 @@ export async function handleSimilarJobsNudge(job: Job) {
     },
     { size: 15, surface: 'matchDigest', excludeIds }
   );
-  const similar = ids?.length
+  const alike = ids?.length
     ? (
         await prisma.jobPost.findMany({
           where: {
@@ -632,9 +679,7 @@ export async function handleSimilarJobsNudge(job: Job) {
           },
           select,
         })
-      )
-        .sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id))
-        .slice(0, 5)
+      ).sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id))
     : await prisma.jobPost.findMany({
         where: {
           status: 'OPEN',
@@ -650,20 +695,38 @@ export async function handleSimilarJobsNudge(job: Job) {
         },
         select,
         orderBy: [{ origin: 'asc' }, { publishedAt: 'desc' }],
-        take: 5,
+        take: 15,
       });
+
+  // The ones that also fit their profile (matching/engine.ts, 20 Nov 2026): a
+  // role like the one they applied to isn't worth an email when it doesn't
+  // fit them. Each place weighs how alike it is with how well it fits.
+  // Without a profile, the alike order as before.
+  const fits = await matchRowsFor(userId, alike).catch(() => null);
+  const similar = fits
+    ? alike
+        .map((job, i) => ({ job, fit: fits.get(job.id)?.score ?? 0, alike: 1 - i / alike.length }))
+        .filter((s) => s.fit >= RECOMMEND_MIN)
+        .sort((a, b) => b.alike * 50 + b.fit / 2 - (a.alike * 50 + a.fit / 2))
+        .slice(0, 5)
+        .map((s) => s.job)
+    : alike.slice(0, 5);
 
   if (similar.length === 0) return { sent: 0, reason: 'no_similar' };
 
   const tmpl = similarJobs(
     user.firstName || 'there',
     source.title,
-    similar.map((j) => ({
-      title: j.title,
-      company: j.company?.companyName ?? '',
-      location: j.location,
-      jobId: j.id,
-    })),
+    similar.map((j) => {
+      // "Pune · 86% match": a good fit says so (55 and up)
+      const fit = fits?.get(j.id)?.score ?? 0;
+      return {
+        title: j.title,
+        company: j.company?.companyName ?? '',
+        location: [j.location, fit >= 55 ? `${fit}% match` : null].filter(Boolean).join(' · '),
+        jobId: j.id,
+      };
+    }),
     reason
   );
 

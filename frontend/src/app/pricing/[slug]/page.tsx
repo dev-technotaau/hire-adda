@@ -16,6 +16,13 @@ import type { FaqAudience } from '@/data/faqs';
 import { PLANS_TAG } from '@/lib/cache-tags';
 import BadgeFeatureNote from '@/components/billing/BadgeFeatureNote';
 import FunnelStepMarker from '@/components/analytics/FunnelStepMarker';
+import CandidatePremiumShowcase from '@/components/billing/candidate-premium/CandidatePremiumShowcase';
+import PremiumComparison from '@/components/billing/candidate-premium/PremiumComparison';
+import PremiumFeatureGroups from '@/components/billing/candidate-premium/PremiumFeatureGroups';
+import EmployerPremiumShowcase from '@/components/billing/employer-premium/EmployerPremiumShowcase';
+import EmployerPlanComparison from '@/components/billing/employer-premium/EmployerPlanComparison';
+import EmployerFeatureGroups from '@/components/billing/employer-premium/EmployerFeatureGroups';
+import { lineOfCategory } from '@/components/billing/employer-premium/catalog';
 import { serverRenderHeaders } from '@/lib/server-api';
 
 export const revalidate = 300;
@@ -73,6 +80,9 @@ export default async function PlanDetailPage({ params }: { params: Promise<{ slu
   // Derive support audience from plan category — employer-side categories
   // surface the dedicated employer helpline; candidate / Vendor Connect
   // (the vendor add-on for employers) get the generic support channel.
+  const isCandidatePremium = plan.category === 'CANDIDATE_PREMIUM';
+  // A job or CV plan (20 Nov 2026): its features as what they do for hiring
+  const employerLine = lineOfCategory(plan.category);
   const audience: FaqAudience =
     plan.category === 'CANDIDATE_PREMIUM'
       ? 'candidate'
@@ -185,7 +195,19 @@ export default async function PlanDetailPage({ params }: { params: Promise<{ slu
           </div>
         </div>
 
-        {plan.features && plan.features.length > 0 ? (
+        {isCandidatePremium && plan.features?.length ? (
+          // Candidate Premium: its fifteen features as the four things it does
+          <section className="mt-12">
+            <h2 className="text-xl font-semibold text-[var(--text)]">What&apos;s included</h2>
+            <PremiumFeatureGroups className="mt-5" features={plan.features} showDescriptions />
+          </section>
+        ) : employerLine && plan.features?.length ? (
+          // A job or CV plan: its features as what they do for hiring
+          <section className="mt-12">
+            <h2 className="text-xl font-semibold text-[var(--text)]">What&apos;s included</h2>
+            <EmployerFeatureGroups className="mt-5" features={plan.features} showDescriptions />
+          </section>
+        ) : plan.features && plan.features.length > 0 ? (
           <section className="mt-12">
             <h2 className="text-xl font-semibold text-[var(--text)]">What&apos;s included</h2>
             <ul className="mt-4 space-y-3">
@@ -231,6 +253,22 @@ export default async function PlanDetailPage({ params }: { params: Promise<{ slu
           defaultCategory="BILLING"
         />
       </div>
+
+      {/* Candidate Premium: everything it does, and the free plan beside it */}
+      {isCandidatePremium && (
+        <>
+          <CandidatePremiumShowcase mode="buy" id="premium-features" />
+          <PremiumComparison />
+        </>
+      )}
+
+      {/* A job or CV plan: what its line's plans do for hiring, side by side */}
+      {employerLine && (
+        <>
+          <EmployerPremiumShowcase mode="buy" id="employer-features" line={employerLine} />
+          <EmployerPlanComparison line={employerLine} />
+        </>
+      )}
 
       <PageFaqSection
         pageContext="pricing-detail"

@@ -250,12 +250,18 @@ export const applicationsAwaiting = (
 /** "Your saved candidate searches have new results." */
 export const cvSearchAlerts = (
   employerName: string,
-  searches: Array<{ name: string; count: number }>,
+  /**
+   * `strong`: of the new ones, how many fit one of their jobs strongly (CV
+   * Pro and Enterprise, 20 Nov 2026); absent on other plans
+   */
+  searches: Array<{ name: string; count: number; strong?: number }>,
   total: number
 ): EmailTemplate => {
   const items = searches.map((s) => ({
     primary: s.name,
-    secondary: `${s.count} new ${plural(s.count, 'candidate', 'candidates')}`,
+    secondary:
+      `${s.count} new ${plural(s.count, 'candidate', 'candidates')}` +
+      (s.strong ? ` · ${s.strong} strong ${plural(s.strong, 'fit', 'fits')} for your jobs` : ''),
     link: `${BRAND.url}/employer/candidates`,
     chip: `${s.count}`,
   }));
@@ -277,7 +283,7 @@ export const cvSearchAlerts = (
       `,
       head
     ),
-    text: `Hi ${employerName}, ${head}:\n${searches.map((s) => `- ${s.name}: ${s.count} new`).join('\n')}\n\nOpen: ${BRAND.url}/employer/candidates`,
+    text: `Hi ${employerName}, ${head}:\n${searches.map((s) => `- ${s.name}: ${s.count} new${s.strong ? ` (${s.strong} strong ${plural(s.strong, 'fit', 'fits')})` : ''}`).join('\n')}\n\nOpen: ${BRAND.url}/employer/candidates`,
   };
 };
 

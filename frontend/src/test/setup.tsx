@@ -1,4 +1,12 @@
 import '@testing-library/jest-dom';
+import { TextDecoder, TextEncoder } from 'util';
+
+// The jsdom environment has no TextEncoder or TextDecoder, which jsdom itself
+// needs to load: a test that parses with its own JSDOM failed to run in CI
+// (rich-text-paste, 18–19 Nov 2026). Node's, where the environment lacks them.
+if (typeof globalThis.TextEncoder === 'undefined') {
+  Object.assign(globalThis, { TextEncoder, TextDecoder });
+}
 
 // Mock next/navigation
 jest.mock('next/navigation', () => ({

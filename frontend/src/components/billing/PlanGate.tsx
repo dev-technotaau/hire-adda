@@ -28,6 +28,12 @@ interface PlanGateProps {
    * Ignored when a custom `fallback` is supplied.
    */
   upgradeHref?: string;
+  /**
+   * Shown above the default `<UpgradePrompt />` when the gate blocks: what
+   * the current plan offers instead (Find Candidates: where a job-posting
+   * plan's CV unlocks go). Ignored when a custom `fallback` is supplied.
+   */
+  aboveUpgrade?: ReactNode;
   children: ReactNode;
 }
 
@@ -54,6 +60,7 @@ export default function PlanGate({
   hideLoadingState,
   feature,
   upgradeHref,
+  aboveUpgrade,
   children,
 }: PlanGateProps) {
   const { snapshot, isLoading, hasFeature, remaining } = useEntitlements();
@@ -67,17 +74,24 @@ export default function PlanGate({
     );
   }
 
+  // What the gate shows instead of its children
+  const blocked = (prompt: ReactNode) => (
+    <>
+      {fallback ??
+        (aboveUpgrade ? (
+          <div className="space-y-6">
+            {aboveUpgrade}
+            {prompt}
+          </div>
+        ) : (
+          prompt
+        ))}
+    </>
+  );
+
   if (!snapshot?.hasAnyActive) {
-    return (
-      <>
-        {fallback ?? (
-          <UpgradePrompt
-            feature={feature ?? require.join(', ')}
-            reason="no_plan"
-            href={upgradeHref}
-          />
-        )}
-      </>
+    return blocked(
+      <UpgradePrompt feature={feature ?? require.join(', ')} reason="no_plan" href={upgradeHref} />,
     );
   }
 
@@ -86,30 +100,22 @@ export default function PlanGate({
     : require.some((k) => hasFeature(k));
 
   if (!featureCheck) {
-    return (
-      <>
-        {fallback ?? (
-          <UpgradePrompt
-            feature={feature ?? require.join(', ')}
-            reason="feature_missing"
-            href={upgradeHref}
-          />
-        )}
-      </>
+    return blocked(
+      <UpgradePrompt
+        feature={feature ?? require.join(', ')}
+        reason="feature_missing"
+        href={upgradeHref}
+      />,
     );
   }
 
   if (minResource && remaining(minResource.unit) < minResource.amount) {
-    return (
-      <>
-        {fallback ?? (
-          <UpgradePrompt
-            feature={feature ?? minResource.unit.toLowerCase().replace(/_/g, ' ')}
-            reason="quota_exhausted"
-            href={upgradeHref}
-          />
-        )}
-      </>
+    return blocked(
+      <UpgradePrompt
+        feature={feature ?? minResource.unit.toLowerCase().replace(/_/g, ' ')}
+        reason="quota_exhausted"
+        href={upgradeHref}
+      />,
     );
   }
 

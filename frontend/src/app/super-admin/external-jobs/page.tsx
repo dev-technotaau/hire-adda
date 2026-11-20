@@ -32,6 +32,13 @@ import Tooltip from '@/components/ui/Tooltip';
 
 const R = ROUTES.SUPER_ADMIN;
 
+/**
+ * The engine's Start button is hidden for now (20 Nov 2026, at the owner's
+ * request). The start action and its API are unchanged; set this to true to
+ * show the button again. Resume, Pause and Stop are not affected.
+ */
+const SHOW_ENGINE_START = false;
+
 /** The console's home (free-routes §3.10, §3.13): engine state and controls, KPIs, health, queues, today's runs. */
 export default function ExternalJobsOverviewPage() {
   const { data, isLoading, error, refetch, isFetching } = useQuery({
@@ -111,7 +118,7 @@ export default function ExternalJobsOverviewPage() {
             actions={
               canEngine ? (
                 <>
-                  {d.engine.state === 'STOPPED' && (
+                  {SHOW_ENGINE_START && d.engine.state === 'STOPPED' && (
                     <Button
                       size="sm"
                       leftIcon={<Play className="h-4 w-4" />}

@@ -1,9 +1,4 @@
 /**
- * @jest-environment node
- *
- * The test parses with its own JSDOM, which needs Node's TextEncoder: the
- * jsdom environment has none ("TextEncoder is not defined", CI 18 Nov 2026).
- *
  * A paste into the rich text editor keeps the author's structure and loses
  * what came along with it (18 Nov 2026): other sources' colours, Word's
  * text bullets, heading levels a page doesn't keep.

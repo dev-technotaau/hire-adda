@@ -28,8 +28,10 @@ import Textarea from '@/components/ui/Textarea';
 import { showToast } from '@/components/ui/Toast';
 import Tooltip from '@/components/ui/Tooltip';
 import Select from '@/components/ui/Select';
+import ApplicantBreakdownPanel from '@/components/matching/employer/ApplicantBreakdownPanel';
 import { employerService } from '@/services/employer.service';
 import { jobService } from '@/services/job.service';
+import { recommendationService } from '@/services/recommendation.service';
 import { ROUTES } from '@/constants/routes';
 import { QUERY_KEYS, PAGINATION } from '@/constants/config';
 import { APPLICATION_STATUS_LABELS, APPLICATION_STATUS_COLORS } from '@/constants/enums';
@@ -107,6 +109,8 @@ export default function EmployerApplicationsDashboard() {
   const [sortBy, setSortBy] = useUrlParam<(typeof SORT_KEYS)[number]>('sort', 'newest', SORT_KEYS);
   const [rejectTarget, setRejectTarget] = useState<string | null>(null);
   const [rejectionReason, setRejectionReason] = useState('');
+  // "Why this match" (20 Nov 2026): the application whose breakdown is open
+  const [whyOpen, setWhyOpen] = useState<string | null>(null);
 
   const { data, isLoading } = useQuery({
     queryKey: [
@@ -318,9 +322,21 @@ export default function EmployerApplicationsDashboard() {
                           {APPLICATION_STATUS_LABELS[app.status] || app.status}
                         </Badge>
                         {app.matchScore != null && (
-                          <span className="text-primary text-xs font-medium">
+                          <button
+                            type="button"
+                            onClick={() => setWhyOpen(whyOpen === app.id ? null : app.id)}
+                            aria-expanded={whyOpen === app.id}
+                            className="text-primary -my-1 flex items-center gap-1 rounded-md py-1 text-xs font-medium hover:underline"
+                          >
                             {Math.round(app.matchScore)}% match
-                          </span>
+                            <ChevronDown
+                              className={`h-3 w-3 transition-transform ${whyOpen === app.id ? 'rotate-180' : ''}`}
+                              aria-hidden
+                            />
+                            <span className="sr-only">
+                              {whyOpen === app.id ? 'Hide why' : 'Why this match'}
+                            </span>
+                          </button>
                         )}
                       </div>
                       <div className="flex flex-wrap items-center gap-1.5">
@@ -348,6 +364,7 @@ export default function EmployerApplicationsDashboard() {
                       </div>
                     </div>
                   </div>
+                  {whyOpen === app.id && <ApplicationWhy applicationId={app.id} />}
                 </Card>
               );
             })
@@ -428,5 +445,37 @@ export default function EmployerApplicationsDashboard() {
         </Modal>
       </div>
     </DashboardLayout>
+  );
+}
+
+/**
+ * An application's match breakdown, read when its row opens (20 Nov 2026):
+ * the whole breakdown on Standard, Premium and CV Pro or Enterprise, else
+ * the match with its top reasons and main gap (the backend decides).
+ */
+function ApplicationWhy({ applicationId }: { applicationId: string }) {
+  const { data, isLoading } = useQuery({
+    queryKey: QUERY_KEYS.RECOMMENDATIONS.EMPLOYER_APPLICATION_BREAKDOWN(applicationId),
+    queryFn: () => recommendationService.getApplicationBreakdown(applicationId),
+    staleTime: 60 * 1000,
+    retry: false,
+  });
+  return (
+    <div className="mt-4 border-t border-[var(--border)] pt-4">
+      {isLoading ? (
+        <Skeleton className="h-24 w-full" />
+      ) : data?.data ? (
+        <ApplicantBreakdownPanel
+          breakdown={data.data.breakdown}
+          preview={data.data.preview}
+          appliedScore={data.data.appliedScore}
+          compact
+        />
+      ) : (
+        <p className="text-xs text-[var(--text-muted)]">
+          Their profile can’t be read against this job right now.
+        </p>
+      )}
+    </div>
   );
 }

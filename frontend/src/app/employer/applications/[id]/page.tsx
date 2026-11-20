@@ -10,7 +10,6 @@ import {
   Building2,
   MapPin,
   Clock,
-  Star,
   CheckCircle2,
   XCircle,
   AlertCircle,
@@ -31,6 +30,7 @@ import Tag from '@/components/ui/Tag';
 import Textarea from '@/components/ui/Textarea';
 import { showToast } from '@/components/ui/Toast';
 import Tooltip from '@/components/ui/Tooltip';
+import ApplicantBreakdownCard from '@/components/matching/employer/ApplicantBreakdownCard';
 import { useApplication, useUpdateApplicationStatus } from '@/hooks/use-jobs';
 import { ROUTES } from '@/constants/routes';
 import { QUERY_KEYS } from '@/constants/config';
@@ -261,6 +261,12 @@ export default function EmployerApplicationDetailPage() {
               </Card>
             )}
 
+            {/* The match, and why (20 Nov 2026): every plan sees the top
+                reasons; Standard and Premium every requirement, a verdict and
+                the change that would lift them. Before, a bare "72% Match
+                Score" with no why */}
+            <ApplicantBreakdownCard applicationId={app.id} />
+
             {/* Status Timeline */}
             <Card>
               <div className="p-6">
@@ -431,21 +437,6 @@ export default function EmployerApplicationDetailPage() {
                 )}
               </div>
             </Card>
-
-            {/* Match Score */}
-            {app.matchScore != null && (
-              <Card>
-                <div className="flex items-center gap-3 p-6">
-                  <Star className="h-5 w-5 text-[var(--warning)]" />
-                  <div>
-                    <p className="text-lg font-semibold text-[var(--text)]">
-                      {Math.round(app.matchScore)}%
-                    </p>
-                    <p className="text-sm text-[var(--text-muted)]">Match Score</p>
-                  </div>
-                </div>
-              </Card>
-            )}
 
             {/* Timeline Card */}
             <Card>

@@ -72,6 +72,8 @@ interface AlertJob {
   title: string;
   location?: string | null;
   company?: { companyName?: string | null } | null;
+  /** The alert owner's match (0–100), when they're a candidate */
+  matchScore?: number;
 }
 
 interface CreateAlertData {
@@ -281,18 +283,23 @@ async function runAlert(alert: DueAlert, run: AlertRun): Promise<AlertOutcome> {
 
   let result: Awaited<ReturnType<typeof jobService.searchJobs>>;
   try {
-    result = await jobService.searchJobs({
-      ...(alert.filters as Record<string, unknown>),
-      // Listed since the last run (publishedAt): an external job posted at its
-      // source earlier is still new here.
-      listedAfter: new Date(since).toISOString(),
-      listedBefore: now.toISOString(),
-      sortBy: 'date', // the newest few, not the most boosted
-      page: 1,
-      limit: JOBS_PER_ALERT,
-      // External jobs only where their source allows alerts (free-routes §3.6).
-      surface: 'alerts',
-    } as any);
+    result = await jobService.searchJobs(
+      {
+        ...(alert.filters as Record<string, unknown>),
+        // Listed since the last run (publishedAt): an external job posted at its
+        // source earlier is still new here.
+        listedAfter: new Date(since).toISOString(),
+        listedBefore: now.toISOString(),
+        sortBy: 'date', // the newest, not the most boosted
+        page: 1,
+        // A few more than are sent: a candidate's best fits among them go first
+        limit: JOBS_PER_ALERT * 4,
+        // External jobs only where their source allows alerts (free-routes §3.6).
+        surface: 'alerts',
+      } as any,
+      // Each job's match for a candidate (matching/engine.ts); none for anyone else
+      { matchFor: alert.userId }
+    );
   } catch (error) {
     // Nothing went out: hand the claim back so the next run retries this
     // window instead of skipping it.
@@ -317,7 +324,11 @@ async function runAlert(alert: DueAlert, run: AlertRun): Promise<AlertOutcome> {
       where: { id: alert.id },
       data: { newMatchCount: { increment: total } },
     });
-    await notifyAlert(alert, (result.jobs || []) as AlertJob[], total, run);
+    // The best fits first, newest first among equals (a stable sort keeps the date order)
+    const jobs = [...((result.jobs || []) as AlertJob[])].sort(
+      (a, b) => (b.matchScore ?? 0) - (a.matchScore ?? 0)
+    );
+    await notifyAlert(alert, jobs, total, run);
   } catch (error) {
     // Not handed back: some channels may already have gone out, and a repeat
     // is worse than a miss.
@@ -371,7 +382,11 @@ async function notifyAlert(alert: DueAlert, jobs: AlertJob[], total: number, run
       jobs.slice(0, JOBS_PER_ALERT).map((j) => ({
         title: j.title,
         company: j.company?.companyName || 'Unknown',
-        location: j.location || undefined,
+        // "Pune · 86% match": a good fit says so (55 and up)
+        location:
+          [j.location, j.matchScore && j.matchScore >= 55 ? `${j.matchScore}% match` : null]
+            .filter(Boolean)
+            .join(' · ') || undefined,
         link: `${frontendUrl}/candidate/jobs/${j.id}`,
       })),
       { total, alertName: alert.name }

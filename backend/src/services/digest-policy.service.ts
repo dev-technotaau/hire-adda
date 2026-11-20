@@ -205,7 +205,13 @@ export async function canSend(
   userId: string,
   category: DigestCategory,
   lastSentAt?: Date | null,
-  now = new Date()
+  now = new Date(),
+  /**
+   * `ignoreBudget`: outside the shared daily budget. Only Candidate Premium's
+   * instant strong-match alerts (matching.worker), which keep their own daily
+   * limit; the opt-out and quiet hours still apply to them.
+   */
+  opts: { ignoreBudget?: boolean } = {}
 ): Promise<DigestDecision> {
   try {
     const loaded = await loadPrefs(userId);
@@ -229,6 +235,8 @@ export async function canSend(
     if (inQuietHours(loaded.prefs, now)) {
       return { ok: false, reason: 'quiet_hours', retryAt: quietWindowEnds(loaded.prefs, now) };
     }
+
+    if (opts.ignoreBudget) return { ok: true };
 
     // Shared budget across every recurring category.
     const since = new Date(now.getTime() - 24 * 3600_000);

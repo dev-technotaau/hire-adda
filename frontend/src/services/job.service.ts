@@ -131,8 +131,15 @@ export const jobService = {
     page?: number,
     limit?: number,
     status?: string,
+    /** newest (default), oldest, or match: the best match first (20 Nov 2026) */
+    sortBy?: 'newest' | 'oldest' | 'match',
   ): Promise<PaginatedResponse<JobApplication>> {
-    const qs = buildQueryString({ page, limit, status });
+    const qs = buildQueryString({
+      page,
+      limit,
+      status,
+      sortBy: sortBy && sortBy !== 'newest' ? sortBy : undefined,
+    });
     const res = await api.get(`${API.JOBS.APPLICATIONS(jobId)}${qs}`);
     return res.data;
   },

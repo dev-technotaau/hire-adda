@@ -18,6 +18,9 @@ import { formatPaise } from '@/types/billing';
 import { ROUTES } from '@/constants/routes';
 import type { OrderDetail, OrderStatus } from '@/types/order';
 import { REFUND_STATUS_LABEL } from '@/types/refund';
+import CandidatePremiumShowcase from '@/components/billing/candidate-premium/CandidatePremiumShowcase';
+import EmployerPremiumShowcase from '@/components/billing/employer-premium/EmployerPremiumShowcase';
+import { lineOfCategory } from '@/components/billing/employer-premium/catalog';
 
 const STATUS_TONE: Record<
   OrderStatus,
@@ -147,7 +150,9 @@ export default function OrderDetailPage() {
                   <p className="text-sm text-green-800">
                     {order.plan?.category === 'EMPLOYER_ASSISTED_HIRING'
                       ? 'Your Assisted Hiring request is open. Tell us about the role and pick times for your call; a specialist takes it from there.'
-                      : 'Your plan is active.'}{' '}
+                      : order.plan?.category === 'CANDIDATE_PREMIUM'
+                        ? 'Your Premium is active: every feature is on now, and below is where to find each one.'
+                        : 'Your plan is active.'}{' '}
                     We&apos;ve sent a tax invoice to your email.
                   </p>
                 </div>
@@ -371,6 +376,30 @@ export default function OrderDetailPage() {
             )}
           </Card>
         </div>
+
+        {/* Candidate Premium, bought: each feature and where to find it */}
+        {order.status === 'PAID' && order.plan?.category === 'CANDIDATE_PREMIUM' && (
+          <CandidatePremiumShowcase
+            mode="use"
+            compact
+            id="premium-start"
+            className="mt-8 rounded-2xl border border-[var(--border)] py-12 sm:py-14"
+          />
+        )}
+
+        {/* A job or CV plan, bought (20 Nov 2026): what it does and where */}
+        {order.status === 'PAID' &&
+          order.plan?.code &&
+          order.plan.code !== 'EMP_FREE' &&
+          lineOfCategory(order.plan.category) && (
+            <EmployerPremiumShowcase
+              mode="use"
+              compact
+              id="employer-start"
+              line={lineOfCategory(order.plan.category) ?? undefined}
+              className="mt-8 rounded-2xl border border-[var(--border)] py-12 sm:py-14"
+            />
+          )}
       </div>
     </DashboardLayout>
   );

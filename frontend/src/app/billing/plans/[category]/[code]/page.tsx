@@ -69,6 +69,9 @@ import BadgeIdCheckNotice from '@/components/billing/BadgeIdCheckNotice';
 import { isBadgeFeature } from '@/lib/candidate-badge';
 import type { ResolvedEntitlement, ResourceUnit } from '@/types/entitlement';
 import type { OrderStatus } from '@/types/order';
+import CandidatePremiumShowcase from '@/components/billing/candidate-premium/CandidatePremiumShowcase';
+import EmployerPremiumShowcase from '@/components/billing/employer-premium/EmployerPremiumShowcase';
+import { lineOfCategory } from '@/components/billing/employer-premium/catalog';
 
 /** How the tier ladder reads to a user, so the badge is not internal jargon. */
 const TIER_LABEL: Record<PlanTier, string> = {
@@ -494,6 +497,31 @@ export default function PlanDetailPage() {
             </div>
           </Card>
         </div>
+
+        {/* ---------------- Candidate Premium: where each feature is ---------------- */}
+        {category === 'CANDIDATE_PREMIUM' && primary && (
+          <CandidatePremiumShowcase
+            mode="use"
+            compact
+            id="premium-start"
+            title="Your Premium features"
+            subtitle="Each one is on while your plan runs. Here is where to find it."
+            className="rounded-2xl border border-[var(--border)] py-12 sm:py-14"
+          />
+        )}
+
+        {/* ---------- A job or CV plan: its matching, and where each is (20 Nov 2026) ---------- */}
+        {primary && code !== 'EMP_FREE' && lineOfCategory(category) && (
+          <EmployerPremiumShowcase
+            mode="use"
+            compact
+            id="employer-start"
+            line={lineOfCategory(category) ?? undefined}
+            title="Your plan’s hiring features"
+            subtitle="Each one is on while your plan runs, and a job posted on it keeps them. Here is where to find them."
+            className="rounded-2xl border border-[var(--border)] py-12 sm:py-14"
+          />
+        )}
 
         {/* ---------------- Individual grants ---------------- */}
         {grants.length > 1 && (

@@ -37,6 +37,7 @@ import {
   type CompanyJobsResult,
 } from '@/services/public-companies.service';
 import { employerService } from '@/services/employer.service';
+import { useJobMatches } from '@/hooks/use-recommendations';
 import { JOB_TYPE_LABELS, WORK_MODE_LABELS, EXPERIENCE_LEVEL_LABELS } from '@/constants/enums';
 import { Briefcase, Filter as FilterIcon, X } from 'lucide-react';
 
@@ -145,6 +146,8 @@ export default function CompanyJobsTab({
   const facets = data?.facets;
   const items = data?.items ?? [];
   const pagination = data?.pagination;
+  // A signed-in candidate's match on each (the page is the same for everyone)
+  const matches = useJobMatches(items.map((j) => j.id));
 
   // Build the next URL preserving non-filter query params (like ?tab=jobs).
   const buildHref = (
@@ -309,6 +312,7 @@ export default function CompanyJobsTab({
                 }}
                 isGuest={isGuest}
                 applySurface="company_page"
+                match={matches.get(j.id)}
               />
             </li>
           ))}

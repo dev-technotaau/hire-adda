@@ -8,6 +8,7 @@ import type {
   DrivingLicenseType,
 } from './job';
 import type { ImageVariants } from './admin';
+import type { MatchSummary } from './match';
 
 export type Gender = 'MALE' | 'FEMALE' | 'NON_BINARY' | 'PREFER_NOT_TO_SAY' | 'OTHER';
 export type WorkStatus = 'EMPLOYED' | 'UNEMPLOYED' | 'STUDENT' | 'FREELANCER' | 'ACTIVELY_LOOKING';
@@ -229,6 +230,17 @@ export interface CandidateProfile {
     whatsappNumber?: string | null;
     lastActiveAt?: string | null;
   };
+  /**
+   * Find Candidates: their best match among the company's live jobs (the
+   * match engine, 19 Nov 2026), and which job
+   */
+  match?: MatchSummary;
+  matchedJob?: { id: string; title: string };
+  /**
+   * The CV search's close fits (20 Nov 2026): the one change to the job that
+   * would make them a good match, and the score they'd reach
+   */
+  closeFit?: { title: string; projected: number };
 }
 
 export interface EducationEntry {
@@ -662,6 +674,14 @@ export interface CandidateSearchFilters {
   experienceBucket?: string;
   salaryBucket?: string;
   sortBy?: 'relevance' | 'distance';
+  /** "Best fit for <job>": one of the company's jobs; the best-match order follows it */
+  rankForJob?: string;
+  /** The match tools (20 Nov 2026): the lowest match to keep, every CV plan */
+  minMatch?: string;
+  /** Only people who list every must-have skill of the picked job (CV Pro, Enterprise) */
+  mustHaves?: string;
+  /** Only close fits for the picked job: one change from a good match */
+  closeFits?: string;
   page?: string;
   limit?: string;
 }

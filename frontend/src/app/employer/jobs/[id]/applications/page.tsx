@@ -24,6 +24,9 @@ import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Badge from '@/components/ui/Badge';
 import Tabs from '@/components/ui/Tabs';
+import Select from '@/components/ui/Select';
+import ApplicantBreakdownPanel from '@/components/matching/employer/ApplicantBreakdownPanel';
+import { recommendationService } from '@/services/recommendation.service';
 import Pagination from '@/components/ui/Pagination';
 import Skeleton from '@/components/ui/Skeleton';
 import QuotaBar from '@/components/billing/QuotaBar';
@@ -66,6 +69,14 @@ const statusTabs = [
 ];
 const STATUS_KEYS = statusTabs.map((t) => t.key);
 
+/** The list's orders (20 Nov 2026): best match on every plan, its job's priorities where it has them */
+const SORT_OPTIONS = [
+  { value: 'newest', label: 'Newest first' },
+  { value: 'match', label: 'Best match' },
+  { value: 'oldest', label: 'Oldest first' },
+];
+const SORT_KEYS = SORT_OPTIONS.map((o) => o.value);
+
 interface StatusAction {
   label: string;
   status: string;
@@ -105,6 +116,7 @@ export default function JobApplicationsPage() {
   const [page, setPage] = useUrlNumber('page', 1);
   const [pageSize, setPageSize] = useUrlPageSize('size', PAGINATION.APPLICATIONS_PER_PAGE);
   const [statusFilter, setStatusFilter] = useUrlParam<string>('tab', 'ALL', STATUS_KEYS);
+  const [sortBy, setSortBy] = useUrlParam<string>('sort', 'newest', SORT_KEYS);
   const [rejectTarget, setRejectTarget] = useState<string | null>(null);
   const [rejectionReason, setRejectionReason] = useState('');
 
@@ -125,8 +137,15 @@ export default function JobApplicationsPage() {
 
   const serverStatus = statusFilter === 'ALL' ? undefined : statusFilter;
   const { data: appsData, isLoading } = useQuery({
-    queryKey: [...QUERY_KEYS.JOBS.APPLICATIONS(jobId), page, pageSize, serverStatus],
-    queryFn: () => jobService.getJobApplications(jobId, page, pageSize, serverStatus),
+    queryKey: [...QUERY_KEYS.JOBS.APPLICATIONS(jobId), page, pageSize, serverStatus, sortBy],
+    queryFn: () =>
+      jobService.getJobApplications(
+        jobId,
+        page,
+        pageSize,
+        serverStatus,
+        sortBy as 'newest' | 'oldest' | 'match',
+      ),
     enabled: !!jobId,
   });
 
@@ -237,16 +256,30 @@ export default function JobApplicationsPage() {
           <QuotaBar units={['APPLICATIONS', 'CV_UNLOCK']} />
         </div>
 
-        {/* Status Tabs */}
-        <div className="overflow-x-auto">
-          <Tabs
-            tabs={statusTabs}
-            activeTab={statusFilter}
-            onChange={(key) => {
-              setStatusFilter(key);
-              setPage(1);
-            }}
-          />
+        {/* Status Tabs, and the order */}
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div className="min-w-0 flex-1 overflow-x-auto">
+            <Tabs
+              tabs={statusTabs}
+              activeTab={statusFilter}
+              onChange={(key) => {
+                setStatusFilter(key);
+                setPage(1);
+              }}
+            />
+          </div>
+          <div className="w-full sm:w-44 sm:shrink-0">
+            <Select
+              size="sm"
+              options={SORT_OPTIONS}
+              value={sortBy}
+              clearable={false}
+              onChange={(value) => {
+                setSortBy(value || 'newest');
+                setPage(1);
+              }}
+            />
+          </div>
         </div>
 
         {/* Applications List */}
@@ -358,6 +391,15 @@ function ApplicationCard({
   isUpdating: boolean;
 }) {
   const [showActions, setShowActions] = useState(false);
+  // "Why this match" (20 Nov 2026): the breakdown, read when opened
+  const [showWhy, setShowWhy] = useState(false);
+  const { data: why, isLoading: whyLoading } = useQuery({
+    queryKey: QUERY_KEYS.RECOMMENDATIONS.EMPLOYER_APPLICATION_BREAKDOWN(application.id),
+    queryFn: () => recommendationService.getApplicationBreakdown(application.id),
+    enabled: showWhy,
+    staleTime: 60 * 1000,
+    retry: false,
+  });
   // Moving applicants through the stages is "Manage applicants" on a team
   const canManageApplicants = useTeamContext().can('applications.manage');
   const candidate = application.candidate;
@@ -444,10 +486,20 @@ function ApplicationCard({
         <div className="flex shrink-0 flex-col items-start gap-3 lg:items-end">
           <div className="flex flex-wrap items-center gap-2">
             {application.matchScore !== null && (
-              <span className="text-primary flex items-center gap-1 text-xs font-medium">
+              <button
+                type="button"
+                onClick={() => setShowWhy((v) => !v)}
+                aria-expanded={showWhy}
+                className="text-primary -my-1 flex items-center gap-1 rounded-md py-1 text-xs font-medium hover:underline"
+              >
                 <Star className="h-3.5 w-3.5" />
                 {Math.round(application.matchScore)}% match
-              </span>
+                <ChevronDown
+                  className={`h-3 w-3 transition-transform ${showWhy ? 'rotate-180' : ''}`}
+                  aria-hidden
+                />
+                <span className="sr-only">{showWhy ? 'Hide why' : 'Why this match'}</span>
+              </button>
             )}
             <Badge variant={badgeColor}>
               {APPLICATION_STATUS_LABELS[application.status] || application.status}
@@ -525,6 +577,24 @@ function ApplicationCard({
           )}
         </div>
       </div>
+      {showWhy && (
+        <div className="mt-4 border-t border-[var(--border)] pt-4">
+          {whyLoading ? (
+            <Skeleton className="h-24 w-full" />
+          ) : why?.data ? (
+            <ApplicantBreakdownPanel
+              breakdown={why.data.breakdown}
+              preview={why.data.preview}
+              appliedScore={why.data.appliedScore}
+              compact
+            />
+          ) : (
+            <p className="text-xs text-[var(--text-muted)]">
+              Their profile can’t be read against this job right now.
+            </p>
+          )}
+        </div>
+      )}
     </Card>
   );
 }

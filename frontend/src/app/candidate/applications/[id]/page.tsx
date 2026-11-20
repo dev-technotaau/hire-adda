@@ -44,6 +44,7 @@ import {
 import { formatDate, formatRelativeDate, formatSalaryRange } from '@/lib/utils';
 import type { ApplicationStatus } from '@/types/job';
 import type { ApiError } from '@/types/api';
+import ApplicantStandingCard from '@/components/matching/ApplicantStandingCard';
 
 type BadgeVariant = 'success' | 'warning' | 'error' | 'info' | 'neutral';
 
@@ -329,6 +330,9 @@ export default function CandidateApplicationDetailPage() {
                 )}
               </div>
             </Card>
+
+            {/* How their match compares with the job's other applicants (Candidate Premium) */}
+            {job?.id && app.status !== 'WITHDRAWN' && <ApplicantStandingCard jobId={job.id} />}
 
             {/* Recruiter contact — present once the employer has shortlisted
                 the candidate or moved them further. Candidate Premium shows

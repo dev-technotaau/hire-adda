@@ -181,6 +181,63 @@ export const QUERY_KEYS = {
     JOBS: ['recommendations', 'jobs'],
     CANDIDATES: (jobId: string) => ['recommendations', 'candidates', jobId],
     FEED: (filters: Record<string, unknown>) => ['recommendations', 'feed', filters],
+    /** A candidate's match on one job (its page) */
+    MATCH: (jobId: string) => ['recommendations', 'match', jobId],
+    /** A candidate's match on a page's jobs, by their ids */
+    JOBS_MATCH: (ids: string[]) => ['recommendations', 'jobs-match', ids],
+    /** Searches to offer a candidate on the job search */
+    SEARCHES: ['recommendations', 'searches'],
+    /** "Companies hiring for you" */
+    COMPANIES: ['recommendations', 'companies'],
+    /** How a page's companies fit a candidate, by their ids */
+    COMPANIES_FIT: (ids: string[]) => ['recommendations', 'companies-fit', ids],
+    /** The companies search in a candidate's best-fit order */
+    COMPANIES_SEARCH: (filters: Record<string, unknown>) => [
+      'recommendations',
+      'companies-search',
+      filters,
+    ],
+    /** The match coach for one job (Candidate Premium) */
+    COACH: (jobId: string) => ['recommendations', 'coach', jobId],
+    /** Jobs one profile step away */
+    ONE_STEP: (page: number, limit: number) => ['recommendations', 'one-step', page, limit],
+    /** Skill gaps for the target role */
+    SKILL_GAPS: ['recommendations', 'skill-gaps'],
+    /** What matters most to the candidate */
+    PRIORITIES: ['recommendations', 'priorities'],
+    /** Where they stand among a few jobs' applicants */
+    STANDING: (jobIds: string[]) => ['recommendations', 'standing', jobIds],
+    // The employer plans' matching (20 Nov 2026)
+    /** The job coach for one of the company's jobs */
+    EMPLOYER_COACH: (jobId: string) => ['recommendations', 'employer', 'coach', jobId],
+    /** The job coach for a job being written, by its fields */
+    EMPLOYER_DRAFT_COACH: (fields: Record<string, unknown>) => [
+      'recommendations',
+      'employer',
+      'draft-coach',
+      fields,
+    ],
+    /** Close fits for a live job */
+    EMPLOYER_CLOSE_FITS: (jobId: string) => ['recommendations', 'employer', 'close-fits', jobId],
+    /** A job's hiring priorities */
+    EMPLOYER_PRIORITIES: (jobId: string) => ['recommendations', 'employer', 'priorities', jobId],
+    /** How a job compares */
+    EMPLOYER_BENCHMARK: (jobId: string) => ['recommendations', 'employer', 'benchmark', jobId],
+    /** An applicant's breakdown */
+    EMPLOYER_APPLICATION_BREAKDOWN: (applicationId: string) => [
+      'recommendations',
+      'employer',
+      'application-breakdown',
+      applicationId,
+    ],
+    /** A candidate's breakdown against one job */
+    EMPLOYER_CANDIDATE_BREAKDOWN: (candidateId: string, jobId: string) => [
+      'recommendations',
+      'employer',
+      'candidate-breakdown',
+      candidateId,
+      jobId,
+    ],
   },
   CONFIG: {
     OTP: ['config', 'otp'],

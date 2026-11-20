@@ -1565,6 +1565,45 @@ class SearchService {
     return (await this.jobIndexFields()).has('placeStates');
   }
 
+  /**
+   * Optional caps on external jobs in the first ten results: all of them
+   * (Settings → ranking; off at launch) and each source's own (its policy's
+   * ranking.maxShareTop10). The excess moves below the tenth place. The
+   * companies in `exempt` (the one the words name) keep their places. Also
+   * applied to a candidate's results after their re-ranking (job.service).
+   */
+  async capExternalShare<T extends Record<string, any>>(
+    hits: T[],
+    exempt: ReadonlySet<string> = new Set()
+  ): Promise<T[]> {
+    if (!hits.some((h) => h.origin === 'EXTERNAL')) return hits;
+    const ingest = await getGlobalSettings().catch(() => null);
+    const cap = ingest?.ranking.maxExternalShareTop10;
+    const sourceCaps = await sourceShareCaps().catch(() => new Map<string, number>());
+    if ((cap === null || cap === undefined) && !sourceCaps.size) return hits;
+    const allowed = cap !== null && cap !== undefined ? Math.floor((cap / 100) * 10) : 10;
+    const top: T[] = [];
+    const pushedDown: T[] = [];
+    const perSource = new Map<string, number>();
+    for (const hit of hits) {
+      const external = hit.origin === 'EXTERNAL' && !exempt.has(hit.companyId);
+      const sourceCap = external && hit.sourceKey ? sourceCaps.get(hit.sourceKey) : undefined;
+      const overAll = external && top.filter((h) => h.origin === 'EXTERNAL').length >= allowed;
+      const overSource =
+        sourceCap !== undefined &&
+        (perSource.get(hit.sourceKey) ?? 0) >= Math.floor((sourceCap / 100) * 10);
+      if (top.length < 10 && (overAll || overSource)) {
+        pushedDown.push(hit);
+        continue;
+      }
+      if (top.length < 10 && external && hit.sourceKey) {
+        perSource.set(hit.sourceKey, (perSource.get(hit.sourceKey) ?? 0) + 1);
+      }
+      top.push(hit);
+    }
+    return [...top.slice(0, 10), ...pushedDown, ...top.slice(10)];
+  }
+
   private async jobIndexFields(): Promise<Set<string>> {
     return this.indexFields(ELASTIC_INDICES.JOBS);
   }
@@ -3454,6 +3493,12 @@ class SearchService {
        * search pages people type in; not alerts, digests or counts.
        */
       nameCompanies?: boolean;
+      /**
+       * Only these fields of each job, unmarked and without "+N more
+       * locations": the window a candidate's results are re-ranked in by
+       * their match (job.service searchJobs, 20 Nov 2026)
+       */
+      sourceFields?: string[];
     } = {}
   ): Promise<JobSearchResult> {
     if (!(await isFeatureEnabled('enableElasticsearch'))) {
@@ -3641,6 +3686,11 @@ class SearchService {
     }
     if (typeof filters.placeDistrict === 'string') {
       filter.push({ term: { placeDistricts: filters.placeDistrict } });
+    }
+    // Given jobs only: a page of the candidate's re-ranked results (job.service
+    // searchJobs), read with the same words so their marks come back
+    if (Array.isArray(filters.ids) && filters.ids.length > 0) {
+      filter.push({ ids: { values: filters.ids.slice(0, 200) } });
     }
     // One company's jobs. The field has no mapping of its own: its exact value is under .keyword.
     if (typeof filters.companyId === 'string') {
@@ -4229,9 +4279,14 @@ class SearchService {
       ...(postFilter ? { post_filter: postFilter } : {}),
       aggs,
       // The plain-text description is for searching and marking; cards have
-      // the description as written
-      _source: { excludes: ['descriptionText'] },
-      ...(highlightQuery ? { highlight: highlightFor(highlightQuery, JOB_HIGHLIGHT_FIELDS) } : {}),
+      // the description as written. A re-ranking window reads only the fields
+      // it scores (sourceFields), unmarked.
+      _source: options.sourceFields
+        ? { includes: options.sourceFields }
+        : { excludes: ['descriptionText'] },
+      ...(highlightQuery && !options.sourceFields
+        ? { highlight: highlightFor(highlightQuery, JOB_HIGHLIGHT_FIELDS) }
+        : {}),
       size: filters.size || 20,
       sort,
       // Exact totals: page counts and sitemap shards need the real number,
@@ -4314,12 +4369,13 @@ class SearchService {
 
     // The same role from the same company in other cities: each card can say
     // "+N more locations" (every one of those jobs still shows on its own)
-    const elsewhere = await this.sameRoleElsewhere(searchResult.hits, fields, dateField).catch(
-      (err) => {
-        logger.debug(`Same-role lookup failed: ${(err as Error).message}`);
-        return null;
-      }
-    );
+    // (Not for a re-ranking window: only its page, read again, shows cards.)
+    const elsewhere = options.sourceFields
+      ? null
+      : await this.sameRoleElsewhere(searchResult.hits, fields, dateField).catch((err) => {
+          logger.debug(`Same-role lookup failed: ${(err as Error).message}`);
+          return null;
+        });
     if (elsewhere) {
       for (const hit of searchResult.hits) {
         const other = elsewhere.get(hit.id);
@@ -4327,40 +4383,15 @@ class SearchService {
       }
     }
 
-    // Optional caps on external jobs in the first ten results: all of them
-    // (Settings → ranking; off at launch) and each source's own (its policy's
-    // ranking.maxShareTop10). The excess moves below the tenth place.
-    const cap = ingest?.ranking.maxExternalShareTop10;
+    // Optional caps on external jobs in the first ten results (capExternalShare)
     const firstPage = !searchParams.search_after && !searchParams.from;
     const byRelevance = !filters.sortBy || filters.sortBy === 'relevance';
-    const sourceCaps =
-      firstPage && byRelevance && hasExternal
-        ? await sourceShareCaps().catch(() => new Map<string, number>())
-        : new Map<string, number>();
-    if (firstPage && byRelevance && ((cap !== null && cap !== undefined) || sourceCaps.size)) {
-      const allowed = cap !== null && cap !== undefined ? Math.floor((cap / 100) * 10) : 10;
-      const top: any[] = [];
-      const pushedDown: any[] = [];
-      const perSource = new Map<string, number>();
+    if (firstPage && byRelevance && hasExternal) {
       // The company the words name keeps its jobs first, wherever they come from
-      const askedFor = new Set(companyFirst && named ? named.ids : []);
-      for (const hit of searchResult.hits) {
-        const external = hit.origin === 'EXTERNAL' && !askedFor.has(hit.companyId);
-        const sourceCap = external && hit.sourceKey ? sourceCaps.get(hit.sourceKey) : undefined;
-        const overAll = external && top.filter((h) => h.origin === 'EXTERNAL').length >= allowed;
-        const overSource =
-          sourceCap !== undefined &&
-          (perSource.get(hit.sourceKey) ?? 0) >= Math.floor((sourceCap / 100) * 10);
-        if (top.length < 10 && (overAll || overSource)) {
-          pushedDown.push(hit);
-          continue;
-        }
-        if (top.length < 10 && external && hit.sourceKey) {
-          perSource.set(hit.sourceKey, (perSource.get(hit.sourceKey) ?? 0) + 1);
-        }
-        top.push(hit);
-      }
-      searchResult.hits = [...top.slice(0, 10), ...pushedDown, ...top.slice(10)];
+      searchResult.hits = await this.capExternalShare(
+        searchResult.hits,
+        new Set(companyFirst && named ? named.ids : [])
+      );
     }
 
     // Nothing found: the words corrected ("Showing results for…"), else any

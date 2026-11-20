@@ -10,6 +10,8 @@ import PricingSections, {
 import AuthSupportFooter from '@/components/support/AuthSupportFooter';
 import PageFaqSection from '@/components/support/PageFaqSection';
 import EmployerHelplineBanner from '@/components/support/EmployerHelplineBanner';
+import EmployerPremiumShowcase from '@/components/billing/employer-premium/EmployerPremiumShowcase';
+import EmployerPlanComparison from '@/components/billing/employer-premium/EmployerPlanComparison';
 import WelcomeScreen from '@/components/common/WelcomeScreen';
 import { fetchPublicPlans } from '@/lib/pricing.server';
 import { generateMetadata as buildMetadata } from '@/components/common/SEO';
@@ -141,6 +143,12 @@ export default async function EmployerPricingPage({
             </p>
           </section>
         )}
+
+        {/* What the job and CV plans do for hiring (20 Nov 2026), each card a
+            place to land (#employer-<id>), and the plans side by side
+            (#employer-compare-jobs, #employer-compare-cv) */}
+        <EmployerPremiumShowcase mode="buy" id="employer-features" />
+        <EmployerPlanComparison />
 
         {/* Curated employer-pricing FAQ — driven by shared FAQ corpus
             (employer + billing FAQs filtered for this page context). */}

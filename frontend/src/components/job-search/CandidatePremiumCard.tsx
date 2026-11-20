@@ -26,6 +26,14 @@ import { PremiumArt } from './cta/Illustrations';
 /** What the candidate jobs page reads as "has Premium" too */
 const PREMIUM_FEATURE = 'feature.candidate_top_visibility';
 
+/** The features this small card leads with (20 Nov 2026), in order, when the plan has them */
+const SIDEBAR_FEATURES = [
+  'feature.candidate_match_coach',
+  'feature.candidate_priority_alerts',
+  'feature.candidate_top_visibility',
+  'feature.candidate_verified_badge',
+];
+
 /** The plan to show: on sale, priced, not made to order; the highlighted one first */
 function featuredPlan(plans: Plan[] | undefined): Plan | null {
   const onSale = (plans ?? []).filter(
@@ -53,10 +61,14 @@ export default function CandidatePremiumCard({ className }: { className?: string
   if (isAuthenticated && (loadingEntitlements || hasFeature(PREMIUM_FEATURE))) return null;
   if (!plan) return null;
 
-  const features = plan.features
+  // Four that say the most, when the plan has them; else its first four
+  const included = plan.features
     .filter((f) => f.included)
-    .sort((a, b) => a.displayOrder - b.displayOrder)
-    .slice(0, 4);
+    .sort((a, b) => a.displayOrder - b.displayOrder);
+  const picked = SIDEBAR_FEATURES.map((key) => included.find((f) => f.key === key)).filter(
+    (f): f is (typeof included)[number] => Boolean(f),
+  );
+  const features = [...picked, ...included.filter((f) => !picked.includes(f))].slice(0, 4);
   const validity = plan.validityDays
     ? `for ${plan.validityDays} ${plan.validityDays === 1 ? 'day' : 'days'}`
     : null;

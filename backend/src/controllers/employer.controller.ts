@@ -138,21 +138,103 @@ export const searchCandidates = async (req: Request, res: Response, next: NextFu
       sortBy: typeof q.sortBy === 'string' ? (q.sortBy as any) : undefined,
     };
 
+    // "Best fit for <job>": one of the company's own jobs (else ignored)
+    let rankForJob: string | undefined;
+    let rankedJob: {
+      id: string;
+      matchPriorities: string[];
+      isPremium: boolean;
+      isFeatured: boolean;
+    } | null = null;
+    if (typeof q.rankForJob === 'string' && /^[0-9a-f-]{36}$/i.test(q.rankForJob)) {
+      const { default: prisma } = await import('../config/prisma');
+      const { companyAccessWhere } = await import('../services/employer-context.service');
+      rankedJob = await prisma.jobPost.findFirst({
+        where: { id: q.rankForJob, company: companyAccessWhere(req.user.id) },
+        select: { id: true, matchPriorities: true, isPremium: true, isFeatured: true },
+      });
+      rankForJob = rankedJob?.id;
+    }
+
+    // The CV search's match tools (20 Nov 2026), as the plan allows: the
+    // lowest match on every CV plan; every must-have skill with Advanced
+    // Filters (CV Pro, Enterprise); close fits with feature.close_fits. Asked
+    // for without the plan, a tool is left out and named in `matchFiltersLocked`.
+    const { employerHolds, activeHiringPriorities } = await import('../matching/engine');
+    const { getActiveEntitlementsForUser } = await import('../services/entitlement.service');
+    const minMatchAsked = Number(q.minMatch);
+    const mustHavesAsked = q.mustHaves === 'true';
+    const closeFitsAsked = q.closeFits === 'true';
+    const matchFiltersLocked: string[] = [];
+    let mustHaves = false;
+    let closeFits = false;
+    if (mustHavesAsked || closeFitsAsked) {
+      const snapshot = await getActiveEntitlementsForUser(req.user.id).catch(() => null);
+      const advanced = Boolean(
+        snapshot?.features['feature.advanced_filters'] ||
+        snapshot?.features['feature.search_unlimited']
+      );
+      if (mustHavesAsked) {
+        if (advanced) mustHaves = true;
+        else matchFiltersLocked.push('mustHaves');
+      }
+      if (closeFitsAsked) {
+        if (await employerHolds(req.user.id, 'closeFits')) closeFits = true;
+        else matchFiltersLocked.push('closeFits');
+      }
+    }
+    const matchFilters = {
+      minMatch:
+        Number.isFinite(minMatchAsked) && minMatchAsked >= 40 && minMatchAsked <= 95
+          ? Math.round(minMatchAsked)
+          : undefined,
+      // Both read one job: without one picked, they wait for it
+      mustHaves: mustHaves && Boolean(rankForJob),
+      closeFits: closeFits && Boolean(rankForJob),
+    };
+    // The picked job's hiring priorities lean its best-fit order, when the plan has them
+    const hiringPriorities = rankedJob
+      ? await activeHiringPriorities(req.user.id, rankedJob).catch(() => [])
+      : [];
+
     const result = await candidateService.searchCandidates(
       filters.keyword || '',
       filters,
       req.user.id,
       req.user.role,
-      { correct: true }
+      {
+        correct: true,
+        rankForJob,
+        // With no job picked, the best-match order follows the company's live jobs
+        rankForEmployer: req.user.role === 'EMPLOYER' ? req.user.id : undefined,
+        matchFilters,
+        hiringPriorities,
+      }
     );
 
     const total = result.pagination?.total ?? result.candidates.length;
     const pg = result.pagination ?? { total, page: 1, limit: total || 20, pages: 1 };
 
+    // Each candidate's best match among the company's live jobs, with the job
+    // (matching/engine.ts). Best-effort: the results go without it on failure
+    // (Ranked for one job, they carry that job's match already.)
+    const { bestJobMatches } = await import('../matching/engine');
+    const candidates = result.candidates as Array<{ id: string } & Record<string, unknown>>;
+    const best = await bestJobMatches(
+      req.user.id,
+      candidates.filter((c) => !c.match).map((c) => c.id)
+    ).catch(() => null);
+    const items = best
+      ? candidates.map((c) => {
+          const found = best.get(c.id);
+          return found ? { ...c, match: found.match, matchedJob: found.job } : c;
+        })
+      : candidates;
+
     res.status(200).json({
       status: 'success',
       data: {
-        items: result.candidates,
+        items,
         total: pg.total,
         page: pg.page,
         limit: pg.limit,
@@ -165,6 +247,13 @@ export const searchCandidates = async (req: Request, res: Response, next: NextFu
           ? { wordsAlone: result.wordsAlone }
           : {}),
         facets: result.facets || {},
+        // The match tools: kept from the first results (how many read), and
+        // which ones the plan doesn't have
+        ...('matchFiltered' in result && result.matchFiltered
+          ? { matchFiltered: result.matchFiltered }
+          : {}),
+        ...(matchFiltersLocked.length ? { matchFiltersLocked } : {}),
+        ...(hiringPriorities.length ? { hiringPriorities } : {}),
       },
     });
   } catch (error) {
@@ -697,6 +786,21 @@ export const getCandidateMatchScore = async (
       throw new AppError('candidateId and jobId are required', 400, 'INVALID_INPUT');
     }
 
+    // The match reads the candidate's places and expected pay: only for one
+    // of the company's own jobs and a candidate the employer may open (staff
+    // excepted). Before, any job and any candidate id answered.
+    if (req.user.role === 'EMPLOYER') {
+      const { default: prisma } = await import('../config/prisma');
+      const { companyAccessWhere } = await import('../services/employer-context.service');
+      const own = await prisma.jobPost.findFirst({
+        where: { id: jobId, company: companyAccessWhere(req.user.id) },
+        select: { id: true },
+      });
+      if (!own) throw new AppError('Job not found', 404, 'JOB_NOT_FOUND');
+      const { assertCandidateOpenTo } = await import('../services/candidate-visibility');
+      await assertCandidateOpenTo(req.user.id, candidateId);
+    }
+
     const { matchingService } = await import('../services/matching.service');
     const matchScore = await matchingService.calculateCandidateJobMatchScore(candidateId, jobId);
 
@@ -800,10 +904,23 @@ export const getSimilarCandidates = async (
     const candidates = (await visibility.withContactPaywall(req.user.id, metered)).map(
       visibility.toCandidateCard
     );
+    // Each one's best match among the company's live jobs, and the job, as on
+    // search results (matching/engine.ts, 20 Nov 2026). Best-effort
+    const { bestJobMatches } = await import('../matching/engine');
+    const best = await bestJobMatches(
+      req.user.id,
+      candidates.map((c) => String(c.id))
+    ).catch(() => null);
+    const data = best
+      ? candidates.map((c) => {
+          const found = best.get(String(c.id));
+          return found ? { ...c, match: found.match, matchedJob: found.job } : c;
+        })
+      : candidates;
 
     res.json({
       status: 'success',
-      data: candidates,
+      data,
     });
   } catch (error) {
     next(error);

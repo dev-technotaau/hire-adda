@@ -48,6 +48,8 @@ import type { ApiError } from '@/types/api';
 // The profile itself (header, tabs, panels, sidebar, applications): shared
 // with the candidate's own "Preview as employer"
 import CandidateEmployerView from '@/components/candidate-search/CandidateEmployerView';
+import SimilarCandidatesPanel from '@/components/matching/SimilarCandidatesPanel';
+import CandidateFitForJob from '@/components/matching/employer/CandidateFitForJob';
 import SearchField from '@/components/ui/SearchField';
 
 export default function EmployerCandidateDetailPage() {
@@ -411,13 +413,27 @@ export default function EmployerCandidateDetailPage() {
             </Card>
           </div>
         ) : profile ? (
-          <CandidateEmployerView
-            profile={profile}
-            activeTab={activeTab}
-            availableTabs={availableTabs}
-            onResumeDownload={handleResumeDownload}
-            applications={candidateApplications}
-          />
+          <>
+            <CandidateEmployerView
+              profile={profile}
+              activeTab={activeTab}
+              availableTabs={availableTabs}
+              onResumeDownload={handleResumeDownload}
+              applications={candidateApplications}
+            />
+            {/* How they fit one of the company's live jobs, the one they came
+                from first (the employer plans, 20 Nov 2026) */}
+            <div className="mt-6">
+              <CandidateFitForJob
+                candidateId={profile.id}
+                initialJobId={searchParams?.get('forJob')}
+              />
+            </div>
+            {/* Candidates like this one, with how each fits the company's jobs (20 Nov 2026) */}
+            <div className="mt-6">
+              <SimilarCandidatesPanel profileId={profile.id} />
+            </div>
+          </>
         ) : null}
 
         {/* Job Picker Modal */}

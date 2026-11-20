@@ -1,4 +1,5 @@
 import type { VerifiedEmployment } from '@/types/candidate';
+import type { CoachStep, MatchSummary, OneStepHint } from '@/types/match';
 
 export type JobType = 'FULL_TIME' | 'PART_TIME' | 'CONTRACT' | 'INTERNSHIP' | 'FREELANCE';
 /** PAUSED: an external job soft-hidden: its source hidden by staff, every external job hidden, or reported. */
@@ -280,6 +281,18 @@ export interface Job {
   jobTypeKnown?: boolean;
   /** External jobs: attribution and the apply route (null for native jobs). */
   external?: ExternalJobInfo | null;
+  /**
+   * A signed-in candidate's fit (the match engine, 19 Nov 2026): on search
+   * results, recommendations and job alerts. 0–100.
+   */
+  matchScore?: number;
+  match?: MatchSummary;
+  /** Recommendations: why it's here beyond its fit ("Like your search “data analyst”") */
+  because?: string;
+  /** "One step away" (Candidate Premium): the profile step that lifts it, with the score it reaches */
+  step?: CoachStep;
+  /** A Premium search's "one step away" filter: the step, briefly */
+  oneStep?: OneStepHint;
   /** Admins only: an external job's warehouse record (where it is edited) */
   externalLinkId?: string | null;
   /** Admins only: the posting at its source */
@@ -688,6 +701,12 @@ export interface JobSearchFilters {
   sortBy?: 'relevance' | 'date' | 'salary' | 'salary_asc' | 'distance';
   /** "false": a signed-in candidate's best matches without personal ranking */
   personalized?: string;
+  /** Candidate Premium's match filters: the lowest match ("60") */
+  minMatch?: string;
+  /** "true": only jobs they qualify for */
+  qualifyOnly?: string;
+  /** "true": only jobs one profile step from a good match */
+  oneStep?: string;
   page?: string;
   limit?: string;
   // Enterprise filters

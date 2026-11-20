@@ -282,10 +282,19 @@ export const FAQS_EN: FaqEntry[] = [
     category: 'candidates',
     audiences: ['candidate'],
     pageContexts: ['pricing-candidate', 'login-candidate', 'dashboard-candidate'],
-    keywords: ['premium', 'profile boost', 'verified badge', 'top visibility', 'ai resume'],
+    keywords: [
+      'premium',
+      'profile boost',
+      'verified badge',
+      'top visibility',
+      'ai resume',
+      'match coach',
+      'instant alerts',
+      'skill gaps',
+    ],
     question: 'What does Candidate Premium (₹199) include?',
     answer:
-      'Candidate Premium for ₹199 (one-time) gives you five concrete benefits: AI Resume Premium (4 paid templates with auto-formatting), a Verified Badge on your profile, 7 days of Profile Boost (top of recruiter searches), Priority WhatsApp support (chat at +91 80540 50551, replies typically within 30 minutes), and Top Visibility ranking in candidate searches relevant to your skills. The plan is valid for 30 days.',
+      "Candidate Premium is ₹199 (one-time) for 30 days. It adds matching that understands you: a Match Coach on every job (each requirement checked against your profile, what holds your match down, the steps that would raise it with the score each reaches, whether to apply, and a ready application note), jobs one step from a good match, skill gaps for your target role, your priorities in every list, search by match and by the jobs you qualify for, and how your match compares among a job's applicants. You hear first: jobs that fit you 70% or more reach you instantly in the app, by push, email and WhatsApp (up to 3 a day, quiet hours respected). You're seen first: top visibility in recruiter searches, ahead of equal fits on employers' lists, a 7-day Profile Boost and the Verified Badge (once your ID is verified). You stand out with AI Resume Premium (4 premium templates) and 5 AI resume parses a month, and you can talk to the people hiring: the recruiter's contact once you're shortlisted, Call or WhatsApp HR on jobs that offer it, and priority WhatsApp support (chat at +91 80540 50551).",
   },
   {
     id: 'whatsapp-support-channel',
@@ -369,7 +378,7 @@ export const FAQS_EN: FaqEntry[] = [
     keywords: ['resume template', 'cv template', 'paid template', 'design', 'format'],
     question: 'What resume templates does Candidate Premium include?',
     answer:
-      'Premium unlocks 4 paid templates beyond the free default: Modern Minimal (clean two-column), Executive Classic (single-column traditional), Creative Bold (colour accents for design / marketing roles), and ATS Pro (optimised for applicant-tracking-system parsing). Each template auto-formats your existing profile data — no re-typing. You can preview all 5 (1 free + 4 premium) before buying; non-premium users see a watermark on paid previews.',
+      "Premium unlocks 4 premium templates beyond the free Classic one: Modern, Executive, Minimal and Tech. Each template lays out your existing profile data automatically, so there's no retyping. You can preview all 5 (1 free + 4 premium) before buying; non-premium users see a watermark on premium previews.",
   },
   {
     id: 'candidate-saved-jobs',
@@ -459,7 +468,7 @@ export const FAQS_EN: FaqEntry[] = [
     keywords: ['free plan', 'free post', 'trial', 'no cost'],
     question: 'What does the Free Job Post plan (₹0) include?',
     answer:
-      'The Free plan gives you 1 job post live for 7 days, with up to 50 applications, 1 location, basic candidate dashboard access, and standard listing visibility. It is granted automatically when you finish employer onboarding — no card required. Renewals are paid; upgrade to Standard (₹499) or Premium (₹999) anytime to extend validity, raise application caps, and add CV-database access.',
+      'The Free plan gives you 1 job post live for 7 days, with up to 50 applications, 1 location, basic candidate dashboard access and standard listing visibility. Every applicant shows their match with its top reasons and main gap, you can order applicants by best match, and the job coach tells you what limits your job most. It is granted automatically when you finish employer onboarding — no card required. Renewals are paid; upgrade to Standard (₹499) or Premium (₹999) anytime for longer validity, higher application caps, CV unlocks for the people who match your jobs, and the full applicant breakdown and job coach.',
   },
   {
     id: 'employer-cv-database',
@@ -469,7 +478,24 @@ export const FAQS_EN: FaqEntry[] = [
     keywords: ['cv database', 'search candidates', 'unlock contact', 'talent vault'],
     question: 'What is the CV Database (Talent Vault) and how does it work?',
     answer:
-      'The CV Database is our searchable index of every candidate profile. Filter by skills, location, experience, salary, last-active, education and more. Each plan grants a fixed number of "CV unlocks" — viewing a candidate\'s contact details (email + phone) consumes one unlock from your quota. Search itself is free; only revealing contact info costs an unlock. CV Lite = 200 unlocks, CV Pro = 500, CV Enterprise = 1000+ (custom).',
+      'The CV Database is our searchable index of the candidate profiles employers may find. Filter by skills, location, experience, salary, last-active, education and more, and rank any search by how well each person fits one of your jobs, with a minimum-match filter and the top reasons on every result. Each plan grants a fixed number of "CV unlocks" — viewing a candidate\'s contact details (email + phone) consumes one unlock from your quota. CV Lite = 200 unlocks, CV Pro = 500, CV Enterprise = 1000+ (custom). CV Pro and Enterprise add advanced filters, the full breakdown on every profile, every-must-have and close-fit filters, your job\'s hiring priorities in the order, and saved-search alerts that count the strong fits.',
+  },
+  {
+    id: 'employer-matching-plans',
+    category: 'employers',
+    audiences: ['employer'],
+    pageContexts: ['pricing-employer', 'dashboard-employer', 'register-employer', 'login-employer'],
+    keywords: [
+      'applicant breakdown',
+      'job coach',
+      'close fits',
+      'match alerts',
+      'hiring priorities',
+      'standard vs premium',
+    ],
+    question: 'What do the Standard and Premium job plans add to matching?',
+    answer:
+      "Every plan shows each applicant's match with its top reasons. Standard (₹499) adds the full applicant breakdown — every requirement met, close or missing, a verdict, and the one change to the job that would lift them most — the job coach (what limits your job and the changes that would reach more people, each scored), and hiring priorities that order your applicants and matches your way. Premium (₹999) adds close fits (people one change to the job from a good match), instant alerts for 80%+ matches, how your job compares with similar jobs (bands only, never names), and its jobs lead candidates' equally good matches. A job posted on Standard or Premium keeps these for its whole life.",
   },
   {
     id: 'employer-applications-cap',

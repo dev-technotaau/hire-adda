@@ -241,6 +241,26 @@ function CandidatePremiumArt() {
       <rect x="85" y="40" width="24" height="5" rx="2.5" fill="#c4b5fd" />
       <rect x="58" y="58" width="42" height="10" rx="5" fill="#ede9fe" />
       <rect x="105" y="58" width="18" height="10" rx="5" fill="#faf5ff" stroke="#ddd6fe" />
+      {/* A strong match ring on the profile (the match coach, 20 Nov 2026) */}
+      <circle cx="130" cy="78" r="12" fill="#fff" />
+      <circle cx="130" cy="78" r="9" stroke="#ede9fe" strokeWidth="3.5" />
+      <circle
+        cx="130"
+        cy="78"
+        r="9"
+        stroke="#7c3aed"
+        strokeWidth="3.5"
+        strokeLinecap="round"
+        strokeDasharray="46.4 56.5"
+        transform="rotate(-90 130 78)"
+      />
+      <path
+        d="M126.6 78l2.3 2.3 4.4-4.6"
+        stroke="#7c3aed"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
       {/* Rising bars — profile visibility climbing */}
       <rect x="150" y="58" width="9" height="22" rx="3" fill="#ddd6fe" />
       <rect x="164" y="46" width="9" height="34" rx="3" fill="#c4b5fd" />

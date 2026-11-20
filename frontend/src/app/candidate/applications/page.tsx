@@ -2,7 +2,17 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { Briefcase, Building2, Clock, MapPin, AlertCircle, Phone, Crown } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
+import {
+  Briefcase,
+  Building2,
+  Clock,
+  MapPin,
+  AlertCircle,
+  Phone,
+  Crown,
+  Trophy,
+} from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import Card from '@/components/ui/Card';
 import Badge from '@/components/ui/Badge';
@@ -23,9 +33,12 @@ import { FEATURE_KEYS } from '@/types/entitlement';
 import { ROUTES } from '@/constants/routes';
 import { APPLICATION_STATUS_LABELS, APPLICATION_STATUS_COLORS } from '@/constants/enums';
 import { formatRelativeDate, formatSalaryRange } from '@/lib/utils';
-import { PAGINATION } from '@/constants/config';
+import { PAGINATION, QUERY_KEYS } from '@/constants/config';
 import type { JobApplication } from '@/types/job';
 import type { ApiError } from '@/types/api';
+import type { ApplicantStanding } from '@/types/match';
+import { recommendationService } from '@/services/recommendation.service';
+import { standingText } from '@/lib/match-links';
 
 type BadgeVariant = 'success' | 'warning' | 'error' | 'info' | 'neutral';
 
@@ -77,6 +90,19 @@ export default function ApplicationsPage() {
   const pagination = data?.data;
   const filtered = applications;
 
+  // Candidate Premium: where each application's match sits among the job's applicants
+  const { hasFeature } = useEntitlements();
+  const coachPremium = hasFeature(FEATURE_KEYS.CANDIDATE_APPLICANT_STANDING);
+  const standingJobIds = filtered
+    .filter((a) => a.status !== 'WITHDRAWN' && a.job?.id)
+    .map((a) => a.job!.id);
+  const { data: standings } = useQuery({
+    queryKey: QUERY_KEYS.RECOMMENDATIONS.STANDING(standingJobIds),
+    queryFn: () => recommendationService.getStandings(standingJobIds),
+    enabled: coachPremium && standingJobIds.length > 0,
+    staleTime: 2 * 60 * 1000,
+  });
+
   const handleWithdraw = async () => {
     if (!withdrawTarget) return;
     try {
@@ -127,6 +153,7 @@ export default function ApplicationsPage() {
                 key={app.id}
                 application={app}
                 onWithdraw={() => setWithdrawTarget(app.id)}
+                standing={app.job ? standings?.[app.job.id] : undefined}
               />
             ))
           ) : (
@@ -205,9 +232,12 @@ export default function ApplicationsPage() {
 function ApplicationCard({
   application,
   onWithdraw,
+  standing,
 }: {
   application: JobApplication;
   onWithdraw: () => void;
+  /** Where their match sits among the job's applicants (Candidate Premium) */
+  standing?: ApplicantStanding;
 }) {
   const job = application.job;
   const { hasFeature, isLoading: entitlementsLoading } = useEntitlements();
@@ -269,6 +299,12 @@ function ApplicationCard({
               <span className="flex items-center gap-1">
                 <Clock className="h-3 w-3" /> Applied {formatRelativeDate(application.appliedAt)}
               </span>
+              {standing && !standing.tooFew && (
+                <span className="flex items-center gap-1 font-medium text-[var(--text-secondary)]">
+                  <Trophy className="h-3 w-3 text-[var(--warning-dark)]" aria-hidden />
+                  {standingText(standing)}
+                </span>
+              )}
             </div>
           </div>
         </div>

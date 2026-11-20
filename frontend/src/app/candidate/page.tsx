@@ -51,7 +51,6 @@ import { jobService } from '@/services/job.service';
 import { useRecommendedJobs } from '@/hooks/use-recommendations';
 import { useAppliedJobIds } from '@/hooks/use-jobs';
 import { useNotifications } from '@/hooks/use-notifications';
-import type { Job } from '@/types/job';
 import type { ApiError } from '@/types/api';
 import { QUERY_KEYS } from '@/constants/config';
 import { ROUTES } from '@/constants/routes';
@@ -71,6 +70,7 @@ import WelcomeScreen from '@/components/common/WelcomeScreen';
 import ProfileBoostCard from '@/components/candidate/ProfileBoostCard';
 import BadgeIdCheckNotice from '@/components/billing/BadgeIdCheckNotice';
 import JobShareButton from '@/components/jobs/JobShareButton';
+import MatchBadge from '@/components/matching/MatchBadge';
 import { canShareJob } from '@/lib/job-share';
 
 // Maps backend completeness field names → candidate profile ?section= values
@@ -468,9 +468,10 @@ export default function CandidateDashboard() {
             <div className="flex-1">
               <p className="font-semibold text-white">Unlock Candidate Premium — ₹199/month</p>
               <p className="mt-0.5 text-sm text-white/90">
-                Verified Badge (with a verified ID) · AI Resume Premium (5 templates) · 7-day
-                Profile Boost · Top visibility in recruiter searches · Recruiter contact when
-                shortlisted · Call or WhatsApp HR · Priority WhatsApp support.
+                Match Coach on every job · Instant alerts for strong matches · Jobs one step away
+                &amp; skill gaps · Top visibility in recruiter searches · Verified Badge (with a
+                verified ID) · AI Resume Premium (5 templates) · 7-day Profile Boost · Recruiter
+                contact when shortlisted · Call or WhatsApp HR · Priority WhatsApp support.
               </p>
             </div>
             {/* Action button inverts to white-on-white-bg vs the amber
@@ -1042,7 +1043,7 @@ export default function CandidateDashboard() {
                 </div>
                 <Tooltip content="View all AI recommended jobs">
                   <Link
-                    href={ROUTES.CANDIDATE.JOBS}
+                    href={ROUTES.CANDIDATE.RECOMMENDATIONS}
                     className="text-primary text-sm hover:underline"
                   >
                     View All <ArrowRight className="ml-1 inline h-3.5 w-3.5" />
@@ -1073,11 +1074,13 @@ export default function CandidateDashboard() {
                             </p>
                             <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-[var(--text-muted)]">
                               {job.location ? <span>{job.location}</span> : null}
-                              {(job as Job & { matchScore?: number }).matchScore ? (
-                                <span className="bg-primary/10 text-primary rounded-full px-2 py-0.5 text-xs font-medium">
-                                  {Math.round((job as Job & { matchScore?: number }).matchScore!)}%
-                                  match
-                                </span>
+                              {job.match ? (
+                                <MatchBadge
+                                  score={job.match.score}
+                                  label={job.match.label}
+                                  reasons={job.match.reasons}
+                                  gaps={job.match.gaps}
+                                />
                               ) : null}
                               {(appliedJobIds.has(job.id) || appliedElsewhere.has(job.id)) && (
                                 <span className="flex items-center gap-1 rounded-full bg-[var(--success)]/10 px-2 py-0.5 text-xs font-medium text-[var(--success)]">

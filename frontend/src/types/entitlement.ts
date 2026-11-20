@@ -106,6 +106,37 @@ export const FEATURE_KEYS = {
   CANDIDATE_TOP_VISIBILITY: 'feature.candidate_top_visibility',
   RECRUITER_CONTACT: 'feature.recruiter_contact',
   DIRECT_HR_CONTACT: 'feature.direct_hr_contact',
+  /** The match coach on a job's page */
+  CANDIDATE_MATCH_COACH: 'feature.candidate_match_coach',
+  /** Jobs one profile step from a good match */
+  CANDIDATE_ONE_STEP_JOBS: 'feature.candidate_one_step_jobs',
+  /** Skill gaps for the target role */
+  CANDIDATE_SKILL_GAPS: 'feature.candidate_skill_gaps',
+  /** Strong matches sent at once */
+  CANDIDATE_PRIORITY_ALERTS: 'feature.candidate_priority_alerts',
+  /** Their priorities in every list */
+  CANDIDATE_SMART_RANKING: 'feature.candidate_smart_ranking',
+  /** The job search's match filters */
+  CANDIDATE_SEARCH_FILTERS: 'feature.candidate_search_filters',
+  /** Where they stand among a job's applicants */
+  CANDIDATE_APPLICANT_STANDING: 'feature.candidate_applicant_standing',
+  // The employer plans' matching (20 Nov 2026; backend matching/engine.ts EMPLOYER_MATCHING)
+  /** Each applicant checked against the job, with a verdict */
+  APPLICANT_BREAKDOWN: 'feature.applicant_breakdown',
+  /** What limits a job and the changes that reach more people */
+  JOB_COACH: 'feature.job_coach',
+  /** A job's hiring priorities in its lists */
+  HIRING_PRIORITIES: 'feature.hiring_priorities',
+  /** People one change to the job from a good match */
+  CLOSE_FITS: 'feature.close_fits',
+  /** Strong matches told at once */
+  STRONG_MATCH_ALERTS: 'feature.strong_match_alerts',
+  /** How a job compares with similar ones */
+  JOB_BENCHMARK: 'feature.job_benchmark',
+  /** Saved CV searches' alerts with strong fits */
+  FIT_SEARCH_ALERTS: 'feature.fit_search_alerts',
+  /** The CV search ranked by fit to the company's jobs */
+  CV_FIT_RANKING: 'feature.cv_fit_ranking',
   // Cross-cutting
   WHATSAPP_PRIORITY: 'feature.whatsapp_priority',
   PRIORITY_SUPPORT: 'feature.priority_support',

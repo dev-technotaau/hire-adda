@@ -46,6 +46,7 @@ import PresenceIndicator from '@/components/ui/PresenceIndicator';
 import ScreeningQuestionForm from '@/components/ui/ScreeningQuestionForm';
 import RatingBadge from '@/components/reviews/RatingBadge';
 import HiringTeamCard from '@/components/jobs/HiringTeamCard';
+import JobMatchCard from '@/components/matching/JobMatchCard';
 import ReportJobModal from '@/components/jobs/ReportJobModal';
 import { experienceText, jobTypeKnown, sourceLogoOf } from '@/lib/external-jobs';
 import SourceLogo from '@/components/jobs/SourceLogo';
@@ -732,6 +733,23 @@ export default function JobDetailPage() {
             </Card>
           ))}
         </div>
+
+        {/* How the candidate fits the job: score, parts, reasons, gaps (19 Nov 2026) */}
+        <JobMatchCard
+          jobId={job.id}
+          // The coach's application note as the cover letter, where they can apply here
+          onUseNote={
+            applyAction?.kind === 'in_platform' &&
+            !isApplied &&
+            !isFullyFilled &&
+            job.status === 'OPEN'
+              ? (note) => {
+                  setCoverLetter(note);
+                  openApplyForm();
+                }
+              : undefined
+          }
+        />
 
         {/* Skills */}
         {((job.skillsRequired?.length ?? 0) > 0 || (job.niceToHaveSkills?.length ?? 0) > 0) && (

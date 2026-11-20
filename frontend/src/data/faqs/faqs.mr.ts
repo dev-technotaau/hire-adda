@@ -134,7 +134,7 @@ const MR_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'candidate-premium-benefits': {
     question: 'Candidate Premium (₹199) मध्ये काय समाविष्ट आहे?',
     answer:
-      '₹199 (एकवेळच्या) Candidate Premium पाच ठोस फायदे देते: AI Resume Premium (ऑटो-फॉर्मेटिंगसह 4 paid templates), आपल्या प्रोफाइलवर Verified Badge, 7 दिवसांचा Profile Boost (recruiter searches-मध्ये शीर्ष), Priority WhatsApp समर्थन, आणि आपल्या कौशल्यांशी संबंधित candidate searches-मध्ये Top Visibility रँकिंग. प्लॅन 30 दिवसांसाठी वैध आहे.',
+      'Candidate Premium ₹199 (एकदाच) मध्ये 30 दिवसांसाठी मिळते. यात तुम्हाला समजून घेणारे matching आहे: प्रत्येक job वर Match Coach (तुमच्या प्रोफाइलशी प्रत्येक requirement ची तपासणी, तुमचा match कशामुळे कमी आहे, कोणते steps तो वाढवतील आणि प्रत्येक step नंतर score किती होईल, apply करावे की नाही, आणि तयार application note), चांगल्या match पासून एक step दूर असलेल्या jobs, तुमच्या target role चे skill gaps, प्रत्येक list मध्ये तुमच्या priorities, match नुसार आणि तुम्ही qualify करता अशा jobs नुसार search, आणि job च्या applicants मध्ये तुमचे स्थान. सर्वात आधी माहिती: 70% किंवा त्याहून अधिक fit असलेल्या jobs लगेच app, push, email आणि WhatsApp वर (दिवसाला 3 पर्यंत, quiet hours पाळून). सर्वात आधी दिसा: recruiter searches मध्ये Top Visibility, employers च्या lists मध्ये समान fit असलेल्यांपेक्षा पुढे, 7 दिवसांचा Profile Boost आणि Verified Badge (ID verify झाल्यावर). AI Resume Premium (4 premium templates) आणि दर महिन्याला 5 AI resume parses, तसेच hiring करणाऱ्यांशी थेट संपर्क: shortlist झाल्यावर recruiter चा contact, ही सुविधा असलेल्या jobs वर Call किंवा WhatsApp HR, आणि Priority WhatsApp सहाय्य.',
   },
   'candidate-applications-track': {
     question: 'मी माझी applications कशी track करू?',
@@ -164,7 +164,7 @@ const MR_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'candidate-resume-templates': {
     question: 'Candidate Premium मध्ये कोणते resume templates समाविष्ट आहेत?',
     answer:
-      'Premium 4 paid templates unlock करते (free default च्या पलीकडे): Modern Minimal (clean two-column), Executive Classic (single-column traditional), Creative Bold (design / marketing roles साठी colour accents), आणि ATS Pro (applicant-tracking-system parsing साठी optimised). प्रत्येक template आपला existing profile data auto-format करते — re-typing नाही. आपण विकत घेण्यापूर्वी सर्व 5 (1 free + 4 premium) preview करू शकता.',
+      'Premium मोफत Classic template व्यतिरिक्त 4 premium templates unlock करते: Modern, Executive, Minimal आणि Tech. प्रत्येक template तुमच्या सध्याच्या प्रोफाइल डेटामधून आपोआप तयार होते — पुन्हा टाइप करण्याची गरज नाही. खरेदीपूर्वी सर्व 5 (1 free + 4 premium) पाहू शकता; non-premium users ना premium previews वर watermark दिसतो.',
   },
   'candidate-saved-jobs': {
     question: 'Saved jobs कसे कार्य करतात?',
@@ -204,12 +204,17 @@ const MR_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'employer-free-plan': {
     question: 'Free Job Post प्लॅन (₹0) मध्ये काय आहे?',
     answer:
-      'Free प्लॅन आपल्याला 7 दिवस लाइव्ह असलेली 1 नोकरी पोस्ट देते, कमाल 50 अर्ज, 1 स्थान, बेसिक candidate dashboard अॅक्सेस आणि standard listing visibility. जेव्हा आपण employer onboarding पूर्ण करता तेव्हा हे आपोआप दिले जाते — कार्ड आवश्यक नाही. वैधता वाढविण्यासाठी, अर्ज cap वाढविण्यासाठी आणि CV-database अॅक्सेस जोडण्यासाठी कधीही Standard (₹499) किंवा Premium (₹999) वर अपग्रेड करा.',
+      'Free प्लॅन आपल्याला 7 दिवस लाइव्ह असलेली 1 नोकरी पोस्ट देते, कमाल 50 अर्ज, 1 स्थान, बेसिक candidate dashboard अॅक्सेस आणि standard listing visibility. प्रत्येक अर्जदाराचा match त्याच्या मुख्य कारणांसह आणि मुख्य उणिवेसह दिसतो, अर्जदारांना best match क्रमाने पाहता येते, आणि job coach सांगतो की आपल्या नोकरीला सर्वात जास्त काय मर्यादित करते. जेव्हा आपण employer onboarding पूर्ण करता तेव्हा हे आपोआप दिले जाते — कार्ड आवश्यक नाही. नूतनीकरण सशुल्क आहे; जास्त वैधता, जास्त अर्ज cap, आपल्या नोकऱ्यांशी जुळणाऱ्या लोकांसाठी CV unlocks, आणि संपूर्ण applicant breakdown व job coach मिळवण्यासाठी कधीही Standard (₹499) किंवा Premium (₹999) वर अपग्रेड करा.',
   },
   'employer-cv-database': {
     question: 'CV Database (Talent Vault) काय आहे आणि ते कसे कार्य करते?',
     answer:
-      'CV Database प्रत्येक candidate profile चा searchable index आहे. Skills, location, experience, salary, last-active, education इत्यादीनुसार filter करा. प्रत्येक plan निश्चित संख्या "CV unlocks" देते — candidate चे contact details (email + phone) पाहणे आपल्या quota मधून एक unlock consume करते. Search विनामूल्य आहे; फक्त contact info reveal करणे एक unlock खर्च करते. CV Lite = 200 unlocks, CV Pro = 500, CV Enterprise = 1000+ (custom).',
+      'CV Database हा अशा candidate प्रोफाइल्सचा शोधण्यायोग्य इंडेक्स आहे ज्या employers शोधू शकतात. skills, location, experience, salary, last-active, education इत्यादींनी फिल्टर करा, आणि कोणताही शोध प्रत्येक व्यक्ती आपल्या एखाद्या नोकरीशी किती जुळते त्यानुसार क्रमाने लावा — minimum-match फिल्टर आणि प्रत्येक निकालावर मुख्य कारणांसह. प्रत्येक प्लॅनमध्ये ठराविक संख्येने "CV unlocks" मिळतात — एखाद्या candidate चा संपर्क (ईमेल + फोन) पाहिल्यास एक unlock वापरला जातो. CV Lite = 200 unlocks, CV Pro = 500, CV Enterprise = 1000+ (custom). CV Pro आणि Enterprise मध्ये advanced filters, प्रत्येक प्रोफाइलवर संपूर्ण breakdown, every-must-have व close-fit फिल्टर, आपल्या नोकरीच्या hiring priorities नुसार क्रम, आणि strong fits मोजणारे saved-search alerts मिळतात.',
+  },
+  'employer-matching-plans': {
+    question: 'Standard आणि Premium जॉब प्लॅन matching मध्ये काय भर घालतात?',
+    answer:
+      'प्रत्येक प्लॅनमध्ये प्रत्येक अर्जदाराचा match त्याच्या मुख्य कारणांसह दिसतो. Standard (₹499) मध्ये संपूर्ण applicant breakdown मिळतो — प्रत्येक requirement पूर्ण, जवळपास पूर्ण किंवा अपूर्ण, एक verdict, आणि नोकरीतील तो एक बदल जो त्यांना सर्वात जास्त वर नेईल — सोबत job coach (आपल्या नोकरीला काय मर्यादित करते आणि कोणते बदल अधिक लोकांपर्यंत पोहोचतील, प्रत्येकाच्या स्कोअरसह) आणि hiring priorities, ज्या आपले अर्जदार व matches आपल्या पद्धतीने क्रमाने लावतात. Premium (₹999) मध्ये close fits (नोकरीतील एका बदलाने चांगले match होणारे लोक), 80%+ matches साठी त्वरित alerts, समान नोकऱ्यांशी तुलना (फक्त bands मध्ये, कधीही नावे नाहीत), आणि समान fit असलेल्या candidate matches मध्ये आपली नोकरी सर्वात आधी — हेही मिळते. Standard किंवा Premium वर पोस्ट केलेल्या नोकरीला हे तिच्या संपूर्ण कालावधीत मिळते.',
   },
   'employer-applications-cap': {
     question: 'माझ्या job चा applications cap पोहोचल्यास काय होते?',
