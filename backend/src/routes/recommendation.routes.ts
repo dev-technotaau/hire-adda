@@ -4,6 +4,7 @@ import * as recommendationController from '../controllers/recommendation.control
 import * as employerMatchingController from '../controllers/employer-matching.controller';
 import { HIRING_PRIORITIES, MAX_HIRING_PRIORITIES } from '../matching/hiring-priorities';
 import { protect } from '../middleware/auth';
+import { audit } from '../middleware/audit';
 import { restrictTo } from '../middleware/rbac';
 import { cache } from '../middleware/cache';
 import { planGate } from '../middleware/plan-gate';
@@ -234,6 +235,7 @@ router.put(
       priorities: z.array(z.enum(HIRING_PRIORITIES)).max(MAX_HIRING_PRIORITIES),
     }),
   }),
+  audit('JOB_UPDATE', 'JobPost', { idParam: 'jobId' }),
   employerMatchingController.setHiringPriorities
 );
 router.get(

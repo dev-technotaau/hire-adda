@@ -45,6 +45,7 @@ export default function HiringPrioritiesCard({
   const active = data?.active ?? false;
   const dirty = picked !== null && picked.join() !== saved.join();
 
+  // A save is audited as a job update (JOB_UPDATE) on the backend
   const save = useMutation({
     mutationFn: (list: HiringPriority[]) => recommendationService.setHiringPriorities(jobId, list),
     onSuccess: (list) => {

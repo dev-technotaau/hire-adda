@@ -42,11 +42,16 @@
 --    matchScore was only ever written once). Nullable: nothing reads it as
 --    required.
 
--- AlterTable
-ALTER TABLE "JobPost" ADD COLUMN     "matchPriorities" TEXT[] DEFAULT ARRAY[]::TEXT[];
+-- Re-runnable: the first run in production (20 Nov 2026, 13:24 UTC) added
+-- these two columns and filled appliedMatchScore, then failed on the plan
+-- feature insert (it read displayOrder from the wrong list). Every statement
+-- below is safe to run again.
 
 -- AlterTable
-ALTER TABLE "JobApplication" ADD COLUMN     "appliedMatchScore" DOUBLE PRECISION;
+ALTER TABLE "JobPost" ADD COLUMN IF NOT EXISTS "matchPriorities" TEXT[] DEFAULT ARRAY[]::TEXT[];
+
+-- AlterTable
+ALTER TABLE "JobApplication" ADD COLUMN IF NOT EXISTS "appliedMatchScore" DOUBLE PRECISION;
 
 -- 5. The apply-time score of the applications scored so far
 UPDATE "JobApplication"
@@ -56,7 +61,7 @@ WHERE "matchScore" IS NOT NULL
 
 -- 2. Plan features
 INSERT INTO "PlanFeature" ("id", "planId", "key", "label", "description", "kind", "included", "displayOrder")
-SELECT gen_random_uuid()::text, p."id", f."key", f."label", f."description", 'BOOLEAN'::"PlanFeatureKind", true, f."displayOrder"
+SELECT gen_random_uuid()::text, p."id", f."key", f."label", f."description", 'BOOLEAN'::"PlanFeatureKind", true, pf."displayOrder"
 FROM "Plan" p
 JOIN (
   VALUES

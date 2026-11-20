@@ -65,6 +65,9 @@ export const ROUTE_EXEMPTIONS: Record<string, Record<string, string>> = {
   },
   'recommendation.routes.ts': {
     'POST /jobs/:jobId/dismiss': "Hides a suggested job from the person's own suggestions",
+    'PUT /priorities':
+      "The candidate's own ranking priorities: the order of their own lists, never a score",
+    'POST /employer/job-coach': 'Scores a job still being written for the coach; saves nothing',
   },
   'report.routes.ts': {
     'POST /preview': "Previews a report's first rows; generating the report is audited",

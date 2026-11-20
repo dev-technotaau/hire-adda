@@ -253,6 +253,7 @@ export const getHiringPriorities = async (
  * Save a job's hiring priorities, in order (at most three). Its applicants
  * by best match, matched candidates and the CV search ranked for it lean on
  * them; the match scores stay the same.
+ * Audited as JOB_UPDATE on the job (recommendation.routes.ts).
  */
 export const setHiringPriorities = async (
   req: Request,
