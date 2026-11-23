@@ -145,6 +145,14 @@ function workDir(name: string): string {
   return dir;
 }
 
+/**
+ * Whether scheduled work that reaches other sites may go on: the code master
+ * on and the engine RUNNING. Asked again between pages, so a stop ends it there.
+ */
+async function scheduledRunsAllowed(): Promise<boolean> {
+  return (await runAllowed(IngestTrigger.SCHEDULE, false)).ok;
+}
+
 /** Run one housekeeping job by name. */
 export async function runHousekeeping(name: string): Promise<unknown> {
   switch (name) {
@@ -269,8 +277,13 @@ export async function runHousekeeping(name: string): Promise<unknown> {
       const { runConnectChecks } = await import('./connect-ownership');
       return runConnectChecks();
     }
-    case 'dead-link-sample':
-      return sampleDeadLinks();
+    case 'dead-link-sample': {
+      // It reads job pages on employers' sites and job boards (23 Nov 2026):
+      // the switches a scheduled run follows, asked again before each page.
+      const allowed = await runAllowed(IngestTrigger.SCHEDULE, false);
+      if (!allowed.ok) return { sampled: 0, skipped: allowed.reason };
+      return sampleDeadLinks({ keepGoing: scheduledRunsAllowed });
+    }
     case 'licence-check':
       return licenceCheck();
     case 'resolve-closed-reports': {
@@ -304,8 +317,12 @@ export async function runHousekeeping(name: string): Promise<unknown> {
       return runPageOneAudit();
     }
     case 'gov-watch': {
+      // It reads government recruitment pages (23 Nov 2026): the same
+      // switches, asked again before each page.
+      const allowed = await runAllowed(IngestTrigger.SCHEDULE, false);
+      if (!allowed.ok) return { checked: 0, newLinks: 0, skipped: allowed.reason };
       const { runGovWatches } = await import('./government/watch');
-      return runGovWatches();
+      return runGovWatches({ keepGoing: scheduledRunsAllowed });
     }
     default:
       logger.warn(`Unknown ingest housekeeping job "${name}"`);

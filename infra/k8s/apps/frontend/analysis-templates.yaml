@@ -16,12 +16,20 @@
 #     for the scraped Service (ingress-nginx-controller-metrics), so
 #     `service="frontend-canary"` never matched and both comparisons always
 #     read `or vector(1)`.
+#   - CPU and memory are the canary's own pods (23 Nov 2026): `canary-hash`
+#     is the new pods' template hash (the Rollout passes podTemplateHashValue:
+#     Latest). Over every frontend pod, the old pods sitting at 92% of their
+#     memory aborted the 23 Nov deploy whatever the new version did. Left
+#     out, it matches every pod, as before.
 apiVersion: argoproj.io/v1alpha1
 kind: AnalysisTemplate
 metadata:
   name: frontend-success-rate
   namespace: hire-adda
 spec:
+  args:
+    - name: canary-hash
+      value: '[0-9a-z]+'
   metrics:
     - name: error-rate
       count: 3
@@ -81,9 +89,9 @@ spec:
           address: http://kube-prometheus-stack-prometheus.monitoring:9090
           query: |
             (
-              max(rate(container_cpu_usage_seconds_total{namespace="hire-adda",container="frontend"}[2m]))
+              max(rate(container_cpu_usage_seconds_total{namespace="hire-adda",container="frontend",pod=~"frontend-{{args.canary-hash}}-.+"}[2m]))
               /
-              max(kube_pod_container_resource_limits{namespace="hire-adda",container="frontend",resource="cpu"})
+              max(kube_pod_container_resource_limits{namespace="hire-adda",container="frontend",resource="cpu",pod=~"frontend-{{args.canary-hash}}-.+"})
             ) or vector(0)
       successCondition: result[0] < 0.90
     - name: memory-saturation
@@ -96,9 +104,9 @@ spec:
           address: http://kube-prometheus-stack-prometheus.monitoring:9090
           query: |
             (
-              max(container_memory_working_set_bytes{namespace="hire-adda",container="frontend"})
+              max(container_memory_working_set_bytes{namespace="hire-adda",container="frontend",pod=~"frontend-{{args.canary-hash}}-.+"})
               /
-              max(kube_pod_container_resource_limits{namespace="hire-adda",container="frontend",resource="memory"})
+              max(kube_pod_container_resource_limits{namespace="hire-adda",container="frontend",resource="memory",pod=~"frontend-{{args.canary-hash}}-.+"})
             ) or vector(0)
       successCondition: result[0] < 0.90
 ---

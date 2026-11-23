@@ -26,8 +26,14 @@
  * answer: the cache never fails a render. The Redis is the backend's
  * (CACHE_REDIS_URL, the backend ConfigMap's REDIS_URL); without it (a build,
  * a laptop, the cloud-Redis profile) the cache is the pod's own, as before.
+ *
+ * The pod's own fetch cache is swept every 10 minutes (sweepFetchCache below,
+ * 23 Nov 2026): Next.js never removes a cached fetch, and crawlers loading
+ * distinct pages had left 479k files (7.4 GB) in each pod after 3 days.
  */
 
+const fs = require('node:fs');
+const path = require('node:path');
 const zlib = require('node:zlib');
 const { promisify } = require('node:util');
 const FileSystemCache = require('next/dist/server/lib/incremental-cache/file-system-cache').default;
@@ -146,10 +152,120 @@ function unpackFetch(value) {
   return { ...value, data: { ...data, body: Buffer.from(bodyText, 'utf8').toString('base64') } };
 }
 
+// ── The pod's fetch cache, kept to a size (23 Nov 2026) ─────────────────────
+
+/**
+ * Next.js keeps each cached fetch as a file (.next/cache/fetch-cache, named by
+ * its key, dated by its last write) and never removes one. Crawlers loading
+ * distinct pages left 479k files, 7.4 GB, in each pod after 3 days, and the
+ * kernel memory for them took the pods to 92% of their memory limit (23 Nov
+ * 2026). So every 10 minutes the pod removes cached fetches not written for
+ * FETCH_CACHE_MAX_AGE_MINUTES (default 120: every revalidate window is far
+ * shorter, so these could only be served stale), then the oldest until the
+ * rest fit in FETCH_CACHE_MAX_MB (default 512). A removed entry is a miss:
+ * the next render fetches it again. Pages and Redis entries are untouched.
+ */
+const SWEEP_EVERY_MS = 10 * 60_000;
+const FIRST_SWEEP_MS = 60_000;
+/** A cached fetch's file: its key. Anything else in the folder is left alone */
+const ENTRY_FILE = /^[0-9a-f]{64}$/;
+
+const positiveNumber = (value, fallback) => {
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0 ? n : fallback;
+};
+
+async function removeFile(file) {
+  try {
+    await fs.promises.unlink(file);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Remove cached fetches older than maxAgeMs, then the oldest until the rest fit maxBytes */
+async function sweepFetchCache(dir, { maxAgeMs, maxBytes, now = Date.now() }) {
+  let names;
+  try {
+    names = await fs.promises.readdir(dir);
+  } catch (err) {
+    if (err && err.code === 'ENOENT') return { removed: 0, kept: 0, keptBytes: 0 };
+    throw err;
+  }
+  const fresh = [];
+  let removed = 0;
+  for (const name of names) {
+    if (!ENTRY_FILE.test(name)) continue;
+    const file = path.join(dir, name);
+    let stat;
+    try {
+      stat = await fs.promises.stat(file);
+    } catch {
+      continue; // gone meanwhile
+    }
+    if (now - stat.mtimeMs > maxAgeMs) {
+      if (await removeFile(file)) removed++;
+    } else {
+      fresh.push({ file, size: stat.size, mtimeMs: stat.mtimeMs });
+    }
+  }
+  let keptBytes = fresh.reduce((sum, entry) => sum + entry.size, 0);
+  let kept = fresh.length;
+  if (keptBytes > maxBytes) {
+    fresh.sort((a, b) => a.mtimeMs - b.mtimeMs);
+    for (const entry of fresh) {
+      if (keptBytes <= maxBytes) break;
+      if (await removeFile(entry.file)) {
+        removed++;
+        kept--;
+        keptBytes -= entry.size;
+      }
+    }
+  }
+  return { removed, kept, keptBytes };
+}
+
+let sweeperStarted = false;
+let sweeping = false;
+
+/** Once per process, after the first handler is made (not in a build) */
+function startFetchCacheSweeper(serverDistDir) {
+  if (sweeperStarted || !serverDistDir || process.env.NEXT_PHASE === 'phase-production-build') {
+    return;
+  }
+  sweeperStarted = true;
+  // Where Next.js keeps them (file-system-cache getFilePath, FETCH)
+  const dir = path.join(serverDistDir, '..', 'cache', 'fetch-cache');
+  const limits = {
+    maxAgeMs: positiveNumber(process.env.FETCH_CACHE_MAX_AGE_MINUTES, 120) * 60_000,
+    maxBytes: positiveNumber(process.env.FETCH_CACHE_MAX_MB, 512) * 1024 * 1024,
+  };
+  const run = async () => {
+    if (sweeping) return;
+    sweeping = true;
+    try {
+      const { removed, kept, keptBytes } = await sweepFetchCache(dir, limits);
+      if (removed > 0) {
+        console.info(
+          `[cache-handler] fetch cache: ${removed} removed, ${kept} kept (${Math.round(keptBytes / 1048576)} MB)`,
+        );
+      }
+    } catch (err) {
+      warn('fetch cache sweep', err);
+    } finally {
+      sweeping = false;
+    }
+  };
+  setTimeout(run, FIRST_SWEEP_MS).unref();
+  setInterval(run, SWEEP_EVERY_MS).unref();
+}
+
 class SharedCacheHandler {
   constructor(ctx) {
     // Next.js's own cache, as it is used without this handler
     this.fileCache = ctx.fs && ctx.serverDistDir ? new FileSystemCache(ctx) : null;
+    if (this.fileCache) startFetchCacheSweeper(ctx.serverDistDir);
   }
 
   async get(key, ctx) {
@@ -248,3 +364,5 @@ class SharedCacheHandler {
 }
 
 module.exports = SharedCacheHandler;
+// For the tests (src/lib/__tests__/cache-handler-sweep.test.ts)
+module.exports.sweepFetchCache = sweepFetchCache;

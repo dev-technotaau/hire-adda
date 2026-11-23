@@ -140,12 +140,20 @@ spec:
             templates:
               - templateName: frontend-success-rate
               - templateName: frontend-canary-comparison
+            args:
+              - name: canary-hash
+                valueFrom:
+                  podTemplateHashValue: Latest
         - setWeight: 50
         - pause: { duration: 120s }
         - analysis:
             templates:
               - templateName: frontend-success-rate
               - templateName: frontend-canary-comparison
+            args:
+              - name: canary-hash
+                valueFrom:
+                  podTemplateHashValue: Latest
         - setWeight: 100
       maxSurge: 1
       maxUnavailable: 1
@@ -160,6 +168,10 @@ metadata:
   name: frontend-success-rate
   namespace: hire-adda
 spec:
+  # CPU and memory: the canary's own pods (23 Nov 2026), as in apps/frontend
+  args:
+    - name: canary-hash
+      value: '[0-9a-z]+'
   metrics:
     # ── Error Rate ──────────────────────────────────────────
     - name: error-rate
@@ -215,9 +227,9 @@ spec:
           address: http://kube-prometheus-stack-prometheus.monitoring:9090
           query: |
             (
-              max(rate(container_cpu_usage_seconds_total{namespace="hire-adda",container="frontend"}[2m]))
+              max(rate(container_cpu_usage_seconds_total{namespace="hire-adda",container="frontend",pod=~"frontend-{{args.canary-hash}}-.+"}[2m]))
               /
-              max(kube_pod_container_resource_limits{namespace="hire-adda",container="frontend",resource="cpu"})
+              max(kube_pod_container_resource_limits{namespace="hire-adda",container="frontend",resource="cpu",pod=~"frontend-{{args.canary-hash}}-.+"})
             ) or vector(0)
 
     # ── Memory Saturation ──────────────────────────────────
@@ -231,9 +243,9 @@ spec:
           address: http://kube-prometheus-stack-prometheus.monitoring:9090
           query: |
             (
-              max(container_memory_working_set_bytes{namespace="hire-adda",container="frontend"})
+              max(container_memory_working_set_bytes{namespace="hire-adda",container="frontend",pod=~"frontend-{{args.canary-hash}}-.+"})
               /
-              max(kube_pod_container_resource_limits{namespace="hire-adda",container="frontend",resource="memory"})
+              max(kube_pod_container_resource_limits{namespace="hire-adda",container="frontend",resource="memory",pod=~"frontend-{{args.canary-hash}}-.+"})
             ) or vector(0)
 ---
 # ============================================================

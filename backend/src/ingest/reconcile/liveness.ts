@@ -359,11 +359,13 @@ export async function queueLivenessChecks(args: {
 /**
  * The daily dead-link sample (task 1.21): up to 200 live jobs per source,
  * clicked in the last week, checked directly; the rate is recorded on the
- * source's daily stats and reported as a metric.
+ * source's daily stats and reported as a metric. `keepGoing` is asked before
+ * each page (the engine switch, 23 Nov 2026): a stop ends the sample there,
+ * and the source it cut short isn't recorded.
  */
-export async function sampleDeadLinks(): Promise<
-  Array<{ source: string; sampled: number; dead: number }>
-> {
+export async function sampleDeadLinks(
+  opts: { keepGoing?: () => Promise<boolean> } = {}
+): Promise<Array<{ source: string; sampled: number; dead: number }>> {
   const day = new Date(istDay());
   const sources = await prisma.jobSource.findMany({
     where: { status: 'ACTIVE', category: { not: JobSourceCategory.AGGREGATOR } },
@@ -392,7 +394,12 @@ export async function sampleDeadLinks(): Promise<
       LIMIT 200`;
     let dead = 0;
     let sampled = 0;
+    let stopped = false;
     for (const { id } of sample) {
+      if (opts.keepGoing && !(await opts.keepGoing())) {
+        stopped = true;
+        break;
+      }
       const link = await prisma.externalJobLink.findUnique({
         where: { id },
         select: { applyUrl: true, sourceUrl: true },
@@ -408,6 +415,11 @@ export async function sampleDeadLinks(): Promise<
         dead++;
         await queueLivenessCheck(id, 'sample');
       }
+    }
+    if (stopped) {
+      // A part of a sample would skew the source's rate for the day
+      logger.info(`Dead-link sample stopped at ${source.key}: the engine is held back`);
+      break;
     }
     if (sampled === 0) continue;
     await prisma.jobSourceDailyStat.upsert({

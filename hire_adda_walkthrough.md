@@ -10442,6 +10442,8 @@ That distinction is deliberate. The index revalidates every ten minutes; a `last
 
 **No sitemap file is rendered at build (owner decision, 5 Nov 2026).** The build can read none of the server-render lists (no backend, no BFF secret), so each file it rendered went into the image empty (jobs, companies) or as the curated fallback (combinations), under the build's own numbering (one combination file). Next's file cache (`FileSystemCache`) serves that build copy whenever a pod holds no copy of its own: once per file after every start or restart, until the pod renders its own (saved under `.next/server/route-cache/APP_ROUTE/…`). Bingbot got an empty jobs file 3 times in 8 over the 3 days to 5 Nov. Listing no file at build means none is in the image: Next's sitemap route still checks each requested id against `generateSitemaps()` per request (404 for one not listed), renders a file on its first request and keeps it for 10 minutes like any page. `NEXT_PHASE` is set by `next build` itself (the Dockerfile runs `npm run build`, `next build --webpack`) and isn't inlined into the bundle, so a running server lists the files as before.
 
+**The pod's fetch cache is kept to a size (23 Nov 2026).** Next's file cache keeps every cached fetch as a file (`.next/cache/fetch-cache/<64-hex key>`, dated by its last write) and never removes one: crawlers loading distinct pages left 479k files, 7.4 GB, in each frontend pod after 3 days, and the kernel memory for them took the pods to 92% of their 4 GiB limit. `frontend/cache-handler.cjs` (`sweepFetchCache`, started once per process by the first handler, not during a build) removes cached fetches not written for `FETCH_CACHE_MAX_AGE_MINUTES` (default 120; every revalidate window is far shorter) every 10 minutes, then the oldest until the rest fit in `FETCH_CACHE_MAX_MB` (default 512). A removed entry is a miss and the next render fetches it again; pages, the route cache and the Redis entries are untouched. The JavaScript heap itself plateaus at about 1.0–1.1 GiB live (heap limit `--max-old-space-size=2048`).
+
 **Every file is cached.** Until 5 Nov 2026 the thin-page counts (`withoutThinLandings`, `POST /public/jobs/landing-counts`) were fetched `no-store`. Each file the build rendered through it (curated, popular, and the combinations on their fallback) bailed out to dynamic, and a bail-out also took the route's on-demand caching away (`hasRevalidateZero` in Next's build), so those files and every file the build didn't list were rendered afresh on every request: the 21 MB combinations file took about 15 seconds each time. The counts are now cached for 10 minutes like the file (Next caches a POST by its body).
 
 **Each pod refreshes its files hourly** (`frontend/src/lib/sitemap-refresh.ts`, started from `instrumentation.ts`, 5 Nov 2026). After its 10 minutes, a cached file's first request gets the old copy while a new one renders, and each frontend pod keeps its own copy, so a crawler reading a file a few times a day got that pod's copy from its previous read: at 20:46 IST on 5 Nov the jobs file still listed 8,809 jobs when 8,990 were live. At :20 UTC every hour, 13 minutes after the catalogue's build, each pod asks itself (`http://127.0.0.1:$PORT`) for every file in `getShardIds()` and for `/sitemap-news.xml`, one at a time, waiting for a file served from its old copy (`x-nextjs-cache: STALE`) until the new one is served. A file renders with fresh lists: Next waits for a stale data entry when the result is kept (`willConsumerServerCache`). Nothing runs in a pod's first 10 minutes (a rollout's tight memory) or outside production. Each run logs `[sitemap-refresh] N files: … rendered again, … already fresh, … failed`, plus `, stopped at …` when a file got no answer. Every run ends, and none stops the next (6 Nov 2026): the first version waited on each step with no limit and set the next run only after a run ended, and in production each pod's first run (23:50 IST, 5 Nov) rendered file 0 and then waited forever, so no run followed and nothing was logged. Now the next run is set before a run starts; the list of files and each answer have 60 s; a file with no answer ends the run (`stopped at …` in the summary, the file named in a warning); a run still going at the next :20 is reported (`skipped: the run started … is still on …`), and one older than 3 hours is replaced. The requests are plain `node:http` GETs, each on its own connection, whose body is never read.
@@ -20981,7 +20983,13 @@ model KafkaEvent {
 
 `KafkaReplayService` exposes:
 
-- `storeEvent(eventType, key, data)` — fire-and-forget persistence from the producer.
+- `storeEvent(eventType, key, data)` — fire-and-forget persistence from the producer. Not for
+  `search.performed` (23 Nov 2026, `NOT_KEPT`): replaying a search does nothing, and at ~320k a day
+  (job lists our own pages loaded for crawlers) they were 97% of the table and 43% of the database,
+  in every nightly backup. A jobs search counts as `search.performed` only when it is a person's
+  search: words typed, or a list a visitor's browser asked for; never a `surface` list or a page the
+  server rendered without words (`countsAsSearch` in `public-jobs.service.ts`; internal lookups pass
+  `track: false`). Rows older than 30 days are pruned nightly (`prune-kafka-events`).
 - `replayEvents(startTime, endTime, eventTypes?)` — selects `KafkaEvent` rows in the window (optionally
   filtered by event type), ordered by `publishedAt asc`, capped at **1000 rows** as a safety limit, and
   re-publishes each via `publishEvent`. Returns `{ replayed, errors }`.
@@ -31634,7 +31642,9 @@ persistence models (`WaWebhookEvent`, `RazorpayWebhookEvent`,
 | `publishedAt` | `DateTime`                    | when it went onto the topic |
 | `createdAt`   | `DateTime @default(now())`    |                             |
 
-Indexes: `@@index([eventType])`, `@@index([publishedAt])`.
+Indexes: `@@index([eventType])`, `@@index([publishedAt])`. Searches (`search.performed`) are not
+stored since 23 Nov 2026; the 3.1 million already there are removed by `~/cleanup-kafka-search-events.sh`
+on the VPS (the user runs it; `--check` counts only), else by the 30-day prune.
 
 `KafkaDlqMessage` is the dead-letter record:
 
@@ -52888,6 +52898,8 @@ no traffic returns a defined value instead of an empty result:
 | `cpu-saturation`               | `result[0] < 0.90` | 1            | 3                 | CPU usage below 90 % of the container limit                                       |
 | `memory-saturation`            | `result[0] < 0.90` | 1            | 3                 | Working set below 90 % of the memory limit                                        |
 
+Since 23 Nov 2026 `cpu-saturation` and `memory-saturation` read only the canary's own pods (`pod=~"<app>-{{args.canary-hash}}-.+"`; the Rollout passes `canary-hash` with `podTemplateHashValue: Latest`, and without it the pattern matches every pod as before). Over every pod, the old frontend pods sitting at 92% of their memory aborted the 23 Nov deploy whatever the new version did.
+
 The critical-endpoint query is worth reading in full, because it takes the **max across
 routes** rather than an aggregate — one broken auth route fails the canary even when the
 overall error rate looks healthy:
@@ -53042,6 +53054,8 @@ per 120 s after a 300 s window. Three Services — `frontend`, `frontend-canary`
 | `latency-p99`       | the same at `0.99`                                                                                               | `< 5`            |
 | `cpu-saturation`    | `container_cpu_usage_seconds_total{container="frontend"}` over the CPU limit                                     | `< 0.90`         |
 | `memory-saturation` | `container_memory_working_set_bytes{container="frontend"}` over the memory limit                                 | `< 0.90`         |
+
+Since 23 Nov 2026 `cpu-saturation` and `memory-saturation` read only the canary's own pods (`pod=~"<app>-{{args.canary-hash}}-.+"`; the Rollout passes `canary-hash` with `podTemplateHashValue: Latest`, and without it the pattern matches every pod as before). Over every pod, the old frontend pods sitting at 92% of their memory aborted the 23 Nov deploy whatever the new version did.
 
 `frontend-canary-comparison` takes no args — it separates canary from stable using the ingress
 metric's `service` label (`service="frontend-canary"` vs `service="frontend"`), requiring the
@@ -55215,6 +55229,8 @@ Six Prometheus metrics, all against `http://kube-prometheus-stack-prometheus.mon
 | `cpu-saturation`               | `result[0] < 0.90` | 1            | —                 | CPU above 90 % of the container limit                              |
 | `memory-saturation`            | `result[0] < 0.90` | 1            | —                 | Working set above 90 % of the memory limit                         |
 
+Since 23 Nov 2026 `cpu-saturation` and `memory-saturation` read only the canary's own pods (`pod=~"<app>-{{args.canary-hash}}-.+"`; the Rollout passes `canary-hash` with `podTemplateHashValue: Latest`, and without it the pattern matches every pod as before). Over every pod, the old frontend pods sitting at 92% of their memory aborted the 23 Nov deploy whatever the new version did.
+
 Example — the per-endpoint business-KPI proxy:
 
 ```promql
@@ -55269,6 +55285,8 @@ The canary strategy mirrors the backend's — `canaryService: frontend-canary`, 
 | `latency-p99`       | same bucket                                                                    | `< 5`             | 1            |
 | `cpu-saturation`    | `container_cpu_usage_seconds_total{container="frontend"}` / limit              | `< 0.90`          | 1            |
 | `memory-saturation` | `container_memory_working_set_bytes{container="frontend"}` / limit             | `< 0.90`          | 1            |
+
+Since 23 Nov 2026 `cpu-saturation` and `memory-saturation` read only the canary's own pods (`pod=~"<app>-{{args.canary-hash}}-.+"`; the Rollout passes `canary-hash` with `podTemplateHashValue: Latest`, and without it the pattern matches every pod as before). Over every pod, the old frontend pods sitting at 92% of their memory aborted the 23 Nov deploy whatever the new version did.
 
 `frontend-canary-comparison` distinguishes the two versions by the ingress's `service` label (`service="frontend-canary"` vs `service="frontend"`), with the same `<= 1.5` error-ratio and `<= 3.0` latency-ratio gates, `failureLimit: 2`, `inconclusiveLimit: 3`, and `or vector(1)` fallbacks.
 
@@ -56259,14 +56277,16 @@ Beyond dashboards, Prometheus is a _control_ input. `infra/k8s/apps/backend/anal
 
 `backend-success-rate`:
 
-| Metric                         | Query core                                                                                                                                            | Success condition  | failureLimit |
-| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ | ------------ |
-| `error-rate`                   | 5xx ÷ total over `[2m]`, `app="backend"`                                                                                                              | `result[0] < 0.05` | 2            |
-| `critical-endpoint-error-rate` | `max` by-route 5xx ratio over `route=~"/api/v1/auth/.*\|/api/v1/jobs.*\|/api/v1/applications.*"`                                                      | `result[0] < 0.10` | 1            |
-| `latency-p95`                  | `histogram_quantile(0.95, … [2m])`                                                                                                                    | `result[0] < 3`    | 1            |
-| `latency-p99`                  | `histogram_quantile(0.99, … [2m])`                                                                                                                    | `result[0] < 5`    | 1            |
-| `cpu-saturation`               | `max(rate(container_cpu_usage_seconds_total{container="backend"}[2m])) / max(kube_pod_container_resource_limits{container="backend",resource="cpu"})` | `result[0] < 0.90` | 1            |
-| `memory-saturation`            | `max(container_memory_working_set_bytes{container="backend"}) / max(kube_pod_container_resource_limits{container="backend",resource="memory"})`       | `result[0] < 0.90` | 1            |
+| Metric                         | Query core                                                                                                                                                                                          | Success condition  | failureLimit |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ | ------------ |
+| `error-rate`                   | 5xx ÷ total over `[2m]`, `app="backend"`                                                                                                                                                            | `result[0] < 0.05` | 2            |
+| `critical-endpoint-error-rate` | `max` by-route 5xx ratio over `route=~"/api/v1/auth/.*\|/api/v1/jobs.*\|/api/v1/applications.*"`                                                                                                    | `result[0] < 0.10` | 1            |
+| `latency-p95`                  | `histogram_quantile(0.95, … [2m])`                                                                                                                                                                  | `result[0] < 3`    | 1            |
+| `latency-p99`                  | `histogram_quantile(0.99, … [2m])`                                                                                                                                                                  | `result[0] < 5`    | 1            |
+| `cpu-saturation`               | `max(rate(container_cpu_usage_seconds_total{container="backend",pod=~"backend-{{args.canary-hash}}-.+"}[2m])) / max(kube_pod_container_resource_limits{container="backend",resource="cpu",pod=~…})` | `result[0] < 0.90` | 1            |
+| `memory-saturation`            | `max(container_memory_working_set_bytes{container="backend",pod=~"backend-{{args.canary-hash}}-.+"}) / max(kube_pod_container_resource_limits{container="backend",resource="memory",pod=~…})`       | `result[0] < 0.90` | 1            |
+
+Since 23 Nov 2026 `cpu-saturation` and `memory-saturation` read only the canary's own pods (`pod=~"<app>-{{args.canary-hash}}-.+"`; the Rollout passes `canary-hash` with `podTemplateHashValue: Latest`, and without it the pattern matches every pod as before). Over every pod, the old frontend pods sitting at 92% of their memory aborted the 23 Nov deploy whatever the new version did.
 
 `backend-canary-comparison` takes `canary-hash` and `stable-hash` args and compares the two pod sets directly: `canary-vs-stable-error-rate` requires the canary's 5xx ratio to be at most **1.5×** the stable one, and `canary-vs-stable-latency` requires the canary's p95 to be at most **3.0×** stable. Both default to `or vector(1)` — parity — when either side has no traffic.
 

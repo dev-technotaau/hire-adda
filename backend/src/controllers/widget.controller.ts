@@ -68,6 +68,8 @@ export const recentJobs = async (
       page: 1,
       sortBy: 'date',
       authenticated: false,
+      // The widget's latest jobs, not a person's search
+      track: false,
     });
 
     const items: AdaptiveCardJobItem[] = (

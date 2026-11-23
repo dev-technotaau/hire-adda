@@ -234,6 +234,8 @@ async function deltaSinceForRow(row: {
           page: 1,
           limit: 1,
           serverRender: true,
+          // Counting a saved search's new jobs: not a search of its own
+          track: false,
         });
         return Number(result.pagination?.total ?? 0);
       } catch (err) {

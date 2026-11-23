@@ -2,13 +2,21 @@ import { prisma } from '../config/prisma';
 import logger from '../config/logger';
 import {} from '../kafka/producer';
 import { publishEvent } from '../kafka/producer';
-import type { KafkaTopics } from '../kafka/topics';
+import { KafkaTopics } from '../kafka/topics';
+
+/**
+ * Events not kept for replay (23 Nov 2026). A search is analytics: replaying
+ * one changes nothing, and at ~320k a day (job lists our own pages loaded) it
+ * was 97% of this table and 43% of the database, in every nightly backup.
+ */
+const NOT_KEPT: ReadonlySet<string> = new Set<string>([KafkaTopics.SEARCH_PERFORMED]);
 
 class KafkaReplayService {
   /**
    * Store a published event for potential replay (fire-and-forget).
    */
   async storeEvent(eventType: string, key: string, data: any): Promise<void> {
+    if (NOT_KEPT.has(eventType)) return;
     try {
       await prisma.kafkaEvent.create({
         data: {

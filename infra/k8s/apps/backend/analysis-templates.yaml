@@ -3,12 +3,19 @@
 # Prometheus-based canary validation (error rate, latency, resources)
 # All metrics use inconclusiveLimit to handle zero-traffic scenarios
 # ============================================================
+# CPU and memory are the canary's own pods (23 Nov 2026): `canary-hash` is
+# the new pods' template hash (the Rollout passes podTemplateHashValue:
+# Latest), so old pods near their limits can't abort a deploy (the frontend's
+# did on 23 Nov). Left out, it matches every pod, as before.
 apiVersion: argoproj.io/v1alpha1
 kind: AnalysisTemplate
 metadata:
   name: backend-success-rate
   namespace: hire-adda
 spec:
+  args:
+    - name: canary-hash
+      value: '[0-9a-z]+'
   metrics:
     - name: error-rate
       count: 3
@@ -76,9 +83,9 @@ spec:
           address: http://kube-prometheus-stack-prometheus.monitoring:9090
           query: |
             (
-              max(rate(container_cpu_usage_seconds_total{namespace="hire-adda",container="backend"}[2m]))
+              max(rate(container_cpu_usage_seconds_total{namespace="hire-adda",container="backend",pod=~"backend-{{args.canary-hash}}-.+"}[2m]))
               /
-              max(kube_pod_container_resource_limits{namespace="hire-adda",container="backend",resource="cpu"})
+              max(kube_pod_container_resource_limits{namespace="hire-adda",container="backend",resource="cpu",pod=~"backend-{{args.canary-hash}}-.+"})
             ) or vector(0)
       successCondition: result[0] < 0.90
     - name: memory-saturation
@@ -91,9 +98,9 @@ spec:
           address: http://kube-prometheus-stack-prometheus.monitoring:9090
           query: |
             (
-              max(container_memory_working_set_bytes{namespace="hire-adda",container="backend"})
+              max(container_memory_working_set_bytes{namespace="hire-adda",container="backend",pod=~"backend-{{args.canary-hash}}-.+"})
               /
-              max(kube_pod_container_resource_limits{namespace="hire-adda",container="backend",resource="memory"})
+              max(kube_pod_container_resource_limits{namespace="hire-adda",container="backend",resource="memory",pod=~"backend-{{args.canary-hash}}-.+"})
             ) or vector(0)
       successCondition: result[0] < 0.90
 ---

@@ -133,6 +133,26 @@ export interface PublicJobSearchInput {
   listedAfter?: string;
   /** "Easy apply on Hire Adda": only jobs that take applications here */
   easyApply?: boolean;
+  /**
+   * Count it as a person's search (Kafka `search.performed`). By default not
+   * for a list our pages show (a `surface`), nor a listing or landing page our
+   * server rendered without words: those were ~320k a day, crawlers loading
+   * pages, 97% of the KafkaEvent table (23 Nov 2026). Internal lookups pass
+   * false. Never read from a request.
+   */
+  track?: boolean;
+}
+
+/**
+ * Whether a jobs search is a person's search (see `track`): words typed, or a
+ * list a visitor's browser asked for; not a page our server rendered.
+ */
+export function countsAsSearch(
+  input: Pick<PublicJobSearchInput, 'track' | 'surface' | 'serverRender' | 'query'>
+): boolean {
+  if (input.track !== undefined) return input.track;
+  if (input.surface) return false;
+  return !input.serverRender || Boolean(input.query?.trim());
 }
 
 /** "Near me" without a radius chosen */
@@ -196,6 +216,7 @@ export async function searchPublicJobs(input: PublicJobSearchInput) {
     scope: plan.scope,
     correct: input.correct,
     nameCompanies: input.nameCompanies,
+    track: countsAsSearch(input),
   });
   const finished = await finishPublicSearch(result, input, { page, limit, capExempt, maxPage });
   const wordsAlone = await wordsAloneFor(input, result.total);

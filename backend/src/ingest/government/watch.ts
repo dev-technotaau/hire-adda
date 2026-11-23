@@ -227,8 +227,13 @@ export async function checkWatch(id: string): Promise<{ status: string; newLinks
   return { status: 'ok', newLinks: fresh.length };
 }
 
-/** Every enabled watch, every few hours (housekeeping). */
-export async function runGovWatches(): Promise<{ checked: number; newLinks: number }> {
+/**
+ * Every enabled watch, every few hours (housekeeping). `keepGoing` is asked
+ * before each page (the engine switch, 23 Nov 2026): a stop ends the round.
+ */
+export async function runGovWatches(
+  opts: { keepGoing?: () => Promise<boolean> } = {}
+): Promise<{ checked: number; newLinks: number; stopped?: true }> {
   const due = await prisma.govNoticeWatch.findMany({
     where: {
       enabled: true,
@@ -241,7 +246,10 @@ export async function runGovWatches(): Promise<{ checked: number; newLinks: numb
     take: 200,
   });
   let newLinks = 0;
+  let checked = 0;
   for (const w of due) {
+    if (opts.keepGoing && !(await opts.keepGoing())) return { checked, newLinks, stopped: true };
+    checked++;
     try {
       newLinks += (await checkWatch(w.id)).newLinks;
     } catch (err) {
@@ -251,7 +259,7 @@ export async function runGovWatches(): Promise<{ checked: number; newLinks: numb
       });
     }
   }
-  return { checked: due.length, newLinks };
+  return { checked, newLinks };
 }
 
 export const flagFilterSchema = z.object({

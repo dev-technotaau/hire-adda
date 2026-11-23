@@ -1,3 +1,14 @@
+// The rich text sanitiser's DOMPurify loads jsdom, whose @exodus/bytes is an ES
+// module CI's Jest can't require ("Test suite failed to run", 23 Nov 2026).
+// With no tags allowed (stripTags) it removes them, as DOMPurify does.
+jest.mock('isomorphic-dompurify', () => ({
+  __esModule: true,
+  default: {
+    sanitize: (dirty: string, cfg?: { ALLOWED_TAGS?: string[] }) =>
+      cfg?.ALLOWED_TAGS?.length === 0 ? dirty.replace(/<[^>]*>/g, '') : dirty,
+  },
+  clearWindow: () => undefined,
+}));
 const isServerRender = jest.fn();
 const listJobs = jest.fn();
 const listCompanies = jest.fn();

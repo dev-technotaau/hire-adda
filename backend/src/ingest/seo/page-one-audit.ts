@@ -52,6 +52,8 @@ export async function runPageOneAudit(): Promise<PageOneAudit> {
       page: 1,
       limit: 10,
       serverRender: true,
+      // Our own audit, not a person's search
+      track: false,
     }).catch(() => null);
     // A failed search says nothing about ranking: leave the job out.
     if (!result) continue;

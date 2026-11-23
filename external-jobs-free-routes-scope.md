@@ -444,6 +444,8 @@ Changes to jobs that are already live apply automatically in every mode (D26, §
 - **`PAUSED`**: the dispatcher starts nothing new, and runs in progress finish. Live jobs stay live (18 Nov 2026: silence hides nothing). **Resume** applies each operation's missed-run rule.
 - **`STOPPED`**: runs in progress are cancelled at the next batch boundary and nothing starts. Live jobs stay up unless the super-admin also presses **Hide all external jobs** (master §9.14). The super-admin restarts the engine from Overview.
 
+Housekeeping that reads other sites starts only under a scheduled run's switches: the code flag on and the engine `RUNNING`. This covers discovery's website checks, name probes and Wikipedia lookups, company branding, the rejected re-check and the "Connect your ATS" checks. Since 23 Nov 2026 it also covers the government watch and the dead-link sample, which ask again before each page, so a stop or pause ends them there. Discovery's checks don't ask again: a batch already running finishes (on 20 Nov 2026, about an hour after the stop). Liveness checks already queued (TTL, reports, admin actions) aren't held back either.
+
 The Firebase code flag and scaling `ingest-worker` to zero (master §9.14) remain as the engineering-level switches.
 
 ### 3.14 Data warehouse

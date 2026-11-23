@@ -169,6 +169,10 @@ metadata:
   name: backend-success-rate
   namespace: hire-adda
 spec:
+  # CPU and memory: the canary's own pods (23 Nov 2026), as in apps/backend
+  args:
+    - name: canary-hash
+      value: '[0-9a-z]+'
   metrics:
     # ── Error Rate ──────────────────────────────────────────
     # Aggregate 5xx rate across all endpoints < 5%
@@ -246,9 +250,9 @@ spec:
           address: http://kube-prometheus-stack-prometheus.monitoring:9090
           query: |
             (
-              max(rate(container_cpu_usage_seconds_total{namespace="hire-adda",container="backend"}[2m]))
+              max(rate(container_cpu_usage_seconds_total{namespace="hire-adda",container="backend",pod=~"backend-{{args.canary-hash}}-.+"}[2m]))
               /
-              max(kube_pod_container_resource_limits{namespace="hire-adda",container="backend",resource="cpu"})
+              max(kube_pod_container_resource_limits{namespace="hire-adda",container="backend",resource="cpu",pod=~"backend-{{args.canary-hash}}-.+"})
             ) or vector(0)
 
     # ── Memory Saturation ──────────────────────────────────
@@ -263,9 +267,9 @@ spec:
           address: http://kube-prometheus-stack-prometheus.monitoring:9090
           query: |
             (
-              max(container_memory_working_set_bytes{namespace="hire-adda",container="backend"})
+              max(container_memory_working_set_bytes{namespace="hire-adda",container="backend",pod=~"backend-{{args.canary-hash}}-.+"})
               /
-              max(kube_pod_container_resource_limits{namespace="hire-adda",container="backend",resource="memory"})
+              max(kube_pod_container_resource_limits{namespace="hire-adda",container="backend",resource="memory",pod=~"backend-{{args.canary-hash}}-.+"})
             ) or vector(0)
 ---
 # ============================================================

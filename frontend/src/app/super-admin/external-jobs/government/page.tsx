@@ -602,9 +602,9 @@ function WatchesTab({
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-[var(--text-secondary)]">
-          Official pages that list recruitment notices. Each is read on a schedule (robots-checked);
-          new notice links become flags. Only domains in the source&apos;s official list can be
-          watched.
+          Official pages that list recruitment notices. Each is read every three hours while the
+          engine is running (robots-checked); new notice links become flags. Only domains in the
+          source&apos;s official list can be watched.
         </p>
         {canEdit && sources.length > 0 && (
           <Button
