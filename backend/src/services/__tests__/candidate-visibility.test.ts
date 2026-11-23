@@ -29,6 +29,7 @@ import {
   candidatesOpenTo,
   isDiscoverable,
   toCandidateCard,
+  withApplicantContactPaywall,
   withContactPaywall,
   withoutHiddenCandidates,
 } from '../candidate-visibility';
@@ -235,5 +236,50 @@ describe('the contact paywall on cards', () => {
         user: { email: null, mobileNumber: null, whatsappNumber: null },
       });
     }
+  });
+});
+
+describe('the contact paywall on applications (22 Nov 2026)', () => {
+  const application = (id: string, userId: string, status: string) => ({
+    id,
+    status,
+    matchScore: 72,
+    candidate: {
+      userId,
+      phone: `phone-${userId}`,
+      headline: 'Analyst',
+      user: { id: userId, firstName: 'A', email: `${userId}@example.com` },
+    },
+  });
+
+  it('locks an applicant the company may no longer contact, and keeps the rest of the application', async () => {
+    // u1 applied to a job still open; u2's job has closed and nobody unlocked them
+    getContactVisibilitySet.mockResolvedValueOnce({ all: false, visible: new Set(['u1']) });
+    const [open, closed] = await withApplicantContactPaywall('employer', [
+      application('a1', 'u1', 'APPLIED'),
+      application('a2', 'u2', 'SHORTLISTED'),
+    ]);
+    expect(getContactVisibilitySet).toHaveBeenLastCalledWith('employer', ['u1', 'u2']);
+    expect(open).toMatchObject({
+      id: 'a1',
+      candidate: { phone: 'phone-u1', contactUnlocked: true, user: { email: 'u1@example.com' } },
+    });
+    expect(closed).toMatchObject({
+      id: 'a2',
+      status: 'SHORTLISTED',
+      matchScore: 72,
+      candidate: {
+        headline: 'Analyst',
+        phone: null,
+        contactUnlocked: false,
+        user: { firstName: 'A', email: null },
+      },
+    });
+  });
+
+  it('asks nothing for an empty page', async () => {
+    getContactVisibilitySet.mockClear();
+    expect(await withApplicantContactPaywall('employer', [])).toEqual([]);
+    expect(getContactVisibilitySet).not.toHaveBeenCalled();
   });
 });

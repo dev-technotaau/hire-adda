@@ -9,6 +9,8 @@ export const createSubscriptionBodySchema = z.object({
   notifyPhone: z.string().min(6).max(20).optional(),
   couponCode: z.string().min(2).max(64).optional(),
   metadata: z.record(z.string().max(64), z.union([z.string().max(256), z.number()])).optional(),
+  // A saved address with the buyer's GSTIN: GST invoices every cycle (23 Nov 2026)
+  billingAddressId: z.string().uuid().nullable().optional(),
 });
 
 export const subscriptionIdParamsSchema = z.object({

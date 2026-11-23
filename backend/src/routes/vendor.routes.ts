@@ -34,6 +34,8 @@ router.use(restrictTo(Role.EMPLOYER, Role.SUPER_ADMIN));
 router.use(requireTeamPermission('vendors.manage'));
 
 router.get('/me', vendorController.getMyProfile);
+// Whether the company may have a vendor profile: only a verified one (22 Nov 2026)
+router.get('/me/eligibility', vendorController.getEligibility);
 router.put(
   '/me',
   audit('VENDOR_PROFILE_UPSERT', 'VendorProfile'),
@@ -74,15 +76,34 @@ router.get(
   vendorController.listJobBoard
 );
 
-// Reveal a posting employer's contact details — consumes 1 VENDOR_LEAD
-// (deduped per job) and writes an audit-log entry. Rate-limited to blunt
-// scraping bursts on top of the quota ledger.
+// Reveal a posting employer's contact details: connects with that employer
+// (one employer connect, VENDOR_LEAD; free once connected, and then for all
+// its postings — 22 Nov 2026) and writes an audit-log entry. Rate-limited to
+// blunt scraping bursts on top of the quota ledger.
 router.post(
   '/jobs/:jobId/reveal',
   vendorRevealLimiter,
   planGate({ require: ['feature.vendor_leads'], skipForRoles: ['SUPER_ADMIN'] }),
   audit('VENDOR_JOB_CONTACT_REVEAL', 'JobPost', { failuresOnly: true }),
   vendorController.revealJobContact
+);
+
+// Employer marketplace (22 Nov 2026): every employer on Hire Adda, open jobs
+// or not. Same plan gate as the job board.
+router.get(
+  '/employers',
+  planGate({ require: ['feature.vendor_leads'], skipForRoles: ['SUPER_ADMIN'] }),
+  vendorController.listEmployers
+);
+
+// Connect with an employer: unlock its contact for one employer connect
+// (VENDOR_LEAD), kept for good. Rate-limited like the job board's reveal.
+router.post(
+  '/employers/:companyId/connect',
+  vendorRevealLimiter,
+  planGate({ require: ['feature.vendor_leads'], skipForRoles: ['SUPER_ADMIN'] }),
+  audit('VENDOR_EMPLOYER_CONNECT', 'CompanyProfile', { failuresOnly: true }),
+  vendorController.connectEmployer
 );
 
 // Bookmark / un-bookmark a posting to pitch later (free, no contact access).

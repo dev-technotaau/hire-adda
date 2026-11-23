@@ -625,9 +625,19 @@ async function renderBillingTemplates(args: RenderArgs): Promise<RenderedTemplat
         validityDays: typeof meta.validityDays === 'number' ? meta.validityDays : 30,
         cvUnlocks: typeof meta.cvUnlocks === 'number' ? meta.cvUnlocks : 0,
         seats: typeof meta.seats === 'number' ? meta.seats : 1,
+        // A number the super-admin set, else unlimited (22 Nov 2026)
+        searchResults: typeof meta.searchResults === 'number' ? meta.searchResults : null,
         offerExpiresAt:
           typeof meta.offerExpiresAt === 'string' ? meta.offerExpiresAt : new Date().toISOString(),
         acceptUrl: link,
+        // 23 Nov 2026: "+ GST" prices, unlimited unlocks, what it includes, our note
+        basePricePaise: typeof meta.basePricePaise === 'number' ? meta.basePricePaise : undefined,
+        gstInclusive: meta.gstInclusive !== false,
+        cvUnlocksUnlimited: meta.cvUnlocksUnlimited === true,
+        inclusions: Array.isArray(meta.inclusions)
+          ? meta.inclusions.filter((x): x is string => typeof x === 'string')
+          : undefined,
+        customerNote: typeof meta.customerNote === 'string' ? meta.customerNote : undefined,
       });
       if (emailDest) {
         out.emailOptions = { to: emailDest, subject: e.subject, html: e.html, text: e.text };

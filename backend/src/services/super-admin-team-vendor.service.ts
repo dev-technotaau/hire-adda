@@ -18,6 +18,7 @@ import type { VendorLeadStatus } from '@prisma/client';
 import { TeamMemberStatus, VendorHireOutcome, type Prisma } from '@prisma/client';
 import { BadRequestError, NotFoundError } from '../exceptions';
 import { COUNTED_HIRE } from './vendor.service';
+import { connectUsageOf, followUpFunnel } from './super-admin-vendor-activity.service';
 import logger from '../config/logger';
 import { listOrderBy, type ListSort } from '../utils/list-sort';
 
@@ -137,15 +138,17 @@ export async function listVendors(args: ListVendorsArgs = {}) {
         createdAt: true,
         services: true,
         locations: true,
-        user: { select: { email: true } },
+        // Its company verified: only then is it listed (22 Nov 2026)
+        user: { select: { email: true, companyProfile: { select: { isVerified: true } } } },
       },
     }),
     prisma.vendorProfile.count({ where }),
   ]);
 
-  // Per-vendor stats — leads, reviews, recorded hires — one batched query each.
+  // Per-vendor stats — leads, reviews, recorded hires, employer connects — one
+  // batched query each.
   const ids = items.map((v) => v.id);
-  const [leadAgg, reviewAgg, placementAgg] = await Promise.all([
+  const [leadAgg, reviewAgg, placementAgg, connectAgg] = await Promise.all([
     prisma.vendorLead.groupBy({
       by: ['vendorProfileId'],
       where: { vendorProfileId: { in: ids } },
@@ -162,8 +165,15 @@ export async function listVendors(args: ListVendorsArgs = {}) {
       where: { vendorProfileId: { in: ids }, ...COUNTED_HIRE },
       _count: { _all: true },
     }),
+    // Employers each vendor company connected with (kept on its owner, 22 Nov 2026)
+    prisma.vendorEmployerConnect.groupBy({
+      by: ['vendorUserId'],
+      where: { vendorUserId: { in: items.map((v) => v.userId) } },
+      _count: { _all: true },
+    }),
   ]);
 
+  const connectMap = new Map(connectAgg.map((r) => [r.vendorUserId, r._count._all]));
   const leadMap = new Map(leadAgg.map((r) => [r.vendorProfileId, r._count._all]));
   const placementMap = new Map(placementAgg.map((r) => [r.vendorProfileId, r._count._all]));
   const reviewMap = new Map(
@@ -189,9 +199,12 @@ export async function listVendors(args: ListVendorsArgs = {}) {
     activeSet = new Set(rows.map((r) => r.userId));
   }
 
-  const enriched = items.map((v) => ({
+  const enriched = items.map(({ user, ...v }) => ({
     ...v,
+    user: { email: user.email },
+    companyVerified: Boolean(user.companyProfile?.isVerified),
     leadCount: leadMap.get(v.id) ?? 0,
+    connectCount: connectMap.get(v.userId) ?? 0,
     placements: placementMap.get(v.id) ?? 0,
     avgRating: reviewMap.get(v.id)?.avg ?? null,
     reviewCount: reviewMap.get(v.id)?.count ?? 0,
@@ -209,7 +222,15 @@ export async function getVendorDetail(vendorProfileId: string) {
     where: { id: vendorProfileId },
     include: {
       user: {
-        select: { id: true, email: true, firstName: true, lastName: true, avatar: true },
+        select: {
+          id: true,
+          email: true,
+          firstName: true,
+          lastName: true,
+          avatar: true,
+          // Its company verified: only then is it listed (22 Nov 2026)
+          companyProfile: { select: { isVerified: true } },
+        },
       },
     },
   });
@@ -285,51 +306,55 @@ export async function getVendorDetail(vendorProfileId: string) {
       }
     : { avg: null, count: 0 };
 
-  // Job-board activity by this vendor: contact reveals (VENDOR_LEAD spends,
-  // each audited) + saved postings. Surfaces the new capability for
-  // super-admin oversight alongside received leads + reviews.
-  const [revealRows, revealCount, savedCount, placements] = await Promise.all([
-    prisma.resourceLedger.findMany({
-      where: { userId: v.userId, refType: 'VENDOR_LEAD', reason: 'CONSUME' },
+  // The employers this vendor company connected with (22 Nov 2026: one
+  // employer connect each, from the marketplace or the job board, audited)
+  // and its saved postings, beside received leads and reviews.
+  const [connectRows, connectCount, savedCount, placements] = await Promise.all([
+    prisma.vendorEmployerConnect.findMany({
+      where: { vendorUserId: v.userId },
       orderBy: { createdAt: 'desc' },
       take: 50,
-      select: { refId: true, createdAt: true },
+      select: {
+        companyId: true,
+        source: true,
+        createdAt: true,
+        company: { select: { companyName: true, slug: true } },
+      },
     }),
-    prisma.resourceLedger.count({
-      where: { userId: v.userId, refType: 'VENDOR_LEAD', reason: 'CONSUME' },
-    }),
+    prisma.vendorEmployerConnect.count({ where: { vendorUserId: v.userId } }),
     prisma.savedVendorJob.count({ where: { vendorUserId: v.userId } }),
     // Hires employers recorded through this vendor (the follow-up's "yes"), not removed
     prisma.vendorLead.count({ where: { vendorProfileId, ...COUNTED_HIRE } }),
   ]);
-  const revealJobIds = revealRows.map((r) => r.refId).filter((id): id is string => Boolean(id));
-  const revealJobs = revealJobIds.length
-    ? await prisma.jobPost.findMany({
-        where: { id: { in: revealJobIds } },
-        select: { id: true, title: true, slug: true, company: { select: { companyName: true } } },
-      })
-    : [];
-  const revealJobMap = new Map(revealJobs.map((j) => [j.id, j]));
-  const contactReveals = revealRows.map((r) => {
-    const j = r.refId ? revealJobMap.get(r.refId) : undefined;
-    return {
-      jobPostId: r.refId,
-      jobTitle: j?.title ?? null,
-      jobSlug: j?.slug ?? null,
-      companyName: j?.company?.companyName ?? null,
-      revealedAt: r.createdAt,
-    };
-  });
+  const connections = connectRows.map((c) => ({
+    companyId: c.companyId,
+    companyName: c.company.companyName,
+    companySlug: c.company.slug,
+    /** MARKETPLACE, JOB_BOARD, or BACKFILL (a job reveal before 22 Nov 2026) */
+    source: c.source,
+    connectedAt: c.createdAt,
+  }));
+
+  // Where its accepted requests stand in the hire follow-up, and its employer
+  // connects this cycle (counts only: nobody is named)
+  const [followUps, connectUsage] = await Promise.all([
+    followUpFunnel({ vendorProfileId }),
+    connectUsageOf(v.userId),
+  ]);
 
   return {
     vendor: v,
+    // Not verified: the profile isn't listed, matched or sent requests
+    companyVerified: Boolean(v.user.companyProfile?.isVerified),
     leads,
     reviews,
     leadCounts,
     ratingStats,
     activeSubscription: sub,
-    contactReveals,
-    revealCount,
+    connections,
+    connectCount,
+    connectUsage,
+    followUps,
     savedCount,
     placements,
     hires: await withStaffNames(hires),
@@ -543,7 +568,7 @@ export async function getAnalytics() {
     activeVendorListingUsers,
     topTeams,
     topVendors,
-    totalLeadReveals,
+    totalEmployerConnects,
     hiddenByAdmin,
     totalPlacements,
     topHires,
@@ -558,8 +583,15 @@ export async function getAnalytics() {
     }),
     prisma.vendorProfile.count(),
     prisma.vendorProfile.count({ where: { isVerified: true } }),
-    // Public = the vendor's switch on and no staff hide
-    prisma.vendorProfile.count({ where: { isPublic: true, hiddenByAdminAt: null } }),
+    // Public = in the directory: the vendor's switch on, no staff hide, and
+    // its company verified (22 Nov 2026, vendor.service LISTED)
+    prisma.vendorProfile.count({
+      where: {
+        isPublic: true,
+        hiddenByAdminAt: null,
+        user: { companyProfile: { is: { isVerified: true } } },
+      },
+    }),
     prisma.vendorLead.groupBy({
       by: ['status'],
       _count: { _all: true },
@@ -596,8 +628,9 @@ export async function getAnalytics() {
       orderBy: { _count: { vendorProfileId: 'desc' } },
       take: 10,
     }),
-    // Total job-board contact reveals (VENDOR_LEAD spends) platform-wide.
-    prisma.resourceLedger.count({ where: { refType: 'VENDOR_LEAD', reason: 'CONSUME' } }),
+    // Employer connects platform-wide (22 Nov 2026: one per vendor company
+    // and employer, from the marketplace or the job board).
+    prisma.vendorEmployerConnect.count(),
     prisma.vendorProfile.count({ where: { hiddenByAdminAt: { not: null } } }),
     // Hires employers recorded through vendors (the follow-up's "yes"), not removed
     prisma.vendorLead.count({ where: COUNTED_HIRE }),
@@ -609,6 +642,13 @@ export async function getAnalytics() {
       orderBy: { _count: { vendorProfileId: 'desc' } },
       take: 10,
     }),
+  ]);
+
+  // The hire follow-up across every accepted request, and where connects came
+  // from (22 Nov 2026)
+  const [followUps, connectsBySource] = await Promise.all([
+    followUpFunnel(),
+    prisma.vendorEmployerConnect.groupBy({ by: ['source'], _count: { _all: true } }),
   ]);
 
   // Hydrate the top-10 lists with names/emails for nice display.
@@ -655,7 +695,11 @@ export async function getAnalytics() {
       activeSubscriptions: activeVendorListingUsers.length,
       avgRating: reviewsAgg._avg.rating ?? null,
       reviewCount: reviewsAgg._count._all,
-      totalLeadReveals,
+      totalEmployerConnects,
+      connectsBySource: Object.fromEntries(
+        connectsBySource.map((r) => [r.source, r._count._all])
+      ) as Record<string, number>,
+      followUps,
       hiddenByAdmin,
       totalPlacements,
       leadsByStatus: Object.fromEntries(

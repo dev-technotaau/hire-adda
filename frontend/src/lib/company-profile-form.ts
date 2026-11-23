@@ -97,6 +97,8 @@ export function companyProfileToForm(company: CompanyProfile): UpdateCompanyRequ
     contactPersonDesignation: company.contactPersonDesignation || '',
     showHiringTeam: company.showHiringTeam ?? true,
     shareContactWithShortlisted: company.shareContactWithShortlisted ?? true,
+    // Vendor Connect's employer marketplace (22 Nov 2026); on unless turned off
+    openToVendors: company.openToVendors ?? true,
     addressLine1: company.addressLine1 || '',
     addressLine2: company.addressLine2 || '',
     city: company.city || '',

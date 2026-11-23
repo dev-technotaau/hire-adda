@@ -78,6 +78,13 @@ export interface CompanyProfile {
   id: string;
   /** Null for an unclaimed company behind external jobs: it has no owner. */
   userId: string | null;
+  /**
+   * The onboarding wizard finished (22 Nov 2026): every browser and device
+   * sends the employer to the dashboard, not the wizard.
+   */
+  onboardingCompletedAt?: string | null;
+  /** The wizard's "Skip for now": never forced again, but it may be resumed. */
+  onboardingSkippedAt?: string | null;
   /** NATIVE for a registered employer; EXTERNAL for one the external jobs engine created. */
   origin?: 'NATIVE' | 'EXTERNAL';
   claimStatus?: 'OWNED' | 'UNCLAIMED' | 'CLAIM_PENDING';
@@ -182,6 +189,11 @@ export interface CompanyProfile {
   /** Share the full contact with candidates once shortlisted, in their application. */
   shareContactWithShortlisted?: boolean;
   /**
+   * In Vendor Connect's employer marketplace (22 Nov 2026): recruitment vendors
+   * find the company and can unlock the contact above. Defaults on.
+   */
+  openToVendors?: boolean;
+  /**
    * Set by the admin user-detail endpoint when the four fields above were
    * blanked because the caller lacks `users.employers.company.contact` —
    * the private line the employer gave us, deliberately absent from every
@@ -223,6 +235,8 @@ export interface CompanyProfile {
 export interface UpdateCompanyRequest {
   /** Company integrity: the matches confirmed as a different business (409 COMPANY_IDENTITY_CONFLICT) */
   identityAcknowledged?: string[];
+  /** The onboarding wizard's last save: its Finish, or "Skip for now" (kept on the company) */
+  onboarding?: 'completed' | 'skipped';
   accountType?: AccountType;
   hiringType?: HiringType;
   companyName?: string;
@@ -285,6 +299,7 @@ export interface UpdateCompanyRequest {
   contactPersonDesignation?: string;
   showHiringTeam?: boolean;
   shareContactWithShortlisted?: boolean;
+  openToVendors?: boolean;
   addressLine1?: string;
   addressLine2?: string;
   city?: string;

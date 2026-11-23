@@ -1,7 +1,7 @@
 'use client';
 
 import { motion } from 'framer-motion';
-import { Sparkles, Search, FileText } from 'lucide-react';
+import { Search, FileText, Crown, UserRound } from 'lucide-react';
 import OfferingCard, { type OfferingCardData } from '@/components/auth/OfferingCard';
 import { ROUTES } from '@/constants/routes';
 
@@ -26,7 +26,7 @@ const CATEGORIES: OfferingCardData[] = [
     ],
     href: `${ROUTES.BILLING.PRICING_CANDIDATE}#candidate_premium`,
     ctaLabel: 'View plans',
-    icon: Sparkles,
+    icon: Crown,
     accent: 'violet',
     badge: 'Premium',
     highlight: true,
@@ -65,7 +65,7 @@ export default function CandidateOfferings() {
           transition={{ duration: 0.5 }}
         >
           <span className="bg-primary-light text-primary inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold">
-            <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+            <UserRound className="h-3.5 w-3.5" aria-hidden="true" />
             For job seekers
           </span>
           <h2 className="mt-4 text-3xl font-extrabold text-[var(--text)] sm:text-4xl">

@@ -94,6 +94,13 @@ export default function BillingNav({ active }: BillingNavProps) {
       href: '/super-admin/billing/quotes',
       permission: PERM.BILLING_QUOTES_VIEW,
     },
+    // The month's GST return and customers' GST invoice requests (23 Nov 2026)
+    {
+      key: 'gst',
+      label: 'GST',
+      href: '/super-admin/billing/gst',
+      permission: PERM.BILLING_INVOICES_VIEW,
+    },
     {
       key: 'fraud',
       label: 'Fraud',

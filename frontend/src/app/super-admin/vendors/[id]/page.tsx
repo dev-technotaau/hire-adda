@@ -34,6 +34,8 @@ import { ROUTES } from '@/constants/routes';
 import type { ApiError } from '@/types/api';
 import { useListHref } from '@/hooks/use-url-state';
 import { usePermissions } from '@/hooks/use-permissions';
+import FollowUpFunnel from '@/components/super-admin/vendor-activity/FollowUpFunnel';
+import { activityHref } from '@/components/super-admin/vendor-activity/labels';
 
 const day = (v: string) => new Date(v).toLocaleDateString('en-IN');
 
@@ -94,6 +96,8 @@ export default function SuperAdminVendorDetailPage() {
   // Recorded hires: remove a fake or mistaken one, or put it back
   const { can } = usePermissions();
   const canManageHires = can('vendors.placements');
+  // The vendor activity page names employers: its links need the leads permission
+  const canSeeActivity = can('vendors.leads');
   const voidHire = useMutation({
     mutationFn: ({ leadId, reason }: { leadId: string; reason: string }) =>
       superAdminVendorsService.voidHire(leadId, reason),
@@ -159,19 +163,24 @@ export default function SuperAdminVendorDetailPage() {
 
   const {
     vendor,
+    companyVerified,
     leads,
     reviews,
     leadCounts,
     ratingStats,
     activeSubscription,
-    contactReveals,
-    revealCount,
+    connections,
+    connectCount,
+    connectionsRedacted,
+    connectUsage,
+    followUps,
     savedCount,
     placements,
     hires,
     leadsRedacted,
     reviewsRedacted,
   } = data;
+  const activityScope = { vendor: vendor.id };
 
   return (
     <DashboardLayout requiredRole={['ADMIN', 'SUPER_ADMIN']} requiredPermission="vendors.view">
@@ -285,6 +294,18 @@ export default function SuperAdminVendorDetailPage() {
               </p>
             </div>
           )}
+          {/* 22 Nov 2026: only verified companies' vendor profiles are listed */}
+          {!companyVerified && (
+            <div className="mt-4 rounded-lg border-l-4 border-amber-500 bg-amber-50 p-3 text-sm dark:bg-amber-900/20">
+              <p className="font-semibold text-amber-900 dark:text-amber-100">
+                Company not verified
+              </p>
+              <p className="mt-1 text-xs text-amber-800 dark:text-amber-200/80">
+                Out of the directory and auto-match, and closed to new hiring requests, until the
+                company is verified. The vendor can still edit the profile; nothing on it changes.
+              </p>
+            </div>
+          )}
           {!activeSubscription && (
             <div className="mt-4 rounded-lg border-l-4 border-amber-500 bg-amber-50 p-3 text-sm dark:bg-amber-900/20">
               <p className="font-semibold text-amber-900 dark:text-amber-100">
@@ -324,7 +345,18 @@ export default function SuperAdminVendorDetailPage() {
 
         {/* Leads */}
         <Card padding="lg">
-          <h2 className="text-lg font-semibold text-[var(--text)]">Recent leads</h2>
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className="text-lg font-semibold text-[var(--text)]">Recent leads</h2>
+            {/* The latest 50 here; every one, filterable, on the activity page */}
+            {canSeeActivity && !leadsRedacted && leads.length > 0 && (
+              <Link
+                href={activityHref('requests', activityScope)}
+                className="text-primary text-sm font-medium hover:underline"
+              >
+                See all requests →
+              </Link>
+            )}
+          </div>
           {leadsRedacted ? (
             <p className="mt-2 text-sm text-[var(--text-muted)]">
               This vendor has leads, but they name the employers who sent them — viewing that needs
@@ -474,15 +506,57 @@ export default function SuperAdminVendorDetailPage() {
           )}
         </Card>
 
-        {/* Job board activity */}
+        {/* The hire follow-up of the requests it accepted (22 Nov 2026) */}
         <Card padding="lg">
-          <h2 className="text-lg font-semibold text-[var(--text)]">Job board activity</h2>
-          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          <h2 className="mb-3 text-lg font-semibold text-[var(--text)]">Hire follow-up</h2>
+          {followUps.accepted === 0 ? (
+            <p className="text-sm text-[var(--text-muted)]">
+              It hasn&apos;t accepted a request yet, so there is nothing to follow up.
+            </p>
+          ) : (
+            <FollowUpFunnel funnel={followUps} scope={canSeeActivity ? activityScope : undefined} />
+          )}
+        </Card>
+
+        {/* Employer connects (22 Nov 2026) and the job board */}
+        <Card padding="lg">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className="text-lg font-semibold text-[var(--text)]">Employer connects</h2>
+            {canSeeActivity && !connectionsRedacted && connectCount > 0 && (
+              <Link
+                href={activityHref('connects', activityScope)}
+                className="text-primary text-sm font-medium hover:underline"
+              >
+                See all connects →
+              </Link>
+            )}
+          </div>
+          <div className="mt-3 grid gap-3 sm:grid-cols-3">
             <div className="rounded-lg border border-[var(--border)] p-3">
               <p className="text-xs tracking-wider text-[var(--text-muted)] uppercase">
-                Employer contacts revealed
+                Employers connected
               </p>
-              <p className="mt-1 text-2xl font-bold text-[var(--text)]">{revealCount}</p>
+              <p className="mt-1 text-2xl font-bold text-[var(--text)]">{connectCount}</p>
+            </div>
+            {/* Its pool this cycle: 30 a cycle, unused ones lapse at renewal */}
+            <div className="rounded-lg border border-[var(--border)] p-3">
+              <p className="text-xs tracking-wider text-[var(--text-muted)] uppercase">
+                Connects this cycle
+              </p>
+              {connectUsage ? (
+                <>
+                  <p className="mt-1 text-2xl font-bold text-[var(--text)]">
+                    {connectUsage.remaining}
+                    <span className="text-sm font-normal text-[var(--text-muted)]">
+                      {' '}
+                      of {connectUsage.total} left
+                    </span>
+                  </p>
+                  <p className="text-xs text-[var(--text-muted)]">{connectUsage.used} used</p>
+                </>
+              ) : (
+                <p className="mt-1 text-sm text-[var(--text-muted)]">No plan, no connects</p>
+              )}
             </div>
             <div className="rounded-lg border border-[var(--border)] p-3">
               <p className="text-xs tracking-wider text-[var(--text-muted)] uppercase">
@@ -491,34 +565,41 @@ export default function SuperAdminVendorDetailPage() {
               <p className="mt-1 text-2xl font-bold text-[var(--text)]">{savedCount}</p>
             </div>
           </div>
-          {revealCount === 0 ? (
+          {connectionsRedacted ? (
             <p className="mt-3 text-sm text-[var(--text-muted)]">
-              No employer contacts revealed yet.
+              This vendor has connected with employers, but the list names them — viewing it needs
+              the vendor leads permission.
+            </p>
+          ) : connectCount === 0 ? (
+            <p className="mt-3 text-sm text-[var(--text-muted)]">
+              No employers connected with yet.
             </p>
           ) : (
             <ul className="mt-3 divide-y divide-[var(--border)]">
-              {contactReveals.map((reveal, i) => (
-                <li key={`${reveal.jobPostId ?? 'na'}-${i}`} className="py-3">
+              {connections.map((c) => (
+                <li key={c.companyId} className="py-3">
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0 flex-1">
-                      {reveal.jobSlug ? (
+                      {c.companySlug ? (
                         <Link
-                          href={ROUTES.PUBLIC.JOB_DETAIL(reveal.jobSlug)}
+                          href={ROUTES.PUBLIC.COMPANY_PUBLIC(c.companySlug)}
                           className="text-primary text-sm font-medium hover:underline"
                         >
-                          {reveal.jobTitle ?? 'Untitled posting'}
+                          {c.companyName}
                         </Link>
                       ) : (
-                        <p className="text-sm font-medium text-[var(--text)]">
-                          {reveal.jobTitle ?? 'Untitled posting'}
-                        </p>
+                        <p className="text-sm font-medium text-[var(--text)]">{c.companyName}</p>
                       )}
                       <p className="mt-1 text-xs text-[var(--text-muted)]">
-                        {reveal.companyName ?? '—'}
+                        {c.source === 'JOB_BOARD'
+                          ? 'From the job board'
+                          : c.source === 'BACKFILL'
+                            ? 'A job-board reveal before 22 Nov 2026'
+                            : 'From the employer marketplace'}
                       </p>
                     </div>
                     <span className="flex-none text-xs text-[var(--text-muted)]">
-                      {new Date(reveal.revealedAt).toLocaleString('en-IN')}
+                      {new Date(c.connectedAt).toLocaleString('en-IN')}
                     </span>
                   </div>
                 </li>

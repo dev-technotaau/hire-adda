@@ -18,8 +18,8 @@ import {
   MessageCircle,
   Phone,
   Search,
-  WandSparkles,
   TicketCheck,
+  TextSearch,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import Image from 'next/image';
@@ -264,13 +264,15 @@ export default function HelpPage() {
           className="object-cover object-center"
         />
         {/* Soft white glow over the center only — keeps the text and search
-            field crisp while the faint edge decorations stay visible. */}
+            field crisp while the faint edge decorations stay visible. Lighter
+            since 24 Nov 2026 (0.25, was 0.6): the image is pale already and
+            the stronger glow washed the banner out. This page only. */}
         <div
           aria-hidden="true"
           className="absolute inset-0"
           style={{
             background:
-              'radial-gradient(ellipse 65% 55% at 50% 45%, rgba(255,255,255,0.6), rgba(255,255,255,0) 75%)',
+              'radial-gradient(ellipse 65% 55% at 50% 45%, rgba(255,255,255,0.25), rgba(255,255,255,0) 75%)',
           }}
         />
         {/* Top scrim for the overlaying header. At scroll-top the public
@@ -322,9 +324,9 @@ export default function HelpPage() {
                 />
                 {/* Gives way to the clear (X) button once there's text */}
                 {!searchQuery && (
-                  <span className="text-primary pointer-events-none absolute top-1/2 right-3 inline-flex -translate-y-1/2 items-center gap-1 text-xs font-medium">
-                    <WandSparkles className="h-3.5 w-3.5" />
-                    AI search
+                  <span className="text-primary pointer-events-none absolute top-1/2 right-3 inline-flex -translate-y-1/2 items-center gap-1 bg-white pl-2 text-xs font-medium">
+                    <TextSearch className="h-3.5 w-3.5" />
+                    Smart search
                   </span>
                 )}
               </div>

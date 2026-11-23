@@ -196,7 +196,10 @@ export default function RoleLoginForm({
       showToast.success('Welcome back!');
       const userRole = res.data.user.role as Role;
       signedIn(mfaRequired ? 'email_mfa' : 'email', userRole);
-      router.push(redirect || ROLE_DASHBOARDS[userRole]);
+      // Replaced (22 Nov 2026): Back from where they land goes to the page
+      // before signing in, not to the sign-in page (which sends a signed-in
+      // user to their dashboard)
+      router.replace(redirect || ROLE_DASHBOARDS[userRole]);
     } catch (err) {
       const error = err as ApiError;
       formFailed('login', errorCodeOf(err), { step: mfaRequired ? 'mfa' : 'password' });
@@ -257,7 +260,10 @@ export default function RoleLoginForm({
       showToast.success('Welcome back!');
       const userRole = authData.user.role as Role;
       signedIn('passkey', userRole);
-      router.push(redirect || ROLE_DASHBOARDS[userRole]);
+      // Replaced (22 Nov 2026): Back from where they land goes to the page
+      // before signing in, not to the sign-in page (which sends a signed-in
+      // user to their dashboard)
+      router.replace(redirect || ROLE_DASHBOARDS[userRole]);
     } catch (err) {
       const error = err as Error;
       if (error.name !== 'NotAllowedError') {
@@ -283,7 +289,10 @@ export default function RoleLoginForm({
       showToast.success('Welcome back!');
       const userRole = authData.user.role as Role;
       signedIn('passkey_mfa', userRole);
-      router.push(redirect || ROLE_DASHBOARDS[userRole]);
+      // Replaced (22 Nov 2026): Back from where they land goes to the page
+      // before signing in, not to the sign-in page (which sends a signed-in
+      // user to their dashboard)
+      router.replace(redirect || ROLE_DASHBOARDS[userRole]);
     } catch (err) {
       const error = err as ApiError;
       formFailed('login', errorCodeOf(err), { step: 'mfa' });
@@ -342,7 +351,10 @@ export default function RoleLoginForm({
         showToast.success('MFA has been disabled. You are now logged in.');
         const userRole = user.role as Role;
         signedIn('mfa_recovery', userRole);
-        router.push(redirect || ROLE_DASHBOARDS[userRole]);
+        // Replaced (22 Nov 2026): Back from where they land goes to the page
+        // before signing in, not to the sign-in page (which sends a signed-in
+        // user to their dashboard)
+        router.replace(redirect || ROLE_DASHBOARDS[userRole]);
       }
     } catch (err) {
       const error = err as ApiError;

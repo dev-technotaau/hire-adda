@@ -17,9 +17,10 @@ import {
   X,
   Search,
   Building2,
-  Sparkles,
   FileText,
   type LucideIcon,
+  Crown,
+  Tag,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import Logo from '@/components/common/Logo';
@@ -69,7 +70,7 @@ const OFFERINGS_COLUMNS: OfferingGroup[][] = [
           label: 'Candidate Premium',
           sublabel: 'A Match Coach on every job, instant alerts & top visibility',
           href: `${ROUTES.BILLING.PRICING_CANDIDATE}#candidate_premium`,
-          icon: Sparkles,
+          icon: Crown,
           badge: 'Premium',
         },
         {
@@ -274,7 +275,7 @@ export default function CandidateAuthHeader({ mode }: { mode: 'login' | 'registe
                   role="menuitem"
                   className="hover:text-primary flex items-center gap-2 border-t border-[var(--border)] bg-[var(--bg-secondary)] px-6 py-3 text-xs font-medium text-[var(--text-secondary)] transition-colors"
                 >
-                  <Sparkles className="h-3.5 w-3.5" />
+                  <Tag className="h-3.5 w-3.5" />
                   See candidate plans
                 </Link>
               </div>

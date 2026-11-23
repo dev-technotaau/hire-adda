@@ -1,6 +1,6 @@
 'use client';
 
-import { Info, Sparkles } from 'lucide-react';
+import { Info, SpellCheck } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { SearchCorrection } from '@/types/search';
 import Tooltip from '@/components/ui/Tooltip';
@@ -48,7 +48,7 @@ export default function SearchCorrectionNotice({
           className,
         )}
       >
-        <Sparkles className="h-4 w-4 shrink-0 text-amber-600" aria-hidden />
+        <SpellCheck className="h-4 w-4 shrink-0 text-amber-600" aria-hidden />
         <span>
           No {noun} for <q className="font-medium text-[var(--text)]">{typed}</q>. Showing results
           for{' '}
@@ -89,7 +89,7 @@ export default function SearchCorrectionNotice({
   if (suggestion && typed && suggestion.toLowerCase() !== typed.toLowerCase()) {
     return (
       <div className={cn('flex flex-wrap items-center gap-x-2 gap-y-1 text-sm', className)}>
-        <Sparkles className="h-4 w-4 shrink-0 text-[var(--warning)]" aria-hidden />
+        <SpellCheck className="h-4 w-4 shrink-0 text-[var(--warning)]" aria-hidden />
         <span className="text-[var(--text-secondary)]">Did you mean:</span>
         <Tooltip content={`Search for "${suggestion}" instead`} inline>
           <button

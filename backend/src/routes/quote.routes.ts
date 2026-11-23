@@ -31,15 +31,38 @@ const submitSchema = z.object({
 const idParamsSchema = z.object({ id: z.string().uuid() });
 const offerIdParamsSchema = z.object({ offerId: z.string().uuid() });
 
-const createOfferSchema = z.object({
-  basePricePaise: z.number().int().min(100),
-  validityDays: z.number().int().min(1).max(730),
-  cvUnlocks: z.number().int().min(1).max(1_000_000),
-  seats: z.number().int().min(1).max(1000).optional(),
-  features: z.record(z.string(), z.unknown()).optional(),
-  resources: z.record(z.string(), z.unknown()).optional(),
-  expiresAt: z.string().datetime().optional(),
-});
+const createOfferSchema = z
+  .object({
+    basePricePaise: z.number().int().min(100),
+    validityDays: z.number().int().min(1).max(730),
+    // A number of CV unlocks, or none when they're unlimited (23 Nov 2026)
+    cvUnlocks: z.number().int().min(1).max(1_000_000).optional(),
+    cvUnlocksUnlimited: z.boolean().optional(),
+    // The price includes GST (default, as before) or GST is added on top (23 Nov 2026)
+    gstInclusive: z.boolean().optional(),
+    seats: z.number().int().min(1).max(1000).optional(),
+    // CV database search results the offer sells (22 Nov 2026): a number, or
+    // null (or left out, as every offer before this) for unlimited
+    searchResults: z.number().int().min(1).max(100_000_000).nullable().optional(),
+    // CV Enterprise extras to leave out (23 Nov 2026); each on unless false
+    extras: z
+      .object({
+        bulkDownload: z.boolean().optional(),
+        webhooksApi: z.boolean().optional(),
+        dedicatedSupport: z.boolean().optional(),
+      })
+      .optional(),
+    // Shown to the customer on their offer and in the email / staff only (23 Nov 2026)
+    customerNote: z.string().max(2000).optional(),
+    internalNote: z.string().max(2000).optional(),
+    features: z.record(z.string(), z.unknown()).optional(),
+    resources: z.record(z.string(), z.unknown()).optional(),
+    expiresAt: z.string().datetime().optional(),
+  })
+  .refine((v) => v.cvUnlocksUnlimited === true || typeof v.cvUnlocks === 'number', {
+    message: 'Give a number of CV unlocks, or make them unlimited',
+    path: ['cvUnlocks'],
+  });
 
 const listQuerySchema = z.object({
   status: z.enum(QuoteRequestStatus).optional(),
@@ -80,6 +103,13 @@ userRouter.post(
   audit('ACCEPT_CUSTOM_PLAN_OFFER', 'CustomPlanOffer'),
   QuoteController.acceptOffer
 );
+// An accepted offer's plan for its checkout (23 Nov 2026): the plan is hidden,
+// so the public plan-by-code route doesn't return it
+userRouter.get(
+  '/offer-plans/:code',
+  validate({ params: z.object({ code: z.string().min(3).max(64) }) }),
+  QuoteController.getOfferPlan
+);
 
 // Super-admin
 const superAdminRouter = Router();
@@ -90,6 +120,42 @@ superAdminRouter.get(
   requirePermission('billing.quotes.view'),
   validate({ query: listQuerySchema }),
   QuoteController.listQuotesAdmin
+);
+// Staff who can take a quote, for the Assign picker (23 Nov 2026). Before
+// `/:id`, which would read "assignees" as an id.
+superAdminRouter.get(
+  '/assignees',
+  requirePermission('billing.quotes.respond'),
+  QuoteController.listQuoteAssignees
+);
+// What an offer's plan would include, for the offer modal's summary (23 Nov
+// 2026): the same list the plan is made with. Read-only.
+superAdminRouter.get(
+  '/offer-features',
+  requirePermission('billing.quotes.convert'),
+  validate({
+    query: z.object({
+      cvUnlocks: z.coerce.number().int().min(0).max(1_000_000).default(0),
+      cvUnlocksUnlimited: z.enum(['true', 'false']).optional(),
+      seats: z.coerce.number().int().min(1).max(1000).default(1),
+      searchResults: z.coerce.number().int().min(1).max(100_000_000).optional(),
+      bulkDownload: z.enum(['true', 'false']).optional(),
+      webhooksApi: z.enum(['true', 'false']).optional(),
+      dedicatedSupport: z.enum(['true', 'false']).optional(),
+    }),
+  }),
+  QuoteController.offerFeatures
+);
+// Withdraw an offer the customer could still accept (23 Nov 2026)
+superAdminRouter.post(
+  '/offers/:offerId/withdraw',
+  requirePermission('billing.quotes.convert'),
+  validate({
+    params: offerIdParamsSchema,
+    body: z.object({ reason: z.string().max(1000).optional() }),
+  }),
+  audit('WITHDRAW_CUSTOM_PLAN_OFFER', 'CustomPlanOffer'),
+  QuoteController.withdrawOffer
 );
 superAdminRouter.get(
   '/:id',
@@ -102,10 +168,22 @@ superAdminRouter.post(
   requirePermission('billing.quotes.respond'),
   validate({
     params: idParamsSchema,
-    body: z.object({ assignedToId: z.string().uuid() }),
+    // null takes it off whoever has it (23 Nov 2026)
+    body: z.object({ assignedToId: z.string().uuid().nullable() }),
   }),
   audit('ASSIGN_QUOTE', 'QuoteRequest'),
   QuoteController.assignQuote
+);
+// Link a guest quote to the employer account using an email (23 Nov 2026)
+superAdminRouter.post(
+  '/:id/link-account',
+  requirePermission('billing.quotes.respond'),
+  validate({
+    params: idParamsSchema,
+    body: z.object({ email: z.string().email().max(255) }),
+  }),
+  audit('LINK_QUOTE_ACCOUNT', 'QuoteRequest'),
+  QuoteController.linkQuoteAccount
 );
 superAdminRouter.post(
   '/:id/contacted',

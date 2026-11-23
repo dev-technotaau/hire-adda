@@ -10,6 +10,10 @@ export const updateCompanyProfileSchema = z.object({
       // Account Classification
       accountType: z.nativeEnum(AccountType, { error: 'Invalid account type' }).optional(),
       hiringType: z.nativeEnum(HiringType, { error: 'Invalid hiring type' }).optional(),
+      // The onboarding wizard's last save (22 Nov 2026): its Finish, or
+      // "Skip for now". Kept on the company as onboardingCompletedAt or
+      // onboardingSkippedAt, so every browser knows; never a column itself.
+      onboarding: z.enum(['completed', 'skipped']).optional(),
       // Identity
       companyName: z.string().min(1).max(200).optional(),
       companyType: z.nativeEnum(CompanyType, { error: 'Invalid company type' }).optional(),
@@ -179,6 +183,8 @@ export const updateCompanyProfileSchema = z.object({
       // Where candidates may see the contact — see recruiter-contact.service.
       showHiringTeam: z.boolean().optional(),
       shareContactWithShortlisted: z.boolean().optional(),
+      // Vendor Connect's employer marketplace (22 Nov 2026): off leaves it
+      openToVendors: z.boolean().optional(),
 
       // Settings → Privacy, "Show company profile": the company's page, its
       // place in the directory and in company search (CompanyProfile

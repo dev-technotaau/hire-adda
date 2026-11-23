@@ -17,16 +17,7 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import {
-  Building2,
-  Briefcase,
-  Bell,
-  ShieldCheck,
-  MapPin,
-  X,
-  ExternalLink,
-  Sparkles,
-} from 'lucide-react';
+import { Building2, Briefcase, Bell, ShieldCheck, MapPin, X, ExternalLink } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import Card from '@/components/ui/Card';
 import Tabs from '@/components/ui/Tabs';
@@ -200,7 +191,7 @@ function CompaniesTab({ page, onPageChange }: { page: number; onPageChange: (n: 
           />
         ) : (
           <EmptyState
-            icon={Sparkles}
+            icon={Building2}
             title="You're not following any companies yet"
             description="Click Follow on any company profile to track new jobs and updates here."
             action={

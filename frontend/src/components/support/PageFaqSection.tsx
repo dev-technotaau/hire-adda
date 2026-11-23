@@ -22,7 +22,7 @@
 import { useId, useMemo, useState } from 'react';
 import Link from 'next/link';
 import Fuse from 'fuse.js';
-import { ChevronDown, Search, Sparkles } from 'lucide-react';
+import { ChevronDown, Search, TextSearch } from 'lucide-react';
 import { motion } from 'framer-motion';
 import JsonLd from '@/components/seo/JsonLd';
 import Select from '@/components/ui/Select';
@@ -168,9 +168,9 @@ export default function PageFaqSection({
           />
           {/* Gives way to the clear (X) button once there's text */}
           {!query && (
-            <span className="text-primary pointer-events-none absolute top-1/2 right-3 inline-flex -translate-y-1/2 items-center gap-1 text-[10px] font-medium">
-              <Sparkles className="h-3 w-3" />
-              AI
+            <span className="text-primary pointer-events-none absolute top-1/2 right-3 inline-flex -translate-y-1/2 items-center gap-1 bg-white pl-2 text-[10px] font-medium">
+              <TextSearch className="h-3 w-3" />
+              Smart search
             </span>
           )}
         </div>

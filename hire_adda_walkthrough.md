@@ -5917,7 +5917,8 @@ Three plan gates run over every page:
    before the query is built, so CV Lite gets correct results for the plan it bought rather than an
    error. A failed entitlement lookup lets filters through.
 2. **`SEARCH_RESULT` metering with per-candidate dedup.** CV Lite caps at 500 results, CV Pro at
-   1500, CV Enterprise is uncapped via `feature.search_unlimited`. Charging is per _unique
+   1500, a CV Enterprise offer at the number the super-admin set on it (22 Nov 2026), or uncapped
+   via `feature.search_unlimited` when it was sold unlimited. Charging is per _unique
    candidate_, not per row impression: a Redis set `search:charged:{userId}` (TTL
    `60 × 24 × 60 × 60` = **60 days**, refreshed on every charge) records who has already been paid
    for. Already-charged candidates are free to re-view; new candidates consume one unit each until
@@ -6492,7 +6493,7 @@ The response envelope is `{ items, total, page, limit, totalPages, hasMore, face
 
 #### The result cap
 
-`getSearchResultCap(userId)` returns `null` (uncapped) when the snapshot has `feature.search_unlimited` or when no cap is declared; otherwise it takes the maximum `countableLimit` across active entitlements for `feature.search_result` — 500 on CV Lite, 1500 on CV Pro. That cap is applied to the reported `total` and `pages`, so an employer cannot paginate past what they bought. The pagination object carries the cap back to the client as `pagination.cap`.
+`getSearchResultCap(userId)` returns `null` (uncapped) when the snapshot has `feature.search_unlimited` or when no cap is declared; otherwise it takes the maximum `countableLimit` across active entitlements for `feature.search_result` — 500 on CV Lite, 1500 on CV Pro, a CV Enterprise offer's own number when it sells one. That cap is applied to the reported `total` and `pages`, so an employer cannot paginate past what they bought. The pagination object carries the cap back to the client as `pagination.cap`.
 
 #### `SEARCH_RESULT` metering with per-candidate dedup
 
@@ -10767,17 +10768,17 @@ Features and resources are replaced wholesale (`deleteMany` then `createMany`) i
 
 Seeded by `backend/src/scripts/seed-plans.ts` (idempotent upsert by `code`). All plans are 18% GST-inclusive on HSN/SAC `998314`, except the ₹0 free plan which carries `gstRatePercent: 0`.
 
-| Code              | Name                    | Category                        | Cycle      | Price                             | Validity | Merchandising                         |
-| ----------------- | ----------------------- | ------------------------------- | ---------- | --------------------------------- | -------- | ------------------------------------- |
-| `CAND_PREMIUM`    | Candidate Premium       | `CANDIDATE_PREMIUM`             | `ONE_TIME` | ₹199 (19 900 p)                   | 30 days  | highlighted, "Most Popular"           |
-| `EMP_FREE`        | Free Job Post           | `EMPLOYER_JOB_POST`             | `ONE_TIME` | ₹0                                | 7 days   | —                                     |
-| `EMP_STANDARD`    | Standard                | `EMPLOYER_JOB_POST`             | `ONE_TIME` | ₹499 (49 900 p)                   | 15 days  | —                                     |
-| `EMP_PREMIUM`     | Premium                 | `EMPLOYER_JOB_POST`             | `ONE_TIME` | ₹999 (99 900 p)                   | 30 days  | highlighted, "Best Value"             |
-| `CVDB_LITE`       | CV Lite                 | `EMPLOYER_CV_DATABASE`          | `ONE_TIME` | ₹1 999 (199 900 p)                | 15 days  | —                                     |
-| `CVDB_PRO`        | CV Pro                  | `EMPLOYER_CV_DATABASE`          | `ONE_TIME` | ₹3 999 (399 900 p)                | 30 days  | highlighted, "Recommended"            |
-| `CVDB_ENTERPRISE` | CV Enterprise           | `EMPLOYER_CV_ENTERPRISE_CUSTOM` | `CUSTOM`   | quote-driven (`basePricePaise` 0) | null     | "Custom", `isCustom`, `requiresQuote` |
-| `ASSIST_HIRING`   | Assisted Hiring         | `EMPLOYER_ASSISTED_HIRING`      | `ONE_TIME` | ₹1 499 (149 900 p)                | 7 days   | —                                     |
-| `VENDOR_CONNECT`  | HireAdda Vendor Connect | `VENDOR_CONNECT`                | `MONTHLY`  | ₹199/month (19 900 p)             | 30 days  | auto-renewing subscription            |
+| Code              | Name                    | Category                        | Cycle      | Price                             | Validity | Merchandising                           |
+| ----------------- | ----------------------- | ------------------------------- | ---------- | --------------------------------- | -------- | --------------------------------------- |
+| `CAND_PREMIUM`    | Candidate Premium       | `CANDIDATE_PREMIUM`             | `ONE_TIME` | ₹199 (19 900 p)                   | 30 days  | highlighted, "Most Popular"             |
+| `EMP_FREE`        | Free Job Post           | `EMPLOYER_JOB_POST`             | `ONE_TIME` | ₹0                                | 7 days   | —                                       |
+| `EMP_STANDARD`    | Standard                | `EMPLOYER_JOB_POST`             | `ONE_TIME` | ₹499 (49 900 p)                   | 15 days  | —                                       |
+| `EMP_PREMIUM`     | Premium                 | `EMPLOYER_JOB_POST`             | `ONE_TIME` | ₹999 (99 900 p)                   | 30 days  | highlighted, "Best Value"               |
+| `CVDB_LITE`       | CV Lite                 | `EMPLOYER_CV_DATABASE`          | `ONE_TIME` | ₹1 999 (199 900 p)                | 15 days  | —                                       |
+| `CVDB_PRO`        | CV Pro                  | `EMPLOYER_CV_DATABASE`          | `ONE_TIME` | ₹3 999 (399 900 p)                | 30 days  | highlighted, "Recommended"              |
+| `CVDB_ENTERPRISE` | CV Enterprise           | `EMPLOYER_CV_ENTERPRISE_CUSTOM` | `CUSTOM`   | quote-driven (`basePricePaise` 0) | null     | "Custom", `isCustom`, `requiresQuote`   |
+| `ASSIST_HIRING`   | Assisted Hiring         | `EMPLOYER_ASSISTED_HIRING`      | `ONE_TIME` | ₹1 499 (149 900 p)                | 7 days   | —                                       |
+| `VENDOR_CONNECT`  | HireAdda Vendor Connect | `VENDOR_CONNECT`                | `CUSTOM`   | ₹499 every 15 days (49 900 p)     | 15 days  | auto-renewing subscription, 30 connects |
 
 **`CAND_PREMIUM` — candidate.** Features: `feature.candidate_ai_resume_premium`, `feature.candidate_verified_badge`, `feature.candidate_profile_boost` (countable 7), `feature.whatsapp_priority`, `feature.candidate_top_visibility`. Resource: `BOOST_DAYS × 7` with `perPeriodReset: false`.
 
@@ -10791,7 +10792,7 @@ Seeded by `backend/src/scripts/seed-plans.ts` (idempotent upsert by `code`). All
 
 **`CVDB_PRO` — employer, Talent Vault.** Features: `feature.cv_db_access`, `feature.cv_unlock` (500), `feature.search_result` (1500), `feature.advanced_filters`, `feature.contact_details`, `feature.priority_support`, `feature.cv_validity` (30). Resources: `CV_UNLOCK × 500` (`carryForwardCap: 200`), `SEARCH_RESULT × 1500`, `SEAT × 1`.
 
-**`CVDB_ENTERPRISE` — employer, sales-led.** `requiresQuote: true`, so `createOrder()` rejects it outright and routes the buyer to the quote flow (§8.20). Features: `feature.cv_db_access`, `feature.cv_unlock_unlimited` (a `TEXT` feature carrying "Custom volume"), `feature.search_unlimited`, `feature.multi_seat`, `feature.bulk_download`, `feature.dedicated_support`, `feature.contact_sales`. It declares **no** `PlanResource` rows at all — Enterprise access is feature-flag-driven, not quota-driven, which is why `cv-unlock.service.ts` special-cases it (§8.4.5).
+**`CVDB_ENTERPRISE` — employer, sales-led.** `requiresQuote: true`, so `createOrder()` rejects it outright and routes the buyer to the quote flow (§8.20). Features: `feature.cv_db_access`, `feature.cv_unlock_unlimited` (a `TEXT` feature carrying "Custom volume"), `feature.search_unlimited` (labelled "Custom Search Quota" since 22 Nov 2026: each offer sets its own search results, a number or unlimited), `feature.multi_seat`, `feature.bulk_download`, `feature.dedicated_support`, `feature.contact_sales`. It declares **no** `PlanResource` rows at all — Enterprise access is feature-flag-driven, not quota-driven, which is why `cv-unlock.service.ts` special-cases it (§8.4.5).
 
 **`ASSIST_HIRING` — employer, done-for-you.** Features: `feature.assisted_hiring`, `feature.requirement_call`, `feature.role_support` (1), `feature.post_setup_assist`, `feature.matched_profiles` (5), `feature.fast_sourcing`, `feature.whatsapp_support`, `feature.assistance_validity` (7). Resource: `MATCHED_PROFILE_EMAIL × 5`. When an `ASSIST_HIRING` order goes PAID, `payment.service.ts` auto-creates the `AssistedHiringRequest` via `assisted-hiring.service.createRequestFromOrder(orderId)` — idempotent thanks to the unique index on `orderId`.
 
@@ -11755,6 +11756,29 @@ The rendered PDF is uploaded to Cloudflare R2 under `invoices/pdf/<invoiceNumber
 
 Front end: `/billing/invoices`, `/billing/invoices/[id]`.
 
+#### 8.16.8 GST invoices for input tax credit (23 Nov 2026)
+
+A business claims ITC only from a tax invoice carrying its GSTIN and registered legal name. The pieces:
+
+- **`services/gst-buyer.ts`** — the buyer's registration from a saved `BillingAddress`. `addressGstProblem()` (GSTIN via `utils/gstin.ts` `gstinProblem`: shape, state code, mod-36 check character; GSTIN state = address `stateCode`; legal name present), `gstBuyerOfAddress()` (throws 400 with that reason), `resolveGstBuyer(userId, addressId)`, `regionForPlaceOfSupply()` (our `HA_BILLING_STATE_CODE` → `IN_INTRA_STATE`, else `IN_INTER_STATE`), `splitTax()` (exact halves inside the state, all IGST across). Subscriptions keep it in `Subscription.metadata.gstInvoice` (`withSubscriptionGst`, `subscriptionGstOf`); `subscriptionGstBuyer()` prefers the address as it is now (a GSTIN taken off it stops GST invoices), else what was saved. The frontend mirror is `lib/gst-address.ts`.
+- **Checkout** — "Get a GST invoice" (employers only) renders `components/billing/GstInvoiceDetails` (saved GST addresses, or `AddressFormModal` with `requireGst`, prefilled from `GET /billing/addresses/gst-prefill`: the billing account's company GSTIN, name and address) and sends `billingAddressId` to `POST /billing/orders` or `POST /billing/subscriptions`. `order.service.createOrder` copies the GSTIN and legal name onto `Order.gstNumber`/`legalName` with `placeOfSupplyState` = the GSTIN's state (before, the address set only the state and a body `buyerGstin` was stored unchecked; it's now checked the same way). `createSubscription` resolves the buyer before Razorpay is called and saves it on the subscription (also on a reused open checkout). `issueInvoiceForSubscriptionCycle` reads it for every renewal and re-splits the tax by the place of supply (renewals were always CGST + SGST). Upgrades carry the source order's GSTIN when the upgrade is taxed in its state.
+- **Credit notes** — `services/gst-invoice.service.ts` `issueCreditNoteForRefund(refundId)`, called by `refund.service.onRefundProcessed`: once per refund (`metadata.refundId`), against the payment's invoice (following `replacedByInvoiceId`), with `creditAmounts()` (each head's share; the refund reaching what's left takes exactly what's left) under a `SELECT … FOR UPDATE` on the invoice. Numbered `CN/<FY>/<n>` (`CREDIT_NOTE_PREFIX`), the number taken inside the transaction (`nextReceiptNumber(prefix, tx)`) so a failure leaves no gap. Metadata: `relatedInvoiceId/Number/Date`, `refundReason` (the PDF's Reason), `refundId`, `kind`. The credit-note PDF names the original invoice and its date (Rule 53).
+- **Re-issue on request** — `GstInvoiceRequest` (migration `20261123160000_gst_invoice_requests`; status `PENDING`/`DONE`/`DECLINED`; GSTIN, legal name and state copied at request time). `requestGstInvoice()` (one open request per invoice; asking again updates it; super-admins get a `gst-invoice-request` work item), `gstRequestEligibility()` (a tax invoice with GST, not voided, replaced or refunded, until `gstCorrectionDeadline()` = 30 Nov after its FY, IST), `approveGstInvoiceRequest()` (one transaction: claim the request, full credit note, new `TAX_INVOICE` with the GSTIN, `buyerStateCode`/`placeOfSupply` = GSTIN state and the tax re-split, lines copied, old invoice `metadata.replacedByInvoiceId/Number` + `creditNoteId/Number`, payment and order follow, subscription metadata updated; then both PDFs queue and the new invoice's first PDF sends "Invoice ready"), `declineGstInvoiceRequest()` (reason; in-app + `billing.gstInvoiceRequestDeclined` email). `invoiceGstDetails()` adds `gst` (links, credit notes, latest request, eligibility) to `GET /billing/invoices/:id`. Deleting an address a pending request or a live subscription uses is refused; `updateAddress` now clears `gstNumber`/`legalName`/`line2` on null (a null used to be ignored).
+- **The month's return** — `services/gst-report.service.ts` `buildGstReport('YYYY-MM')` (IST month; b2b, b2cl over ₹1,00,000 inter-state, b2cs by place and rate net of credit notes, exp, cdnr, cdnur, HSN B2B/B2C, docs ranges with cancelled, a register, notes) and `gstReportCsv(report, section)` with the offline tool's column names. Page `/super-admin/billing/gst` (tabs: return, requests).
+- `pricing.service.getFinancialYear()` now turns the year at midnight IST on 1 April (it used UTC).
+
+| Method | Path                                                          | Auth                                                                             |
+| ------ | ------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `POST` | `/api/v1/billing/invoices/:id/gst-request`                    | user (`billing.manage` on a team); audit `REQUEST_GST_INVOICE`                   |
+| `GET`  | `/api/v1/billing/addresses/gst-prefill`                       | user; the company profile's GSTIN, name and address                              |
+| `GET`  | `/api/v1/super-admin/invoices/gst-requests`                   | `billing.invoices.view`; `status`, `page`, `limit`                               |
+| `POST` | `/api/v1/super-admin/invoices/gst-requests/:id/approve`       | `billing.invoices.regenerate`; audit `ISSUE_GST_INVOICE`                         |
+| `POST` | `/api/v1/super-admin/invoices/gst-requests/:id/decline`       | `billing.invoices.regenerate`; `{ reason }`; audit `DECLINE_GST_INVOICE_REQUEST` |
+| `GET`  | `/api/v1/super-admin/invoices/gst-report?month=YYYY-MM`       | `billing.invoices.view`                                                          |
+| `GET`  | `/api/v1/super-admin/invoices/gst-report/csv?month=&section=` | `billing.invoices.view`; `section` one of `GST_REPORT_SECTIONS`                  |
+
+E-invoicing (IRP) is deliberately not part of it.
+
 ---
 
 ### 8.17 Refunds
@@ -11879,7 +11903,7 @@ The `CVDB_ENTERPRISE` plan carries `requiresQuote: true`, so it cannot be bought
 1. **Submit.** `POST /api/v1/billing/quotes` is **public** — enterprise "Contact Sales" must work for a guest browsing the pricing page — but protected by `requireIdempotencyKey()` and Cloudflare **Turnstile** (`verifyTurnstile` reads the `cf-turnstile-response` header and is a no-op when `CF_TURNSTILE_SECRET_KEY` is unset, so local dev is not blocked). It is placed before Zod validation to fail fast on bot traffic. The `QuoteRequest` captures company name, contact person, designation, email, phone, employee range, hiring need, required CV count, validity days, expected seats, current tool stack, budget range, notes, IP and user agent, with `status: NEW` and a **24-hour `slaDueAt`**. `userId` is nullable so guests are supported; authenticated submissions attach theirs so `/quotes/me` works.
 2. **Notify.** Every active super-admin is paged over in-app, email, push and WhatsApp with the company, contact and SLA.
 3. **Triage.** `assignQuote` → `IN_REVIEW`; `markQuoteContacted` → `CONTACTED` + `contactedAt`; `rejectQuote` → `REJECTED`. `QuoteRequestStatus` = `NEW | IN_REVIEW | CONTACTED | NEGOTIATING | ACCEPTED | REJECTED | CONVERTED | WITHDRAWN`.
-4. **Offer.** `createCustomPlanOffer()` runs one transaction that mints a **hidden Plan** — code `ENT_<first 8 chars of quote id, uppercased>`, slug `enterprise-<8 chars>`, category `EMPLOYER_CV_ENTERPRISE_CUSTOM`, `ONE_TIME`, `isPublic: false`, `isCustom: true`, `requiresQuote: false` (so the accepted offer flows straight to normal checkout), `displayOrder: 999`, with `CV_UNLOCK × cvUnlocks` and `SEAT × seats` resources, CV Enterprise's features as that plan stands minus `feature.cv_unlock_unlimited` (an offer sells a number of unlocks), a countable `feature.cv_unlock` for the card, and `feature.single_seat` in place of `feature.multi_seat` for a one-seat offer (`enterpriseOfferFeatures`; before 11 Nov 2026 the plan had no features, so a paid offer gave no database access, team seats or bulk download; migration `20261111200000_enterprise_offer_features` backfilled the earlier offers), and metadata linking back to the quote — plus a `CustomPlanOffer` row (`SENT`, expiring after `BILLING_CUSTOM_OFFER_EXPIRY_DAYS`, default 7), and moves the quote to `NEGOTIATING`. A logged-in requester is notified across all four channels; a guest quote is left to the sales team's out-of-band email/phone contact, which is logged explicitly.
+4. **Offer.** `createCustomPlanOffer()` runs one transaction that mints a **hidden Plan** — code `ENT_<first 8 chars of quote id, uppercased>`, slug `enterprise-<8 chars>`, category `EMPLOYER_CV_ENTERPRISE_CUSTOM`, `ONE_TIME`, `isPublic: false`, `isCustom: true`, `requiresQuote: false` (so the accepted offer flows straight to normal checkout), `displayOrder: 999`, with `CV_UNLOCK × cvUnlocks` and `SEAT × seats` resources, CV Enterprise's features as that plan stands minus `feature.cv_unlock_unlimited` (an offer sells a number of unlocks), a countable `feature.cv_unlock` for the card, the search results the super-admin set (22 Nov 2026: a countable `feature.search_result` and a `SEARCH_RESULT` pool for a number, `feature.search_unlimited` for unlimited, and `feature.advanced_filters` on every offer), and `feature.single_seat` in place of `feature.multi_seat` for a one-seat offer (`enterpriseOfferFeatures`; before 11 Nov 2026 the plan had no features, so a paid offer gave no database access, team seats or bulk download; migration `20261111200000_enterprise_offer_features` backfilled the earlier offers), and metadata linking back to the quote — plus a `CustomPlanOffer` row (`SENT`, expiring after `BILLING_CUSTOM_OFFER_EXPIRY_DAYS`, default 7), and moves the quote to `NEGOTIATING`. A logged-in requester is notified across all four channels; a guest quote is left to the sales team's out-of-band email/phone contact, which is logged explicitly.
 5. **Accept.** `acceptOffer({ offerId, userId })` verifies ownership (403), requires status `SENT`, auto-expires a lapsed offer (flipping it to `EXPIRED` and refusing), then marks the offer `ACCEPTED` with `acceptedAt`, the quote `ACCEPTED`, and returns the hidden `planCode`. The buyer then runs the standard `POST /billing/orders` checkout against it.
 
 `CustomPlanOfferStatus` = `DRAFT | SENT | ACCEPTED | EXPIRED | REJECTED`.
@@ -11896,6 +11920,53 @@ The `CVDB_ENTERPRISE` plan carries `requiresQuote: true`, so it cannot be bought
 | `POST` | `/api/v1/super-admin/quotes/:id/contacted`      | `billing.quotes.respond`; audit `MARK_QUOTE_CONTACTED`         |
 | `POST` | `/api/v1/super-admin/quotes/:id/reject`         | `billing.quotes.respond`; audit `REJECT_QUOTE`                 |
 | `POST` | `/api/v1/super-admin/quotes/:id/offers`         | `billing.quotes.convert`; audit `CREATE_CUSTOM_PLAN_OFFER`     |
+
+**23 Nov 2026 — offers, the staff page and paying** (`quote.service.ts`, tests
+`enterprise-offer-lifecycle.test.ts`; migration `20261123120000_custom_offer_unlimited_cv_and_gst`
+adds `CustomPlanOffer.cvUnlocksUnlimited` and `gstInclusive`, both defaulting to the old behaviour):
+
+- **What an offer can be.** CV unlocks a number or **unlimited** (`feature.cv_unlock_unlimited`, no
+  `CV_UNLOCK` pool, `cvUnlocks` 0); the price **includes GST** (as before) or has **18% GST added**
+  (the plan's `gstInclusive` false: `pricing.service` adds it at checkout, and the checkout page now shows
+  "GST 18%: + ₹X"); **extras** — bulk download, Webhooks & API, dedicated support — each left out by
+  switch (`OfferExtras`, removing that template feature); a **note to the customer** and an **internal
+  note** (offer `metadata.customerNote` / `internalNote`). `GET /super-admin/quotes/offer-features`
+  returns the labels `enterpriseOfferFeatures` would give the plan, for the modal's summary.
+- **A plan per offer.** The hidden plan's code is `ENT_<quote 8>_<6 random hex>` (slug likewise), retried
+  once on a clash; it was the quote's alone, so a second offer on the same quote failed on the unique code.
+- **Only the newest offer can be accepted.** Sending one ends every offer the customer could still act on
+  (SENT, or ACCEPTED and unpaid): `EXPIRED` with `metadata.replacedById`, and its plan `ARCHIVED` so
+  checkout refuses it. `POST /super-admin/quotes/offers/:offerId/withdraw` (`billing.quotes.convert`,
+  audit `WITHDRAW_CUSTOM_PLAN_OFFER`) does the same with `withdrawnAt/By/Reason`. No new statuses, so a
+  rollout's old pods read every row. A finished quote (rejected, paid, withdrawn) takes no new offers.
+- **Paying.** `/plans/code/:code` returns public plans only, so checkout showed "Plan not found" for every
+  accepted offer: `GET /billing/quotes/offer-plans/:code` returns an **accepted, unpaid** offer's plan to
+  its quote's company, and the checkout page falls back to it. `createOrder` refuses a custom offer's plan
+  to anyone but the quote's company, before acceptance, or a second time (`assertOfferPlanPurchasable`;
+  any account knowing the code could buy it). `grantEntitlementForOrder` then calls `markOfferPaid`:
+  the offer keeps `acceptedOrderId`, the quote becomes `CONVERTED` ("Paid"; nothing set it before).
+- **Staff actions keep what the customer wrote.** `markQuoteContacted` and `rejectQuote` used to
+  overwrite `additionalNotes` with the staff note or rejection reason; both now append to
+  `metadata.staffNotes`, and the reason is `metadata.rejectionReason`, shown on the customer's quote
+  page. Rejecting ends open offers and is refused for an accepted or paid quote; marking contacted and
+  assigning (now only to active staff, or null to unassign; `GET /super-admin/quotes/assignees`) no longer
+  move a quote further along back to an earlier status.
+- **Guest quotes.** `linkGuestQuotesToUser` gives a guest quote to the employer who signs up with its
+  email — after email verification (`auth.service verifyEmail`, after the team seat, so a member's goes to
+  the company owner) or a Google/LinkedIn sign-up (`config/passport.ts`) — audited
+  `QUOTE_ACCOUNT_LINKED`, and sends any offer waiting. Staff link one by email:
+  `POST /super-admin/quotes/:id/link-account` (`billing.quotes.respond`, audit `LINK_QUOTE_ACCOUNT`).
+- **The customer's view** (`getQuoteForUser`, `listQuotesForUser`) leaves out the IP address, browser,
+  assignee and metadata; each offer carries its total, `customerNote`, `inclusions` (its plan's feature
+  labels), `paid` / `replaced` / `withdrawn`, and the `planCode` while accepted and unpaid ("Continue to
+  payment"). The offer email shows "+ GST" prices, unlimited unlocks, the inclusions and the note.
+- **Screens.** `/super-admin/billing/quotes/[id]` shows every field (designation, company size, ATS/tools
+  added), readable statuses (`constants/quotes.ts`), a Sales box (assign picker, reply due in red when
+  overdue, contacted at), an Account box (link to the user, company and verification, plans now; for a guest
+  quote the matching account and "Link to an account"), each offer with its state, extras, both notes and
+  Withdraw, and staff notes. "Send custom offer" opens `CustomOfferModal` (the shared `Modal`): prefilled
+  from the request, live GST breakdown and cost per CV, the plan's own feature list as the summary, and a
+  warning when it replaces an offer.
 
 Offer creation validates `basePricePaise ≥ 100`, `validityDays` 1–730, `cvUnlocks` 1–1 000 000, `seats` 1–1000.
 
@@ -17180,7 +17251,7 @@ Profiles are _dropped_ rather than blanked, with `candidateProfileRedacted` / `c
 
 **Audit logs (`GET /admin/audit-logs`).** Two ways in. `platform.audit_logs.view` opens the whole trail. The narrower `users.{candidates,employers}.activity.audit` opens **one** account's entries — the "Activity" tab on a user detail page, which calls the same endpoint with `performedBy` pinned. An unfiltered read demands the platform key; a pinned read resolves the subject's role and demands the matching per-subject key. An admin's or super-admin's own trail is never delegable and always requires the platform key.
 
-**Vendor detail (`GET /super-admin/vendors/:id`).** The route is gated on `vendors.view` — "read this vendor's profile". The payload carried three things that are not that: 50 lead rows naming the _employer_ (id, email, name) who sent each hiring requirement, the `VENDOR_LEAD` contact-reveal ledger, and 100 review rows naming the _reviewer_. All three are third-party PII belonging to people who are not the vendor. The controller gates them on `vendors.leads` and `vendors.reviews.view` respectively and emits `leadsRedacted` / `reviewsRedacted` flags.
+**Vendor detail (`GET /super-admin/vendors/:id`).** The route is gated on `vendors.view` — "read this vendor's profile". The payload carried three things that are not that: 50 lead rows naming the _employer_ (id, email, name) who sent each hiring requirement, the employers it connected with (the per-job contact-reveal ledger before 22 Nov 2026), and 100 review rows naming the _reviewer_. All three are third-party PII belonging to people who are not the vendor. The controller gates them on `vendors.leads` and `vendors.reviews.view` respectively and emits `leadsRedacted` / `reviewsRedacted` flags.
 
 **Job moderation (`PATCH /admin/jobs/:id/status`).** The route gate is `jobs.moderation.approve`; the controller additionally asserts `jobs.moderation.reject` when the requested status is `REJECTED` or `CLOSED`. Approving a post and killing one are different trust decisions, which is why the registry separates them. Since 11 Nov 2026 taking a live job down (`OPEN` or `PAUSED` to `CLOSED`) needs a reason of at least 5 characters, which the employer is told (§28.6).
 
@@ -18286,8 +18357,8 @@ Critically, **VENDOR is not a role**. There is no `Role.VENDOR` in the system. V
 _capability_ layered onto an `EMPLOYER` account and gated by plan entitlements. This is stated at
 the top of `backend/src/services/vendor.service.ts`:
 
-> Any employer who pays for the `VENDOR_CONNECT` plan (₹199/mo) gains vendor powers on top of their
-> employer account.
+> Any employer who pays for the `VENDOR_CONNECT` plan (₹499 every 15 days since 22 Nov 2026) gains
+> vendor powers on top of their employer account.
 
 The consequence is that one login serves both sides of the same business: an agency that both
 hires for itself and recruits for others uses a single account, and the vendor surfaces live under
@@ -18297,32 +18368,36 @@ hires for itself and recruits for others uses a single account, and the vendor s
 
 `VENDOR_CONNECT` is seeded by `backend/src/scripts/seed-plans.ts`:
 
-| Field              | Value                                                                       |
-| ------------------ | --------------------------------------------------------------------------- |
-| `code`             | `VENDOR_CONNECT`                                                            |
-| `name`             | HireAdda Vendor Connect                                                     |
-| `slug`             | `vendor-connect`                                                            |
-| `category`         | `PlanCategory.VENDOR_CONNECT`                                               |
-| `billingCycle`     | `MONTHLY`                                                                   |
-| `basePricePaise`   | `19_900` (₹199 / month)                                                     |
-| `currency`         | `INR`                                                                       |
-| `gstRatePercent`   | 18, `gstInclusive: true`                                                    |
-| `hsnCode`          | `998314`                                                                    |
-| `validityDays`     | 30                                                                          |
-| `displayOrder`     | 10                                                                          |
-| `shortDescription` | "Receive hiring requirements + vendor listing — auto-renewed monthly"       |
-| `resources`        | `{ unit: ResourceUnit.VENDOR_LEAD, quantity: 1_000_000 }` (unlimited proxy) |
+| Field              | Value                                                                                        |
+| ------------------ | -------------------------------------------------------------------------------------------- |
+| `code`             | `VENDOR_CONNECT`                                                                             |
+| `name`             | HireAdda Vendor Connect                                                                      |
+| `slug`             | `vendor-connect`                                                                             |
+| `category`         | `PlanCategory.VENDOR_CONNECT`                                                                |
+| `billingCycle`     | `CUSTOM` — a 15-day recurring cycle (`isRecurringPlan`, Razorpay daily ×15)                  |
+| `basePricePaise`   | `49_900` (₹499 every 15 days; ₹199 a month before 22 Nov 2026)                               |
+| `currency`         | `INR`                                                                                        |
+| `gstRatePercent`   | 18, `gstInclusive: true`                                                                     |
+| `hsnCode`          | `998314`                                                                                     |
+| `validityDays`     | 15                                                                                           |
+| `displayOrder`     | 10                                                                                           |
+| `shortDescription` | "30 employer connects, hiring requirements and a vendor listing — auto-renews every 15 days" |
+| `resources`        | `{ unit: ResourceUnit.VENDOR_LEAD, quantity: 30, carryForwardCap: 0 }` (employer connects)   |
+
+A subscription on a custom cycle defaults to 24 cycles (a year), not the monthly 12; the migration
+cleared the stored `razorpayPlanId` so the next checkout creates the 15-day Razorpay plan.
 
 Its feature keys — and exactly what each one gates in code:
 
-| Feature key                     | Plan label                           | Enforced at                                                                                                                      |
-| ------------------------------- | ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `feature.vendor_leads`          | Receive Hiring Requirements          | `planGate` on `GET /vendor/me/leads`, `PATCH /vendor/me/leads/:id`, `GET /vendor/jobs`, `POST /vendor/jobs/:jobId/reveal`, `POST | DELETE /vendor/jobs/:jobId/save`; also checked in `sendLeadToVendor`before a lead is created, and in`revealJobContact` before quota is consumed |
-| `feature.vendor_client_match`   | Get Connected with Potential Clients | Plan-level promise fulfilled by the auto-matching routes                                                                         |
-| `feature.vendor_listing`        | Vendor Listing on Platform           | `getUsersWithActiveVendorListing()` — the directory visibility filter                                                            |
-| `feature.vendor_priority_leads` | Priority Access to New Leads         | `+5` ranking bonus inside `previewMatches()`                                                                                     |
-| `feature.whatsapp_support`      | WhatsApp Support                     | `WhatsappSupportCard` on the vendor hub                                                                                          |
-| `feature.vendor_validity`       | 30 Days Validity (auto-renew)        | `COUNTABLE`, `countableLimit: 30`                                                                                                |
+| Feature key                     | Plan label                         | Enforced at                                                                                                                                                                                            |
+| ------------------------------- | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------- |
+| `feature.vendor_leads`          | Receive Hiring Requirements        | `planGate` on `GET /vendor/me/leads`, `PATCH /vendor/me/leads/:id`, `GET /vendor/jobs`, `POST /vendor/jobs/:jobId/reveal`, `GET /vendor/employers`, `POST /vendor/employers/:companyId/connect`, `POST | DELETE /vendor/jobs/:jobId/save`; also checked in `sendLeadToVendor`before a lead is created |
+| `feature.vendor_client_match`   | Browse Every Employer on Hire Adda | The employer marketplace (`GET /vendor/employers`, §13.1.11)                                                                                                                                           |
+| `feature.vendor_connects`       | 30 Employer Connects               | `COUNTABLE`, `countableLimit: 30`; the `VENDOR_LEAD` resource is what `connectEmployer()` spends (§13.1.12)                                                                                            |
+| `feature.vendor_listing`        | Vendor Listing on Platform         | `getUsersWithActiveVendorListing()` — the directory visibility filter                                                                                                                                  |
+| `feature.vendor_priority_leads` | Priority Access to New Leads       | `+5` ranking bonus inside `previewMatches()`                                                                                                                                                           |
+| `feature.whatsapp_support`      | WhatsApp Support                   | `WhatsappSupportCard` on the vendor hub                                                                                                                                                                |
+| `feature.vendor_validity`       | 15 Days Validity (auto-renew)      | `COUNTABLE`, `countableLimit: 15`                                                                                                                                                                      |
 
 The directory filter is deliberately entitlement-driven rather than flag-driven, so a lapsed
 subscriber disappears from public search the moment their entitlement expires:
@@ -18438,10 +18513,28 @@ model SavedVendorJob {
 }
 ```
 
+`VendorEmployerConnect` (22 Nov 2026) records each employer a vendor company unlocked:
+
+```prisma
+model VendorEmployerConnect {
+  id           String   @id @default(uuid())
+  vendorUserId String   // the vendor company's owner account
+  companyId    String
+  actorId      String?  // the team member who connected
+  source       String   @default("MARKETPLACE") // MARKETPLACE | JOB_BOARD | BACKFILL
+  createdAt    DateTime @default(now())
+
+  @@unique([vendorUserId, companyId])
+  @@index([companyId])
+}
+```
+
 Migration history for this area: `20260506000001_vendor_role_and_models` (initial profile + lead
 models), `20260507000000_vendor_reviews` (VendorReview), `20260612000000_vendor_role_merge_into_employer`
-(removal of the separate VENDOR role, vendor powers moved onto employer accounts), and
-`20260613000000_vendor_job_board_saves` (SavedVendorJob).
+(removal of the separate VENDOR role, vendor powers moved onto employer accounts),
+`20260613000000_vendor_job_board_saves` (SavedVendorJob), and
+`20261122180000_vendor_connect_marketplace` (VendorEmployerConnect, `CompanyProfile.openToVendors`,
+the 15-day plan).
 
 #### 13.1.4 Setting up a vendor profile
 
@@ -18675,91 +18768,130 @@ detail and analytics. `getPlacementCounts` counts them, and auto-match uses them
 A hire staff removed (super-admin "Remove", `hireVoidedAt`) doesn't count anywhere. The employer
 sees why, and the answer is locked (`409` on a new answer).
 
-#### 13.1.11 The vendor job board
+#### 13.1.11 The employer marketplace and the vendor job board
 
-This is the commercial heart of Vendor Connect: **every other employer's open posting, with the
-poster's direct contact details available on demand.** Employer contact fields are stripped from
-every public payload by the platform's public sanitiser; this metered, audited reveal is the
-deliberate exception.
+This is the commercial heart of Vendor Connect: **every employer on Hire Adda, hiring or not,
+with their contact details unlocked one employer at a time.** Employer contact fields are
+stripped from every public payload by the platform's public sanitiser; this metered, audited
+unlock is the deliberate exception. Since 22 Nov 2026 the unit is the **employer**, not the job:
+one employer connect (`VENDOR_LEAD`) unlocks a company for good, from either surface.
 
-**Journey (vendor):** `/employer/vendor/jobs`. Search by keyword, filter by location, industry,
-employment type, work mode, experience level, minimum salary, urgent-only and walk-in-only. An
-**engagement** filter splits the board into _All / New / Contacted / Saved_. Sort by relevance
-(default), newest or salary. Each row shows the job and the hiring company; a locked contact panel
-becomes a live email / phone / contact-person block once revealed. A bookmark icon saves a posting
-to pitch later, for free.
-
-`listJobBoard()` builds its base `where` as:
+**Who is in it** — `marketplaceEmployerWhere(vendorUserId)` in `vendor.service.ts`, shared by
+both surfaces and by the connect itself:
 
 ```ts
 {
-  status: JobStatus.OPEN,
-  postingVisibility: { in: ['PUBLIC', 'BOTH'] },
-  isConfidential: false,
-  ...(ownCompany ? { companyId: { not: ownCompany.id } } : {}),
+  userId: { not: null, notIn: [vendorUserId] }, // registered employers, never the vendor itself
+  openToVendors: true,                           // the employer's opt-out switch
+  integrityStatus: CompanyIntegrityStatus.CLEAR, // held or flagged companies stay out
+  mergedIntoId: null,                            // merged duplicates stay out
+  user: { is: { role: Role.EMPLOYER, isActive: true, isSuspended: false, deletionRequestedAt: null } },
 }
 ```
 
-Confidential postings are excluded outright — the employer asked to hide their identity, so
-surfacing their contact panel would defeat that. The vendor's own company is excluded too.
+Companies created from external jobs (no account) are not in it. `CompanyProfile.openToVendors`
+(default true) is the employer's switch, under Company Profile → Contact → Recruitment partners
+(`ContactSection`, block id `vendor-marketplace`); turning it off removes the company from the
+marketplace **and** the job board. The public sanitiser strips the field from public payloads.
 
-| Filter                                | Implementation                                                                                |
-| ------------------------------------- | --------------------------------------------------------------------------------------------- |
-| `keyword`                             | `OR` over `title`, `description`, `company.companyName` (insensitive `contains`)              |
-| `location` / `industry`               | insensitive `contains`                                                                        |
-| `type`, `workMode`, `experienceLevel` | exact match                                                                                   |
-| `salaryMin`                           | `salaryMax: { gte: salaryMin }`                                                               |
-| `urgentOnly`                          | `urgencyLevel: 'URGENT'`                                                                      |
-| `walkInOnly`                          | `isWalkIn: true`                                                                              |
-| `engagement=saved`                    | `savedByVendors: { some: { vendorUserId } }`                                                  |
-| `engagement=contacted`                | `id: { in: revealedIds }` (sentinel `['__none__']` when empty, so an empty result is correct) |
-| `engagement=new`                      | `id: { notIn: revealedIds }`                                                                  |
+**Journey (vendor), marketplace:** `/employer/vendor/employers` (`GET /vendor/employers`,
+`listEmployerDirectory()`). Search by company name; filter by industry, location (city or state),
+company size, verified-only and hiring-only (has at least one board job); an **engagement** filter
+splits it into _All / Not connected / Connected_ (`vendorConnects some/none` for this vendor
+company). Sort by relevance (verified first, then recently active), newest or name. Each card shows
+logo, name, tagline or a 220-character excerpt of the description, industry, type, size, location,
+website, founded year, the verified badge, open board jobs and a link to the public company page
+(only when `publicSearchable`). `hasContact` says whether there is an email or phone to unlock;
+`contact` is `null` until connected.
 
-| `sortBy`              | `orderBy`                                         |
-| --------------------- | ------------------------------------------------- |
-| `relevance` (default) | `[{ isFeatured: 'desc' }, { createdAt: 'desc' }]` |
-| `newest`              | `[{ createdAt: 'desc' }]`                         |
-| `salary`              | `[{ salaryMax: 'desc' }, { createdAt: 'desc' }]`  |
-
-Page limit is clamped 1–50, default 20. After the page is fetched, two batched lookups —
-`getRevealedJobIds()` (ResourceLedger, `refType='VENDOR_LEAD'`, `reason=CONSUME`) and
-`getSavedJobIds()` (SavedVendorJob) — decorate each row with `contactRevealed` and `saved`. The
-company's four contact fields are **destructured out** of the payload and re-attached only when
-revealed:
+**Journey (vendor), job board:** `/employer/vendor/jobs` (`GET /vendor/jobs`, `listJobBoard()`).
+Search by keyword, filter by location, industry, employment type, work mode, experience level,
+minimum salary, urgent-only and walk-in-only; engagement _All / New / Connected / Saved_; sort by
+relevance (default), newest or salary. A bookmark icon saves a posting to pitch later, for free.
+The base `where` is `BOARD_JOB_WHERE` plus `company: marketplaceEmployerWhere(vendor)`:
 
 ```ts
-contact: revealed
-  ? { contactEmail, contactPhone, contactPersonName, contactPersonDesignation }
-  : null,
+const BOARD_JOB_WHERE = {
+  status: JobStatus.OPEN,
+  postingVisibility: { in: ['PUBLIC', 'BOTH'] },
+  isConfidential: false,
+  origin: 'NATIVE', // employers' own postings; external jobs are not leads to sell
+};
 ```
 
-#### 13.1.12 Contact reveal — metering, idempotency and audit
+Confidential postings are excluded outright — the employer asked to hide their identity, so
+surfacing their contact panel would defeat that.
 
-`POST /vendor/jobs/:jobId/reveal` is the single most sensitive action in the vendor system, so it
-carries four independent controls:
+| Filter                                | Implementation                                                                   |
+| ------------------------------------- | -------------------------------------------------------------------------------- |
+| `keyword`                             | `OR` over `title`, `description`, `company.companyName` (insensitive `contains`) |
+| `location` / `industry`               | insensitive `contains`                                                           |
+| `type`, `workMode`, `experienceLevel` | exact match                                                                      |
+| `salaryMin`                           | `salaryMax: { gte: salaryMin }`                                                  |
+| `urgentOnly`                          | `urgencyLevel: 'URGENT'`                                                         |
+| `walkInOnly`                          | `isWalkIn: true`                                                                 |
+| `engagement=saved`                    | `savedByVendors: { some: { vendorUserId } }`                                     |
+| `engagement=contacted`                | the company is connected (`company.vendorConnects some`)                         |
+| `engagement=new`                      | the company is not connected                                                     |
 
-1. **Rate limit** — `vendorRevealLimiter`: 60 reveals per IP per minute, Redis-backed
-   (`createRedisStore('vendor-reveal')`), message _"Too many contact reveals. Please slow down."_
-   This is an anti-enumeration burst guard, not the real quota.
-2. **Plan gate** — `planGate({ require: ['feature.vendor_leads'], skipForRoles: ['SUPER_ADMIN'] })`.
-3. **Quota + idempotency** — a prior `ResourceLedger` row for `(userId, refType='VENDOR_LEAD',
-refId=jobId, reason=CONSUME)` short-circuits the whole thing and returns `cached: true` with **no
-   charge**. Otherwise `consumeResource({ unit: 'VENDOR_LEAD', amount: 1, refType: 'VENDOR_LEAD',
-refId: job.id, notes: 'Revealed employer contact for job <id>' })` spends one unit — but only
-   when the caller actually holds `feature.vendor_leads` via a real entitlement, so a `SUPER_ADMIN`
-   arriving through `skipForRoles` is audited without a phantom quota row.
-4. **Audit** — `AuditService.log({ action: 'VENDOR_JOB_CONTACT_REVEALED', entity: 'JobPost',
-entityId: job.id, performedBy: userId, details: { companyUserId, companyName }, ipAddress,
-userAgent })`.
+Page limit is clamped 1–50, default 20 on both surfaces. After a page is fetched,
+`getConnectedCompanies()` (one `VendorEmployerConnect` lookup) and `getSavedJobIds()` decorate
+each row; the company's four contact fields are **destructured out** of the payload and
+re-attached only for connected companies, so every job of a connected employer shows the contact.
+Both surfaces also return `hasContact` (an email or phone exists, a yes/no, never the details), so
+a card says "nothing to unlock" up front instead of only after Connect is clicked (the job board
+since 22 Nov 2026).
 
-Two hard refusals: `400 This posting is confidential — contact details are not available` and
-`400 This is your own posting`.
+#### 13.1.12 Employer connects — metering, idempotency and audit
 
-Finally, the _posting employer_ gets a transparency heads-up —
-`notifyEmployerOfContactReveal()` sends in-app + email + FCM + web push under
-`category: 'vendor_contact_revealed'`, titled _"A recruitment partner viewed your contact details"_,
-naming the vendor and linking to `/vendors/<slug>`. It is only sent when the revealer actually has a
-`VendorProfile`, so a super-admin's reveal never produces a vague "a recruitment partner…" alert.
+Two routes unlock an employer, and both call `connectEmployer()`:
+`POST /vendor/employers/:companyId/connect` (source `MARKETPLACE`) and
+`POST /vendor/jobs/:jobId/reveal` (`revealJobContact()` validates the job, then source
+`JOB_BOARD`, naming the job in the employer's heads-up). The controls:
+
+1. **Rate limit** — `vendorRevealLimiter`: 60 per IP per minute, Redis-backed and shared by both
+   routes, message _"Too many contact reveals. Please slow down."_ An anti-enumeration burst
+   guard, not the quota.
+2. **Plan gate** — `planGate({ require: ['feature.vendor_leads'], skipForRoles: ['SUPER_ADMIN'] })`;
+   team members need `vendors.manage`, and act for the company owner (`companyOwnerIdOf`).
+3. **Membership** — the company must match `marketplaceEmployerWhere` (404 otherwise), so an
+   opted-out, held, merged or suspended employer can't be unlocked by id.
+4. **Idempotency** — a `VendorEmployerConnect` row on the unique `(vendorUserId, companyId)`
+   returns the contact with `cached: true` and **no charge**, for every teammate and every job
+   of that employer.
+5. **Nothing to unlock** — no email and no phone → `409 EMPLOYER_NO_CONTACT`, no connect used.
+6. **Who may connect** — a vendor profile (`400 NO_VENDOR_PROFILE`, since the employer is told who
+   connected) and a verified company (`403 COMPANY_NOT_VERIFIED`, `assertCompanyVerified(…,
+'connect')`). Staff (`asStaff`) skip both and are never charged.
+7. **One transaction** — the `VendorEmployerConnect` insert and the charge
+   (`consumeResourceInTx(tx, { userId: actorId, unit: 'VENDOR_LEAD', amount: 1,
+refType: 'EMPLOYER_CONNECT', refId: companyId })`) commit together: no charge without the
+   connection, no connection without the charge. A unique violation (a teammate connected at the
+   same moment) returns the contact free; `QUOTA_RACE` retries once; an empty pool is
+   `402 PAYMENT_REQUIRED` _"You've used all your employer connects for this cycle. They renew
+   with your Vendor Connect plan."_ `afterConsumed()` runs the post-commit quota side effects.
+8. **Audit** — `VENDOR_EMPLOYER_CONNECTED` (NOTICE) on the `CompanyProfile` with the vendor,
+   the source and whether it was charged; the route's own `VENDOR_EMPLOYER_CONNECT` audit records
+   failures only.
+
+The response carries the contact, `cached` and `remaining` connects. Finally the employer gets
+a transparency heads-up — `notifyEmployerOfConnect()` sends in-app + email + FCM + web push under
+`category: 'vendor_contact_revealed'` (_"<vendor> connected with your company on Hire Adda"_),
+naming the vendor profile, linking to `/vendors/<slug>` only while it is listed, and linking the
+opt-out switch (`/employer/profile?section=contact&focus=vendor-marketplace`). Staff connects
+send no heads-up.
+
+**The credit** — `ResourceUnit.VENDOR_LEAD`, labelled "employer connects" everywhere it shows
+(Billing → Credits, quota bars, team usage, the marketplace and job board badge
+`VendorConnectsBadge`: "N of M connects left · until DATE"). 30 per cycle with
+`carryForwardCap: 0`, so unused connects lapse at each renewal
+(`grantEntitlementForSubscriptionCycle`). Connections never expire: after a lapse and a
+resubscribe, connected employers show their contact again without a new connect.
+
+Migration `20261122180000_vendor_connect_marketplace` added `openToVendors` and the
+`VendorEmployerConnect` table, **backfilled** a connection for every earlier job-board reveal
+(`ResourceLedger` `refType='VENDOR_LEAD'` CONSUME rows → the job's company, source `BACKFILL`),
+and moved the plan to ₹499 / 15 days with 30 connects (§13.1.2).
 
 **Bookmarks** — `POST /vendor/jobs/:jobId/save` upserts a `SavedVendorJob` on the composite unique
 `(vendorUserId, jobPostId)`; `DELETE` removes it with `deleteMany`. Saving is free, grants no
@@ -18786,18 +18918,20 @@ anyone else from leaving feedback.
 Authenticated vendor-capability router — mounted at `/api/v1/vendor`, `protect` +
 `restrictTo(EMPLOYER, SUPER_ADMIN)` applied to the whole router:
 
-| Method | Path                         | Gate                                           | Purpose                                   |
-| ------ | ---------------------------- | ---------------------------------------------- | ----------------------------------------- |
-| GET    | `/vendor/me`                 | —                                              | Read own vendor profile (null when unset) |
-| PUT    | `/vendor/me`                 | —                                              | Create or update the vendor profile       |
-| POST   | `/vendor/me/logo`            | multer 5 MB, image allowlist                   | Upload/replace logo                       |
-| PATCH  | `/vendor/me/visibility`      | —                                              | Toggle `isPublic`                         |
-| GET    | `/vendor/me/leads`           | `feature.vendor_leads`                         | Lead inbox (status/page/limit)            |
-| PATCH  | `/vendor/me/leads/:id`       | `feature.vendor_leads`                         | Respond to a lead                         |
-| GET    | `/vendor/jobs`               | `feature.vendor_leads`                         | Vendor job board                          |
-| POST   | `/vendor/jobs/:jobId/reveal` | `vendorRevealLimiter` + `feature.vendor_leads` | Reveal employer contact (1 VENDOR_LEAD)   |
-| POST   | `/vendor/jobs/:jobId/save`   | `feature.vendor_leads`                         | Bookmark a posting                        |
-| DELETE | `/vendor/jobs/:jobId/save`   | `feature.vendor_leads`                         | Remove bookmark                           |
+| Method | Path                                   | Gate                                           | Purpose                                          |
+| ------ | -------------------------------------- | ---------------------------------------------- | ------------------------------------------------ |
+| GET    | `/vendor/me`                           | —                                              | Read own vendor profile (null when unset)        |
+| PUT    | `/vendor/me`                           | —                                              | Create or update the vendor profile              |
+| POST   | `/vendor/me/logo`                      | multer 5 MB, image allowlist                   | Upload/replace logo                              |
+| PATCH  | `/vendor/me/visibility`                | —                                              | Toggle `isPublic`                                |
+| GET    | `/vendor/me/leads`                     | `feature.vendor_leads`                         | Lead inbox (status/page/limit)                   |
+| PATCH  | `/vendor/me/leads/:id`                 | `feature.vendor_leads`                         | Respond to a lead                                |
+| GET    | `/vendor/jobs`                         | `feature.vendor_leads`                         | Vendor job board                                 |
+| POST   | `/vendor/jobs/:jobId/reveal`           | `vendorRevealLimiter` + `feature.vendor_leads` | Connect via a job (1 connect, once per employer) |
+| GET    | `/vendor/employers`                    | `feature.vendor_leads`                         | Employer marketplace                             |
+| POST   | `/vendor/employers/:companyId/connect` | `vendorRevealLimiter` + `feature.vendor_leads` | Connect with an employer (1 connect)             |
+| POST   | `/vendor/jobs/:jobId/save`             | `feature.vendor_leads`                         | Bookmark a posting                               |
+| DELETE | `/vendor/jobs/:jobId/save`             | `feature.vendor_leads`                         | Remove bookmark                                  |
 
 Public / employer-facing vendor router — mounted at `/api/v1/vendors`:
 
@@ -18817,14 +18951,17 @@ Public / employer-facing vendor router — mounted at `/api/v1/vendors`:
 Mounted at `/api/v1/super-admin/vendors`; `protect`, `restrictTo(ADMIN, SUPER_ADMIN)` and
 `trackAdminActivity` apply to the whole router.
 
-| Method | Path                                     | Permission               | Audit action           |
-| ------ | ---------------------------------------- | ------------------------ | ---------------------- |
-| GET    | `/super-admin/vendors/analytics`         | `vendors.analytics`      | —                      |
-| GET    | `/super-admin/vendors`                   | `vendors.view`           | —                      |
-| DELETE | `/super-admin/vendors/reviews/:reviewId` | `vendors.reviews.delete` | `VENDOR_REVIEW_DELETE` |
-| GET    | `/super-admin/vendors/:id`               | `vendors.view`           | —                      |
-| PATCH  | `/super-admin/vendors/:id/verify`        | `vendors.verify`         | `VENDOR_VERIFY`        |
-| PATCH  | `/super-admin/vendors/:id/visibility`    | `vendors.visibility`     | `VENDOR_VISIBILITY`    |
+| Method | Path                                              | Permission                       | Audit action           |
+| ------ | ------------------------------------------------- | -------------------------------- | ---------------------- |
+| GET    | `/super-admin/vendors/analytics`                  | `vendors.analytics`              | —                      |
+| GET    | `/super-admin/vendors`                            | `vendors.view`                   | —                      |
+| GET    | `/super-admin/vendors/activity/requests`          | `vendors.view` + `vendors.leads` | —                      |
+| GET    | `/super-admin/vendors/activity/connects`          | `vendors.view` + `vendors.leads` | —                      |
+| GET    | `/super-admin/vendors/employers/:userId/activity` | `vendors.view` + `vendors.leads` | —                      |
+| DELETE | `/super-admin/vendors/reviews/:reviewId`          | `vendors.reviews.delete`         | `VENDOR_REVIEW_DELETE` |
+| GET    | `/super-admin/vendors/:id`                        | `vendors.view`                   | —                      |
+| PATCH  | `/super-admin/vendors/:id/verify`                 | `vendors.verify`                 | `VENDOR_VERIFY`        |
+| PATCH  | `/super-admin/vendors/:id/visibility`             | `vendors.visibility`             | `VENDOR_VISIBILITY`    |
 
 The permission registry (`backend/src/config/permissions.ts`) defines the `vendors` tree with
 `view`, `verify`, `visibility`, `reviews.view`, `reviews.delete`, `leads` (flagged `sensitive: true`)
@@ -18834,13 +18971,13 @@ and `analytics`.
 `slug`, filters by `isVerified`, `isPublic` and `hasActiveSub` (pre-resolving the
 `feature.vendor_listing` entitlement holders), pages (limit clamped 1–100, default 25) ordered
 `[{ isVerified: 'desc' }, { updatedAt: 'desc' }]`, and enriches each row with `leadCount`,
-`avgRating`, `reviewCount` and `hasActiveSub` via two batched `groupBy` calls plus one entitlement
-lookup.
+`avgRating`, `reviewCount`, `hasActiveSub` and (22 Nov 2026) `connectCount` via batched `groupBy`
+calls plus one entitlement lookup.
 
 `getVendorDetail()` returns the profile, the owning user, the last **50** leads (with employer and
 job), the last **100** reviews (with reviewer identity), a per-status `leadCounts` tally, rating
-stats, the active subscription (`validUntil`, plan `name`/`code`), the last 50 job-board
-`contactReveals` (hydrated with job title, slug and hiring company), a total `revealCount` and a
+stats, the active subscription (`validUntil`, plan `name`/`code`), the last 50 employer
+`connections` (company id, name, slug, source, when), a total `connectCount` and a
 `savedCount`.
 
 The controller then applies **field-level scoping** on top of the route permission, because the
@@ -18850,7 +18987,8 @@ detail payload carries third-party PII belonging to people who are not the vendo
 const isSuper = req.user?.role === Role.SUPER_ADMIN;
 const canLeads = isSuper || (await hasPermission(req, 'vendors.leads'));
 const canReviews = isSuper || (await hasPermission(req, 'vendors.reviews.view'));
-// leads / contactReveals / revealCount → [] / 0 with `leadsRedacted: true`
+// leads → [] with `leadsRedacted: true`; connections → [] with `connectionsRedacted: true`
+// (connectCount, followUps and connectUsage are counts and stay)
 // reviews → [] with `reviewsRedacted: true`
 ```
 
@@ -18862,23 +19000,84 @@ rating, whether text was present, and the reason.
 
 `getAnalytics()` powers the combined teams-and-vendors dashboard tile. Its vendor half returns
 `totalVendors`, `verifiedVendors`, `publicVendors`, `activeSubscriptions` (distinct users with an
-active `feature.vendor_listing` entitlement), `avgRating`, `reviewCount`, `totalLeadReveals`
-(platform-wide `ResourceLedger` count for `refType='VENDOR_LEAD'`, `reason='CONSUME'`),
+active `feature.vendor_listing` entitlement), `avgRating`, `reviewCount`, `totalEmployerConnects`
+(platform-wide `VendorEmployerConnect` count), `connectsBySource`, `followUps` (the funnel below),
 `leadsByStatus` and the **top 10 vendors by lead volume**.
+
+**Vendor activity (22 Nov 2026).** Three read-only routes show who did what with whom, each row
+naming both sides, so each needs `vendors.view` **and** `vendors.leads`
+(`requirePermission('vendors.view', 'vendors.leads')`):
+
+| Method | Path                                              | Returns                                                                           |
+| ------ | ------------------------------------------------- | --------------------------------------------------------------------------------- |
+| GET    | `/super-admin/vendors/activity/requests`          | Every request employers sent vendors, with `followUp` and status counts           |
+| GET    | `/super-admin/vendors/activity/connects`          | Every employer connect, with the team member (`actor`) and source counts          |
+| GET    | `/super-admin/vendors/employers/:userId/activity` | One employer's requests sent, follow-ups, vendors that connected, own vendor side |
+
+`super-admin-vendor-activity.service.ts` holds them. The request list filters by `q` (requirement,
+vendor name, employer email, company name, job title), `status`, `followUp`, `vendorProfileId`,
+`employerUserId`, `companyId` and a `from`/`to` window on `createdAt`, and sorts by
+`sent`, `status`, `answered`, `vendor` or `employer`. The connect list filters by `q`
+(company, vendor name or email), `source`, `vendorProfileId`, `companyId` and dates, sorts by
+`connected`, `source` or `company`, and names the team member who connected (`actorId` →
+`actor`; backfilled reveals have none). Both page 1–100 (default 25), and the controller refuses
+an unknown status, follow-up state, source or date with a 400. Requests and connects are kept on
+the company owner (`vendor.controller` `actingId`), so the employer view finds the company
+first: the user's own, or the one whose team they're on (`viaTeam`).
+
+**The hire follow-up as states** (`services/vendor-follow-up.ts`, shared with `vendor.service`,
+which now imports `MAX_FOLLOW_UPS` from it). Every ACCEPTED request is in exactly one state:
+
+| State             | Rule                                                   |
+| ----------------- | ------------------------------------------------------ |
+| `NOT_ASKED`       | no answer, `followUpSentAt` null                       |
+| `WAITING`         | asked, no answer, no next ask, fewer than 3 asks       |
+| `NOT_YET`         | asked, answered "not yet", next ask set (`followUpAt`) |
+| `NO_FINAL_ANSWER` | asked 3 times without a hired or not-hired answer      |
+| `HIRED`           | `hireOutcome = HIRED`, not removed                     |
+| `HIRE_REMOVED`    | `HIRED` with `hireVoidedAt`                            |
+| `NOT_HIRED`       | `hireOutcome = NOT_HIRED`                              |
+
+`followUpStateOf()` names a row's state and `FOLLOW_UP_WHERE` gives the same rules as Prisma
+filters; `followUpFunnel(where)` counts each (seven counts) into
+`{ accepted, counts, asked, answered, hireRate }`, the hire rate being hires out of hired-or-not
+answers (removed hires left out). A test checks every sample row matches exactly the filter of
+the state it is named.
+
+The vendor list adds a `connectCount` per row; the vendor detail adds `followUps` (its accepted
+requests) and `connectUsage` (`{ total, used, remaining }` this cycle, from the entitlement
+snapshot), and `connectCount` stays visible without `vendors.leads` (a count, like
+`leadCounts`), with `connectionsRedacted` set when the list is withheld; the analytics add the
+platform-wide `followUps` and `connectsBySource`.
+
+**Screens.** `/super-admin/vendors/activity` (sidebar "Vendor Activity", needs both permissions)
+has two tabs, _Requests (employers → vendors)_ and _Connects (vendors → employers)_, each a server
+`DataTable` with search, filters (status, follow-up / source, sent or connected dates), sortable
+columns, CSV export and paging, all in the address. `?vendor=` and `?company=` narrow both tabs
+and show as clearable chips: the vendor page's "See all requests / connects", its follow-up
+counts, and an employer's Vendors tab link there with them. The vendor page gains a **Hire
+follow-up** card (`FollowUpFunnel`) and "Connects this cycle" (N of 30 left, N used). An
+employer's page in Users gains a **Vendors** tab (`EmployerVendorActivity`): whether it is open to
+vendors, its own vendor profile if any, the latest 20 requests it sent with their status and
+follow-up, its follow-up funnel, and the latest 20 vendors that connected with it. The dashboard
+tile adds the hire rate and open follow-ups under "Recorded hires", the sources under "Employer
+connects", and a "Vendor activity" link.
 
 #### 13.1.16 Vendor frontend surfaces
 
-| Route                       | Audience | Purpose                                                                      |
-| --------------------------- | -------- | ---------------------------------------------------------------------------- |
-| `/vendors`                  | Public   | Directory + search + auto-match modal (2-step preview → confirm)             |
-| `/vendors/[slug]`           | Public   | Vendor detail, contact block, reviews, "send hiring requirement" modal       |
-| `/employer/vendor`          | Employer | Vendor Connect hub — profile status, verification, recent leads, upsell card |
-| `/employer/vendor/profile`  | Employer | 3-step onboarding form + logo cropper + publish switch                       |
-| `/employer/vendor/leads`    | Vendor   | Lead inbox with status tabs and respond modal                                |
-| `/employer/vendor/jobs`     | Vendor   | Job board with filters, reveal and bookmark                                  |
-| `/employer/vendor/requests` | Employer | Requests sent to vendors and their responses                                 |
-| `/super-admin/vendors`      | Admin    | Vendor list with verified/public/active-sub filters                          |
-| `/super-admin/vendors/[id]` | Admin    | Vendor detail, verify + visibility toggles, review deletion                  |
+| Route                           | Audience | Purpose                                                                      |
+| ------------------------------- | -------- | ---------------------------------------------------------------------------- |
+| `/vendors`                      | Public   | Directory + search + auto-match modal (2-step preview → confirm)             |
+| `/vendors/[slug]`               | Public   | Vendor detail, contact block, reviews, "send hiring requirement" modal       |
+| `/employer/vendor`              | Employer | Vendor Connect hub — profile status, verification, recent leads, upsell card |
+| `/employer/vendor/profile`      | Employer | 3-step onboarding form + logo cropper + publish switch                       |
+| `/employer/vendor/leads`        | Vendor   | Lead inbox with status tabs and respond modal                                |
+| `/employer/vendor/employers`    | Vendor   | Employer marketplace: every employer, filters, connect (22 Nov 2026)         |
+| `/employer/vendor/jobs`         | Vendor   | Job board with filters, connect and bookmark                                 |
+| `/employer/vendor/requests`     | Employer | Requests sent to vendors and their responses                                 |
+| `/super-admin/vendors`          | Admin    | Vendor list with verified/public/active-sub filters                          |
+| `/super-admin/vendors/[id]`     | Admin    | Vendor detail, verify + visibility toggles, review deletion                  |
+| `/super-admin/vendors/activity` | Admin    | Every request and connect, both sides named, follow-ups (22 Nov 2026)        |
 
 The hub page reads entitlements client-side via `useEntitlements().hasFeature('feature.vendor_leads')`
 and renders one of three states: _"Set up your vendor profile"_ (no profile), _"Subscribe to unlock
@@ -28643,6 +28842,7 @@ Relations: `offers CustomPlanOffer[]`. Indexes `@@index([userId])`, `@@index([st
 | `validityDays`                   | `Int`                                   |                                                              |
 | `cvUnlocks`                      | `Int @default(0)`                       | The headline number in an enterprise CV deal.                |
 | `seats`                          | `Int @default(1)`                       |                                                              |
+| `searchResults`                  | `Int?`                                  | Search results sold (22 Nov 2026); null = unlimited.         |
 | `features` / `resources`         | `Json?`                                 | The bespoke `PlanFeature` / `PlanResource` set to mint.      |
 | `status`                         | `CustomPlanOfferStatus @default(DRAFT)` |                                                              |
 | `expiresAt`                      | `DateTime?`                             | Default horizon `BILLING_CUSTOM_OFFER_EXPIRY_DAYS` = 7 days. |
@@ -39748,8 +39948,8 @@ Open to everyone in the company. **Your access**: the viewer's role, its descrip
 ### 26.14 Vendor Connect
 
 Vendor Connect is a **capability of an employer account**, not a separate role: the employer buys the
-`VENDOR_CONNECT` plan (₹199/month) which grants `feature.vendor_leads` and the `VENDOR_LEAD` resource
-unit. Five pages implement it, all through `vendorService`
+`VENDOR_CONNECT` plan (₹499 every 15 days) which grants `feature.vendor_leads` and the `VENDOR_LEAD`
+resource unit (30 employer connects a cycle). Five pages implement it, all through `vendorService`
 (`frontend/src/services/vendor.service.ts`):
 
 | Method                                        | HTTP   | Endpoint                                    |
@@ -39763,6 +39963,8 @@ unit. Five pages implement it, all through `vendorService`
 | `listSentLeads({status,page,limit})`          | GET    | `/vendors/me/sent-leads`                    |
 | `listJobBoard(filters)`                       | GET    | `/vendor/jobs`                              |
 | `revealJobContact(jobId)`                     | POST   | `/vendor/jobs/{jobId}/reveal`               |
+| `listEmployers(filters)`                      | GET    | `/vendor/employers`                         |
+| `connectEmployer(companyId)`                  | POST   | `/vendor/employers/{companyId}/connect`     |
 | `saveBoardJob(jobId)`                         | POST   | `/vendor/jobs/{jobId}/save`                 |
 | `unsaveBoardJob(jobId)`                       | DELETE | `/vendor/jobs/{jobId}/save`                 |
 | `listPublic(args)`                            | GET    | `/vendors`                                  |
@@ -39780,8 +39982,9 @@ composes the state of the capability from `getMyProfile()` and a five-item lead 
 only when a profile exists **and** the employer has `feature.vendor_leads`). It renders, in order:
 a `WhatsappSupportCard` (Vendor Connect includes WhatsApp support); an amber "Set up your vendor
 profile" card when no profile exists; a blue subscribe card when the plan is missing, describing what
-₹199/month buys — hiring requirements routed to you, other employers' postings with direct contact
-details, and a listing in the public vendor directory; an emerald "Hiring job board" card when both
+₹499 every 15 days buys — every employer on Hire Adda with 30 employer connects a cycle, hiring
+requirements routed to you, and a listing in the public vendor directory; a "Find employers" card
+with the connects badge; an emerald "Hiring job board" card when both
 are in place; and a "Requests you've sent" card which is **deliberately ungated** because any
 employer may send requirements to vendors. Three stat tiles follow — Profile status (Live in
 directory / Hidden, with a link to the public page), Verification (Verified vendor / Pending, noting
@@ -41102,7 +41305,7 @@ red, `CANCELLED` neutral, `COMPLETED` blue, `EXPIRED` neutral, `PENDING_CANCEL` 
 warning icon prefixes the pill when the subscription is `HALTED`, `PAUSED`, or active with
 `cancelAtCycleEnd`. Rows show the next charge date and, when set, "· cancels at cycle
 end", plus the per-cycle price. The empty state names the product concretely: "Vendor
-Connect (₹199/month) is our monthly plan — perfect for recruiting partners", linking
+Connect (₹499 every 15 days) is our auto-renewing plan for recruiting partners", linking
 `/pricing#vendor_connect`.
 
 #### `/billing/subscriptions/[id]`
@@ -41292,9 +41495,44 @@ label; `compact` mode collapses to a pill linking `/billing/credits`. It auto-hi
 entirely when the unit has no allocation, so it can be dropped onto any page without
 conditional wrapping.
 
+#### `PlanCreditsMenu`
+
+`components/billing/PlanCreditsMenu.tsx` (23 Nov 2026) is the dashboard header's plan-and-credits
+control for employers and candidates. It took the place of the header's `QuotaBar` (plan pill plus
+two credit pills) and `BillingAlertBadge` (which are no longer mounted there; `QuotaBar` still
+serves the per-job applications page). Its rules are plain functions in `lib/plan-credits.ts`
+(tested in `lib/__tests__/plan-credits.test.ts`):
+
+- **Closed:** from `lg` up, the brand pill with a wallet icon, the primary plan's name
+  (`pickPrimaryEntitlement()`: an ACTIVE plan before one in grace or paused, then the latest
+  `validUntil`), "+N" for further plans and a dot; below `lg`, an icon button with the dot, so
+  tablets and phones have it too. The dot is red for a failed renewal or an ended plan, amber for a
+  plan ending within 3 days (one that auto-renews never warns) or a watched credit running low or
+  used up, green otherwise.
+- **Open:** a panel (`role="dialog"`) listing `attentionItems()` first (failed renewal → Update,
+  ended or ending plan → Renew, credit low → Buy more), then **Credits** (`creditRows()`: job posts,
+  CV unlocks, search results, employer connects, matched CVs, profile boost days, in that order;
+  "Unlimited" where `feature.cv_unlock_unlimited` / `feature.search_unlimited` or a ≥1,000,000
+  allocation says so; when two or more plans supply a credit, how many end when, soonest first, as
+  they are spent; candidates also get their AI resume parses, read only when the panel opens), then
+  **Plans** (`planLines()`: each plan's "until" or "renews" date and days left, amber when ending
+  soon, "Free" for free plans), and links to All credits, Buy more (role-scoped pricing) and My plans.
+- **Left out:** seats (the Team page), listing days (a duration) and applications (a per-job limit
+  whose pool never blocks an apply). Only job posts, CV unlocks, search results and employer
+  connects raise warnings: a used-up boost or matched-CV allowance is no alarm, and an allowance
+  nobody has touched is never "running low".
+- **Opening:** a mouse hovers it open (120 ms) and away closed (200 ms), and a click goes to
+  `/billing/credits`; a tap, Enter or Space (`detail === 0`) toggles it; Esc closes it and returns
+  focus; a click outside closes it. Credits update live through `useEntitlements`.
+- **Team members** see the company's credits ("Your company's plan & credits"); without the team
+  permission `billing.view` the Buy more and My plans links give way to "Ask your account owner".
+- **No active plan:** the amber "No active plan — See plans →" link (an amber icon below `lg`),
+  no menu.
+
 #### `QuotaBar`
 
-`components/billing/QuotaBar.tsx` is the dashboard-header strip. With no active plan it
+`components/billing/QuotaBar.tsx` was the dashboard-header strip until 23 Nov 2026 (above) and
+still serves the per-job applications page. With no active plan it
 renders a single saturated amber pill: "No active plan — Upgrade →" pointing at the
 role-scoped pricing page. With an active plan it renders a brand-primary crown pill naming
 the primary plan — chosen by `pickPrimaryEntitlement()`, which prefers `ACTIVE`
@@ -41306,8 +41544,9 @@ otherwise, each tooltipped "\<remaining\> remaining of \<allocated\>".
 
 #### `BillingAlertBadge`
 
-`components/billing/BillingAlertBadge.tsx` is the header alert dot that sits next to
-Notifications. It resolves exactly one alert, in priority order:
+`components/billing/BillingAlertBadge.tsx` was the header alert dot beside Notifications until
+23 Nov 2026, when `PlanCreditsMenu` took its alerts into its dot and the top of its menu. It
+resolves exactly one alert, in priority order:
 
 | Condition                                   | Destination                | Icon / tone             | Label                                    |
 | ------------------------------------------- | -------------------------- | ----------------------- | ---------------------------------------- |
@@ -42122,7 +42361,8 @@ shape (`id`, `invoiceNumber`, `type`, `status`, `totalPaise`, `currency`, `issue
 chrome (header, sidebar) can read it synchronously without a re-fetch — React Query remains
 authoritative. It also tracks an in-progress `CheckoutInProgress` (`planCode`, `orderId`,
 `couponCode`, `startedAt`) so a Razorpay modal flow survives navigation, and the
-`hasFailingRenewal` flag that `BillingAlertBadge` promotes to its highest-priority alert.
+`hasFailingRenewal` flag that `PlanCreditsMenu` (before 23 Nov 2026 `BillingAlertBadge`) promotes
+to its highest-priority alert.
 Three selectors are exported for convenience: `hasActivePlan`, `cvUnlocksRemaining` and
 `jobPostsRemaining`.
 
@@ -42134,8 +42374,8 @@ anything else (including unauthenticated visitors, so SSR fallbacks never link i
 role-scoped path they cannot render) → `/pricing`. A non-hook `getRolePricingHref(role)`
 serves callers that already hold the role. Vendor Connect is an employer add-on, so it
 lives on the employer surface. This one hook is why the same "Upgrade" button lands a
-candidate and an employer on different, relevant pages — it is consumed by `QuotaBar`,
-`BillingAlertBadge`, `UpgradeModal`, `PlanGate`'s prompts, and every list page's empty
+candidate and an employer on different, relevant pages — it is consumed by `PlanCreditsMenu`,
+`QuotaBar`, `BillingAlertBadge`, `UpgradeModal`, `PlanGate`'s prompts, and every list page's empty
 state across `/billing/*`.
 
 ---
@@ -43037,10 +43277,10 @@ their `isPublic` flag — listing requires `feature.vendor_listing`." With one i
 "Direct", the originating employer's email, and a status badge (PENDING amber, ACCEPTED
 green, DECLINED/EXPIRED red, otherwise neutral).
 
-**Job board activity** shows two counters — Employer contacts revealed (`revealCount`) and
-Postings saved (`savedCount`) — then the reveal log: job title (linked to the public job page
-where a slug exists), company name and the reveal timestamp. Each reveal cost the vendor one
-lead credit.
+**Employer connects** shows two counters — Employers connected (`connectCount`) and Postings
+saved (`savedCount`) — then the connection log: company name (linked to the public company page
+where a slug exists), where it came from (marketplace, job board, or a job-board reveal before
+22 Nov 2026) and when. Each connection cost the vendor one employer connect.
 
 **Reviews** renders each review's author (name, email or "Anonymous"), a green "Verified"
 chip where applicable, a five-star rating, the review text and the submission timestamp, with
@@ -50365,8 +50605,9 @@ const openCommandPalette = () => {
 
 **Right section**, in order: a `md:hidden` search icon that simply routes to the role's search
 page; the employer search dropdown described above; `<EmployerQuickActions />` (employer only);
-a `hidden lg:flex` `<QuotaBar>` whose `units` are `['JOB_POST', 'CV_UNLOCK']` for employers and
-`['MATCHED_PROFILE_EMAIL']` for candidates; `<BillingAlertBadge />` for both paying roles;
+`<PlanCreditsMenu />` for both paying roles (the plan, every credit and any billing alert in one
+button with a menu, on every screen size; it replaced a `hidden lg:flex` `<QuotaBar>` and
+`<BillingAlertBadge />` on 23 Nov 2026);
 `<AwayToggle />` (the WhatsApp online/away control, which self-gates to super-admins);
 `<NotificationBell />`; and the account menu.
 

@@ -18,9 +18,9 @@ import {
   UserCheck,
   UserX,
   ChevronRight,
-  Sparkles,
   Copy,
   CheckCircle,
+  CircleCheckBig,
 } from 'lucide-react';
 import DOMPurify from 'isomorphic-dompurify';
 import DashboardLayout from '@/components/layout/DashboardLayout';
@@ -581,7 +581,7 @@ export default function JobDetailPage() {
           <Card>
             <div className="flex items-center gap-3">
               <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-[var(--success-light)]">
-                <Sparkles className="h-5 w-5 text-[var(--success-dark)]" />
+                <CircleCheckBig className="h-5 w-5 text-[var(--success-dark)]" />
               </div>
               <div>
                 <p className="text-2xl font-bold text-[var(--text)]">{selectedCount}</p>

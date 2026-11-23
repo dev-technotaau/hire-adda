@@ -6,12 +6,12 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
   ArrowDownCircle,
-  Sparkles,
   Calendar,
   AlertCircle,
   CheckCircle2,
   Repeat,
   Layers,
+  Tag,
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import Card from '@/components/ui/Card';
@@ -34,14 +34,16 @@ const UNIT_LABELS: Partial<Record<ResourceUnit, string>> = {
   SEARCH_RESULT: 'search results',
   SEAT: 'seats',
   BOOST_DAYS: 'boost days',
-  VENDOR_LEAD: 'lead reveals',
+  // Vendor Connect's employer connects (22 Nov 2026; job-board lead reveals before)
+  VENDOR_LEAD: 'employer connects',
   MATCHED_PROFILE_EMAIL: 'matched CVs',
   JOB_DAYS_LIVE: 'job listing days',
 };
 
-// Some units (e.g. VENDOR_LEAD) are seeded with a very large allocation as
-// an "unlimited" proxy. Show them as Unlimited rather than a raw 1,000,000,
-// while still surfacing the consumed count as the meter.
+// Some units are seeded with a very large allocation as an "unlimited" proxy
+// (VENDOR_LEAD was, until 22 Nov 2026; now 30 employer connects a cycle).
+// Show them as Unlimited rather than a raw 1,000,000, while still surfacing
+// the consumed count as the meter.
 const UNLIMITED_THRESHOLD = 1_000_000;
 
 export default function CreditsDashboardPage() {
@@ -113,7 +115,7 @@ export default function CreditsDashboardPage() {
 
         {ents.length === 0 ? (
           <Card padding="lg" className="mt-6 text-center">
-            <Sparkles className="text-primary mx-auto h-10 w-10" />
+            <Tag className="text-primary mx-auto h-10 w-10" />
             <h2 className="mt-3 text-lg font-semibold text-[var(--text)]">No active plan</h2>
             <p className="mt-1 text-sm text-[var(--text-muted)]">
               Pick a plan to start posting jobs, unlocking CVs, and accessing premium features.

@@ -45,7 +45,7 @@ import { useEntitlements } from '@/hooks/use-entitlements';
 import { usePricingHref } from '@/lib/pricing-href';
 import { planService } from '@/services/plan.service';
 import { ROUTES } from '@/constants/routes';
-import { PLAN_BILLING_LABELS, formatPaise } from '@/types/billing';
+import { billingCycleLabel, formatPaise } from '@/types/billing';
 import type { ResolvedEntitlement, ResourceUnit } from '@/types/entitlement';
 import FunnelStepMarker from '@/components/analytics/FunnelStepMarker';
 
@@ -379,9 +379,9 @@ export default function PlanCategoryPage() {
                     <p className="mt-2 text-sm font-semibold text-[var(--text)]">
                       {plan.requiresQuote
                         ? 'Custom pricing'
-                        : `${formatPaise(plan.basePricePaise, plan.currency)} ${
-                            PLAN_BILLING_LABELS[plan.billingCycle]
-                          }`}
+                        : `${formatPaise(plan.basePricePaise, plan.currency)} ${billingCycleLabel(
+                            plan,
+                          )}`}
                     </p>
                   </div>
                   <Link href={pricingHref} className="block">

@@ -33,6 +33,8 @@ export interface CreateSubscriptionRequest {
   notifyPhone?: string;
   couponCode?: string;
   metadata?: Record<string, string | number>;
+  /** A saved address with the buyer's GSTIN: a GST invoice every cycle (23 Nov 2026) */
+  billingAddressId?: string | null;
 }
 
 export interface CreateSubscriptionResponse {

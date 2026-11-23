@@ -3,11 +3,20 @@
 import { useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { ArrowLeft, Sparkles, CheckCircle2, Clock, AlertCircle, Building2 } from 'lucide-react';
+import {
+  ArrowLeft,
+  CheckCircle2,
+  Clock,
+  AlertCircle,
+  Building2,
+  Handshake,
+  Check,
+} from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import { useBillingAccess } from '@/hooks/use-billing-access';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
+import Badge from '@/components/ui/Badge';
 import Spinner from '@/components/ui/Spinner';
 import {
   quoteService,
@@ -15,6 +24,12 @@ import {
   type QuoteRequestStatus,
 } from '@/services/quote.service';
 import { formatPaise } from '@/types/billing';
+import {
+  OFFER_STATE_LABELS,
+  OFFER_STATE_VARIANTS,
+  QUOTE_STATUS_LABELS_FOR_CUSTOMER,
+  offerState,
+} from '@/constants/quotes';
 
 const STATUS_TONE: Record<QuoteRequestStatus, string> = {
   NEW: 'bg-blue-100 text-blue-900',
@@ -128,9 +143,17 @@ export default function MyQuoteDetailPage() {
               ) : (
                 <Clock className="h-3.5 w-3.5" />
               )}
-              {quote.status.replace(/_/g, ' ').toLowerCase()}
+              {QUOTE_STATUS_LABELS_FOR_CUSTOMER[quote.status]}
             </span>
           </div>
+
+          {/* Why our team declined, as staff wrote it (23 Nov 2026) */}
+          {quote.status === 'REJECTED' && quote.rejectionReason && (
+            <div className="mt-4 rounded-lg bg-[var(--bg-secondary)] p-3 text-sm">
+              <p className="text-xs text-[var(--text-muted)]">From our team</p>
+              <p className="mt-1 whitespace-pre-line text-[var(--text)]">{quote.rejectionReason}</p>
+            </div>
+          )}
 
           <div className="mt-6 space-y-2 text-sm">
             <Row k="Contact" v={`${quote.contactPerson} (${quote.email})`} />
@@ -153,45 +176,89 @@ export default function MyQuoteDetailPage() {
         {quote.offers.length > 0 && (
           <>
             <h2 className="mt-8 inline-flex items-center gap-2 text-base font-semibold text-[var(--text)]">
-              <Sparkles className="text-primary h-5 w-5" /> Offers from our team
+              <Handshake className="text-primary h-5 w-5" /> Offers from our team
             </h2>
             <div className="mt-3 space-y-3">
               {quote.offers.map((offer) => {
-                const expired = offer.expiresAt && new Date(offer.expiresAt) < new Date();
-                const isAcceptable = offer.status === 'SENT' && !expired;
+                // Sent, accepted (awaiting payment), paid, replaced, withdrawn or expired (23 Nov 2026)
+                const state = offerState(offer);
+                const isAcceptable = state === 'sent';
+                const total =
+                  offer.totalPaise ??
+                  (offer.gstInclusive === false
+                    ? offer.basePricePaise + Math.round((offer.basePricePaise * 18) / 100)
+                    : offer.basePricePaise);
+                const ended = state === 'replaced' || state === 'withdrawn' || state === 'expired';
                 return (
-                  <Card key={offer.id} padding="lg" variant="bordered">
+                  <Card
+                    key={offer.id}
+                    padding="lg"
+                    variant="bordered"
+                    className={ended ? 'opacity-70' : undefined}
+                  >
                     <div className="flex items-start justify-between gap-4">
                       <div>
                         <p className="text-2xl font-bold text-[var(--text)]">
-                          {formatPaise(offer.basePricePaise, 'INR')}
+                          {formatPaise(total, 'INR')}
+                        </p>
+                        <p className="text-xs text-[var(--text-muted)]">
+                          {offer.gstInclusive === false
+                            ? `${formatPaise(offer.basePricePaise, 'INR')} + 18% GST`
+                            : 'GST included'}
                         </p>
                         <p className="mt-1 text-sm text-[var(--text-muted)]">
-                          {offer.cvUnlocks} CV unlocks · {offer.validityDays} days · {offer.seats}{' '}
+                          {offer.cvUnlocksUnlimited
+                            ? 'Unlimited CV unlocks'
+                            : `${offer.cvUnlocks.toLocaleString('en-IN')} CV unlocks`}{' '}
+                          · {/* Set by our team per offer (22 Nov 2026); null: unlimited */}
+                          {typeof offer.searchResults === 'number'
+                            ? `${offer.searchResults.toLocaleString('en-IN')} search results`
+                            : 'Unlimited search'}{' '}
+                          · {offer.validityDays} days · {offer.seats}{' '}
                           {offer.seats === 1 ? 'seat' : 'seats'}
                         </p>
-                        {offer.expiresAt && (
+                        {offer.expiresAt && state === 'sent' && (
                           <p className="mt-1 text-xs text-[var(--text-muted)]">
-                            {expired
-                              ? `Expired ${new Date(offer.expiresAt).toLocaleDateString('en-IN')}`
-                              : `Valid till ${new Date(offer.expiresAt).toLocaleDateString('en-IN')}`}
+                            Valid till {new Date(offer.expiresAt).toLocaleDateString('en-IN')}
+                          </p>
+                        )}
+                        {state === 'replaced' && (
+                          <p className="mt-1 text-xs text-[var(--text-muted)]">
+                            Our team sent a newer offer: the one above is the one to accept.
                           </p>
                         )}
                       </div>
-                      <span
-                        className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs ${
-                          offer.status === 'ACCEPTED'
-                            ? 'bg-green-100 text-green-900'
-                            : offer.status === 'EXPIRED' || expired
-                              ? 'bg-[var(--bg-secondary)] text-[var(--text-muted)]'
-                              : offer.status === 'REJECTED'
-                                ? 'bg-red-100 text-red-900'
-                                : 'bg-blue-100 text-blue-900'
-                        }`}
-                      >
-                        {expired ? 'expired' : offer.status.toLowerCase()}
-                      </span>
+                      <Badge variant={OFFER_STATE_VARIANTS[state]} size="sm">
+                        {OFFER_STATE_LABELS[state]}
+                      </Badge>
                     </div>
+
+                    {/* What the plan includes (its own feature list) */}
+                    {offer.inclusions && offer.inclusions.length > 0 && !ended && (
+                      <ul className="mt-4 grid gap-1.5 sm:grid-cols-2">
+                        {offer.inclusions.map((label) => (
+                          <li
+                            key={label}
+                            className="flex items-start gap-2 text-sm text-[var(--text-secondary)]"
+                          >
+                            <Check
+                              className="mt-0.5 h-4 w-4 flex-none text-emerald-600"
+                              aria-hidden="true"
+                            />
+                            {label}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+
+                    {offer.customerNote && !ended && (
+                      <div className="mt-4 rounded-lg bg-[var(--bg-secondary)] p-3 text-sm">
+                        <p className="text-xs text-[var(--text-muted)]">A note from our team</p>
+                        <p className="mt-1 whitespace-pre-line text-[var(--text)]">
+                          {offer.customerNote}
+                        </p>
+                      </div>
+                    )}
 
                     {isAcceptable && billing.canManage && (
                       <Button
@@ -201,6 +268,18 @@ export default function MyQuoteDetailPage() {
                         isLoading={accepting === offer.id}
                       >
                         Accept &amp; pay
+                      </Button>
+                    )}
+                    {/* Accepted, not paid yet: back to its checkout */}
+                    {state === 'accepted' && offer.planCode && billing.canManage && (
+                      <Button
+                        variant="primary"
+                        className="mt-4 w-full"
+                        onClick={() =>
+                          router.push(`/billing/checkout/${encodeURIComponent(offer.planCode!)}`)
+                        }
+                      >
+                        Continue to payment
                       </Button>
                     )}
                   </Card>

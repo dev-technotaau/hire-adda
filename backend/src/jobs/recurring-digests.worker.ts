@@ -500,13 +500,16 @@ export const handleCvSearchAlertsDigest = (job: Job) => {
       const { employerHolds, strongFitCount } = await import('../matching/engine');
       const { getActiveEntitlementsForUser } = await import('../services/entitlement.service');
       const fitAlerts = await employerHolds(user.id, 'searchAlerts');
-      const enterprise = fitAlerts
-        ? Boolean(
-            (await getActiveEntitlementsForUser(user.id).catch(() => null))?.features[
-              'feature.search_unlimited'
-            ]
-          )
-        : false;
+      // Enterprise: an offer's plan (22 Nov 2026: its search quota may be a
+      // number, so unlimited search alone no longer tells it apart)
+      const snapshot = fitAlerts
+        ? await getActiveEntitlementsForUser(user.id).catch(() => null)
+        : null;
+      const enterprise = Boolean(
+        snapshot &&
+        (snapshot.features['feature.search_unlimited'] ||
+          snapshot.entitlements.some((e) => e.planCategory === 'EMPLOYER_CV_ENTERPRISE_CUSTOM'))
+      );
       const searchesRead = enterprise ? 10 : 5;
 
       // ── Replay each saved filter set ──

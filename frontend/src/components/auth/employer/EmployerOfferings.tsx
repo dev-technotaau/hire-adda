@@ -54,11 +54,13 @@ const CATEGORIES: OfferingCardData[] = [
   },
   {
     title: 'Vendor Connect',
-    description: 'Grow your recruitment business — receive hiring leads from client companies.',
+    description:
+      'Grow your recruitment business — reach every employer on Hire Adda and receive their hiring leads.',
     features: [
+      'Browse every employer on Hire Adda',
+      '30 employer connects every 15 days',
       'Receive client hiring leads',
       'List in the vendor directory',
-      'Connect with hiring companies',
     ],
     href: `${ROUTES.BILLING.PRICING_EMPLOYER}#vendor_connect`,
     ctaLabel: 'View plans',

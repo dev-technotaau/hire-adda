@@ -166,10 +166,14 @@ export default function EmployerDashboard() {
     queryFn: () => employerService.getCompleteness(),
   });
 
-  // `description` is a required onboarding step and never pre-filled from registration,
-  // so its absence is the most reliable signal that onboarding hasn't been completed.
+  // Onboarded: the wizard was finished or skipped, which the company keeps
+  // (onboardingCompletedAt / onboardingSkippedAt, 22 Nov 2026), so every
+  // browser and device agrees. A company from before that counts with a
+  // description (the old wizard asked for one). Before, the description was
+  // the only signal, though the wizard stopped asking for it on 12 Apr, so
+  // any browser but the one that ran the wizard sent employers back into it.
   //
-  // The `_skipped` flag is USER-scoped (`ha_employer_onboarding_<userId>_skipped`)
+  // The `_skipped` flag (this browser only) stays as a fallback. It is USER-scoped (`ha_employer_onboarding_<userId>_skipped`)
   // — it used to be browser-global, letting one account's completion suppress the
   // wizard for every later account on this browser (see candidate dashboard for
   // the full rationale). `user?.id` guard avoids deciding during auth hydration;
@@ -197,6 +201,10 @@ export default function EmployerDashboard() {
     (Boolean(integrity?.joinRequests.some((r) => r.status === 'PENDING')) ||
       (!team.context && (team.data?.invitations?.length ?? 0) > 0));
 
+  const company = companyData?.data;
+  const companyOnboarded = Boolean(
+    company?.onboardingCompletedAt || company?.onboardingSkippedAt || company?.description,
+  );
   const needsOnboarding =
     !!user?.id &&
     !companyLoading &&
@@ -205,7 +213,7 @@ export default function EmployerDashboard() {
     !onTeam &&
     !waitingToJoin &&
     !wasOnboardingSkipped(`ha_employer_onboarding_${user.id}`) &&
-    ((companyError && companyMissing) || (companyData?.data && !companyData.data.description));
+    ((companyError && companyMissing) || (company && !companyOnboarded));
 
   useEffect(() => {
     if (waitingToJoin) {

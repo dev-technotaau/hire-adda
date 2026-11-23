@@ -34,7 +34,6 @@ import {
   Users,
   Target,
   TrendingUp,
-  Sparkles,
   GraduationCap,
   Languages,
   Star,

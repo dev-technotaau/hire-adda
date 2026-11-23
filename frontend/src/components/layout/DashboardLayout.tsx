@@ -14,7 +14,7 @@ import Spinner from '@/components/ui/Spinner';
 import AdminMfaRequired from '@/components/auth/AdminMfaRequired';
 import SuperAdminMfaSetup from '@/components/auth/SuperAdminMfaSetup';
 import PermissionDenied from '@/components/admin/PermissionDenied';
-import { ROUTES } from '@/constants/routes';
+import { loginPathFor } from '@/lib/login-path';
 import ApplyReturnPrompt from '@/components/candidate/ApplyReturnPrompt';
 import { PRIVATE } from '@/lib/analytics/privacy';
 import AccountAlertBanner from '@/components/super-admin/whatsapp/AccountAlertBanner';
@@ -62,28 +62,30 @@ export default function DashboardLayout({
 
   useSessionTimeout();
 
+  // The one role a page admits, if just one (a string, so the effect below
+  // doesn't re-run for each new `requiredRole` array a parent renders)
+  const onlyRole = requiredRole?.length === 1 ? requiredRole[0] : undefined;
+
   useEffect(() => {
     if (!isLoading && !isAuthenticated) {
-      // Pick the role-specific login surface based on which dashboard the
-      // user is trying to reach. Admin/super-admin go to the portal; the
-      // public roles each have their own dedicated login page; anything
-      // else (e.g. /billing/*) falls back to the chooser at /auth/login.
-      const isAdminPath = pathname.startsWith('/admin') || pathname.startsWith('/super-admin');
-      const loginUrl = isAdminPath
-        ? ROUTES.PORTAL.LOGIN
-        : pathname.startsWith('/employer')
-          ? ROUTES.AUTH.LOGIN_EMPLOYER
-          : pathname.startsWith('/candidate')
-            ? ROUTES.AUTH.LOGIN_CANDIDATE
-            : ROUTES.AUTH.LOGIN;
-      router.push(`${loginUrl}?redirect=${encodeURIComponent(window.location.pathname)}`);
+      // The role's own sign-in page when the page says whose it is (its
+      // section, the plan its URL names, or the one role it admits), the
+      // portal for staff pages, else the chooser (lib/login-path.ts).
+      // Replaced, not pushed (22 Nov 2026): the page they were turned away
+      // from leaves the history, so Back from the sign-in page goes where they
+      // came from. Pushed, Back reopened this page, which sent them straight
+      // back to sign in. The query string comes back with them too.
+      const loginUrl = loginPathFor(pathname, onlyRole);
+      const back = `${window.location.pathname}${window.location.search}`;
+      router.replace(`${loginUrl}?redirect=${encodeURIComponent(back)}`);
     }
-  }, [isLoading, isAuthenticated, router, pathname]);
+  }, [isLoading, isAuthenticated, router, pathname, onlyRole]);
 
   useEffect(() => {
     if (!isLoading && isAuthenticated && requiredRole && user?.role) {
       if (!requiredRole.includes(user.role)) {
-        router.push('/');
+        // Replaced, as above: Back must not reopen a page that sends them away
+        router.replace('/');
       }
     }
   }, [isLoading, isAuthenticated, requiredRole, user, router]);

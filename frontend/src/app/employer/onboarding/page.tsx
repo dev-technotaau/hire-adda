@@ -15,7 +15,6 @@ import {
   Phone,
   Plus,
   Trash2,
-  Sparkles,
   Heart,
   Shield,
   Zap,
@@ -36,6 +35,7 @@ import {
   Briefcase as BriefcaseBusiness,
   Layers,
   Pencil,
+  Quote,
 } from 'lucide-react';
 import OnboardingShell, { type OnboardingStep } from '@/components/onboarding/OnboardingShell';
 import AuthSupportFooter from '@/components/support/AuthSupportFooter';
@@ -270,6 +270,8 @@ const STEP_FIELDS: Record<string, readonly string[]> = {
     'numberOfOffices',
     'foundedYear',
     'website',
+    // Asked here again since 22 Nov 2026 (the "Company Identity" step left the wizard)
+    'description',
   ],
   legal: ['gstNumber', 'cinNumber', 'panNumber', 'llpinNumber', 'tanNumber'],
   contact: ['contactEmail', 'contactPhone', 'contactPersonName', 'contactPersonDesignation'],
@@ -453,10 +455,23 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
     queryFn: () => employerService.getCompany(),
   });
 
+  // The company finished this wizard already (kept on it since 22 Nov 2026):
+  // the dashboard, where the company profile is edited from now on. Not while
+  // this visit's own Finish or "Skip for now" is on its way out.
+  const leavingRef = useRef(false);
+  useEffect(() => {
+    if (!leavingRef.current && existingCompany?.data?.onboardingCompletedAt) {
+      router.replace(ROUTES.EMPLOYER.DASHBOARD);
+    }
+  }, [existingCompany, router]);
+
   useEffect(() => {
     if (prefilled.current || !existingCompany?.data) return;
     const c = existingCompany.data;
-    // Only pre-fill fields that are empty in the onboarding form
+    // Only pre-fill fields that are empty in the onboarding form: everything
+    // the wizard asks that the company already has (22 Nov 2026: the legal
+    // numbers, contact, address and links too; before, only the basics, so a
+    // resumed wizard asked for the PAN again)
     const updates: Partial<EmployerOnboardingData> = {};
     if (c.accountType && !data.accountType) updates.accountType = c.accountType;
     if (c.hiringType && !data.hiringType) updates.hiringType = c.hiringType;
@@ -465,18 +480,78 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
     // row with CONSULTANCY from the old always-visible selector).
     const effectiveAccountType = updates.accountType ?? data.accountType;
     if (effectiveAccountType === 'INDIVIDUAL') updates.hiringType = 'DIRECT';
-    if (c.companyName && !data.companyName) updates.companyName = c.companyName;
-    if (c.industry && !data.industry) updates.industry = c.industry;
-    if (c.companyType && !data.companyType) updates.companyType = c.companyType;
-    if (c.companySize && !data.companySize) updates.companySize = c.companySize;
-    if (c.website && !data.website) updates.website = c.website;
-    if (c.description && !data.description) updates.description = c.description;
-    if (c.tagline && !data.tagline) updates.tagline = c.tagline;
+    const TEXT_FIELDS = [
+      'companyName',
+      'industry',
+      'companyType',
+      'subIndustry',
+      'companySize',
+      'website',
+      'description',
+      'tagline',
+      'panNumber',
+      'gstNumber',
+      'cinNumber',
+      'llpinNumber',
+      'tanNumber',
+      'contactEmail',
+      'contactPhone',
+      'contactPersonName',
+      'contactPersonDesignation',
+      'headquarters',
+      'addressLine1',
+      'addressLine2',
+      'city',
+      'state',
+      'pincode',
+      'careersPageUrl',
+      'blogUrl',
+      'companyVideoUrl',
+    ] as const;
+    const saved = c as unknown as Record<string, unknown>;
+    for (const field of TEXT_FIELDS) {
+      const value = saved[field];
+      if (typeof value === 'string' && value.trim() && !String(data[field] ?? '').trim()) {
+        updates[field] = value;
+      }
+    }
+    // The form starts on India: another country the company saved wins
+    if (c.country && c.country !== data.country && (!data.country || data.country === 'India')) {
+      updates.country = c.country;
+    }
+    for (const field of ['employeeCount', 'numberOfOffices', 'foundedYear'] as const) {
+      const value = saved[field];
+      if (typeof value === 'number' && data[field] === undefined) updates[field] = value;
+    }
+    if (c.specialties?.length && data.specialties.length === 0) {
+      updates.specialties = c.specialties;
+    }
+    if (c.locations?.length && data.locations.length === 0) updates.locations = c.locations;
+    const links = (c.socialLinks ?? {}) as Record<string, string | undefined>;
+    const socialLinks = { ...data.socialLinks };
+    let linksAdded = false;
+    for (const key of Object.keys(socialLinks) as Array<keyof typeof socialLinks>) {
+      const value = links[key];
+      if (value && !socialLinks[key]) {
+        socialLinks[key] = value;
+        linksAdded = true;
+      }
+    }
+    if (linksAdded) updates.socialLinks = socialLinks;
+    // A saved contact that is the account's own was given with the consent
+    // box ticked: tick it again, or the final save would refuse it
+    if (
+      !data.useAccountContact &&
+      (emailsMatch(updates.contactEmail ?? '', user?.email) ||
+        phonesMatch(updates.contactPhone ?? '', user?.mobileNumber))
+    ) {
+      updates.useAccountContact = true;
+    }
     if (Object.keys(updates).length > 0) {
       updateData(updates);
       prefilled.current = true;
     }
-  }, [existingCompany, data, updateData]);
+  }, [existingCompany, data, updateData, user?.email, user?.mobileNumber]);
 
   // ── Account-contact consent invariant ────────────────────────────────
   // While the "use my account contact details" checkbox is ticked, the
@@ -692,6 +767,12 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
           }) ??
           checkUrls([['Website', data.website]]);
         if (basicsError) return basicsError;
+        // Asked on this step since 22 Nov 2026 (the identity step left the wizard)
+        if (!data.description.trim()) {
+          return individual
+            ? 'Tell candidates about your business'
+            : 'Company description is required';
+        }
       }
       if (key === 'identity') {
         if (!data.description.trim()) return 'Company description is required';
@@ -960,7 +1041,12 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
         }
       }
       try {
-        await saveMutation.mutateAsync(withIdentityAck(buildPayload()));
+        // Finished, kept on the company (22 Nov 2026) so every browser and
+        // device knows; the guard above stays out of this visit's way out
+        leavingRef.current = true;
+        await saveMutation.mutateAsync(
+          withIdentityAck({ ...buildPayload(), onboarding: 'completed' as const }),
+        );
 
         // Upload logo if provided
         if (logoFile) {
@@ -989,6 +1075,7 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
         // "Continue with Free Plan" CTA (EMP_FREE was auto-granted at signup).
         router.push('/pricing/employer?from=onboarding');
       } catch (err) {
+        leavingRef.current = false;
         const conflict = identityConflictOf(err);
         formFailed('onboarding_employer', conflict ? 'IDENTITY_CONFLICT' : errorCodeOf(err), {
           step: 'review',
@@ -1054,11 +1141,14 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
       // validation — the exact loophole the consent checkbox exists to
       // close. The typed value stays in the local draft, so when the
       // user resumes the wizard the normal step validation picks it up.
-      const payload = buildPayload();
+      // Left for later, kept on the company (22 Nov 2026): no browser forces
+      // the wizard again, and it can still be resumed
+      const payload = { ...buildPayload(), onboarding: 'skipped' as const };
       if (!data.useAccountContact) {
         if (emailsMatch(payload.contactEmail, user?.email)) payload.contactEmail = undefined;
         if (phonesMatch(payload.contactPhone, user?.mobileNumber)) payload.contactPhone = undefined;
       }
+      leavingRef.current = true;
       await saveMutation.mutateAsync(withIdentityAck(payload));
       if (logoFile) await logoMutation.mutateAsync(logoFile);
       if (coverImageFile) await coverImageMutation.mutateAsync(coverImageFile);
@@ -1070,6 +1160,7 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
       formSucceeded('onboarding_employer', { skipped: true });
       router.push(ROUTES.EMPLOYER.DASHBOARD);
     } catch (err) {
+      leavingRef.current = false;
       const conflict = identityConflictOf(err);
       formFailed('onboarding_employer', conflict ? 'IDENTITY_CONFLICT' : errorCodeOf(err), {
         step: 'skip',
@@ -1775,6 +1866,25 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
         />
       </div>
 
+      {/* Asked here again (22 Nov 2026): the "Company Identity" step left the
+          wizard on 12 Apr, so no employer was asked about the company, which
+          its page and every job show */}
+      <Textarea
+        label={isIndividual ? 'About Your Business' : 'Company Description'}
+        placeholder={
+          isIndividual
+            ? 'Tell candidates what your business does and what working with you is like...'
+            : 'Tell candidates about your company, what you do, your products/services...'
+        }
+        value={data.description}
+        onChange={(e) => updateData({ description: e.target.value })}
+        rows={5}
+        maxLength={3000}
+        showCount
+        required
+        helperText="Shown on your company page and your jobs"
+      />
+
       {/* Parent Company and Stock Ticker available in profile settings */}
     </div>
   );
@@ -1786,7 +1896,7 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
         placeholder="A short tagline for your company"
         value={data.tagline}
         onChange={(e) => updateData({ tagline: e.target.value })}
-        leftIcon={<Sparkles className="h-4 w-4" />}
+        leftIcon={<Quote className="h-4 w-4" />}
         helperText="A brief one-liner that captures what your company does"
       />
 
@@ -3142,6 +3252,10 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
             : []),
           { label: isIndividual ? 'Year Started' : 'Founded Year', value: data.foundedYear },
           { label: 'Website', value: data.website },
+          {
+            label: isIndividual ? 'About Your Business' : 'Company Description',
+            value: data.description,
+          },
         ],
       },
       {

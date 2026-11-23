@@ -35,6 +35,38 @@ export const getMyProfile = async (
   }
 };
 
+/**
+ * Whether the company may have a vendor profile (22 Nov 2026): it must be
+ * verified, as the profile is listed publicly. The vendor pages read this to
+ * show "verify your company first" instead of a wizard that would be refused.
+ */
+export const getEligibility = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    if (!req.user) throw new AppError('Not authorized', 401);
+    const { hasCompany, isVerified } = await vendorService.companyVerificationOf(actingId(req));
+    res.status(200).json({
+      status: 'success',
+      data: {
+        hasCompany,
+        companyVerified: isVerified,
+        // Staff skip the rule (gateOptions)
+        verificationRequired: req.user.role !== 'SUPER_ADMIN' && !isVerified,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+/** Hire Adda staff skip the verified-company rule, as they skip the plan gates */
+const gateOptions = (req: Request): vendorService.VendorGateOptions => ({
+  skipCompanyCheck: req.user?.role === 'SUPER_ADMIN',
+});
+
 export const upsertMyProfile = async (
   req: Request,
   res: Response,
@@ -42,7 +74,11 @@ export const upsertMyProfile = async (
 ): Promise<void> => {
   try {
     if (!req.user) throw new AppError('Not authorized', 401);
-    const profile = await vendorService.createOrUpdateProfile(actingId(req), req.body);
+    const profile = await vendorService.createOrUpdateProfile(
+      actingId(req),
+      req.body,
+      gateOptions(req)
+    );
     res.status(200).json({ status: 'success', data: profile });
   } catch (err) {
     next(err);
@@ -72,7 +108,7 @@ export const setPublicFlag = async (
   try {
     if (!req.user) throw new AppError('Not authorized', 401);
     const isPublic = Boolean(req.body?.isPublic);
-    const profile = await vendorService.setPublicFlag(actingId(req), isPublic);
+    const profile = await vendorService.setPublicFlag(actingId(req), isPublic, gateOptions(req));
     res.status(200).json({ status: 'success', data: profile });
   } catch (err) {
     next(err);
@@ -194,9 +230,74 @@ export const revealJobContact = async (
     if (!req.user) throw new AppError('Not authorized', 401);
     const jobId = String(req.params.jobId ?? '');
     if (!jobId) throw new BadRequestError('jobId is required');
+    // Connects with the posting's employer: one employer connect, all its postings (22 Nov 2026)
     const result = await vendorService.revealJobContact({
       userId: actingId(req),
+      actorId: req.user.id,
       jobPostId: jobId,
+      asStaff: req.user.role === 'SUPER_ADMIN',
+      ipAddress: req.ip,
+      userAgent: req.get('user-agent') ?? undefined,
+    });
+    res.status(200).json({ status: 'success', data: result });
+  } catch (err) {
+    next(err);
+  }
+};
+
+// ── Employer marketplace (22 Nov 2026) ──
+
+/** A query value that is one of the allowed ones, else the default */
+const oneOf = <T extends string>(value: unknown, allowed: readonly T[], fallback: T): T =>
+  allowed.includes(String(value ?? '') as T) ? (String(value) as T) : fallback;
+
+/** Every employer on Hire Adda a vendor can connect with (vendor.service listEmployerDirectory) */
+export const listEmployers = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    if (!req.user) throw new AppError('Not authorized', 401);
+    const text = (key: string): string | undefined => {
+      const v = req.query[key];
+      return typeof v === 'string' && v.trim() ? v.trim().slice(0, 120) : undefined;
+    };
+    const result = await vendorService.listEmployerDirectory({
+      userId: actingId(req),
+      q: text('q'),
+      industry: text('industry'),
+      location: text('location'),
+      companySize: text('companySize'),
+      verifiedOnly: req.query.verifiedOnly === 'true',
+      hiringOnly: req.query.hiringOnly === 'true',
+      engagement: oneOf(req.query.engagement, ['all', 'new', 'connected'] as const, 'all'),
+      sortBy: oneOf(req.query.sortBy, ['relevance', 'newest', 'name'] as const, 'relevance'),
+      page: req.query.page ? Number(req.query.page) || 1 : 1,
+      limit: req.query.limit ? Number(req.query.limit) || 20 : 20,
+    });
+    res.status(200).json({ status: 'success', data: result });
+  } catch (err) {
+    next(err);
+  }
+};
+
+/** Unlock an employer's contact for one employer connect (free when already connected) */
+export const connectEmployer = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    if (!req.user) throw new AppError('Not authorized', 401);
+    const companyId = String(req.params.companyId ?? '');
+    if (!companyId) throw new BadRequestError('companyId is required');
+    const result = await vendorService.connectEmployer({
+      userId: actingId(req),
+      actorId: req.user.id,
+      companyId,
+      source: 'MARKETPLACE',
+      asStaff: req.user.role === 'SUPER_ADMIN',
       ipAddress: req.ip,
       userAgent: req.get('user-agent') ?? undefined,
     });

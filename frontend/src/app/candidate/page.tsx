@@ -14,7 +14,6 @@ import {
   Clock,
   Building2,
   TrendingUp,
-  WandSparkles,
   HelpCircle,
   FileText,
   Upload,
@@ -32,6 +31,7 @@ import {
   XCircle,
   Activity,
   Crown,
+  Compass,
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import JobSearchHistoryChips from '@/components/job-search/JobSearchHistoryChips';
@@ -225,10 +225,14 @@ export default function CandidateDashboard() {
   });
   const analytics = analyticsData?.data;
 
-  // `headline` is a required onboarding step and never pre-filled from registration,
-  // so its absence is the most reliable signal that onboarding hasn't been completed.
-  // (Previously checked `completeness.score === 0`, but firstName/lastName from User
-  // table bump the score above 0 before onboarding, so the redirect never fired.)
+  // Onboarded: the wizard was finished or skipped, which the profile keeps
+  // (onboardingCompletedAt / onboardingSkippedAt, 22 Nov 2026), so every
+  // browser and device agrees. A profile from before that counts with a
+  // headline (the old wizard asked for one). Before, the headline was the only
+  // signal, though the wizard stopped asking for it on 25 Mar, so any browser
+  // but the one that ran the wizard sent candidates back into it. (Earlier
+  // still it checked `completeness.score === 0`, but firstName/lastName from
+  // the User table bump the score above 0 before onboarding.)
   //
   // The `_skipped` flag is USER-scoped (`ha_candidate_onboarding_<userId>_skipped`).
   // It used to be browser-global, which let one account's completion poison the
@@ -241,11 +245,17 @@ export default function CandidateDashboard() {
   //     onboarded user (on a device without the flag) into the wizard,
   //     where a "Skip" click would overwrite profile fields with defaults.
   const profileMissing = (profileErrorObj as unknown as ApiError | null)?.statusCode === 404;
+  const savedProfile = profileData?.data;
+  const profileOnboarded = Boolean(
+    savedProfile?.onboardingCompletedAt ||
+    savedProfile?.onboardingSkippedAt ||
+    savedProfile?.headline,
+  );
   const needsOnboarding =
     !!user?.id &&
     !profileLoading &&
     !wasOnboardingSkipped(`ha_candidate_onboarding_${user.id}`) &&
-    ((profileError && profileMissing) || (profileData?.data && !profileData.data.headline));
+    ((profileError && profileMissing) || (savedProfile && !profileOnboarded));
 
   useEffect(() => {
     if (needsOnboarding) {
@@ -1032,16 +1042,16 @@ export default function CandidateDashboard() {
             </Card>
           )}
 
-        {/* AI Recommended Jobs */}
+        {/* Recommended Jobs */}
         {aiRecommendedJobs.length > 0 && (
           <Card
             header={
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <WandSparkles className="text-primary h-5 w-5" />
-                  <h2 className="text-lg font-semibold text-[var(--text)]">AI Recommended Jobs</h2>
+                  <Compass className="text-primary h-5 w-5" />
+                  <h2 className="text-lg font-semibold text-[var(--text)]">Recommended Jobs</h2>
                 </div>
-                <Tooltip content="View all AI recommended jobs">
+                <Tooltip content="View all recommended jobs">
                   <Link
                     href={ROUTES.CANDIDATE.RECOMMENDATIONS}
                     className="text-primary text-sm hover:underline"
@@ -1065,7 +1075,7 @@ export default function CandidateDashboard() {
                       >
                         <div className="flex items-start gap-3">
                           <div className="bg-primary-light flex h-10 w-10 shrink-0 items-center justify-center rounded-lg">
-                            <WandSparkles className="text-primary h-5 w-5" />
+                            <Briefcase className="text-primary h-5 w-5" />
                           </div>
                           <div className="min-w-0 flex-1">
                             <p className="truncate font-medium text-[var(--text)]">{job.title}</p>

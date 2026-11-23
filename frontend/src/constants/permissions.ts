@@ -143,6 +143,8 @@ export const PERM = {
   BILLING_SUBSCRIPTIONS_PAUSE: 'billing.subscriptions.pause',
   BILLING_SUBSCRIPTIONS_CANCEL: 'billing.subscriptions.cancel',
   BILLING_INVOICES_VIEW: 'billing.invoices.view',
+  // Re-issue an invoice with the customer's GSTIN, rebuild or void one (23 Nov 2026)
+  BILLING_INVOICES_REGENERATE: 'billing.invoices.regenerate',
   BILLING_REFUNDS_VIEW: 'billing.refunds.view',
   BILLING_REFUNDS_APPROVE: 'billing.refunds.approve',
   BILLING_REFUNDS_REJECT: 'billing.refunds.reject',
@@ -161,6 +163,8 @@ export const PERM = {
 
   // ── Other domains ──
   VENDORS_VIEW: 'vendors.view',
+  /** Names employers in vendor requests and connects (the activity page, an employer's Vendors tab) */
+  VENDORS_LEADS: 'vendors.leads',
   ASSISTED_HIRING_VIEW: 'assisted_hiring.view',
   ASSISTED_HIRING_CLAIM: 'assisted_hiring.claim',
   ASSISTED_HIRING_ASSIGN: 'assisted_hiring.assign',

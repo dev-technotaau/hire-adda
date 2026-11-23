@@ -12,6 +12,8 @@ import { getRazorpayClient, withRazorpaySpan, verifyPaymentSignature } from '../
 import { computePricing } from './pricing.service';
 import { nextReceiptNumber } from './receipt-sequence.service';
 import { validateCoupon, recordRedemption, pickBestCouponForOrder } from './coupon.service';
+import { gstBuyerOfAddress } from './gst-buyer';
+import { gstinProblem, normalizeGstin } from '../utils/gstin';
 import { env } from '../config/env';
 import { AppError, NotFoundError, ConflictError, BadRequestError } from '../exceptions';
 import logger from '../config/logger';
@@ -138,6 +140,12 @@ export async function createOrder(input: CreateOrderInput): Promise<OrderWithRaz
       `Plan ${input.planCode} is free — no order needed; activate directly.`
     );
   }
+  // A custom enterprise offer's plan is its company's, once it accepted the
+  // offer, and only once (23 Nov 2026; any account knowing the code could buy it)
+  if (plan.isCustom) {
+    const { assertOfferPlanPurchasable } = await import('./quote.service');
+    await assertOfferPlanPurchasable(plan.id, input.userId);
+  }
 
   // Multi-quantity: clamp + restrict to the stackable plan allow-list.
   // NaN/Infinity-safe — zod guards the route, but internal callers rely
@@ -155,12 +163,40 @@ export async function createOrder(input: CreateOrderInput): Promise<OrderWithRaz
   // Resolve billing address (state code drives CGST/SGST vs IGST).
   let buyerStateCode = input.buyerStateCode;
   const billingAddressId = input.billingAddressId ?? null;
+  // A GST invoice (23 Nov 2026): a business picks a saved address with its
+  // GSTIN at checkout, and the invoice carries the GSTIN and legal name so it
+  // can claim input tax credit. The place of supply is the state the GSTIN
+  // is registered in. Before, the address set only the state, and a GSTIN
+  // sent in the body went on the invoice unchecked.
+  let buyerGstin: string | null = null;
+  let buyerLegalName: string | null = null;
   if (billingAddressId) {
     const addr = await prisma.billingAddress.findFirst({
       where: { id: billingAddressId, userId: input.userId },
     });
     if (!addr) throw new BadRequestError('Billing address not found or not owned by user');
     buyerStateCode = addr.stateCode;
+    if (normalizeGstin(addr.gstNumber)) {
+      const buyer = gstBuyerOfAddress(addr);
+      buyerGstin = buyer.gstin;
+      buyerLegalName = buyer.legalName;
+      buyerStateCode = buyer.stateCode;
+    }
+  }
+  if (!buyerGstin && input.buyerGstin) {
+    // Sent without a saved address (API clients): checked the same way
+    const gstin = normalizeGstin(input.buyerGstin);
+    const problem = gstinProblem(gstin);
+    if (problem) throw new BadRequestError(problem);
+    if (!input.buyerLegalName?.trim()) {
+      throw new BadRequestError('Add the legal name your GSTIN is registered under.');
+    }
+    buyerGstin = gstin;
+    buyerLegalName = input.buyerLegalName.trim();
+    buyerStateCode = gstin!.slice(0, 2);
+  }
+  if (buyerGstin && input.buyerIsIndian === false) {
+    throw new BadRequestError('A GSTIN is an Indian registration: the buyer is in India.');
   }
   if (!buyerStateCode) buyerStateCode = env.HA_PLACE_OF_SUPPLY_DEFAULT_STATE;
 
@@ -277,8 +313,9 @@ export async function createOrder(input: CreateOrderInput): Promise<OrderWithRaz
         idempotencyKey: input.idempotencyKey,
         receiptNumber: receipt.formatted,
         razorpayOrderId: razorpayOrder.id,
-        gstNumber: input.buyerGstin ?? null,
-        legalName: input.buyerLegalName ?? null,
+        gstNumber: buyerGstin,
+        // Without a GSTIN, a name given still goes on the invoice, as before
+        legalName: buyerLegalName ?? (input.buyerLegalName?.trim() || null),
         placeOfSupplyState: buyerStateCode,
         buyerEmail: input.buyerEmail ?? null,
         buyerPhone: input.buyerPhone ?? null,

@@ -32,8 +32,7 @@ import Tooltip from '@/components/ui/Tooltip';
 import Logo from '@/components/common/Logo';
 import NotificationBell from '@/components/notifications/NotificationBell';
 import AwayToggle from '@/components/super-admin/whatsapp/AwayToggle';
-import QuotaBar from '@/components/billing/QuotaBar';
-import BillingAlertBadge from '@/components/billing/BillingAlertBadge';
+import PlanCreditsMenu from '@/components/billing/PlanCreditsMenu';
 import EmployerQuickActions from '@/components/billing/EmployerQuickActions';
 import SearchBar, { type SearchBarCompany } from '@/components/ui/SearchBar';
 import AutoSuggest from '@/components/ui/AutoSuggest';
@@ -549,19 +548,17 @@ export default function DashboardHeader() {
           {/* Plan shortcuts: for whoever sees the company's billing */}
           {isEmployer && team.can('billing.view') && <EmployerQuickActions />}
 
-          {/* Persistent quota bar — only for paying roles, hidden on small screens */}
+          {/* Plan & credits (23 Nov 2026): the plan, every credit and any billing
+              alert (failed renewal, a plan ending, credits running low) in one
+              button with a menu, on every screen size. It took the place of
+              QuotaBar's plan and credit pills and BillingAlertBadge. */}
           {(user.role === 'CANDIDATE' || user.role === 'EMPLOYER') && (
-            <div className="hidden items-center gap-2 lg:flex">
-              <QuotaBar
-                units={
-                  user.role === 'EMPLOYER' ? ['JOB_POST', 'CV_UNLOCK'] : ['MATCHED_PROFILE_EMAIL']
-                }
-              />
-            </div>
+            <PlanCreditsMenu
+              role={user.role}
+              canManageBilling={user.role === 'EMPLOYER' ? team.can('billing.view') : true}
+              companyCredits={user.role === 'EMPLOYER' && team.isMember}
+            />
           )}
-
-          {/* Billing-state alert (expiring/no-plan/failed-renewal) */}
-          {(user.role === 'CANDIDATE' || user.role === 'EMPLOYER') && <BillingAlertBadge />}
 
           {/* WhatsApp Online/Away status (super-admin only; self-gates) */}
           <AwayToggle />

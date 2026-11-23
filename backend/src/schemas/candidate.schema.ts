@@ -142,6 +142,10 @@ const referenceSchema = z.object({
 export const updateCandidateProfileSchema = z.object({
   body: z
     .object({
+      // The onboarding wizard's last save (22 Nov 2026): its Finish, or
+      // "Skip for now". Kept on the profile as onboardingCompletedAt or
+      // onboardingSkippedAt, so every browser knows; never a column itself.
+      onboarding: z.enum(['completed', 'skipped']).optional(),
       // Personal & Identity
       headline: z.string().max(200).optional(),
       gender: z.nativeEnum(Gender, { error: 'Invalid gender' }).optional(),

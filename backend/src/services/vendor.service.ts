@@ -1,11 +1,12 @@
 /**
  * Vendor Connect — an EMPLOYER capability, not a separate role.
  *
- * Any employer who pays for the `VENDOR_CONNECT` plan (₹199/mo) gains
- * vendor powers on top of their employer account: they receive hiring
- * requirements from other employers, appear in the public vendor
- * directory, and can browse other employers' job postings with direct
- * employer contact details (the vendor job board).
+ * Any employer who pays for the `VENDOR_CONNECT` plan (₹499 every 15 days
+ * since 22 Nov 2026) gains vendor powers on top of their employer account:
+ * they receive hiring requirements from other employers, appear in the
+ * public vendor directory, browse every employer on Hire Adda (the employer
+ * marketplace) and their open jobs (the vendor job board), and unlock an
+ * employer's contact details with an employer connect (30 a cycle).
  *
  * Models:
  *   - VendorProfile : business profile, services, locations, public flag
@@ -16,20 +17,33 @@
  * Plan-gating: receiving leads + the job board require
  * `feature.vendor_leads`. Public listing only shows vendors who have an
  * active VENDOR_CONNECT entitlement (we filter at query time).
+ *
+ * Company verification (22 Nov 2026): a vendor profile is a public business
+ * listing, so only a company Hire Adda has verified may create one or switch
+ * it on, and only verified companies' profiles are listed, matched or sent
+ * requests. Before, any employer could set one up and go live.
  */
 import { prisma } from '../config/prisma';
 import {
+  CompanyIntegrityStatus,
   JobStatus,
-  ResourceLedgerReason,
+  Prisma,
+  Role,
   VendorHireOutcome,
   VendorLeadStatus,
   type VendorProfile,
   type VendorLead,
 } from '@prisma/client';
 import { AppError, NotFoundError, BadRequestError, ConflictError } from '../exceptions';
-import { consumeResource, getActiveEntitlementsForUser } from './entitlement.service';
+import {
+  afterConsumed,
+  consumeResourceInTx,
+  getActiveEntitlementsForUser,
+} from './entitlement.service';
+import { excerpt } from '../utils/rich-text';
 import { AuditService } from './audit.service';
 import { relevanceOf } from './vendor-matching';
+import { MAX_FOLLOW_UPS } from './vendor-follow-up';
 import { resolveIndiaPlace } from '../ingest/geo/india-places';
 import { districtOf, placeLevelOf, placeNamesWithin } from '../ingest/geo/india-districts';
 import logger from '../config/logger';
@@ -40,8 +54,53 @@ const DAY_MS = 86_400_000;
  * In the directory and in matching: the vendor's own switch is on and Hire
  * Adda staff haven't hidden it. A staff hide is its own column, so the
  * vendor's switch can't undo it (before 4 Nov 2026 both used `isPublic`).
+ * And its company is verified (22 Nov 2026): a badge revoked or expired takes
+ * the profile out until the company is verified again; nothing is changed on
+ * the profile itself.
  */
-const LISTED = { isPublic: true, hiddenByAdminAt: null } as const;
+const LISTED = {
+  isPublic: true,
+  hiddenByAdminAt: null,
+  user: { companyProfile: { is: { isVerified: true } } },
+} as const;
+
+/** Whether the vendor's company (its owner's) exists and Hire Adda has verified it. */
+export async function companyVerificationOf(
+  userId: string
+): Promise<{ hasCompany: boolean; isVerified: boolean }> {
+  const company = await prisma.companyProfile.findUnique({
+    where: { userId },
+    select: { isVerified: true },
+  });
+  return { hasCompany: Boolean(company), isVerified: Boolean(company?.isVerified) };
+}
+
+export interface VendorGateOptions {
+  /** Hire Adda staff (SUPER_ADMIN) skip the verified-company rule, as they skip the plan gates */
+  skipCompanyCheck?: boolean;
+}
+
+/**
+ * A vendor profile is a public business listing, so creating one or switching
+ * it on needs a verified company (22 Nov 2026); so does connecting with an
+ * employer, whose contact details go only to verified companies.
+ */
+async function assertCompanyVerified(
+  userId: string,
+  action: 'profile' | 'connect' = 'profile'
+): Promise<void> {
+  const { hasCompany, isVerified } = await companyVerificationOf(userId);
+  if (isVerified) return;
+  const message =
+    action === 'connect'
+      ? hasCompany
+        ? 'Verify your company before connecting with employers: their contact details go only to verified companies.'
+        : 'Set up and verify your company before connecting with employers.'
+      : hasCompany
+        ? 'Verify your company before setting up a vendor profile. Vendor profiles are listed publicly, so only verified companies can have one.'
+        : 'Set up and verify your company before setting up a vendor profile.';
+  throw new AppError(message, 403, 'COMPANY_NOT_VERIFIED');
+}
 
 /** The vendor's own view of its profile leaves out which staff member hid it. */
 const OWNER_OMIT = { hiddenByAdminBy: true } as const;
@@ -49,8 +108,8 @@ export type OwnVendorProfile = Omit<VendorProfile, 'hiddenByAdminBy'>;
 
 /** "Did you hire through them?" is asked this long after the vendor accepts, and again after a "not yet". */
 export const HIRE_FOLLOW_UP_DAYS = 30;
-/** Asked at most this many times for one request. */
-const MAX_FOLLOW_UPS = 3;
+// Asked at most MAX_FOLLOW_UPS times for one request (vendor-follow-up.ts,
+// which also names where each accepted request stands, for staff).
 /** Auto-match sends to at most this many vendors (the preview's own cap). */
 const MAX_MATCHED_VENDORS = 10;
 
@@ -93,9 +152,15 @@ export interface CreateVendorProfileInput {
   teamSize?: number;
 }
 
+/**
+ * Creating a profile needs a verified company (22 Nov 2026). Editing one that
+ * exists stays open: while the company isn't verified it is saved but not
+ * listed (LISTED), so a company whose badge lapsed keeps its details.
+ */
 export async function createOrUpdateProfile(
   userId: string,
-  input: CreateVendorProfileInput
+  input: CreateVendorProfileInput,
+  opts: VendorGateOptions = {}
 ): Promise<OwnVendorProfile> {
   if (!input.businessName?.trim()) {
     throw new BadRequestError('businessName is required');
@@ -127,6 +192,7 @@ export async function createOrUpdateProfile(
       },
     });
   }
+  if (!opts.skipCompanyCheck) await assertCompanyVerified(userId);
   const slug = await findUniqueSlug(input.businessName);
   return prisma.vendorProfile.create({
     omit: OWNER_OMIT,
@@ -187,7 +253,11 @@ export async function uploadLogo(
   throw new BadRequestError('Set up your business profile before uploading a logo.');
 }
 
-export async function setPublicFlag(userId: string, isPublic: boolean): Promise<OwnVendorProfile> {
+export async function setPublicFlag(
+  userId: string,
+  isPublic: boolean,
+  opts: VendorGateOptions = {}
+): Promise<OwnVendorProfile> {
   const existing = await prisma.vendorProfile.findUnique({ where: { userId } });
   if (!existing) throw new NotFoundError('Vendor profile not found');
   // Hidden by staff: only they list it again. Turning its own switch off still works.
@@ -200,6 +270,8 @@ export async function setPublicFlag(userId: string, isPublic: boolean): Promise<
       'VENDOR_HIDDEN_BY_ADMIN'
     );
   }
+  // Going live needs a verified company (22 Nov 2026); switching off never does
+  if (isPublic && !opts.skipCompanyCheck) await assertCompanyVerified(userId);
   return prisma.vendorProfile.update({
     where: { id: existing.id },
     omit: OWNER_OMIT,
@@ -356,8 +428,9 @@ async function getUsersWithActiveVendorListing(): Promise<string[]> {
 }
 
 export async function getPublicVendorBySlug(slug: string) {
-  const v = await prisma.vendorProfile.findUnique({
-    where: { slug },
+  // Listed only: its switch on, not hidden by staff, its company verified
+  const v = await prisma.vendorProfile.findFirst({
+    where: { slug, ...LISTED },
     select: {
       id: true,
       slug: true,
@@ -378,7 +451,7 @@ export async function getPublicVendorBySlug(slug: string) {
       hiddenByAdminAt: true,
     },
   });
-  if (!v || !v.isPublic || v.hiddenByAdminAt) throw new NotFoundError('Vendor not found');
+  if (!v) throw new NotFoundError('Vendor not found');
 
   // Same active-subscription check as the listing endpoint — direct
   // slug visits would otherwise bypass the entitlement filter.
@@ -872,10 +945,11 @@ export async function sendLeadToVendor(args: {
   if (!args.requirementText?.trim() || args.requirementText.trim().length < 20) {
     throw new BadRequestError('requirementText must be at least 20 characters');
   }
-  const vendor = await prisma.vendorProfile.findUnique({ where: { slug: args.vendorSlug } });
-  if (!vendor || !vendor.isPublic || vendor.hiddenByAdminAt) {
-    throw new NotFoundError('Vendor not found');
-  }
+  // Listed only: its switch on, not hidden by staff, its company verified
+  const vendor = await prisma.vendorProfile.findFirst({
+    where: { slug: args.vendorSlug, ...LISTED },
+  });
+  if (!vendor) throw new NotFoundError('Vendor not found');
   if (vendor.userId === args.employerUserId) {
     throw new BadRequestError('You cannot send a hiring lead to your own vendor profile');
   }
@@ -1411,13 +1485,397 @@ export async function getPlacementCounts(vendorProfileIds: string[]): Promise<Ma
 }
 
 // =====================================================================
-// Vendor job board — other employers' open postings with direct
-// employer contact details (the core VENDOR_CONNECT promise: "Receive
-// Hiring Requirements from Companies").
+// Employer marketplace and employer connects (22 Nov 2026)
+//
+// Vendor Connect lists every employer on Hire Adda, open jobs or not.
+// Seeing one's contact person, email and phone costs one employer connect
+// (ResourceUnit VENDOR_LEAD: 30 a cycle, renewed with the plan, never
+// carried over), and an employer once unlocked stays unlocked for that
+// vendor company (VendorEmployerConnect), here and on all its jobs on the
+// job board. Employers can leave the marketplace
+// (CompanyProfile.openToVendors) and are told whenever a vendor connects.
 // =====================================================================
 
-/** ResourceLedger refType for a job-board contact reveal (1 VENDOR_LEAD). */
-const VENDOR_LEAD_REF_TYPE = 'VENDOR_LEAD';
+/** Ledger reference for an employer connect: refId is the employer's company */
+const EMPLOYER_CONNECT_REF_TYPE = 'EMPLOYER_CONNECT';
+
+/** What a vendor is told when its connects for the cycle are spent */
+const NO_CONNECTS_LEFT =
+  'You’ve used all your employer connects for this cycle. They renew with your Vendor Connect plan.';
+
+/**
+ * The employers a vendor company sees and can connect with: a registered
+ * employer's company (its owner an active, unsuspended employer account not
+ * being deleted), still in the marketplace, not under an integrity hold or
+ * merged into another, and never the vendor's own. The external jobs engine's
+ * unclaimed companies have no owner and no contact, so they aren't listed.
+ */
+function marketplaceEmployerWhere(vendorUserId: string): Prisma.CompanyProfileWhereInput {
+  return {
+    userId: { not: null, notIn: [vendorUserId] },
+    openToVendors: true,
+    integrityStatus: CompanyIntegrityStatus.CLEAR,
+    mergedIntoId: null,
+    user: {
+      is: { role: Role.EMPLOYER, isActive: true, isSuspended: false, deletionRequestedAt: null },
+    },
+  };
+}
+
+/** A posting the job board lists: open, public, not confidential, posted on Hire Adda */
+const BOARD_JOB_WHERE = {
+  status: JobStatus.OPEN,
+  postingVisibility: { in: ['PUBLIC', 'BOTH'] },
+  isConfidential: false,
+  // Jobs employers posted here only: external jobs (other sites' openings)
+  // aren't leads to sell (external-jobs-free-routes-scope.md §3.18).
+  origin: 'NATIVE',
+} satisfies Prisma.JobPostWhereInput;
+
+const CONTACT_SELECT = {
+  contactEmail: true,
+  contactPhone: true,
+  contactPersonName: true,
+  contactPersonDesignation: true,
+} as const;
+
+export interface EmployerContact {
+  contactEmail: string | null;
+  contactPhone: string | null;
+  contactPersonName: string | null;
+  contactPersonDesignation: string | null;
+}
+
+/** Something to reach them by: an email or a phone (a name alone isn't a contact) */
+function hasReachableContact(c: EmployerContact): boolean {
+  return Boolean(c.contactEmail?.trim() || c.contactPhone?.trim());
+}
+
+/** When this vendor company connected with each of the employers (company ids) given */
+async function getConnectedCompanies(
+  vendorUserId: string,
+  companyIds: string[]
+): Promise<Map<string, Date>> {
+  if (companyIds.length === 0) return new Map();
+  const rows = await prisma.vendorEmployerConnect.findMany({
+    where: { vendorUserId, companyId: { in: [...new Set(companyIds)] } },
+    select: { companyId: true, createdAt: true },
+  });
+  return new Map(rows.map((r) => [r.companyId, r.createdAt]));
+}
+
+/** How many open job-board postings each of the companies has */
+async function openBoardJobCounts(companyIds: string[]): Promise<Map<string, number>> {
+  if (companyIds.length === 0) return new Map();
+  const rows = await prisma.jobPost.groupBy({
+    by: ['companyId'],
+    where: { companyId: { in: companyIds }, ...BOARD_JOB_WHERE },
+    _count: { _all: true },
+  });
+  return new Map(rows.map((r) => [r.companyId, r._count._all]));
+}
+
+export interface EmployerDirectoryArgs {
+  /** The vendor company's owner: its own company is never listed */
+  userId: string;
+  /** Company name */
+  q?: string;
+  industry?: string;
+  /** City or state */
+  location?: string;
+  companySize?: string;
+  verifiedOnly?: boolean;
+  /** Only employers with open postings on the job board now */
+  hiringOnly?: boolean;
+  /** all: everyone · new: not connected yet · connected: unlocked */
+  engagement?: 'all' | 'new' | 'connected';
+  sortBy?: 'relevance' | 'newest' | 'name';
+  page?: number;
+  limit?: number;
+}
+
+/**
+ * The employer marketplace: every employer a vendor can connect with
+ * (marketplaceEmployerWhere), with its open postings and whether this vendor
+ * company is connected. Contact details are only in the rows it has
+ * unlocked; the rest say whether there is a contact to unlock (`hasContact`).
+ */
+export async function listEmployerDirectory(args: EmployerDirectoryArgs) {
+  const page = Math.max(1, Math.floor(args.page ?? 1));
+  const limit = Math.min(50, Math.max(1, Math.floor(args.limit ?? 20)));
+  const skip = (page - 1) * limit;
+
+  const and: Prisma.CompanyProfileWhereInput[] = [marketplaceEmployerWhere(args.userId)];
+  const q = args.q?.trim();
+  if (q) and.push({ companyName: { contains: q, mode: 'insensitive' } });
+  const industry = args.industry?.trim();
+  if (industry) and.push({ industry: { contains: industry, mode: 'insensitive' } });
+  const location = args.location?.trim();
+  if (location) {
+    and.push({
+      OR: [
+        { city: { contains: location, mode: 'insensitive' } },
+        { state: { contains: location, mode: 'insensitive' } },
+      ],
+    });
+  }
+  const companySize = args.companySize?.trim();
+  if (companySize) and.push({ companySize });
+  if (args.verifiedOnly) and.push({ isVerified: true });
+  if (args.hiringOnly) and.push({ jobs: { some: BOARD_JOB_WHERE } });
+  if (args.engagement === 'connected') {
+    and.push({ vendorConnects: { some: { vendorUserId: args.userId } } });
+  } else if (args.engagement === 'new') {
+    and.push({ vendorConnects: { none: { vendorUserId: args.userId } } });
+  }
+  const where: Prisma.CompanyProfileWhereInput = { AND: and };
+
+  // Verified first, then the most recently active; a stable tiebreak for paging
+  const orderBy: Prisma.CompanyProfileOrderByWithRelationInput[] =
+    args.sortBy === 'newest'
+      ? [{ createdAt: 'desc' }, { id: 'asc' }]
+      : args.sortBy === 'name'
+        ? [{ companyName: 'asc' }, { id: 'asc' }]
+        : [{ isVerified: 'desc' }, { updatedAt: 'desc' }, { id: 'asc' }];
+
+  const [rows, total] = await prisma.$transaction([
+    prisma.companyProfile.findMany({
+      where,
+      orderBy,
+      skip,
+      take: limit,
+      select: {
+        id: true,
+        slug: true,
+        companyName: true,
+        logo: true,
+        tagline: true,
+        description: true,
+        industry: true,
+        companyType: true,
+        companySize: true,
+        city: true,
+        state: true,
+        website: true,
+        foundedYear: true,
+        isVerified: true,
+        publicSearchable: true,
+        createdAt: true,
+        // Only returned for employers this vendor has unlocked (below)
+        ...CONTACT_SELECT,
+      },
+    }),
+    prisma.companyProfile.count({ where }),
+  ]);
+
+  const ids = rows.map((r) => r.id);
+  const [connected, openJobs] = await Promise.all([
+    getConnectedCompanies(args.userId, ids),
+    openBoardJobCounts(ids),
+  ]);
+
+  const items = rows.map(
+    ({
+      contactEmail,
+      contactPhone,
+      contactPersonName,
+      contactPersonDesignation,
+      description,
+      publicSearchable,
+      ...company
+    }) => {
+      const contact = { contactEmail, contactPhone, contactPersonName, contactPersonDesignation };
+      const connectedAt = connected.get(company.id) ?? null;
+      return {
+        ...company,
+        about: company.tagline?.trim() || excerpt(description, 220) || null,
+        /** Its public company page can be opened */
+        publicPage: Boolean(publicSearchable && company.slug),
+        openJobs: openJobs.get(company.id) ?? 0,
+        /** There is an email or phone to unlock */
+        hasContact: hasReachableContact(contact),
+        connected: Boolean(connectedAt),
+        connectedAt: connectedAt?.toISOString() ?? null,
+        // The paywall: contact only once this vendor company has unlocked it
+        contact: connectedAt ? contact : null,
+      };
+    }
+  );
+
+  return {
+    items,
+    pagination: { total, page, limit, pages: Math.ceil(total / limit) || 1 },
+  };
+}
+
+export interface ConnectEmployerResult extends EmployerContact {
+  companyId: string;
+  companyName: string;
+  /** Connected before: no connect used */
+  cached: boolean;
+  /** Employer connects left after this (null when there's no pool: Hire Adda staff) */
+  remaining: number | null;
+}
+
+/** Employer connects left in the vendor company's pool */
+async function connectsLeft(userId: string): Promise<number | null> {
+  const snapshot = await getActiveEntitlementsForUser(userId).catch(() => null);
+  const pool = snapshot?.resources.VENDOR_LEAD;
+  return pool ? Math.max(0, pool.totalRemaining) : null;
+}
+
+const isUniqueViolation = (err: unknown): boolean =>
+  err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002';
+
+/** An error's code / status, whichever AppError class threw it */
+const errorCode = (err: unknown): string | undefined =>
+  err && typeof err === 'object' ? (err as { code?: unknown }).code?.toString() : undefined;
+const errorStatus = (err: unknown): number | undefined =>
+  err && typeof err === 'object'
+    ? Number((err as { statusCode?: unknown }).statusCode) || undefined
+    : undefined;
+
+/**
+ * Connect a vendor company with an employer: unlock the employer's contact
+ * person, email and phone for good, for one employer connect.
+ *
+ * - Free when already connected (by anyone on the vendor's team).
+ * - Needs a vendor profile (the employer is told who connected) and a verified
+ *   company, an employer in the marketplace, and an email or phone to unlock:
+ *   nothing is charged for an employer with nothing to reveal.
+ * - The connection and the credit are written in one transaction: a vendor
+ *   without connects left gets 402 and no connection, and two clicks at once
+ *   can't both pay (the unique pair; the second is free).
+ * - Hire Adda staff connect without a charge (they hold no plan), as on the
+ *   job board before.
+ * - Audited, and the employer gets a heads-up (in-app, email, push).
+ */
+export async function connectEmployer(args: {
+  /** The vendor company's owner (Vendor Connect is the company's) */
+  userId: string;
+  /** Who on its team: kept on the connection and the credit's ledger row */
+  actorId: string;
+  companyId: string;
+  source: 'MARKETPLACE' | 'JOB_BOARD';
+  asStaff?: boolean;
+  /** The posting the vendor was looking at (job board), named in the heads-up */
+  jobTitle?: string;
+  ipAddress?: string;
+  userAgent?: string;
+}): Promise<ConnectEmployerResult> {
+  const company = await prisma.companyProfile.findFirst({
+    where: { id: args.companyId, ...marketplaceEmployerWhere(args.userId) },
+    select: { id: true, userId: true, companyName: true, ...CONTACT_SELECT },
+  });
+  if (!company) throw new NotFoundError('This employer isn’t in the employer marketplace');
+  const { id: companyId, companyName, userId: employerUserId, ...contact } = company;
+  const reply = (cached: boolean, remaining: number | null): ConnectEmployerResult => ({
+    companyId,
+    companyName,
+    ...contact,
+    cached,
+    remaining,
+  });
+
+  const prior = await prisma.vendorEmployerConnect.findUnique({
+    where: { vendorUserId_companyId: { vendorUserId: args.userId, companyId } },
+    select: { id: true },
+  });
+  if (prior) return reply(true, await connectsLeft(args.userId));
+
+  if (!hasReachableContact(contact)) {
+    throw new AppError(
+      `${companyName} hasn’t added an email or phone yet, so there’s nothing to unlock. No connect was used.`,
+      409,
+      'EMPLOYER_NO_CONTACT'
+    );
+  }
+  if (!args.asStaff) {
+    const profile = await prisma.vendorProfile.findUnique({
+      where: { userId: args.userId },
+      select: { id: true },
+    });
+    if (!profile) {
+      throw new AppError(
+        'Set up your vendor profile before connecting with employers: they are told which recruitment partner connected.',
+        400,
+        'NO_VENDOR_PROFILE'
+      );
+    }
+    await assertCompanyVerified(args.userId, 'connect');
+  }
+
+  const charge = !args.asStaff;
+  let remaining: number | null = null;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      remaining = await prisma.$transaction(async (tx) => {
+        await tx.vendorEmployerConnect.create({
+          data: {
+            vendorUserId: args.userId,
+            companyId,
+            actorId: args.actorId,
+            source: args.source,
+          },
+        });
+        if (!charge) return null;
+        const spent = await consumeResourceInTx(tx, {
+          // The team member who connected; the credit comes from the company's pool
+          userId: args.actorId,
+          unit: 'VENDOR_LEAD',
+          amount: 1,
+          refType: EMPLOYER_CONNECT_REF_TYPE,
+          refId: companyId,
+          notes: `Connected with ${companyName}`,
+          ipAddress: args.ipAddress,
+          userAgent: args.userAgent,
+        });
+        if (!spent.consumed) throw new AppError(NO_CONNECTS_LEFT, 402, 'PAYMENT_REQUIRED');
+        return spent.remaining;
+      });
+      break;
+    } catch (err) {
+      // A teammate connected with them at the same moment: theirs paid, this one is free
+      if (isUniqueViolation(err)) return reply(true, await connectsLeft(args.userId));
+      // Two connects drew on the same credits at once: once more
+      if (errorCode(err) === 'QUOTA_RACE' && attempt === 0) continue;
+      if (errorStatus(err) === 402) throw new AppError(NO_CONNECTS_LEFT, 402, 'PAYMENT_REQUIRED');
+      throw err;
+    }
+  }
+  if (charge) afterConsumed({ userId: args.actorId, unit: 'VENDOR_LEAD', amount: 1 });
+
+  void AuditService.log({
+    action: 'VENDOR_EMPLOYER_CONNECTED',
+    entity: 'CompanyProfile',
+    entityId: companyId,
+    performedBy: args.actorId,
+    details: { vendorUserId: args.userId, companyName, source: args.source, charged: charge },
+    ipAddress: args.ipAddress,
+    userAgent: args.userAgent,
+  });
+
+  // Transparency: the employer hears which recruitment partner connected
+  void notifyEmployerOfConnect({
+    employerUserId,
+    vendorUserId: args.userId,
+    jobTitle: args.jobTitle,
+  }).catch((err) =>
+    logger.warn('vendor connect heads-up failed', {
+      companyId,
+      err: err instanceof Error ? err.message : err,
+    })
+  );
+
+  return reply(false, remaining);
+}
+
+// =====================================================================
+// Vendor job board — other employers' open postings with direct
+// employer contact details (the core VENDOR_CONNECT promise: "Receive
+// Hiring Requirements from Companies"). Contact is per employer since
+// 22 Nov 2026: connecting on any of its postings unlocks all of them.
+// =====================================================================
 
 export interface VendorJobBoardArgs {
   /** Requesting employer — their own postings are excluded. */
@@ -1435,31 +1893,14 @@ export interface VendorJobBoardArgs {
   /**
    * Engagement filter:
    *   - all       : every eligible posting (default)
-   *   - new       : not yet contact-revealed
-   *   - contacted : already contact-revealed (a VENDOR_LEAD was spent)
+   *   - new       : its employer not connected with yet
+   *   - contacted : its employer connected with (an employer connect spent)
    *   - saved     : bookmarked to pitch later
    */
   engagement?: 'all' | 'new' | 'contacted' | 'saved';
   sortBy?: 'relevance' | 'newest' | 'salary';
   page?: number;
   limit?: number;
-}
-
-/** Job ids this vendor has already revealed contacts for (free re-reveal). */
-async function getRevealedJobIds(userId: string, jobIds: string[]): Promise<Set<string>> {
-  if (jobIds.length === 0) return new Set();
-  const rows = await prisma.resourceLedger.findMany({
-    where: {
-      userId,
-      refType: VENDOR_LEAD_REF_TYPE,
-      refId: { in: jobIds },
-      reason: ResourceLedgerReason.CONSUME,
-    },
-    select: { refId: true },
-  });
-  const s = new Set<string>();
-  for (const r of rows) if (r.refId) s.add(r.refId);
-  return s;
 }
 
 /** Job ids this vendor has bookmarked. */
@@ -1478,32 +1919,26 @@ async function getSavedJobIds(userId: string, jobIds: string[]): Promise<Set<str
  * Each row carries `contactRevealed` + `saved` flags. The poster's
  * CompanyProfile contact panel (contactEmail / contactPhone /
  * contactPersonName / contactPersonDesignation) is ONLY embedded once
- * the vendor has revealed it (spent a VENDOR_LEAD via `revealJobContact`)
- * — otherwise `contact` is null. Those four fields are stripped from
- * every public payload by public-sanitiser.ts; this reveal flow is the
- * deliberate, metered + audited exception, gated by `feature.vendor_leads`.
+ * the vendor company has connected with the employer (an employer connect
+ * via `connectEmployer`, from any of its postings or the marketplace) —
+ * otherwise `contact` is null. Those four fields are stripped from every
+ * public payload by public-sanitiser.ts; this flow is the deliberate,
+ * metered + audited exception, gated by `feature.vendor_leads`.
  *
  * Confidential postings are excluded entirely: the employer asked to
  * hide their identity, so surfacing their contact panel would defeat that.
+ * So are employers outside the marketplace (22 Nov 2026: left it, held
+ * for review, or the vendor's own).
  */
 export async function listJobBoard(args: VendorJobBoardArgs) {
   const page = Math.max(1, Math.floor(args.page ?? 1));
   const limit = Math.min(50, Math.max(1, Math.floor(args.limit ?? 20)));
   const skip = (page - 1) * limit;
 
-  const ownCompany = await prisma.companyProfile.findUnique({
-    where: { userId: args.userId },
-    select: { id: true },
-  });
-
+  const marketplace = marketplaceEmployerWhere(args.userId);
   const where: Record<string, unknown> = {
-    status: JobStatus.OPEN,
-    postingVisibility: { in: ['PUBLIC', 'BOTH'] },
-    isConfidential: false,
-    // Jobs employers posted here only: external jobs (other sites' openings)
-    // aren't leads to sell (external-jobs-free-routes-scope.md §3.18).
-    origin: 'NATIVE',
-    ...(ownCompany ? { companyId: { not: ownCompany.id } } : {}),
+    ...BOARD_JOB_WHERE,
+    company: marketplace,
   };
   if (args.keyword?.trim()) {
     const kw = args.keyword.trim();
@@ -1529,26 +1964,19 @@ export async function listJobBoard(args: VendorJobBoardArgs) {
   if (args.walkInOnly) where.isWalkIn = true;
 
   // Engagement pre-filter. 'saved' joins SavedVendorJob; 'new'/'contacted'
-  // partition on the vendor's revealed-job ledger (bounded set per user).
+  // partition on whether the vendor company is connected with the employer.
   if (args.engagement === 'saved') {
     where.savedByVendors = { some: { vendorUserId: args.userId } };
   } else if (args.engagement === 'new' || args.engagement === 'contacted') {
-    const revealedRows = await prisma.resourceLedger.findMany({
-      where: {
-        userId: args.userId,
-        refType: VENDOR_LEAD_REF_TYPE,
-        reason: ResourceLedgerReason.CONSUME,
-      },
-      select: { refId: true },
-    });
-    const revealedIds = revealedRows.map((r) => r.refId).filter((v): v is string => Boolean(v));
-    if (args.engagement === 'contacted') {
-      // Sentinel keeps the IN list non-empty so "contacted" with nothing
-      // revealed yet correctly returns zero rows.
-      where.id = { in: revealedIds.length ? revealedIds : ['__none__'] };
-    } else {
-      where.id = { notIn: revealedIds };
-    }
+    const connects = { vendorUserId: args.userId };
+    where.company = {
+      AND: [
+        marketplace,
+        {
+          vendorConnects: args.engagement === 'contacted' ? { some: connects } : { none: connects },
+        },
+      ],
+    };
   }
 
   // "Newest" = went live most recently (publishedAt), as on every job list.
@@ -1604,11 +2032,8 @@ export async function listJobBoard(args: VendorJobBoardArgs) {
             isVerified: true,
             city: true,
             state: true,
-            // Vendor-only contact panel — only surfaced for REVEALED jobs.
-            contactEmail: true,
-            contactPhone: true,
-            contactPersonName: true,
-            contactPersonDesignation: true,
+            // Vendor-only contact panel — only surfaced once its employer is connected.
+            ...CONTACT_SELECT,
           },
         },
       },
@@ -1617,13 +2042,17 @@ export async function listJobBoard(args: VendorJobBoardArgs) {
   ]);
 
   const pageIds = rawItems.map((j) => j.id);
-  const [revealedSet, savedSet] = await Promise.all([
-    getRevealedJobIds(args.userId, pageIds),
+  const [connected, savedSet] = await Promise.all([
+    getConnectedCompanies(
+      args.userId,
+      rawItems.map((j) => j.company.id)
+    ),
     getSavedJobIds(args.userId, pageIds),
   ]);
 
   const items = rawItems.map((job) => {
-    const revealed = revealedSet.has(job.id);
+    // Per employer: connecting on any of its postings unlocks every one
+    const revealed = connected.has(job.company.id);
     const { company, ...rest } = job;
     const {
       contactEmail,
@@ -1632,15 +2061,18 @@ export async function listJobBoard(args: VendorJobBoardArgs) {
       contactPersonDesignation,
       ...companyPublic
     } = company;
+    const contact = { contactEmail, contactPhone, contactPersonName, contactPersonDesignation };
     return {
       ...rest,
       company: companyPublic,
       contactRevealed: revealed,
       saved: savedSet.has(job.id),
+      // Whether there is an email or phone to unlock (22 Nov 2026, as the
+      // marketplace says): the card says so up front instead of only when
+      // Connect is clicked. A yes/no, never the details.
+      hasContact: hasReachableContact(contact),
       // Contacts only after a reveal (paywall + audit). Null otherwise.
-      contact: revealed
-        ? { contactEmail, contactPhone, contactPersonName, contactPersonDesignation }
-        : null,
+      contact: revealed ? contact : null,
     };
   });
 
@@ -1650,30 +2082,28 @@ export async function listJobBoard(args: VendorJobBoardArgs) {
   };
 }
 
-// --- Contact reveal (1 VENDOR_LEAD, deduped + audited) ---
+// --- Contact reveal on the job board: connects with the posting's employer ---
 
-export interface RevealJobContactResult {
-  companyName: string;
-  contactEmail: string | null;
-  contactPhone: string | null;
-  contactPersonName: string | null;
-  contactPersonDesignation: string | null;
-  /** True if already revealed before — no quota consumed. */
-  cached: boolean;
-}
+/** What the job board's reveal returns: the employer connection's result */
+export type RevealJobContactResult = ConnectEmployerResult;
 
 /**
- * Reveal a posting employer's contact details to a vendor, consuming 1
- * VENDOR_LEAD unit. Idempotent on `(vendorUserId, jobPostId)` via a
- * ResourceLedger row (refType=VENDOR_LEAD) — re-revealing the same job is
- * free. Every fresh reveal writes an audit-log entry so we have a trail
- * of which vendor accessed which employer's contacts.
+ * Reveal a posting employer's contact details on the job board: connects the
+ * vendor company with the posting's employer (`connectEmployer`: one employer
+ * connect, free when already connected), which unlocks the contact on every
+ * one of its postings and in the marketplace. Before 22 Nov 2026 each posting
+ * was revealed, and paid for, on its own.
  *
- * Confidential postings and the vendor's own postings are refused.
+ * Confidential postings, other sites' jobs and the vendor's own postings are
+ * refused.
  */
 export async function revealJobContact(args: {
+  /** The vendor company's owner */
   userId: string;
+  /** Who on its team */
+  actorId: string;
   jobPostId: string;
+  asStaff?: boolean;
   ipAddress?: string;
   userAgent?: string;
 }): Promise<RevealJobContactResult> {
@@ -1684,16 +2114,8 @@ export async function revealJobContact(args: {
       title: true,
       isConfidential: true,
       origin: true,
-      company: {
-        select: {
-          userId: true,
-          companyName: true,
-          contactEmail: true,
-          contactPhone: true,
-          contactPersonName: true,
-          contactPersonDesignation: true,
-        },
-      },
+      companyId: true,
+      company: { select: { userId: true } },
     },
   });
   if (!job) throw new NotFoundError('Job posting not found');
@@ -1706,118 +2128,77 @@ export async function revealJobContact(args: {
   if (job.company.userId === args.userId) {
     throw new BadRequestError('This is your own posting');
   }
-
-  const contact = {
-    companyName: job.company.companyName,
-    contactEmail: job.company.contactEmail,
-    contactPhone: job.company.contactPhone,
-    contactPersonName: job.company.contactPersonName,
-    contactPersonDesignation: job.company.contactPersonDesignation,
-  };
-
-  // Idempotency — already revealed? No charge.
-  const prior = await prisma.resourceLedger.findFirst({
-    where: {
-      userId: args.userId,
-      refType: VENDOR_LEAD_REF_TYPE,
-      refId: job.id,
-      reason: ResourceLedgerReason.CONSUME,
-    },
-  });
-  if (prior) {
-    return { ...contact, cached: true };
-  }
-
-  // Consume 1 VENDOR_LEAD when the caller holds the feature via a real
-  // entitlement. SUPER_ADMIN reaches here through the route's
-  // skipForRoles and has no entitlement — audit only, mirroring the
-  // CV-unlock unlimited branch.
-  const snapshot = await getActiveEntitlementsForUser(args.userId);
-  if (snapshot.features['feature.vendor_leads']) {
-    await consumeResource({
-      userId: args.userId,
-      unit: 'VENDOR_LEAD',
-      amount: 1,
-      refType: VENDOR_LEAD_REF_TYPE,
-      refId: job.id,
-      notes: `Revealed employer contact for job ${job.id}`,
-      ipAddress: args.ipAddress,
-      userAgent: args.userAgent,
-    });
-  }
-
-  void AuditService.log({
-    action: 'VENDOR_JOB_CONTACT_REVEALED',
-    entity: 'JobPost',
-    entityId: job.id,
-    performedBy: args.userId,
-    details: { companyUserId: job.company.userId, companyName: job.company.companyName },
+  return connectEmployer({
+    userId: args.userId,
+    actorId: args.actorId,
+    companyId: job.companyId,
+    source: 'JOB_BOARD',
+    asStaff: args.asStaff,
+    jobTitle: job.title,
     ipAddress: args.ipAddress,
     userAgent: args.userAgent,
   });
-
-  // Transparency heads-up to the posting's owner: a recruitment partner
-  // just accessed their contact details and may reach out. Best-effort,
-  // and only for real (profiled) vendors — see the guard inside.
-  void notifyEmployerOfContactReveal({
-    employerUserId: job.company.userId,
-    revealerUserId: args.userId,
-    jobPostId: job.id,
-    jobTitle: job.title,
-  }).catch((err) =>
-    logger.warn('vendor contact-reveal heads-up failed', {
-      jobPostId: job.id,
-      err: err instanceof Error ? err.message : err,
-    })
-  );
-
-  return { ...contact, cached: false };
 }
 
 /**
- * Notify a posting's owning employer that a recruitment partner revealed
- * their contact details. Sent only when the revealer has an actual
- * VendorProfile (so super-admins / profile-less callers don't trigger a
- * vague "a recruitment partner…" alert), and respects the employer's
- * notification preferences via the `vendor_contact_revealed` category.
+ * Tell an employer that a recruitment partner connected with it (unlocked its
+ * contact details): who, a link to its profile while that is listed, and where
+ * to leave the marketplace. Respects the employer's notification preferences
+ * for the `vendor_contact_revealed` category. Not sent for Hire Adda staff,
+ * who have no vendor profile to name. The employer's own contact details are
+ * never in it.
  */
-async function notifyEmployerOfContactReveal(args: {
-  /** Null for an unclaimed company (external jobs), which has no owner to tell */
+async function notifyEmployerOfConnect(args: {
+  /** The employer's owner account (every marketplace employer has one) */
   employerUserId: string | null;
-  revealerUserId: string;
-  jobPostId: string;
-  jobTitle: string;
+  /** The vendor company's owner */
+  vendorUserId: string;
+  /** The posting the vendor was looking at, on the job board */
+  jobTitle?: string;
 }): Promise<void> {
   if (!args.employerUserId) return;
   const [employer, vendor] = await Promise.all([
     prisma.user.findUnique({
       where: { id: args.employerUserId },
-      select: { id: true, email: true, firstName: true },
+      select: { id: true, email: true },
     }),
     prisma.vendorProfile.findUnique({
-      where: { userId: args.revealerUserId },
-      select: { businessName: true, slug: true },
+      where: { userId: args.vendorUserId },
+      select: {
+        businessName: true,
+        slug: true,
+        isPublic: true,
+        hiddenByAdminAt: true,
+        user: { select: { companyProfile: { select: { isVerified: true } } } },
+      },
     }),
   ]);
-  if (!employer || !vendor) return; // no profiled vendor → no heads-up
+  if (!employer || !vendor) return; // no vendor profile (staff): nobody to name
   const { env } = await import('../config/env');
   const { notificationService } = await import('./notification.service');
   const base = env.FRONTEND_URL ?? 'https://hireadda.in';
-  const vendorUrl = `${base}/vendors/${vendor.slug}`;
-  const jobRef = args.jobTitle ? ` for "${args.jobTitle}"` : '';
+  // Their page opens only while listed (LISTED: switch on, not hidden, company verified)
+  const listed =
+    vendor.isPublic && !vendor.hiddenByAdminAt && Boolean(vendor.user.companyProfile?.isVerified);
+  const vendorUrl = listed ? `${base}/vendors/${vendor.slug}` : null;
+  // The company profile's Contact section holds the marketplace switch (the
+  // page scrolls to the `focus` element id: ContactSection's block)
+  const marketplaceUrl = `${base}/employer/profile?section=contact&focus=vendor-marketplace`;
+  const jobRef = args.jobTitle ? ` while looking at your job "${args.jobTitle}"` : '';
   const { vendorContactRevealedEmail } = await import('../templates/email/vendor');
   const tmpl = vendorContactRevealedEmail({
     vendorName: vendor.businessName,
     jobTitle: args.jobTitle,
     vendorUrl,
+    marketplaceUrl,
     settingsUrl: `${base}/employer/settings?tab=notifications`,
   });
   await notificationService.send({
     userId: employer.id,
-    title: 'A recruitment partner viewed your contact details',
-    message: `${vendor.businessName} accessed your contact details${jobRef} and may reach out to help you hire.`,
+    title: 'A recruitment partner connected with your company',
+    message: `${vendor.businessName} unlocked your company's contact details${jobRef} and may reach out to help you hire.`,
     category: 'vendor_contact_revealed',
-    link: vendorUrl,
+    link: vendorUrl ?? marketplaceUrl,
     channels: ['in_app', 'email', 'fcm', 'web_push'],
     emailOptions: {
       to: employer.email,

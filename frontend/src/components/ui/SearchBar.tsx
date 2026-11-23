@@ -20,10 +20,10 @@ import {
   Briefcase,
   MapPin,
   Building2,
-  Sparkles,
   Trash2,
   ArrowRight,
   CornerDownLeft,
+  Wrench,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { markWords, matchRank } from '@/lib/search-highlight';
@@ -112,7 +112,7 @@ type NavigableItem = {
 
 const TYPE_ICONS: Record<SuggestionType, typeof Briefcase> = {
   job_title: Briefcase,
-  skill: Sparkles,
+  skill: Wrench,
   company: Building2,
   location: MapPin,
 };
@@ -793,7 +793,7 @@ export default function SearchBar({
                   )}
                   {seededSuggestions.map((item) => {
                     const idx = flatIndexCounter++;
-                    const Icon = item.category === 'skill' ? Sparkles : Briefcase;
+                    const Icon = item.category === 'skill' ? Wrench : Briefcase;
                     return (
                       <button
                         key={`seeded-${item.text}`}

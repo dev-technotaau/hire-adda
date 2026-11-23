@@ -6,8 +6,8 @@ import {
   GitMerge,
   ListChecks,
   Loader2,
-  Sparkles,
   XCircle,
+  CalendarPlus,
 } from 'lucide-react';
 import Card from '@/components/ui/Card';
 import {
@@ -96,7 +96,7 @@ export function OverviewCards({
         value={t.live}
         note={`of ${fmtNum(t.entries)} entries in ${fmtNum(data.lists.length)} lists`}
       />
-      <Stat icon={Sparkles} label="New in the last 7 days" value={t.addedThisWeek} />
+      <Stat icon={CalendarPlus} label="New in the last 7 days" value={t.addedThisWeek} />
       <Stat
         icon={XCircle}
         label="Rejected"

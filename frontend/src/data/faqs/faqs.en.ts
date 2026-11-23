@@ -318,7 +318,7 @@ export const FAQS_EN: FaqEntry[] = [
     ],
     question: 'How do I contact WhatsApp support?',
     answer:
-      'Plans that include WhatsApp Support — Candidate Premium (₹199), Employer Standard (₹499), Employer Premium (₹999), CV Pro (₹3999), Assisted Hiring (₹1499), and Vendor Connect (₹199/mo) — get access to our dedicated WhatsApp support number: +91 80540 50551 (https://wa.me/918054050551). Available Mon-Sat, 9 AM – 9 PM IST. Premium / Priority tiers receive faster responses (typically within 30 minutes); standard tier replies within a few hours. The number is surfaced on your dashboard once you subscribe.',
+      'Plans that include WhatsApp Support — Candidate Premium (₹199), Employer Standard (₹499), Employer Premium (₹999), CV Pro (₹3999), Assisted Hiring (₹1499), and Vendor Connect (₹499 every 15 days) — get access to our dedicated WhatsApp support number: +91 80540 50551 (https://wa.me/918054050551). Available Mon-Sat, 9 AM – 9 PM IST. Premium / Priority tiers receive faster responses (typically within 30 minutes); standard tier replies within a few hours. The number is surfaced on your dashboard once you subscribe.',
   },
   {
     id: 'candidate-applications-track',
@@ -592,10 +592,19 @@ export const FAQS_EN: FaqEntry[] = [
     category: 'employers',
     audiences: ['employer'],
     pageContexts: ['pricing-employer', 'dashboard-employer'],
-    keywords: ['bulk download', 'download cvs', 'export cvs', 'enterprise feature'],
+    keywords: [
+      'bulk download',
+      'download cvs',
+      'export cvs',
+      'export resumes',
+      'enterprise feature',
+    ],
     question: 'How does bulk CV download work?',
+    // As the code does it (22 Nov 2026): employer.controller bulkExportResumes /
+    // bulkExportCandidates and jobs/data-export.worker. An export uses no CV
+    // unlocks; a resume ZIP needs each candidate's contact open already.
     answer:
-      'CV Enterprise plans unlock bulk download. Search the CV database with your filters → check candidates (max 100 per export) → click "Download CVs as ZIP". Each PDF in the ZIP is the candidate\'s most-recent resume + a structured profile summary. Each downloaded CV consumes one CV-unlock from your quota (Enterprise plans have unlimited unlocks). Downloads are logged for audit; the candidate sees a notification "Your CV was downloaded by Acme Corp".',
+      'Bulk download is part of CV Enterprise. In Find Candidates or your saved candidates, tick the people you want and use the bar that appears: "Export Resumes" sends up to 100 resumes as one ZIP, and "Export" sends up to 1,000 profiles as a spreadsheet (XLSX). Both are prepared in the background and emailed to you as a download link that works for 7 days. Exporting does not use CV unlocks. A resume carries contact details, though, so everyone in a resume export must already be unlocked, have applied to one of your open jobs, or have come to you through Assisted Hiring; "Unlock" on the same bar unlocks the rest, at 1 CV unlock each from your plan. In the spreadsheet, people you have not unlocked show "Locked" for email and phone. Candidates with no resume on file are left out of the ZIP, and the email says how many. Every export is logged for audit.',
   },
   {
     id: 'employer-application-export',
@@ -628,6 +637,22 @@ export const FAQS_EN: FaqEntry[] = [
       'Visit /vendors (public directory) and filter by specialisation, location, industry, team size, and verification status. Click any vendor for their full profile + past placements. Use "Send hiring requirement" to share role details — the vendor sees it in their lead inbox and contacts you within 24 hours typically. Sharing a requirement is free; you only pay if you sign a contract directly with the vendor (no platform fee).',
   },
   {
+    id: 'employer-vendor-marketplace',
+    category: 'employers',
+    audiences: ['employer'],
+    pageContexts: ['dashboard-employer'],
+    keywords: [
+      'recruitment agencies',
+      'vendors contact me',
+      'vendor marketplace',
+      'opt out',
+      'stop vendors',
+    ],
+    question: 'Can recruitment agencies contact my company?',
+    answer:
+      'Yes, unless you turn it off. Recruitment agencies on Vendor Connect can find your company in their employer marketplace, which shows your company name, logo, industry, location, size, website, a short about and your open jobs. Your contact person, email and phone stay hidden until an agency spends an employer connect on your company, and only agencies with a verified company and a vendor profile can. You\'re notified each time one does, with a link to the agency\'s profile. To leave the marketplace, open Company Profile → Contact and turn off "Let recruitment vendors find and contact your company".',
+  },
+  {
     id: 'employer-multi-location',
     category: 'employers',
     audiences: ['employer'],
@@ -649,7 +674,7 @@ export const FAQS_EN: FaqEntry[] = [
     keywords: ['vendor', 'recruitment agency', 'staffing', 'consultant', 'agency'],
     question: 'What is Vendor Connect and who is it for?',
     answer:
-      'Vendor Connect is an employer add-on for recruitment agencies, staffing partners, and independent recruiters who source candidates on behalf of multiple client companies. Register as an employer (or sign in to your existing employer account) and subscribe to Vendor Connect for ₹199/month (auto-renewed) from the employer pricing page. You get listed in our public Vendor Directory, receive routed hiring leads from companies that match your specialisations, and unlock the vendor hub at /employer/vendor. The plan is monthly and you can cancel anytime.',
+      "Vendor Connect is an employer add-on for recruitment agencies, staffing partners, and independent recruiters who source candidates on behalf of multiple client companies. Register as an employer (or sign in to your existing employer account) and subscribe to Vendor Connect for ₹499 every 15 days (auto-renewed) from the employer pricing page. You can browse every employer on Hire Adda in the employer marketplace at /employer/vendor/employers, and each 15-day cycle brings 30 employer connects: one connect unlocks an employer's contact details for good. Once your company is verified and your vendor profile is live, you're listed in our public Vendor Directory and receive routed hiring leads from companies that match your specialisations. Everything lives in the vendor hub at /employer/vendor, and you can cancel anytime.",
   },
   {
     id: 'vendor-receive-leads',
@@ -659,7 +684,23 @@ export const FAQS_EN: FaqEntry[] = [
     keywords: ['leads', 'requirements', 'inbox', 'opportunities'],
     question: 'How do I receive hiring leads?',
     answer:
-      'After subscribing to Vendor Connect on your employer account, open the vendor hub at /employer/vendor and configure your "Specialisations" (e.g. IT, BFSI, healthcare), service locations, and industries. When companies search "Find Recruitment Partners" with criteria that match yours, you appear in the directory. Companies can then send you a hiring requirement directly — it lands in your lead inbox at /employer/vendor/leads with full role details and contact info to follow up. You can also browse the hiring job board at /employer/vendor/jobs, which lists other employers\' open roles with their contact details so you can pitch candidates proactively.',
+      'Two ways. Leads that come to you: set up your vendor profile at /employer/vendor/profile with your specialisations (e.g. IT, BFSI, healthcare), service locations and industries. When companies search "Find Recruitment Partners" with criteria that match yours, you appear in the directory and they can send you a hiring requirement directly. It lands in your lead inbox at /employer/vendor/leads with full role details and their contact info, and costs no connect. Employers you go to: the employer marketplace at /employer/vendor/employers lists every employer on Hire Adda, hiring or not, and the job board at /employer/vendor/jobs lists their open roles. Spend one employer connect to unlock an employer\'s contact person, email and phone; it stays unlocked, so their other jobs cost nothing more.',
+  },
+  {
+    id: 'vendor-employer-connects',
+    category: 'vendors',
+    audiences: ['vendor'],
+    pageContexts: ['pricing', 'pricing-detail', 'dashboard-employer'],
+    keywords: [
+      'employer connects',
+      'connect credits',
+      'unlock employer',
+      'employer contact',
+      'marketplace',
+    ],
+    question: 'What are employer connects?',
+    answer:
+      'Employer connects are the credits Vendor Connect uses to unlock employers. The employer marketplace at /employer/vendor/employers shows every employer on Hire Adda, but their contact person, email and phone stay hidden until you connect. One connect unlocks an employer for good: opening them again, from the marketplace or any of their jobs on the job board, costs nothing. Each 15-day cycle brings 30 connects. Unused ones lapse when the cycle ends instead of carrying over, and the number left shows on the marketplace, the job board and Billing → Credits. A connect is never spent on an employer without an email or phone. To connect you need a verified company and a vendor profile, and the employer is told which agency connected.',
   },
   {
     id: 'vendor-priority-leads',
@@ -679,7 +720,7 @@ export const FAQS_EN: FaqEntry[] = [
     keywords: ['public profile', 'directory', 'browse vendors', 'searchable'],
     question: 'Where is my agency profile shown publicly?',
     answer:
-      'Active subscribers appear in the public /vendors directory (browsable by anyone, indexed by Google) with a dedicated profile page at /vendors/{slug} showing your specialisations, locations, team size, and (optionally) testimonials. Edit your public profile at /employer/vendor/profile — changes are live within minutes after our content moderation review.',
+      'Active subscribers whose company is verified appear in the public /vendors directory (browsable by anyone, indexed by Google) with a dedicated profile page at /vendors/{slug} showing your specialisations, locations, team size, and (optionally) testimonials. Edit your public profile at /employer/vendor/profile — changes are live within minutes after our content moderation review.',
   },
   {
     id: 'vendor-cancel',
@@ -689,7 +730,7 @@ export const FAQS_EN: FaqEntry[] = [
     keywords: ['cancel subscription', 'auto-renew', 'unsubscribe', 'monthly'],
     question: 'How do I cancel Vendor Connect?',
     answer:
-      'Open Billing → Subscriptions → Vendor Connect → "Cancel auto-renew". Your access continues until the end of the current billing period (30 days from purchase) and then lapses — you stop receiving new leads but historical data is retained. You can resubscribe anytime; existing profile data is preserved between subscriptions.',
+      'Open Billing → Subscriptions → Vendor Connect → "Cancel auto-renew". Your access continues until the end of the 15-day cycle you\'ve paid for and then lapses: you stop receiving new leads, and unused employer connects lapse with it (they never carry over). Employers you\'ve connected with stay connected, so their contact details come back without a new connect when you resubscribe. Your profile data and history are kept between subscriptions.',
   },
   {
     id: 'vendor-onboarding',
@@ -699,7 +740,7 @@ export const FAQS_EN: FaqEntry[] = [
     keywords: ['onboarding', 'setup', 'registration', 'getting started'],
     question: 'What does the vendor onboarding process look like?',
     answer:
-      "Register as an employer (or sign in to your existing employer account) → subscribe to Vendor Connect (₹199/month) from the employer pricing page → complete your vendor profile at /employer/vendor/profile (specialisations, service locations, industries, team size, sample placements) → submit for verification — billing starts once you're approved (typically 1-2 business days). After approval, you appear in the public /vendors directory and start receiving routed leads at /employer/vendor/leads. You can pause your listing anytime from the vendor hub at /employer/vendor without cancelling the subscription.",
+      'Register as an employer (or sign in to your existing employer account) → verify your company at /employer/verification (usually decided within 2 days) → subscribe to Vendor Connect (₹499 every 15 days) from the employer pricing page → complete your vendor profile at /employer/vendor/profile (specialisations, service locations, industries, team size). Only verified companies can set up a vendor profile, because it is listed publicly, and you need both to connect with employers. Once it is live, you appear in the public /vendors directory, start receiving routed leads at /employer/vendor/leads, and can connect with employers from the marketplace at /employer/vendor/employers. You can pause your listing anytime from the vendor hub at /employer/vendor without cancelling the subscription.',
   },
   {
     id: 'vendor-multiple-clients',
@@ -743,7 +784,7 @@ export const FAQS_EN: FaqEntry[] = [
     keywords: ['gst', 'tax', 'invoice', 'inclusive', 'hsn'],
     question: 'Is GST included in the price?',
     answer:
-      'Yes — all plans listed are inclusive of 18% GST. A tax invoice with HSN code 998314 is generated automatically after payment and emailed to you. Invoices are also available anytime from Billing → Invoices and can be downloaded as PDF. For B2B GSTIN claims, add your company GSTIN in Billing → Tax Details before checkout — it appears on every subsequent invoice.',
+      'Yes — all plans listed are inclusive of 18% GST. A tax invoice with HSN code 998314 is generated automatically after payment and emailed to you. Invoices are also available anytime from Billing → Invoices and can be downloaded as PDF. For input tax credit, tick "Get a GST invoice" at checkout and add your company GSTIN: the invoice carries it. A refund comes with a credit note against the invoice.',
   },
   {
     id: 'billing-payment-methods',
@@ -773,7 +814,7 @@ export const FAQS_EN: FaqEntry[] = [
     keywords: ['auto-renew', 'recurring', 'mandate', 'autopay', 'subscription'],
     question: 'Do you support recurring payments?',
     answer:
-      'Yes — Vendor Connect (₹199/month) is auto-renewed monthly via Razorpay eMandate (cards) or UPI AutoPay (UPI). Other plans support optional auto-renew on the same window. You can cancel auto-renew anytime from Billing → Subscriptions; cancellation stops future charges immediately and your access continues till the current cycle ends.',
+      'Yes — Vendor Connect (₹499 every 15 days) auto-renews every 15 days via Razorpay eMandate (cards) or UPI AutoPay (UPI). Other plans support optional auto-renew on the same window. You can cancel auto-renew anytime from Billing → Subscriptions; cancellation stops future charges immediately and your access continues till the current cycle ends.',
   },
   {
     id: 'billing-upgrade-mid-cycle',
@@ -793,7 +834,7 @@ export const FAQS_EN: FaqEntry[] = [
     keywords: ['enterprise', 'custom quote', 'sales', 'contact sales', 'volume'],
     question: 'How do I get a custom quote for CV Enterprise?',
     answer:
-      'Click "Contact Sales" on the CV Enterprise card or visit /billing/quote. Fill in your team size, expected CV unlock volume, and any compliance requirements (DPDP, custom MSA, on-prem deployment). Our sales team responds within 1 business day with a tailored proposal. Custom plans typically include unlimited search results, multi-seat sharing, bulk CV download, dedicated CSM, and SLA-backed dedicated support.',
+      'Click "Contact Sales" on the CV Enterprise card or visit /billing/quote. Fill in your team size, expected CV unlock volume, and any compliance requirements (DPDP, custom MSA, on-prem deployment). Our sales team responds within 1 business day with a tailored proposal. Custom plans typically include a custom search quota, multi-seat sharing, bulk CV download, dedicated CSM, and SLA-backed dedicated support.',
   },
   {
     id: 'billing-currency-fx',
@@ -823,7 +864,7 @@ export const FAQS_EN: FaqEntry[] = [
     keywords: ['gstin', 'company gst', 'b2b invoice', 'input tax credit'],
     question: 'Can I add my company GSTIN to invoices for input tax credit?',
     answer:
-      'Yes — Billing → Tax Details → enter your 15-digit GSTIN before checkout. Past invoices can be reissued with the GSTIN by contacting support@hireadda.in within 30 days of the invoice date. Once reissued the original invoice is voided in our records and the new invoice (same number, GSTIN added) is sent. Standard ITC rules apply — consult your CA for eligibility.',
+      'Yes. At checkout, tick "Get a GST invoice" and pick or add your GSTIN, the legal name it is registered under and your registered address (they are saved under Billing → Payment Methods → Billing addresses). The invoice then carries your GSTIN: IGST if your GSTIN is outside Punjab, CGST + SGST in Punjab. A Vendor Connect subscription\'s renewal invoices carry it too. For a past invoice, open it in Billing → Invoices and choose "Request a GST invoice": we cancel it with a credit note and issue a new invoice with your GSTIN, usually within a working day. GST rules allow this until 30 November after the invoice\'s financial year. Standard ITC rules apply — check eligibility with your CA.',
   },
   {
     id: 'billing-promo-coupon',

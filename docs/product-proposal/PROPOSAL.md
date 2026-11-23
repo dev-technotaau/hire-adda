@@ -11,6 +11,11 @@
 > - **Final selection to joining day:** C5.
 > - **Chat, voice and video calls inside Hire Adda:** C6.
 > - **The eight gaps found in the code:** G1–G8. These are messaging, consent before contact, invite to apply, auto-close, responsiveness signal, scam warnings, translated interface, and joining and no-show tracking.
+> - **Your eleven findings from Reddit (added 20 Nov 2026):** R1–R9. Table 4 maps each finding to its entry. Two findings also extend existing entries: reliable status (G4, C4, C5) and scam resistance (G6). Finding 11 (employer type and "Hiring for") is mostly built already; R9 covers what's missing.
+> - **Employer plan extensions (added 20 Nov 2026):** these are P1–P3.
+>   - **P1:** choose how many of a plan to buy (1, 2 or 3), with volume discounts and longer use, for job posts and CV plans.
+>   - **P2:** combo plans that join a job plan and a CV plan, each part with its own quantity.
+>   - **P3:** a full custom-offer builder for CV Enterprise.
 >
 > **How it was put together.**
 >
@@ -26,7 +31,7 @@
 >
 > **Gaps in the evidence.** Reddit, X and app-store reviews mostly blocked automated reading, and the session's web-search allowance ran out near the end. User sentiment therefore comes from surveys, complaint sites, review aggregators and the press (see Appendix D).
 
-Hire Adda should make trust and closure free for every user and charge only for features whose results a buyer can see. The research is lopsided: **93% of Indian job seekers have met suspicious offers and 51% cannot tell a real recruiter from a scammer** ([CXOToday](https://cxotoday.com/research/indeed-report-job-scams-erode-trust-as-50-of-indian-job-seekers-struggle-to-spot-real-recruiters/)), **61% of freshers rarely or never hear back** after applying ([CXOToday](https://cxotoday.com/others/the-first-job-hurdle-why-70-of-young-jobseekers-say-the-hunt-has-gotten-harder/)), and candidates read any fee for a job, a contact or a status update as the mark of a scam. In-platform chat with verified employers, a consent step before contact details move, scam warnings where contact leaves the platform, automatic closure of untouched applications, earned responsiveness badges and a Hindi interface therefore belong in the free tier. Premium should sell outcomes instead: for candidates, a ledger of what Premium did, capped auto-apply on Hire Adda's own jobs and interview preparation built from each job's requirements, at today's **₹199 for 30 days plus a new ₹499 90-day pass** (Naukri Pro is ₹999 for one month); for employers, the pipeline after the application (interviews with in-platform video, offers accepted on the platform, notice-period check-ins and a free re-opening when a hire does not join), with **contact credits spent only when a candidate says yes** and a new **₹2,999 Hiring Desk plan** for small firms filling several roles. Everything except calling is light database work; calling is a bandwidth problem, held down by browser-to-browser calls, a self-hosted relay capped at a few dozen sessions, standard-definition video, one-to-one calls only and no recording. Free trust fixes can ship within weeks, chat, consent, invites and the interview step in months 1–3, and calls, selection-to-joining, auto-apply and prep in months 3–5, with DPDP readiness due before the core duties apply on 13 May 2027. Twelve owner decisions gate the build, chief among them when unlock credits are spent, how far the call relay may stretch, and whether auto-apply is on by default for employers.
+Hire Adda should make trust and closure free for every user and charge only for features whose results a buyer can see. The research is lopsided: **93% of Indian job seekers have met suspicious offers and 51% cannot tell a real recruiter from a scammer** ([CXOToday](https://cxotoday.com/research/indeed-report-job-scams-erode-trust-as-50-of-indian-job-seekers-struggle-to-spot-real-recruiters/)), **61% of freshers rarely or never hear back** after applying ([CXOToday](https://cxotoday.com/others/the-first-job-hurdle-why-70-of-young-jobseekers-say-the-hunt-has-gotten-harder/)), and candidates read any fee for a job, a contact or a status update as the mark of a scam. In-platform chat with verified employers, a consent step before contact details move, scam warnings where contact leaves the platform, automatic closure of untouched applications, earned responsiveness badges and a Hindi interface therefore belong in the free tier. Premium should sell outcomes instead: for candidates, a ledger of what Premium did, capped auto-apply on Hire Adda's own jobs and interview preparation built from each job's requirements, at today's **₹199 for 30 days plus a new ₹499 90-day pass** (Naukri Pro is ₹999 for one month); for employers, the pipeline after the application (interviews with in-platform video, offers accepted on the platform, notice-period check-ins and a free re-opening when a hire does not join), with **contact credits spent only when a candidate says yes** and a new **₹2,999 Hiring Desk plan** for small firms filling several roles. Everything except calling is light database work; calling is a bandwidth problem, held down by browser-to-browser calls, a self-hosted relay capped at a few dozen sessions, standard-definition video, one-to-one calls only and no recording. Free trust fixes can ship within weeks, chat, consent, invites and the interview step in months 1–3, and calls, selection-to-joining, auto-apply and prep in months 3–5, with DPDP readiness due before the core duties apply on 13 May 2027. Nineteen owner decisions gate the build, chief among them when unlock credits are spent, how far the call relay may stretch, and whether auto-apply is on by default for employers.
 
 _Reading guide._
 
@@ -34,6 +39,8 @@ _Reading guide._
   - _C1–C6 and G1–G8 answer the fourteen asks the owner named._
   - _F1–F3 add premium value and pricing._
   - _D1–D5 cover accessibility, inclusion, trust and safety, retention and DPDP._
+  - _R1–R9 answer the eleven findings from your own Reddit reading; Table 4 maps each one._
+  - _P1–P3 extend the employer plans: quantity, combos and custom Enterprise offers._
 - _Table 3 lists what changes in features Hire Adda already has._
 - _"Today" lines were read from the code on 20 Nov 2026._
 - _All Hire Adda prices are INR and include tax._
@@ -43,76 +50,98 @@ _Reading guide._
   - _C: call-relay sizing;_
   - _D: the limits of the evidence._
 
-## Twenty-two proposals on one page
+## Thirty-four proposals on one page
 
 Effort: **S** is up to one developer-week, **M** two to four weeks, **L** one to three months. VPS risk: **Low** is bounded database work, **Medium** is bursty jobs or extra memory, **High** is sustained bandwidth.
 
 **Table 1. Every proposal, where it sits and what it costs to build**
 
-| ID  | Proposal                                  | Free tier gets                                                                              | Paid placement and new prices (incl. tax)                                                                                   | Effort      | VPS risk    |
-| --- | ----------------------------------------- | ------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- | ----------- | ----------- |
-| C1  | Auto-apply on Hire Adda's own jobs        | A review-and-send queue, 5 a day                                                            | Candidate Premium (₹199/30 days; new ₹499/90 days): automatic sending, up to 10 a day                                       | M           | Low         |
-| C2  | Personalisation                           | Candidates: every feed and alert control. Employers: saved views, 3 message templates       | Standard: knock-outs with delayed declines, stage labels. Premium, Hiring Desk, CV Pro: talent rediscovery                  | M           | Low         |
-| C3  | Interview preparation                     | Interview-day card, prep guides, verified interview experiences                             | Premium: job-specific prep pack, private practice recorder, Hindi question sets; optional AI feedback under a monthly quota | M + content | Low         |
-| C4  | Interview step                            | Slots, reminders, confirm or reschedule, outcome deadline, on every job plan                | Standard: rounds, scorecards, video. Premium: one walk-in drive per job; Hiring Desk: unlimited; new add-on ₹499 per drive  | L (core M)  | Low–Medium  |
-| C5  | Selection, offer, acceptance, joining day | Decision step, in-platform offer, accept or decline, offer check code, joining confirmation | Standard and up: notice-period tracker, check-ins, dropout-risk flag                                                        | M–L         | Low         |
-| C6  | Chat, voice and video calls               | Chat and voice on every plan; always free for candidates                                    | Video (one-to-one, SD): Standard, Premium, Hiring Desk, CV Pro, Enterprise                                                  | L           | Medium–High |
-| G1  | In-platform messaging                     | Threads, scam checks, report and block                                                      | Higher daily caps on new threads by plan                                                                                    | M           | Low–Medium  |
-| G2  | Consent before contact                    | The candidate decides on every contact request                                              | Credits spent only on acceptance in every paid plan; new Contact pack ₹499 for 50 accepted contacts                         | M           | Low         |
-| G3  | Invite to apply                           | Receiving invites                                                                           | Standard 25 a job, Premium 100 a job, Hiring Desk 300 a month, CV Lite 100, CV Pro 300                                      | S–M         | Low         |
-| G4  | Auto-closing untouched applications       | All of it                                                                                   | None                                                                                                                        | S–M         | Low–Medium  |
-| G5  | Responsiveness signal                     | All of it; earned, never sold                                                               | None                                                                                                                        | S           | Low         |
-| G6  | Scam warnings where the risk is           | All of it; never paid                                                                       | None                                                                                                                        | S–M         | Low         |
-| G7  | Translated interface                      | Hindi, then Bengali, Marathi, Tamil, Telugu                                                 | None                                                                                                                        | L           | Medium      |
-| G8  | Joining and no-show tracking              | Capture of every outcome                                                                    | Standard: per-job rates. Premium, Hiring Desk: trends and Joining Cover                                                     | M           | Low         |
-| F1  | Premium that proves its value             | Weekly summary; viewers by industry                                                         | Premium: viewer names, results ledger, quiet-month extension                                                                | S–M         | Low         |
-| F2  | New plans and add-ons                     | None                                                                                        | Premium 90 ₹499; Hiring Desk ₹2,999/30 days; Walk-in Drive ₹499; Contact pack ₹499                                          | S–M         | None        |
-| F3  | Public salary pages                       | All of it                                                                                   | None                                                                                                                        | M           | Low–Medium  |
-| D1  | Accessibility to WCAG 2.2 AA              | All of it                                                                                   | None                                                                                                                        | M           | None        |
-| D2  | Inclusion fields and filters              | All of it                                                                                   | None                                                                                                                        | M           | None        |
-| D3  | Trust and safety beyond warnings          | All of it, including an "ID verified" signal for every verified candidate                   | None                                                                                                                        | M           | Low         |
-| D4  | Retention                                 | All of it                                                                                   | Premium ledger (F1)                                                                                                         | S–M         | Low         |
-| D5  | DPDP readiness                            | Compliance for all                                                                          | None                                                                                                                        | M           | Low         |
+| ID  | Proposal                                              | Free tier gets                                                                              | Paid placement and new prices (incl. tax)                                                                                   | Effort      | VPS risk    |
+| --- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- | ----------- | ----------- |
+| C1  | Auto-apply on Hire Adda's own jobs                    | A review-and-send queue, 5 a day                                                            | Candidate Premium (₹199/30 days; new ₹499/90 days): automatic sending, up to 10 a day                                       | M           | Low         |
+| C2  | Personalisation                                       | Candidates: every feed and alert control. Employers: saved views, 3 message templates       | Standard: knock-outs with delayed declines, stage labels. Premium, Hiring Desk, CV Pro: talent rediscovery                  | M           | Low         |
+| C3  | Interview preparation                                 | Interview-day card, prep guides, verified interview experiences                             | Premium: job-specific prep pack, private practice recorder, Hindi question sets; optional AI feedback under a monthly quota | M + content | Low         |
+| C4  | Interview step                                        | Slots, reminders, confirm or reschedule, outcome deadline, on every job plan                | Standard: rounds, scorecards, video. Premium: one walk-in drive per job; Hiring Desk: unlimited; new add-on ₹499 per drive  | L (core M)  | Low–Medium  |
+| C5  | Selection, offer, acceptance, joining day             | Decision step, in-platform offer, accept or decline, offer check code, joining confirmation | Standard and up: notice-period tracker, check-ins, dropout-risk flag                                                        | M–L         | Low         |
+| C6  | Chat, voice and video calls                           | Chat and voice on every plan; always free for candidates                                    | Video (one-to-one, SD): Standard, Premium, Hiring Desk, CV Pro, Enterprise                                                  | L           | Medium–High |
+| G1  | In-platform messaging                                 | Threads, scam checks, report and block                                                      | Higher daily caps on new threads by plan                                                                                    | M           | Low–Medium  |
+| G2  | Consent before contact                                | The candidate decides on every contact request                                              | Credits spent only on acceptance in every paid plan; new Contact pack ₹499 for 50 accepted contacts                         | M           | Low         |
+| G3  | Invite to apply                                       | Receiving invites                                                                           | Standard 25 a job, Premium 100 a job, Hiring Desk 300 a month, CV Lite 100, CV Pro 300                                      | S–M         | Low         |
+| G4  | Auto-closing untouched applications                   | All of it                                                                                   | None                                                                                                                        | S–M         | Low–Medium  |
+| G5  | Responsiveness signal                                 | All of it; earned, never sold                                                               | None                                                                                                                        | S           | Low         |
+| G6  | Scam warnings where the risk is                       | All of it; never paid                                                                       | None                                                                                                                        | S–M         | Low         |
+| G7  | Translated interface                                  | Hindi, then Bengali, Marathi, Tamil, Telugu                                                 | None                                                                                                                        | L           | Medium      |
+| G8  | Joining and no-show tracking                          | Capture of every outcome                                                                    | Standard: per-job rates. Premium, Hiring Desk: trends and Joining Cover                                                     | M           | Low         |
+| F1  | Premium that proves its value                         | Weekly summary; viewers by industry                                                         | Premium: viewer names, results ledger, quiet-month extension                                                                | S–M         | Low         |
+| F2  | New plans and add-ons                                 | None                                                                                        | Premium 90 ₹499; Hiring Desk ₹2,999/30 days; Walk-in Drive ₹499; Contact pack ₹499                                          | S–M         | None        |
+| F3  | Public salary pages                                   | All of it                                                                                   | None                                                                                                                        | M           | Low–Medium  |
+| D1  | Accessibility to WCAG 2.2 AA                          | All of it                                                                                   | None                                                                                                                        | M           | None        |
+| D2  | Inclusion fields and filters                          | All of it                                                                                   | None                                                                                                                        | M           | None        |
+| D3  | Trust and safety beyond warnings                      | All of it, including an "ID verified" signal for every verified candidate                   | None                                                                                                                        | M           | Low         |
+| D4  | Retention                                             | All of it                                                                                   | Premium ledger (F1)                                                                                                         | S–M         | Low         |
+| D5  | DPDP readiness                                        | Compliance for all                                                                          | None                                                                                                                        | M           | Low         |
+| R1  | Updates that matter, on both sides                    | All of it                                                                                   | Premium candidates' and Premium jobs' instant alerts keep their speed                                                       | M           | Low         |
+| R2  | Fresh, honest listings (no ghost or stale jobs)       | All of it                                                                                   | None                                                                                                                        | M           | Low         |
+| R3  | Hiring status on every job card and page              | All of it                                                                                   | None                                                                                                                        | S–M         | Low         |
+| R4  | Application progress candidates can see               | All of it; never sold                                                                       | Premium keeps its standing among applicants (bands)                                                                         | S–M         | Low         |
+| R5  | Fresher-fair matching, ranking and alerts             | All of it                                                                                   | None                                                                                                                        | M           | Low         |
+| R6  | A fit-ranked applicant queue that explains its order  | The queue and the explanation, on every plan                                                | Breakdown and hiring priorities stay Standard and up                                                                        | M           | Low         |
+| R7  | Precise targeting, fewer careless applications        | Pre-apply check, application caps, must-haves                                               | Knock-outs and the job coach stay Standard and up                                                                           | M           | Low         |
+| R8  | A hiring pipeline that never loses anyone             | List, notes and the needs-action inbox                                                      | Board view, tags and mentions: Standard and up; team analytics: Enterprise                                                  | M–L         | Low         |
+| R9  | Who is really hiring: employer type and "Hiring for"  | All of it                                                                                   | None                                                                                                                        | S–M         | Low         |
+| P1  | Quantity with volume pricing (job posts and CV plans) | None                                                                                        | Standard, Premium, CV Lite and CV Pro: ×2 at 10% off, ×3 at 15% off, with a longer window to use them                       | S–M         | None        |
+| P2  | Combo plans: a job plan plus a CV plan                | None                                                                                        | Four combos at 10% off the pair, each part bought 1–3 times                                                                 | M           | None        |
+| P3  | Custom-offer builder for CV Enterprise                | None                                                                                        | A super-admin tool covering usage, features, team, price, payment and renewal terms, versions and approvals                 | M–L         | None        |
 
 **Table 2. What each plan gains, against the nearest rival price** (sources in Appendix B; rival employer prices are mostly quoted before GST, Hire Adda's include it, so the real gap is wider than shown)
 
-| Plan                       | Price (incl. tax)                    | What it gains                                                                                                                                                                                                                                               | Nearest rival price                                                                                                                   |
-| -------------------------- | ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| Candidate Free             | ₹0                                   | Chat and calls with verified employers, consent before contact, invites, closure on every application, responsiveness badges, scam warnings, Hindi interface, feed and alert controls, apply queue (5 a day), interview-day card and guides, weekly summary | Apna, Cutshort, Indeed: free                                                                                                          |
-| Candidate Premium          | ₹199 / 30 days (unchanged)           | Auto-apply (up to 10 a day), job-specific prep packs, viewer names and results ledger, quiet-month extension, first message to the recruiter after shortlisting (in-app)                                                                                    | Naukri Pro ₹999 / month; LinkedIn Premium Career about ₹1,400–1,900 / month (unconfirmed)                                             |
-| Candidate Premium 90 (new) | ₹499 / 90 days                       | Same as Premium, one-time, no renewal                                                                                                                                                                                                                       | Naukri Pro ₹1,999 / 3 months; iimjobs Pro ₹2,000 / 6 months                                                                           |
-| Employer Free              | ₹0                                   | Chat and voice with applicants, interview scheduling and reminders, decision step, offers, joining confirmation, closure                                                                                                                                    | Naukri free post: 7 days, 50 applications (reported); LinkedIn: one free post at a time                                               |
-| Standard                   | ₹499 / job (unchanged)               | Video interviews, rounds and scorecards, 25 invites, knock-outs with delayed declines, notice-period tracker; its 10 unlocks become 10 accepted contacts                                                                                                    | Naukri Hot Vacancy ₹1,650 + GST; apna from about ₹699                                                                                 |
-| Premium                    | ₹999 / 3 jobs (unchanged)            | One walk-in drive per job, 100 invites per job, Joining Cover, talent rediscovery, 20 accepted contacts, hiring trends                                                                                                                                      | foundit ₹2,400 for 3 posts (unconfirmed); Naukri SMB ₹2,500 + GST / 30 days, 2 posts                                                  |
-| Hiring Desk (new)          | ₹2,999 / 30 days                     | Up to 10 live jobs with Premium features, 3 team seats, 100 accepted contacts, 300 invites, unlimited walk-in drives, video, Joining Cover                                                                                                                  | WorkIndia ₹2,350 / 30 days, one active job; Shine ₹4,999 / 30 days, 3 posts (unconfirmed); Naukri SMB ₹4,950 + GST / 60 days, 5 posts |
-| CV Lite                    | ₹1,999 / 15 days (unchanged)         | 200 accepted contacts (charged on acceptance), 100 invites, chat and voice                                                                                                                                                                                  | Resdex Lite ₹4,000 for 100 views (unconfirmed)                                                                                        |
-| CV Pro                     | ₹3,999 / 30 days (unchanged)         | 500 accepted contacts, 300 invites, video, rediscovery                                                                                                                                                                                                      | Resdex Lite ₹10,500 for 300 views; LinkedIn Recruiter Lite about ₹8,260 / month (reported)                                            |
-| CV Enterprise              | Custom                               | Joining analytics across teams, team-wide templates and stage labels, custom limits                                                                                                                                                                         | Resdex and LinkedIn Recruiter by quote                                                                                                |
-| Walk-in Drive add-on (new) | ₹499 / drive                         | Slots, tokens, reminders, check-in and attendance for Free and Standard jobs                                                                                                                                                                                | WorkIndia charged ₹50 per call received (2022, dated)                                                                                 |
-| Contact pack add-on (new)  | ₹499 / 50 accepted contacts, 30 days | More accepted contacts for job-plan employers                                                                                                                                                                                                               | CV Lite works out at about ₹10 a contact                                                                                              |
-| Assisted Hiring            | ₹1,499 / 7 days (unchanged)          | CVs shared only after each candidate consents                                                                                                                                                                                                               | Cutshort Assisted: 8.33% of CTC on hire                                                                                               |
+| Plan                             | Price (incl. tax)                                                             | What it gains                                                                                                                                                                                                                                               | Nearest rival price                                                                                                                   |
+| -------------------------------- | ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Candidate Free                   | ₹0                                                                            | Chat and calls with verified employers, consent before contact, invites, closure on every application, responsiveness badges, scam warnings, Hindi interface, feed and alert controls, apply queue (5 a day), interview-day card and guides, weekly summary | Apna, Cutshort, Indeed: free                                                                                                          |
+| Candidate Premium                | ₹199 / 30 days (unchanged)                                                    | Auto-apply (up to 10 a day), job-specific prep packs, viewer names and results ledger, quiet-month extension, first message to the recruiter after shortlisting (in-app)                                                                                    | Naukri Pro ₹999 / month; LinkedIn Premium Career about ₹1,400–1,900 / month (unconfirmed)                                             |
+| Candidate Premium 90 (new)       | ₹499 / 90 days                                                                | Same as Premium, one-time, no renewal                                                                                                                                                                                                                       | Naukri Pro ₹1,999 / 3 months; iimjobs Pro ₹2,000 / 6 months                                                                           |
+| Employer Free                    | ₹0                                                                            | Chat and voice with applicants, interview scheduling and reminders, decision step, offers, joining confirmation, closure                                                                                                                                    | Naukri free post: 7 days, 50 applications (reported); LinkedIn: one free post at a time                                               |
+| Standard                         | ₹499 / job (unchanged)                                                        | Video interviews, rounds and scorecards, 25 invites, knock-outs with delayed declines, notice-period tracker; its 10 unlocks become 10 accepted contacts                                                                                                    | Naukri Hot Vacancy ₹1,650 + GST; apna from about ₹699                                                                                 |
+| Premium                          | ₹999 / 3 jobs (unchanged)                                                     | One walk-in drive per job, 100 invites per job, Joining Cover, talent rediscovery, 20 accepted contacts, hiring trends                                                                                                                                      | foundit ₹2,400 for 3 posts (unconfirmed); Naukri SMB ₹2,500 + GST / 30 days, 2 posts                                                  |
+| Hiring Desk (new)                | ₹2,999 / 30 days                                                              | Up to 10 live jobs with Premium features, 3 team seats, 100 accepted contacts, 300 invites, unlimited walk-in drives, video, Joining Cover                                                                                                                  | WorkIndia ₹2,350 / 30 days, one active job; Shine ₹4,999 / 30 days, 3 posts (unconfirmed); Naukri SMB ₹4,950 + GST / 60 days, 5 posts |
+| CV Lite                          | ₹1,999 / 15 days (unchanged)                                                  | 200 accepted contacts (charged on acceptance), 100 invites, chat and voice                                                                                                                                                                                  | Resdex Lite ₹4,000 for 100 views (unconfirmed)                                                                                        |
+| CV Pro                           | ₹3,999 / 30 days (unchanged)                                                  | 500 accepted contacts, 300 invites, video, rediscovery                                                                                                                                                                                                      | Resdex Lite ₹10,500 for 300 views; LinkedIn Recruiter Lite about ₹8,260 / month (reported)                                            |
+| CV Enterprise                    | Custom                                                                        | Joining analytics across teams, team-wide templates and stage labels, custom limits                                                                                                                                                                         | Resdex and LinkedIn Recruiter by quote                                                                                                |
+| Walk-in Drive add-on (new)       | ₹499 / drive                                                                  | Slots, tokens, reminders, check-in and attendance for Free and Standard jobs                                                                                                                                                                                | WorkIndia charged ₹50 per call received (2022, dated)                                                                                 |
+| Contact pack add-on (new)        | ₹499 / 50 accepted contacts, 30 days                                          | More accepted contacts for job-plan employers                                                                                                                                                                                                               | CV Lite works out at about ₹10 a contact                                                                                              |
+| Assisted Hiring                  | ₹1,499 / 7 days (unchanged)                                                   | CVs shared only after each candidate consents                                                                                                                                                                                                               | Cutshort Assisted: 8.33% of CTC on hire                                                                                               |
+| Quantity packs (new pricing, P1) | ×2 at 10% off, ×3 at 15% off; e.g. 3 Standard posts ₹1,272, 3 CV Lite ₹5,097  | A chooser on every plan card and pricing page, and up to 45 or 60 days to use the credits                                                                                                                                                                   | foundit ₹5,000 for 10 posts; Resdex Lite ₹10,500 for 300 views against ₹4,000 for 100 (unconfirmed)                                   |
+| Combos (new, P2)                 | A job plan plus a CV plan at 10% off the pair; e.g. Standard + CV Lite ₹2,248 | One checkout, each part with its own quantity                                                                                                                                                                                                               | Naukri SMB ₹2,500 + GST / 30 days with 2 posts and 60 CV views; Shine ₹4,999 / 30 days with 3 posts and 100 views (unconfirmed)       |
 
 **Table 3. What changes in features Hire Adda already has** (improvements, not new products)
 
-| Today                                                                                            | What changes                                                                                           | Entry              |
-| ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------ | ------------------ |
-| Contact access and CV unlocks reveal phone and email as soon as the employer pays                | A contact request the candidate accepts; the credit is spent only on acceptance                        | G2                 |
-| Premium's "Call or WhatsApp HR" and "recruiter contact when shortlisted" hand over phone numbers | In-app call and chat; current buyers keep the old way until their plan ends                            | C6, G1, decision 3 |
-| Rejection reason is optional and goes one application at a time                                  | Reasons from a list, polite bulk declines after two working days, undo before sending                  | G4, C2             |
-| Applications wait in Applied or Viewed for ever                                                  | Digest nudges at 7 and 14 days, a neutral closure at 21                                                | G4                 |
-| The Verified badge needs Premium plus an ID check                                                | Employers see an "ID verified" signal on every ID-verified candidate for free; the Premium badge stays | D3, decision 11    |
-| Profile Boost and top visibility are sold with no proof of what they did                         | A results ledger and a free extra month after a quiet month                                            | F1                 |
-| Candidates see only a count of profile views                                                     | Viewers by industry free; by company name in Premium                                                   | F1                 |
-| Salary insights sit inside the candidate's analytics                                             | Public salary pages built only from disclosed pay                                                      | F3                 |
-| Job alerts and the daily digest                                                                  | Alert intensity per channel, "not interested" feeding alerts, hide applied and seen jobs               | C2                 |
-| "Did you apply on X?" on external jobs                                                           | A "heard back from X?" follow-up at day 21                                                             | G4                 |
-| Assisted Hiring emails CVs to the employer                                                       | Only after each candidate consents                                                                     | G2                 |
-| The "never pay" warning lives on the Security page                                               | Warnings on jobs, in apply, at contact reveal, in chat, with offers and invites                        | G6                 |
-| Open-to-work status, profile visibility and blocked companies                                    | Presets that also set alert volume; employed candidates visible only to verified employers             | C2, D4             |
-| Custom date and time pickers (arrow keys already work)                                           | Typed entry and a full keyboard and screen-reader pass                                                 | D1                 |
-| Uploaded résumés stored at public file URLs                                                      | Streamed through the API, as verification documents have been since 25 Oct 2026                        | D5 (Phase 0)       |
-| Walk-in details are text on the job                                                              | A walk-in drive manager: slots, tokens, check-in, attendance                                           | C4                 |
-| Selected, Offered and Hired are bare statuses                                                    | A decision step, an in-platform offer, acceptance and joining confirmation                             | C5                 |
+| Today                                                                                                                                 | What changes                                                                                                                                             | Entry              |
+| ------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ |
+| Contact access and CV unlocks reveal phone and email as soon as the employer pays                                                     | A contact request the candidate accepts; the credit is spent only on acceptance                                                                          | G2                 |
+| Premium's "Call or WhatsApp HR" and "recruiter contact when shortlisted" hand over phone numbers                                      | In-app call and chat; current buyers keep the old way until their plan ends                                                                              | C6, G1, decision 3 |
+| Rejection reason is optional and goes one application at a time                                                                       | Reasons from a list, polite bulk declines after two working days, undo before sending                                                                    | G4, C2             |
+| Applications wait in Applied or Viewed for ever                                                                                       | Digest nudges at 7 and 14 days, a neutral closure at 21                                                                                                  | G4                 |
+| The Verified badge needs Premium plus an ID check                                                                                     | Employers see an "ID verified" signal on every ID-verified candidate for free; the Premium badge stays                                                   | D3, decision 11    |
+| Profile Boost and top visibility are sold with no proof of what they did                                                              | A results ledger and a free extra month after a quiet month                                                                                              | F1                 |
+| Candidates see only a count of profile views                                                                                          | Viewers by industry free; by company name in Premium                                                                                                     | F1                 |
+| Salary insights sit inside the candidate's analytics                                                                                  | Public salary pages built only from disclosed pay                                                                                                        | F3                 |
+| Job alerts and the daily digest                                                                                                       | Alert intensity per channel, "not interested" feeding alerts, hide applied and seen jobs                                                                 | C2                 |
+| "Did you apply on X?" on external jobs                                                                                                | A "heard back from X?" follow-up at day 21                                                                                                               | G4                 |
+| Assisted Hiring emails CVs to the employer                                                                                            | Only after each candidate consents                                                                                                                       | G2                 |
+| The "never pay" warning lives on the Security page                                                                                    | Warnings on jobs, in apply, at contact reveal, in chat, with offers and invites                                                                          | G6                 |
+| Open-to-work status, profile visibility and blocked companies                                                                         | Presets that also set alert volume; employed candidates visible only to verified employers                                                               | C2, D4             |
+| Custom date and time pickers (arrow keys already work)                                                                                | Typed entry and a full keyboard and screen-reader pass                                                                                                   | D1                 |
+| Uploaded résumés stored at public file URLs                                                                                           | Streamed through the API, as verification documents have been since 25 Oct 2026                                                                          | D5 (Phase 0)       |
+| Walk-in details are text on the job                                                                                                   | A walk-in drive manager: slots, tokens, check-in, attendance                                                                                             | C4                 |
+| Selected, Offered and Hired are bare statuses                                                                                         | A decision step, an in-platform offer, acceptance and joining confirmation                                                                               | C5                 |
+| Consultancies fill a "Client Company" field; jobs show "{Client} via {Agency}"; only the company page says "Staffing agency"          | A "Hiring for" field (required for agencies, or "confidential client"), a type chip on every card, client confirmation, a "direct employers only" filter | R9                 |
+| "No longer accepting applications" appears only on a closed job's own page                                                            | One status chip on every card, page, alert and email, with the Apply button following it                                                                 | R3                 |
+| The application page shows its status and history                                                                                     | A stage tracker with "what happens next, and by when"                                                                                                    | R4                 |
+| Matching reads skills, target role and degree                                                                                         | It also reads certifications, project technologies, field of study and internships                                                                       | R5                 |
+| Best-match sort with reasons                                                                                                          | A review queue and a "how this list is ordered" panel, Premium tie-break included                                                                        | R6                 |
+| Applicant lists with filters, sorting, export and bulk actions                                                                        | Notes, tags, @mentions, a board view and a needs-action inbox                                                                                            | R8                 |
+| A 1–3 quantity stepper appears only at checkout: full price per unit, one shared 15- or 30-day window                                 | A chooser on every plan card and pricing page, volume discounts and longer use-by windows                                                                | P1                 |
+| CV Enterprise offers set only price, validity, unlocks, seats and expiry, and their plan always copies CV Enterprise's fixed features | A full offer builder: usage, features, team, payment and renewal terms, versions and approvals                                                           | P3                 |
 
 ## Scams and silence decide where the paywall goes
 
@@ -305,6 +334,11 @@ That way, pods still on the old code never read a value they don't know. An empl
 
 **Build.** A one-line "Hire Adda and genuine employers never charge you" on every job, with a stronger panel on risky patterns (work from home, part-time "tasks", data entry, overseas, unverified or brand-new employers). Warnings in the apply flow for unverified employers, at every contact reveal, inside chat on pattern hits (G1), with every offer (code check, C5) and with interview invites (no fees for training, uniforms or "processing"). A "check a recruiter" lookup by phone or email that returns verified, registered, unknown or blocked, rate-limited against harvesting. Fee language held for review at job submission. Agent-posted overseas jobs must show the agent's eMigrate registration. Reporters hear the outcome, and every warning links the 1930 helpline and cybercrime.gov.in ([RTI Wiki](https://righttoinformation.wiki/cyber/online-job-scam)). WhatsApp templates gain a "Hire Adda never asks for money" line as they are re-approved.
 
+Added from your Reddit findings:
+
+- **A trust card on every job and company page:** verification status, time on Hire Adda, the responsiveness band (G5), the employer type (R9) and reports acted on.
+- **Payment-request flags at every way a fee can arrive:** the job text at submission, chat (G1), offers (C5) and interview invites (C4). Each flag offers one-tap reporting, and the reporter hears the outcome.
+
 **Placement.** Free for everyone, never paid.
 
 **Effort and VPS risk.** S for the warnings, M for the lookup and chat checks. Low.
@@ -332,6 +366,466 @@ That way, pods still on the old code never read a value they don't know. An empl
 **Placement.** Capture free; per-job rates in Standard; trends and Joining Cover in Premium and Hiring Desk.
 
 **Effort and VPS risk.** M. Low.
+
+## Your eleven findings from Reddit, one entry each
+
+You read Reddit threads on 20 Nov 2026 and brought back eleven things candidates and employers say a job portal should do. The research above backs each of them. Where an entry already covered a finding it is extended; the rest get new entries, R1–R9. "Today" lines were read from the code on 20 Nov 2026.
+
+**Table 4. Where each finding is answered**
+
+| #   | Your finding                                                                                                                   | Answered in                                                                                        |
+| --- | ------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------- |
+| 1   | Visibility and meaningful updates on both sides: jobs, applications, profiles                                                  | R1 (new); F1 weekly summary; G5 responsiveness                                                     |
+| 2   | Ghost, stale and hard-to-find jobs                                                                                             | R2 (new); G5                                                                                       |
+| 3   | A reliable workflow and accurate status                                                                                        | R3 and R4 (new); G4 closure; C4 interview step; C5 selection; G8 tracking                          |
+| 4   | Job cards and pages saying clearly whether the job still takes applications, is filled or is closed                            | R3 (new)                                                                                           |
+| 5   | Application progress candidates can see                                                                                        | R4 (new)                                                                                           |
+| 6   | Scam resistance, trust cues, reporting, flags on payment requests                                                              | G6 (now with a trust card and payment flags everywhere); G1 message checks; D3; C5 offer check; R9 |
+| 7   | Fairer access for freshers in recommendations, matching, ranking and alerts, using the onboarding choice and the whole profile | R5 (new); D2 fresher job fields                                                                    |
+| 8   | A fit-based applicant queue for employers, with an explanation of the ranking                                                  | R6 (new)                                                                                           |
+| 9   | Help employers target roles precisely; discourage indiscriminate applications                                                  | R7 (new); C1 caps; C2 knock-outs                                                                   |
+| 10  | A reliable workflow for large applicant pools, losing track of no one                                                          | R8 (new); G4                                                                                       |
+| 11  | Employer type on job and company cards and pages; a "Hiring for" field for staffing firms                                      | R9 (mostly built today)                                                                            |
+
+### R1. Updates that matter, on both sides
+
+**Problem.** Silence is the top theme in candidate resentment, and only 55% of candidates get even an automated thank-you ([Survale](https://survale.com/2025-candidate-experience-cande-benchmark-research-key-statistics/)). 61% of Indian freshers rarely or never hear back ([CXOToday](https://cxotoday.com/others/the-first-job-hurdle-why-70-of-young-jobseekers-say-the-hunt-has-gotten-harder/)). Yet irrelevant pushes drive uninstalls beyond about two a day ([MoEngage](https://info.moengage.com/hubfs/Retention%20Benchmark%20reports/e-commerce-app-india-report_final.pdf)). Users want fewer updates that mean more (your finding 1).
+
+**Today.**
+
+- Candidates are notified on every status change, including "Viewed", and get daily digests and job alerts.
+- Employers get new-applicant notifications and digests.
+- Premium adds instant alerts on both sides.
+- Each event goes out on its own. There is no single "what changed" timeline, and some updates carry little meaning.
+
+**Build.** One "Updates" timeline per person, fed only by events that change what the reader can do next.
+
+- **Candidates** hear about:
+  - shortlisting, an interview proposed or changed, a decision, an offer;
+  - their job being filled or closed, and what that means for their application;
+  - the job's requirements edited after they applied, with the new score;
+  - an application closing in 3 days, or the employer extending its review;
+  - an invite, a message, and profile views by employer type (F1).
+- **Employers** hear about:
+  - applicants waiting over 3 days (a count) and a strong new applicant;
+  - a candidate who withdrew, accepted or declined, or an invite accepted;
+  - an interview confirmed or missed;
+  - a job about to expire with unreviewed applicants;
+  - a reply.
+
+Every update says what happened, what it means, and what comes next and by when.
+
+Noise rules:
+
+- "Viewed" folds into the next real update and the digest, and is never its own push.
+- At most one push per thread an hour.
+- Quiet hours apply, and per-channel intensity follows C2.
+
+Employers see "profile updated N days ago" and which sections changed since they last looked.
+
+**Placement.** Free on both sides. The instant alerts sold in Candidate Premium and the employer Premium plan keep their speed.
+
+**Effort and VPS risk.** M. Low: the events already exist, the timeline is a read model, and batching cuts sends.
+
+### R2. Fresh, honest listings: no ghost or stale jobs
+
+**Problem.** 34% of job seekers check when a job was first posted, and 27% avoid repeatedly reposted roles ([Resume Builder](https://www.resumebuilder.com/ghost-jobs/)). Ontario now makes postings disclose whether the vacancy is real ([Hicks Morley](https://hicksmorley.com/2025/12/16/new-year-new-rules-ontario-job-posting-requirements-take-effect-january-1-2026/)). No Indian measure exists, but candidates name stale listings among their top complaints (your finding 2).
+
+**Today.**
+
+- Direct jobs expire with their plan: 7, 15 or 30 days.
+- External jobs are re-read from careers sites. They close only when the site shows them gone, never because a source is silent (your rule). A paused external job shows "temporarily unavailable".
+- Cards show how old a posting is.
+- Missing:
+  - a "last confirmed hiring" date;
+  - tracking of reposted jobs;
+  - a way for candidates to say a job is filled.
+
+**Build.**
+
+- **"Last confirmed" on every job.** For external jobs, it's the date the careers site last showed it. For direct jobs, it's the employer's last action on the job, or a one-tap "still hiring" answer.
+- **Direct jobs ask the employer "still hiring?"** at days 7 and 14, with three answers: yes, filled, or paused. If there's no answer and no activity for 14 days, the job shows "Not reviewing applications" and drops in search. It is never hidden, and one tap restores it.
+- **Reposts.** A job reposted with the same title, company and place within 60 days, with no hire or shortlist, shows "Reposted" and counts against responsiveness (G5). Repeated reposts go to staff review.
+- **"Is this still open?" reports from candidates.** Answers like "told it's filled" or "no one replies" feed a review queue. They never close a job on their own.
+- **Search.** An "Actively hiring" filter and a freshness boost in ranking. "Hard to find" jobs, the 20–25k on companies' own sites, carry the same status and appear in alerts.
+
+**Placement.** Free.
+
+**Effort and VPS risk.** M. Low: a nightly pass and no extra crawling.
+
+### R3. Hiring status on every job card and page
+
+**Problem.** Candidates can't tell whether applying still makes sense, and an Apply button on a dead job costs trust (your findings 3 and 4).
+
+**Today.**
+
+- A closed or expired job's own page tells candidates it is "no longer accepting applications", and so does the page of a removed public job.
+- A paused external job says "temporarily unavailable".
+- Cards show no status, and a filled job is simply "closed".
+- The `JobPost` statuses are OPEN, CLOSED, EXPIRED, PAUSED, DRAFT and PENDING_REVIEW. Off-platform hires are already recorded.
+
+**Build.** One status chip, the same everywhere: cards, the job page, saved jobs, applications, alerts and emails. The statuses:
+
+- "Accepting applications", with "closes in N days" in the last 3 days;
+- "Actively reviewing" (from G5);
+- "Not reviewing applications" (R2);
+- "Applications paused";
+- "Position filled", once a hire is recorded on or off the platform;
+- "Closed" and "Expired";
+- for external jobs: "Open on the company site, last checked <date>".
+
+How it behaves:
+
+- The Apply button follows the status. On a closed job it is replaced by the reason and "similar open jobs".
+- A status change reaches everyone who saved or applied (R1).
+- Search leaves filled and closed jobs out by default, behind a "show closed" switch. Closed pages stay up for search engines, as now.
+- A job's status flows down to its applications (G4), so the two never disagree.
+
+**Placement.** Free.
+
+**Effort and VPS risk.** S–M. Low.
+
+### R4. Application progress candidates can see
+
+**Problem.** Silence is candidates' top complaint ([Survale](https://survale.com/2025-candidate-experience-cande-benchmark-research-key-statistics/)). iimjobs sells "application status" inside its paid Pro plan ([iimjobs FAQ](https://iimjobs.com/faq)), which candidates read as charging for something that should be free (your findings 3 and 5).
+
+**Today.** Each application's page shows its status, its history, the rejection reason when the employer gives one, and a withdraw button.
+
+**Build.**
+
+- **A stage tracker** on every application and in the applications list: Applied, Reviewed, Shortlisted, Interview, Decision, Offer, Joined, each with its date.
+- **"What happens next, and by when"**, using G4's 21-day closure, C4's deadlines and the employer's usual response time (G5).
+- **Honest wording.** "Reviewed on <date>" replaces a bare "Viewed". "Not yet reviewed (this employer usually replies within 3 days)" shows while waiting.
+- **External applications** get the candidate's own tracker: "Applied on the company site", then "heard back?".
+- **No counts or rank, ever.** Premium keeps its standing among applicants, as bands.
+
+**Placement.** Free, never sold.
+
+**Effort and VPS risk.** S–M. Low.
+
+### R5. Fresher-fair matching, ranking and alerts
+
+**Problem.** 72% of Indian freshers say entry-level roles demand experience, and 61% rarely or never hear back ([CXOToday](https://cxotoday.com/others/the-first-job-hurdle-why-70-of-young-jobseekers-say-the-hunt-has-gotten-harder/)). Freshers are also the group most exposed to scams. Matching must read a fresher's whole profile (your finding 7).
+
+**Today.**
+
+- Onboarding asks "Fresher / Experienced" and skips the experience steps for freshers.
+- Matching treats a fresher as 0 years, with "Open to freshers" as a reason, and the Match Coach suggests marking yourself a fresher.
+- A profile with neither a target role nor skills is capped at 40, so "fresher" alone doesn't make every fresher job a strong match.
+- Matching reads skills, target role, highest degree and the job's degree requirement. It ignores evidence freshers usually have, all of which the profile already stores:
+  - certifications;
+  - the technologies in their projects;
+  - field of study or specialisation;
+  - internships.
+- The job coach already tells employers "Open it to freshers too".
+
+**Build.**
+
+- **Count fresher evidence:**
+  - project technologies and certification names count as skills, weighted below listed skills and shown as "from your projects";
+  - field of study is matched against the job's field;
+  - internships count as capped experience.
+- **No phantom experience gaps.** A 0–1-year or "freshers welcome" job never shows an experience gap to a fresher.
+- **Mislabelled entry-level jobs.** A job marked entry level that asks for 2+ years is flagged to the employer before publishing: "Entry-level jobs asking 2+ years reach few freshers". It is not sent to freshers as a strong match.
+- **A monthly fairness check.** Compare the score spread of fresher and experienced profiles with similar skills. Adjust the scoring, never the 70% alert line, if freshers sit unfairly low.
+- **Onboarding** has freshers add a target role and their top skills before finishing, the two inputs that lift the cap, with quick-add from their education.
+- **Fresher filters and fields:** "Freshers welcome", "Paid internship", "Training provided", with pay and exact location shown (D2). Employers get a "Freshers welcome" switch on the job.
+
+**Placement.** Free.
+
+**Effort and VPS risk.** M. Low: features are worked out when profiles are indexed.
+
+### R6. A fit-ranked applicant queue that explains its order
+
+**Problem.** Only 26% of candidates trust AI to evaluate them fairly ([Gartner](https://www.gartner.com/en/newsroom/press-releases/2025-07-31-gartner-survey-shows-just-26-percent-of-job-applicants-trust-ai-will-fairly-evaluate-them)). Meanwhile 34% of recruiters spend up to half their week filtering junk applications ([Greenhouse](https://www.greenhouse.com/newsroom/an-ai-trust-crisis-70-of-hiring-managers-trust-ai-to-make-faster-and-better-hiring-decisions-only-8-of-job-seekers-call-it-fair)). A ranking helps only if both sides understand it (your finding 8).
+
+**Today.**
+
+- Applicant lists sort by best match (free), oldest or newest.
+- Every applicant shows a match score, the top reasons and the main gap.
+- Standard adds the full breakdown and hiring priorities. The CV search says "Ordered by the job's priorities".
+- Among equally good fits, Premium candidates come first ("matched first"), and nothing on the list says so.
+
+**Build.**
+
+- **A review queue:** one applicant at a time in fit order, with the breakdown, screening answers and CV.
+  - One-key actions: shortlist, decline with a reason, keep in mind, next.
+  - Progress shown as "12 of 48 reviewed".
+- **A "How this list is ordered" panel on every ranked list.** It explains:
+  - the score's parts and their weights, in plain words;
+  - the job's hiring priorities;
+  - the tie-break, including that Premium candidates lead equally good fits (decision 13);
+  - what is never used: gender, age, religion, caste, photo and disability. Audits found bias where declared gender fed matching ([IZA](https://ideas.repec.org/p/iza/izadps/dp17245.html)).
+- **The same honesty for candidates:** "Employers see applicants ordered by fit to the job's requirements; among equal fits, Premium members may come first."
+
+**Placement.** The queue and the explanation are on every plan. The breakdown and priorities stay Standard and up.
+
+**Effort and VPS risk.** M. Low.
+
+### R7. Precise targeting and fewer careless applications
+
+**Problem.** Applicants per job in India have more than doubled since 2022, and over half of recruiters who find hiring harder blame AI-written applications ([Storyboard18](https://www.storyboard18.com/digital/ai-generated-job-applications-add-to-hiring-challenges-in-india-report-88724.htm)). Greenhouse customers averaged 222 applications per opening, about three times 2021 ([Fortune](https://fortune.com/2025/11/18/hiring-job-seekers-recruiters-talent-acquisition-ai-doom-loop-application-technology/)). Applicant-tracking vendors now ship per-candidate limits ([Ashby](https://docs.ashbyhq.com/application-limits)). (Your finding 9.)
+
+**Today.**
+
+- Screening questions, must-have skills and match scores shown to candidates on every job.
+- The job coach (Standard) shows what rules people out and what to change.
+
+**Build.**
+
+- **For employers:**
+  - Requirements split into must-have and nice-to-have, with knock-out screening answers (C2).
+  - A pre-publish check for vague titles ("Executive": say the actual role), a level that doesn't match the experience asked for, and missing pay.
+  - An optional "who this job is not for" line.
+  - An optional minimum match. Applications below it go to a separate "Below your bar" tab with polite, delayed closure (G4). It never blocks anyone from applying (decision 15).
+  - A per-job quality summary: the share of applicants who meet every must-have. When that share is low, the coach suggests sharpening the job.
+- **For candidates:**
+  - A one-screen check before applying under 40% or without a must-have: "This job asks for X and Y, which your profile doesn't show". They can apply anyway or update their profile first.
+  - A daily application cap shared with auto-apply (C1), plus repeat-apply limits per company.
+
+**Placement.**
+
+- Free: the pre-apply check, caps, must-haves and the minimum-match tab.
+- Standard and up: knock-outs and the coach.
+
+**Effort and VPS risk.** M. Low.
+
+### R8. A hiring pipeline that never loses anyone
+
+**Problem.** Employers face hundreds of applicants per opening ([Fortune](https://fortune.com/2025/11/18/hiring-job-seekers-recruiters-talent-acquisition-ai-doom-loop-application-technology/)), and candidates' top complaint is silence ([Survale](https://survale.com/2025-candidate-experience-cande-benchmark-research-key-statistics/)). A recruiter needs to see at a glance who is waiting and what's next (your finding 10).
+
+**Today.**
+
+- Per-job applicant lists with statuses, filters, sorting, export and bulk actions.
+- Saved candidates and talent pools, both with notes.
+- Team roles and an activity log.
+- Missing:
+  - notes or tags on an application;
+  - a board view;
+  - a "needs action" view;
+  - reminders.
+- The database's `interviewNotes` field is unused.
+
+**Build.**
+
+- **Two views per job:** a board by stage (the statuses, with C2's custom labels) and a list. Applicants move by drag or in bulk, with undo.
+- **Private team notes and tags on every application.** @mention a teammate to notify them. Each applicant has an activity history: who did what, and when.
+- **A needs-action inbox across all jobs,** with G4's timers visible ("closes in 6 days"). It lists:
+  - the applicants who have waited longest;
+  - interviews without an outcome;
+  - offers about to expire;
+  - joining dates coming up.
+- **Duplicates.** One person who applied to several of your jobs shows once, with every application.
+- **Already proposed elsewhere:** saved views (C2), keyboard shortcuts in the queue (R6), and CSV export as today.
+- **No limbo.** Every applicant always has a next step or a closure (G4). Notes are kept 12 months after the job closes, like threads (D5).
+
+**Placement.**
+
+- Every plan: the list, notes and the needs-action inbox. These produce the closures candidates need.
+- Standard and up: the board, tags, mentions and team activity.
+- Enterprise: analytics across teams.
+
+**Effort and VPS risk.** M–L. Low.
+
+### R9. Who is really hiring: employer type and "Hiring for"
+
+**Problem.** Fee-charging "consultancies" and impersonation of big brands are the most reported Indian job-scam patterns ([CXOToday](https://cxotoday.com/research/indeed-report-job-scams-erode-trust-as-50-of-indian-job-seekers-struggle-to-spot-real-recruiters/); [Apna](https://apna.co/career-central/how-apna-detects-blocks-fake-recruiters/)). Candidates also blame consultancies for spam calls after they apply ([Business Today](https://www.businesstoday.in/latest/trends/story/linkedin-naukri-nothing-short-of-horror-frustrated-job-seeker-on-how-job-platforms-in-2025-are-sucking-soul-460167-2025-01-09)). Candidates should always see who is actually hiring (your finding 11).
+
+**Today: mostly built.**
+
+- **Employer type.** At onboarding, employers say whether they hire for themselves or for clients (`CompanyProfile.hiringType`: DIRECT or CONSULTANCY), and whether they are a company or an individual. Settings can change both.
+- **The client field.** Consultancies see a "Client Company" field on the job post and edit forms (`JobPost.clientCompanyName`).
+- **Where it shows:**
+  - Job cards and job pages show "{Client} via {Agency}", with the client as plain text and only the agency linked.
+  - The company page says "Staffing agency".
+  - Confidential jobs hide both names.
+  - Direct employers show nothing extra, as you wanted.
+
+**What's missing, to build.**
+
+- **The field:** rename it "Hiring for" and add help text. Make it required for consultancies, with a "Confidential client" option shown as "Hiring for a confidential client".
+- **A type chip** ("Staffing agency" or "Individual recruiter") on every job card, job page, company card and company page. The company card in listings shows nothing today.
+- **Treat the client name as the agency's claim.**
+  - Show it as "Hiring for {Client}, posted by {Agency} (staffing agency)", never as the employer's own name, and never linked unless the client confirms.
+  - A claimed company can confirm an agency, or block its name from being used ("Not authorised by {Client}").
+  - Staff review agency jobs that name large brands.
+- **A "Direct employers only" filter** in search and alerts.
+- **On every agency job:** "Agencies may not charge candidates any fee" (G6).
+
+**Placement.** Free.
+
+**Effort and VPS risk.** S–M. Low. Most of the data already exists.
+
+## Employer plan extensions: quantity, combos and custom Enterprise offers
+
+Your three asks on 20 Nov 2026:
+
+- choosing how many of a plan to buy, with a discount and more use for buying more;
+- combo plans of a job plan and a CV plan, each part with its own quantity;
+- far more control for the super-admin when building a CV Enterprise offer.
+
+All prices below include tax and are suggestions; decisions 16–19 settle them.
+
+### P1. Buy more, pay less: quantity with volume pricing
+
+**Problem.** Rivals discount packs. foundit sells 1 post for ₹1,000 and 10 for ₹5,000, and Resdex Lite costs ₹4,000 for 100 CV views but ₹10,500 for 300 (both unconfirmed; [Internshala](https://internshala.com/blog/employer-job-posting-cost-comparison/), [Internshala](https://internshala.com/blog/employer-naukri-job-posting-price/)). Small firms filling several roles end up paying again and again under one-job plans with short validity ([WorkIndia](https://www.workindia.in/pricing/); [apna](https://employer-help-centre.apna.co/support/solutions/articles/1060000124688-what-features-do-i-get-in-the-premium-plan-)).
+
+**Today.** Quantity exists, but it's hidden and gives nothing back.
+
+- **Where you can choose it:** the checkout page has a 1–3 stepper for Standard, Premium, CV Lite and CV Pro, with the note "each unit adds the plan's full credits". A "Buy again — add credits" button tops up a plan you already hold. This is the multi-quantity feature from June 2026.
+- **Price:** the unit price times the quantity, with no discount.
+- **Validity:** it doesn't grow. Three Standard posts share one 15-day window, and job live days and seats never multiply.
+- **Visibility:** the public pricing pages and plan cards never show the choice.
+
+**Build.**
+
+- **A quantity chooser (1, 2, 3) everywhere:** every plan card, the pricing pages, the plan page and checkout. It shows the total, the price per unit and the saving, e.g. "3 Standard posts: ₹1,272, ₹424 each, you save ₹225".
+- **Volume pricing:** 10% off for 2 and 15% off for 3 (decision 16), applied before any coupon.
+- **More use for buying more:** the window to use the credits grows with the quantity (decision 17). Each job still stays live for its plan's 15 or 30 days from the day it's posted.
+
+| Plan                                | ×1     | ×2               | ×3                 | Use within (×1 / ×2 / ×3) |
+| ----------------------------------- | ------ | ---------------- | ------------------ | ------------------------- |
+| Standard (1 job post)               | ₹499   | ₹898 (₹449 each) | ₹1,272 (₹424 each) | 15 / 30 / 45 days         |
+| Premium (3 job posts)               | ₹999   | ₹1,798           | ₹2,547             | 30 / 45 / 60 days         |
+| CV Lite (200 unlocks, 500 results)  | ₹1,999 | ₹3,598           | ₹5,097             | 15 / 30 / 45 days         |
+| CV Pro (500 unlocks, 1,500 results) | ₹3,999 | ₹7,198           | ₹10,197            | 30 / 45 / 60 days         |
+
+- **Unchanged rules:**
+  - credits multiply; seats and job live days don't;
+  - the invoice keeps one line with the quantity, and the volume discount goes on that line as a line discount, the way rounding already does;
+  - partial refunds claw back credits in proportion;
+  - upgrades target one unit.
+- **Hiring Desk (F2) still serves continuous hiring across many roles.** Packs are for occasional buyers.
+- **Super-admins set the tiers per plan** in the plan editor, so changing them needs no code.
+
+**Placement.** Standard, Premium, CV Lite and CV Pro. Free plans and the services (Assisted Hiring, Vendor Connect) stay at one unit.
+
+**Effort and VPS risk.** S–M; the quantity machinery already exists. VPS risk: none.
+
+**Code notes.**
+
+- `computePricing` already multiplies before the coupon and GST; it gains the discount step.
+- `MULTI_QUANTITY_PLAN_CODES` (one list in the backend, one in the frontend) stays the allow-list.
+- The use-by window is set when the plan is granted, from the order's quantity.
+- The tiers live on the plan, in an additive column.
+
+### P2. Combo plans: a job plan and a CV plan in one checkout
+
+**Problem.** Employers who post a job usually search CVs for it too, and rivals sell the two together (both unconfirmed; [Internshala](https://internshala.com/blog/employer-job-posting-cost-comparison/)):
+
+- Naukri's ₹2,500-plus-GST 30-day pack carries 2 posts and 60 CV views.
+- Shine's ₹4,999 bundle carries 3 posts and 100 views.
+
+Hire Adda's job plans already include CV unlocks for the job's matches (10 on Standard, 20 on Premium), so a combo extends a path employers already use.
+
+**Today.** One order holds one plan. A job plan and a CV plan are two checkouts, two invoices and no saving.
+
+**Build.**
+
+- **Four combos:** Standard + CV Lite, Standard + CV Pro, Premium + CV Lite and Premium + CV Pro. Each part has its own 1–3 chooser.
+- **Price:** each part at its volume price, then 10% off the pair (decision 18). The total discount never goes above 25%.
+
+| Combo (×1 each)    | Parts         | Combo price | You save |
+| ------------------ | ------------- | ----------- | -------- |
+| Standard + CV Lite | ₹499 + ₹1,999 | ₹2,248      | ₹250     |
+| Standard + CV Pro  | ₹499 + ₹3,999 | ₹4,048      | ₹450     |
+| Premium + CV Lite  | ₹999 + ₹1,999 | ₹2,698      | ₹300     |
+| Premium + CV Pro   | ₹999 + ₹3,999 | ₹4,498      | ₹500     |
+
+With quantities, Premium ×2 + CV Pro ×1 comes to ₹1,798 + ₹3,999 = ₹5,797, then ₹5,217 after the combo discount (13% off list).
+
+- **One checkout:** one payment and one invoice, with a line per part.
+- **Each part behaves exactly as if bought alone:**
+  - it grants its own entitlement and keeps its own validity and rules;
+  - a job part supersedes or stacks like a job plan, and a CV part like a CV plan;
+  - refunds go part by part.
+- **Where combos appear:** the employer pricing page, the auth pages' plan showcase, and checkout (e.g. "Add CV Lite to this job plan and save ₹250").
+
+**Placement.** New combos for anyone buying a job plan or a CV plan.
+
+**Effort and VPS risk.** M. VPS risk: none.
+
+**Code notes.**
+
+- An order holds one plan today. A combo needs a parent "bundle" that groups the part orders under one payment and one invoice, using additive tables and no new enum values on rows live code reads.
+- Razorpay takes one amount, and its confirmation grants each part.
+
+### P3. A full custom-offer builder for CV Enterprise
+
+**Problem.** Enterprises buy by quote everywhere (Resdex, LinkedIn Recruiter; Appendix B). They want ATS integration, fraud control, data and branding. Their complaints are opaque pricing, price rises and renewal pressure from account managers who change at every billing ([Trustpilot](https://www.trustpilot.com/review/naukri.com)). A quote is only as good as what the seller can put in it.
+
+**Today.**
+
+- **The quote flow works end to end:**
+  - a request form;
+  - staff are notified, and the quote is assigned with a response deadline;
+  - the offer is emailed and leads into the normal checkout when accepted;
+  - it expires after 7 days by default, editable per offer.
+- **The offer editor sets six things:** price, validity, CV unlocks, search results (a number or unlimited; built 22 Nov 2026), seats and when the offer expires.
+- **The plan an offer creates is fixed:** it always carries CV Enterprise's fixed feature list plus those unlocks, search results and seats, and it is always a one-time payment.
+- **Custom features and resources go nowhere.** The offer record can store them, but nothing applies them.
+- **Missing:**
+  - templates and versions;
+  - discounts and payment schedules;
+  - renewal terms and top-up rates;
+  - approvals and attached terms.
+
+**Build: the offer builder.**
+
+1. **Start** from a template ("Enterprise 1k", "Enterprise 5k", "Agency", "Bulk hiring"), or clone a previous offer for a renewal.
+2. **Usage:**
+   - CV unlocks;
+   - search results, as a number or unlimited (built 22 Nov 2026);
+   - job posts, with their level and live days;
+   - invites (G3) and accepted contacts (G2);
+   - saved searches with alerts;
+   - bulk CV downloads a month;
+   - API and webhook limits;
+   - Assisted Hiring requests.
+3. **Features:** every employer feature as a switch, grouped into CV search, job matching, team, integrations and support, with limits on the countable ones. The default is everything CV Enterprise has today.
+4. **Team:** seats, optional unlock quotas per seat, default roles, and several branches or brands under one contract.
+5. **Price:**
+   - a list price worked out from the usage chosen (a rate card);
+   - a discount in rupees or percent, with a reason;
+   - the final price, tax-inclusive;
+   - below a per-unit floor price, a second approval is needed (decision 19).
+6. **Payment terms:**
+   - one payment;
+   - monthly, quarterly or annual auto-renewal through the existing subscription engine;
+   - or an annual price paid in instalments.
+
+   The invoice carries a PO number and GSTIN, and validity starts on payment or on a set date.
+
+7. **Renewal terms:**
+   - unused unlocks carry over, up to a set share;
+   - a renewal price lock or a set uplift;
+   - auto-renew on or off;
+   - the existing plan reminders.
+8. **Top-up rate card:** agreed prices for extra unlocks, seats or job posts. The employer can buy these mid-term without a new quote.
+9. **Service:** a named account manager (a staff user), a support response target, an onboarding session and priority verification.
+10. **Terms:** custom terms and attachments, such as the contract and a DPDP data-processing addendum. They are accepted with the offer, with a timestamp and document hash, as offers are in C5.
+11. **Versions and approval:**
+    - an offer can be revised as v2 or v3, keeping the history and showing what changed;
+    - the employer always sees the latest version;
+    - a discount above the threshold, or a price below the floor, needs a second super-admin's approval;
+    - every step is audited.
+12. **The employer's side:**
+    - an offer page with the full breakdown, "request changes" comments, and accept-and-pay;
+    - after purchase, a usage page showing unlocks, searches and downloads by seat, for the employer's admin and for staff;
+    - mid-term changes, such as adding seats or unlocks pro-rated with the existing engine, or extending validity.
+
+The same builder can make custom job-post packs for bulk hirers, not only CV plans.
+
+**Placement.** A super-admin tool for CV Enterprise and other custom deals.
+
+**Effort and VPS risk.** M–L. VPS risk: none.
+
+**Code notes.**
+
+- Build the hidden plan from the offer's own features and resources. `CustomPlanOffer.features` and `resources` exist, but `quote.service.ts` builds the plan from CV Enterprise's fixed list instead.
+- Versions, approvals and payment and renewal terms go in additive columns.
+- Recurring offers reuse the subscription engine.
+- New admin permission keys must be registered before routes use them; an unregistered key crash-looped the 16 Nov deploy.
 
 ## Further moves: premium proof, pricing, access and compliance
 
@@ -422,7 +916,7 @@ That way, pods still on the old code never read a value they don't know. An empl
 
 **Placement.** Compliance, free. **Effort and VPS risk.** M. Low.
 
-## Build in four phases, after twelve decisions
+## Build in four phases, after nineteen decisions
 
 | Phase                        | Window                         | Ship                                                                                                                                                                                                                                                                                                                                           | Depends on                               |
 | ---------------------------- | ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
@@ -431,22 +925,45 @@ That way, pods still on the old code never read a value they don't know. An empl
 | 2. Calls, selection, premium | Months 3–5 (Feb–Apr 2027)      | C6 voice, then video under relay caps; C4 depth (rounds, scorecards, walk-in drives); C5 and G8 with Joining Cover; C1 auto-apply; C3 prep; C2 employer tools; F1 ledger; F2 plans and add-ons; D3; D5 notices, retention, breach runbook and grievance page before 13 May 2027                                                                | Decisions 4–8, 11, 12; a relay load test |
 | 3. Reach and depth           | Months 5–9 (May–Aug 2027)      | G7 four more languages; F3 salary pages; D1 full audit and conformance report; D2 fields and filters; talent rediscovery; joining analytics for Enterprise; D4 open-to-offers mode                                                                                                                                                             | Data from phases 1–2                     |
 
+Your eleven findings fit into the same phases:
+
+| Phase | Entries                                                                                                      |
+| ----- | ------------------------------------------------------------------------------------------------------------ |
+| 0     | R3 status chips, R4 progress tracker, R9 "Hiring for" (all small, and free trust fixes), and G6's trust card |
+| 1     | R1 updates, R2 fresh listings, R5 fresher-fair matching, R7 targeting                                        |
+| 2     | R6 review queue and R8 pipeline, built beside C4 and C5                                                      |
+
+The employer plan extensions fit in as follows:
+
+| Phase | Entries                                                                                                                  |
+| ----- | ------------------------------------------------------------------------------------------------------------------------ |
+| 0     | P1: a quantity chooser on every card and page, volume pricing and longer windows (the quantity machinery already exists) |
+| 1     | P2 combos                                                                                                                |
+| 1–2   | P3, the custom-offer builder: templates, usage, features and approvals first, then payment and renewal terms             |
+
 Phase 0 is free, small and safe, and it starts the two slow clocks: responsiveness bands need 60–90 days of history, and Meta must approve each new event's template (invite, contact request, unread message, interview proposed, reminder, change, decision, offer, offer expiry, joining check-in, walk-in slot, auto-apply summary), once per language. Chat and consent come before calls because calls ride on threads and consent decides who may call. Calls follow a relay load test because they are the only item that can strain the server. DPDP work is spread across phases 1–2 so it lands before 13 May 2027.
 
-| #   | Decision                                                                                                                               | Recommendation                                                                                                                                                                                                                                                                                                                                                                                           | Why it matters                                                       |
-| --- | -------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| 1   | Build order for the interview step, selection step and calling (asked for on 20 Nov 2026)                                              | In phases, starting with the free core                                                                                                                                                                                                                                                                                                                                                                   | Without C4 there is nothing to remind about, prepare for or measure  |
-| 2   | When unlock credits are spent                                                                                                          | On acceptance; rename "unlocks" to "accepted contacts"                                                                                                                                                                                                                                                                                                                                                   | Turns access pricing into outcome pricing; changes plan copy         |
-| 3   | Existing off-platform promises (Premium's "call or WhatsApp HR" and "recruiter contact once shortlisted"; Standard's "contact access") | Move in-app for new purchases; honour current buyers until expiry                                                                                                                                                                                                                                                                                                                                        | Off-platform hand-offs are where scams start                         |
-| 4   | Auto-apply defaults and caps                                                                                                           | On by default per job, with label, filter and off switch; 30 applications a day overall, 10 automatic, 5 in week one                                                                                                                                                                                                                                                                                     | Employers fear volume; candidates want effort saved                  |
-| 5   | Candidate prices and the quiet-month rule                                                                                              | Hold ₹199; add ₹499 for 90 days; adopt the rule                                                                                                                                                                                                                                                                                                                                                          | Cheap passes and visible proof answer "I paid and nothing happened"  |
-| 6   | Employer prices                                                                                                                        | Launch Hiring Desk ₹2,999, Walk-in Drive ₹499 and Contact pack ₹499; hold the rest                                                                                                                                                                                                                                                                                                                       | Captures multi-role small firms without repricing                    |
-| 7   | Video placement, relay ceiling and host                                                                                                | Standard and up; 10 video and 50 audio concurrent relayed sessions; SD; one-to-one; no recording; self-hosted coturn. Cloudflare Realtime's 1,000 GB free monthly allowance would take relay traffic off the VPS ([Fora Soft](https://www.forasoft.com/learn/video-streaming/articles-streaming/turn-bandwidth-calculator)), but it is a paid service beyond that, an exception only the owner can grant | The only item with real infrastructure risk                          |
-| 8   | Responsiveness display                                                                                                                 | Positive bands only; closure (G4) covers the rest                                                                                                                                                                                                                                                                                                                                                        | Negative labels could deter employers from posting                   |
-| 9   | Closure timers                                                                                                                         | 21 days after applying; 30 days after the last interview; one 14-day extension                                                                                                                                                                                                                                                                                                                           | Shorter timers close the loop; longer ones tolerate slow hiring      |
-| 10  | Languages and translators                                                                                                              | Hindi first; staff or a one-off contractor; Hindi WhatsApp templates for top events only                                                                                                                                                                                                                                                                                                                 | Each language multiplies template approvals                          |
-| 11  | Free "ID verified" signal and viewer names                                                                                             | Show ID verification to employers for every verified candidate; name viewing companies to Premium candidates, except for confidential jobs                                                                                                                                                                                                                                                               | Trust signals should not be paywalled; names make Premium verifiable |
-| 12  | DPDP basics and AI scope                                                                                                               | Verify the compression now; fix résumé storage now; adults only for now; 12-month retention for closed threads. No live mock interviewer. Optional AI feedback on practice answers through the existing Gemini integration, under a monthly quota                                                                                                                                                        | Legal exposure, a per-call AI cost, and suspension risk              |
+| #   | Decision                                                                                                                               | Recommendation                                                                                                                                                                                                                                                                                                                                                                                           | Why it matters                                                                                  |
+| --- | -------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| 1   | Build order for the interview step, selection step and calling (asked for on 20 Nov 2026)                                              | In phases, starting with the free core                                                                                                                                                                                                                                                                                                                                                                   | Without C4 there is nothing to remind about, prepare for or measure                             |
+| 2   | When unlock credits are spent                                                                                                          | On acceptance; rename "unlocks" to "accepted contacts"                                                                                                                                                                                                                                                                                                                                                   | Turns access pricing into outcome pricing; changes plan copy                                    |
+| 3   | Existing off-platform promises (Premium's "call or WhatsApp HR" and "recruiter contact once shortlisted"; Standard's "contact access") | Move in-app for new purchases; honour current buyers until expiry                                                                                                                                                                                                                                                                                                                                        | Off-platform hand-offs are where scams start                                                    |
+| 4   | Auto-apply defaults and caps                                                                                                           | On by default per job, with label, filter and off switch; 30 applications a day overall, 10 automatic, 5 in week one                                                                                                                                                                                                                                                                                     | Employers fear volume; candidates want effort saved                                             |
+| 5   | Candidate prices and the quiet-month rule                                                                                              | Hold ₹199; add ₹499 for 90 days; adopt the rule                                                                                                                                                                                                                                                                                                                                                          | Cheap passes and visible proof answer "I paid and nothing happened"                             |
+| 6   | Employer prices                                                                                                                        | Launch Hiring Desk ₹2,999, Walk-in Drive ₹499 and Contact pack ₹499; hold the rest                                                                                                                                                                                                                                                                                                                       | Captures multi-role small firms without repricing                                               |
+| 7   | Video placement, relay ceiling and host                                                                                                | Standard and up; 10 video and 50 audio concurrent relayed sessions; SD; one-to-one; no recording; self-hosted coturn. Cloudflare Realtime's 1,000 GB free monthly allowance would take relay traffic off the VPS ([Fora Soft](https://www.forasoft.com/learn/video-streaming/articles-streaming/turn-bandwidth-calculator)), but it is a paid service beyond that, an exception only the owner can grant | The only item with real infrastructure risk                                                     |
+| 8   | Responsiveness display                                                                                                                 | Positive bands only; closure (G4) covers the rest                                                                                                                                                                                                                                                                                                                                                        | Negative labels could deter employers from posting                                              |
+| 9   | Closure timers                                                                                                                         | 21 days after applying; 30 days after the last interview; one 14-day extension                                                                                                                                                                                                                                                                                                                           | Shorter timers close the loop; longer ones tolerate slow hiring                                 |
+| 10  | Languages and translators                                                                                                              | Hindi first; staff or a one-off contractor; Hindi WhatsApp templates for top events only                                                                                                                                                                                                                                                                                                                 | Each language multiplies template approvals                                                     |
+| 11  | Free "ID verified" signal and viewer names                                                                                             | Show ID verification to employers for every verified candidate; name viewing companies to Premium candidates, except for confidential jobs                                                                                                                                                                                                                                                               | Trust signals should not be paywalled; names make Premium verifiable                            |
+| 12  | DPDP basics and AI scope                                                                                                               | Verify the compression now; fix résumé storage now; adults only for now; 12-month retention for closed threads. No live mock interviewer. Optional AI feedback on practice answers through the existing Gemini integration, under a monthly quota                                                                                                                                                        | Legal exposure, a per-call AI cost, and suspension risk                                         |
+| 13  | Say in the ranking explanation that Premium candidates lead equally good fits                                                          | Yes, to employers and candidates alike                                                                                                                                                                                                                                                                                                                                                                   | A hidden paid ordering would undercut the very explanation users asked for                      |
+| 14  | Direct jobs with no employer activity for 14 days                                                                                      | Show "Not reviewing applications" and lower them in search; never hide them                                                                                                                                                                                                                                                                                                                              | Stale listings are a top complaint, but hiding a job hurts an employer who is away              |
+| 15  | Low-match applications                                                                                                                 | A pre-apply check for candidates and a "Below your bar" tab for employers; never a block                                                                                                                                                                                                                                                                                                                 | Cuts careless applying without shutting anyone out                                              |
+| 16  | Volume discount tiers                                                                                                                  | 10% off for 2 units and 15% off for 3, shown as the price per unit and the saving                                                                                                                                                                                                                                                                                                                        | Rivals already discount packs (foundit, Shine, Resdex); Hire Adda gives nothing for buying more |
+| 17  | What "more use" means when buying several                                                                                              | A longer window to use the credits (15, 30, 45 days; or 30, 45, 60), never bonus credits                                                                                                                                                                                                                                                                                                                 | Fixes "all three posts within 15 days"; bonus credits would complicate refunds and clawbacks    |
+| 18  | Combo discount, and how it combines with coupons                                                                                       | 10% off a combo, stacking with volume discounts up to 25% in all; coupons don't stack (checkout applies whichever saves more)                                                                                                                                                                                                                                                                            | One rule employers can follow, and it protects margin                                           |
+| 19  | How far a super-admin can discount alone                                                                                               | Up to 20% off the rate card without approval; beyond that, or below a set floor, a second super-admin approves                                                                                                                                                                                                                                                                                           | Custom deals need room, but not unchecked                                                       |
 
 ## Conclusion
 

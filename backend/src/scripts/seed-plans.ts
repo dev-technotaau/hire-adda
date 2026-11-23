@@ -27,7 +27,7 @@ import { disconnectPrisma } from '../config/prisma';
 
 /** What a job-posting plan's CV unlocks are for (its plan page shows it under the feature) */
 const JOB_PLAN_CV_UNLOCKS =
-  "Unlock the contact details of candidates who match your live jobs, on each job's page: 1 CV unlock each. Searching the whole CV database is part of the CV Database plans.";
+  "Unlock the contact details of candidates who match your live jobs, on each job's page or in Find Candidates: 1 CV unlock each. Searching the whole CV database is part of the CV Database plans.";
 
 /** The paid job plans' boosts with "matched first" (20 Nov 2026) */
 const TOP_LISTING_BOOST =
@@ -768,8 +768,13 @@ const PLANS: CreatePlanInput[] = [
         displayOrder: 10,
       },
       {
+        // The super-admin sets each company's search results on its offer, a
+        // number or unlimited (quote.service enterpriseOfferFeatures, 22 Nov
+        // 2026), so the card no longer promises unlimited. The key stays: the
+        // plan granted as it is ("Grant plan") has no SEARCH_RESULT pool and
+        // searches unmetered, as before.
         key: 'feature.search_unlimited',
-        label: 'Unlimited Search Results',
+        label: 'Custom Search Quota',
         kind: PlanFeatureKind.BOOLEAN,
         included: true,
         displayOrder: 20,
@@ -907,15 +912,18 @@ const PLANS: CreatePlanInput[] = [
     name: 'HireAdda Vendor Connect',
     slug: 'vendor-connect',
     category: PlanCategory.VENDOR_CONNECT,
-    billingCycle: PlanBillingCycle.MONTHLY,
-    basePricePaise: 19_900, // ₹199 / month
+    // Every 15 days (22 Nov 2026; ₹199 a month before): a CUSTOM cycle is
+    // validityDays long (subscription.service isRecurringPlan)
+    billingCycle: PlanBillingCycle.CUSTOM,
+    basePricePaise: 49_900, // ₹499 every 15 days
     currency: 'INR',
     gstRatePercent: 18,
     gstInclusive: true,
     hsnCode: '998314',
-    validityDays: 30,
+    validityDays: 15,
     displayOrder: 10,
-    shortDescription: 'Receive hiring requirements + vendor listing — auto-renewed monthly',
+    shortDescription:
+      '30 employer connects, hiring requirements and a vendor listing — auto-renews every 15 days',
     status: PlanStatus.ACTIVE,
     isPublic: true,
     features: [
@@ -927,11 +935,23 @@ const PLANS: CreatePlanInput[] = [
         displayOrder: 10,
       },
       {
+        // The employer marketplace: every employer on Hire Adda (22 Nov 2026)
         key: 'feature.vendor_client_match',
-        label: 'Get Connected with Potential Clients',
+        label: 'Browse Every Employer on Hire Adda',
         kind: PlanFeatureKind.BOOLEAN,
         included: true,
         displayOrder: 20,
+      },
+      {
+        // The connect credits (VENDOR_LEAD below): one unlocks an employer's contact for good
+        key: 'feature.vendor_connects',
+        label: '30 Employer Connects',
+        description:
+          "Unlock an employer's contact person, email and phone: 1 connect each, and it stays unlocked. Connects renew every 15 days and don't carry over.",
+        kind: PlanFeatureKind.COUNTABLE,
+        countableLimit: 30,
+        included: true,
+        displayOrder: 15,
       },
       {
         key: 'feature.vendor_listing',
@@ -956,15 +976,16 @@ const PLANS: CreatePlanInput[] = [
       },
       {
         key: 'feature.vendor_validity',
-        label: '30 Days Validity (auto-renew)',
+        label: '15 Days Validity (auto-renew)',
         kind: PlanFeatureKind.COUNTABLE,
-        countableLimit: 30,
+        countableLimit: 15,
         included: true,
         displayOrder: 60,
       },
     ],
     resources: [
-      { unit: ResourceUnit.VENDOR_LEAD, quantity: 1_000_000 }, // unlimited proxy
+      // 30 employer connects a cycle, none carried over: they expire with the cycle
+      { unit: ResourceUnit.VENDOR_LEAD, quantity: 30, carryForwardCap: 0 },
     ],
   },
 ];

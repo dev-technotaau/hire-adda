@@ -15,6 +15,7 @@ import {
   type SubscriptionListItem,
   type SubscriptionStatus,
 } from '@/types/subscription';
+import { VENDOR_CONNECT_PRICE_LABEL } from '@/constants/billing';
 
 const TONE: Record<SubscriptionStatus, string> = {
   CREATED: 'bg-[var(--bg-secondary)] text-[var(--text-muted)]',
@@ -83,8 +84,9 @@ export default function SubscriptionsPage() {
             <Repeat className="text-primary mx-auto h-10 w-10" />
             <h2 className="mt-3 text-lg font-semibold text-[var(--text)]">No subscriptions</h2>
             <p className="mt-1 text-sm text-[var(--text-muted)]">
-              You don&apos;t have any active subscriptions. Vendor Connect (₹199/month) is our
-              monthly plan — perfect for recruiting partners.
+              You don&apos;t have any active subscriptions. Vendor Connect (
+              {VENDOR_CONNECT_PRICE_LABEL}) is our auto-renewing plan for recruiting partners: every
+              employer on Hire Adda, with 30 employer connects each cycle.
             </p>
             <Link href="/pricing#vendor_connect" className="mt-4 inline-block">
               <Button variant="primary">Subscribe to Vendor Connect</Button>

@@ -163,6 +163,25 @@ export default function ContactSection({
           A contact person set on a job takes the place of these details for that job.
         </p>
       </div>
+
+      {/* Vendor Connect (22 Nov 2026): recruitment partners find the company in
+          their employer marketplace and can unlock this contact with a connect.
+          The backend keeps a company that turns this off out of the
+          marketplace and the vendor job board (vendor.service). The anchor is
+          what the "a partner connected" email links to. */}
+      <div
+        id="vendor-marketplace"
+        className="space-y-3 rounded-lg border border-[var(--border)] p-4"
+      >
+        <p className="text-sm font-medium text-[var(--text)]">Recruitment partners</p>
+        <Switch
+          id="open-to-vendors"
+          label="Let recruitment vendors find and contact your company"
+          description="Recruitment agencies on Hire Adda Vendor Connect see your company in their employer marketplace and can unlock the contact details above. You're told each time one does. Turn off to leave the marketplace."
+          checked={form.openToVendors ?? true}
+          onChange={() => updateField('openToVendors', !(form.openToVendors ?? true))}
+        />
+      </div>
     </div>
   );
 }

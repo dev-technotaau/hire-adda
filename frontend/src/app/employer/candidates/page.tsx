@@ -20,7 +20,6 @@ import {
   Activity,
   Bookmark,
   Star,
-  WandSparkles,
   Locate,
   Loader2,
   Pencil,
@@ -39,13 +38,14 @@ import {
   Lock,
   AlertCircle,
   Footprints,
+  Compass,
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import CandidateMatchTools from '@/components/matching/employer/CandidateMatchTools';
 import { useTeamContext } from '@/hooks/use-team-context';
 import PlanGate from '@/components/billing/PlanGate';
 import MatchBadge from '@/components/matching/MatchBadge';
-import CvUnlocksOnJobsNote from '@/components/billing/CvUnlocksOnJobsNote';
+import JobMatchesFinder from '@/components/candidate-search/JobMatchesFinder';
 import PremiumLockBadge from '@/components/billing/PremiumLockBadge';
 import VerifiedBadge from '@/components/billing/VerifiedBadge';
 import CandidateTrustChips from '@/components/verification/CandidateTrustChips';
@@ -877,7 +877,7 @@ export default function CandidateSearchPage() {
     [compareIds, candidates],
   );
 
-  // Fetch AI recommendations when results are sparse
+  // Fetch recommendations when results are sparse
   const showRecommendations = !isLoading && candidates.length < 5;
   const { data: recommendedData } = useQuery({
     queryKey: ['recommended-candidates-for-employer'],
@@ -1399,9 +1399,12 @@ export default function CandidateSearchPage() {
         require={['feature.cv_db_access']}
         feature="CV Database"
         upgradeHref="/pricing/employer?from=cv_db_access#employer_cv_database"
-        // A job-posting plan's CV unlocks are spent on its jobs' matches: where
-        // to find them, above the CV Database offer (19 Nov 2026)
-        aboveUpgrade={<CvUnlocksOnJobsNote />}
+        // A job-posting plan finds the candidates who match its live jobs here,
+        // and spends its CV unlocks on them, above the CV Database offer
+        // (22 Nov 2026; before, a note pointed to each job's page)
+        aboveUpgrade={
+          <JobMatchesFinder upgradeHref="/pricing/employer?from=cv_db_access#employer_cv_database" />
+        }
       >
         <div className="space-y-6">
           <div>
@@ -2643,11 +2646,11 @@ export default function CandidateSearchPage() {
                 </div>
               )}
 
-              {/* AI Recommendations */}
+              {/* Recommendations */}
               {recommendedCandidates.length > 0 && (
                 <div className="space-y-3">
                   <div className="flex items-center gap-2 pt-4">
-                    <WandSparkles className="text-primary h-4 w-4" />
+                    <Compass className="text-primary h-4 w-4" />
                     <h3 className="text-sm font-semibold text-[var(--text)]">
                       Recommended for You
                     </h3>

@@ -6,13 +6,14 @@ import {
   Filter,
   Briefcase,
   Star,
-  WandSparkles,
   Bell,
   LayoutList,
   LayoutGrid,
   Map as MapIcon,
   X,
   Crown,
+  Compass,
+  ListOrdered,
 } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import { useMutation, useQuery } from '@tanstack/react-query';
@@ -1587,7 +1588,7 @@ export default function JobSearchPage() {
             {(filters.sortBy || 'relevance') === 'relevance' &&
               (data?.data?.personalized || filters.personalized === 'false') && (
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--text-secondary)]">
-                  <WandSparkles className="text-primary h-3.5 w-3.5" aria-hidden />
+                  <ListOrdered className="text-primary h-3.5 w-3.5" aria-hidden />
                   {data?.data?.personalized ? (
                     <>
                       <span>
@@ -1891,7 +1892,7 @@ export default function JobSearchPage() {
                 {recommendedJobs.length > 0 && (
                   <div className="space-y-3">
                     <div className="flex items-center gap-2 pt-4">
-                      <WandSparkles className="text-primary h-4 w-4" />
+                      <Compass className="text-primary h-4 w-4" />
                       <h3 className="text-sm font-semibold text-[var(--text)]">
                         Recommended for You
                       </h3>

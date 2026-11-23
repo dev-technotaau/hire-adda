@@ -1,7 +1,7 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
-import { Sparkles } from 'lucide-react';
+import { ScanText } from 'lucide-react';
 import Card from '@/components/ui/Card';
 import { formatQuotaReset } from '@/lib/resume-parse';
 import { superAdminInsightsService } from '@/services/super-admin-insights.service';
@@ -23,7 +23,7 @@ export default function ResumeParseUsageCard() {
     <Card
       header={
         <InsightHeader
-          icon={Sparkles}
+          icon={ScanText}
           iconClassName="text-primary"
           title="AI Resume Parsing"
           aside="This month"

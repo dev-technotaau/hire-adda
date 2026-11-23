@@ -18,6 +18,25 @@ router.use(trackAdminActivity);
 // existing super-admin top-level group stays clean.
 router.get('/analytics', requirePermission('vendors.analytics'), vendorsController.analytics);
 
+// Vendor activity (22 Nov 2026): every hiring request employers sent vendors,
+// every employer a vendor connected with, and one employer's side of both.
+// Read-only, and each row names both sides: the leads permission as well.
+router.get(
+  '/activity/requests',
+  requirePermission('vendors.view', 'vendors.leads'),
+  vendorsController.activityRequests
+);
+router.get(
+  '/activity/connects',
+  requirePermission('vendors.view', 'vendors.leads'),
+  vendorsController.activityConnects
+);
+router.get(
+  '/employers/:userId/activity',
+  requirePermission('vendors.view', 'vendors.leads'),
+  vendorsController.employerActivity
+);
+
 router.get('/', requirePermission('vendors.view'), vendorsController.list);
 // Review deletion is matched BEFORE `/:id` would otherwise claim it —
 // Express matches in declaration order, and `/reviews/:reviewId` is two

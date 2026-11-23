@@ -33,6 +33,7 @@ import logger from '../config/logger';
 import { NotFoundError } from '../exceptions';
 import { blocksCompany } from '../utils/blocked-companies';
 import { getContactVisibilitySet } from './cv-unlock.service';
+import { CANDIDATE_MADE } from './application-origin';
 import { getActiveEntitlementsForUser } from './entitlement.service';
 import { companyAccessWhere, findAccessibleCompany } from './employer-context.service';
 
@@ -64,13 +65,8 @@ export function isDiscoverable(profile: {
   );
 }
 
-/** Applications the employer made itself (job.service shortlist and select). */
-export const EMPLOYER_MADE_SOURCES = ['EMPLOYER_SHORTLISTED', 'EMPLOYER_SELECTED'];
-
-/** Applications the candidate made (no source, or one that isn't the employer's). */
-const CANDIDATE_MADE = {
-  OR: [{ source: null }, { source: { notIn: EMPLOYER_MADE_SOURCES } }],
-} satisfies Prisma.JobApplicationWhereInput;
+// Who made an application (application-origin.ts, shared with cv-unlock.service)
+export { EMPLOYER_MADE_SOURCES } from './application-origin';
 
 /** The name candidates' lists are matched against: the employer's company (null: none). */
 export async function companyNameFor(employerUserId: string): Promise<string | null> {
@@ -374,9 +370,10 @@ export function toCandidateCard(row: AnyRow): AnyRow {
 /**
  * The contact paywall on cards (cv-unlock.service getContactVisibilitySet):
  * email and phones only for candidates the company may contact (unlocked,
- * applied to one of its jobs, delivered by Assisted Hiring, or an
- * unlimited-unlock plan), and `contactUnlocked` on each. Fails closed: when
- * the check can't be made, every contact is held back.
+ * applied themselves to one of its jobs that is still open, delivered by
+ * Assisted Hiring, or an unlimited-unlock plan), and `contactUnlocked` on
+ * each. Fails closed: when the check can't be made, every contact is held
+ * back.
  */
 export async function withContactPaywall<T extends AnyRow>(
   employerUserId: string,
@@ -413,4 +410,30 @@ export async function withContactPaywall<T extends AnyRow>(
       contactUnlocked: false,
     };
   });
+}
+
+/**
+ * The contact paywall on the applications an employer reads (22 Nov 2026):
+ * each application's candidate goes through withContactPaywall, so their
+ * email and phones show only while the company may contact them. A
+ * candidate's own application to a job that is still open is enough; once
+ * the job closes, expires or is paused they are locked again, unless the
+ * company unlocked them (cv-unlock.service getContactVisibilitySet). Before,
+ * an applicant's contact came with the application whatever the job's state.
+ * Each candidate gets `contactUnlocked`. Staff and the candidate themselves
+ * don't come through here.
+ */
+export async function withApplicantContactPaywall<T extends { candidate: AnyRow }>(
+  employerUserId: string,
+  applications: T[]
+): Promise<T[]> {
+  if (applications.length === 0) return applications;
+  const candidates = await withContactPaywall(
+    employerUserId,
+    applications.map((application) => application.candidate)
+  );
+  return applications.map((application, i) => ({
+    ...application,
+    candidate: candidates[i] as T['candidate'],
+  }));
 }

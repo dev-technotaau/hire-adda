@@ -14,8 +14,9 @@ import {
   // so these are no longer referenced here.
   Search,
   ShieldCheck,
-  Sparkles,
   Zap,
+  Target,
+  ThumbsUp,
 } from 'lucide-react';
 // BrandIcon is only used by the temporarily-hidden team section — restore together.
 // import BrandIcon from '@/components/common/BrandIcon';
@@ -109,8 +110,8 @@ const team = [
 // product differentiators (no placeholder people).
 const pillars = [
   {
-    icon: Sparkles,
-    title: 'AI-powered matching',
+    icon: Target,
+    title: 'Smart matching',
     description:
       'Resume parsing and intelligent ranking surface the most relevant jobs for candidates and the strongest applicants for recruiters — automatically.',
     badge: 'from-blue-500 to-indigo-600',
@@ -376,7 +377,7 @@ export default function AboutPage() {
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
           <div className="mb-12 text-center">
             <span className="bg-primary-light text-primary inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold">
-              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+              <ThumbsUp className="h-3.5 w-3.5" aria-hidden="true" />
               Why Hire Adda
             </span>
             <h2 className="mt-4 text-3xl font-bold text-[var(--text)] sm:text-4xl">

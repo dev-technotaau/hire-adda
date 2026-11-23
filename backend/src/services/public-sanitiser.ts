@@ -113,6 +113,7 @@ export function stripJobContacts(job: any): any {
       contactPersonDesignation: _companyDesignation,
       showHiringTeam: _showHiringTeam,
       shareContactWithShortlisted: _shareContact,
+      openToVendors: _openToVendors,
       ...company
     } = safe.company as Record<string, unknown>;
     safe.company = company;
@@ -225,6 +226,8 @@ export function sanitiseCompanyForPublic(company: any): any {
     tanNumber: _tan,
     notificationPreferences: _notif,
     defaultBillingAddressId: _addr,
+    // The employer's Vendor Connect marketplace setting (22 Nov 2026)
+    openToVendors: _openToVendors,
     // Company integrity: a hold, its reason and who set it are between the
     // company and the reviewers
     integrityStatus: _integrity,

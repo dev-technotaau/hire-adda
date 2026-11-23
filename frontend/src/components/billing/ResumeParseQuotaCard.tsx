@@ -1,6 +1,6 @@
 'use client';
 
-import { Crown, Sparkles } from 'lucide-react';
+import { Crown, ScanText } from 'lucide-react';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import { QuotaMeter } from '@/components/billing/plan-detail-parts';
@@ -27,7 +27,7 @@ export default function ResumeParseQuotaCard({ className }: { className?: string
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="flex items-center gap-2 text-base font-semibold text-[var(--text)]">
-            <Sparkles className="text-primary h-4 w-4" aria-hidden="true" /> AI resume parsing
+            <ScanText className="text-primary h-4 w-4" aria-hidden="true" /> AI resume parsing
           </h2>
           <p className="mt-1 text-sm text-[var(--text-muted)]">
             {quota.premium ? 'Your plan' : 'Free plan'}: {quota.limit} parse

@@ -16,6 +16,7 @@ import {
   ChevronDown,
   Crown,
   Zap,
+  Lock,
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import { useTeamContext } from '@/hooks/use-team-context';
@@ -255,6 +256,20 @@ export default function JobApplicationsPage() {
           </div>
           <QuotaBar units={['APPLICATIONS', 'CV_UNLOCK']} />
         </div>
+
+        {/* Applicants' contacts show free only while their job is open
+            (22 Nov 2026); after that, anyone the company didn't unlock is
+            locked again */}
+        {job && job.status !== 'OPEN' && job.status !== 'DRAFT' && (
+          <div className="flex items-start gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg-secondary)] px-3 py-2.5 text-sm text-[var(--text-secondary)]">
+            <Lock className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+            <span>
+              This job isn&apos;t open, so its applicants&apos; contact details are locked again,
+              except anyone your company unlocked. Open an applicant to unlock them (1 CV unlock
+              each).
+            </span>
+          </div>
+        )}
 
         {/* Status Tabs, and the order */}
         <div className="flex flex-wrap items-end justify-between gap-3">

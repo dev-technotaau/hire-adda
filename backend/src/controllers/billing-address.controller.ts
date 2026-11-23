@@ -12,6 +12,20 @@ export const list = async (req: Request, res: Response, next: NextFunction): Pro
   }
 };
 
+/** The company's GSTIN, name and address, to start a GST billing address from (23 Nov 2026) */
+export const gstPrefill = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const prefill = await BillingAddressService.gstPrefill(billingUserIdOf(req));
+    success(res, prefill, 'GST details prefill');
+  } catch (err) {
+    next(err);
+  }
+};
+
 export const get = async (
   req: Request<{ id: string }>,
   res: Response,

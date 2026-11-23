@@ -785,6 +785,12 @@ export const AUDIT_ACTIONS: Record<string, AuditActionDef> = {
   CREATE_COUPON: { category: 'FINANCE', severity: 'INFO' },
   CREATE_CURATED_LISTING: { category: 'ADMIN', severity: 'INFO' },
   CREATE_CUSTOM_PLAN_OFFER: { category: 'FINANCE', severity: 'INFO' },
+  // An enterprise offer taken back before it's paid (23 Nov 2026)
+  WITHDRAW_CUSTOM_PLAN_OFFER: {
+    category: 'FINANCE',
+    severity: 'NOTICE',
+    label: 'Custom plan offer withdrawn',
+  },
   CREATE_OFF_PLATFORM_CANDIDATE: { category: 'ADMIN', severity: 'INFO' },
   CREATE_ORDER: { category: 'FINANCE', severity: 'INFO' },
   CREATE_PLAN: { category: 'FINANCE', severity: 'INFO' },
@@ -792,6 +798,12 @@ export const AUDIT_ACTIONS: Record<string, AuditActionDef> = {
   CREATE_USER: { category: 'SECURITY', severity: 'NOTICE', label: 'Create User' },
   DATA_EXPORTED: { category: 'SECURITY', severity: 'WARNING', label: 'Personal data exported' },
   DEACTIVATE_USER: { category: 'SECURITY', severity: 'WARNING', label: 'Deactivate User' },
+  // Staff declined to re-issue an invoice with the customer's GSTIN (23 Nov 2026)
+  DECLINE_GST_INVOICE_REQUEST: {
+    category: 'FINANCE',
+    severity: 'NOTICE',
+    label: 'GST invoice request declined',
+  },
   DELETE_BILLING_ADDRESS: { category: 'FINANCE', severity: 'WARNING' },
   DELETE_CURATED_LISTING: { category: 'ADMIN', severity: 'WARNING' },
   DELETE_JOB: { category: 'ADMIN', severity: 'WARNING', label: 'Delete Job' },
@@ -1054,6 +1066,13 @@ export const AUDIT_ACTIONS: Record<string, AuditActionDef> = {
   INGEST_SEED_ADD: { category: 'ADMIN', severity: 'INFO' },
   INGEST_SEED_DELETE: { category: 'ADMIN', severity: 'WARNING' },
   INITIATE_REFUND: { category: 'FINANCE', severity: 'WARNING' },
+  // A credit note cancels a past invoice and a new one carries the
+  // customer's GSTIN (23 Nov 2026)
+  ISSUE_GST_INVOICE: {
+    category: 'FINANCE',
+    severity: 'NOTICE',
+    label: 'Invoice re-issued with GSTIN',
+  },
   JOB_ALERT_CREATE: { category: 'USER', severity: 'INFO' },
   JOB_ALERT_DELETE: { category: 'USER', severity: 'INFO' },
   JOB_ALERT_UPDATE: { category: 'USER', severity: 'INFO' },
@@ -1167,6 +1186,18 @@ export const AUDIT_ACTIONS: Record<string, AuditActionDef> = {
   KAFKA_REPLAY: { category: 'ADMIN', severity: 'CRITICAL', label: 'Events replayed' },
   MARK_ORDER_PAID: { category: 'FINANCE', severity: 'INFO' },
   MARK_QUOTE_CONTACTED: { category: 'FINANCE', severity: 'INFO' },
+  // Guest enterprise quotes onto accounts (23 Nov 2026): staff by email, and
+  // on its own when the employer signs up with the quote's email
+  LINK_QUOTE_ACCOUNT: {
+    category: 'FINANCE',
+    severity: 'NOTICE',
+    label: 'Quote linked to an account',
+  },
+  QUOTE_ACCOUNT_LINKED: {
+    category: 'FINANCE',
+    severity: 'INFO',
+    label: 'Guest quote linked to an account',
+  },
   MFA_BACKUP_CODES_REGENERATED: { category: 'SECURITY', severity: 'INFO' },
   MFA_BACKUP_CODE_USED: { category: 'SECURITY', severity: 'INFO' },
   MFA_DISABLED: { category: 'SECURITY', severity: 'CRITICAL' },
@@ -1210,6 +1241,8 @@ export const AUDIT_ACTIONS: Record<string, AuditActionDef> = {
     severity: 'WARNING',
     label: 'Account deletion requested',
   },
+  // A customer asked for a past invoice to carry their GSTIN (23 Nov 2026)
+  REQUEST_GST_INVOICE: { category: 'FINANCE', severity: 'INFO', label: 'GST invoice requested' },
   RESUME_DELETE: { category: 'USER', severity: 'WARNING' },
   RESUME_DOWNLOAD: { category: 'READ', severity: 'INFO' },
   RESUME_PARSE: { category: 'USER', severity: 'INFO', label: 'Resume parsed' },
@@ -1563,6 +1596,18 @@ export const AUDIT_ACTIONS: Record<string, AuditActionDef> = {
   UPDATE_WATERMARK_CONFIG: { category: 'ADMIN', severity: 'NOTICE' },
   UPGRADE_PLAN: { category: 'FINANCE', severity: 'INFO' },
   UPLOAD_USER_AVATAR: { category: 'ADMIN', severity: 'INFO', label: 'Upload Avatar' },
+  // Vendor Connect's employer connects (22 Nov 2026): the route's failures,
+  // and each connection made (vendor.service connectEmployer)
+  VENDOR_EMPLOYER_CONNECT: {
+    category: 'USER',
+    severity: 'NOTICE',
+    label: 'Employer contact unlock (vendor)',
+  },
+  VENDOR_EMPLOYER_CONNECTED: {
+    category: 'USER',
+    severity: 'NOTICE',
+    label: 'Vendor connected with an employer',
+  },
   VENDOR_HIRE_OUTCOME: {
     category: 'USER',
     severity: 'INFO',

@@ -9,7 +9,14 @@
  */
 
 import { useMemo, useState } from 'react';
-import { BookOpen, ChevronDown, History, Lightbulb, Sparkles } from 'lucide-react';
+import {
+  BookOpen,
+  ChevronDown,
+  History,
+  Lightbulb,
+  MessageSquareText,
+  type LucideIcon,
+} from 'lucide-react';
 import Card from '@/components/ui/Card';
 import Spinner from '@/components/ui/Spinner';
 import { searchFaqs } from '@/lib/faq-search';
@@ -36,7 +43,7 @@ function Section({
   children,
   defaultOpen = true,
 }: {
-  icon: typeof Sparkles;
+  icon: LucideIcon;
   title: string;
   children: React.ReactNode;
   defaultOpen?: boolean;
@@ -99,7 +106,7 @@ export default function ReplyAssistPanel({
   return (
     <Card>
       <div className="mb-3 flex items-center gap-2">
-        <Sparkles className="text-primary h-4 w-4" />
+        <MessageSquareText className="text-primary h-4 w-4" />
         <h3 className="text-sm font-medium text-[var(--text)]">Reply suggestions</h3>
       </div>
       {loading ? (

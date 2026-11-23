@@ -264,7 +264,7 @@ const BN_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'employer-bulk-cv-download': {
     question: 'Bulk CV download কীভাবে কাজ করে?',
     answer:
-      'CV Enterprise plans bulk download unlock করে। আপনার filters সহ CV database search করুন → candidates check করুন (max 100 per export) → "Download CVs as ZIP" click করুন। ZIP-এ প্রতিটি PDF candidate-এর most-recent resume + একটি structured profile summary। প্রতিটি downloaded CV আপনার quota থেকে একটি CV-unlock consume করে (Enterprise plans-এ unlimited unlocks আছে)। Downloads audit-এর জন্য logged।',
+      'Bulk download CV Enterprise-এর অংশ। Find Candidates বা আপনার saved candidates-এ যাদের চান তাদের tick করুন এবং যে bar দেখা যায় সেটি ব্যবহার করুন: "Export Resumes" 100 পর্যন্ত resumes একটি ZIP-এ পাঠায়, আর "Export" 1,000 পর্যন্ত profiles একটি spreadsheet (XLSX)-এ। দুটোই background-এ তৈরি হয় এবং email-এ একটি download link হিসেবে পাঠানো হয়, যা 7 দিন কাজ করে। Export করতে কোনো CV unlock খরচ হয় না। তবে resume-এ contact details থাকে, তাই resume export-এর প্রত্যেক candidate-কে আগে থেকে unlocked হতে হবে, আপনার কোনো open job-এ apply করে থাকতে হবে, বা Assisted Hiring-এর মাধ্যমে আপনার কাছে এসে থাকতে হবে; একই bar-এ "Unlock" বাকিদের unlock করে, প্রত্যেকের জন্য আপনার plan থেকে 1 CV unlock। Spreadsheet-এ যাদের আপনি unlock করেননি, তাদের email ও phone-এর জায়গায় "Locked" দেখায়। যাদের resume file-এ নেই তারা ZIP-এ থাকে না, এবং email-এ বলা থাকে কতজন বাদ গেছে। প্রতিটি export audit-এর জন্য logged।',
   },
   'employer-application-export': {
     question: 'আমি কি আমার applications Excel / CSV-তে export করতে পারি?',
@@ -281,6 +281,11 @@ const BN_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
     answer:
       '/vendors (public directory) ভিজিট করুন এবং specialisation, location, industry, team size, এবং verification status দ্বারা filter করুন। যেকোনো vendor-এ click করুন তাদের full profile + past placements-এর জন্য। Role details share করতে "Send hiring requirement" ব্যবহার করুন — vendor এটি তাদের lead inbox-এ দেখেন এবং সাধারণত 24 ঘন্টার মধ্যে আপনাকে contact করেন। Sharing a requirement বিনামূল্যে; আপনি vendor-এর সাথে directly একটি contract sign করলেই pay করেন (no platform fee)।',
   },
+  'employer-vendor-marketplace': {
+    question: 'Recruitment agencies কি আমার company-র সাথে যোগাযোগ করতে পারে?',
+    answer:
+      'হ্যাঁ, যদি না আপনি এটি বন্ধ করেন। Vendor Connect-এর recruitment agencies তাদের employer marketplace-এ আপনার company খুঁজে পেতে পারে, যেখানে আপনার company-র নাম, logo, industry, location, size, website, একটি ছোট পরিচিতি এবং আপনার open jobs দেখা যায়। কোনো agency আপনার company-র জন্য একটি employer connect খরচ না করা পর্যন্ত আপনার contact person, email এবং phone লুকানো থাকে, এবং শুধুমাত্র verified company ও vendor profile থাকা agencies তা পারে। প্রতিবার এমন হলে agency-র profile-এর link সহ আপনাকে জানানো হয়। Marketplace ছাড়তে Company Profile → Contact খুলুন এবং "Let recruitment vendors find and contact your company" বন্ধ করুন।',
+  },
   'employer-multi-location': {
     question: 'আমি কি multiple locations-এ একটি job post করতে পারি?',
     answer:
@@ -289,12 +294,17 @@ const BN_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'vendor-what-is': {
     question: 'Vendor Connect কী এবং কাদের জন্য?',
     answer:
-      'Vendor Connect recruitment agencies, staffing partners, এবং independent recruiters-দের জন্য — যারা multiple client companies-এর পক্ষে candidates source করেন। ₹199/মাস (auto-renewed)-এ, আপনি আমাদের public Vendor Directory-তে listed হন, আপনার specialisations-এর সাথে match করা companies থেকে routed hiring leads পান, এবং employers-দের কাছে referral option হিসাবে surfaced হন। Plan monthly এবং আপনি যেকোনো সময় cancel করতে পারেন।',
+      'Vendor Connect recruitment agencies, staffing partners, এবং independent recruiters-দের জন্য — যারা multiple client companies-এর পক্ষে candidates source করেন। Employer হিসাবে register করুন (বা আপনার existing employer account-এ sign in করুন) এবং employer pricing page থেকে প্রতি 15 দিনে ₹499 (auto-renewed)-এ Vendor Connect subscribe করুন। /employer/vendor/employers-এ employer marketplace-এ আপনি Hire Adda-র প্রতিটি employer দেখতে পারেন, এবং প্রতিটি 15-দিনের cycle-এ 30 employer connects পান: একটি connect একজন employer-এর contact details চিরকালের জন্য unlock করে। আপনার company verified এবং vendor profile live হওয়ার পরে, আপনি আমাদের public Vendor Directory-তে listed হন এবং আপনার specialisations-এর সাথে match করা companies থেকে routed hiring leads পান। সবকিছু /employer/vendor-এর vendor hub-এ, এবং আপনি যেকোনো সময় cancel করতে পারেন।',
   },
   'vendor-receive-leads': {
     question: 'আমি কীভাবে hiring leads পাব?',
     answer:
-      'Subscribe করার পরে, আপনার "Specialisations" (যেমন IT, BFSI, healthcare), service locations, এবং industries configure করুন। যখন companies "Find Recruitment Partners" search করে আপনার সাথে match করা criteria দিয়ে, আপনি directory-তে প্রদর্শিত হন। Companies তখন আপনাকে directly একটি hiring requirement পাঠাতে পারে — আপনি এটি Dashboard → Lead Inbox-এ full role details এবং follow up করার জন্য contact info সহ দেখেন।',
+      'দুটি উপায়। আপনার কাছে আসা leads: /employer/vendor/profile-এ আপনার vendor profile-এ specialisations (যেমন IT, BFSI, healthcare), service locations এবং industries set করুন। যখন companies "Find Recruitment Partners" search করে আপনার সাথে match করা criteria দিয়ে, আপনি directory-তে দেখা যান এবং তারা আপনাকে directly একটি hiring requirement পাঠাতে পারে। এটি full role details এবং তাদের contact info সহ /employer/vendor/leads-এ আপনার lead inbox-এ আসে, এবং কোনো connect লাগে না। যে employers-দের কাছে আপনি নিজে যান: /employer/vendor/employers-এ employer marketplace-এ Hire Adda-র প্রতিটি employer আছে, hiring করুক বা না করুক, এবং /employer/vendor/jobs-এ job board তাদের open roles দেখায়। একজন employer-এর contact person, email এবং phone unlock করতে একটি employer connect খরচ করুন; এটি unlocked থাকে, তাই তাদের অন্য jobs-এ আর কিছু লাগে না।',
+  },
+  'vendor-employer-connects': {
+    question: 'Employer connects কী?',
+    answer:
+      'Employer connects হলো সেই credits যা দিয়ে Vendor Connect-এ employers unlock হয়। /employer/vendor/employers-এ employer marketplace-এ Hire Adda-র প্রতিটি employer দেখা যায়, কিন্তু আপনি connect না করা পর্যন্ত তাদের contact person, email এবং phone লুকানো থাকে। একটি connect একজন employer-কে চিরকালের জন্য unlock করে: marketplace থেকে বা job board-এ তাদের যেকোনো job থেকে আবার খুললে কিছু লাগে না। প্রতিটি 15-দিনের cycle-এ 30 connects পাওয়া যায়। অব্যবহৃত connects cycle শেষে lapse হয়, carry over হয় না, এবং বাকি সংখ্যা marketplace, job board এবং Billing → Credits-এ দেখা যায়। Email বা phone ছাড়া কোনো employer-এর জন্য কখনো connect খরচ হয় না। Connect করতে verified company এবং vendor profile দরকার, এবং employer-কে জানানো হয় কোন agency connect করেছে।',
   },
   'vendor-priority-leads': {
     question: 'Priority Access to New Leads কীভাবে কাজ করে?',
@@ -304,17 +314,17 @@ const BN_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'vendor-public-listing': {
     question: 'আমার agency profile কোথায় public-ভাবে দেখানো হয়?',
     answer:
-      'Active subscribers public /vendors directory-তে প্রদর্শিত হন (যে কেউ browse করতে পারে, Google indexed) /vendors/{slug}-এ একটি dedicated profile page সহ আপনার specialisations, locations, team size, এবং (ঐচ্ছিকভাবে) testimonials দেখাচ্ছে। Employer Dashboard → Vendor → Business Profile থেকে আপনার public profile edit করুন — আমাদের content moderation review-এর পরে পরিবর্তনগুলি minutes-এর মধ্যে live হয়।',
+      'যেসব active subscribers-এর company verified, তারা public /vendors directory-তে প্রদর্শিত হন (যে কেউ browse করতে পারে, Google indexed) /vendors/{slug}-এ একটি dedicated profile page সহ আপনার specialisations, locations, team size, এবং (ঐচ্ছিকভাবে) testimonials দেখাচ্ছে। Employer Dashboard → Vendor → Business Profile থেকে আপনার public profile edit করুন — আমাদের content moderation review-এর পরে পরিবর্তনগুলি minutes-এর মধ্যে live হয়।',
   },
   'vendor-cancel': {
     question: 'Vendor Connect কীভাবে cancel করব?',
     answer:
-      'Billing → Subscriptions → Vendor Connect → "Cancel auto-renew" খুলুন। Current billing period (purchase থেকে 30 days) শেষ হওয়া পর্যন্ত আপনার access continues এবং তারপর lapses — আপনি new leads receive করা বন্ধ করেন কিন্তু historical data retained। আপনি যেকোনো সময় resubscribe করতে পারেন; existing profile data subscriptions-এর মধ্যে preserved।',
+      'Billing → Subscriptions → Vendor Connect → "Cancel auto-renew" খুলুন। আপনি যে 15-দিনের cycle-এর জন্য pay করেছেন তার শেষ পর্যন্ত আপনার access continues এবং তারপর lapses — আপনি new leads receive করা বন্ধ করেন, এবং অব্যবহৃত employer connects-ও সাথে lapse হয় (এগুলো কখনো carry over হয় না)। যে employers-দের সাথে আপনি connect করেছেন তারা connected থাকে, তাই resubscribe করলে নতুন connect ছাড়াই তাদের contact details ফিরে আসে। Subscriptions-এর মধ্যে আপনার profile data এবং history preserved থাকে।',
   },
   'vendor-onboarding': {
     question: 'Vendor onboarding process দেখতে কেমন?',
     answer:
-      'Employer হিসাবে আপনার company name + GST + PAN দিয়ে register করুন → employer dashboard থেকে Vendor Connect plan subscribe করুন → vendor profile complete করুন (specialisations, service locations, industries, team size, sample placements) → verification-এর জন্য submit করুন → আপনি approved হলে Vendor Connect plan charging শুরু করে (সাধারণত 1-2 business days)। Approval-এর পরে, আপনি public directory-তে appear হন এবং routed leads receive করা শুরু করেন। Subscription cancel না করেই dashboard থেকে যেকোনো সময় listing pause করতে পারেন।',
+      'Employer হিসাবে register করুন (বা আপনার existing employer account-এ sign in করুন) → /employer/verification-এ আপনার company verify করুন (সাধারণত 2 দিনের মধ্যে সিদ্ধান্ত) → employer pricing page থেকে Vendor Connect (প্রতি 15 দিনে ₹499) subscribe করুন → /employer/vendor/profile-এ vendor profile complete করুন (specialisations, service locations, industries, team size)। Vendor profile publicly listed হয়, তাই শুধুমাত্র verified companies এটি তৈরি করতে পারে, এবং employers-এর সাথে connect করতে দুটোই দরকার। Profile live হলে আপনি public /vendors directory-তে appear হন, /employer/vendor/leads-এ routed leads পাওয়া শুরু করেন, এবং /employer/vendor/employers-এর marketplace থেকে employers-এর সাথে connect করতে পারেন। Subscription cancel না করেই /employer/vendor থেকে যেকোনো সময় listing pause করতে পারেন।',
   },
   'vendor-multiple-clients': {
     question: 'আমি কি multiple client companies-কে serve করতে পারি?',
@@ -334,7 +344,7 @@ const BN_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'billing-gst': {
     question: 'মূল্যে কি GST অন্তর্ভুক্ত?',
     answer:
-      'হ্যাঁ — তালিকাভুক্ত সমস্ত প্ল্যান 18% GST অন্তর্ভুক্ত। পেমেন্টের পরে HSN কোড 998314 সহ একটি ট্যাক্স ইনভয়েস স্বয়ংক্রিয়ভাবে তৈরি হয় এবং আপনার ইমেইল করা হয়। ইনভয়েসগুলি Billing → Invoices থেকে যেকোনো সময় PDF হিসাবে ডাউনলোড করা যেতে পারে। B2B GSTIN দাবির জন্য, চেকআউটের আগে Billing → Tax Details-এ আপনার কোম্পানির GSTIN যোগ করুন — এটি প্রতিটি পরবর্তী ইনভয়েসে প্রদর্শিত হবে।',
+      'হ্যাঁ — তালিকাভুক্ত সমস্ত প্ল্যান 18% GST অন্তর্ভুক্ত। পেমেন্টের পরে HSN কোড 998314 সহ একটি ট্যাক্স ইনভয়েস স্বয়ংক্রিয়ভাবে তৈরি হয় এবং আপনার ইমেইল করা হয়। ইনভয়েসগুলি Billing → Invoices থেকে যেকোনো সময় PDF হিসাবে ডাউনলোড করা যেতে পারে। Input tax credit-এর জন্য চেকআউটে "Get a GST invoice" বেছে নিন এবং আপনার কোম্পানির GSTIN যোগ করুন — ইনভয়েসে আপনার GSTIN থাকবে। রিফান্ড হলে ইনভয়েসের বিপরীতে একটি credit note জারি হয়।',
   },
   'billing-payment-methods': {
     question: 'আপনি কোন পেমেন্ট পদ্ধতি গ্রহণ করেন?',
@@ -349,7 +359,7 @@ const BN_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'billing-recurring': {
     question: 'আপনি কি recurring payments support করেন?',
     answer:
-      'হ্যাঁ — Vendor Connect (₹199/month) Razorpay eMandate (cards) বা UPI AutoPay (UPI)-এর মাধ্যমে monthly auto-renewed। অন্যান্য plans একই window-তে optional auto-renew support করে। Billing → Subscriptions থেকে যেকোনো সময় auto-renew cancel করুন; cancellation ভবিষ্যতের charges অবিলম্বে বন্ধ করে এবং current cycle শেষ হওয়া পর্যন্ত access continues।',
+      'হ্যাঁ — Vendor Connect (প্রতি 15 দিনে ₹499) Razorpay eMandate (cards) বা UPI AutoPay (UPI)-এর মাধ্যমে প্রতি 15 দিনে auto-renew হয়। অন্যান্য plans একই window-তে optional auto-renew support করে। Billing → Subscriptions থেকে যেকোনো সময় auto-renew cancel করুন; cancellation ভবিষ্যতের charges অবিলম্বে বন্ধ করে এবং current cycle শেষ হওয়া পর্যন্ত access continues।',
   },
   'billing-upgrade-mid-cycle': {
     question: 'Mid-cycle upgrades কীভাবে কাজ করে?',
@@ -359,7 +369,7 @@ const BN_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'billing-quote-enterprise': {
     question: 'CV Enterprise-এর জন্য একটি custom quote কীভাবে পাব?',
     answer:
-      'CV Enterprise card-এ "Contact Sales" click করুন বা /billing/quote ভিজিট করুন। আপনার team size, expected CV unlock volume, এবং যেকোনো compliance requirements (DPDP, custom MSA, on-prem deployment) পূরণ করুন। আমাদের sales team 1 business day-এর মধ্যে একটি tailored proposal সহ respond করে। Custom plans সাধারণত unlimited search results, multi-seat sharing, bulk CV download, dedicated CSM, এবং SLA-backed dedicated support অন্তর্ভুক্ত করে।',
+      'CV Enterprise card-এ "Contact Sales" click করুন বা /billing/quote ভিজিট করুন। আপনার team size, expected CV unlock volume, এবং যেকোনো compliance requirements (DPDP, custom MSA, on-prem deployment) পূরণ করুন। আমাদের sales team 1 business day-এর মধ্যে একটি tailored proposal সহ respond করে। Custom plans সাধারণত custom search quota, multi-seat sharing, bulk CV download, dedicated CSM, এবং SLA-backed dedicated support অন্তর্ভুক্ত করে।',
   },
   'billing-currency-fx': {
     question: 'আমি কি INR ছাড়া অন্য currency-তে pay করতে পারি?',
@@ -374,7 +384,7 @@ const BN_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'billing-invoice-gstin': {
     question: 'Input tax credit-এর জন্য আমি কি invoices-এ আমার company GSTIN add করতে পারি?',
     answer:
-      'হ্যাঁ — Billing → Tax Details → checkout-এর আগে আপনার 15-digit GSTIN enter করুন। Past invoices-কে GSTIN সহ reissue করতে invoice date থেকে 30 days-এর মধ্যে support@hireadda.in-এ contact করুন। Reissue-এ original invoice আমাদের records-এ void হয় এবং new invoice (same number, GSTIN added) পাঠানো হয়। Standard ITC rules apply — eligibility-র জন্য আপনার CA-এর সাথে consult করুন।',
+      'হ্যাঁ — checkout-এ "Get a GST invoice" বেছে নিন এবং আপনার GSTIN, যে legal name-এ সেটি registered এবং registered address বেছে নিন বা যোগ করুন (এগুলি Billing → Payment Methods → Billing addresses-এ সেভ থাকে)। তখন invoice-এ আপনার GSTIN থাকবে: Punjab-এর বাইরের GSTIN-এ IGST, Punjab-এ CGST + SGST। Vendor Connect subscription-এর প্রতিটি renewal invoice-এও এটি থাকবে। পুরনো invoice-এর জন্য Billing → Invoices-এ সেটি খুলে "Request a GST invoice" বেছে নিন: আমরা credit note দিয়ে সেটি বাতিল করে আপনার GSTIN সহ নতুন invoice জারি করি, সাধারণত এক কর্মদিবসের মধ্যে। GST নিয়ম অনুযায়ী এটি invoice-এর financial year-এর পরের 30 নভেম্বর পর্যন্ত করা যায়। Standard ITC rules apply — eligibility-র জন্য আপনার CA-এর সাথে consult করুন।',
   },
   'billing-promo-coupon': {
     question: 'Promo / coupon code কীভাবে apply করব?',

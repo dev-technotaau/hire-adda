@@ -41,7 +41,6 @@ import {
   type ComponentType,
 } from 'react';
 import {
-  WandSparkles,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
@@ -68,6 +67,7 @@ import {
   Heart,
   Globe,
   type LucideIcon,
+  ScanText,
 } from 'lucide-react';
 import Button from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
@@ -1613,7 +1613,7 @@ export default function ResumeParseReview({
     <div className="space-y-4">
       {/* Header */}
       <div className="flex items-center gap-2">
-        <WandSparkles className="text-primary h-5 w-5" />
+        <ScanText className="text-primary h-5 w-5" />
         <h3 className="text-base font-semibold text-[var(--text)]">AI-Parsed Resume Data</h3>
       </div>
       <p className="text-sm text-[var(--text-secondary)]">

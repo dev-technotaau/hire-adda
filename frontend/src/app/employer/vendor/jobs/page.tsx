@@ -12,11 +12,8 @@ import {
   Crown,
   ExternalLink,
   Lock,
-  Mail,
   MapPin,
-  Phone,
   Search,
-  UserRound,
   Wallet,
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
@@ -29,7 +26,9 @@ import Input from '@/components/ui/Input';
 import Select from '@/components/ui/Select';
 import Pagination from '@/components/ui/Pagination';
 import Tooltip from '@/components/ui/Tooltip';
-import BrandIcon from '@/components/common/BrandIcon';
+import EmployerContactPanel from '@/components/vendor/EmployerContactPanel';
+import VendorConnectsBadge from '@/components/vendor/VendorConnectsBadge';
+import VendorConnectGateCards from '@/components/vendor/VendorConnectGateCards';
 import { showToast } from '@/components/ui/Toast';
 import {
   vendorService,
@@ -37,6 +36,8 @@ import {
   type VendorJobContact,
 } from '@/services/vendor.service';
 import { useEntitlements } from '@/hooks/use-entitlements';
+import { useVendorConnectGate } from '@/hooks/use-vendor-connect-gate';
+import { VENDOR_CONNECT_PRICE_LABEL } from '@/constants/billing';
 import {
   useUrlNumber,
   useUrlPageSize,
@@ -51,11 +52,14 @@ import JobShareButton from '@/components/jobs/JobShareButton';
 
 /**
  * Vendor job board — hiring requirements from OTHER employers. Each
- * posting's contact panel is hidden until the vendor reveals it (spends
- * 1 lead); reveals are deduped + audited server-side. Vendors can also
- * bookmark postings and filter by engagement (new / contacted / saved).
- * The backend gates everything on `feature.vendor_leads`; this page
- * mirrors that gate with an upsell card.
+ * posting's contact panel is hidden until the vendor company connects with
+ * its employer (one employer connect, 22 Nov 2026: per employer, so it then
+ * shows on all that employer's postings and in the employer marketplace);
+ * connects are deduped + audited server-side. Vendors can also bookmark
+ * postings and filter by engagement (new / connected / saved). The backend
+ * gates everything on `feature.vendor_leads`; this page mirrors that gate
+ * with an upsell card, and says what connecting still needs (a vendor
+ * profile, a verified company).
  */
 
 const INR = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 });
@@ -95,7 +99,7 @@ const SORT_OPTIONS = [
 const ENGAGEMENT_TABS: { value: 'all' | 'new' | 'contacted' | 'saved'; label: string }[] = [
   { value: 'all', label: 'All' },
   { value: 'new', label: 'New' },
-  { value: 'contacted', label: 'Contacted' },
+  { value: 'contacted', label: 'Connected' },
   { value: 'saved', label: 'Saved' },
 ];
 
@@ -129,66 +133,6 @@ function formatExperience(job: VendorBoardJob): string {
   return 'Fresher friendly';
 }
 
-function ContactPanel({
-  contact,
-  companyName,
-}: {
-  contact: VendorJobContact;
-  companyName: string;
-}) {
-  const hasAny =
-    contact.contactEmail ||
-    contact.contactPhone ||
-    contact.contactPersonName ||
-    contact.contactPersonDesignation;
-  if (!hasAny) {
-    return (
-      <p className="text-xs text-[var(--text-muted)]">
-        {companyName} hasn&apos;t added contact details yet — reach them via their company page.
-      </p>
-    );
-  }
-  return (
-    <div className="space-y-1.5">
-      {contact.contactPersonName && (
-        <p className="flex items-center gap-2 text-sm text-[var(--text)]">
-          <UserRound className="h-3.5 w-3.5 flex-none text-[var(--text-muted)]" />
-          <span className="font-medium">{contact.contactPersonName}</span>
-          {contact.contactPersonDesignation && (
-            <span className="text-xs text-[var(--text-muted)]">
-              · {contact.contactPersonDesignation}
-            </span>
-          )}
-        </p>
-      )}
-      {contact.contactEmail && (
-        <p className="flex items-center gap-2 text-sm">
-          <Mail className="h-3.5 w-3.5 flex-none text-[var(--text-muted)]" />
-          <a href={`mailto:${contact.contactEmail}`} className="text-primary hover:underline">
-            {contact.contactEmail}
-          </a>
-        </p>
-      )}
-      {contact.contactPhone && (
-        <p className="flex items-center gap-2 text-sm">
-          <Phone className="h-3.5 w-3.5 flex-none text-[var(--text-muted)]" />
-          <a href={`tel:${contact.contactPhone}`} className="text-primary hover:underline">
-            {contact.contactPhone}
-          </a>
-          <a
-            href={`https://wa.me/${contact.contactPhone.replace(/\D/g, '')}`}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 text-xs text-emerald-700 hover:underline"
-          >
-            <BrandIcon name="whatsapp" className="h-3.5 w-3.5" /> WhatsApp
-          </a>
-        </p>
-      )}
-    </div>
-  );
-}
-
 export default function VendorJobBoardPage() {
   const {
     hasFeature,
@@ -197,6 +141,9 @@ export default function VendorJobBoardPage() {
     isLoading: entLoading,
   } = useEntitlements();
   const hasAccess = hasFeature('feature.vendor_leads');
+  // What connecting needs beyond the plan: a vendor profile and a verified company
+  const gate = useVendorConnectGate(hasAccess);
+  const connectsLeft = remaining('VENDOR_LEAD');
 
   // Filters that apply on submit (text) vs immediately (dropdowns/tabs). The
   // applied ones and the page live in the address, so coming back keeps them.
@@ -232,7 +179,8 @@ export default function VendorJobBoardPage() {
   const [page, setPage] = useUrlNumber('page', 1);
   const [pageSize, setPageSize] = useUrlPageSize('size', 20);
 
-  // Local overrides so a reveal/save reflects instantly without refetch.
+  // Local overrides so a connect/save reflects instantly without refetch. A
+  // connect is per employer (company id): it shows on all its postings.
   const [revealMap, setRevealMap] = useState<Record<string, VendorJobContact>>({});
   const [savedMap, setSavedMap] = useState<Record<string, boolean>>({});
   const [revealing, setRevealing] = useState<Record<string, boolean>>({});
@@ -289,7 +237,7 @@ export default function VendorJobBoardPage() {
       const res = await vendorService.revealJobContact(job.id);
       setRevealMap((m) => ({
         ...m,
-        [job.id]: {
+        [job.company.id]: {
           contactEmail: res.contactEmail,
           contactPhone: res.contactPhone,
           contactPersonName: res.contactPersonName,
@@ -297,11 +245,16 @@ export default function VendorJobBoardPage() {
         },
       }));
       showToast.success(
-        res.cached ? 'Already revealed — no lead used' : 'Contact revealed (1 lead)',
+        res.cached ? 'Already connected: no connect used' : `Connected with ${res.companyName}`,
+        res.cached || res.remaining === null
+          ? undefined
+          : `${res.remaining} ${res.remaining === 1 ? 'connect' : 'connects'} left this cycle`,
       );
       if (!res.cached) void refetchEntitlements();
     } catch (err) {
-      showToast.error((err as unknown as ApiError)?.message ?? 'Failed to reveal contact');
+      showToast.error(
+        (err as unknown as ApiError)?.message ?? 'Couldn’t connect with this employer',
+      );
     } finally {
       setRevealing((m) => ({ ...m, [job.id]: false }));
     }
@@ -333,15 +286,11 @@ export default function VendorJobBoardPage() {
           <div>
             <h1 className="text-2xl font-bold text-[var(--text)]">Hiring job board</h1>
             <p className="mt-1 text-sm text-[var(--text-muted)]">
-              Open hiring requirements from other companies. Reveal the employer&apos;s contact to
-              pitch your candidates directly.
+              Open hiring requirements from other companies. Connect with an employer to see its
+              contact and pitch your candidates directly: 1 employer connect unlocks all its jobs.
             </p>
           </div>
-          {hasAccess && (
-            <Badge variant="neutral" className="shrink-0">
-              {remaining('VENDOR_LEAD')} leads left
-            </Badge>
-          )}
+          {hasAccess && <VendorConnectsBadge className="shrink-0" />}
         </div>
 
         {!entLoading && !hasAccess && (
@@ -356,8 +305,8 @@ export default function VendorJobBoardPage() {
                     Vendor Connect subscription required
                   </h2>
                   <p className="mt-1 text-sm text-blue-800">
-                    Subscribe to Hire Adda Vendor Connect (₹199/month) to browse hiring requirements
-                    from other employers and reveal their contact details.
+                    Subscribe to Hire Adda Vendor Connect ({VENDOR_CONNECT_PRICE_LABEL}) to browse
+                    hiring requirements from other employers and connect with them.
                   </p>
                 </div>
               </div>
@@ -366,6 +315,15 @@ export default function VendorJobBoardPage() {
               </Link>
             </div>
           </Card>
+        )}
+
+        {hasAccess && (
+          <VendorConnectGateCards
+            companyUnverified={gate.companyUnverified}
+            needsProfile={gate.needsProfile}
+            hasCompany={gate.hasCompany}
+            hasProfile={Boolean(gate.profile)}
+          />
         )}
 
         {hasAccess && (
@@ -471,7 +429,7 @@ export default function VendorJobBoardPage() {
                   {engagement === 'saved'
                     ? "You haven't saved any postings yet."
                     : engagement === 'contacted'
-                      ? "You haven't revealed any employer contacts yet."
+                      ? "You haven't connected with any employers yet."
                       : 'Try clearing your filters — new hiring requirements appear here as other employers post jobs.'}
                 </p>
               </Card>
@@ -479,7 +437,7 @@ export default function VendorJobBoardPage() {
               <div className="space-y-4">
                 {data?.items.map((job) => {
                   const salary = formatSalary(job);
-                  const revealedContact = revealMap[job.id] ?? job.contact;
+                  const revealedContact = revealMap[job.company.id] ?? job.contact;
                   const isRevealed = Boolean(revealedContact) || job.contactRevealed;
                   const isSaved = savedMap[job.id] ?? job.saved;
                   return (
@@ -498,7 +456,7 @@ export default function VendorJobBoardPage() {
                             {job.isWalkIn && <Badge variant="warning">Walk-in</Badge>}
                             {isRevealed && (
                               <Badge variant="success" className="inline-flex items-center gap-1">
-                                <CheckCircle2 className="h-3 w-3" /> Contacted
+                                <CheckCircle2 className="h-3 w-3" /> Connected
                               </Badge>
                             )}
                           </div>
@@ -573,15 +531,23 @@ export default function VendorJobBoardPage() {
                           </div>
 
                           {isRevealed && revealedContact ? (
-                            <ContactPanel
+                            <EmployerContactPanel
                               contact={revealedContact}
                               companyName={job.company.companyName}
                             />
+                          ) : job.hasContact === false ? (
+                            // Nothing to unlock: said up front, as Find Employers does,
+                            // rather than only when Connect is clicked (22 Nov 2026)
+                            <p className="text-xs text-[var(--text-muted)]">
+                              {job.company.companyName} hasn&apos;t added an email or phone yet, so
+                              there&apos;s nothing to unlock. Reach them through their company page
+                              or website.
+                            </p>
                           ) : (
                             <div className="space-y-2">
                               <p className="text-xs text-[var(--text-muted)]">
-                                Reveal the employer&apos;s contact person, email and phone to reach
-                                out directly.
+                                Connect with this employer to see its contact person, email and
+                                phone, on all its jobs.
                               </p>
                               <Button
                                 variant="primary"
@@ -589,11 +555,18 @@ export default function VendorJobBoardPage() {
                                 className="w-full"
                                 onClick={() => void handleReveal(job)}
                                 isLoading={Boolean(revealing[job.id])}
-                                disabled={Boolean(revealing[job.id])}
-                                tooltip={`Uses 1 lead · ${remaining('VENDOR_LEAD')} left`}
+                                disabled={
+                                  Boolean(revealing[job.id]) || gate.blocked || connectsLeft <= 0
+                                }
+                                tooltip={
+                                  gate.reason ??
+                                  (connectsLeft <= 0
+                                    ? 'No connects left this cycle: new ones come with your next renewal'
+                                    : `Uses 1 of your ${connectsLeft} connects`)
+                                }
                               >
-                                <Lock className="mr-1.5 h-3.5 w-3.5 flex-none" /> Reveal contact (1
-                                lead)
+                                <Lock className="mr-1.5 h-3.5 w-3.5 flex-none" /> Connect (1
+                                connect)
                               </Button>
                             </div>
                           )}

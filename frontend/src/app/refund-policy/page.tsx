@@ -46,7 +46,7 @@ const sections = [
   {
     title: 'Eligible plans',
     content:
-      'The refund window applies to: Candidate Premium (₹199 / 30 days); Employer Standard (₹499 / 15 days) and Employer Premium (₹999 / 30 days); CV Lite (₹1,999 / 15 days), CV Pro (₹3,999 / 30 days), and CV Enterprise (custom-quoted); Assisted Hiring (₹1,499 / 7 days); and each monthly auto-renewal of the Vendor Connect employer add-on subscription (₹199 / month). For Vendor Connect specifically, the 2-day window restarts at every auto-renewal — not just at signup.',
+      'The refund window applies to: Candidate Premium (₹199 / 30 days); Employer Standard (₹499 / 15 days) and Employer Premium (₹999 / 30 days); CV Lite (₹1,999 / 15 days), CV Pro (₹3,999 / 30 days), and CV Enterprise (custom-quoted); Assisted Hiring (₹1,499 / 7 days); and each auto-renewal of the Vendor Connect employer add-on subscription (₹499 every 15 days). For Vendor Connect specifically, the 2-day window restarts at every auto-renewal — not just at signup.',
   },
   {
     title: 'Cancellation is different from a refund',
@@ -56,7 +56,7 @@ const sections = [
   {
     title: 'Resource consumption and partial refunds',
     content:
-      'A refund releases unconsumed entitlement resources — CV unlocks, job-post quota, application quota, search-result quota, vendor leads, etc. — back to the system. If you have already consumed a significant portion of the plan, we may approve a partial refund proportional to the remaining capacity instead of a full one. If the value you have already received from the plan exceeds a fair refund (for example, you have unlocked all 200 CVs on CV Lite), the refund may be declined. Partial-refund decisions are made by our billing team, with super-admin override for genuine exceptional cases.',
+      'A refund releases unconsumed entitlement resources — CV unlocks, job-post quota, application quota, search-result quota, employer connects, etc. — back to the system. If you have already consumed a significant portion of the plan, we may approve a partial refund proportional to the remaining capacity instead of a full one. If the value you have already received from the plan exceeds a fair refund (for example, you have unlocked all 200 CVs on CV Lite), the refund may be declined. Partial-refund decisions are made by our billing team, with super-admin override for genuine exceptional cases.',
   },
   {
     title: 'How to request a refund',

@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, Ban, Check, FileText, Sparkles } from 'lucide-react';
+import { AlertTriangle, Ban, Check, FileText, Lightbulb } from 'lucide-react';
 import Button from '@/components/ui/Button';
 import FileUpload from '@/components/ui/FileUpload';
 import Modal from '@/components/ui/Modal';
@@ -399,7 +399,7 @@ function PlatformTab({
       </div>
       {!search && suggest && (
         <p className="flex items-center gap-1.5 text-xs text-[var(--text-muted)]">
-          <Sparkles className="h-3.5 w-3.5" /> Suggested from the brief
+          <Lightbulb className="h-3.5 w-3.5" /> Suggested from the brief
           {req.brief.preferredSkills.length
             ? `: ${req.brief.preferredSkills.slice(0, 6).join(', ')}`
             : ' (its role, as no skills are listed)'}

@@ -113,6 +113,8 @@ export const ROUTES = {
     VENDOR_PROFILE: '/employer/vendor/profile',
     VENDOR_LEADS: '/employer/vendor/leads',
     VENDOR_JOBS: '/employer/vendor/jobs',
+    // Every employer on Hire Adda, to connect with (22 Nov 2026)
+    VENDOR_EMPLOYERS: '/employer/vendor/employers',
     // Requests this employer SENT to recruitment partners (any employer).
     VENDOR_REQUESTS: '/employer/vendor/requests',
     /** "Connect your ATS": jobs synced from the employer's own system */

@@ -410,9 +410,12 @@ async function onRefundProcessed(refundId: string): Promise<void> {
       },
     });
 
-    // Update Invoice refundedPaise (if invoice exists for this order)
+    // Update Invoice refundedPaise (if invoice exists for this order). The
+    // latest one in force: an invoice re-issued with the buyer's GSTIN
+    // (23 Nov 2026) is replaced by the newer one.
     const invoice = await tx.invoice.findFirst({
-      where: { orderId: order.id, type: 'TAX_INVOICE' },
+      where: { orderId: order.id, type: 'TAX_INVOICE', status: { not: InvoiceStatus.VOIDED } },
+      orderBy: { issuedAt: 'desc' },
     });
     if (invoice) {
       await tx.invoice.update({
@@ -438,6 +441,18 @@ async function onRefundProcessed(refundId: string): Promise<void> {
       },
     });
   });
+
+  // The credit note for the refund (23 Nov 2026): a refund takes back GST we
+  // charged, which GST law records with a credit note against the invoice
+  try {
+    const { issueCreditNoteForRefund } = await import('./gst-invoice.service');
+    await issueCreditNoteForRefund(refund.id);
+  } catch (err) {
+    logger.error('Credit note for refund failed', {
+      refundId: refund.id,
+      err: err instanceof Error ? err.message : err,
+    });
+  }
 
   // Reverse coupon redemption (if any) — fire and forget, fail-safe
   if (order.couponId) {

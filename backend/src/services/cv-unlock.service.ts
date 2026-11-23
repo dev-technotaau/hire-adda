@@ -23,6 +23,7 @@ import {
 } from './employer-context.service';
 import { AppError, NotFoundError, BadRequestError } from '../exceptions';
 import logger from '../config/logger';
+import { openOwnApplicationWhere } from './application-origin';
 
 export interface UnlockContactArgs {
   employerUserId: string;
@@ -115,17 +116,20 @@ export async function unlockContact(args: UnlockContactArgs): Promise<UnlockResu
     };
   }
 
-  // Applicants hand over their contacts by applying — never charge an
-  // unlock for a candidate who applied to one of this employer's jobs.
-  const appliedToEmployer = await prisma.jobApplication.findFirst({
+  // A candidate who applied themselves to one of this employer's jobs that is
+  // still open handed over their contact by applying: no unlock is charged.
+  // Since 22 Nov 2026 only while that job is open: once it closes, expires or
+  // is paused, seeing the contact takes an unlock (which then stays). An
+  // application the employer made from the CV database never counts.
+  const appliedToOpenJob = await prisma.jobApplication.findFirst({
     where: {
       candidate: { userId: candidateUserId },
-      job: { company: companyAccessWhere(args.employerUserId) },
+      ...openOwnApplicationWhere(companyAccessWhere(args.employerUserId)),
     },
     select: { id: true },
   });
-  if (appliedToEmployer) {
-    logger.info('CV unlock skipped — candidate applied to this employer (no quota consumed)', {
+  if (appliedToOpenJob) {
+    logger.info('CV unlock skipped — candidate applied to an open job here (no quota consumed)', {
       employerUserId: args.employerUserId,
       candidateId: candidateUserId,
     });
@@ -202,7 +206,8 @@ export interface PipelineUnlock {
  * creates counted as the candidate applying, and the contact came free.
  *
  * Free when the company can already see the contact (unlocked, they applied
- * to one of its jobs, Assisted Hiring delivered them, or unlimited unlocks).
+ * themselves to one of its jobs that is still open, Assisted Hiring delivered
+ * them, or unlimited unlocks).
  * Otherwise one CV unlock is spent through unlockContact: the seat needs
  * "Unlock contacts" (403), and a plan without unlocks left gets 402
  * CV_UNLOCK_REQUIRED, before anything is created.
@@ -254,8 +259,10 @@ export async function unlockForPipeline(args: {
  * paywall — a candidate's contacts are visible iff one of:
  *   1. the employer holds `feature.cv_unlock_unlimited` (CV Enterprise),
  *   2. the employer already spent a CV_UNLOCK on them (ledger row),
- *   3. the candidate applied to one of the employer's jobs (applicants
- *      hand over their contacts by applying — no unlock needed), or
+ *   3. the candidate applied themselves to one of the employer's jobs that
+ *      is still open (applicants hand over their contacts by applying; since
+ *      22 Nov 2026 only while that job is open, and never through an
+ *      application the employer made from the CV database), or
  *   4. Hire Adda's Assisted Hiring team delivered them to the employer's
  *      company (the Assisted Hiring order paid for the shortlist).
  *
@@ -286,10 +293,11 @@ export async function getContactVisibilitySet(
         where: { ...unlockWhere, refId: { in: candidateUserIds } },
         select: { refId: true },
       }),
+      // 3. Their own application to one of its jobs, while that job is open
       prisma.jobApplication.findMany({
         where: {
           candidate: { userId: { in: candidateUserIds } },
-          job: { company: companyAccessWhere(employerUserId) },
+          ...openOwnApplicationWhere(companyAccessWhere(employerUserId)),
         },
         select: { candidate: { select: { userId: true } } },
         distinct: ['candidateId'],

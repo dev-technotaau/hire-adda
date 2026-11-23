@@ -1,4 +1,5 @@
 import api from '@/lib/api';
+import type { Plan } from '@/types/billing';
 
 interface BackendEnvelope<T> {
   success?: boolean;
@@ -37,10 +38,20 @@ export interface SubmitQuoteRequest {
 export interface CustomPlanOffer {
   id: string;
   status: CustomPlanOfferStatus;
+  /** The price: with GST inside, or before GST when `gstInclusive` is false */
   basePricePaise: number;
   validityDays: number;
+  /** 0 when `cvUnlocksUnlimited` */
   cvUnlocks: number;
+  /** Unlimited CV unlocks (23 Nov 2026) */
+  cvUnlocksUnlimited?: boolean;
+  /** The price includes GST (default) or GST is added on top (23 Nov 2026) */
+  gstInclusive?: boolean;
+  /** What they pay, GST included either way */
+  totalPaise?: number;
   seats: number;
+  /** CV database search results the offer sells; null: unlimited */
+  searchResults: number | null;
   features: unknown;
   resources: unknown;
   expiresAt: string | null;
@@ -48,6 +59,18 @@ export interface CustomPlanOffer {
   acceptedOrderId: string | null;
   createdAt: string;
   planId: string | null;
+  /** Our team's note to them */
+  customerNote?: string | null;
+  /** What the plan includes, in order */
+  inclusions?: string[];
+  /** Paid for (its plan is theirs) */
+  paid?: boolean;
+  /** A newer offer took its place */
+  replaced?: boolean;
+  /** Our team withdrew it */
+  withdrawn?: boolean;
+  /** Accepted and not paid yet: checkout takes this plan code */
+  planCode?: string | null;
 }
 
 export interface MyQuoteRequest {
@@ -55,8 +78,12 @@ export interface MyQuoteRequest {
   status: QuoteRequestStatus;
   companyName: string;
   contactPerson: string;
+  designation?: string | null;
+  employeeRange?: string | null;
   email: string;
   phone: string;
+  /** Why our team declined it, when it was declined (23 Nov 2026) */
+  rejectionReason?: string | null;
   requiredCvCount: number | null;
   validityDays: number | null;
   expectedSeats: number | null;
@@ -114,6 +141,17 @@ export const quoteService = {
   async acceptOffer(offerId: string): Promise<{ planCode: string }> {
     const { data } = await api.post<BackendEnvelope<{ planCode: string }>>(
       `/billing/quotes/offers/${encodeURIComponent(offerId)}/accept`,
+    );
+    return data.data;
+  },
+
+  /**
+   * An accepted offer's plan, for checkout (23 Nov 2026): the plan is hidden,
+   * so the public plan-by-code lookup doesn't return it.
+   */
+  async getOfferPlan(code: string): Promise<Plan> {
+    const { data } = await api.get<BackendEnvelope<Plan>>(
+      `/billing/quotes/offer-plans/${encodeURIComponent(code)}`,
     );
     return data.data;
   },

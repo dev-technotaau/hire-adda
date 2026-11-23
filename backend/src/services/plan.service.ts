@@ -112,6 +112,16 @@ export async function getPublicPlanByCode(code: string): Promise<PublicPlanDTO |
   return plan ? toPublicDTO(plan) : null;
 }
 
+/**
+ * A plan's public view by id, whatever its visibility (23 Nov 2026): only for
+ * callers that already checked who may see it, such as an accepted custom
+ * offer's checkout (quote.service getOfferPlanForUser).
+ */
+export async function getPlanDtoById(id: string): Promise<PublicPlanDTO | null> {
+  const plan = await prisma.plan.findUnique({ where: { id }, include: DEFAULT_INCLUDE });
+  return plan ? toPublicDTO(plan) : null;
+}
+
 export async function getPublicPlanBySlug(slug: string): Promise<PublicPlanDTO | null> {
   const plan = await prisma.plan.findFirst({
     where: { slug, isPublic: true },

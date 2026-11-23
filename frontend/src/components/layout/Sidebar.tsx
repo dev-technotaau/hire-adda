@@ -28,6 +28,7 @@ import {
   Inbox,
   Bookmark,
   Settings,
+  Building,
   Building2,
   Users,
   FolderOpen,
@@ -53,7 +54,6 @@ import {
   MessageSquare,
   MessageCircle,
   ToggleLeft,
-  Sparkles,
   Heart,
   Bell,
   Receipt,
@@ -100,6 +100,8 @@ import {
   Link2,
   MonitorDot,
   Zap,
+  Compass,
+  MessageSquareReply,
 } from 'lucide-react';
 import { cn, resolveActiveNavHref } from '@/lib/utils';
 import { useAuthStore } from '@/store/auth.store';
@@ -328,7 +330,7 @@ function candidateStructure(): NavStructure {
         items: [
           { label: 'Search Jobs', href: ROUTES.CANDIDATE.JOBS, icon: Search },
           { label: 'Find Companies', href: '/candidate/companies', icon: Building2 },
-          { label: 'Recommendations', href: ROUTES.CANDIDATE.RECOMMENDATIONS, icon: Sparkles },
+          { label: 'Recommendations', href: ROUTES.CANDIDATE.RECOMMENDATIONS, icon: Compass },
           {
             label: 'Saved Jobs',
             href: ROUTES.CANDIDATE.SAVED_JOBS,
@@ -503,6 +505,14 @@ function employerStructure(): NavStructure {
             icon: Send,
             requiresTeamPermission: 'vendors.manage',
             counters: ['vendorHireFollowUps'],
+          },
+          {
+            // Every employer on Hire Adda, to connect with (22 Nov 2026)
+            label: 'Find Employers',
+            href: ROUTES.EMPLOYER.VENDOR_EMPLOYERS,
+            icon: Building,
+            requiresFeature: 'feature.vendor_leads',
+            requiresTeamPermission: 'vendors.manage',
           },
           {
             label: 'Hiring Job Board',
@@ -837,6 +847,16 @@ function adminConsoleStructure(role: string | undefined): NavStructure {
             requiresPermission: PERM.VENDORS_VIEW,
           },
           {
+            // Every request employers sent vendors and every vendor connect
+            // (22 Nov 2026); it names both sides, so the leads permission
+            label: 'Vendor Activity',
+            href: '/super-admin/vendors/activity',
+            icon: Activity,
+            // Both, as the page and its API need (the two checks are and-ed)
+            requiresPermission: PERM.VENDORS_LEADS,
+            requiresAnyPermission: [PERM.VENDORS_VIEW],
+          },
+          {
             label: 'Assisted Hiring',
             href: '/super-admin/assisted-hiring',
             icon: Headphones,
@@ -878,7 +898,7 @@ function adminConsoleStructure(role: string | undefined): NavStructure {
           {
             label: 'Auto-replies',
             href: ROUTES.SUPER_ADMIN.SUPPORT_AUTO_REPLIES,
-            icon: Sparkles,
+            icon: MessageSquareReply,
             requiresAnyPermission: [PERM.SUPPORT_AUTOMATION_VIEW, PERM.SUPPORT_AUTOMATION_MANAGE],
           },
           {

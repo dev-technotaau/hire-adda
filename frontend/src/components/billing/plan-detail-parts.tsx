@@ -34,7 +34,8 @@ export const UNIT_LABELS: Partial<Record<ResourceUnit, string>> = {
   SEARCH_RESULT: 'search results',
   SEAT: 'seats',
   BOOST_DAYS: 'boost days',
-  VENDOR_LEAD: 'lead reveals',
+  // Vendor Connect's employer connects (22 Nov 2026; job-board lead reveals before)
+  VENDOR_LEAD: 'employer connects',
   MATCHED_PROFILE_EMAIL: 'matched CVs',
   JOB_DAYS_LIVE: 'job listing days',
 };
@@ -44,9 +45,9 @@ export function unitLabel(unit: ResourceUnit | string): string {
 }
 
 /**
- * Some units (e.g. VENDOR_LEAD) are seeded with a very large allocation as an
- * "unlimited" proxy. Show them as Unlimited rather than a raw 1,000,000.
- * Same constant the credits page uses.
+ * Some units are seeded with a very large allocation as an "unlimited" proxy
+ * (VENDOR_LEAD was, until 22 Nov 2026). Show them as Unlimited rather than a
+ * raw 1,000,000. Same constant the credits page uses.
  */
 export const UNLIMITED_THRESHOLD = 1_000_000;
 

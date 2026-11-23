@@ -43,7 +43,6 @@ import {
   Clock,
   ShieldCheck,
   HeartHandshake,
-  Sparkles,
   type LucideIcon,
 } from 'lucide-react';
 import { curatedService, type CuratedListing } from '@/services/curated.service';
@@ -156,7 +155,7 @@ export default function JobsCategoriesChipsSection({ limit = 13, className }: Pr
     >
       <div className="mb-10 text-center">
         <span className="bg-primary-light text-primary inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold">
-          <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+          <TrendingUp className="h-3.5 w-3.5" aria-hidden="true" />
           In demand now
         </span>
         <h2 className="mt-4 text-3xl font-bold tracking-tight text-[var(--text)] sm:text-4xl">

@@ -1,7 +1,9 @@
 /**
  * Subscription service — Razorpay Subscriptions API.
  *
- *   - Vendor Connect (VENDOR_CONNECT @ ₹199/month) is a true subscription.
+ *   - Vendor Connect (VENDOR_CONNECT @ ₹499 every 15 days since 22 Nov 2026;
+ *     ₹199 a month before) is a true subscription. Its cycle is CUSTOM: a
+ *     plan's `validityDays` long (isRecurringPlan, mapPeriodForRazorpay).
  *   - One-time plans get the `autoRenew` toggle handled here too: when ON,
  *     a Razorpay subscription is created on the same plan after the order
  *     completes (Phase 4) and runs from the next cycle.
@@ -28,6 +30,7 @@ import { getRazorpayClient, withRazorpaySpan } from '../config/razorpay';
 import { env } from '../config/env';
 import { AppError, NotFoundError, ConflictError, BadRequestError } from '../exceptions';
 import logger from '../config/logger';
+import { resolveGstBuyer, withSubscriptionGst } from './gst-buyer';
 
 // =====================================================================
 // Helpers
@@ -64,14 +67,21 @@ type RecurringCycle =
   | typeof PlanBillingCycle.MONTHLY
   | typeof PlanBillingCycle.QUARTERLY
   | typeof PlanBillingCycle.HALF_YEARLY
-  | typeof PlanBillingCycle.YEARLY;
+  | typeof PlanBillingCycle.YEARLY
+  | typeof PlanBillingCycle.CUSTOM;
+
+/**
+ * The shortest custom cycle: Razorpay's daily plans need an interval of at
+ * least 7 days.
+ */
+export const MIN_CUSTOM_CYCLE_DAYS = 7;
 
 /** Map our `PlanBillingCycle` → Razorpay subscription `period`. */
-function mapPeriodForRazorpay(cycle: RecurringCycle): {
+function mapPeriodForRazorpay(plan: Plan & { billingCycle: RecurringCycle }): {
   period: 'daily' | 'weekly' | 'monthly' | 'yearly';
   interval: number;
 } {
-  switch (cycle) {
+  switch (plan.billingCycle) {
     case PlanBillingCycle.MONTHLY:
       return { period: 'monthly', interval: 1 };
     case PlanBillingCycle.QUARTERLY:
@@ -80,6 +90,9 @@ function mapPeriodForRazorpay(cycle: RecurringCycle): {
       return { period: 'monthly', interval: 6 };
     case PlanBillingCycle.YEARLY:
       return { period: 'yearly', interval: 1 };
+    case PlanBillingCycle.CUSTOM:
+      // Every `validityDays` days (22 Nov 2026: Vendor Connect, every 15)
+      return { period: 'daily', interval: plan.validityDays ?? 30 };
   }
 }
 
@@ -90,8 +103,20 @@ const RECURRING_CYCLES: ReadonlySet<PlanBillingCycle> = new Set([
   PlanBillingCycle.YEARLY,
 ]);
 
-function isRecurringPlan(plan: Plan): plan is Plan & { billingCycle: RecurringCycle } {
-  return RECURRING_CYCLES.has(plan.billingCycle);
+/**
+ * A plan Razorpay bills on a schedule: monthly to yearly, or (22 Nov 2026)
+ * CUSTOM with a cycle of `validityDays` days, at least a week. A CUSTOM plan
+ * sold by quote (CV Enterprise) has no cycle and isn't one.
+ */
+export function isRecurringPlan(
+  plan: Pick<Plan, 'billingCycle' | 'validityDays' | 'requiresQuote'>
+): plan is Plan & { billingCycle: RecurringCycle } {
+  if (RECURRING_CYCLES.has(plan.billingCycle)) return true;
+  return (
+    plan.billingCycle === PlanBillingCycle.CUSTOM &&
+    !plan.requiresQuote &&
+    (plan.validityDays ?? 0) >= MIN_CUSTOM_CYCLE_DAYS
+  );
 }
 
 /** Subscription plan_id on Razorpay — auto-create if missing. */
@@ -105,7 +130,7 @@ async function ensureRazorpayPlanId(plan: Plan): Promise<string> {
     throw new BadRequestError(`Plan ${plan.code} is not a recurring plan`);
   }
   // After narrowing, billingCycle is RecurringCycle.
-  const { period, interval } = mapPeriodForRazorpay(plan.billingCycle as RecurringCycle);
+  const { period, interval } = mapPeriodForRazorpay(plan);
   const created = (await withRazorpaySpan(
     'plans.create',
     async () =>
@@ -165,7 +190,7 @@ function snapshotPlan(plan: Plan): Prisma.InputJsonValue {
 export interface CreateSubscriptionInput {
   userId: string;
   planCode: string;
-  /** Total billing cycles (default 12 — caller can override, null = forever). */
+  /** Total billing cycles; null or left out: a year's worth (12 monthly, 24 for a 15-day cycle) */
   totalCount?: number | null;
   /** ISO timestamp when the first charge should occur (defaults to now). */
   startAt?: Date | null;
@@ -177,6 +202,11 @@ export interface CreateSubscriptionInput {
   /** Coupon code (Phase 6 hooks in) */
   couponCode?: string;
   metadata?: Record<string, string | number>;
+  /**
+   * A saved billing address with the buyer's GSTIN: every cycle's invoice
+   * carries it, so the business can claim input tax credit (23 Nov 2026)
+   */
+  billingAddressId?: string | null;
 }
 
 export interface CreatedSubscription {
@@ -226,7 +256,21 @@ export async function createSubscription(
     throw new ConflictError(`You already have an active subscription on ${plan.code}`);
   }
 
-  const totalCount = input.totalCount === undefined ? 12 : input.totalCount;
+  // 12 cycles by default (a year of a monthly plan); a custom cycle gets a
+  // year's worth too (22 Nov 2026: 24 for Vendor Connect's 15 days), not 12,
+  // which would end it after six months
+  const defaultCount =
+    plan.billingCycle === PlanBillingCycle.CUSTOM && plan.validityDays
+      ? Math.max(1, Math.round(365 / plan.validityDays))
+      : 12;
+  // Null or left out (the controller sends null): the default, as before
+  const totalCount = input.totalCount ?? defaultCount;
+
+  // "Get a GST invoice" (23 Nov 2026): checked before Razorpay is asked for
+  // anything, and kept on the subscription for its renewal invoices
+  const gstBuyer = input.billingAddressId
+    ? await resolveGstBuyer(input.userId, input.billingAddressId)
+    : null;
 
   // A checkout on this plan that's still open: send the user back to the same
   // Razorpay page instead of opening a second subscription, since each one is a
@@ -237,7 +281,7 @@ export async function createSubscription(
         userId: input.userId,
         planId: plan.id,
         status: SubscriptionStatus.CREATED,
-        totalCount: totalCount ?? 12,
+        totalCount,
         razorpaySubscriptionId: { not: null },
         shortUrl: { not: null },
         createdAt: { gt: new Date(Date.now() - CHECKOUT_TTL_MS + CHECKOUT_REUSE_MARGIN_MS) },
@@ -245,8 +289,15 @@ export async function createSubscription(
       orderBy: { createdAt: 'desc' },
     });
     if (openCheckout) {
+      // GST details given this time go on the subscription it reuses
+      const reused = gstBuyer
+        ? await prisma.subscription.update({
+            where: { id: openCheckout.id },
+            data: { metadata: withSubscriptionGst(openCheckout.metadata, gstBuyer) },
+          })
+        : openCheckout;
       return {
-        subscription: openCheckout,
+        subscription: reused,
         razorpay: {
           keyId: env.RAZORPAY_KEY_ID!,
           subscriptionId: openCheckout.razorpaySubscriptionId!,
@@ -272,7 +323,7 @@ export async function createSubscription(
       client.subscriptions.create({
         plan_id: razorpayPlanId,
         customer_notify: input.customerNotify === false ? 0 : 1,
-        total_count: totalCount ?? 12,
+        total_count: totalCount,
         // The payment link closes if nobody pays in time (see CHECKOUT_TTL_MS).
         ...(input.startAt
           ? { start_at: Math.floor(input.startAt.getTime() / 1000) }
@@ -332,7 +383,9 @@ export async function createSubscription(
           ? parseInt(razorpaySub.remaining_count, 10) || (totalCount ?? null)
           : (razorpaySub.remaining_count ?? totalCount ?? null),
       shortUrl: razorpaySub.short_url ?? null,
-      metadata: (input.metadata ?? null) as Prisma.InputJsonValue,
+      metadata: gstBuyer
+        ? withSubscriptionGst(input.metadata, gstBuyer)
+        : ((input.metadata ?? null) as Prisma.InputJsonValue),
     },
   });
 

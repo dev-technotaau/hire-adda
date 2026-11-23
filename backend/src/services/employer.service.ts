@@ -331,6 +331,8 @@ export class EmployerService {
       identityAcknowledged,
       // Settings → Privacy: written as `publicSearchable` below
       showCompanyProfile,
+      // The onboarding wizard's Finish or "Skip for now": a timestamp below
+      onboarding,
       ...rest
     } = data as any;
     const safeData = {
@@ -609,11 +611,22 @@ export class EmployerService {
       });
     }
 
+    // Onboarding done, kept on the company (22 Nov 2026): the dashboard reads
+    // it on every browser and device. Before, only a flag in the browser that
+    // ran the wizard remembered, so any other one sent the employer back in.
+    const onboardingStamp =
+      onboarding === 'completed'
+        ? { onboardingCompletedAt: new Date() }
+        : onboarding === 'skipped'
+          ? { onboardingSkippedAt: new Date() }
+          : {};
+
     const profile = existing
       ? await prisma.companyProfile.update({
           where: { id: existing.id },
           data: {
             ...safeData,
+            ...onboardingStamp,
             ...(companySlug && !existing.slug ? { slug: companySlug } : {}),
           },
         })
@@ -622,6 +635,7 @@ export class EmployerService {
             userId,
             companyName: safeData.companyName || 'My Company',
             ...safeData,
+            ...onboardingStamp,
             ...(companySlug ? { slug: companySlug } : {}),
           },
         });
@@ -820,12 +834,16 @@ export class EmployerService {
       this.dashboardJobPerformance(userId, companyProfile.id),
     ]);
 
+    // The latest applicants' contacts only while the company may contact them:
+    // their own application to a job still open, or an unlock (22 Nov 2026)
+    const { withApplicantContactPaywall } = await import('./candidate-visibility');
+
     return {
       totalJobs,
       activeJobs,
       totalApplications,
       applicationsByStatus: Object.fromEntries(statusCounts.map((s) => [s.status, s._count])),
-      recentApplications,
+      recentApplications: await withApplicantContactPaywall(userId, recentApplications),
       viewsThisWeek: viewsThisWeek._sum.views || 0,
       savedCandidatesCount,
       savedSearchesCount,

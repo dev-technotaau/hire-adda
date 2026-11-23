@@ -391,7 +391,8 @@ export const EMPLOYER_COMPARISONS: PlanComparisonTable[] = [
         group: 'The plan',
         rows: [
           { label: 'CV unlocks', values: ['200', '500', '1000+'] },
-          { label: 'Search results', values: ['500', '1,500', 'Unlimited'] },
+          // Enterprise: set per offer, a number or unlimited (22 Nov 2026)
+          { label: 'Search results', values: ['500', '1,500', 'Custom'] },
           { label: 'Advanced filters', values: [false, true, true] },
           { label: 'Team accounts', values: [false, false, true] },
         ],

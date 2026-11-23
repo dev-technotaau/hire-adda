@@ -15,7 +15,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { X, Sparkles } from 'lucide-react';
+import { X, UserPlus } from 'lucide-react';
 import { useAuthStore } from '@/store/auth.store';
 
 const STORAGE_KEY = 'ha_top_login_banner_dismissed';
@@ -62,7 +62,7 @@ export default function TopStickyLoginBanner() {
     <div role="region" aria-label="Sign up call-to-action" className="bg-primary text-white">
       <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-2 text-xs sm:px-6 sm:text-sm lg:px-8">
         <div className="flex min-w-0 items-center gap-2">
-          <Sparkles className="h-4 w-4 shrink-0" />
+          <UserPlus className="h-4 w-4 shrink-0" />
           <span className="truncate">
             <strong>Sign up free</strong> to apply, save jobs, set alerts, and follow companies.
           </span>

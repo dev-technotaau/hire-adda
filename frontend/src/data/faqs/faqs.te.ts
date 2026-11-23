@@ -264,7 +264,7 @@ const TE_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'employer-bulk-cv-download': {
     question: 'Bulk CV download ఎలా పనిచేస్తుంది?',
     answer:
-      'CV Enterprise plans bulk download unlock చేస్తాయి. మీ filters తో CV database search చేయండి → candidates check చేయండి (max 100 per export) → "Download CVs as ZIP" క్లిక్ చేయండి. ZIP లో ప్రతి PDF candidate\'s most-recent resume + structured profile summary. ప్రతి downloaded CV మీ quota నుండి ఒక CV-unlock consume చేస్తుంది (Enterprise plans లో unlimited unlocks). Downloads audit కోసం logged.',
+      'Bulk download CV Enterprise లో భాగం. Find Candidates లేదా మీ saved candidates లో కావలసిన వారిని tick చేసి, కనిపించే bar ను ఉపయోగించండి: "Export Resumes" 100 వరకు resumes ను ఒక ZIP గా పంపుతుంది, "Export" 1,000 వరకు profiles ను ఒక spreadsheet (XLSX) గా పంపుతుంది. రెండూ background లో తయారై, 7 రోజులు పనిచేసే download link గా మీ email కు పంపబడతాయి. Export చేయడానికి ఏ CV unlock ఖర్చు కాదు. అయితే resume లో contact details ఉంటాయి కాబట్టి, resume export లోని ప్రతి candidate ఇప్పటికే unlock అయి ఉండాలి, మీ open job లలో ఒకదానికి apply చేసి ఉండాలి, లేదా Assisted Hiring ద్వారా మీ వద్దకు వచ్చి ఉండాలి; అదే bar లోని "Unlock" మిగిలిన వారిని unlock చేస్తుంది, ఒక్కొక్కరికి మీ plan నుండి 1 CV unlock. Spreadsheet లో మీరు unlock చేయని వారి email మరియు phone స్థానంలో "Locked" కనిపిస్తుంది. Resume file లో లేని candidates ZIP లో చేర్చబడరు, ఎంతమంది మిగిలిపోయారో email లో చెప్పబడుతుంది. ప్రతి export audit కోసం logged.',
   },
   'employer-application-export': {
     question: 'నా applications ను Excel / CSV కు export చేయగలనా?',
@@ -281,6 +281,11 @@ const TE_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
     answer:
       '/vendors (public directory) visit చేయండి మరియు specialisation, location, industry, team size, మరియు verification status ద్వారా filter చేయండి. ఏదైనా vendor పై click చేస్తే full profile + past placements కనిపిస్తాయి. Role details share చేయడానికి "Send hiring requirement" ఉపయోగించండి — vendor దానిని వారి lead inbox లో చూస్తారు మరియు సాధారణంగా 24 గంటల్లో మిమ్మల్ని contact చేస్తారు. Requirement share చేయడం ఉచితం; vendor తో directly contract sign చేస్తే మాత్రమే మీరు pay చేస్తారు.',
   },
+  'employer-vendor-marketplace': {
+    question: 'Recruitment agencies నా company ని సంప్రదించగలవా?',
+    answer:
+      'అవును, మీరు దాన్ని ఆపివేయనంత వరకు. Vendor Connect లోని recruitment agencies తమ employer marketplace లో మీ company ని కనుగొనగలవు, అందులో మీ company పేరు, logo, industry, location, size, website, ఒక చిన్న పరిచయం మరియు మీ open jobs కనిపిస్తాయి. ఒక agency మీ company కోసం employer connect ఖర్చు చేసే వరకు మీ contact person, email మరియు phone దాచి ఉంటాయి, మరియు verified company మరియు vendor profile ఉన్న agencies మాత్రమే అలా చేయగలవు. ప్రతిసారీ అలా జరిగినప్పుడు agency profile link తో మీకు తెలియజేయబడుతుంది. Marketplace నుండి బయటకు రావడానికి Company Profile → Contact తెరిచి "Let recruitment vendors find and contact your company" ని ఆపివేయండి.',
+  },
   'employer-multi-location': {
     question: 'Multiple locations లో job post చేయగలనా?',
     answer:
@@ -289,12 +294,17 @@ const TE_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'vendor-what-is': {
     question: 'Vendor Connect అంటే ఏమిటి, ఎవరికి?',
     answer:
-      'Vendor Connect recruitment agencies, staffing partners మరియు independent recruiters కోసం — multiple client companies కోసం candidates source చేసేవారికి. ₹199/month (auto-renewed) కోసం, మీరు మా public Vendor Directory లో listed అవుతారు, మీ specialisations తో match అయ్యే companies నుండి routed hiring leads పొందుతారు, మరియు యజమానులకు referral option గా surface అవుతారు. Plan monthly మరియు ఎప్పుడైనా cancel చేయవచ్చు.',
+      'Vendor Connect recruitment agencies, staffing partners మరియు independent recruiters కోసం — multiple client companies కోసం candidates source చేసేవారికి. Employer గా register అవ్వండి (లేదా మీ existing employer account లో sign in అవ్వండి) మరియు employer pricing page నుండి ప్రతి 15 రోజులకు ₹499 (auto-renewed) కి Vendor Connect subscribe చేయండి. /employer/vendor/employers లోని employer marketplace లో Hire Adda లోని ప్రతి employer ను చూడవచ్చు, మరియు ప్రతి 15-రోజుల cycle లో 30 employer connects వస్తాయి: ఒక connect ఒక employer contact details ను శాశ్వతంగా unlock చేస్తుంది. మీ company verify అయి, vendor profile live అయిన తర్వాత, మీరు మా public Vendor Directory లో listed అవుతారు మరియు మీ specialisations తో match అయ్యే companies నుండి routed hiring leads పొందుతారు. అన్నీ /employer/vendor లోని vendor hub లో ఉంటాయి, మరియు ఎప్పుడైనా cancel చేయవచ్చు.',
   },
   'vendor-receive-leads': {
     question: 'Hiring leads ను ఎలా receive చేయాలి?',
     answer:
-      'Subscribe అయిన తర్వాత మీ "Specialisations" (IT, BFSI, healthcare వంటివి), service locations మరియు industries configure చేయండి. మీతో match అయ్యే criteria తో "Find Recruitment Partners" search చేసే companies మిమ్మల్ని directory లో చూస్తాయి. వారు మీకు hiring requirement directly పంపగలరు — Dashboard → Lead Inbox లో full role details మరియు contact info తో చూడండి.',
+      'రెండు మార్గాలు. మీ దగ్గరకు వచ్చే leads: /employer/vendor/profile లో మీ vendor profile లో specialisations (IT, BFSI, healthcare వంటివి), service locations మరియు industries set చేయండి. మీతో match అయ్యే criteria తో "Find Recruitment Partners" search చేసే companies మిమ్మల్ని directory లో చూస్తాయి మరియు మీకు hiring requirement directly పంపగలవు. అది full role details మరియు వారి contact info తో /employer/vendor/leads లోని మీ lead inbox కి వస్తుంది, మరియు దానికి connect అవసరం లేదు. మీరే చేరుకునే employers: /employer/vendor/employers లోని employer marketplace లో Hire Adda లోని ప్రతి employer ఉంటారు, hiring చేస్తున్నా లేకపోయినా, మరియు /employer/vendor/jobs లోని job board వారి open roles చూపిస్తుంది. ఒక employer contact person, email మరియు phone ను unlock చేయడానికి ఒక employer connect ఖర్చు చేయండి; అది unlocked గానే ఉంటుంది, కాబట్టి వారి ఇతర jobs కి ఇంకేమీ ఖర్చు కాదు.',
+  },
+  'vendor-employer-connects': {
+    question: 'Employer connects అంటే ఏమిటి?',
+    answer:
+      'Employer connects అనేవి Vendor Connect లో employers ను unlock చేసే credits. /employer/vendor/employers లోని employer marketplace Hire Adda లోని ప్రతి employer ను చూపిస్తుంది, కానీ మీరు connect చేసే వరకు వారి contact person, email మరియు phone దాచి ఉంటాయి. ఒక connect ఒక employer ను శాశ్వతంగా unlock చేస్తుంది: marketplace నుండి లేదా job board లో వారి ఏ job నుండి అయినా మళ్ళీ తెరిస్తే ఏమీ ఖర్చు కాదు. ప్రతి 15-రోజుల cycle లో 30 connects వస్తాయి. వాడని connects cycle ముగిసినప్పుడు lapse అవుతాయి, carry over కావు, మరియు మిగిలిన సంఖ్య marketplace, job board మరియు Billing → Credits లో కనిపిస్తుంది. Email లేదా phone లేని employer కోసం ఎప్పుడూ connect ఖర్చు కాదు. Connect చేయడానికి verified company మరియు vendor profile అవసరం, మరియు ఏ agency connect చేసిందో employer కి తెలియజేయబడుతుంది.',
   },
   'vendor-priority-leads': {
     question: 'Priority Access to New Leads ఎలా పనిచేస్తుంది?',
@@ -304,17 +314,17 @@ const TE_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'vendor-public-listing': {
     question: 'నా agency profile public గా ఎక్కడ చూపించబడుతుంది?',
     answer:
-      'Active subscribers public /vendors directory లో కనిపిస్తారు (ఎవరైనా browse చేయవచ్చు, Google indexed) /vendors/{slug} వద్ద dedicated profile page తో — మీ specialisations, locations, team size, మరియు (optional) testimonials చూపుతుంది. Employer Dashboard → Vendor → Business Profile నుండి public profile edit చేయండి — content moderation review తర్వాత minutes లో changes live.',
+      'Company verify అయిన active subscribers public /vendors directory లో కనిపిస్తారు (ఎవరైనా browse చేయవచ్చు, Google indexed) /vendors/{slug} వద్ద dedicated profile page తో — మీ specialisations, locations, team size, మరియు (optional) testimonials చూపుతుంది. Employer Dashboard → Vendor → Business Profile నుండి public profile edit చేయండి — content moderation review తర్వాత minutes లో changes live.',
   },
   'vendor-cancel': {
     question: 'Vendor Connect ను ఎలా cancel చేయాలి?',
     answer:
-      'Billing → Subscriptions → Vendor Connect → "Cancel auto-renew" తెరవండి. Current billing period (purchase నుండి 30 days) చివరి వరకు access కొనసాగుతుంది మరియు lapses అవుతుంది — new leads receive చేయడం ఆపేస్తారు కానీ historical data retain. ఎప్పుడైనా resubscribe చేయవచ్చు; existing profile data subscriptions మధ్య preserved.',
+      'Billing → Subscriptions → Vendor Connect → "Cancel auto-renew" తెరవండి. మీరు చెల్లించిన 15-రోజుల cycle చివరి వరకు access కొనసాగుతుంది మరియు తర్వాత lapses అవుతుంది — new leads receive చేయడం ఆపేస్తారు, మరియు వాడని employer connects కూడా దానితో lapse అవుతాయి (అవి ఎప్పుడూ carry over కావు). మీరు connect చేసిన employers connected గానే ఉంటారు, కాబట్టి resubscribe చేసినప్పుడు కొత్త connect లేకుండానే వారి contact details తిరిగి వస్తాయి. Subscriptions మధ్య మీ profile data మరియు history preserved గా ఉంటాయి.',
   },
   'vendor-onboarding': {
     question: 'Vendor onboarding process ఎలా ఉంటుంది?',
     answer:
-      'Employer గా మీ company name + GST + PAN తో register అవ్వండి → employer dashboard నుండి Vendor Connect plan subscribe చేయండి → vendor profile complete (specialisations, service locations, industries, team size, sample placements) → verification కు submit → approved అయితే Vendor Connect plan charging start అవుతుంది (సాధారణంగా 1-2 business days). Approval తర్వాత, public directory లో కనిపిస్తారు మరియు routed leads start. Subscription cancel చేయకుండా dashboard నుండి listing pause చేయవచ్చు ఎప్పుడైనా.',
+      'Employer గా register అవ్వండి (లేదా మీ existing employer account లో sign in అవ్వండి) → /employer/verification లో మీ company ను verify చేయండి (సాధారణంగా 2 రోజుల్లో నిర్ణయం) → employer pricing page నుండి Vendor Connect (ప్రతి 15 రోజులకు ₹499) subscribe చేయండి → /employer/vendor/profile లో vendor profile complete చేయండి (specialisations, service locations, industries, team size). Vendor profile public గా listed అవుతుంది కాబట్టి, verified companies మాత్రమే దాన్ని create చేయగలవు, మరియు employers తో connect చేయడానికి రెండూ అవసరం. Profile live అయిన తర్వాత, public /vendors directory లో కనిపిస్తారు, /employer/vendor/leads లో routed leads రావడం start అవుతుంది, మరియు /employer/vendor/employers లోని marketplace నుండి employers తో connect చేయవచ్చు. Subscription cancel చేయకుండా /employer/vendor నుండి ఎప్పుడైనా listing pause చేయవచ్చు.',
   },
   'vendor-multiple-clients': {
     question: 'Multiple client companies కు serve చేయగలనా?',
@@ -334,7 +344,7 @@ const TE_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'billing-gst': {
     question: 'ధరలో GST చేర్చబడిందా?',
     answer:
-      'అవును — జాబితా చేయబడిన అన్ని ప్లాన్‌లు 18% GSTతో సహా. చెల్లింపు తర్వాత HSN కోడ్ 998314 తో పన్ను ఇన్‌వాయిస్ స్వయంచాలకంగా రూపొందించబడుతుంది మరియు మీకు ఇమెయిల్ చేయబడుతుంది. ఇన్‌వాయిస్‌లు Billing → Invoices నుండి ఎప్పుడైనా PDF గా డౌన్‌లోడ్ చేసుకోవచ్చు. B2B GSTIN క్లెయిమ్‌ల కోసం, చెక్‌అవుట్‌కు ముందు Billing → Tax Details లో మీ కంపెనీ GSTIN ను జోడించండి — ఇది ప్రతి తదుపరి ఇన్‌వాయిస్‌లో కనిపిస్తుంది.',
+      'అవును — జాబితా చేయబడిన అన్ని ప్లాన్‌లు 18% GSTతో సహా. చెల్లింపు తర్వాత HSN కోడ్ 998314 తో పన్ను ఇన్‌వాయిస్ స్వయంచాలకంగా రూపొందించబడుతుంది మరియు మీకు ఇమెయిల్ చేయబడుతుంది. ఇన్‌వాయిస్‌లు Billing → Invoices నుండి ఎప్పుడైనా PDF గా డౌన్‌లోడ్ చేసుకోవచ్చు. Input tax credit కోసం చెక్‌అవుట్‌లో "Get a GST invoice" ఎంచుకుని మీ కంపెనీ GSTIN ను జోడించండి — ఇన్‌వాయిస్‌లో మీ GSTIN ఉంటుంది. Refund అయితే ఇన్‌వాయిస్‌కు ఎదురుగా credit note జారీ అవుతుంది.',
   },
   'billing-payment-methods': {
     question: 'మీరు ఏ చెల్లింపు పద్ధతులను అంగీకరిస్తారు?',
@@ -349,7 +359,7 @@ const TE_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'billing-recurring': {
     question: 'Recurring payments ను support చేస్తారా?',
     answer:
-      'అవును — Vendor Connect (₹199/month) Razorpay eMandate (cards) లేదా UPI AutoPay (UPI) ద్వారా monthly auto-renewed. Other plans optional auto-renew same window లో support చేస్తాయి. Billing → Subscriptions నుండి ఎప్పుడైనా auto-renew cancel చేయండి; cancellation భవిష్యత్తు charges immediately ఆపేస్తుంది మరియు access current cycle ముగిసే వరకు continues.',
+      'అవును — Vendor Connect (ప్రతి 15 రోజులకు ₹499) Razorpay eMandate (cards) లేదా UPI AutoPay (UPI) ద్వారా ప్రతి 15 రోజులకు auto-renew అవుతుంది. Other plans optional auto-renew same window లో support చేస్తాయి. Billing → Subscriptions నుండి ఎప్పుడైనా auto-renew cancel చేయండి; cancellation భవిష్యత్తు charges immediately ఆపేస్తుంది మరియు access current cycle ముగిసే వరకు continues.',
   },
   'billing-upgrade-mid-cycle': {
     question: 'Mid-cycle upgrades ఎలా పనిచేస్తాయి?',
@@ -359,7 +369,7 @@ const TE_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'billing-quote-enterprise': {
     question: 'CV Enterprise కోసం custom quote ఎలా పొందాలి?',
     answer:
-      'CV Enterprise card పై "Contact Sales" click చేయండి లేదా /billing/quote visit చేయండి. మీ team size, expected CV unlock volume మరియు ఏదైనా compliance requirements (DPDP, custom MSA, on-prem deployment) నింపండి. మా sales team 1 business day లో tailored proposal తో respond చేస్తుంది. Custom plans సాధారణంగా unlimited search results, multi-seat sharing, bulk CV download, dedicated CSM మరియు SLA-backed dedicated support include చేస్తాయి.',
+      'CV Enterprise card పై "Contact Sales" click చేయండి లేదా /billing/quote visit చేయండి. మీ team size, expected CV unlock volume మరియు ఏదైనా compliance requirements (DPDP, custom MSA, on-prem deployment) నింపండి. మా sales team 1 business day లో tailored proposal తో respond చేస్తుంది. Custom plans సాధారణంగా custom search quota, multi-seat sharing, bulk CV download, dedicated CSM మరియు SLA-backed dedicated support include చేస్తాయి.',
   },
   'billing-currency-fx': {
     question: 'INR కాకుండా వేరే currency లో pay చేయగలనా?',
@@ -374,7 +384,7 @@ const TE_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'billing-invoice-gstin': {
     question: 'Input tax credit కోసం invoices కు company GSTIN add చేయగలనా?',
     answer:
-      'అవును — Billing → Tax Details → checkout ముందు మీ 15-digit GSTIN enter చేయండి. Past invoices ను GSTIN తో reissue చేయడానికి invoice date నుండి 30 days లో support@hireadda.in ను contact చేయండి. Reissue చేస్తే original invoice మా records లో void అవుతుంది మరియు new invoice (same number, GSTIN added) పంపబడుతుంది. Standard ITC rules apply — eligibility కోసం మీ CA ను consult చేయండి.',
+      'అవును — checkout లో "Get a GST invoice" ఎంచుకుని మీ GSTIN, అది నమోదైన legal name మరియు registered address ను ఎంచుకోండి లేదా జోడించండి (ఇవి Billing → Payment Methods → Billing addresses లో సేవ్ అవుతాయి). అప్పుడు invoice లో మీ GSTIN ఉంటుంది: Punjab బయటి GSTIN కు IGST, Punjab లో CGST + SGST. Vendor Connect subscription యొక్క ప్రతి renewal invoice లోనూ ఇది ఉంటుంది. పాత invoice కోసం Billing → Invoices లో దాన్ని తెరిచి "Request a GST invoice" ఎంచుకోండి: మేము credit note తో దాన్ని రద్దు చేసి మీ GSTIN తో కొత్త invoice జారీ చేస్తాము, సాధారణంగా ఒక పని దినంలో. GST నియమాల ప్రకారం ఇది invoice యొక్క financial year తర్వాతి 30 నవంబర్ వరకు మాత్రమే చేయవచ్చు. Standard ITC rules apply — eligibility కోసం మీ CA ను consult చేయండి.',
   },
   'billing-promo-coupon': {
     question: 'Promo / coupon code ఎలా apply చేయాలి?',

@@ -187,10 +187,18 @@ export interface VendorBoardJob {
   /** When the job went live; shown as its "Posted" date. */
   publishedAt?: string | null;
   createdAt: string;
-  /** True once this vendor has revealed (spent a lead on) this posting. */
+  /**
+   * True once this vendor company has connected with the posting's employer
+   * (an employer connect, from any of its postings or the marketplace)
+   */
   contactRevealed: boolean;
   /** True if this vendor has bookmarked the posting. */
   saved: boolean;
+  /**
+   * The employer has an email or phone to unlock (22 Nov 2026). Missing from
+   * an older API: treated as yes (connecting then says so, without charging).
+   */
+  hasContact?: boolean;
   /** Poster contact details — non-null only when `contactRevealed`. */
   contact: VendorJobContact | null;
   company: {
@@ -223,9 +231,65 @@ export interface VendorJobBoardFilters {
   limit?: number;
 }
 
+/**
+ * Connecting with an employer (22 Nov 2026): its contact, unlocked for good
+ * for one employer connect. The job board's reveal connects with the posting's
+ * employer and returns the same.
+ */
 export interface VendorRevealResult extends VendorJobContact {
+  companyId: string;
   companyName: string;
+  /** Connected before: no connect used */
   cached: boolean;
+  /** Employer connects left after this (null for Hire Adda staff) */
+  remaining: number | null;
+}
+
+/** An employer in the Vendor Connect employer marketplace (22 Nov 2026) */
+export interface MarketplaceEmployer {
+  id: string;
+  slug: string | null;
+  companyName: string;
+  logo: string | null;
+  tagline: string | null;
+  /** A one-line "about": the tagline, else the description's start */
+  about: string | null;
+  industry: string | null;
+  companyType: string | null;
+  companySize: string | null;
+  city: string | null;
+  state: string | null;
+  website: string | null;
+  foundedYear: number | null;
+  isVerified: boolean;
+  /** Its public company page can be opened */
+  publicPage: boolean;
+  /** Open postings on the job board now */
+  openJobs: number;
+  /** It has an email or phone to unlock */
+  hasContact: boolean;
+  /** This vendor company has unlocked it */
+  connected: boolean;
+  connectedAt: string | null;
+  /** Its contact: only once connected */
+  contact: VendorJobContact | null;
+  createdAt: string;
+}
+
+export type MarketplaceEngagement = 'all' | 'new' | 'connected';
+export type MarketplaceSort = 'relevance' | 'newest' | 'name';
+
+export interface EmployerMarketplaceFilters {
+  q?: string;
+  industry?: string;
+  location?: string;
+  companySize?: string;
+  verifiedOnly?: boolean;
+  hiringOnly?: boolean;
+  engagement?: MarketplaceEngagement;
+  sortBy?: MarketplaceSort;
+  page?: number;
+  limit?: number;
 }
 
 export interface UpsertVendorInput {
@@ -242,10 +306,27 @@ export interface UpsertVendorInput {
   teamSize?: number;
 }
 
+/**
+ * Whether the company may have a vendor profile (22 Nov 2026): only a
+ * verified one, as the profile is listed publicly. Creating one, or switching
+ * it on, is refused otherwise (403 COMPANY_NOT_VERIFIED).
+ */
+export interface VendorEligibility {
+  /** The company profile exists (it has to be set up before it can be verified) */
+  hasCompany: boolean;
+  companyVerified: boolean;
+  /** The vendor pages show "verify your company first" (false for Hire Adda staff) */
+  verificationRequired: boolean;
+}
+
 export const vendorService = {
   // Owner
   async getMyProfile(): Promise<VendorProfile | null> {
     const { data } = await api.get<BackendEnvelope<VendorProfile | null>>('/vendor/me');
+    return data.data;
+  },
+  async getEligibility(): Promise<VendorEligibility> {
+    const { data } = await api.get<BackendEnvelope<VendorEligibility>>('/vendor/me/eligibility');
     return data.data;
   },
   async upsertMyProfile(input: UpsertVendorInput): Promise<VendorProfile> {
@@ -347,6 +428,31 @@ export const vendorService = {
   async revealJobContact(jobId: string): Promise<VendorRevealResult> {
     const { data } = await api.post<BackendEnvelope<VendorRevealResult>>(
       `/vendor/jobs/${encodeURIComponent(jobId)}/reveal`,
+    );
+    return data.data;
+  },
+
+  // Employer marketplace (22 Nov 2026)
+  async listEmployers(filters: EmployerMarketplaceFilters = {}): Promise<{
+    items: MarketplaceEmployer[];
+    pagination: { total: number; page: number; limit: number; pages: number };
+  }> {
+    const params: Record<string, string | number | boolean> = {};
+    for (const [key, value] of Object.entries(filters)) {
+      if (value !== undefined && value !== '' && value !== false) params[key] = value;
+    }
+    const { data } = await api.get<
+      BackendEnvelope<{
+        items: MarketplaceEmployer[];
+        pagination: { total: number; page: number; limit: number; pages: number };
+      }>
+    >('/vendor/employers', { params });
+    return data.data;
+  },
+  /** Unlock an employer's contact for one employer connect (free when already connected) */
+  async connectEmployer(companyId: string): Promise<VendorRevealResult> {
+    const { data } = await api.post<BackendEnvelope<VendorRevealResult>>(
+      `/vendor/employers/${encodeURIComponent(companyId)}/connect`,
     );
     return data.data;
   },

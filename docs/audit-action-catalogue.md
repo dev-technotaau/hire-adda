@@ -2,14 +2,14 @@
 
 <!-- Generated from backend/src/audit/registry-actions.ts by `npm run audit:catalogue` (in backend/). Do not edit by hand: a test fails when this is out of date. -->
 
-Every action Hire Adda writes to its audit trail: 954 in all. Each one's category decides how long its entries are kept (by default; the audit log settings can change it, and a legal hold keeps entries longer), and its severity how the audit page and the alerts treat it. How the trail works: [infra/AUDIT-RUNBOOK.md](../infra/AUDIT-RUNBOOK.md).
+Every action Hire Adda writes to its audit trail: 962 in all. Each one's category decides how long its entries are kept (by default; the audit log settings can change it, and a legal hold keeps entries longer), and its severity how the audit page and the alerts treat it. How the trail works: [infra/AUDIT-RUNBOOK.md](../infra/AUDIT-RUNBOOK.md).
 
 | Category     | Kept    | Actions |
 | ------------ | ------- | ------: |
 | Security     | 8 years |     178 |
 | Admin        | 8 years |     581 |
-| Finance      | 8 years |      79 |
-| User actions | 3 years |     102 |
+| Finance      | 8 years |      85 |
+| User actions | 3 years |     104 |
 | Data access  | 1 year  |      14 |
 
 ## Security
@@ -836,21 +836,26 @@ Kept 8 years (LONG).
 | `CREATE_ORDER`                            | Create order                                                        | INFO     |
 | `CREATE_PLAN`                             | Create plan                                                         | INFO     |
 | `CREATE_SUBSCRIPTION`                     | Create subscription                                                 | INFO     |
+| `DECLINE_GST_INVOICE_REQUEST`             | GST invoice request declined                                        | NOTICE   |
 | `DELETE_BILLING_ADDRESS`                  | Delete billing address                                              | WARNING  |
 | `ENTITLEMENT_EXPIRED`                     | Plan access expired                                                 | INFO     |
 | `FORCE_CANCEL_ORDER`                      | Force cancel order                                                  | WARNING  |
 | `GRANT_ENTITLEMENT`                       | Grant entitlement                                                   | NOTICE   |
 | `INITIATE_REFUND`                         | Initiate refund                                                     | WARNING  |
+| `ISSUE_GST_INVOICE`                       | Invoice re-issued with GSTIN                                        | NOTICE   |
+| `LINK_QUOTE_ACCOUNT`                      | Quote linked to an account                                          | NOTICE   |
 | `MARK_ORDER_PAID`                         | Mark order paid                                                     | INFO     |
 | `MARK_QUOTE_CONTACTED`                    | Mark quote contacted                                                | INFO     |
 | `PAUSE_SUBSCRIPTION`                      | Pause subscription                                                  | NOTICE   |
 | `PLAN_CHANGE_HISTORY`                     | Plan change history                                                 | INFO     |
 | `PLAN_VERSION_HISTORY`                    | Plan version history                                                | INFO     |
 | `PUBLISH_PLAN`                            | Publish plan                                                        | INFO     |
+| `QUOTE_ACCOUNT_LINKED`                    | Guest quote linked to an account                                    | INFO     |
 | `REGENERATE_INVOICE_PDF`                  | Regenerate invoice pdf                                              | INFO     |
 | `REJECT_QUOTE`                            | Reject quote                                                        | WARNING  |
 | `REMOVE_PAYMENT_METHOD`                   | Remove payment method                                               | WARNING  |
 | `REORDER_CURATED_LISTINGS`                | Reorder curated listings                                            | INFO     |
+| `REQUEST_GST_INVOICE`                     | GST invoice requested                                               | INFO     |
 | `RESUME_SUBSCRIPTION`                     | Resume subscription                                                 | NOTICE   |
 | `RETRY_PAYMENT_CAPTURE`                   | Retry payment capture                                               | INFO     |
 | `REVOKE_ENTITLEMENT`                      | Revoke entitlement                                                  | WARNING  |
@@ -870,6 +875,7 @@ Kept 8 years (LONG).
 | `WA_FAQ_REORDER`                          | Wa faq reorder                                                      | INFO     |
 | `WA_MAX_PRICE_AGREEMENT_REQUEST`          | WhatsApp max-price agreement sent for signature                     | NOTICE   |
 | `WA_TEMPLATE_OPTIMIZATION_UPDATE`         | WhatsApp marketing template's optimisation or maximum price changed | NOTICE   |
+| `WITHDRAW_CUSTOM_PLAN_OFFER`              | Custom plan offer withdrawn                                         | NOTICE   |
 
 ## User actions
 
@@ -959,6 +965,8 @@ Kept 3 years (STANDARD).
 | `TICKET_REOPEN`                         | Support ticket reopened                                    | INFO     |
 | `TICKET_SATISFACTION`                   | Support ticket rated                                       | INFO     |
 | `UNFOLLOW_COMPANY`                      | Company unfollowed                                         | INFO     |
+| `VENDOR_EMPLOYER_CONNECT`               | Employer contact unlock (vendor)                           | NOTICE   |
+| `VENDOR_EMPLOYER_CONNECTED`             | Vendor connected with an employer                          | NOTICE   |
 | `VENDOR_HIRE_OUTCOME`                   | Vendor: Hire Recorded / Answered                           | INFO     |
 | `VENDOR_HIRE_RESTORE`                   | Vendor: Recorded Hire Restored                             | NOTICE   |
 | `VENDOR_HIRE_VOID`                      | Vendor: Recorded Hire Removed                              | WARNING  |

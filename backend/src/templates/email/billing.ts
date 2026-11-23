@@ -244,13 +244,39 @@ export const invoiceIssuedEmail = (args: {
 });
 
 // =====================================================================
+// GST invoice request declined (23 Nov 2026): the customer asked for a past
+// invoice to be re-issued with their GSTIN and staff couldn't. (Approved, the
+// new invoice's own "Invoice ready" email goes out.)
+// =====================================================================
+export const gstInvoiceRequestDeclinedEmail = (args: {
+  name: string;
+  invoiceNumber: string;
+  gstin: string;
+  reason: string;
+  invoiceUrl: string;
+}): EmailTemplate => ({
+  subject: `About your GST invoice request for ${args.invoiceNumber}`,
+  html: emailLayout(`
+    ${iconCircle('&#128196;', '#fff7ed')}
+    ${heading('GST Invoice Request')}
+    ${greeting(args.name)}
+    ${paragraph(`We couldn't re-issue invoice <strong>${esc(args.invoiceNumber)}</strong> with GSTIN <strong>${esc(args.gstin)}</strong>.`)}
+    ${warningBox(esc(args.reason))}
+    ${paragraph('You can correct your details and ask again from the invoice, or reply to this email.')}
+    ${button('Open the invoice', args.invoiceUrl)}
+    ${signature()}
+  `),
+  text: `We couldn't re-issue invoice ${args.invoiceNumber} with GSTIN ${args.gstin}: ${args.reason}. You can correct your details and ask again from the invoice: ${args.invoiceUrl}`,
+});
+
+// =====================================================================
 // Subscription activated
 // =====================================================================
 export const subscriptionActivatedEmail = (args: {
   name: string;
   planName: string;
   amountPaise: number;
-  cycle: string; // monthly, quarterly, yearly
+  cycle: string; // what it bills "per": month, quarter, year, "15 days" (a custom cycle)
   nextChargeAt?: Date | string | null;
   manageUrl: string;
 }): EmailTemplate => ({
@@ -459,23 +485,45 @@ export const customPlanOfferEmail = (args: {
   validityDays: number;
   cvUnlocks: number;
   seats: number;
+  /** CV database search results the offer sells; null or left out: unlimited */
+  searchResults?: number | null;
   offerExpiresAt: Date | string;
   acceptUrl: string;
-}): EmailTemplate => ({
-  subject: `Your custom enterprise quote is ready`,
-  html: emailLayout(`
+  /** The price before GST when GST is added on top (`gstInclusive` false) */
+  basePricePaise?: number;
+  /** The price includes GST (default, as before 23 Nov 2026) or GST is added on top */
+  gstInclusive?: boolean;
+  /** Unlimited CV unlocks (23 Nov 2026) */
+  cvUnlocksUnlimited?: boolean;
+  /** What the plan includes, as the offer card lists it */
+  inclusions?: string[];
+  /** Our team's note to the customer */
+  customerNote?: string;
+}): EmailTemplate => {
+  const priceLine =
+    args.gstInclusive === false && typeof args.basePricePaise === 'number'
+      ? `Price: <strong>${formatINR(args.basePricePaise)}</strong> + GST<br/>Total: <strong>${formatINR(args.totalPaise)}</strong> (incl. GST)`
+      : `Total: <strong>${formatINR(args.totalPaise)}</strong> (incl. GST)`;
+  const unlocks = args.cvUnlocksUnlimited ? 'Unlimited' : String(args.cvUnlocks);
+  const inclusions = (args.inclusions ?? []).filter(Boolean);
+  return {
+    subject: `Your custom enterprise quote is ready`,
+    html: emailLayout(`
     ${iconCircle('&#128221;', '#eef2ff')}
     ${heading('Custom Quote Ready')}
     ${subtitle(`Tailored for ${esc(args.companyName)}`)}
     ${greeting(esc(args.name))}
     ${paragraph('Our team has prepared a tailored offer based on your hiring requirements.')}
-    ${infoCard(`Total: <strong>${formatINR(args.totalPaise)}</strong> (incl. GST)<br/>Validity: <strong>${args.validityDays} days</strong><br/>CV Unlocks: <strong>${args.cvUnlocks}</strong><br/>Seats: <strong>${args.seats}</strong>`)}
+    ${infoCard(`${priceLine}<br/>Validity: <strong>${args.validityDays} days</strong><br/>CV Unlocks: <strong>${unlocks}</strong><br/>Search Results: <strong>${typeof args.searchResults === 'number' ? args.searchResults.toLocaleString('en-IN') : 'Unlimited'}</strong><br/>Seats: <strong>${args.seats}</strong>`)}
+    ${inclusions.length ? paragraph(`<strong>What's included:</strong><br/>${inclusions.map((i) => `&#10003; ${esc(i)}`).join('<br/>')}`) : ''}
+    ${args.customerNote ? infoCard(`<strong>A note from our team</strong><br/>${esc(args.customerNote).replace(/\n/g, '<br/>')}`) : ''}
     ${warningBox(`This offer is valid until <strong>${fmtDate(args.offerExpiresAt)}</strong>.`)}
     ${button('Review & Accept', args.acceptUrl)}
     ${signature()}
   `),
-  text: `Custom enterprise offer ready for ${args.companyName}: ${formatINR(args.totalPaise)} for ${args.validityDays} days. Accept: ${args.acceptUrl}`,
-});
+    text: `Custom enterprise offer ready for ${args.companyName}: ${formatINR(args.totalPaise)}${args.gstInclusive === false ? ' incl. GST' : ''} for ${args.validityDays} days. Accept: ${args.acceptUrl}`,
+  };
+};
 
 // =====================================================================
 // Fraud alert — sent to super-admin

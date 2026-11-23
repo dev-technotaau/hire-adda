@@ -504,11 +504,20 @@ export interface JobApplication {
     idVerified?: boolean;
     /** Employer lists: the past jobs whose employment was verified */
     verifiedEmployments?: VerifiedEmployment[];
+    /**
+     * Employer views (22 Nov 2026): whether the company may see this
+     * applicant's contact. Their own application to a job still open shows
+     * it with no CV unlock; once the job closes, expires or is paused it's
+     * locked again unless the company unlocked them. When false the backend
+     * leaves out email and phones.
+     */
+    contactUnlocked?: boolean;
     user: {
       id: string;
       firstName: string | null;
       lastName: string | null;
-      email: string;
+      /** Null when the contact is locked (contactUnlocked false) */
+      email: string | null;
       avatar: string | null;
     };
   };

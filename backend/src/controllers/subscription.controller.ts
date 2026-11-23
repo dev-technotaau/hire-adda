@@ -25,6 +25,7 @@ export const createSubscription = async (
       notifyPhone: req.body.notifyPhone,
       couponCode: req.body.couponCode,
       metadata: req.body.metadata,
+      billingAddressId: req.body.billingAddressId ?? null,
     });
 
     created(

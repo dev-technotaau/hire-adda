@@ -118,6 +118,52 @@ export const PLAN_BILLING_LABELS: Record<PlanBillingCycle, string> = {
   CUSTOM: 'custom',
 };
 
+type CyclePlan = Pick<Plan, 'billingCycle' | 'validityDays' | 'requiresQuote'>;
+
+/**
+ * A subscription's custom cycle in days (22 Nov 2026: Vendor Connect renews
+ * every 15 days): a CUSTOM plan with a cycle of a week or more and no quote,
+ * as backend subscription.service isRecurringPlan. Null otherwise (CV
+ * Enterprise is CUSTOM but sold by quote).
+ */
+export function customCycleDays(plan: CyclePlan): number | null {
+  return plan.billingCycle === 'CUSTOM' && !plan.requiresQuote && (plan.validityDays ?? 0) >= 7
+    ? plan.validityDays
+    : null;
+}
+
+/** Razorpay charges it on a schedule (a subscription), not once */
+export function isRecurringPlan(plan: CyclePlan): boolean {
+  return (
+    ['MONTHLY', 'QUARTERLY', 'HALF_YEARLY', 'YEARLY'].includes(plan.billingCycle) ||
+    customCycleDays(plan) !== null
+  );
+}
+
+/** The price's cycle: "/ month", "/ 15 days", "one-time", or "custom" (by quote) */
+export function billingCycleLabel(plan: CyclePlan): string {
+  const days = customCycleDays(plan);
+  return days ? `/ ${days} days` : PLAN_BILLING_LABELS[plan.billingCycle];
+}
+
+/** "Auto-renews monthly", "Auto-renews every 15 days"; null for a one-time plan */
+export function renewalLabel(plan: CyclePlan): string | null {
+  const days = customCycleDays(plan);
+  if (days) return `Auto-renews every ${days} days`;
+  switch (plan.billingCycle) {
+    case 'MONTHLY':
+      return 'Auto-renews monthly';
+    case 'QUARTERLY':
+      return 'Auto-renews every quarter';
+    case 'HALF_YEARLY':
+      return 'Auto-renews every 6 months';
+    case 'YEARLY':
+      return 'Auto-renews yearly';
+    default:
+      return null;
+  }
+}
+
 /** Format paise as Indian currency (₹X,YYY). */
 export function formatPaise(paise: number, currency = 'INR'): string {
   if (currency !== 'INR') {

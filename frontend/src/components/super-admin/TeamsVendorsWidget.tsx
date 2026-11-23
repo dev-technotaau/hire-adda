@@ -14,7 +14,28 @@ import {
 } from 'lucide-react';
 import Card from '@/components/ui/Card';
 import Spinner from '@/components/ui/Spinner';
-import { superAdminVendorsService } from '@/services/super-admin-vendors.service';
+import {
+  superAdminVendorsService,
+  type SaFollowUpFunnel,
+} from '@/services/super-admin-vendors.service';
+import { usePermissions } from '@/hooks/use-permissions';
+import { PERM } from '@/constants/permissions';
+
+/** Under the hires count: the hire rate and the follow-ups still open (22 Nov 2026) */
+function followUpSub(f: SaFollowUpFunnel | undefined): string {
+  if (!f || f.accepted === 0) return "Employers' yes to the 30-day follow-up";
+  const rate = f.hireRate == null ? 'no answers yet' : `${Math.round(f.hireRate * 100)}% hire rate`;
+  const open = f.counts.WAITING + f.counts.NOT_YET;
+  return `${rate} · ${open} follow-up${open === 1 ? '' : 's'} open`;
+}
+
+/** Under the connects count: where they came from */
+function connectsSub(bySource: Record<string, number> | undefined): string {
+  const marketplace = bySource?.MARKETPLACE ?? 0;
+  const board = bySource?.JOB_BOARD ?? 0;
+  if (marketplace + board === 0) return 'Employers unlocked by vendors';
+  return `${marketplace} from Find Employers · ${board} from the job board`;
+}
 
 /**
  * Stat-cards row + top-N tables for the super-admin dashboard.
@@ -25,6 +46,8 @@ import { superAdminVendorsService } from '@/services/super-admin-vendors.service
  * fetches its own data.
  */
 export default function TeamsVendorsWidget() {
+  const { can } = usePermissions();
+  const canSeeActivity = can(PERM.VENDORS_LEADS) && can(PERM.VENDORS_VIEW);
   const { data, isLoading } = useQuery({
     queryKey: ['super-admin', 'teams-vendors-analytics'],
     queryFn: () => superAdminVendorsService.analytics(),
@@ -56,6 +79,15 @@ export default function TeamsVendorsWidget() {
             <Link href="/super-admin/vendors" className="text-primary underline underline-offset-2">
               All vendors →
             </Link>
+            {/* Every request and connect (22 Nov 2026); it names employers */}
+            {canSeeActivity && (
+              <Link
+                href="/super-admin/vendors/activity"
+                className="text-primary underline underline-offset-2"
+              >
+                Vendor activity →
+              </Link>
+            )}
           </div>
         </div>
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6">
@@ -89,13 +121,13 @@ export default function TeamsVendorsWidget() {
             icon={Handshake}
             label="Recorded hires"
             value={v.totalPlacements}
-            sub="Employers' yes to the 30-day follow-up"
+            sub={followUpSub(v.followUps)}
           />
           <StatCard
             icon={MailOpen}
-            label="Contact reveals"
-            value={v.totalLeadReveals}
-            sub="Job board employer contacts"
+            label="Employer connects"
+            value={v.totalEmployerConnects}
+            sub={connectsSub(v.connectsBySource)}
           />
         </div>
       </div>

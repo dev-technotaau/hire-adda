@@ -347,6 +347,16 @@ const CYCLE: Record<string, string> = {
   YEARLY: ' a year',
 };
 
+/**
+ * A subscription's custom cycle in days (22 Nov 2026: Vendor Connect renews
+ * every 15 days): a CUSTOM plan with a validity and no quote. Null otherwise.
+ */
+function customCycleDays(plan: EnquiryPlan): number | null {
+  return plan.billingCycle === 'CUSTOM' && !plan.requiresQuote && plan.validityDays
+    ? plan.validityDays
+    : null;
+}
+
 /** "₹4,999 one-time incl. GST", "Free", "Price on request": the pricing card's wording. */
 export function planPrice(plan: EnquiryPlan): string {
   if (plan.requiresQuote) return 'Price on request';
@@ -357,16 +367,21 @@ export function planPrice(plan: EnquiryPlan): string {
       ? `₹${IN_DIGITS.format(amount)}`
       : `${plan.currency} ${IN_DIGITS.format(amount)}`;
   const gst = plan.gstRatePercent > 0 ? (plan.gstInclusive ? ' incl. GST' : ' + GST') : '';
-  return `${money}${CYCLE[plan.billingCycle] ?? ''}${gst}`;
+  const days = customCycleDays(plan);
+  const cycle = days ? ` every ${days} days` : (CYCLE[plan.billingCycle] ?? '');
+  return `${money}${cycle}${gst}`;
 }
 
 export function planOption(plan: EnquiryPlan): FlowOption {
+  const days = customCycleDays(plan);
   const validity =
     plan.billingCycle === 'MONTHLY'
       ? 'renews monthly'
-      : plan.validityDays && !plan.requiresQuote
-        ? `valid ${plan.validityDays} days`
-        : null;
+      : days
+        ? `renews every ${days} days`
+        : plan.validityDays && !plan.requiresQuote
+          ? `valid ${plan.validityDays} days`
+          : null;
   return {
     id: plan.id,
     title: clip(plan.name, 30) || 'Plan',

@@ -143,10 +143,12 @@ model User {
   companyJoinRequests CompanyJoinRequest[] @relation("CompanyJoinRequester")
 
   // Vendor Connect
-  vendorProfile         VendorProfile?   @relation("VendorOwner")
-  vendorLeadsAsEmployer VendorLead[]     @relation("VendorLeadEmployer")
-  vendorReviewsLeft     VendorReview[]   @relation("VendorReviewer")
-  savedVendorJobs       SavedVendorJob[] @relation("VendorJobSaver")
+  vendorProfile          VendorProfile?          @relation("VendorOwner")
+  vendorLeadsAsEmployer  VendorLead[]            @relation("VendorLeadEmployer")
+  vendorReviewsLeft      VendorReview[]          @relation("VendorReviewer")
+  savedVendorJobs        SavedVendorJob[]        @relation("VendorJobSaver")
+  /// Employers this vendor company unlocked with connect credits (on its owner)
+  vendorEmployerConnects VendorEmployerConnect[] @relation("VendorEmployerConnects")
 
   // Assisted Hiring
   assistedHiringRequests           AssistedHiringRequest[]        @relation("AssistedHiringEmployer")
@@ -197,6 +199,7 @@ model User {
   paymentMethods       PaymentMethodToken[]
   quoteRequests        QuoteRequest[]
   billingAddresses     BillingAddress[]
+  gstInvoiceRequests   GstInvoiceRequest[]
   billingLedger        BillingLedger[]
   resourceLedger       ResourceLedger[]
   fraudFlags           FraudSignalEvent[]
@@ -1016,6 +1019,14 @@ model CandidateProfile {
   // before applying the rank weight.
   profileBoostActiveUntil DateTime?
 
+  /// The onboarding wizard finished (22 Nov 2026, its Finish): every browser
+  /// and device sends the candidate to the dashboard. Before, only a flag in
+  /// the browser that did it remembered, so another browser reopened it.
+  onboardingCompletedAt DateTime?
+  /// The wizard's "Skip for now": not finished, but never forced again; the
+  /// candidate may resume it.
+  onboardingSkippedAt   DateTime?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -1172,6 +1183,11 @@ model CompanyProfile {
   // Neither ever puts contact details into a notification.
   showHiringTeam              Boolean @default(true)
   shareContactWithShortlisted Boolean @default(true)
+  // Vendor Connect's employer marketplace (22 Nov 2026): recruitment vendors
+  // see the company and can unlock the contact above with an employer connect
+  // credit (vendor.service connectEmployer); the employer is told each time.
+  // Off: the company leaves the marketplace and the vendor job board.
+  openToVendors               Boolean @default(true)
 
   // Notification Preferences
   notificationPreferences Json? // { emailApplications, emailMessages, emailMarketing, smsAlerts, whatsappNotifications, inAppNotifications, fcmNotifications, webPushNotifications, weeklyDigest }
@@ -1191,6 +1207,15 @@ model CompanyProfile {
   // Geo Coordinates (auto-populated by geocoding worker)
   latitude  Float?
   longitude Float?
+
+  /// The employer onboarding wizard finished (22 Nov 2026, its Finish):
+  /// every browser and device sends the employer to the dashboard. Before,
+  /// only a flag in the browser that did it remembered, so another browser
+  /// reopened it.
+  onboardingCompletedAt DateTime?
+  /// The wizard's "Skip for now": not finished, but never forced again; the
+  /// employer may resume it.
+  onboardingSkippedAt   DateTime?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1228,6 +1253,8 @@ model CompanyProfile {
   claims              CompanyClaim[]
   /// Hiring enquiries matched to this company
   hiringEnquiries     HiringEnquiry[]
+  /// Vendor Connect: the vendor companies that unlocked this company's contact
+  vendorConnects      VendorEmployerConnect[]
 
   // Company integrity
   identityCasesAsSubject CompanyIdentityCase[] @relation("IdentityCaseSubject")
@@ -1569,12 +1596,12 @@ model JobApplication {
   // Match & Source
   /// The match as the job reads now: scored at apply time, and again when the
   /// job's requirements are edited (matching/engine.ts rescoreApplications)
-  matchScore     Float?
+  matchScore        Float?
   /// The match when they applied (first scored), kept as it was: the
   /// applicant breakdown's "64% when they applied"
   appliedMatchScore Float?
-  source         String? // "SEARCH", "RECOMMENDATION", "DIRECT", "WALK_IN", "REFERRAL"
-  candidateNotes String? // Candidate's own notes about the application
+  source            String? // "SEARCH", "RECOMMENDATION", "DIRECT", "WALK_IN", "REFERRAL"
+  candidateNotes    String? // Candidate's own notes about the application
 
   // Interview & Decision
   interviewDate     DateTime?
@@ -1866,6 +1893,29 @@ model SavedVendorJob {
   @@unique([vendorUserId, jobPostId])
   @@index([vendorUserId])
   @@index([jobPostId])
+}
+
+/// A vendor company's connection to an employer on Vendor Connect (22 Nov
+/// 2026): one employer connect credit (ResourceUnit VENDOR_LEAD) unlocks the
+/// employer's contact details for good, in the employer marketplace and on all
+/// its jobs on the job board. Keyed on the vendor company's owner, as Vendor
+/// Connect is the company's. The unique pair makes a second unlock free, and is
+/// written in the same transaction as the charge, so two at once can't both pay.
+model VendorEmployerConnect {
+  id           String   @id @default(uuid())
+  vendorUserId String
+  companyId    String
+  /// Who on the vendor's team connected; null for those backfilled from job reveals
+  actorId      String?
+  /// MARKETPLACE, JOB_BOARD, or BACKFILL (the job board's per-job reveals before 22 Nov 2026)
+  source       String   @default("MARKETPLACE")
+  createdAt    DateTime @default(now())
+
+  vendorUser User           @relation("VendorEmployerConnects", fields: [vendorUserId], references: [id], onDelete: Cascade)
+  company    CompanyProfile @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([vendorUserId, companyId])
+  @@index([companyId])
 }
 
 // --- Employer team / multi-seat (CV Enterprise feature.multi_seat) ---
@@ -3172,17 +3222,17 @@ model DeviceToken {
 // --- Job-Candidate Match Notifications (Tracking multi-channel notifications) ---
 
 model JobCandidateMatch {
-  id                String    @id @default(uuid())
-  jobId             String
-  candidateId       String
-  matchScore        Float?
-  notificationsSent Boolean   @default(false)
-  emailSent         Boolean   @default(false)
-  smsSent           Boolean   @default(false)
-  pushSent          Boolean   @default(false)
-  whatsappSent      Boolean   @default(false)
-  createdAt         DateTime  @default(now())
-  notifiedAt        DateTime?
+  id                 String    @id @default(uuid())
+  jobId              String
+  candidateId        String
+  matchScore         Float?
+  notificationsSent  Boolean   @default(false)
+  emailSent          Boolean   @default(false)
+  smsSent            Boolean   @default(false)
+  pushSent           Boolean   @default(false)
+  whatsappSent       Boolean   @default(false)
+  createdAt          DateTime  @default(now())
+  notifiedAt         DateTime?
   /// When the job's employer was told the candidate fits it (jobs/employer-match-alerts.ts,
   /// 20 Nov 2026); null = not yet. The candidate's own flags above are separate
   employerNotifiedAt DateTime?
@@ -4067,6 +4117,13 @@ enum InvoiceType {
   RECEIPT
 }
 
+/// A request to re-issue a tax invoice with the buyer's GSTIN (23 Nov 2026)
+enum GstInvoiceRequestStatus {
+  PENDING
+  DONE
+  DECLINED
+}
+
 enum RefundStatus {
   PENDING
   PROCESSED
@@ -4387,10 +4444,11 @@ model BillingAddress {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  user                 User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user                 User                @relation(fields: [userId], references: [id], onDelete: Cascade)
   orders               Order[]
   invoices             Invoice[]
-  defaultedByCompanies CompanyProfile[] @relation("CompanyDefaultBillingAddress")
+  defaultedByCompanies CompanyProfile[]    @relation("CompanyDefaultBillingAddress")
+  gstInvoiceRequests   GstInvoiceRequest[]
 
   @@index([userId, isDefault])
   @@index([userId])
@@ -4751,17 +4809,56 @@ model Invoice {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
-  order          Order?          @relation(fields: [orderId], references: [id])
-  subscription   Subscription?   @relation(fields: [subscriptionId], references: [id])
-  billingAddress BillingAddress? @relation(fields: [billingAddressId], references: [id])
+  user           User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  order          Order?              @relation(fields: [orderId], references: [id])
+  subscription   Subscription?       @relation(fields: [subscriptionId], references: [id])
+  billingAddress BillingAddress?     @relation(fields: [billingAddressId], references: [id])
   lines          InvoiceLine[]
   payments       Payment[]
+  /// Requests to re-issue this invoice with the buyer's GSTIN (23 Nov 2026)
+  gstRequests    GstInvoiceRequest[]
 
   @@index([userId, issuedAt])
   @@index([orderId])
   @@index([subscriptionId])
   @@index([status])
+}
+
+/// A customer's request to re-issue a past tax invoice with their GSTIN, so
+/// they can claim input tax credit (23 Nov 2026). Staff approve it with a
+/// credit note against the old invoice and a new tax invoice carrying the
+/// GSTIN (services/gst-invoice.service.ts). The buyer's details are copied
+/// here as asked, so editing or removing the address later changes nothing.
+model GstInvoiceRequest {
+  id               String                  @id @default(uuid())
+  invoiceId        String
+  /// The billing account: the invoice's owner
+  userId           String
+  /// Who asked: the owner, or a team member who manages billing
+  requestedById    String?
+  billingAddressId String?
+  gstin            String
+  legalName        String
+  /// 2-digit GST state code of the GSTIN: the new invoice's place of supply
+  stateCode        String
+  note             String?
+  status           GstInvoiceRequestStatus @default(PENDING)
+  resolvedById     String?
+  resolvedAt       DateTime?
+  /// Why staff declined it, shown to the customer
+  declineReason    String?
+  creditNoteId     String?
+  newInvoiceId     String?
+  createdAt        DateTime                @default(now())
+  updatedAt        DateTime                @updatedAt
+
+  invoice        Invoice         @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  billingAddress BillingAddress? @relation(fields: [billingAddressId], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+  @@index([invoiceId])
+  @@index([userId])
 }
 
 model InvoiceLine {
@@ -5165,23 +5262,33 @@ model QuoteRequest {
 }
 
 model CustomPlanOffer {
-  id              String                @id @default(uuid())
-  quoteRequestId  String
-  planId          String? // created plan id once accepted
-  basePricePaise  Int
-  validityDays    Int
-  cvUnlocks       Int                   @default(0)
-  seats           Int                   @default(1)
-  features        Json?
-  resources       Json?
-  status          CustomPlanOfferStatus @default(DRAFT)
-  expiresAt       DateTime?
-  createdById     String?
-  acceptedAt      DateTime?
-  acceptedOrderId String?
-  metadata        Json?
-  createdAt       DateTime              @default(now())
-  updatedAt       DateTime              @updatedAt
+  id                 String                @id @default(uuid())
+  quoteRequestId     String
+  planId             String? // created plan id once accepted
+  basePricePaise     Int
+  validityDays       Int
+  cvUnlocks          Int                   @default(0)
+  seats              Int                   @default(1)
+  /// CV database search results the offer sells (22 Nov 2026): a number (a
+  /// SEARCH_RESULT pool, like CV Lite and Pro), or null for unlimited. Every
+  /// offer before this sold unlimited, so null keeps them as they were.
+  searchResults      Int?
+  /// Unlimited CV unlocks (23 Nov 2026): the plan grants
+  /// `feature.cv_unlock_unlimited` and no CV_UNLOCK pool; `cvUnlocks` is then 0
+  cvUnlocksUnlimited Boolean               @default(false)
+  /// The price includes GST (as every offer before 23 Nov 2026), or GST is
+  /// added on top ("+ GST"); copied to the offer's plan
+  gstInclusive       Boolean               @default(true)
+  features           Json?
+  resources          Json?
+  status             CustomPlanOfferStatus @default(DRAFT)
+  expiresAt          DateTime?
+  createdById        String?
+  acceptedAt         DateTime?
+  acceptedOrderId    String?
+  metadata           Json?
+  createdAt          DateTime              @default(now())
+  updatedAt          DateTime              @updatedAt
 
   quoteRequest QuoteRequest @relation(fields: [quoteRequestId], references: [id], onDelete: Cascade)
   plan         Plan?        @relation(fields: [planId], references: [id])
@@ -6338,7 +6445,7 @@ model WaCampaign {
   /// A share of the audience (percent) held back at random as a control group
   holdoutPercent       Int?
   /// Each recipient at their own best hour, within a day of the launch
-  sendTimeOptimization Boolean             @default(false)
+  sendTimeOptimization Boolean          @default(false)
   /// Approval of a large broadcast: null (not asked) | pending | approved | rejected
   approvalStatus       String?
   approvalRequestedBy  String?
@@ -6472,7 +6579,7 @@ model WaCampaignRecipient {
   contact       WaContact                 @relation(fields: [contactId], references: [id], onDelete: Cascade)
   status        WaCampaignRecipientStatus @default(PENDING)
   /// Not before this (each person at their best hour); null = as soon as possible
-  sendAt      DateTime?
+  sendAt        DateTime?
   wamid         String? // resolved message id for status reconciliation
   variantId     String? // A/B variant assigned to this recipient
   variables     Json? // resolved template variables for this recipient

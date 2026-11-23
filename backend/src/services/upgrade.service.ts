@@ -27,6 +27,7 @@ import {
 import { getRazorpayClient, withRazorpaySpan } from '../config/razorpay';
 import { computePricing } from './pricing.service';
 import { nextReceiptNumber } from './receipt-sequence.service';
+import { regionForPlaceOfSupply } from './gst-buyer';
 import { env } from '../config/env';
 import { AppError, NotFoundError, BadRequestError } from '../exceptions';
 import logger from '../config/logger';
@@ -87,7 +88,17 @@ export interface UpgradePreview {
    * that entitlement has no backing order (admin/manual grants) — the
    * upgrade still works, it just contributes no monetary credit.
    */
-  fromOrder: Pick<Order, 'id' | 'totalPaise' | 'paidAt' | 'currency' | 'placeOfSupplyState'> | null;
+  fromOrder: Pick<
+    Order,
+    | 'id'
+    | 'totalPaise'
+    | 'paidAt'
+    | 'currency'
+    | 'placeOfSupplyState'
+    | 'gstNumber'
+    | 'legalName'
+    | 'billingAddressId'
+  > | null;
   /** Type of plan change. */
   changeType: 'UPGRADE' | 'DOWNGRADE' | 'SAME_PRICE_SWAP';
   /** Total seconds in the active period of the old plan. */
@@ -124,6 +135,10 @@ const SOURCE_ORDER_SELECT = {
   currency: true,
   placeOfSupplyState: true,
   buyerCountry: true,
+  // The buyer's GST registration carries over to the upgrade's invoice (23 Nov 2026)
+  gstNumber: true,
+  legalName: true,
+  billingAddressId: true,
 } as const;
 
 type UpgradeSourceEntitlement = Prisma.EntitlementGetPayload<{
@@ -377,6 +392,9 @@ export async function previewUpgrade(args: UpgradePreviewArgs): Promise<UpgradeP
           paidAt: fromOrder.paidAt,
           currency: fromOrder.currency,
           placeOfSupplyState: fromOrder.placeOfSupplyState,
+          gstNumber: fromOrder.gstNumber,
+          legalName: fromOrder.legalName,
+          billingAddressId: fromOrder.billingAddressId,
         }
       : null,
     changeType,
@@ -544,6 +562,17 @@ export async function executeUpgrade(args: ExecuteUpgradeArgs): Promise<ExecuteU
         receiptNumber: receipt.formatted,
         razorpayOrderId,
         placeOfSupplyState: preview.fromOrder?.placeOfSupplyState ?? null,
+        // The GSTIN of the order it replaces, when the upgrade is taxed as in
+        // the GSTIN's state (23 Nov 2026): the invoice is a GST invoice again
+        ...(preview.fromOrder?.gstNumber &&
+        regionForPlaceOfSupply(preview.fromOrder.gstNumber.slice(0, 2)) ===
+          preview.newOrderPricing.taxRegion
+          ? {
+              gstNumber: preview.fromOrder.gstNumber,
+              legalName: preview.fromOrder.legalName,
+              billingAddressId: preview.fromOrder.billingAddressId,
+            }
+          : {}),
         upgradeFromOrderId: preview.fromOrder?.id ?? null,
         notes: (args.notes ?? null) as Prisma.InputJsonValue,
         ipAddress: args.ipAddress ?? null,

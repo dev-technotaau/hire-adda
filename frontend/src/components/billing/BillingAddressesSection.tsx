@@ -9,6 +9,8 @@ import Modal from '@/components/ui/Modal';
 import Input from '@/components/ui/Input';
 import Select from '@/components/ui/Select';
 import Checkbox from '@/components/ui/Checkbox';
+import GstinInput from '@/components/ui/GstinInput';
+import { gstinProblem } from '@/lib/legal-ids';
 import { GST_STATES, GST_STATE_OPTIONS } from '@/constants/gst-states';
 import { confirmDialog } from '@/components/ui/dialog-service';
 import { showToast } from '@/components/ui/Toast';
@@ -238,14 +240,26 @@ function AddressCard({
   );
 }
 
-function AddressFormModal({
+/**
+ * Add or edit a billing address. Also opened from checkout's "Get a GST
+ * invoice" and an invoice's "Request a GST invoice" (23 Nov 2026) with
+ * `requireGst`: the GSTIN and the legal name it's registered under are then
+ * needed, and `prefill` starts it from the company profile. A GSTIN is
+ * checked (its check character catches a typo) and sets the state: its first
+ * two digits are the state it's registered in.
+ */
+export function AddressFormModal({
   initial,
   onClose,
   onSaved,
+  requireGst = false,
+  prefill = null,
 }: {
   initial: BillingAddress | null;
   onClose: () => void;
-  onSaved: () => Promise<void>;
+  onSaved: (saved: BillingAddress) => Promise<void> | void;
+  requireGst?: boolean;
+  prefill?: Partial<BillingAddressInput> | null;
 }) {
   const isEdit = Boolean(initial);
   const [form, setForm] = useState<BillingAddressInput>(() =>
@@ -264,7 +278,12 @@ function AddressFormModal({
           legalName: initial.legalName ?? '',
           isDefault: initial.isDefault,
         }
-      : EMPTY_FORM,
+      : {
+          ...EMPTY_FORM,
+          ...Object.fromEntries(
+            Object.entries(prefill ?? {}).filter(([, v]) => v !== null && v !== undefined),
+          ),
+        },
   );
   const [submitting, setSubmitting] = useState(false);
   const [errs, setErrs] = useState<Partial<Record<keyof BillingAddressInput, string>>>({});
@@ -273,16 +292,32 @@ function AddressFormModal({
     setForm((f) => ({ ...f, [key]: value }));
   }
 
+  // A complete, valid GSTIN picks its own state (the address must be there)
+  function setGstin(value: string) {
+    const gstin = value.toUpperCase();
+    setForm((f) => {
+      const code = gstin.slice(0, 2);
+      return gstin.length === 15 && !gstinProblem(gstin) && GST_STATES[code]
+        ? { ...f, gstNumber: gstin, stateCode: code, stateName: GST_STATES[code] }
+        : { ...f, gstNumber: gstin };
+    });
+  }
+
   function validate(): boolean {
     const e: Partial<Record<keyof BillingAddressInput, string>> = {};
     if (!form.line1 || form.line1.trim().length < 3) e.line1 = 'Address line 1 is required';
     if (!form.city || form.city.trim().length < 2) e.city = 'City is required';
     if (!form.stateCode || !/^[0-9]{2}$/.test(form.stateCode)) e.stateCode = 'Select a state';
     if (!form.pincode || !/^[0-9]{6}$/.test(form.pincode)) e.pincode = '6-digit pincode';
-    if (form.gstNumber && !GSTIN_RE.test(form.gstNumber.toUpperCase()))
-      e.gstNumber = 'Invalid GSTIN format';
-    if (form.gstNumber && form.gstNumber.slice(0, 2) !== form.stateCode)
+    const gstin = (form.gstNumber ?? '').toUpperCase().trim();
+    if (requireGst && !gstin) e.gstNumber = 'Enter your 15-character GSTIN.';
+    else if (gstin && !GSTIN_RE.test(gstin)) e.gstNumber = 'Invalid GSTIN format';
+    else if (gstin && gstinProblem(gstin)) e.gstNumber = gstinProblem(gstin) ?? undefined;
+    else if (gstin && gstin.slice(0, 2) !== form.stateCode)
       e.gstNumber = 'GSTIN first two digits must match state';
+    // A GST invoice names the buyer as registered
+    if ((requireGst || gstin) && !form.legalName?.trim())
+      e.legalName = 'The legal name your GSTIN is registered under';
     setErrs(e);
     return Object.keys(e).length === 0;
   }
@@ -299,12 +334,11 @@ function AddressFormModal({
         gstNumber: form.gstNumber ? form.gstNumber.toUpperCase().trim() : null,
         legalName: form.legalName?.trim() || null,
       };
-      if (isEdit && initial) {
-        await billingAddressService.update(initial.id, payload);
-      } else {
-        await billingAddressService.create(payload);
-      }
-      await onSaved();
+      const saved =
+        isEdit && initial
+          ? await billingAddressService.update(initial.id, payload)
+          : await billingAddressService.create(payload);
+      await onSaved(saved);
     } catch (err) {
       showToast.error((err as Error).message ?? 'Failed to save address');
     } finally {
@@ -316,10 +350,26 @@ function AddressFormModal({
     <Modal
       isOpen
       onClose={onClose}
-      title={isEdit ? 'Edit billing address' : 'Add billing address'}
+      title={
+        requireGst
+          ? 'GST details for your invoice'
+          : isEdit
+            ? 'Edit billing address'
+            : 'Add billing address'
+      }
       size="lg"
     >
       <form onSubmit={handleSubmit} className="space-y-4">
+        {requireGst && (
+          <GstinInput
+            label="GSTIN"
+            required
+            value={form.gstNumber ?? ''}
+            onChange={setGstin}
+            error={errs.gstNumber}
+            helperText="As on your GST registration. Its first two digits set the state."
+          />
+        )}
         <div className="grid gap-3 sm:grid-cols-2">
           <Input
             label="Label (optional)"
@@ -329,9 +379,11 @@ function AddressFormModal({
           />
           <Input
             label="Legal name (for invoice)"
+            required={requireGst}
             value={form.legalName ?? ''}
             onChange={(e) => set('legalName', e.target.value)}
             placeholder="Company / Individual name as on GSTIN"
+            error={errs.legalName}
           />
         </div>
         <Input
@@ -385,14 +437,15 @@ function AddressFormModal({
             disabled
           />
         </div>
-        <Input
-          label="GSTIN (optional)"
-          value={form.gstNumber ?? ''}
-          onChange={(e) => set('gstNumber', e.target.value.toUpperCase())}
-          error={errs.gstNumber}
-          helperText="If provided, you'll be eligible for input tax credit on this invoice."
-          maxLength={15}
-        />
+        {!requireGst && (
+          <GstinInput
+            label="GSTIN (optional)"
+            value={form.gstNumber ?? ''}
+            onChange={setGstin}
+            error={errs.gstNumber}
+            helperText="With a GSTIN, your invoices carry it so you can claim input tax credit."
+          />
+        )}
         <Checkbox
           label="Make this my default billing address"
           checked={Boolean(form.isDefault)}

@@ -1811,7 +1811,7 @@ Separation is enforced at five layers, and none of them trusts the layer above i
 - The user list refuses to enumerate staff accounts at all, and a request that asks for a subject the caller cannot see is an explicit refusal rather than a quietly empty page.
 - A user's detail page separates three things: the right to look someone up, the right to read their CV, and the right to read a company's private contact line. Where a profile is withheld it is removed and flagged as withheld, so the screen can tell "this person has no profile" apart from "you may not read it". Where a company's contact details are withheld, they are blanked and flagged.
 - Audit history has two doors: a platform-wide permission that opens the whole trail, and a narrower per-subject permission that opens exactly one account's history for the activity tab on their page. A staff member's own history is never available through the narrow door.
-- A partner's detail page carries three things that are not the partner's own data — the employers who sent them leads, the contact-reveal ledger, and the people who reviewed them. All three are other people's personal data and each is gated separately and flagged when withheld.
+- A partner's detail page carries three things that are not the partner's own data — the employers who sent them leads, the employers they connected with, and the people who reviewed them. All three are other people's personal data and each is gated separately and flagged when withheld.
 - Approving a job post and killing one are separate trust decisions and separate permissions, even though both live on the same screen.
 - Approving a company's GST document and approving a candidate's identity document are separate permissions, checked against the subject's actual role, so a candidate-scoped reviewer never approves a company's paperwork.
 
@@ -8044,7 +8044,7 @@ Seats are a plan capability, not a free extra.
 | CV Pro (₹3,999, 30 days)                     | Single seat | The plan explicitly grants one seat — the owner.                                                                            |
 | CV Enterprise (custom pricing, quote-driven) | Multi-seat  | The plan that carries the multi-seat capability. Seat counts on a custom Enterprise agreement are set as part of the quote. |
 | Assisted Hiring (₹1,499)                     | Owner only  | No invitations.                                                                                                             |
-| Vendor Connect (₹199/month)                  | Owner only  | No invitations.                                                                                                             |
+| Vendor Connect (₹499 every 15 days)          | Owner only  | No invitations.                                                                                                             |
 
 Multi-seat is the headline capability of **CV Enterprise**. Because Enterprise is sold by quote rather than off the shelf, the number of seats — along with the candidate unlock volume — is written into the offer the sales team prepares, and a bespoke plan is minted for that customer when they accept it.
 
@@ -8623,14 +8623,14 @@ The difference between basic and advanced filters is enforced gently. An employe
 
 The top rung of the CV Database family, and the only employer plan that cannot be bought through checkout. Attempting to place an order against it is refused outright and the buyer is routed to the quote flow instead.
 
-| Grant              | Amount                   |
-| ------------------ | ------------------------ |
-| CV database access | Included                 |
-| CV unlocks         | Unlimited, custom volume |
-| Search results     | Unlimited                |
-| Seats              | Multiple                 |
-| Bulk CV download   | Included                 |
-| Dedicated support  | Included                 |
+| Grant              | Amount                               |
+| ------------------ | ------------------------------------ |
+| CV database access | Included                             |
+| CV unlocks         | Unlimited, custom volume             |
+| Search results     | Set per offer: a number or unlimited |
+| Seats              | Multiple                             |
+| Bulk CV download   | Included                             |
+| Dedicated support  | Included                             |
 
 Enterprise is deliberately built on capabilities rather than counted credits. It declares no credit allowances at all — instead, the unlimited-unlock capability makes contact reveals skip the ledger entirely, so an Enterprise account never runs a balance down and never sees a quota warning. Bulk download and multi-seat team invitations are Enterprise-only capabilities, gated at the point of use.
 
@@ -8734,7 +8734,7 @@ Not everything a plan grants is a number. These are on-or-off capabilities, each
 | Candidate contact details  | Standard, Premium, CV Pro                 | Permits unlocking contacts without a CV Database plan                                                                     |
 | Unlimited CV unlocks       | CV Enterprise                             | Reveals contacts without touching the credit ledger                                                                       |
 | Advanced filters           | CV Pro                                    | Enables advanced search criteria; without it those criteria are stripped, not rejected                                    |
-| Unlimited search           | CV Enterprise                             | Removes the search-result count entirely                                                                                  |
+| Unlimited search           | CV Enterprise offers sold unlimited       | Removes the search-result count entirely; an offer with a number meters it instead                                        |
 | Bulk CV download           | CV Enterprise                             | Gates bulk export of candidates and of their resumes                                                                      |
 | Multi-seat                 | CV Enterprise                             | Gates team invitations                                                                                                    |
 | Vendor leads               | Vendor Connect                            | Gates the vendor job board and the lead-reveal action                                                                     |
@@ -8896,13 +8896,15 @@ A few commercial mechanics apply across every employer plan.
 
 **All prices include GST at 18%.** The taxable base is reverse-computed from the advertised price. Tax splits into CGST and SGST for a buyer in the same state as Hire Adda's registered address, and into IGST for a buyer in any other Indian state, with the two halves of an intra-state split always summing exactly to the total. International buyers are treated as export of services and, with a Letter of Undertaking on file, are charged 0% — a setting an administrator can change at runtime without a deployment.
 
-**Place of supply is resolved carefully**, in order: the saved billing address, then IP geolocation (used only when it resolves to India and yields a valid state code), then the first two digits of the buyer's GSTIN, then the platform default. The IP lookup is optional and never blocks a checkout. Saved billing addresses are validated against the official 36-entry list of Indian states and union territories, and a GSTIN whose state prefix contradicts the selected state is rejected before it can reach an invoice.
+**Place of supply follows the buyer.** A business that ticks "Get a GST invoice" at checkout is taxed in the state its GSTIN is registered in: CGST and SGST in Punjab, Hire Adda's own state, and IGST anywhere else. The price paid stays the same; only the split moves. Without a GSTIN, a saved billing address sets the state, and otherwise the platform default (Punjab) applies. Saved billing addresses are validated against the official list of Indian states and union territories, a GSTIN is checked for its shape, state code and check character, and a GSTIN whose state prefix contradicts the address's state is rejected before it can reach an invoice.
 
 **Every amount is held as a whole number of paise.** Fractional rupees never enter the database, so totals cannot drift.
 
 **Every checkout is idempotent.** A unique key accompanies each attempt; replaying it returns the original response rather than creating a second order, and reusing it with different contents is refused outright. Duplicate charges are structurally prevented, not detected after the fact. Every payment confirmation is also signature-verified against Razorpay's shared secret before a single credit is granted.
 
 **Every purchase produces a GST tax invoice automatically**, numbered in an unbroken financial-year sequence, downloadable as a PDF from Cloudflare R2, with an e-invoice payload prepared for the government portal. Order receipt numbers run on a separate sequence, because abandoned checkouts may legitimately leave gaps in receipts while invoice numbers must not.
+
+**Businesses can claim input tax credit** on every employer plan — job posting, CV database, Vendor Connect and Assisted Hiring. The checkout's "Get a GST invoice" tick box puts the company's GSTIN, the legal name it is registered under and its registered address on the invoice; the first time, the details start from the company profile. A Vendor Connect subscription keeps them, so every renewal's invoice carries the GSTIN too. A refund is recorded with a credit note against the invoice it pays back. A past invoice can be re-issued with a GSTIN on request from the invoice page: staff cancel it with a credit note and issue a new invoice carrying the GSTIN, which GST rules allow until 30 November after the invoice's financial year (see 21.8).
 
 **Payment methods** cover UPI, cards, net banking, wallets and EMI, with EMI available on purchases above ₹3,000. Card details never touch Hire Adda's servers — Razorpay's vault holds them, and the platform stores only tokenised references. Saved instruments appear only after an auto-renew mandate is registered; there is no card-entry form to attack.
 
@@ -11485,8 +11487,8 @@ Only super-admins and admin accounts reach the section at all. Beyond that, each
 | Orders — view                                   | Finance, support          | The orders list, order detail, customer lookup and the per-customer billing dossier |
 | Transactions — view                             | Finance, support          | Every payment attempt and its detail page                                           |
 | Subscriptions — view                            | Finance                   | Recurring plans and mandate health                                                  |
-| Invoices — view                                 | Finance, accountant       | Issued tax invoices                                                                 |
-| Invoices — regenerate                           | Finance lead              | Voiding an invoice and re-rendering its PDF                                         |
+| Invoices — view                                 | Finance, accountant       | Issued tax invoices and credit notes, GST invoice requests, the monthly GST return  |
+| Invoices — regenerate                           | Finance lead              | Voiding an invoice, re-rendering its PDF, re-issuing one with the buyer's GSTIN     |
 | Refunds — view                                  | Finance, support          | The refund-request queue and the refunds ledger                                     |
 | Refunds — approve                               | Finance lead              | Approving or declining a customer's refund request                                  |
 | Refunds — process                               | Finance lead              | Sending money back, and re-capturing an authorised payment                          |
@@ -11695,12 +11697,13 @@ Every paid order produces a GST tax invoice automatically, the moment the paymen
 
 #### Numbering
 
-Two separate number sequences run, each restarting with the financial year (which rolls in April):
+Three separate number sequences run, each restarting with the financial year (which rolls in April, at midnight India time):
 
-| Sequence       | Used for                                        | Why it is separate                                                  |
-| -------------- | ----------------------------------------------- | ------------------------------------------------------------------- |
-| Order receipts | Every checkout attempt                          | Gaps are fine and expected — abandoned checkouts leave holes        |
-| Tax invoices   | Every paid order and every subscription renewal | GST requires an unbroken sequence, so this series must have no gaps |
+| Sequence       | Used for                                                         | Why it is separate                                                  |
+| -------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------- |
+| Order receipts | Every checkout attempt                                           | Gaps are fine and expected — abandoned checkouts leave holes        |
+| Tax invoices   | Every paid order, every subscription renewal, every re-issue     | GST requires an unbroken sequence, so this series must have no gaps |
+| Credit notes   | Every processed refund, and every invoice re-issued with a GSTIN | Their own unbroken series, `CN/2026-27/00001` (16 characters)       |
 
 Numbers are allocated atomically inside the database, so two simultaneous purchases can never receive the same invoice number. A number reads as a prefix, the financial year, and a five-digit serial.
 
@@ -11716,6 +11719,18 @@ Payment provenance is printed too: the Razorpay payment identifier, the method, 
 
 Four document types are supported: tax invoice, credit note, proforma invoice and receipt.
 
+#### GST invoices for input tax credit
+
+A business claims input tax credit (ITC) on a plan only from a tax invoice that carries its GSTIN and the legal name it is registered under, which Hire Adda then reports as a B2B supply. Since 23 November 2026 that works end to end, on every employer plan:
+
+- **At checkout**, an employer ticks "Get a GST invoice" and picks one of the company's saved billing addresses that carries a GSTIN, or adds one. The first one starts from the company profile's GSTIN, name and address. The GSTIN is checked for its shape, state code and check character (a typo is caught on the spot), and its state must be the address's state; a complete GSTIN picks that state by itself. The invoice then carries the GSTIN, legal name and address, and is taxed in the GSTIN's state: CGST and SGST in Punjab, IGST elsewhere. The price is the same either way.
+- **Vendor Connect** keeps the details on the subscription, so every 15-day renewal's invoice carries the GSTIN. If the saved address is corrected later, the next invoice uses the correction; if the GSTIN is taken off it, invoices stop carrying one. An address a subscription or an open request still uses can't be deleted.
+- **A plan upgrade** carries the GSTIN of the order it replaces onto its own invoice.
+- **Refunds** are recorded with a credit note against the invoice they pay back, as GST law requires. A partial refund takes each tax head's share; the refund that reaches what's left takes exactly what's left, so a fully refunded invoice's credit notes add up to it to the paisa. The credit note names the invoice and its date.
+- **Past invoices** can be re-issued with a GSTIN on request. On the invoice page the customer chooses "Request a GST invoice" and picks the GST details; super-admins are told. Staff check the GSTIN on the GST portal and approve it on **Billing → GST**: a credit note cancels the old invoice, and a new invoice for the same amount carries the GSTIN, with the tax moved to IGST if the GSTIN is outside Punjab. The payment, the order and, for a subscription, its next invoices follow the new details, and the customer gets the usual "Invoice ready" email. Staff can decline with a reason, which the customer reads by email and in the app. Requests are possible until 30 November after the invoice's financial year (the deadline in the GST Act for credit notes and for the buyer's own claim); an invoice with a refund against it is handled by support instead.
+
+**The month's GST return.** Billing → GST also prepares the month's GSTR-1 from the invoices and credit notes issued in it (India's calendar): B2B invoices one by one, large inter-state B2C sales, small B2C sales by state and rate net of their credit notes, exports, credit notes for registered and unregistered buyers, the HSN summary in its B2B and B2C halves, and the document number ranges with cancelled ones. Each section downloads as a CSV file in the GST offline tool's columns, alongside a register of every document for checking. It is prepared for the accountant, who checks it before filing.
+
 #### E-invoicing readiness
 
 Alongside every PDF the platform builds the government e-invoice payload in the GSTN schema — supply type, document details, seller and buyer blocks, the item list with service accounting code 998314, and the full tax split. It is computed and stored rather than submitted, because Hire Adda's turnover is below the ₹5 crore threshold that makes e-invoicing mandatory. The invoice record already carries the fields for the invoice reference number, acknowledgement number and QR code, and the PDF template already renders that block. The day the threshold is crossed the switch is a configuration change, not a rebuild.
@@ -11724,7 +11739,7 @@ Alongside every PDF the platform builds the government e-invoice payload in the 
 
 Rendered PDFs and their e-invoice payloads are stored in **Cloudflare R2** with a retention policy of roughly seven years, which is the Indian statutory requirement. Customers download their own invoices from their billing area; the download works even if the background renderer has not produced the file yet, because the platform renders it on the spot in that case.
 
-Finance can void an invoice with a reason — a second void on the same document is refused — and can force a PDF to be regenerated. Both actions are audited.
+Finance can void an invoice with a reason — a second void on the same document is refused — and can force a PDF to be regenerated. Both actions are audited, as are GST invoice requests and their approval or refusal. Re-issuing an invoice needs the same "Regenerate" permission as voiding one; reading the month's GST return and the requests needs "Invoices — view".
 
 One safeguard worth naming: a billing address cannot be deleted while any invoice refers to it. Historical tax documents must keep the buyer block they were issued with.
 
@@ -11804,7 +11819,7 @@ The detail page shows three blocks: the contact (including the linked Hire Adda 
 | Reject            | Any open enquiry           | Records a reason, which is shown to the employer        |
 | Send custom offer | Any open enquiry           | Creates a real, private plan the customer can buy       |
 
-The offer form takes a price in rupees (tax-inclusive), validity in days (defaulting to ninety), a CV-unlock allowance (defaulting to a thousand), a seat count (defaulting to five) and an expiry (defaulting to seven days). Sending it mints a hidden plan that never appears in the public catalogue, wires the agreed unlocks and seats into it, and moves the enquiry to negotiating. Bounds are enforced: at least one rupee, one to seven hundred and thirty days of validity, up to a million unlocks and up to a thousand seats.
+The offer form takes a price in rupees (tax-inclusive), validity in days (defaulting to ninety), a CV-unlock allowance (defaulting to a thousand), a seat count (defaulting to five), search results (unlimited, or a fixed number) and an expiry (defaulting to seven days). Sending it mints a hidden plan that never appears in the public catalogue, wires the agreed unlocks, seats and any fixed number of search results into it, and moves the enquiry to negotiating. Bounds are enforced: at least one rupee, one to seven hundred and thirty days of validity, up to a million unlocks, up to a thousand seats and up to a hundred million search results.
 
 A signed-in customer is notified across all four channels; for a guest enquiry the platform logs that sales must follow up by email or phone.
 
@@ -11814,7 +11829,7 @@ When the customer accepts, the platform checks that the offer belongs to them, t
 
 ### 21.12 Subscriptions and failed renewals
 
-Only one plan renews automatically today — the vendor lead subscription at ₹199 a month — but the machinery is general.
+Only one plan renews automatically today — Vendor Connect at ₹499 every 15 days — but the machinery is general.
 
 The subscriptions list shows every recurring customer with the plan price taken from the frozen snapshot, the state (created, authenticated, active, paused, halted, cancelled, pending cancel, completed or expired), whether auto-renew is on or a cancellation is queued for the end of the cycle, cycles paid against cycles agreed, the next charge date, and the health of the payment mandate behind it with its card last four or UPI address.
 
@@ -16513,7 +16528,7 @@ Some screens legitimately serve one purpose while the data on them belongs to a 
 - **The user list.** The caller's actual permission determines which kinds of account they can see. Asking for a category you cannot see produces a clear refusal, not a silently empty list. Staff accounts are always stripped from the results, and a crafted request asking specifically for staff accounts returns nothing rather than enumerating the roster.
 - **A user's detail page.** "You may look this person up" is not "you may read their CV" or "you may see the company's private phone line". Three separate permissions are evaluated. A profile you may not read is _removed_ from the response and flagged as redacted, rather than blanked — so the interface can honestly distinguish "this account has no profile" from "you are not allowed to see it". Where the company profile is permitted but contact details are not, the contact email, phone, contact person's name and designation are cleared and the response is flagged accordingly.
 - **Audit logs.** There are two ways in. The platform-wide audit permission opens the whole trail. The narrower per-subject permission opens exactly one account's entries — the Activity tab on a user's page. A staff member's own trail is never delegable and always requires the platform-wide permission.
-- **Vendor detail.** The vendor page carried three things that are not the vendor's own data: up to fifty lead records naming the employer who sent each hiring requirement, the contact-reveal ledger, and up to a hundred reviews naming the reviewer. All three are third-party personal data belonging to people who are not the vendor, so all three are gated on their own permissions and flagged when withheld.
+- **Vendor detail.** The vendor page carried three things that are not the vendor's own data: up to fifty lead records naming the employer who sent each hiring requirement, the employers it connected with, and up to a hundred reviews naming the reviewer. All three are third-party personal data belonging to people who are not the vendor, so all three are gated on their own permissions and flagged when withheld.
 - **Job moderation.** The door requires the approve permission; rejecting or closing a post additionally requires the reject permission, checked inside the operation.
 - **Verification review.** The door accepts either permission; the operation then loads the applicant's role and demands the exact candidate-or-employer, approve-or-reject permission — so an agent scoped to candidates cannot approve a company's GST registration.
 
@@ -16743,7 +16758,7 @@ The full Talent Vault plan: CV database access, 500 CV unlocks, 1,500 search res
 
 #### CV Enterprise — quote only
 
-Cannot be bought from the pricing page. Attempting to check out on it is refused and the buyer is routed to the quote flow instead. Its published feature sheet describes what a negotiated agreement includes: CV database access, custom unlock volume, unlimited search, multiple seats, bulk download of candidate data, dedicated support and a direct line to sales.
+Cannot be bought from the pricing page. Attempting to check out on it is refused and the buyer is routed to the quote flow instead. Its published feature sheet describes what a negotiated agreement includes: CV database access, custom unlock volume, a custom search quota (a number or unlimited, set on each offer), multiple seats, bulk download of candidate data, dedicated support and a direct line to sales.
 
 Enterprise access is deliberately governed by feature switches rather than counted credits. An enterprise buyer with unlimited unlocks does not draw down a balance at all — the unlock path recognises the unlimited flag and skips the ledger entirely. This is why the published Enterprise plan declares no credit quantities: there is nothing to count. The negotiated plan that is actually issued to the customer does carry concrete unlock and seat numbers (see section 27.10).
 
@@ -16991,9 +17006,9 @@ Every request is stamped with a **24-hour response deadline** at the moment it a
 
 **Step three — triage.** A request moves through: new, in review, contacted, negotiating, accepted, rejected, converted or withdrawn. Assigning it to a salesperson moves it to review; marking it contacted stamps the time; rejecting it closes it.
 
-**Step four — the offer.** When terms are agreed, the salesperson creates a custom offer from the admin console. This mints a genuine plan — private, not listed anywhere public, in the enterprise category, with the agreed price, the agreed validity, the agreed number of CV unlocks and the agreed number of seats — and links it back to the originating quote. Because it is a real plan and is marked as directly purchasable, the accepted offer flows straight into the ordinary checkout rather than needing a bespoke payment path.
+**Step four — the offer.** When terms are agreed, the salesperson creates a custom offer from the admin console. This mints a genuine plan — private, not listed anywhere public, in the enterprise category, with the agreed price, the agreed validity, the agreed number of CV unlocks, the agreed search results (a number, or unlimited) and the agreed number of seats — and links it back to the originating quote. Because it is a real plan and is marked as directly purchasable, the accepted offer flows straight into the ordinary checkout rather than needing a bespoke payment path.
 
-The offer itself has a validity of its own, defaulting to seven days and editable per offer. Offer creation validates its inputs: a minimum price of one rupee, validity between one day and two years, between one and one million CV unlocks, and between one and a thousand seats.
+The offer itself has a validity of its own, defaulting to seven days and editable per offer. Offer creation validates its inputs: a minimum price of one rupee, validity between one day and two years, between one and one million CV unlocks, between one and a thousand seats, and, unless unlimited, between one and a hundred million search results. A number of search results is spent like CV Lite and Pro: one for each new candidate the team sees from the CV database.
 
 A signed-in requester is notified of the offer across all four channels. A guest request is handed to the sales team to follow up by email or phone, and that hand-off is explicitly recorded rather than silently dropped.
 
@@ -17345,7 +17360,7 @@ Customers see a paginated list of their own invoices, can open any one with its 
 
 #### 28.7.1 What is recurring and what is not
 
-Most Hire Adda products are one-time purchases of a fixed validity period. One product — the Vendor Connect subscription at ₹199 a month — is genuinely recurring, and the machinery supports monthly, quarterly, half-yearly and yearly cycles for any future product.
+Most Hire Adda products are one-time purchases of a fixed validity period. One product — the Vendor Connect subscription at ₹499 every 15 days — is genuinely recurring, and the machinery supports monthly, quarterly, half-yearly and yearly cycles, plus a custom cycle of a week or more (Vendor Connect's 15 days), for any future product.
 
 | Billing cycle | How it is scheduled with Razorpay |
 | ------------- | --------------------------------- |

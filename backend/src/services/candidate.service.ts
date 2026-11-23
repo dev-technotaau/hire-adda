@@ -69,10 +69,23 @@ export class CandidateService {
   /**
    * Create or Update Candidate Profile
    */
-  async updateProfile(userId: string, input: Partial<CandidateProfile>) {
+  async updateProfile(
+    userId: string,
+    input: Partial<CandidateProfile> & { onboarding?: 'completed' | 'skipped' }
+  ) {
+    // The onboarding wizard's Finish or "Skip for now" (22 Nov 2026): kept on
+    // the profile, so the dashboard knows on every browser and device. Before,
+    // only a flag in the browser that ran the wizard remembered.
+    const { onboarding, ...fields } = input;
+    const onboardingStamp =
+      onboarding === 'completed'
+        ? { onboardingCompletedAt: new Date() }
+        : onboarding === 'skipped'
+          ? { onboardingSkippedAt: new Date() }
+          : {};
     // Typed values in their lists' spelling ("reactjs" → "React", a merged
     // spelling → the entry it belongs to): services/suggestions/catalog.ts
-    const data = await canonicalizeForSave('CANDIDATE', input);
+    const data = await canonicalizeForSave('CANDIDATE', fields);
     // Content moderation screening for text fields
     const screenableFields = [data.bio, data.headline].filter(Boolean).join(' ');
     if (screenableFields) {
@@ -91,12 +104,14 @@ export class CandidateService {
       create: {
         userId,
         ...(data as any),
+        ...onboardingStamp,
       },
       update: {
         ...(() => {
           const { userId: _userId, ...rest } = data as any;
           return rest;
         })(),
+        ...onboardingStamp,
       },
       include: { user: true },
     });
@@ -441,7 +456,8 @@ export class CandidateService {
     /**
      * Searcher's userId — used to enforce the plan-level
      * `feature.search_result` countable cap. CV Lite caps at 500 results,
-     * CV Pro at 1500, CV Enterprise unlimited (`feature.search_unlimited`).
+     * CV Pro at 1500, a CV Enterprise offer at the number the super-admin set
+     * or unlimited (`feature.search_unlimited`).
      * Optional so super-admin / internal callers stay uncapped.
      */
     searcherUserId?: string,
@@ -1594,10 +1610,12 @@ const profileImageBufferOrPath = (file: Express.Multer.File): string | Buffer =>
  * Resolves the searcher's plan-level cap on candidate search results.
  *
  *   - Returns `null` (no cap) when the user has `feature.search_unlimited`
- *     from CV Enterprise, or no entitlement at all (free / unauthenticated
- *     callers — handled by the controller's role gate elsewhere).
+ *     from a CV Enterprise offer sold unlimited, or no entitlement at all
+ *     (free / unauthenticated callers — handled by the controller's role
+ *     gate elsewhere).
  *   - Otherwise picks the highest declared `feature.search_result`
- *     countable across active entitlements. CV Lite = 500, CV Pro = 1500.
+ *     countable across active entitlements. CV Lite = 500, CV Pro = 1500,
+ *     a CV Enterprise offer = the number the super-admin set (22 Nov 2026).
  *
  * Failures degrade gracefully — we'd rather return the full result set
  * than block users on a flaky entitlement read.

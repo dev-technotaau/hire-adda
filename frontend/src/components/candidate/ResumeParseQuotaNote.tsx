@@ -1,6 +1,6 @@
 'use client';
 
-import { Crown, Sparkles } from 'lucide-react';
+import { Crown, ScanText } from 'lucide-react';
 import Button from '@/components/ui/Button';
 import { useUpgradeModal } from '@/components/billing/UpgradeModal';
 import { formatQuotaReset } from '@/lib/resume-parse';
@@ -42,7 +42,7 @@ export default function ResumeParseQuotaNote({
     >
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <p className="flex items-center gap-2 text-sm text-[var(--text)]">
-          <Sparkles className="text-primary h-4 w-4 shrink-0" aria-hidden="true" />
+          <ScanText className="text-primary h-4 w-4 shrink-0" aria-hidden="true" />
           <span>
             AI resume parsing:{' '}
             <strong>

@@ -1,7 +1,7 @@
 'use client';
 
 import axios from 'axios';
-import { ROUTES } from '@/constants/routes';
+import { loginPathFor } from '@/lib/login-path';
 import { broadcastLogout } from '@/lib/auth-channel';
 import { signOutFirebase } from '@/lib/firebase';
 import { getQueryClient } from '@/lib/query-client';
@@ -62,14 +62,13 @@ export function takeAuthNotice(): string | null {
   }
 }
 
-/** The sign-in page for the part of the site at `pathname`. */
+/**
+ * The sign-in page for the part of the site at `pathname`: the one the page
+ * redirects to when signed out (lib/login-path.ts), so a plan's checkout
+ * opens its role's sign-in page here too, not the chooser.
+ */
 function signInPathFor(pathname: string): string {
-  if (pathname.startsWith('/admin') || pathname.startsWith('/super-admin')) {
-    return ROUTES.PORTAL.LOGIN;
-  }
-  if (pathname.startsWith('/employer')) return ROUTES.AUTH.LOGIN_EMPLOYER;
-  if (pathname.startsWith('/candidate')) return ROUTES.AUTH.LOGIN_CANDIDATE;
-  return ROUTES.AUTH.LOGIN;
+  return loginPathFor(pathname);
 }
 
 let signingOut = false;

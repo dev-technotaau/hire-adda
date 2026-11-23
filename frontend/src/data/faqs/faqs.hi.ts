@@ -90,7 +90,7 @@ const HI_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'whatsapp-support-channel': {
     question: 'WhatsApp सहायता से कैसे संपर्क करें?',
     answer:
-      'WhatsApp Support शामिल करने वाले plans — Candidate Premium (₹199), Employer Standard (₹499), Employer Premium (₹999), CV Pro (₹3999), Assisted Hiring (₹1499), और Vendor Connect (₹199/महीना) — को हमारे dedicated WhatsApp support नंबर का एक्सेस मिलता है: +91 80540 50551 (https://wa.me/918054050551)। उपलब्धता: सोम-शनि, 9 AM – 9 PM IST। Premium / Priority tiers को तेज़ जवाब मिलते हैं (आम तौर पर 30 मिनट के भीतर); standard tier कुछ घंटों में जवाब देता है। सदस्यता लेने के बाद नंबर आपके dashboard पर दिखाया जाता है।',
+      'WhatsApp Support शामिल करने वाले plans — Candidate Premium (₹199), Employer Standard (₹499), Employer Premium (₹999), CV Pro (₹3999), Assisted Hiring (₹1499), और Vendor Connect (₹499 हर 15 दिन) — को हमारे dedicated WhatsApp support नंबर का एक्सेस मिलता है: +91 80540 50551 (https://wa.me/918054050551)। उपलब्धता: सोम-शनि, 9 AM – 9 PM IST। Premium / Priority tiers को तेज़ जवाब मिलते हैं (आम तौर पर 30 मिनट के भीतर); standard tier कुछ घंटों में जवाब देता है। सदस्यता लेने के बाद नंबर आपके dashboard पर दिखाया जाता है।',
   },
   'candidate-applications-track': {
     question: 'मैं अपनी एप्लिकेशन को कैसे ट्रैक करूँ?',
@@ -175,12 +175,17 @@ const HI_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'vendor-what-is': {
     question: 'Vendor Connect क्या है और किसके लिए है?',
     answer:
-      'Vendor Connect recruitment agencies, staffing partners और स्वतंत्र recruiters के लिए है जो कई client कंपनियों के लिए candidates खोजते हैं। ₹199/महीना (auto-renewed) में आप हमारी public Vendor Directory में listed होते हैं, अपने specialisations से मेल खाने वाली कंपनियों से routed hiring leads प्राप्त करते हैं, और नियोक्ताओं को referral विकल्प के रूप में दिखाई देते हैं। Plan मासिक है और कभी भी रद्द किया जा सकता है।',
+      'Vendor Connect recruitment agencies, staffing partners और स्वतंत्र recruiters के लिए है जो कई client कंपनियों के लिए candidates खोजते हैं। Employer के रूप में register करें (या अपने मौजूदा employer account में sign in करें) और employer pricing पेज से ₹499 हर 15 दिन (auto-renewed) में Vendor Connect subscribe करें। आप /employer/vendor/employers पर employer marketplace में Hire Adda के हर employer को देख सकते हैं, और हर 15-दिन के cycle में 30 employer connects मिलते हैं: एक connect किसी employer की contact details हमेशा के लिए unlock कर देता है। आपकी company verified होने और vendor profile live होने के बाद, आप हमारी public Vendor Directory में listed होते हैं और अपने specialisations से मेल खाने वाली कंपनियों से routed hiring leads पाते हैं। सब कुछ /employer/vendor पर vendor hub में है, और आप कभी भी रद्द कर सकते हैं।',
   },
   'vendor-receive-leads': {
     question: 'मुझे hiring leads कैसे मिलते हैं?',
     answer:
-      'सब्सक्राइब करने के बाद अपने "Specialisations" (जैसे IT, BFSI, healthcare), service स्थान और उद्योग कॉन्फ़िगर करें। जब कंपनियाँ "Find Recruitment Partners" से आपके मेल खाते मानदंडों के साथ खोजती हैं, तो आप directory में दिखते हैं। फिर वे आपको सीधे hiring requirement भेज सकती हैं — Dashboard → Lead Inbox में पूरे रोल विवरण और संपर्क जानकारी के साथ दिखाई देगी।',
+      'दो तरीके हैं। आपके पास आने वाले leads: /employer/vendor/profile पर अपनी vendor profile में specialisations (जैसे IT, BFSI, healthcare), service स्थान और उद्योग सेट करें। जब कंपनियाँ "Find Recruitment Partners" से आपके मेल खाते मानदंडों के साथ खोजती हैं, तो आप directory में दिखते हैं और वे आपको सीधे hiring requirement भेज सकती हैं। यह पूरे रोल विवरण और उनकी संपर्क जानकारी के साथ /employer/vendor/leads पर आपके lead inbox में आता है, और इसमें कोई connect नहीं लगता। जिन employers तक आप खुद पहुँचते हैं: /employer/vendor/employers पर employer marketplace में Hire Adda का हर employer है, चाहे वह hiring कर रहा हो या नहीं, और /employer/vendor/jobs पर job board उनके open roles दिखाता है। किसी employer का contact person, email और phone unlock करने के लिए एक employer connect खर्च करें; वह unlocked रहता है, इसलिए उनकी बाकी jobs पर कुछ और नहीं लगता।',
+  },
+  'vendor-employer-connects': {
+    question: 'Employer connects क्या हैं?',
+    answer:
+      'Employer connects वे credits हैं जिनसे Vendor Connect में employers unlock होते हैं। /employer/vendor/employers पर employer marketplace में Hire Adda का हर employer दिखता है, लेकिन उनका contact person, email और phone तब तक छिपा रहता है जब तक आप connect नहीं करते। एक connect किसी employer को हमेशा के लिए unlock करता है: marketplace से या job board पर उनकी किसी भी job से उन्हें दोबारा खोलने पर कुछ नहीं लगता। हर 15-दिन के cycle में 30 connects मिलते हैं। बचे हुए connects cycle खत्म होने पर समाप्त हो जाते हैं, आगे नहीं जुड़ते, और बची संख्या marketplace, job board और Billing → Credits पर दिखती है। बिना email या phone वाले employer पर कभी connect खर्च नहीं होता। Connect करने के लिए verified company और vendor profile चाहिए, और employer को बताया जाता है कि किस agency ने connect किया।',
   },
   'vendor-priority-leads': {
     question: 'Priority Access to New Leads कैसे काम करता है?',
@@ -190,17 +195,17 @@ const HI_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'vendor-public-listing': {
     question: 'मेरी agency प्रोफ़ाइल सार्वजनिक रूप से कहाँ दिखती है?',
     answer:
-      'Active subscribers public /vendors directory में दिखाई देते हैं (कोई भी ब्राउज़ कर सकता है, Google पर index होती है) और /vendors/{slug} पर dedicated profile पेज होती है — आपकी specialisations, स्थान, team size और (वैकल्पिक) testimonials दिखाते हुए। Employer Dashboard → Vendor → Business Profile से public profile संपादित करें — content moderation समीक्षा के बाद कुछ ही मिनटों में बदलाव लाइव हो जाते हैं।',
+      'जिन active subscribers की company verified है, वे public /vendors directory में दिखाई देते हैं (कोई भी ब्राउज़ कर सकता है, Google पर index होती है) और /vendors/{slug} पर dedicated profile पेज होती है — आपकी specialisations, स्थान, team size और (वैकल्पिक) testimonials दिखाते हुए। Employer Dashboard → Vendor → Business Profile से public profile संपादित करें — content moderation समीक्षा के बाद कुछ ही मिनटों में बदलाव लाइव हो जाते हैं।',
   },
   'vendor-cancel': {
     question: 'Vendor Connect कैसे रद्द करें?',
     answer:
-      'Billing → Subscriptions → Vendor Connect → "Cancel auto-renew" खोलें। आपकी access वर्तमान billing अवधि समाप्त होने तक (खरीद से 30 दिन) जारी रहती है, फिर समाप्त — नए leads मिलना बंद, ऐतिहासिक डेटा सुरक्षित। आप कभी भी फिर से सब्सक्राइब कर सकते हैं; subscriptions के बीच मौजूदा प्रोफ़ाइल डेटा बना रहता है।',
+      'Billing → Subscriptions → Vendor Connect → "Cancel auto-renew" खोलें। आपकी access उस 15-दिन के cycle के अंत तक जारी रहती है जिसका आपने भुगतान किया है, फिर समाप्त हो जाती है: नए leads मिलना बंद हो जाता है, और बचे हुए employer connects भी साथ में समाप्त हो जाते हैं (वे कभी आगे नहीं जुड़ते)। जिन employers से आप connect कर चुके हैं वे connected रहते हैं, इसलिए दोबारा subscribe करने पर उनकी contact details बिना नए connect के वापस आ जाती हैं। Subscriptions के बीच आपकी profile और history सुरक्षित रहती है।',
   },
   'billing-gst': {
     question: 'क्या GST मूल्य में शामिल है?',
     answer:
-      'हाँ — सभी सूचीबद्ध प्लान 18% GST सहित हैं। भुगतान के बाद HSN code 998314 के साथ tax invoice स्वतः जनरेट होकर आपको ईमेल हो जाता है। Invoices Billing → Invoices से कभी भी PDF में डाउनलोड कर सकते हैं। B2B GSTIN दावों के लिए checkout से पहले Billing → Tax Details में अपनी कंपनी GSTIN जोड़ें — हर बाद के invoice पर दिखाई देगी।',
+      'हाँ — सभी सूचीबद्ध प्लान 18% GST सहित हैं। भुगतान के बाद HSN code 998314 के साथ tax invoice स्वतः जनरेट होकर आपको ईमेल हो जाता है। Invoices Billing → Invoices से कभी भी PDF में डाउनलोड कर सकते हैं। Input tax credit के लिए checkout पर "Get a GST invoice" चुनें और अपनी कंपनी GSTIN जोड़ें — invoice पर आपकी GSTIN होगी। Refund होने पर invoice के against एक credit note जारी होता है।',
   },
   'billing-payment-methods': {
     question: 'आप कौन-से भुगतान माध्यम स्वीकार करते हैं?',
@@ -215,7 +220,7 @@ const HI_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'billing-recurring': {
     question: 'क्या आप recurring payments का समर्थन करते हैं?',
     answer:
-      'हाँ — Vendor Connect (₹199/महीना) Razorpay eMandate (cards) या UPI AutoPay (UPI) के माध्यम से मासिक auto-renewed होता है। अन्य plans उसी विंडो पर वैकल्पिक auto-renew समर्थन करते हैं। Billing → Subscriptions से कभी भी auto-renew रद्द करें; रद्दीकरण भविष्य के charges तुरंत रोकता है और access वर्तमान चक्र समाप्त होने तक जारी रहता है।',
+      'हाँ — Vendor Connect (₹499 हर 15 दिन) Razorpay eMandate (cards) या UPI AutoPay (UPI) के माध्यम से हर 15 दिन auto-renew होता है। अन्य plans उसी विंडो पर वैकल्पिक auto-renew समर्थन करते हैं। Billing → Subscriptions से कभी भी auto-renew रद्द करें; रद्दीकरण भविष्य के charges तुरंत रोकता है और access वर्तमान चक्र समाप्त होने तक जारी रहता है।',
   },
   'billing-upgrade-mid-cycle': {
     question: 'mid-cycle upgrade कैसे काम करता है?',
@@ -225,7 +230,7 @@ const HI_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'billing-quote-enterprise': {
     question: 'CV Enterprise के लिए custom quote कैसे लें?',
     answer:
-      'CV Enterprise card पर "Contact Sales" पर क्लिक करें या /billing/quote पर जाएँ। team size, expected CV unlock volume और कोई compliance आवश्यकताएँ (DPDP, custom MSA, on-prem deployment) भरें। हमारी sales टीम 1 कार्यदिवस के भीतर tailored प्रस्ताव के साथ उत्तर देती है। Custom plans में आम तौर पर unlimited search results, multi-seat sharing, bulk CV download, dedicated CSM और SLA-backed dedicated support शामिल हैं।',
+      'CV Enterprise card पर "Contact Sales" पर क्लिक करें या /billing/quote पर जाएँ। team size, expected CV unlock volume और कोई compliance आवश्यकताएँ (DPDP, custom MSA, on-prem deployment) भरें। हमारी sales टीम 1 कार्यदिवस के भीतर tailored प्रस्ताव के साथ उत्तर देती है। Custom plans में आम तौर पर custom search quota, multi-seat sharing, bulk CV download, dedicated CSM और SLA-backed dedicated support शामिल हैं।',
   },
   'billing-currency-fx': {
     question: 'क्या मैं INR के अलावा किसी अन्य मुद्रा में भुगतान कर सकता हूँ?',
@@ -240,7 +245,7 @@ const HI_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'billing-invoice-gstin': {
     question: 'क्या मैं input tax credit के लिए invoices पर अपनी कंपनी GSTIN जोड़ सकता हूँ?',
     answer:
-      'हाँ — Billing → Tax Details → checkout से पहले अपनी 15-अंकीय GSTIN दर्ज करें। पिछली invoices को GSTIN के साथ reissue करने के लिए invoice तारीख से 30 दिनों के भीतर support@hireadda.in से संपर्क करें। reissue पर मूल invoice हमारे रिकॉर्ड में void कर दी जाती है और नई (समान संख्या, GSTIN जोड़ी हुई) भेजी जाती है। मानक ITC नियम लागू होते हैं — पात्रता के लिए अपने CA से परामर्श करें।',
+      'हाँ — checkout पर "Get a GST invoice" चुनें और अपनी GSTIN, उसमें पंजीकृत legal name और registered address चुनें या जोड़ें (ये Billing → Payment Methods → Billing addresses में सेव रहते हैं)। तब invoice पर आपकी GSTIN होगी: Punjab के बाहर की GSTIN पर IGST, Punjab में CGST + SGST। Vendor Connect subscription के हर renewal invoice पर भी यही GSTIN होगी। पुरानी invoice के लिए Billing → Invoices में उसे खोलें और "Request a GST invoice" चुनें: हम उसे credit note से रद्द करके आपकी GSTIN के साथ नई invoice जारी करते हैं, आमतौर पर एक कार्यदिवस में। GST नियमों के अनुसार यह invoice के वित्त वर्ष के बाद के 30 नवंबर तक ही हो सकता है। मानक ITC नियम लागू होते हैं — पात्रता के लिए अपने CA से परामर्श करें।',
   },
   'about-hire-adda': {
     question: 'Hire Adda क्या है?',
@@ -340,7 +345,7 @@ const HI_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'employer-bulk-cv-download': {
     question: 'Bulk CV download कैसे काम करता है?',
     answer:
-      'CV Enterprise plans bulk download unlock करते हैं। अपने filters से CV database search करें → candidates check करें (max 100 per export) → "Download CVs as ZIP" क्लिक करें। ZIP में हर PDF candidate का सबसे-recent resume + एक structured profile summary है। प्रत्येक downloaded CV आपके quota से एक CV-unlock consume करता है (Enterprise plans में unlimited unlocks हैं)। Downloads audit के लिए logged हैं; candidate को एक notification दिखता है "आपका CV Acme Corp द्वारा download किया गया"।',
+      'Bulk download CV Enterprise का हिस्सा है। Find Candidates या अपने saved candidates में जिन लोगों को चाहिए उन्हें tick करें और दिखने वाले bar का उपयोग करें: "Export Resumes" 100 तक resumes एक ZIP में भेजता है, और "Export" 1,000 तक profiles एक spreadsheet (XLSX) में। दोनों background में तैयार होते हैं और आपको email पर एक download link के रूप में भेजे जाते हैं, जो 7 दिन तक काम करता है। Export करने में कोई CV unlock खर्च नहीं होता। लेकिन resume में contact details होती हैं, इसलिए resume export के हर candidate का पहले से unlocked होना, आपकी किसी open job पर apply किया होना, या Assisted Hiring से आपके पास आया होना ज़रूरी है; उसी bar पर "Unlock" बाकी लोगों को unlock करता है, हर एक के लिए आपके plan से 1 CV unlock। Spreadsheet में जिन लोगों को आपने unlock नहीं किया, उनके email और phone की जगह "Locked" दिखता है। जिन candidates का resume file पर नहीं है, वे ZIP में शामिल नहीं होते, और email में बताया जाता है कि कितने छूटे। हर export audit के लिए logged है।',
   },
   'employer-application-export': {
     question: 'क्या मैं अपनी applications को Excel / CSV में export कर सकता हूँ?',
@@ -357,6 +362,11 @@ const HI_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
     answer:
       '/vendors (public directory) पर जाएँ और specialisation, location, industry, team size और verification status से filter करें। पूर्ण profile + पिछली placements के लिए किसी भी vendor पर click करें। role विवरण साझा करने के लिए "Send hiring requirement" का उपयोग करें — vendor को यह उनके lead inbox में दिखाई देता है और आम तौर पर 24 घंटों के भीतर आपसे संपर्क करते हैं। requirement साझा करना मुफ़्त है; आप केवल तब pay करते हैं जब vendor के साथ सीधे contract sign करते हैं (कोई platform fee नहीं)।',
   },
+  'employer-vendor-marketplace': {
+    question: 'क्या recruitment agencies मेरी company से संपर्क कर सकती हैं?',
+    answer:
+      'हाँ, जब तक आप इसे बंद नहीं करते। Vendor Connect पर recruitment agencies अपने employer marketplace में आपकी company देख सकती हैं, जिसमें आपकी company का नाम, logo, industry, location, size, website, एक छोटा परिचय और आपकी open jobs दिखती हैं। आपका contact person, email और phone तब तक छिपा रहता है जब तक कोई agency आपकी company पर एक employer connect खर्च नहीं करती, और ऐसा केवल verified company और vendor profile वाली agencies ही कर सकती हैं। हर बार ऐसा होने पर आपको agency की profile के link के साथ सूचना मिलती है। Marketplace छोड़ने के लिए Company Profile → Contact खोलें और "Let recruitment vendors find and contact your company" बंद करें।',
+  },
   'employer-multi-location': {
     question: 'क्या मैं multiple locations में जॉब पोस्ट कर सकता हूँ?',
     answer:
@@ -365,7 +375,7 @@ const HI_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'vendor-onboarding': {
     question: 'Vendor onboarding प्रक्रिया कैसी दिखती है?',
     answer:
-      'नियोक्ता (employer) के रूप में अपनी company name + GST + PAN के साथ register करें → employer dashboard से Vendor Connect plan subscribe करें → vendor profile पूरा करें (specialisations, service locations, industries, team size, sample placements) → verification के लिए submit करें → Vendor Connect plan एक बार आप approved होने पर charging शुरू करता है (आम तौर पर 1-2 कार्यदिवस)। Approval के बाद, आप public directory में दिखाई देते हैं और routed leads मिलना शुरू होते हैं। Subscription cancel किए बिना आप dashboard से कभी भी अपनी listing pause कर सकते हैं।',
+      'नियोक्ता (employer) के रूप में register करें (या अपने मौजूदा employer account में sign in करें) → /employer/verification पर अपनी company verify करें (आम तौर पर 2 दिनों में निर्णय) → employer pricing पेज से Vendor Connect (₹499 हर 15 दिन) subscribe करें → /employer/vendor/profile पर vendor profile पूरा करें (specialisations, service locations, industries, team size)। Vendor profile public रूप से listed होती है, इसलिए केवल verified companies ही इसे बना सकती हैं, और employers से connect करने के लिए दोनों चाहिए। Profile live होने के बाद आप public /vendors directory में दिखाई देते हैं, /employer/vendor/leads पर routed leads मिलना शुरू होते हैं, और /employer/vendor/employers पर marketplace से employers से connect कर सकते हैं। Subscription cancel किए बिना आप /employer/vendor से कभी भी अपनी listing pause कर सकते हैं।',
   },
   'vendor-multiple-clients': {
     question: 'क्या मैं multiple client companies की सेवा कर सकता हूँ?',

@@ -3,20 +3,33 @@
 import { useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { ArrowLeft, ShieldCheck, Sparkles, Lock, CheckCircle2, Minus, Plus } from 'lucide-react';
+import {
+  ArrowLeft,
+  ShieldCheck,
+  Lock,
+  CheckCircle2,
+  Minus,
+  Plus,
+  ReceiptText,
+  RefreshCw,
+  BadgeCheck,
+} from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Spinner from '@/components/ui/Spinner';
+import Checkbox from '@/components/ui/Checkbox';
+import GstInvoiceDetails from '@/components/billing/GstInvoiceDetails';
 import { useAuth } from '@/hooks/use-auth';
 import { planService } from '@/services/plan.service';
 import { orderService } from '@/services/order.service';
 import { subscriptionService } from '@/services/subscription.service';
+import { quoteService } from '@/services/quote.service';
 import { type ValidatedCouponDTO } from '@/services/coupon.service';
 import { usePricingHref } from '@/lib/pricing-href';
 import CouponInput from '@/components/billing/CouponInput';
 import { openRazorpayCheckout, type RazorpayCheckoutFailure } from '@/lib/razorpay-checkout';
-import { formatPaise, type Plan } from '@/types/billing';
+import { formatPaise, isRecurringPlan, renewalLabel, type Plan } from '@/types/billing';
 import PlanVisualBand from '@/components/billing/plan-visuals';
 import { getPlanTier, getPlanTierVisual } from '@/components/billing/plan-theme';
 import { isMultiQuantityPlan, MAX_PLAN_PURCHASE_QUANTITY } from '@/constants/billing';
@@ -52,6 +65,13 @@ export default function CheckoutPage() {
   // otherwise re-apply a discount computed for the old amount.
   const [coupon, setCoupon] = useState<(ValidatedCouponDTO & { forQuantity: number }) | null>(null);
   const [quantity, setQuantity] = useState(1);
+  // "Get a GST invoice" (23 Nov 2026): a saved address with the company's
+  // GSTIN, so the invoice (and a subscription's renewal invoices) carry it
+  // and the business can claim input tax credit
+  const [wantsGstInvoice, setWantsGstInvoice] = useState(false);
+  const [gstAddressId, setGstAddressId] = useState<string | null>(null);
+  const canAskGstInvoice = user?.role === 'EMPLOYER';
+  const gstBillingAddressId = canAskGstInvoice && wantsGstInvoice ? gstAddressId : null;
 
   // Hoisted above startCheckout (which closes over it) so the gate can
   // never be read before initialization.
@@ -71,7 +91,12 @@ export default function CheckoutPage() {
     let active = true;
     (async () => {
       try {
-        const p = await planService.getByCode(code);
+        // An accepted enterprise offer's plan is hidden from the public lookup:
+        // its own route reads it for the quote's company (23 Nov 2026; checkout
+        // showed "Plan not found" before)
+        const p =
+          (await planService.getByCode(code).catch(() => null)) ??
+          (await quoteService.getOfferPlan(code).catch(() => null));
         if (!active) return;
         if (!p) {
           setError('Plan not found');
@@ -109,16 +134,22 @@ export default function CheckoutPage() {
   async function startCheckout() {
     if (!plan || !user) return;
     setError(null);
+    if (canAskGstInvoice && wantsGstInvoice && !gstAddressId) {
+      setError('Add your GST details for the invoice, or untick "Get a GST invoice".');
+      return;
+    }
     setPhase('creating');
 
     // Subscription plans (Vendor Connect, etc.) use Razorpay's hosted
-    // subscription page — we create the subscription and redirect.
-    if (plan.billingCycle !== 'ONE_TIME') {
+    // subscription page — we create the subscription and redirect. The same
+    // test as the API's (a 15-day CUSTOM cycle counts since 22 Nov 2026).
+    if (isRecurringPlan(plan)) {
       try {
         const subResponse = await subscriptionService.create({
           planCode: plan.code,
           notifyEmail: user.email,
           metadata: { source: 'web_checkout' },
+          billingAddressId: gstBillingAddressId,
         });
         if (subResponse.razorpay.shortUrl) {
           // Off to Razorpay's subscription page; the payment is counted by the
@@ -147,6 +178,8 @@ export default function CheckoutPage() {
         quantity: canMultiQty ? quantity : undefined,
         buyerEmail: user.email,
         buyerStateCode: undefined, // backend will fall back to default state
+        // With a GSTIN: the invoice carries it, taxed in its state
+        billingAddressId: gstBillingAddressId,
         couponCode: activeCoupon?.code,
         notes: { source: 'web_checkout' },
       });
@@ -284,6 +317,14 @@ export default function CheckoutPage() {
   const planTier = getPlanTier(plan);
   const planVisual = getPlanTierVisual(plan.category, planTier).theme;
   const total = plan.basePricePaise * (canMultiQty ? quantity : 1);
+  // GST added on top (a custom enterprise offer priced "+ GST", 23 Nov 2026):
+  // charged on the price after any coupon, as the API's pricing does
+  const gstOnTop = plan.gstInclusive === false;
+  const afterCoupon = Math.max(0, total - (activeCoupon?.discountPaise ?? 0));
+  const gstAddedPaise = gstOnTop ? Math.round((afterCoupon * plan.gstRatePercent) / 100) : 0;
+  const payablePaise = afterCoupon + gstAddedPaise;
+  // "Auto-renews every 15 days" etc.; null for a one-time plan
+  const renewal = renewalLabel(plan);
   const inProgress =
     phase === 'creating' || phase === 'opening' || phase === 'verifying' || phase === 'success';
 
@@ -396,9 +437,11 @@ export default function CheckoutPage() {
             </div>
             <div className="mt-1 flex items-center justify-between text-xs">
               <span className="text-[var(--text-secondary)]">
-                GST {plan.gstRatePercent}% (inclusive)
+                GST {plan.gstRatePercent}% {gstOnTop ? '' : '(inclusive)'}
               </span>
-              <span className="text-[var(--text-secondary)]">included</span>
+              <span className="text-[var(--text-secondary)]">
+                {gstOnTop ? `+ ${formatPaise(gstAddedPaise, plan.currency)}` : 'included'}
+              </span>
             </div>
             {activeCoupon && (
               <div className="mt-1 flex items-center justify-between text-sm text-green-700">
@@ -424,12 +467,55 @@ export default function CheckoutPage() {
             <div className="mt-4 flex items-center justify-between border-t border-[var(--border)] pt-3">
               <span className="text-sm font-semibold text-[var(--text)]">Total payable</span>
               <span className="text-2xl font-bold text-[var(--text)]">
-                {formatPaise(
-                  Math.max(0, total - (activeCoupon?.discountPaise ?? 0)),
-                  plan.currency,
-                )}
+                {formatPaise(payablePaise, plan.currency)}
               </span>
             </div>
+            {renewal && (
+              // A subscription: when it charges again, and that it can stop
+              <p className="mt-2 flex items-start gap-2 text-xs text-[var(--text-secondary)]">
+                <RefreshCw className="mt-0.5 h-3.5 w-3.5 flex-none" aria-hidden="true" />
+                <span>
+                  {renewal} at {formatPaise(plan.basePricePaise, plan.currency)}. Cancel any time in
+                  Billing; the plan runs to the end of the cycle you paid for.
+                </span>
+              </p>
+            )}
+            {plan.category === 'VENDOR_CONNECT' && (
+              // Connects need both (vendor.service connectEmployer); buying first is fine
+              <p className="mt-2 flex items-start gap-2 text-xs text-[var(--text-secondary)]">
+                <BadgeCheck className="mt-0.5 h-3.5 w-3.5 flex-none" aria-hidden="true" />
+                <span>
+                  To connect with employers you&apos;ll need a verified company and a vendor
+                  profile. You can set both up after you subscribe.
+                </span>
+              </p>
+            )}
+
+            {canAskGstInvoice && (
+              <div className="mt-4 rounded-lg border border-[var(--border)] p-3">
+                <Checkbox
+                  label="Get a GST invoice"
+                  description="Your GSTIN on the invoice, so your business can claim input tax credit."
+                  checked={wantsGstInvoice}
+                  onChange={(e) => setWantsGstInvoice(e.target.checked)}
+                  disabled={inProgress}
+                />
+                {wantsGstInvoice && (
+                  <div className="mt-3">
+                    <GstInvoiceDetails
+                      value={gstAddressId}
+                      onChange={setGstAddressId}
+                      disabled={inProgress}
+                    />
+                    {renewal && (
+                      <p className="mt-2 text-xs text-[var(--text-muted)]">
+                        Every renewal&apos;s invoice carries these details too.
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
 
             <Button
               variant="primary"
@@ -461,7 +547,7 @@ export default function CheckoutPage() {
                 Razorpay
               </li>
               <li className="flex items-start gap-2">
-                <Sparkles className="mt-0.5 h-4 w-4 flex-none" /> GST tax invoice generated
+                <ReceiptText className="mt-0.5 h-4 w-4 flex-none" /> GST tax invoice generated
                 automatically
               </li>
               <li className="flex items-start gap-2">

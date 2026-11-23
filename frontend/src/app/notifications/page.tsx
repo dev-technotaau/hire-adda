@@ -32,7 +32,6 @@ import {
   Server,
   ShieldAlert,
   ShieldCheck,
-  Sparkles,
   Star,
   UserCog,
   UserPlus,
@@ -42,6 +41,9 @@ import {
   X,
   XCircle,
   type LucideIcon,
+  Target,
+  Compass,
+  Layers,
 } from 'lucide-react';
 import { useAuthStore } from '@/store/auth.store';
 import DashboardLayout from '@/components/layout/DashboardLayout';
@@ -110,9 +112,9 @@ const TYPE_STYLES: Record<
 const CATEGORY_META: Record<string, { label: string; icon: LucideIcon }> = {
   job: { label: 'Jobs', icon: Briefcase },
   job_alert: { label: 'Job alert', icon: BellRing },
-  job_match: { label: 'Job match', icon: Sparkles },
-  job_recommendations: { label: 'Recommendations', icon: Sparkles },
-  similar_jobs: { label: 'Similar jobs', icon: Sparkles },
+  job_match: { label: 'Job match', icon: Target },
+  job_recommendations: { label: 'Recommendations', icon: Compass },
+  similar_jobs: { label: 'Similar jobs', icon: Layers },
   saved_jobs_closing: { label: 'Saved jobs', icon: Bookmark },
   application: { label: 'Applications', icon: FileText },
   application_update: { label: 'Application', icon: FileText },

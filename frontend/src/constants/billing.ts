@@ -39,3 +39,12 @@ export const PLAN_CODE_CATEGORY: Record<string, string> = {
   ASSIST_HIRING: 'EMPLOYER_ASSISTED_HIRING',
   VENDOR_CONNECT: 'VENDOR_CONNECT',
 };
+
+/**
+ * Vendor Connect as its copy names it (22 Nov 2026; ₹199 a month before). The
+ * plan itself (price, cycle, connects) lives in the database: keep these in step
+ * with seed-plans.ts VENDOR_CONNECT.
+ */
+export const VENDOR_CONNECT_PRICE_LABEL = '₹499 every 15 days';
+/** Employer connects a Vendor Connect cycle gives (PlanResource VENDOR_LEAD) */
+export const VENDOR_CONNECTS_PER_CYCLE = 30;

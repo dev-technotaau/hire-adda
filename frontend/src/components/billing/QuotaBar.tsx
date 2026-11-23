@@ -5,7 +5,8 @@ import { Crown } from 'lucide-react';
 import Tooltip from '@/components/ui/Tooltip';
 import { useEntitlements } from '@/hooks/use-entitlements';
 import { usePricingHref } from '@/lib/pricing-href';
-import type { ResolvedEntitlement, ResourceUnit } from '@/types/entitlement';
+import { pickPrimaryEntitlement } from '@/lib/plan-credits';
+import type { ResourceUnit } from '@/types/entitlement';
 
 interface Props {
   /** Resource units to show in the bar. Defaults to JOB_POST + CV_UNLOCK + APPLICATIONS. */
@@ -19,32 +20,12 @@ const UNIT_LABEL: Partial<Record<ResourceUnit, string>> = {
   APPLICATIONS: 'Applications',
   SEARCH_RESULT: 'Searches',
   SEAT: 'Seats',
+  // Vendor Connect (22 Nov 2026)
+  VENDOR_LEAD: 'Employer connects',
 };
 
-/**
- * Pick the "primary" entitlement to show as the user's active plan.
- *
- * A user can hold multiple active entitlements simultaneously (base
- * plan + add-on, paid plan + free trial credits, etc.). For the
- * dashboard header pill we want ONE name that answers "what plan am
- * I on?" — the convention is:
- *
- *   - prefer entitlements with status === ACTIVE over GRACE/PAUSED
- *   - among those, pick the one with the LATEST validUntil
- *     (most recently purchased / longest-lived is the user's
- *     primary subscription in practice)
- *
- * Falls back to the first entitlement if none are strictly ACTIVE
- * (rare — hasAnyActive would be false in that case anyway).
- */
-function pickPrimaryEntitlement(entitlements: ResolvedEntitlement[]): ResolvedEntitlement | null {
-  if (entitlements.length === 0) return null;
-  const active = entitlements.filter((e) => e.status === 'ACTIVE');
-  const pool = active.length > 0 ? active : entitlements;
-  return [...pool].sort(
-    (a, b) => new Date(b.validUntil).getTime() - new Date(a.validUntil).getTime(),
-  )[0];
-}
+// The header shows PlanCreditsMenu since 23 Nov 2026; this bar is no longer
+// mounted there. The "primary plan" rule is shared with the menu.
 
 export default function QuotaBar({
   units = ['JOB_POST', 'CV_UNLOCK', 'APPLICATIONS'],

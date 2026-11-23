@@ -15,7 +15,7 @@ import Image from 'next/image';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSocket } from '@/hooks/use-socket';
 import { useUrlNumber, useUrlPageSize, useUrlParam, useUrlSearch } from '@/hooks/use-url-state';
-import { Users, Briefcase, MapPin, Building2, Sparkles } from 'lucide-react';
+import { Users, Briefcase, MapPin, Building2 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import Card from '@/components/ui/Card';
 import EmptyState from '@/components/ui/EmptyState';
@@ -140,7 +140,7 @@ export default function EmployerFollowersPage() {
             />
           ) : (
             <EmptyState
-              icon={Sparkles}
+              icon={Users}
               title="No followers yet"
               description="Once candidates follow your company, they'll appear here. Tip — keep your profile fresh and post regularly to attract followers."
               action={

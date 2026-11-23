@@ -579,6 +579,13 @@ export async function grantEntitlementForOrder(orderId: string): Promise<Entitle
   void import('./candidate-trust')
     .then(({ promptIdCheckForBadge }) => promptIdCheckForBadge(order.userId, order.planId))
     .catch(() => {});
+  // A custom enterprise offer paid: its quote is converted and the offer keeps
+  // its order, for staff and the customer (quote.service; never fails the grant)
+  if (order.plan.isCustom) {
+    void import('./quote.service')
+      .then(({ markOfferPaid }) => markOfferPaid(order.planId, order.id))
+      .catch(() => {});
+  }
   return created;
 }
 
@@ -741,102 +748,130 @@ export async function consumeResource(args: ConsumeArgs): Promise<ConsumeResult>
   // so we keep an audit trail of who unlocked what.
   const billingUserId = await resolveBillingUserId(args.userId);
 
-  const result = await prisma.$transaction(async (tx) => {
-    // Lock + select active entitlement resources for this unit
-    const candidates = await tx.entitlementResource.findMany({
-      where: {
-        unit: args.unit,
-        entitlement: {
-          userId: billingUserId,
-          status: EntitlementStatus.ACTIVE,
-          validUntil: { gt: new Date() },
-        },
+  const result = await prisma.$transaction((tx) => consumeWithin(tx, billingUserId, args));
+
+  if (result.consumed) afterConsumed(args);
+  return result;
+}
+
+/**
+ * The same consume inside the caller's transaction (22 Nov 2026), for a charge
+ * that must commit or roll back with the caller's own writes: a Vendor Connect
+ * employer connection (vendor.service connectEmployer). Throws 402
+ * PAYMENT_REQUIRED when nothing is left, which rolls the caller back too. The
+ * caller calls `afterConsumed` once its transaction has committed.
+ */
+export async function consumeResourceInTx(
+  tx: Prisma.TransactionClient,
+  args: ConsumeArgs
+): Promise<ConsumeResult> {
+  if (args.amount <= 0) {
+    return { consumed: true, entitlementId: null, remaining: 0 };
+  }
+  const billingUserId = await resolveBillingUserId(args.userId);
+  return consumeWithin(tx, billingUserId, args);
+}
+
+/** After a consume commits: tell the user's open sessions, and count it */
+export function afterConsumed(args: Pick<ConsumeArgs, 'userId' | 'unit' | 'amount'>): void {
+  void emitEntitlementChange(args.userId, 'consumed');
+  // Phase 14: Prometheus counter — drives "hot quotas" dashboards
+  billingEntitlementConsumptionsTotal.inc({ unit: args.unit, plan: 'unknown' }, args.amount);
+}
+
+/** The consume's work, in a transaction: shared by consumeResource and consumeResourceInTx */
+async function consumeWithin(
+  tx: Prisma.TransactionClient,
+  billingUserId: string,
+  args: ConsumeArgs
+): Promise<ConsumeResult> {
+  // Lock + select active entitlement resources for this unit
+  const candidates = await tx.entitlementResource.findMany({
+    where: {
+      unit: args.unit,
+      entitlement: {
+        userId: billingUserId,
+        status: EntitlementStatus.ACTIVE,
+        validUntil: { gt: new Date() },
       },
-      orderBy: { entitlement: { validUntil: 'asc' } },
-      include: { entitlement: true },
-    });
-
-    if (candidates.length === 0) {
-      return {
-        consumed: false,
-        entitlementId: null,
-        remaining: 0,
-        reason: 'NO_ENTITLEMENT' as const,
-      };
-    }
-
-    // Try to satisfy from a single entitlement first (cleanest accounting),
-    // falling back to splitting across multiple if necessary.
-    let needed = args.amount;
-    let chargedEntitlementId: string | null = null;
-
-    for (const cand of candidates) {
-      const remaining = cand.allocated + cand.carriedForward - cand.consumed;
-      if (remaining <= 0) continue;
-      const take = Math.min(remaining, needed);
-      // Atomic increment with row-level guard via `where: { id, consumed }`
-      const updated = await tx.entitlementResource.updateMany({
-        where: { id: cand.id, consumed: cand.consumed },
-        data: { consumed: { increment: take }, lastConsumedAt: new Date() },
-      });
-      if (updated.count === 0) {
-        // Lost the optimistic lock — abort and let the caller retry.
-        throw new AppError('Concurrent quota update — please retry', 409, 'QUOTA_RACE');
-      }
-      await tx.resourceLedger.create({
-        data: {
-          entitlementResourceId: cand.id,
-          userId: args.userId,
-          delta: -take,
-          reason: ResourceLedgerReason.CONSUME,
-          refType: args.refType,
-          refId: args.refId ?? null,
-          notes: args.notes ?? null,
-          ipAddress: args.ipAddress ?? null,
-          userAgent: args.userAgent ?? null,
-        },
-      });
-      needed -= take;
-      chargedEntitlementId = cand.entitlementId;
-      if (needed === 0) break;
-    }
-
-    if (needed > 0) {
-      // Insufficient — the partial decrements above will be rolled back when
-      // we throw out of the transaction.
-      throw new AppError(`Insufficient ${args.unit.toLowerCase()} quota`, 402, 'PAYMENT_REQUIRED');
-    }
-
-    // Compute new remaining total — same billingUserId scope as above so
-    // multi-seat callers see the company pool's remainder.
-    const refreshed = await tx.entitlementResource.findMany({
-      where: {
-        unit: args.unit,
-        entitlement: {
-          userId: billingUserId,
-          status: EntitlementStatus.ACTIVE,
-          validUntil: { gt: new Date() },
-        },
-      },
-    });
-    const totalRemaining = refreshed.reduce(
-      (sum, r) => sum + Math.max(0, r.allocated + r.carriedForward - r.consumed),
-      0
-    );
-
-    return {
-      consumed: true,
-      entitlementId: chargedEntitlementId,
-      remaining: totalRemaining,
-    };
+    },
+    orderBy: { entitlement: { validUntil: 'asc' } },
+    include: { entitlement: true },
   });
 
-  if (result.consumed) {
-    void emitEntitlementChange(args.userId, 'consumed');
-    // Phase 14: Prometheus counter — drives "hot quotas" dashboards
-    billingEntitlementConsumptionsTotal.inc({ unit: args.unit, plan: 'unknown' }, args.amount);
+  if (candidates.length === 0) {
+    return {
+      consumed: false,
+      entitlementId: null,
+      remaining: 0,
+      reason: 'NO_ENTITLEMENT' as const,
+    };
   }
-  return result;
+
+  // Try to satisfy from a single entitlement first (cleanest accounting),
+  // falling back to splitting across multiple if necessary.
+  let needed = args.amount;
+  let chargedEntitlementId: string | null = null;
+
+  for (const cand of candidates) {
+    const remaining = cand.allocated + cand.carriedForward - cand.consumed;
+    if (remaining <= 0) continue;
+    const take = Math.min(remaining, needed);
+    // Atomic increment with row-level guard via `where: { id, consumed }`
+    const updated = await tx.entitlementResource.updateMany({
+      where: { id: cand.id, consumed: cand.consumed },
+      data: { consumed: { increment: take }, lastConsumedAt: new Date() },
+    });
+    if (updated.count === 0) {
+      // Lost the optimistic lock — abort and let the caller retry.
+      throw new AppError('Concurrent quota update — please retry', 409, 'QUOTA_RACE');
+    }
+    await tx.resourceLedger.create({
+      data: {
+        entitlementResourceId: cand.id,
+        userId: args.userId,
+        delta: -take,
+        reason: ResourceLedgerReason.CONSUME,
+        refType: args.refType,
+        refId: args.refId ?? null,
+        notes: args.notes ?? null,
+        ipAddress: args.ipAddress ?? null,
+        userAgent: args.userAgent ?? null,
+      },
+    });
+    needed -= take;
+    chargedEntitlementId = cand.entitlementId;
+    if (needed === 0) break;
+  }
+
+  if (needed > 0) {
+    // Insufficient — the partial decrements above will be rolled back when
+    // we throw out of the transaction.
+    throw new AppError(`Insufficient ${args.unit.toLowerCase()} quota`, 402, 'PAYMENT_REQUIRED');
+  }
+
+  // Compute new remaining total — same billingUserId scope as above so
+  // multi-seat callers see the company pool's remainder.
+  const refreshed = await tx.entitlementResource.findMany({
+    where: {
+      unit: args.unit,
+      entitlement: {
+        userId: billingUserId,
+        status: EntitlementStatus.ACTIVE,
+        validUntil: { gt: new Date() },
+      },
+    },
+  });
+  const totalRemaining = refreshed.reduce(
+    (sum, r) => sum + Math.max(0, r.allocated + r.carriedForward - r.consumed),
+    0
+  );
+
+  return {
+    consumed: true,
+    entitlementId: chargedEntitlementId,
+    remaining: totalRemaining,
+  };
 }
 
 /**

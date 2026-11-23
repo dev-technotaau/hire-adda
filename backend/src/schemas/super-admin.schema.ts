@@ -287,6 +287,7 @@ export const updateCompanyProfileSchema = z.object({
       contactPersonDesignation: z.string().max(200).optional(),
       showHiringTeam: z.boolean().optional(),
       shareContactWithShortlisted: z.boolean().optional(),
+      openToVendors: z.boolean().optional(),
       gstNumber: z.string().max(50).optional(),
       cinNumber: z.string().max(50).optional(),
       panNumber: z.string().max(50).optional(),

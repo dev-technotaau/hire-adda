@@ -2206,7 +2206,7 @@ export class JobService {
 
     // Strip raw R2 URLs — employers must use the signed download endpoint;
     // add each applicant's verifications ("ID verified", verified jobs)
-    const items = await withApplicantTrust(
+    const trusted = await withApplicantTrust(
       applications.map((app) => ({
         ...app,
         resumeSnapshot: app.resumeSnapshot ? true : null,
@@ -2217,6 +2217,10 @@ export class JobService {
         },
       }))
     );
+    // Each applicant's contact only while the company may contact them: their
+    // own application to a job still open, or an unlock (22 Nov 2026)
+    const { withApplicantContactPaywall } = await import('./candidate-visibility');
+    const items = await withApplicantContactPaywall(userId, trusted);
 
     const totalPages = Math.ceil(total / cappedLimit) || 1;
     return { items, total, page, limit: cappedLimit, totalPages, hasMore: page < totalPages };
@@ -2286,7 +2290,7 @@ export class JobService {
 
     // Strip R2 URLs for non-candidate access
     if (!isCandidate) {
-      return {
+      const forReviewer = {
         ...application,
         resumeSnapshot: application.resumeSnapshot ? true : null,
         candidate: {
@@ -2295,6 +2299,13 @@ export class JobService {
           generatedResumeUrl: application.candidate.generatedResumeUrl ? true : null,
         },
       };
+      if (isAdmin) return forReviewer;
+      // The employer's view: the applicant's contact only while the company
+      // may contact them, their own application to a job still open or an
+      // unlock (22 Nov 2026)
+      const { withApplicantContactPaywall } = await import('./candidate-visibility');
+      const [paywalled] = await withApplicantContactPaywall(userId, [forReviewer]);
+      return paywalled;
     }
 
     // The candidate's own view: internal contacts stripped, confidential employer
@@ -3716,8 +3727,14 @@ export class JobService {
         .map(({ a }) => a);
     }
 
+    // Each applicant's contact only while the company may contact them: their
+    // own application to a job still open, or an unlock (22 Nov 2026)
+    const { withApplicantContactPaywall } = await import('./candidate-visibility');
     return {
-      applications: await withApplicantTrust(ordered),
+      applications: await withApplicantContactPaywall(
+        employerUserId,
+        await withApplicantTrust(ordered)
+      ),
       pagination: { total, page, limit: cappedLimit, pages: Math.ceil(total / cappedLimit) },
     };
   }

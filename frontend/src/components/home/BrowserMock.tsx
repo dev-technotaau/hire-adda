@@ -1,4 +1,4 @@
-import { BadgeCheck, Check, Lock, MapPin, Search, Sparkles } from 'lucide-react';
+import { BadgeCheck, Check, Lock, MapPin, Search, ScanText } from 'lucide-react';
 
 /**
  * BrowserMock — a pure-CSS/SVG "product in action" device window for the
@@ -78,7 +78,7 @@ export default function BrowserMock() {
           visible. A shallower offset hid them. */}
       <div className="absolute -top-12 -left-6 z-20 hidden items-center gap-2.5 rounded-xl bg-white/95 px-3 py-2.5 shadow-[0_2px_4px_rgba(15,23,42,0.05),0_12px_28px_-10px_rgba(15,23,42,0.28)] ring-1 ring-slate-200/80 backdrop-blur-sm sm:flex">
         <span className="from-primary to-primary-dark flex h-8 w-8 flex-none items-center justify-center rounded-lg bg-gradient-to-br text-white">
-          <Sparkles className="h-4 w-4" aria-hidden="true" />
+          <ScanText className="h-4 w-4" aria-hidden="true" />
         </span>
         <span className="leading-tight">
           <span className="block text-[11px] font-bold text-[var(--text)]">Resume parsed</span>

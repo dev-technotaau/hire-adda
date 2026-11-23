@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client';
 import { prisma } from '../config/prisma';
 import { env } from '../config/env';
 import { getFinancialYear } from './pricing.service';
@@ -14,8 +15,14 @@ import { getFinancialYear } from './pricing.service';
  *   - Sequence is namespaced by `(financialYear, prefix)` so different
  *     prefixes (`HA` for orders, optional `INV` later) don't collide.
  *   - Numbers are zero-padded to 5 digits (caller can re-format if needed).
+ *   - Given a transaction (23 Nov 2026), the number is taken inside it: if
+ *     the document isn't created, the number goes back, so a GST series
+ *     (invoices, credit notes) has no gaps.
  */
-export async function nextReceiptNumber(prefix?: string): Promise<{
+export async function nextReceiptNumber(
+  prefix?: string,
+  tx?: Prisma.TransactionClient
+): Promise<{
   financialYear: string;
   prefix: string;
   number: number;
@@ -24,15 +31,14 @@ export async function nextReceiptNumber(prefix?: string): Promise<{
   const fy = getFinancialYear();
   const px = prefix ?? env.HA_INVOICE_PREFIX ?? 'HA';
 
-  const result = await prisma.$transaction(async (tx) => {
-    const row = await tx.invoiceSequence.upsert({
+  const take = (db: Prisma.TransactionClient) =>
+    db.invoiceSequence.upsert({
       where: { financialYear_prefix: { financialYear: fy, prefix: px } },
       update: { lastNumber: { increment: 1 } },
       create: { financialYear: fy, prefix: px, lastNumber: 1 },
       select: { lastNumber: true },
     });
-    return row;
-  });
+  const result = tx ? await take(tx) : await prisma.$transaction(take);
 
   const padded = String(result.lastNumber).padStart(5, '0');
   return {

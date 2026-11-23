@@ -17,8 +17,6 @@ import {
   Settings,
   Download,
   Eye,
-  Sparkles,
-  WandSparkles,
   Calendar,
   Loader2,
   FolderKanban,
@@ -36,6 +34,9 @@ import {
   ChevronRight,
   Check,
   X,
+  ScanText,
+  CircleCheckBig,
+  FileUser,
 } from 'lucide-react';
 import Link from 'next/link';
 import DashboardLayout from '@/components/layout/DashboardLayout';
@@ -664,7 +665,7 @@ export default function CandidateProfilePage() {
                           <div className="flex flex-wrap items-start gap-4 rounded-lg border border-[var(--border)] bg-[var(--bg-secondary)] p-4">
                             <div className="bg-primary/10 flex h-12 w-12 shrink-0 items-center justify-center rounded-lg">
                               {isGenerated ? (
-                                <WandSparkles className="text-primary h-6 w-6" />
+                                <FileUser className="text-primary h-6 w-6" />
                               ) : (
                                 <FileText className="text-primary h-6 w-6" />
                               )}
@@ -941,7 +942,7 @@ export default function CandidateProfilePage() {
                                     : 'Upload and extract details using AI'
                                 }
                               >
-                                <WandSparkles className="mr-1.5 h-4 w-4" />
+                                <ScanText className="mr-1.5 h-4 w-4" />
                                 Upload & Parse with AI
                               </Button>
                             </div>
@@ -1042,7 +1043,7 @@ export default function CandidateProfilePage() {
                                     : 'Extract profile details using AI'
                                 }
                               >
-                                <WandSparkles className="mr-1.5 h-4 w-4" />
+                                <ScanText className="mr-1.5 h-4 w-4" />
                                 Parse with AI
                               </Button>
                             )}
@@ -1082,7 +1083,7 @@ export default function CandidateProfilePage() {
                             )}
                             {resumeParseApplied && parseSaveState === 'saved' && (
                               <div className="flex items-center gap-2 rounded-lg border border-green-200 bg-green-50 p-4">
-                                <Sparkles className="h-5 w-5 text-green-600" />
+                                <CircleCheckBig className="h-5 w-5 text-green-600" />
                                 <div>
                                   <p className="text-sm font-medium text-green-800">
                                     Resume details saved to your profile!
@@ -1138,7 +1139,7 @@ export default function CandidateProfilePage() {
                         <div className="space-y-4">
                           <div className="flex flex-wrap items-start gap-4 rounded-lg border border-[var(--border)] bg-[var(--bg-secondary)] p-4">
                             <div className="bg-primary/10 flex h-12 w-12 shrink-0 items-center justify-center rounded-lg">
-                              <WandSparkles className="text-primary h-6 w-6" />
+                              <FileUser className="text-primary h-6 w-6" />
                             </div>
                             <div className="min-w-0 flex-1">
                               <div className="flex items-center gap-2">
@@ -1418,7 +1419,7 @@ export default function CandidateProfilePage() {
                       // isLoading is true (and swaps it for leftIcon when
                       // idle). Don't render a manual Loader2 in children —
                       // that produced two spinners side-by-side.
-                      leftIcon={<WandSparkles className="h-4 w-4" />}
+                      leftIcon={<FileUser className="h-4 w-4" />}
                     >
                       {generateResumeMutation.isPending
                         ? 'Generating...'

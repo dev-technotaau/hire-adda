@@ -27,6 +27,8 @@ import { uploadFileToR2 } from './storage.service';
 import { buildEInvoicePayload } from '../utils/einvoice-payload';
 import { paiseToWords } from '../utils/amount-in-words';
 import { stateNameForCode } from '../utils/gst-states';
+import { brandWordmark } from '../utils/brand-wordmark';
+import { regionForPlaceOfSupply, splitTax, subscriptionGstBuyer } from './gst-buyer';
 import { env } from '../config/env';
 import { AppError, NotFoundError, ConflictError, BadRequestError } from '../exceptions';
 import logger from '../config/logger';
@@ -204,7 +206,15 @@ export async function issueInvoiceForSubscriptionCycle(args: {
     throw new AppError('HA_GSTIN env not configured', 500, 'GST_CONFIG_MISSING');
   }
 
-  const placeOfSupply = env.HA_PLACE_OF_SUPPLY_DEFAULT_STATE;
+  // The buyer's GST registration saved on the subscription ("Get a GST
+  // invoice", 23 Nov 2026): the invoice carries the GSTIN, and the place of
+  // supply is the GSTIN's state, so tax is IGST outside our state. Without
+  // one, as before: our state, CGST + SGST.
+  const buyer = await subscriptionGstBuyer(sub.userId, sub.metadata);
+  const placeOfSupply = buyer?.stateCode ?? env.HA_PLACE_OF_SUPPLY_DEFAULT_STATE;
+  const exempt = (sub.plan as Plan & { gstRatePercent: number }).gstRatePercent === 0;
+  const taxRegion = exempt ? 'EXEMPT' : regionForPlaceOfSupply(placeOfSupply);
+  const tax = splitTax(args.cgstPaise + args.sgstPaise + args.igstPaise, taxRegion);
   const description = `${sub.plan.name} — ${args.periodStart?.toLocaleDateString('en-IN', IST) ?? ''} → ${args.periodEnd?.toLocaleDateString('en-IN', IST) ?? ''}`;
 
   const invoice = await prisma.$transaction(async (tx) => {
@@ -213,23 +223,24 @@ export async function issueInvoiceForSubscriptionCycle(args: {
         invoiceNumber: seq.formatted,
         userId: sub.userId,
         subscriptionId: sub.id,
+        billingAddressId: buyer?.billingAddressId ?? null,
         type: InvoiceType.TAX_INVOICE,
         status: InvoiceStatus.ISSUED,
         sellerGstin,
         sellerLegalName: env.HA_LEGAL_NAME ?? 'Hire Adda',
         sellerStateCode: env.HA_BILLING_STATE_CODE ?? '03',
+        buyerGstin: buyer?.gstin ?? null,
+        buyerLegalName: buyer?.legalName ?? null,
+        buyerStateCode: buyer ? placeOfSupply : null,
         placeOfSupply,
-        taxRegion:
-          (sub.plan as Plan & { gstRatePercent: number }).gstRatePercent === 0
-            ? 'EXEMPT'
-            : 'IN_INTRA_STATE',
+        taxRegion,
         hsnCode: sub.plan.hsnCode ?? '998314',
         subtotalPaise: args.taxableAmountPaise,
         discountPaise: 0,
         taxableAmountPaise: args.taxableAmountPaise,
-        cgstPaise: args.cgstPaise,
-        sgstPaise: args.sgstPaise,
-        igstPaise: args.igstPaise,
+        cgstPaise: tax.cgstPaise,
+        sgstPaise: tax.sgstPaise,
+        igstPaise: tax.igstPaise,
         cessPaise: args.cessPaise,
         totalPaise: args.amountPaise,
         paidPaise: args.amountPaise,
@@ -251,9 +262,9 @@ export async function issueInvoiceForSubscriptionCycle(args: {
         discountPaise: 0,
         taxableAmountPaise: args.taxableAmountPaise,
         gstPercent: sub.plan.gstRatePercent,
-        cgstPaise: args.cgstPaise,
-        sgstPaise: args.sgstPaise,
-        igstPaise: args.igstPaise,
+        cgstPaise: tax.cgstPaise,
+        sgstPaise: tax.sgstPaise,
+        igstPaise: tax.igstPaise,
         cessPaise: args.cessPaise,
         totalPaise: args.amountPaise,
       },
@@ -305,6 +316,21 @@ const formatINR = (paise: number, currency = 'INR') =>
     currency,
     maximumFractionDigits: 2,
   }).format(paise / 100);
+
+/** A text value from an invoice's metadata; null when absent */
+function metaText(metadata: unknown, key: string): string | null {
+  const value = (metadata as Record<string, unknown> | null)?.[key];
+  return typeof value === 'string' && value ? value : null;
+}
+
+/** An ISO date from an invoice's metadata as "5 Nov 2026" (India's calendar); null when absent */
+function metaDate(metadata: unknown, key: string): string | null {
+  const iso = metaText(metadata, key);
+  const date = iso ? new Date(iso) : null;
+  return date && !Number.isNaN(date.getTime())
+    ? date.toLocaleDateString('en-IN', { ...IST, year: 'numeric', month: 'short', day: 'numeric' })
+    : null;
+}
 
 export async function generateAndUploadInvoicePdf(invoiceId: string): Promise<{
   pdfUrl: string;
@@ -428,6 +454,8 @@ export async function generateAndUploadInvoicePdf(invoiceId: string): Promise<{
       gstin: invoice.sellerGstin,
       legalName: invoice.sellerLegalName,
       tradeName: env.HA_TRADE_NAME ?? 'Hire Adda',
+      // The header's name in the logo's colours: "Hire" orange, "Adda" blue
+      wordmark: brandWordmark(env.HA_TRADE_NAME ?? 'Hire Adda'),
       tagline: 'Smarter hiring · Verified candidates · Built in India',
       website: brandUrl.replace(/^https?:\/\//, ''),
       // Square brand-mark embedded as a base64 data URI (NOT a remote URL):
@@ -534,6 +562,18 @@ export async function generateAndUploadInvoicePdf(invoiceId: string): Promise<{
         ? (((invoice.metadata as Record<string, unknown> | null)?.relatedInvoiceNumber as
             | string
             | undefined) ?? null)
+        : null,
+    // A credit note names the date of the invoice it credits (Rule 53), and a
+    // tax invoice re-issued with the buyer's GSTIN the one it replaces (23 Nov 2026)
+    relatedInvoiceDate:
+      invoice.type === 'CREDIT_NOTE' ? metaDate(invoice.metadata, 'relatedInvoiceDate') : null,
+    replacesInvoiceNumber:
+      invoice.type === 'TAX_INVOICE' ? metaText(invoice.metadata, 'replacesInvoiceNumber') : null,
+    replacesInvoiceDate:
+      invoice.type === 'TAX_INVOICE' ? metaDate(invoice.metadata, 'replacesInvoiceDate') : null,
+    replacesCreditNoteNumber:
+      invoice.type === 'TAX_INVOICE'
+        ? metaText(invoice.metadata, 'replacesCreditNoteNumber')
         : null,
     creditReason:
       invoice.type === 'CREDIT_NOTE'

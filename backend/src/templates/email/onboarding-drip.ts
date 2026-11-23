@@ -82,16 +82,17 @@ const COPY: Record<DripRole, Record<OnboardingDripStep, DripCopy>> = {
   VENDOR_CONNECT: {
     day1: {
       subject: 'Set up your Vendor Connect profile',
-      body: "you're now a Hire Adda recruitment partner! Complete your vendor business profile so other companies can discover you.",
+      body: "you're now a Hire Adda recruitment partner! Complete your vendor business profile so other companies can discover you. You'll need it, and a verified company, to connect with employers.",
       path: '/employer/vendor/profile',
       cta: 'Set up your vendor profile',
       icon: '&#129309;',
     },
+    // 22 Nov 2026: the employer marketplace and its 30 employer connects a cycle
     day3: {
-      subject: 'Browse the hiring job board',
-      body: 'publish your vendor profile and start browsing live hiring requirements from companies — reveal their contact details to pitch your candidates first.',
-      path: '/employer/vendor/jobs',
-      cta: 'Browse the job board',
+      subject: 'Connect with employers on Hire Adda',
+      body: 'browse every employer on Hire Adda in the employer marketplace, hiring now or not, and use your 30 employer connects to unlock their contact details. Each one stays unlocked, and your connects renew every 15 days.',
+      path: '/employer/vendor/employers',
+      cta: 'Find employers',
       icon: '&#128203;',
     },
     day7: {

@@ -2,7 +2,16 @@
 
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
-import { Search, Building2, ArrowRight, BadgeCheck, EyeOff, Star, Mail } from 'lucide-react';
+import {
+  Search,
+  Building2,
+  ArrowRight,
+  BadgeCheck,
+  EyeOff,
+  Star,
+  Mail,
+  Activity,
+} from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import Card from '@/components/ui/Card';
 import Input from '@/components/ui/Input';
@@ -13,6 +22,8 @@ import Badge from '@/components/ui/Badge';
 import Button from '@/components/ui/Button';
 import { superAdminVendorsService } from '@/services/super-admin-vendors.service';
 import { DataTable, sortParams, type DataTableColumn } from '@/components/ui/data-table';
+import { usePermissions } from '@/hooks/use-permissions';
+import { PERM } from '@/constants/permissions';
 import {
   useUrlNumber,
   useUrlPageSize,
@@ -35,6 +46,9 @@ export default function SuperAdminVendorsPage() {
   const [page, setPage] = useUrlNumber('page', 1);
   const [pageSize, setPageSize] = useUrlPageSize('size', 25);
   const [sort, setSort] = useUrlServerSort();
+  // The activity page names employers: the vendor leads permission
+  const { can } = usePermissions();
+  const canSeeActivity = can(PERM.VENDORS_LEADS) && can(PERM.VENDORS_VIEW);
 
   const trio = (v: FilterTrio): boolean | undefined =>
     v === 'yes' ? true : v === 'no' ? false : undefined;
@@ -109,6 +123,7 @@ export default function SuperAdminVendorsPage() {
       value: (v) =>
         [
           v.hasActiveSub ? 'Active sub' : 'No sub',
+          v.companyVerified ? null : 'Company not verified',
           v.hiddenByAdminAt ? 'Hidden by Hire Adda' : null,
           v.isPublic ? null : 'Hidden by vendor',
         ]
@@ -125,6 +140,12 @@ export default function SuperAdminVendorsPage() {
           ) : (
             <Badge variant="neutral" size="sm">
               No sub
+            </Badge>
+          )}
+          {/* Not listed until its company is verified (22 Nov 2026) */}
+          {!v.companyVerified && (
+            <Badge variant="warning" size="sm">
+              Company not verified
             </Badge>
           )}
           {v.hiddenByAdminAt && (
@@ -163,6 +184,21 @@ export default function SuperAdminVendorsPage() {
       headerClassName: 'pr-4 pb-2',
       cellClassName: 'py-3 pr-4',
       cell: (v) => <span className="font-semibold text-[var(--text)]">{v.leadCount}</span>,
+    },
+    {
+      // Employers the vendor company connected with (22 Nov 2026)
+      id: 'connects',
+      header: 'Connects',
+      type: 'number',
+      value: (v) => v.connectCount,
+      headerClassName: 'pr-4 pb-2',
+      cellClassName: 'py-3 pr-4',
+      cell: (v) =>
+        v.connectCount > 0 ? (
+          <span className="font-semibold text-[var(--text)]">{v.connectCount}</span>
+        ) : (
+          <span className="text-xs text-[var(--text-muted)]">—</span>
+        ),
     },
     {
       id: 'rating',
@@ -208,12 +244,22 @@ export default function SuperAdminVendorsPage() {
   return (
     <DashboardLayout requiredRole={['ADMIN', 'SUPER_ADMIN']} requiredPermission="vendors.view">
       <div className="space-y-6">
-        <div>
-          <h1 className="text-2xl font-bold text-[var(--text)]">Vendors</h1>
-          <p className="mt-1 text-sm text-[var(--text-muted)]">
-            All vendor profiles. Filter by verification, the vendor&apos;s own visibility, a hide by
-            Hire Adda and an active VENDOR_CONNECT subscription.
-          </p>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h1 className="text-2xl font-bold text-[var(--text)]">Vendors</h1>
+            <p className="mt-1 text-sm text-[var(--text-muted)]">
+              All vendor profiles. Filter by verification, the vendor&apos;s own visibility, a hide
+              by Hire Adda and an active VENDOR_CONNECT subscription.
+            </p>
+          </div>
+          {/* Every request and connect across vendors (22 Nov 2026) */}
+          {canSeeActivity && (
+            <Link href="/super-admin/vendors/activity">
+              <Button variant="outline" size="sm" leftIcon={<Activity className="h-4 w-4" />}>
+                Vendor activity
+              </Button>
+            </Link>
+          )}
         </div>
 
         <Card padding="md">

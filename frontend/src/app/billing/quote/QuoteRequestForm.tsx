@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { ArrowLeft, Building2, CheckCircle2, ShieldCheck, Sparkles } from 'lucide-react';
+import { ArrowLeft, Building2, CheckCircle2, ShieldCheck, Send } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import PublicLayout from '@/components/layout/PublicLayout';
 import Breadcrumbs from '@/components/common/Breadcrumbs';
@@ -473,7 +473,7 @@ function QuoteFormBody({
                 !canSubmit ? 'Complete the security check above before submitting' : undefined
               }
             >
-              <Sparkles className="mr-2 h-4 w-4" /> Request quote
+              <Send className="mr-2 h-4 w-4" /> Request quote
             </Button>
           </div>
         </form>

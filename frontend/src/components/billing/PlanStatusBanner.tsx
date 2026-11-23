@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { Sparkles, AlertCircle, Repeat, ArrowRight, Crown } from 'lucide-react';
+import { AlertCircle, Repeat, ArrowRight, Crown, Tag } from 'lucide-react';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import { useEntitlements } from '@/hooks/use-entitlements';
@@ -44,7 +44,7 @@ export default function PlanStatusBanner({
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-start gap-3">
             <div className="bg-primary/10 text-primary flex h-12 w-12 flex-none items-center justify-center rounded-xl">
-              <Sparkles className="h-6 w-6" />
+              <Tag className="h-6 w-6" />
             </div>
             <div>
               <h2 className="text-lg font-semibold text-[var(--text)]">No active plan</h2>
@@ -88,7 +88,7 @@ export default function PlanStatusBanner({
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex items-start gap-3">
           <div className="bg-primary/10 text-primary flex h-10 w-10 flex-none items-center justify-center rounded-lg">
-            <Sparkles className="h-5 w-5" />
+            <Tag className="h-5 w-5" />
           </div>
           <div>
             <p className="font-semibold text-[var(--text)]">

@@ -9,6 +9,7 @@ import Select from '@/components/ui/Select';
 import Spinner from '@/components/ui/Spinner';
 import Pagination from '@/components/ui/Pagination';
 import BillingNav from '@/components/super-admin/billing/BillingNav';
+import { QUOTE_STATUS_LABELS } from '@/constants/quotes';
 import { useUrlNumber, useUrlPageSize, useUrlParam } from '@/hooks/use-url-state';
 import {
   superAdminBillingService,
@@ -92,9 +93,10 @@ export default function SuperAdminQuotes() {
                   { value: 'IN_REVIEW', label: 'In review' },
                   { value: 'CONTACTED', label: 'Contacted' },
                   { value: 'NEGOTIATING', label: 'Negotiating' },
-                  { value: 'ACCEPTED', label: 'Accepted' },
+                  { value: 'ACCEPTED', label: 'Accepted, awaiting payment' },
                   { value: 'REJECTED', label: 'Rejected' },
-                  { value: 'CONVERTED', label: 'Converted' },
+                  // Paying an accepted offer converts its quote (23 Nov 2026)
+                  { value: 'CONVERTED', label: 'Paid' },
                 ]}
                 clearable={false}
                 className="mt-1 w-44"
@@ -171,7 +173,7 @@ export default function SuperAdminQuotes() {
                           {q.status === 'ACCEPTED' || q.status === 'CONVERTED' ? (
                             <CheckCircle2 className="h-3 w-3" />
                           ) : null}
-                          {q.status.replace(/_/g, ' ').toLowerCase()}
+                          {QUOTE_STATUS_LABELS[q.status]}
                         </span>
                         <ChevronRight className="h-4 w-4 text-[var(--text-muted)]" />
                       </div>

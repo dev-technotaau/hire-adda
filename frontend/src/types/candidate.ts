@@ -72,6 +72,13 @@ export interface CandidateProfile {
   id: string;
   userId: string;
   /**
+   * The onboarding wizard finished (22 Nov 2026): every browser and device
+   * sends the candidate to the dashboard, not the wizard.
+   */
+  onboardingCompletedAt?: string | null;
+  /** The wizard's "Skip for now": never forced again, but it may be resumed. */
+  onboardingSkippedAt?: string | null;
+  /**
    * Whether the requesting employer may see this candidate's contact
    * details (unlocked / applicant / unlimited plan). When false the
    * backend strips email + phone from the payload. Absent on
@@ -405,6 +412,8 @@ export interface ResumeEntry {
 }
 
 export interface UpdateCandidateRequest {
+  /** The onboarding wizard's last save: its Finish, or "Skip for now" (kept on the profile) */
+  onboarding?: 'completed' | 'skipped';
   firstName?: string;
   lastName?: string;
   headline?: string;

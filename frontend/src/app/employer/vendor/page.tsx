@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import {
   Briefcase,
+  Building,
   Inbox,
   ExternalLink,
   Building2,
@@ -18,8 +19,11 @@ import Button from '@/components/ui/Button';
 import Spinner from '@/components/ui/Spinner';
 import Badge from '@/components/ui/Badge';
 import { vendorService } from '@/services/vendor.service';
+import VendorVerifyCompanyCard from '@/components/vendor/VendorVerifyCompanyCard';
+import VendorConnectsBadge from '@/components/vendor/VendorConnectsBadge';
 import { useEntitlements } from '@/hooks/use-entitlements';
 import { ROUTES } from '@/constants/routes';
+import { VENDOR_CONNECT_PRICE_LABEL, VENDOR_CONNECTS_PER_CYCLE } from '@/constants/billing';
 import WhatsappSupportCard from '@/components/support/WhatsappSupportCard';
 
 /**
@@ -36,6 +40,12 @@ export default function VendorHubPage() {
     queryKey: ['vendor', 'me'],
     queryFn: () => vendorService.getMyProfile(),
   });
+  // Only a verified company may have a vendor profile listed (22 Nov 2026)
+  const { data: eligibility, isLoading: eligibilityLoading } = useQuery({
+    queryKey: ['vendor', 'eligibility'],
+    queryFn: () => vendorService.getEligibility(),
+  });
+  const companyUnverified = Boolean(eligibility?.verificationRequired);
 
   const { data: leads } = useQuery({
     queryKey: ['vendor', 'leads', 'recent'],
@@ -43,7 +53,7 @@ export default function VendorHubPage() {
     enabled: Boolean(profile && hasLeadsAccess),
   });
 
-  if (profileLoading) {
+  if (profileLoading || eligibilityLoading) {
     return (
       <DashboardLayout requiredRole={['EMPLOYER']}>
         <div className="flex min-h-[40dvh] items-center justify-center">
@@ -68,7 +78,16 @@ export default function VendorHubPage() {
             auto-hides for employers who haven't subscribed yet. */}
         <WhatsappSupportCard />
 
-        {!profile && (
+        {/* Company not verified: no profile can be created, and one that
+            exists isn't listed until it is */}
+        {companyUnverified && (
+          <VendorVerifyCompanyCard
+            hasCompany={Boolean(eligibility?.hasCompany)}
+            hasProfile={Boolean(profile)}
+          />
+        )}
+
+        {!profile && !companyUnverified && (
           <Card padding="lg" className="border-amber-200 bg-amber-50/50">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex items-start gap-3">
@@ -102,14 +121,47 @@ export default function VendorHubPage() {
                 <div>
                   <h2 className="font-semibold text-blue-900">Subscribe to unlock vendor powers</h2>
                   <p className="mt-1 text-sm text-blue-800">
-                    Hire Adda Vendor Connect (₹199/month) sends you hiring requirements from other
-                    employers, unlocks their job postings with direct contact details, and lists
-                    your business in our public vendor directory.
+                    Hire Adda Vendor Connect ({VENDOR_CONNECT_PRICE_LABEL}) lists every employer on
+                    Hire Adda for you to reach, with {VENDOR_CONNECTS_PER_CYCLE} employer connects
+                    each cycle to unlock their contact details. It also sends you hiring
+                    requirements from other employers and lists your business in our public vendor
+                    directory.
+                    {companyUnverified &&
+                      ' Connecting and your listing need a verified company, so verify yours first.'}
                   </p>
                 </div>
               </div>
               <Link href="/billing/checkout/VENDOR_CONNECT">
                 <Button variant="primary">Subscribe</Button>
+              </Link>
+            </div>
+          </Card>
+        )}
+
+        {/* The employer marketplace (22 Nov 2026): every employer on Hire Adda */}
+        {hasLeadsAccess && (
+          <Card padding="lg" className="border-indigo-200 bg-indigo-50/50">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-start gap-3">
+                <div className="flex h-10 w-10 flex-none items-center justify-center rounded-lg bg-indigo-600 text-white">
+                  <Building className="h-5 w-5" />
+                </div>
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="font-semibold text-indigo-900">Find employers</h2>
+                    <VendorConnectsBadge />
+                  </div>
+                  <p className="mt-1 text-sm text-indigo-800">
+                    Every employer on Hire Adda, hiring now or not. Use an employer connect to
+                    unlock one&apos;s contact person, email and phone: it stays unlocked for your
+                    team.
+                  </p>
+                </div>
+              </div>
+              <Link href={ROUTES.EMPLOYER.VENDOR_EMPLOYERS} className="flex-none">
+                <Button variant="primary">
+                  Find employers <ArrowRight className="ml-1.5 h-4 w-4" />
+                </Button>
               </Link>
             </div>
           </Card>
@@ -174,6 +226,10 @@ export default function VendorHubPage() {
                   <>
                     <AlertTriangle className="h-5 w-5 text-red-600" /> Hidden by Hire Adda
                   </>
+                ) : companyUnverified ? (
+                  <>
+                    <AlertTriangle className="h-5 w-5 text-amber-600" /> Not listed
+                  </>
                 ) : profile.isPublic ? (
                   <>
                     <CheckCircle className="h-5 w-5 text-emerald-600" /> Live in directory
@@ -184,11 +240,17 @@ export default function VendorHubPage() {
                   </>
                 )}
               </p>
-              {profile.hiddenByAdminAt && (
+              {profile.hiddenByAdminAt ? (
                 <p className="mt-1 text-xs text-[var(--text-muted)]">
                   {profile.hiddenByAdminReason ? `Reason: ${profile.hiddenByAdminReason}. ` : ''}
                   Contact support to have it listed again.
                 </p>
+              ) : (
+                companyUnverified && (
+                  <p className="mt-1 text-xs text-[var(--text-muted)]">
+                    Listed once your company is verified.
+                  </p>
+                )
               )}
               <Link
                 href={ROUTES.VENDORS_PUBLIC.DETAIL(profile.slug)}

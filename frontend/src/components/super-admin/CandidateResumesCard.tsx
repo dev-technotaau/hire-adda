@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Download, Eye, FileText, Loader2, Sparkles, WandSparkles } from 'lucide-react';
+import { Download, Eye, FileText, Loader2, FileUser, Wrench } from 'lucide-react';
 import Card from '@/components/ui/Card';
 import Badge from '@/components/ui/Badge';
 import Button from '@/components/ui/Button';
@@ -113,7 +113,7 @@ export default function CandidateResumesCard({ userId }: { userId: string }) {
                 >
                   <div className="flex min-w-0 items-center gap-3">
                     {f.generated ? (
-                      <WandSparkles className="text-primary h-7 w-7 flex-none" aria-hidden="true" />
+                      <FileUser className="text-primary h-7 w-7 flex-none" aria-hidden="true" />
                     ) : (
                       <FileText className="text-primary h-7 w-7 flex-none" aria-hidden="true" />
                     )}
@@ -179,7 +179,7 @@ export default function CandidateResumesCard({ userId }: { userId: string }) {
           {activity && (activity.recent.length > 0 || activity.parses.length > 0) && (
             <div className="rounded-lg bg-[var(--bg-secondary)] p-3 text-sm">
               <p className="flex items-center gap-1.5 font-medium text-[var(--text)]">
-                <Sparkles className="h-4 w-4 text-[var(--text-muted)]" aria-hidden="true" />
+                <Wrench className="h-4 w-4 text-[var(--text-muted)]" aria-hidden="true" />
                 Resume tools
               </p>
               <p className="mt-1 text-[var(--text-secondary)]">

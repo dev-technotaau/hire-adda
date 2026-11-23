@@ -101,6 +101,13 @@ async function accountForProvider(args: {
         isEmailVerified: true,
       },
     });
+    // A new employer whose provider verified the email: the enterprise quotes
+    // they sent as a guest with it become theirs (23 Nov 2026)
+    if (user.role === Role.EMPLOYER) {
+      void import('../services/quote.service')
+        .then(({ linkGuestQuotesToUser }) => linkGuestQuotesToUser(user.id, email))
+        .catch(() => {});
+    }
     return { user };
   }
 

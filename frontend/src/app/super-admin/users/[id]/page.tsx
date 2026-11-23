@@ -41,7 +41,6 @@ import {
   Users,
   Target,
   TrendingUp,
-  Sparkles,
   GraduationCap,
   Languages,
   Star,
@@ -52,6 +51,7 @@ import {
   Edit,
   Save,
   Lock,
+  Palette,
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import LockBanner from '@/components/admin/LockBanner';
@@ -120,6 +120,7 @@ import CandidateDetailsCard from '@/components/super-admin/details/CandidateDeta
 import CompanyDetailsCard from '@/components/super-admin/details/CompanyDetailsCard';
 import EmployerTypeTags from '@/components/employer/EmployerTypeTags';
 import ApplicationResumeButtons from '@/components/super-admin/ApplicationResumeButtons';
+import EmployerVendorActivity from '@/components/super-admin/vendor-activity/EmployerVendorActivity';
 
 type BadgeVariant = 'success' | 'warning' | 'error' | 'info' | 'neutral';
 
@@ -332,12 +333,20 @@ export default function SuperAdminUserDetailPage() {
   const lock = useResourceLock('User', userId);
 
   // Tab state
-  type TabKey = 'account' | 'profile' | 'applications' | 'jobs' | 'activity' | 'verification';
+  type TabKey =
+    | 'account'
+    | 'profile'
+    | 'applications'
+    | 'jobs'
+    | 'vendors'
+    | 'activity'
+    | 'verification';
   const validTabs: TabKey[] = [
     'account',
     'profile',
     'applications',
     'jobs',
+    'vendors',
     'activity',
     'verification',
   ];
@@ -919,6 +928,11 @@ export default function SuperAdminUserDetailPage() {
     </div>
   );
 
+  // An employer's vendor activity names the vendors and what was sent: the
+  // vendors view and leads permissions, as its API needs (22 Nov 2026)
+  const canSeeVendorActivity =
+    user?.role === 'EMPLOYER' && can(PERM.VENDORS_VIEW) && can(PERM.VENDORS_LEADS);
+
   // Tab items definition
   const tabItems = [
     { key: 'account' as const, label: 'Account' },
@@ -927,6 +941,9 @@ export default function SuperAdminUserDetailPage() {
       ? [{ key: 'applications' as const, label: 'Applications' }]
       : []),
     ...(user?.role === 'EMPLOYER' ? [{ key: 'jobs' as const, label: 'Jobs' }] : []),
+    // Its requests to vendors and the vendors that connected with it (22 Nov
+    // 2026): they name the other side, so the vendor leads permission too
+    ...(canSeeVendorActivity ? [{ key: 'vendors' as const, label: 'Vendors' }] : []),
     { key: 'activity' as const, label: 'Activity' },
     { key: 'verification' as const, label: 'Verification' },
   ];
@@ -1753,7 +1770,7 @@ export default function SuperAdminUserDetailPage() {
           {profile.hobbies?.length > 0 && (
             <Card>
               <h3 className="mb-4 flex items-center gap-2 text-lg font-semibold text-[var(--text)]">
-                <Sparkles className="h-5 w-5" />
+                <Palette className="h-5 w-5" />
                 Hobbies
               </h3>
               <div className="flex flex-wrap gap-2">
@@ -1969,7 +1986,7 @@ export default function SuperAdminUserDetailPage() {
         {(profile.companyCulture || profile.coreValues?.length > 0) && (
           <Card>
             <h3 className="mb-4 flex items-center gap-2 text-lg font-semibold text-[var(--text)]">
-              <Sparkles className="h-5 w-5" />
+              <Heart className="h-5 w-5" />
               Culture & Values
             </h3>
             {profile.companyCulture && (
@@ -2425,7 +2442,7 @@ export default function SuperAdminUserDetailPage() {
         {profile.specialties?.length > 0 && (
           <Card>
             <h3 className="mb-4 flex items-center gap-2 text-lg font-semibold text-[var(--text)]">
-              <Sparkles className="h-5 w-5" />
+              <Award className="h-5 w-5" />
               Specialties
             </h3>
             <div className="flex flex-wrap gap-2">
@@ -3538,6 +3555,11 @@ export default function SuperAdminUserDetailPage() {
                     </Card>
                   )}
                 </>
+              )}
+
+              {/* Vendors Tab: the employer's requests to vendors and vendor connects */}
+              {activeTab === 'vendors' && canSeeVendorActivity && (
+                <EmployerVendorActivity userId={userId} />
               )}
 
               {/* Activity Tab */}

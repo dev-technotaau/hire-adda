@@ -517,7 +517,13 @@ export default function SuperAdminOrderDetailPage() {
                       {inv.invoiceNumber}
                     </p>
                     <p className="mt-1 text-xs text-[var(--text-secondary)]">
-                      {inv.type} · Issued{' '}
+                      {/* A refund's or a GST re-issue's credit note sits beside the invoice */}
+                      {inv.type === 'CREDIT_NOTE'
+                        ? 'Credit note'
+                        : inv.type === 'TAX_INVOICE'
+                          ? 'Tax invoice'
+                          : inv.type}{' '}
+                      · Issued{' '}
                       {inv.issuedAt ? new Date(inv.issuedAt).toLocaleDateString('en-IN') : '—'}
                     </p>
                   </div>

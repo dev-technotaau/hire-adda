@@ -134,9 +134,13 @@ function InvoiceRow({ invoice }: { invoice: Invoice }) {
           <div className="min-w-0">
             <p className="truncate font-semibold text-[var(--text)]">{invoice.invoiceNumber}</p>
             <p className="text-xs text-[var(--text-muted)]">
+              {/* A refund's or a re-issue's credit note, and an invoice with
+                  the buyer's GSTIN (23 Nov 2026) */}
+              {invoice.type === 'CREDIT_NOTE' && 'Credit note · '}
               {issued}
               {' · '}HSN {invoice.hsnCode}
               {' · '}GST {invoice.gstPercent}%
+              {invoice.buyerGstin && ` · GSTIN ${invoice.buyerGstin}`}
             </p>
           </div>
         </Link>

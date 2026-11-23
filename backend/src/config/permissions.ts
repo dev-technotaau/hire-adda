@@ -1275,11 +1275,15 @@ export const PERMISSION_TREE: PermissionNode[] = [
           // Admin invoice routes are list, void and regenerate. PDF download
           // is the CUSTOMER's own /me/invoices/:id/pdf, and invoices are
           // emailed automatically on issue — neither is a delegable action.
-          view('issued invoices'),
+          // Since 23 Nov 2026 view also covers GST invoice requests and the
+          // month's GST return, and regenerate re-issues an invoice with the
+          // customer's GSTIN (a credit note and a new invoice).
+          view('issued invoices, credit notes, GST invoice requests and the monthly GST return'),
           {
             segment: 'regenerate',
             label: 'Regenerate',
-            description: 'Rebuild or void an invoice document.',
+            description:
+              "Rebuild or void an invoice document, or re-issue one with the customer's GSTIN.",
             sensitive: true,
           },
         ],
@@ -1464,7 +1468,7 @@ export const PERMISSION_TREE: PermissionNode[] = [
         segment: 'leads',
         label: 'View leads',
         description:
-          'Reveal the hiring requirements routed to a vendor — including the employer’s identity and email, and the contact-reveal ledger.',
+          'Reveal the hiring requirements routed to vendors and the employers vendors connected with — including the employer’s identity and email — on a vendor’s page, the vendor activity page and an employer’s Vendors tab.',
         sensitive: true,
       },
       {

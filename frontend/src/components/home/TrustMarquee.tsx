@@ -3,7 +3,6 @@
 // needs the browser — this whole band ships zero JavaScript.
 import {
   BadgeCheck,
-  Sparkles,
   Zap,
   FileText,
   Bell,
@@ -13,6 +12,7 @@ import {
   Search,
   ShieldCheck,
   type LucideIcon,
+  Target,
 } from 'lucide-react';
 
 /**
@@ -61,7 +61,7 @@ const TONES: Record<ToneKey, { wash: string; medallion: string; icon: string }> 
  */
 const ITEMS: { icon: LucideIcon; label: string; tone: ToneKey }[] = [
   { icon: BadgeCheck, label: 'Verified employers', tone: 'success' },
-  { icon: Sparkles, label: 'AI-powered matching', tone: 'secondary' },
+  { icon: Target, label: 'Smart matching', tone: 'secondary' },
   { icon: Zap, label: '1-click quick apply', tone: 'accent' },
   { icon: FileText, label: 'Free resume builder', tone: 'primary' },
   { icon: Bell, label: 'Smart job alerts', tone: 'secondary' },

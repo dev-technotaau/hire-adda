@@ -3,17 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
-import {
-  Building2,
-  Globe,
-  Mail,
-  Phone,
-  Briefcase,
-  MapPin,
-  Eye,
-  Upload,
-  Sparkles,
-} from 'lucide-react';
+import { Building2, Globe, Mail, Phone, Briefcase, MapPin, Eye, Upload, Flag } from 'lucide-react';
 import OnboardingShell, { type OnboardingStep } from '@/components/onboarding/OnboardingShell';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import Card from '@/components/ui/Card';
@@ -23,6 +13,7 @@ import Switch from '@/components/ui/Switch';
 import Spinner from '@/components/ui/Spinner';
 import ImageCropper from '@/components/ui/ImageCropper';
 import { showToast } from '@/components/ui/Toast';
+import VendorVerifyCompanyCard from '@/components/vendor/VendorVerifyCompanyCard';
 import { vendorService, type UpsertVendorInput } from '@/services/vendor.service';
 import { employerService } from '@/services/employer.service';
 import { ROUTES } from '@/constants/routes';
@@ -77,6 +68,12 @@ export default function VendorProfileWizardPage() {
     queryKey: ['vendor', 'me'],
     queryFn: () => vendorService.getMyProfile(),
   });
+  // Only a verified company may create a vendor profile or go live (22 Nov 2026)
+  const { data: eligibility, isLoading: eligibilityLoading } = useQuery({
+    queryKey: ['vendor', 'eligibility'],
+    queryFn: () => vendorService.getEligibility(),
+  });
+  const companyUnverified = Boolean(eligibility?.verificationRequired);
 
   // Hydrate from existing profile + jump to publish step if already complete.
   useEffect(() => {
@@ -112,9 +109,10 @@ export default function VendorProfileWizardPage() {
   // fields from the employer's company profile so they don't re-enter
   // name / logo / description / website / contact. Vendor-specific fields
   // (services, coverage locations) are still chosen by the user. Only fills
-  // blanks, so it never clobbers anything typed.
+  // blanks, so it never clobbers anything typed. Not while setup is closed
+  // to an unverified company.
   useEffect(() => {
-    if (isLoading || profile) return;
+    if (isLoading || profile || eligibilityLoading || companyUnverified) return;
     let active = true;
     employerService
       .getCompany()
@@ -144,7 +142,7 @@ export default function VendorProfileWizardPage() {
     return () => {
       active = false;
     };
-  }, [isLoading, profile]);
+  }, [isLoading, profile, eligibilityLoading, companyUnverified]);
 
   const upsert = useMutation({
     mutationFn: (input: UpsertVendorInput) => vendorService.upsertMyProfile(input),
@@ -266,6 +264,15 @@ export default function VendorProfileWizardPage() {
         router.push('/employer/vendor');
         return;
       }
+      // Company not verified: saved, and listed once the company is verified
+      if (companyUnverified) {
+        showToast.success(
+          'Vendor profile saved',
+          'It will be listed in the vendor directory once your company is verified.',
+        );
+        router.push('/employer/vendor');
+        return;
+      }
       // If still hidden, prompt to publish — otherwise just go to dashboard.
       const alreadyListed = Boolean(profile?.isPublic);
       if (profile && !profile.isPublic) {
@@ -278,11 +285,29 @@ export default function VendorProfileWizardPage() {
     }
   }
 
-  if (isLoading) {
+  if (isLoading || eligibilityLoading) {
     return (
       <DashboardLayout requiredRole={['EMPLOYER']}>
         <div className="flex min-h-[50dvh] items-center justify-center">
           <Spinner size="lg" />
+        </div>
+      </DashboardLayout>
+    );
+  }
+
+  // No profile yet and the company isn't verified: setup is closed (the API
+  // would refuse it), so say why and where to verify instead of the wizard.
+  if (companyUnverified && !profile) {
+    return (
+      <DashboardLayout requiredRole={['EMPLOYER']}>
+        <div className="space-y-4">
+          <div>
+            <h1 className="text-2xl font-bold text-[var(--text)]">Set up your vendor profile</h1>
+            <p className="mt-1 text-sm text-[var(--text-muted)]">
+              List your recruitment business in the Hire Adda vendor directory.
+            </p>
+          </div>
+          <VendorVerifyCompanyCard hasCompany={Boolean(eligibility?.hasCompany)} />
         </div>
       </DashboardLayout>
     );
@@ -308,7 +333,7 @@ export default function VendorProfileWizardPage() {
         nextLabel={
           step === STEPS.length - 1
             ? // Finishing publishes a profile that isn't listed yet
-              profile?.isPublic || hiddenByAdmin
+              profile?.isPublic || hiddenByAdmin || companyUnverified
               ? 'Save & finish'
               : 'Publish & finish'
             : undefined
@@ -321,6 +346,15 @@ export default function VendorProfileWizardPage() {
             : "Three quick steps and you're listed in the Hire Adda directory."
         }
       >
+        {/* A profile from before the rule, or a company whose badge lapsed:
+            editable, but not listed until the company is verified */}
+        {companyUnverified && (
+          <VendorVerifyCompanyCard
+            hasCompany={Boolean(eligibility?.hasCompany)}
+            hasProfile
+            className="mb-4"
+          />
+        )}
         {step === 0 && (
           <BasicsStep
             form={form}
@@ -349,6 +383,7 @@ export default function VendorProfileWizardPage() {
             isPublic={profile?.isPublic ?? false}
             hiddenByAdmin={hiddenByAdmin}
             hiddenReason={profile?.hiddenByAdminReason ?? null}
+            companyUnverified={companyUnverified}
             onTogglePublic={(v) => visibility.mutate(v)}
           />
         )}
@@ -503,6 +538,7 @@ function PublishStep({
   isPublic,
   hiddenByAdmin,
   hiddenReason,
+  companyUnverified,
   onTogglePublic,
 }: {
   form: UpsertVendorInput;
@@ -510,13 +546,15 @@ function PublishStep({
   /** Hire Adda hid the profile: the vendor's switch can't list it again */
   hiddenByAdmin: boolean;
   hiddenReason: string | null;
+  /** The company isn't verified: it can't go live (it can still switch off) */
+  companyUnverified: boolean;
   onTogglePublic: (v: boolean) => void;
 }) {
   return (
     <div className="space-y-4">
       <Card padding="lg" className="border-emerald-200 bg-emerald-50/50 dark:bg-emerald-900/10">
         <div className="flex items-start gap-3">
-          <Sparkles className="h-6 w-6 flex-none text-emerald-600" />
+          <Flag className="h-6 w-6 flex-none text-emerald-600" />
           <div>
             <h2 className="font-semibold text-[var(--text)]">Almost there!</h2>
             <p className="mt-1 text-sm text-[var(--text-muted)]">
@@ -557,12 +595,13 @@ function PublishStep({
             <p className="font-semibold text-[var(--text)]">Public visibility</p>
             <p className="text-xs text-[var(--text-muted)]">
               When on, your profile appears at /vendors and employers can send you hiring leads.
-              Requires an active VENDOR_CONNECT subscription.
+              Requires an active Vendor Connect subscription and a verified company.
             </p>
           </div>
           <Switch
             checked={isPublic && !hiddenByAdmin}
-            disabled={hiddenByAdmin}
+            // Unverified: it can't go live, but a switch that's on can still go off
+            disabled={hiddenByAdmin || (companyUnverified && !isPublic)}
             onChange={(e) => onTogglePublic(e.target.checked)}
           />
         </div>
@@ -571,6 +610,11 @@ function PublishStep({
             Hire Adda has <strong>hidden</strong> your profile from the directory
             {hiddenReason ? `: ${hiddenReason}` : ''}. Your details are still saved; contact support
             to have it listed again.
+          </div>
+        ) : companyUnverified ? (
+          <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-stone-900">
+            Your profile is <strong>not listed</strong> while your company isn&apos;t verified. Your
+            details are saved, and it goes live once your company is verified.
           </div>
         ) : (
           !isPublic && (

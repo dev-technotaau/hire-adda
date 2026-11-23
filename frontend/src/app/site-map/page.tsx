@@ -32,7 +32,6 @@ import {
   Search,
   Settings2,
   ShieldCheck,
-  Sparkles,
   Star,
   Tag,
   Users,
@@ -461,6 +460,12 @@ const SECTIONS: Section[] = [
         label: 'Vendor Connect Hub',
         href: '/employer/vendor',
         description: 'Vendor Connect add-on home — leads, profile and job board',
+        badge: 'private',
+      },
+      {
+        label: 'Vendor Employer Marketplace',
+        href: '/employer/vendor/employers',
+        description: 'Every employer on Hire Adda, unlocked with employer connects',
         badge: 'private',
       },
       {
@@ -1000,6 +1005,6 @@ function pickLinkIcon(label: string) {
     return Lock;
   if (l.includes('terms') || l.includes('policy') || l.includes('disclaimer')) return ScrollText;
   if (l.includes('manifest') || l.includes('opensearch') || l.includes('robots')) return Settings2;
-  if (l.includes('sparkle') || l.includes('ai')) return Sparkles;
+  if (l.includes('plan') || l.includes('pricing')) return Tag;
   return FileText;
 }

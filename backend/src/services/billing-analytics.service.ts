@@ -38,7 +38,7 @@ async function computeMRRPaise(): Promise<number> {
       status: { in: [SubscriptionStatus.ACTIVE, SubscriptionStatus.AUTHENTICATED] },
     },
     include: {
-      plan: { select: { basePricePaise: true, billingCycle: true } },
+      plan: { select: { basePricePaise: true, billingCycle: true, validityDays: true } },
     },
   });
   let mrr = 0;
@@ -57,8 +57,14 @@ async function computeMRRPaise(): Promise<number> {
       case PlanBillingCycle.YEARLY:
         mrr += price / 12;
         break;
+      case PlanBillingCycle.CUSTOM:
+        // A subscription on a custom cycle (22 Nov 2026: Vendor Connect, every
+        // 15 days): its monthly equivalent. A CUSTOM plan with no cycle has no
+        // subscription to count.
+        if (s.plan.validityDays) mrr += (price * 30) / s.plan.validityDays;
+        break;
       default:
-        // ONE_TIME / CUSTOM — not part of MRR
+        // ONE_TIME — not part of MRR
         break;
     }
   }

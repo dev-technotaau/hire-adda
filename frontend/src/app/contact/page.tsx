@@ -86,17 +86,20 @@ export default function ContactPage() {
       <JsonLd id="jsonld-contact" data={contactJsonLd} />
       {/* Hero Section */}
       <section className="bg-primary-50 under-public-header relative overflow-hidden">
-        {/* Background photo — contact symbols on wooden blocks, shot with bright
-            negative space on the left for the headline to sit over. Keep that
-            empty left third when swapping the image: the scrims below assume the
-            subject sits on the right. */}
+        {/* Background photo — a friendly support specialist (back from 22 Nov
+            2026, after the wooden-blocks shot), with bright negative space on the
+            left for the headline to sit over. Keep that empty left third when
+            swapping the image: the scrims below assume the subject sits on the
+            right. Anchored to the TOP, not the centre: the photo is taller than
+            the hero on wide screens, and a centre crop cut her head off under
+            the header, so it crops from the bottom and sides only. */}
         <Image
           src="/images/contact-hero.jpg"
-          alt="Wooden blocks engraved with a phone, an at sign and an envelope"
+          alt="A Hire Adda support specialist wearing a headset, smiling and ready to help"
           fill
           priority
           sizes="100vw"
-          className="object-cover object-center"
+          className="object-cover object-top"
         />
         {/* Legibility scrims: (1) a left→right white wash so the headline on the
             left stays crisp while the photo's subject on the right shows

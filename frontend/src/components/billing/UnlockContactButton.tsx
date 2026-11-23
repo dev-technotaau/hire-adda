@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { Mail, Phone, Lock, Sparkles, Crown, CheckCircle2 } from 'lucide-react';
+import { Mail, Phone, Lock, Crown, CheckCircle2, LockOpen } from 'lucide-react';
 import Button from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
 import { showToast } from '@/components/ui/Toast';
@@ -131,7 +131,7 @@ export default function UnlockContactButton({
     return (
       <Card padding="md" className={`border-green-300 bg-green-50 ${className ?? ''}`}>
         <div className="flex items-start gap-2">
-          <Sparkles className="mt-0.5 h-4 w-4 flex-none text-green-700" />
+          <LockOpen className="mt-0.5 h-4 w-4 flex-none text-green-700" />
           <div className="text-sm">
             <p className="font-semibold text-green-900">
               Contact unlocked{revealed.cached ? ' (already used)' : ''}

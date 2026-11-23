@@ -34,7 +34,7 @@ export default function PricingFAQ() {
           <div>
             <h3 className="font-semibold text-[var(--text)]">Do you support recurring payments?</h3>
             <p className="mt-1 text-sm text-[var(--text-muted)]">
-              Yes — Vendor Connect is auto-renewed monthly via Razorpay eMandate / UPI AutoPay.
+              Yes — Vendor Connect auto-renews every 15 days via Razorpay eMandate / UPI AutoPay.
               Other plans support optional auto-renew on the same window.
             </p>
           </div>

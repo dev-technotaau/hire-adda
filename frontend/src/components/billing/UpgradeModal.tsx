@@ -2,7 +2,7 @@
 
 import { useState, useCallback, useMemo } from 'react';
 import Link from 'next/link';
-import { Crown, Check, Zap, ArrowRight, Sparkles } from 'lucide-react';
+import { Crown, Check, Zap, ArrowRight, Headset } from 'lucide-react';
 import Modal from '@/components/ui/Modal';
 import Button from '@/components/ui/Button';
 import { ROUTES } from '@/constants/routes';
@@ -552,7 +552,7 @@ const UPGRADE_PRESETS: Record<string, UpgradeMeta> = {
       '1000+ CV access (custom volume)',
       'Bulk CV download',
       'Multi-user team seats',
-      'Unlimited search results',
+      'Custom search quota',
       'Dedicated account manager',
     ],
   },
@@ -568,7 +568,7 @@ const UPGRADE_PRESETS: Record<string, UpgradeMeta> = {
       'Multiple recruiter seats',
       '1000+ CV access (custom volume)',
       'Bulk CV download',
-      'Unlimited search results',
+      'Custom search quota',
       'Dedicated account manager',
     ],
   },
@@ -840,7 +840,7 @@ function UpgradeModalContent({
               <Button variant="primary" size="md">
                 {planCode === 'CVDB_ENTERPRISE' ? (
                   <>
-                    <Sparkles className="mr-1.5 h-4 w-4" /> Talk to sales
+                    <Headset className="mr-1.5 h-4 w-4" /> Talk to sales
                   </>
                 ) : (
                   <>

@@ -178,7 +178,7 @@ export default function HeroShowcase() {
               },
             ),
           );
-          // Sparkles drifting on the AI card.
+          // Dots drifting on the match card.
           ambient.push(
             gsap.to(q('[data-el="drift"]'), {
               y: -7,
@@ -685,7 +685,7 @@ export default function HeroShowcase() {
       // grid geometry (and therefore CLS) is unchanged.
       className="relative w-full select-none"
       role="img"
-      aria-label="Hire Adda hiring console — job search results with AI match scores and a candidate pipeline"
+      aria-label="Hire Adda hiring console — job search results with match scores and a candidate pipeline"
     >
       <svg viewBox="0 0 600 500" className="h-auto w-full overflow-visible" aria-hidden="true">
         <defs>
@@ -1131,7 +1131,7 @@ export default function HeroShowcase() {
               fill="#16233a"
               fontFamily="inherit"
             >
-              AI Match Score
+              Match Score
             </text>
             {/* sparkle */}
             <path

@@ -17,7 +17,11 @@ import {
   MessageSquare,
   User,
   Mail,
+  Phone,
+  Lock,
 } from 'lucide-react';
+import UnlockContactButton from '@/components/billing/UnlockContactButton';
+import type { UnlockResult } from '@/services/cv-unlock.service';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import { useTeamContext } from '@/hooks/use-team-context';
 import { useListHref } from '@/hooks/use-url-state';
@@ -108,6 +112,8 @@ export default function EmployerApplicationDetailPage() {
   const canManageApplicants = useTeamContext().can('applications.manage');
   const [rejectTarget, setRejectTarget] = useState(false);
   const [rejectionReason, setRejectionReason] = useState('');
+  // A locked applicant's contact, once unlocked here
+  const [unlocked, setUnlocked] = useState<UnlockResult | null>(null);
 
   if (isLoading) {
     return (
@@ -229,10 +235,30 @@ export default function EmployerApplicationDetailPage() {
                         <p className="text-sm text-[var(--text-muted)]">{candidate.headline}</p>
                       )}
                       <div className="mt-2 flex flex-wrap items-center gap-3 text-sm text-[var(--text-light)]">
-                        <span className="flex items-center gap-1">
-                          <Mail className="h-3.5 w-3.5" />
-                          {candidate.user.email}
-                        </span>
+                        {/* Their contact while it's open to the company: their own
+                            application to a job still open, or an unlock (22 Nov 2026) */}
+                        {candidate.contactUnlocked === false && !unlocked ? null : (
+                          <>
+                            {(unlocked?.email || candidate.user.email) && (
+                              <a
+                                href={`mailto:${unlocked?.email || candidate.user.email}`}
+                                className="hover:text-primary flex min-w-0 items-center gap-1 break-all"
+                              >
+                                <Mail className="h-3.5 w-3.5 shrink-0" />
+                                {unlocked?.email || candidate.user.email}
+                              </a>
+                            )}
+                            {(unlocked?.phone || candidate.phone) && (
+                              <a
+                                href={`tel:${unlocked?.phone || candidate.phone}`}
+                                className="hover:text-primary flex items-center gap-1"
+                              >
+                                <Phone className="h-3.5 w-3.5 shrink-0" />
+                                {unlocked?.phone || candidate.phone}
+                              </a>
+                            )}
+                          </>
+                        )}
                         {candidate.experienceYears > 0 && (
                           <span className="flex items-center gap-1">
                             <Briefcase className="h-3.5 w-3.5" />
@@ -245,6 +271,31 @@ export default function EmployerApplicationDetailPage() {
                           </span>
                         )}
                       </div>
+                      {candidate.contactUnlocked === false && !unlocked && (
+                        <div className="mt-3 rounded-lg border border-[var(--border)] bg-[var(--bg-secondary)] p-3">
+                          <p className="flex items-start gap-2 text-sm text-[var(--text-secondary)]">
+                            <Lock className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+                            <span>
+                              {job && job.status !== 'OPEN'
+                                ? "This job isn't open any more, so its applicants' contact details are locked again."
+                                : "This candidate's contact details are locked."}{' '}
+                              Unlocking them uses 1 CV unlock, and they stay unlocked.
+                            </span>
+                          </p>
+                          <div className="mt-2">
+                            <UnlockContactButton
+                              compact
+                              candidateId={candidate.userId}
+                              onUnlocked={(result) => {
+                                setUnlocked(result);
+                                void queryClient.invalidateQueries({
+                                  queryKey: QUERY_KEYS.JOBS.APPLICATIONS(app.jobId),
+                                });
+                              }}
+                            />
+                          </div>
+                        </div>
+                      )}
                       {candidate.skills && candidate.skills.length > 0 && (
                         <div className="mt-3 flex flex-wrap gap-1.5">
                           {candidate.skills.slice(0, 10).map((skill) => (

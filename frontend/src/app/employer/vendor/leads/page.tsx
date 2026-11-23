@@ -31,6 +31,7 @@ import { useEntitlements } from '@/hooks/use-entitlements';
 import { useUrlNumber, useUrlPageSize, useUrlParam } from '@/hooks/use-url-state';
 import { ROUTES } from '@/constants/routes';
 import type { ApiError } from '@/types/api';
+import { VENDOR_CONNECT_PRICE_LABEL } from '@/constants/billing';
 
 const TABS: { key: VendorLeadStatus | 'ALL'; label: string }[] = [
   { key: 'ALL', label: 'All' },
@@ -131,8 +132,8 @@ export default function VendorLeadsPage() {
                     Vendor Connect subscription required
                   </h2>
                   <p className="mt-1 text-sm text-blue-800">
-                    Subscribe to Hire Adda Vendor Connect (₹199/month) to receive hiring
-                    requirements from companies in your lead inbox.
+                    Subscribe to Hire Adda Vendor Connect ({VENDOR_CONNECT_PRICE_LABEL}) to receive
+                    hiring requirements from companies in your lead inbox.
                   </p>
                 </div>
               </div>

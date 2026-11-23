@@ -21,7 +21,7 @@ const UNIT_LABELS: Partial<Record<ResourceUnit, string>> = {
   SEARCH_RESULT: 'searches',
   SEAT: 'seats',
   BOOST_DAYS: 'boost days',
-  VENDOR_LEAD: 'leads',
+  VENDOR_LEAD: 'employer connects',
   MATCHED_PROFILE_EMAIL: 'matched CVs',
 };
 

@@ -62,7 +62,7 @@ import { orderService } from '@/services/order.service';
 import { invoiceService } from '@/services/invoice.service';
 import { upgradeService } from '@/services/upgrade.service';
 import { ROUTES } from '@/constants/routes';
-import { PLAN_BILLING_LABELS, formatPaise } from '@/types/billing';
+import { billingCycleLabel, formatPaise } from '@/types/billing';
 import type { ApiError } from '@/types/api';
 import BadgeFeatureNote from '@/components/billing/BadgeFeatureNote';
 import BadgeIdCheckNotice from '@/components/billing/BadgeIdCheckNotice';
@@ -351,9 +351,9 @@ export default function PlanDetailPage() {
                 {plan
                   ? plan.requiresQuote
                     ? 'On request'
-                    : `${formatPaise(plan.basePricePaise, plan.currency)} ${
-                        PLAN_BILLING_LABELS[plan.billingCycle]
-                      }`
+                    : `${formatPaise(plan.basePricePaise, plan.currency)} ${billingCycleLabel(
+                        plan,
+                      )}`
                   : primary?.planPricePaise != null
                     ? formatPaise(primary.planPricePaise)
                     : '—'}

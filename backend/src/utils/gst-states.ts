@@ -60,3 +60,18 @@ export function bareStateName(code: string | null | undefined): string | null {
   const padded = String(code).padStart(2, '0');
   return GST_STATES[padded] ?? null;
 }
+
+const letters = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/&/g, 'and')
+    .replace(/[^a-z]/g, '');
+
+/** The 2-digit code of a state written out ("Maharashtra", "Jammu and Kashmir"); null when unknown */
+export function stateCodeForName(name: string | null | undefined): string | null {
+  if (!name) return null;
+  const wanted = letters(name);
+  if (!wanted) return null;
+  const found = Object.entries(GST_STATES).find(([, label]) => letters(label) === wanted);
+  return found ? found[0] : null;
+}

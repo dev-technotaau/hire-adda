@@ -11,6 +11,9 @@ import Tooltip from '@/components/ui/Tooltip';
 /**
  * Header-mounted billing alert dot.
  *
+ * Not mounted in the header since 23 Nov 2026: PlanCreditsMenu shows these
+ * alerts (and credits running low) in its dot and at the top of its menu.
+ *
  * Shows a small icon + count next to Notifications when:
  *   - any active entitlement expires in ≤ 3 days
  *   - the user has no active plan (CTA to /pricing)

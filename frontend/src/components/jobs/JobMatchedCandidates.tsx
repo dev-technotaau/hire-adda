@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, ChevronRight, Mail, MapPin, Phone, Users, WandSparkles } from 'lucide-react';
+import { CheckCircle2, ChevronRight, Mail, MapPin, Phone, Users, Target } from 'lucide-react';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import EmptyState from '@/components/ui/EmptyState';
@@ -83,7 +83,7 @@ export default function JobMatchedCandidates({
     <Card>
       <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <WandSparkles className="text-primary h-5 w-5" />
+          <Target className="text-primary h-5 w-5" />
           <h2 className="text-base font-semibold text-[var(--text)]">
             Candidates matching this job
           </h2>
@@ -104,7 +104,9 @@ export default function JobMatchedCandidates({
       <p className="mb-4 text-xs text-[var(--text-muted)]">
         {unlimited
           ? 'Their contact details are included in your plan.'
-          : `Unlocking a contact uses 1 CV unlock from your plan · ${remaining('CV_UNLOCK')} left.`}
+          : allocated('CV_UNLOCK') > 0
+            ? `Unlocking a contact uses 1 CV unlock from your plan · ${remaining('CV_UNLOCK')} of ${allocated('CV_UNLOCK')} left.`
+            : 'Unlocking their contact details needs a plan with CV unlocks.'}
       </p>
 
       {none ? (

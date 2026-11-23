@@ -47,6 +47,34 @@ function tsToDate(seconds?: number | null): Date | null {
   return seconds ? new Date(seconds * 1000) : null;
 }
 
+/**
+ * What the activation email bills "per": "month", "year", or a custom
+ * cycle's length ("15 days", Vendor Connect since 22 Nov 2026). Read from
+ * the subscription's plan snapshot; "cycle" when it says nothing usable.
+ */
+export function billedPerLabel(snapshot: Prisma.JsonValue | null): string {
+  const plan =
+    snapshot && typeof snapshot === 'object' && !Array.isArray(snapshot)
+      ? (snapshot as { billingCycle?: unknown; validityDays?: unknown })
+      : {};
+  switch (plan.billingCycle) {
+    case 'MONTHLY':
+      return 'month';
+    case 'QUARTERLY':
+      return 'quarter';
+    case 'HALF_YEARLY':
+      return '6 months';
+    case 'YEARLY':
+      return 'year';
+    case 'CUSTOM':
+      return typeof plan.validityDays === 'number' && plan.validityDays > 0
+        ? `${plan.validityDays} days`
+        : 'cycle';
+    default:
+      return 'cycle';
+  }
+}
+
 async function findOrLogMissing(razorpaySubId: string) {
   const sub = await prisma.subscription.findUnique({
     where: { razorpaySubscriptionId: razorpaySubId },
@@ -261,7 +289,12 @@ export async function handleSubscriptionEvent(
           cycleAmount ? ` — ${formatINR(cycleAmount)} charged.` : '.'
         }`,
         link: `/billing/subscriptions/${sub.id}`,
-        metadata: { cycleStart: cycleStart.toISOString(), cycleEnd: cycleEnd.toISOString() },
+        metadata: {
+          cycleStart: cycleStart.toISOString(),
+          cycleEnd: cycleEnd.toISOString(),
+          // "You'll be billed ₹499 per 15 days" in the activation email
+          cycle: billedPerLabel(sub.planSnapshot),
+        },
       });
     } catch (err) {
       logger.warn('Subscription renewal notification failed', { err });

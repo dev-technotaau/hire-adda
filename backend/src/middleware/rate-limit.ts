@@ -312,9 +312,11 @@ export const reviewReportLimiter = rateLimit({
 
 /**
  * Vendor contact-reveal limiter — anti-scraping burst guard on the
- * vendor job board's "reveal employer contact" action. The VENDOR_LEAD
- * quota ledger + per-job dedup are the real controls; this just caps
- * rapid enumeration. 60 reveals per IP per minute.
+ * vendor job board's "reveal employer contact" and the employer
+ * marketplace's "connect" actions (one shared bucket). The employer
+ * connects (VENDOR_LEAD, 30 a cycle) and the one-connect-per-employer
+ * record are the real controls; this just caps rapid enumeration.
+ * 60 reveals per IP per minute.
  */
 export const vendorRevealLimiter = rateLimit({
   windowMs: 60 * 1000, // 1 minute

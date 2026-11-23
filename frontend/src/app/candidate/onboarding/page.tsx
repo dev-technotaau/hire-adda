@@ -164,15 +164,17 @@ import {
   MapPin,
   Plus,
   Settings,
-  Sparkles,
-  WandSparkles,
   Pencil,
   Trash2,
   Upload,
   User,
+  ScanText,
+  CircleCheckBig,
+  UserRound,
+  ClipboardCheck,
 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { analytics } from '@/lib/analytics/track';
 import {
   errorCodeOf,
@@ -350,6 +352,9 @@ const STEP_FIELDS: Record<string, readonly string[]> = {
     'country',
   ],
   professional: [
+    // Asked here again since 22 Nov 2026 (the "Profile Basics" step left the wizard)
+    'headline',
+    'currentLocation',
     'bio',
     'experienceYears',
     'totalExperienceMonths',
@@ -713,6 +718,39 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
     initialData: INITIAL_DATA,
   });
 
+  // The saved profile (the dashboard's own query): whether this wizard was
+  // finished already, and the headline and location it may already hold
+  const { data: savedProfile } = useQuery({
+    queryKey: QUERY_KEYS.CANDIDATES.PROFILE,
+    queryFn: () => candidateService.getProfile(),
+    retry: false,
+  });
+
+  // Finished already (kept on the profile since 22 Nov 2026): the dashboard,
+  // where the profile is edited from now on. Not while this visit's own
+  // Finish or "Skip for now" is on its way out.
+  const leavingRef = useRef(false);
+  useEffect(() => {
+    if (!leavingRef.current && savedProfile?.data?.onboardingCompletedAt) {
+      router.replace(ROUTES.CANDIDATE.DASHBOARD);
+    }
+  }, [savedProfile, router]);
+
+  // The headline and location asked again on Professional Summary, when the
+  // profile has them and the form doesn't
+  const prefilledBasics = useRef(false);
+  useEffect(() => {
+    const saved = savedProfile?.data;
+    if (prefilledBasics.current || !saved) return;
+    prefilledBasics.current = true;
+    const updates: Partial<CandidateOnboardingData> = {};
+    if (saved.headline?.trim() && !data.headline.trim()) updates.headline = saved.headline;
+    if (saved.currentLocation?.trim() && !data.currentLocation.trim()) {
+      updates.currentLocation = saved.currentLocation;
+    }
+    if (Object.keys(updates).length > 0) updateData(updates);
+  }, [savedProfile, data.headline, data.currentLocation, updateData]);
+
   // -----------------------------------------------------------------------
   // Computed flags + visible steps
   // -----------------------------------------------------------------------
@@ -760,10 +798,17 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
           ]);
         }
         case 'professional':
+          // Asked on this step since 22 Nov 2026 ("Profile Basics" left the wizard)
+          if (!data.headline.trim()) return 'Please enter a headline';
+          if (!data.currentLocation.trim()) return 'Please enter your current location';
           if (!data.bio.trim()) return 'Please enter a brief summary about yourself';
           if (!data.workStatus) return 'Please select your work status';
           return (
-            checkLengths([['About you', data.bio, 2000]]) ??
+            checkLengths([
+              ['Headline', data.headline, 200],
+              ['Current location', data.currentLocation, 200],
+              ['About you', data.bio, 2000],
+            ]) ??
             (isFresher
               ? null
               : (checkNumber('Total experience (years)', data.experienceYears, {
@@ -1279,7 +1324,10 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
         }
       }
       try {
-        await saveMutation.mutateAsync(buildPayload());
+        // Finished, kept on the profile (22 Nov 2026) so every browser and
+        // device knows; the guard above stays out of this visit's way out
+        leavingRef.current = true;
+        await saveMutation.mutateAsync({ ...buildPayload(), onboarding: 'completed' as const });
 
         // Upload resume if selected but not yet uploaded in resume step
         if (resumeFile.length > 0 && !resumeUploaded) {
@@ -1302,6 +1350,7 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
         showToast.success('Profile setup complete! Welcome to Hire Adda.');
         router.push(ROUTES.CANDIDATE.DASHBOARD);
       } catch (err) {
+        leavingRef.current = false;
         formFailed('onboarding_candidate', errorCodeOf(err), { step: 'review' });
         showToast.error(saveErrorMessage(err, 'Failed to save profile. Please try again.'));
         // If the API refused a field a step shows, open that step.
@@ -1339,7 +1388,10 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
   // localStorage gets cleared on skip and partial progress is lost.
   const handleSkip = useCallback(async () => {
     try {
-      await saveMutation.mutateAsync(buildPayload());
+      // Left for later, kept on the profile (22 Nov 2026): no browser forces
+      // the wizard again, and it can still be resumed
+      leavingRef.current = true;
+      await saveMutation.mutateAsync({ ...buildPayload(), onboarding: 'skipped' as const });
       if (resumeFile.length > 0 && !resumeUploaded) {
         await resumeMutation.mutateAsync(resumeFile[0]);
       }
@@ -1353,6 +1405,7 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
       formSucceeded('onboarding_candidate', { skipped: true });
       router.push(ROUTES.CANDIDATE.DASHBOARD);
     } catch (err) {
+      leavingRef.current = false;
       formFailed('onboarding_candidate', errorCodeOf(err), { step: 'skip' });
       showToast.error(saveErrorMessage(err, 'Failed to save progress. Please try again.'));
     }
@@ -1592,7 +1645,7 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
       return (
         <div className="flex flex-col items-center py-4 text-center">
           <div className="bg-primary-light mb-6 flex h-20 w-20 items-center justify-center rounded-2xl">
-            <Sparkles className="text-primary h-10 w-10" />
+            <UserRound className="text-primary h-10 w-10" />
           </div>
           <h2 className="text-2xl font-bold text-[var(--text)] sm:text-3xl">
             Welcome{user?.firstName ? `, ${user.firstName}` : ''}!
@@ -1958,7 +2011,7 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
                       : 'Upload and extract details'
                   }
                 >
-                  <WandSparkles className="mr-1.5 h-4 w-4" />
+                  <ScanText className="mr-1.5 h-4 w-4" />
                   Upload & Parse with AI
                 </Button>
               </div>
@@ -2048,7 +2101,7 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
                       : 'Extract resume details'
                   }
                 >
-                  <WandSparkles className="mr-1.5 h-4 w-4" />
+                  <ScanText className="mr-1.5 h-4 w-4" />
                   Parse with AI
                 </Button>
               )}
@@ -2080,7 +2133,7 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
           {/* ===== Applied confirmation ===== */}
           {resumeParseApplied && (
             <div className="flex items-center gap-2 rounded-lg border border-green-200 bg-green-50 p-4">
-              <Sparkles className="h-5 w-5 text-green-600" />
+              <CircleCheckBig className="h-5 w-5 text-green-600" />
               <div>
                 <p className="text-sm font-medium text-green-800">Resume data applied!</p>
                 <p className="text-xs text-green-600">
@@ -2263,6 +2316,34 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
               </p>
             </div>
           </div>
+
+          {/* Asked here again (22 Nov 2026): "Profile Basics" left the wizard on
+              25 Mar, so no candidate was asked for a headline or where they
+              live, which employers see first and matching reads */}
+          <Input
+            label="Professional Headline"
+            placeholder={
+              isFresher
+                ? 'e.g. B.Com graduate looking for an accounts role'
+                : 'e.g. Senior React Developer with 5+ years'
+            }
+            value={data.headline}
+            onChange={(e) => updateData({ headline: e.target.value })}
+            maxLength={200}
+            required
+            leftIcon={<Briefcase className="h-4 w-4" />}
+            helperText="The line employers see first, under your name"
+          />
+
+          <ServerSuggestionInput
+            label="Current Location"
+            placeholder="Start typing your city..."
+            value={data.currentLocation}
+            onChange={(val) => updateData({ currentLocation: val })}
+            category="location"
+            required
+            leftIcon={<MapPin className="h-4 w-4" />}
+          />
 
           <Textarea
             label="About You"
@@ -4581,7 +4662,7 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
         <div className="space-y-6">
           <div className="mb-2 flex items-center gap-3">
             <div className="bg-primary-light flex h-9 w-9 items-center justify-center rounded-lg">
-              <Sparkles className="text-primary h-5 w-5" />
+              <ClipboardCheck className="text-primary h-5 w-5" />
             </div>
             <div>
               <h2 className="text-lg font-semibold text-[var(--text)]">Review Your Profile</h2>
@@ -4755,6 +4836,16 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
               </button>
             </Tooltip>
             <div className="mt-2 space-y-2">
+              <div className="grid gap-2 sm:grid-cols-2">
+                <div className="min-w-0">
+                  <p className={fieldLabel}>Headline</p>
+                  <p className={`${fieldValue} line-clamp-2`}>{data.headline || '--'}</p>
+                </div>
+                <div className="min-w-0">
+                  <p className={fieldLabel}>Current Location</p>
+                  <p className={`${fieldValue} truncate`}>{data.currentLocation || '--'}</p>
+                </div>
+              </div>
               <div>
                 <p className={fieldLabel}>Bio</p>
                 <p className={`${fieldValue} line-clamp-3`}>{data.bio || '--'}</p>

@@ -43,7 +43,9 @@
         background: #fff; padding: 4px; border: 1px solid #e5e7eb;
       }
       .brand-logo img { width: 100%; height: 100%; object-fit: contain; display: block; }
-      .brand-text h1 { font-size: 22px; font-weight: 800; color: #DC2626; }
+      .brand-text h1 { font-size: 22px; font-weight: 800; color: #1e5caf; text-transform: uppercase; }
+      /* The name as the logo shows it: uppercase, "HIRE" orange, "ADDA" blue (24 Nov 2026) */
+      .brand-text h1 .wm-lead { color: #f5880a; }
       .brand-text .legal-name { font-size: 11px; color: #4b5563; font-weight: 500; }
       .brand-text .web { color: #DC2626; font-size: 10px; font-weight: 600; margin-top: 4px; }
       .seller-meta { text-align: right; font-size: 10px; color: #4b5563; }
@@ -182,7 +184,7 @@
         <div class="brand">
           {{#if seller.logoUrl}}<div class="brand-logo"><img src="{{seller.logoUrl}}" alt="{{seller.tradeName}}" /></div>{{/if}}
           <div class="brand-text">
-            <h1>{{seller.tradeName}}</h1>
+            <h1><span class="wm-lead">{{seller.wordmark.lead}}</span>{{seller.wordmark.rest}}</h1>
             <div class="legal-name">A unit of {{seller.legalName}}</div>
             {{#if seller.website}}<div class="web">{{seller.website}}</div>{{/if}}
           </div>
@@ -235,7 +237,7 @@
         </div>
         <div class="meta-block">
           <h4>Reference</h4>
-          {{#if relatedInvoiceNumber}}<div class="v"><strong>Original Invoice:</strong> {{relatedInvoiceNumber}}</div>{{/if}}
+          {{#if relatedInvoiceNumber}}<div class="v"><strong>Original Invoice:</strong> {{relatedInvoiceNumber}}{{#if relatedInvoiceDate}} dated {{relatedInvoiceDate}}{{/if}}</div>{{/if}}
           {{#if order.receiptNumber}}<div class="v"><strong>Order:</strong> {{order.receiptNumber}}</div>{{/if}}
           {{#if refundId}}<div class="v"><strong>Refund ID:</strong> <span style="font-family:'Roboto Mono',monospace;">{{refundId}}</span></div>{{/if}}
           {{#if subscription.id}}<div class="v"><strong>Subscription:</strong> {{subscription.id}}</div>{{/if}}

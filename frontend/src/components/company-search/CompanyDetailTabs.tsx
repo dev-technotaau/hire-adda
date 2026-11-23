@@ -27,13 +27,13 @@ import { usePathname, useSearchParams } from 'next/navigation';
 import {
   FileText,
   Briefcase,
-  Sparkles,
   Heart,
   Gift,
   Users,
   Camera,
   ListChecks,
   type LucideIcon,
+  ThumbsUp,
 } from 'lucide-react';
 import {
   deriveAvailableCompanyTabs as deriveTabsHelper,
@@ -56,7 +56,7 @@ interface TabDef {
 
 const ALL_TABS: TabDef[] = [
   { key: 'overview', label: 'Overview', icon: FileText },
-  { key: 'why-work-with-us', label: 'Why work with us', icon: Sparkles },
+  { key: 'why-work-with-us', label: 'Why work with us', icon: ThumbsUp },
   { key: 'culture', label: 'Culture', icon: Heart },
   { key: 'benefits', label: 'Benefits', icon: Gift },
   { key: 'people', label: 'People', icon: Users },

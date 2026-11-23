@@ -299,12 +299,15 @@ export async function computePricingAsync(input: PricingInput): Promise<PricingB
 
 /**
  * Return current Indian financial year as `YYYY-YY` (e.g. `2026-27`).
- * FY runs April to March in India.
+ * FY runs April to March in India, on India's calendar: the server runs in
+ * UTC, so the first 5½ hours of 1 April IST counted in the old year
+ * (23 Nov 2026).
  */
 export function getFinancialYear(now: Date = new Date()): string {
   const fyStartMonth = env.HA_FY_START_MONTH; // 4 (April)
-  const month = now.getUTCMonth() + 1; // 1-12
-  const year = now.getUTCFullYear();
+  const ist = new Date(now.getTime() + 330 * 60_000);
+  const month = ist.getUTCMonth() + 1; // 1-12
+  const year = ist.getUTCFullYear();
   if (month >= fyStartMonth) {
     return `${year}-${String((year + 1) % 100).padStart(2, '0')}`;
   }

@@ -13,6 +13,7 @@ import TeamPageHeader from '@/components/team/TeamPageHeader';
 import { TeamGuard } from '@/components/team/TeamAccessNotice';
 import RoleBadge from '@/components/team/RoleBadge';
 import { teamService } from '@/services/team.service';
+import { unitLabel } from '@/components/billing/plan-detail-parts';
 
 const WINDOWS: Array<{ key: number; label: string }> = [
   { key: 7, label: 'Last 7 days' },
@@ -150,10 +151,8 @@ function UsageView() {
   );
 }
 
+/** The unit as the credits pages name it ("Employer connects", "CV unlocks"), capitalised */
 function prettyUnit(unit: string): string {
-  return unit
-    .toLowerCase()
-    .split('_')
-    .map((s) => s[0].toUpperCase() + s.slice(1))
-    .join(' ');
+  const label = unitLabel(unit);
+  return label.charAt(0).toUpperCase() + label.slice(1);
 }

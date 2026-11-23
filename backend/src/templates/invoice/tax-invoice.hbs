@@ -83,10 +83,13 @@
       .brand-text h1 {
         font-size: 22px;
         font-weight: 800;
-        color: #2563EB;
+        color: #1e5caf;
         letter-spacing: -0.3px;
         margin-bottom: 2px;
+        text-transform: uppercase;
       }
+      /* The name as the logo shows it: uppercase, "HIRE" orange, "ADDA" blue (24 Nov 2026) */
+      .brand-text h1 .wm-lead { color: #f5880a; }
       .brand-text .legal-name {
         font-size: 11px;
         color: #4b5563;
@@ -475,7 +478,7 @@
             </div>
           {{/if}}
           <div class="brand-text">
-            <h1>{{seller.tradeName}}</h1>
+            <h1><span class="wm-lead">{{seller.wordmark.lead}}</span>{{seller.wordmark.rest}}</h1>
             <div class="legal-name">A unit of {{seller.legalName}}</div>
             {{#if seller.tagline}}<div class="tagline">{{seller.tagline}}</div>{{/if}}
             {{#if seller.website}}<div class="web">{{seller.website}}</div>{{/if}}
@@ -526,6 +529,7 @@
         </div>
         <div class="meta-block">
           <h4>Reference</h4>
+          {{#if replacesInvoiceNumber}}<div class="v"><strong>Replaces Invoice:</strong> {{replacesInvoiceNumber}}{{#if replacesInvoiceDate}} dated {{replacesInvoiceDate}}{{/if}} (cancelled by credit note {{replacesCreditNoteNumber}})</div>{{/if}}
           {{#if order.receiptNumber}}<div class="v"><strong>Order Receipt:</strong> {{order.receiptNumber}}</div>{{/if}}
           {{#if order.razorpayOrderId}}<div class="v"><strong>Razorpay Order:</strong> <span style="font-family:'Roboto Mono',monospace;font-size:10px;">{{order.razorpayOrderId}}</span></div>{{/if}}
           {{#if subscription.id}}<div class="v"><strong>Subscription:</strong> {{subscription.id}}</div>{{/if}}

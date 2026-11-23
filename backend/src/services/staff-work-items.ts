@@ -5,6 +5,7 @@ import {
   CompanyIdentityCaseStatus,
   CompanyMatchStatus,
   DisputeStatus,
+  GstInvoiceRequestStatus,
   HiringEnquiryStatus,
   JobReportStatus,
   JobReviewDecision,
@@ -62,6 +63,8 @@ const KINDS = [
   // A job from an unverified company waiting for review (job-review.service.ts),
   // keyed by its JobReview
   'job-review',
+  // A past invoice to re-issue with the customer's GSTIN (gst-invoice.service.ts)
+  'gst-invoice-request',
 ] as const;
 
 export type WorkKind = (typeof KINDS)[number];
@@ -386,6 +389,19 @@ const JUDGES: Record<WorkKind, Judge> = {
       [RefundRequestStatus.CANCELLED]: 'Withdrawn by the customer',
     },
     (r) => r.reviewedById
+  ),
+  'gst-invoice-request': closedUnless(
+    (ids) =>
+      prisma.gstInvoiceRequest.findMany({
+        where: { id: { in: ids } },
+        select: { id: true, status: true, resolvedById: true },
+      }),
+    [GstInvoiceRequestStatus.PENDING],
+    {
+      [GstInvoiceRequestStatus.DONE]: 'Re-issued',
+      [GstInvoiceRequestStatus.DECLINED]: 'Declined',
+    },
+    (r) => r.resolvedById
   ),
   // A refund Razorpay couldn't complete: settled once another refund on the
   // same payment is under way or done, or the order ended up fully refunded

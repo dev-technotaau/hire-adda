@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
-import { ArrowLeft, Edit3, CheckCircle2, Archive, Eye, EyeOff, Sparkles, Tag } from 'lucide-react';
+import { ArrowLeft, Edit3, CheckCircle2, Archive, Eye, EyeOff, Tag, Star } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
@@ -238,7 +238,7 @@ export default function SuperAdminPlanDetailPage() {
               )}
               {plan.highlight ? (
                 <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">
-                  <Sparkles size={12} /> Featured
+                  <Star size={12} /> Featured
                 </span>
               ) : null}
             </div>

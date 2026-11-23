@@ -8,8 +8,20 @@ import {
 import { success, noContent } from '../utils/response';
 import { NotFoundError } from '../exceptions';
 import { prisma } from '../config/prisma';
-import type { InvoiceStatus } from '@prisma/client';
+import type { GstInvoiceRequestStatus, InvoiceStatus } from '@prisma/client';
 import { billingUserIdOf } from '../middleware/billing-account';
+import {
+  approveGstInvoiceRequest,
+  declineGstInvoiceRequest,
+  invoiceGstDetails,
+  listGstInvoiceRequests,
+  requestGstInvoice,
+} from '../services/gst-invoice.service';
+import {
+  buildGstReport,
+  gstReportCsv,
+  type GstReportSection,
+} from '../services/gst-report.service';
 
 interface ListQuery {
   page?: number;
@@ -52,7 +64,30 @@ export const getMyInvoice = async (
 ): Promise<void> => {
   try {
     const invoice = await getInvoiceForUser(req.params.id, billingUserIdOf(req));
-    success(res, invoice, 'Invoice fetched');
+    // Its credit notes, what replaced it, and whether it can be re-issued
+    // with a GSTIN (23 Nov 2026)
+    const gst = await invoiceGstDetails(invoice);
+    success(res, { ...invoice, gst }, 'Invoice fetched');
+  } catch (err) {
+    next(err);
+  }
+};
+
+/** Ask for this invoice to be re-issued with the GSTIN on a saved billing address (23 Nov 2026) */
+export const requestMyGstInvoice = async (
+  req: Request<{ id: string }, unknown, { billingAddressId: string; note?: string | null }>,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const request = await requestGstInvoice({
+      invoiceId: req.params.id,
+      userId: billingUserIdOf(req),
+      requestedById: req.user!.id,
+      billingAddressId: req.body.billingAddressId,
+      note: req.body.note,
+    });
+    success(res, request, 'GST invoice requested');
   } catch (err) {
     next(err);
   }
@@ -156,6 +191,107 @@ export const regenerateInvoicePdf = async (
     if (!invoice) throw new NotFoundError('Invoice not found');
     const { pdfUrl, jsonUrl } = await generateAndUploadInvoicePdf(invoice.id);
     success(res, { pdfUrl, jsonUrl }, 'Invoice PDF regenerated');
+  } catch (err) {
+    next(err);
+  }
+};
+
+// =====================================================================
+// GST: invoices re-issued with the buyer's GSTIN, and the month's return
+// (23 Nov 2026)
+// =====================================================================
+
+export const listGstRequestsAdmin = async (
+  req: Request<
+    unknown,
+    unknown,
+    unknown,
+    { status?: GstInvoiceRequestStatus; page?: number; limit?: number }
+  >,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const page = Math.max(1, req.query.page ?? 1);
+    const limit = Math.min(100, Math.max(1, req.query.limit ?? 20));
+    const result = await listGstInvoiceRequests({ status: req.query.status, page, limit });
+    success(
+      res,
+      { ...result, totalPages: Math.ceil(result.total / limit) },
+      'GST invoice requests fetched'
+    );
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const approveGstRequestAdmin = async (
+  req: Request<{ id: string }>,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const result = await approveGstInvoiceRequest({
+      requestId: req.params.id,
+      actorId: req.user!.id,
+    });
+    success(
+      res,
+      {
+        request: result.request,
+        creditNote: { id: result.creditNote.id, invoiceNumber: result.creditNote.invoiceNumber },
+        invoice: { id: result.invoice.id, invoiceNumber: result.invoice.invoiceNumber },
+      },
+      'Invoice re-issued with the GSTIN'
+    );
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const declineGstRequestAdmin = async (
+  req: Request<{ id: string }, unknown, { reason: string }>,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const request = await declineGstInvoiceRequest({
+      requestId: req.params.id,
+      actorId: req.user!.id,
+      reason: req.body.reason,
+    });
+    success(res, request, 'GST invoice request declined');
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const gstReportAdmin = async (
+  req: Request<unknown, unknown, unknown, { month: string }>,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    success(res, await buildGstReport(req.query.month), 'GST report built');
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const gstReportCsvAdmin = async (
+  req: Request<unknown, unknown, unknown, { month: string; section: GstReportSection }>,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const report = await buildGstReport(req.query.month);
+    const body = gstReportCsv(report, req.query.section);
+    res.set('Content-Type', 'text/csv; charset=utf-8');
+    res.set(
+      'Content-Disposition',
+      `attachment; filename="gstr1-${report.month}-${req.query.section}.csv"`
+    );
+    res.status(200).send(body);
   } catch (err) {
     next(err);
   }

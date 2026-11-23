@@ -97,31 +97,46 @@ export const vendorLeadResponseEmail = (args: {
 };
 
 /**
- * Employer-side heads-up — a recruitment partner opened the employer's
- * contact details on the vendor job board and may get in touch.
+ * Employer-side heads-up: a recruitment partner on Vendor Connect connected
+ * with the company, unlocking its contact details (22 Nov 2026: per company,
+ * from the employer marketplace or one of its jobs on the job board). Names
+ * the partner, links to its profile while that is listed, and says where to
+ * leave the marketplace. Never carries the employer's own contact details.
  */
 export const vendorContactRevealedEmail = (args: {
   vendorName: string;
+  /** The job the partner was looking at, when it connected from the job board */
   jobTitle?: string | null;
-  vendorUrl: string;
+  /** The partner's public profile; null while it isn't listed */
+  vendorUrl?: string | null;
+  /** Where the employer can leave the vendor marketplace (company profile, Contact) */
+  marketplaceUrl?: string | null;
   settingsUrl: string;
 }): EmailTemplate => {
-  const jobRef = args.jobTitle ? ` for "${args.jobTitle}"` : '';
+  const jobRef = args.jobTitle ? ` while looking at your job "${args.jobTitle}"` : '';
+  const link = (href: string, label: string) =>
+    `<a href="${href}" style="color:${BRAND.textSecondary};text-decoration:underline;">${label}</a>`;
   return {
-    subject: `${args.vendorName} viewed your hiring contact details`,
+    subject: `${args.vendorName} connected with your company on Hire Adda`,
     html: emailLayout(
       `
-      ${iconCircle('&#128065;', '#eef2ff')}
+      ${iconCircle('&#129309;', '#eef2ff')}
       ${heading('A recruitment partner may reach out')}
-      ${paragraph(`<strong>${esc(args.vendorName)}</strong>, a recruitment partner on Hire Adda, accessed your contact details${esc(jobRef)} and may contact you to help fill the role.`)}
-      ${button('View their profile', args.vendorUrl)}
+      ${paragraph(`<strong>${esc(args.vendorName)}</strong>, a recruitment partner on Hire Adda, unlocked your company's contact details${esc(jobRef)} and may contact you to help you hire.`)}
+      ${args.vendorUrl ? button('View their profile', args.vendorUrl) : ''}
       ${divider()}
-      ${smallText(`You can manage these alerts in your <a href="${args.settingsUrl}" style="color:${BRAND.textSecondary};text-decoration:underline;">notification settings</a>.`)}
+      ${args.marketplaceUrl ? smallText(`Recruitment partners find your company in the Hire Adda vendor marketplace. To leave it, turn off "Let recruitment vendors find and contact your company" in your ${link(args.marketplaceUrl, 'company profile')}.`) : ''}
+      ${smallText(`You can manage these alerts in your ${link(args.settingsUrl, 'notification settings')}.`)}
       ${signature()}
     `,
-      `${esc(args.vendorName)} viewed your hiring contact details.`
+      `${esc(args.vendorName)} connected with your company.`
     ),
-    text: `${args.vendorName}, a recruitment partner, accessed your contact details${jobRef} and may reach out to help you hire.\n\nView their profile: ${args.vendorUrl}`,
+    text:
+      `${args.vendorName}, a recruitment partner on Hire Adda, unlocked your company's contact details${jobRef} and may reach out to help you hire.` +
+      (args.vendorUrl ? `\n\nView their profile: ${args.vendorUrl}` : '') +
+      (args.marketplaceUrl
+        ? `\n\nTo leave the vendor marketplace, turn it off in your company profile: ${args.marketplaceUrl}`
+        : ''),
   };
 };
 

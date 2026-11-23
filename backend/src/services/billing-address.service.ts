@@ -2,6 +2,8 @@ import { prisma } from '../config/prisma';
 import type { Prisma } from '@prisma/client';
 import { type BillingAddress } from '@prisma/client';
 import { AppError, NotFoundError } from '../exceptions';
+import { gstinProblem, normalizeGstin } from '../utils/gstin';
+import { bareStateName, stateCodeForName } from '../utils/gst-states';
 
 export interface BillingAddressInput {
   label?: string;
@@ -23,6 +25,42 @@ export async function listAddresses(userId: string): Promise<BillingAddress[]> {
     where: { userId },
     orderBy: [{ isDefault: 'desc' }, { createdAt: 'desc' }],
   });
+}
+
+/**
+ * A starting point for a GST billing address ("Get a GST invoice" at
+ * checkout, 23 Nov 2026): the company's GSTIN, name and address as on its
+ * profile. A GSTIN that doesn't check out is left for the buyer to type.
+ * Null without a company profile.
+ */
+export async function gstPrefill(userId: string): Promise<BillingAddressInput | null> {
+  const company = await prisma.companyProfile.findUnique({
+    where: { userId },
+    select: {
+      companyName: true,
+      gstNumber: true,
+      addressLine1: true,
+      addressLine2: true,
+      city: true,
+      state: true,
+      pincode: true,
+    },
+  });
+  if (!company) return null;
+  const gstin = normalizeGstin(company.gstNumber);
+  const goodGstin = gstin && !gstinProblem(gstin) ? gstin : null;
+  // The GSTIN's own state wins: it must match the address on the invoice
+  const stateCode = goodGstin ? goodGstin.slice(0, 2) : stateCodeForName(company.state);
+  return {
+    legalName: company.companyName,
+    gstNumber: goodGstin,
+    line1: company.addressLine1 ?? '',
+    line2: company.addressLine2 ?? null,
+    city: company.city ?? '',
+    stateCode: stateCode ?? '',
+    stateName: (stateCode && bareStateName(stateCode)) || '',
+    pincode: /^[0-9]{6}$/.test(company.pincode ?? '') ? company.pincode! : '',
+  };
 }
 
 export async function getAddress(args: { userId: string; id: string }): Promise<BillingAddress> {
@@ -68,10 +106,15 @@ export async function updateAddress(args: {
   id: string;
   data: Partial<BillingAddressInput>;
 }): Promise<BillingAddress> {
-  await getAddress({ userId: args.userId, id: args.id });
+  const current = await getAddress({ userId: args.userId, id: args.id });
   if (args.data.line1 || args.data.city || args.data.pincode || args.data.stateCode) {
     validateBillingAddress({ ...(args.data as BillingAddressInput) }, /*partial*/ true);
   }
+  // The GSTIN as it will be, against the state as it will be (23 Nov 2026)
+  checkGstNumber(
+    args.data.gstNumber === undefined ? current.gstNumber : args.data.gstNumber,
+    args.data.stateCode ?? current.stateCode
+  );
   return prisma.$transaction(async (tx) => {
     if (args.data.isDefault) {
       await tx.billingAddress.updateMany({
@@ -82,15 +125,17 @@ export async function updateAddress(args: {
     const update: Prisma.BillingAddressUpdateInput = {
       label: args.data.label,
       line1: args.data.line1,
-      line2: args.data.line2 ?? undefined,
+      // null clears line 2, the GSTIN or the legal name (23 Nov 2026: a null
+      // was ignored, so a GSTIN once saved could never be taken off)
+      line2: args.data.line2,
       city: args.data.city,
       stateName: args.data.stateName,
       stateCode: args.data.stateCode,
       pincode: args.data.pincode,
       country: args.data.country,
       countryCode: args.data.countryCode,
-      gstNumber: args.data.gstNumber ?? undefined,
-      legalName: args.data.legalName ?? undefined,
+      gstNumber: args.data.gstNumber,
+      legalName: args.data.legalName,
       isDefault: args.data.isDefault,
     };
     return tx.billingAddress.update({
@@ -107,6 +152,29 @@ export async function deleteAddress(args: { userId: string; id: string }): Promi
   if (linked > 0) {
     throw new AppError(
       'This address is linked to historical invoices and cannot be deleted',
+      400,
+      'BILLING_ADDRESS_IN_USE'
+    );
+  }
+  // Its GSTIN is waiting to go on a re-issued invoice, or on a subscription's
+  // renewal invoices (23 Nov 2026)
+  const [requested, subscribed] = await Promise.all([
+    prisma.gstInvoiceRequest.count({ where: { billingAddressId: a.id, status: 'PENDING' } }),
+    prisma.subscription.count({
+      where: {
+        userId: args.userId,
+        status: {
+          in: ['CREATED', 'AUTHENTICATED', 'ACTIVE', 'PAUSED', 'HALTED', 'PENDING_CANCEL'],
+        },
+        metadata: { path: ['gstInvoice', 'billingAddressId'], equals: a.id },
+      },
+    }),
+  ]);
+  if (requested > 0 || subscribed > 0) {
+    throw new AppError(
+      requested > 0
+        ? 'This address is on a GST invoice request we are working on, so it cannot be deleted yet'
+        : 'Your subscription uses this address for its GST invoices, so it cannot be deleted',
       400,
       'BILLING_ADDRESS_IN_USE'
     );
@@ -155,5 +223,24 @@ function validateBillingAddress(data: Partial<BillingAddressInput>, partial = fa
   }
   if (data.gstNumber && !GSTIN_RE.test(data.gstNumber)) {
     throw new AppError('Invalid GSTIN format', 400, 'INVALID_GSTIN');
+  }
+  if (!partial) checkGstNumber(data.gstNumber, data.stateCode);
+}
+
+/**
+ * A GSTIN on an address must be one the GSTN could have issued (its check
+ * character catches a typo) and registered in the address's state: its first
+ * two digits are the state (23 Nov 2026; it goes on GST invoices)
+ */
+function checkGstNumber(gstNumber: string | null | undefined, stateCode: string | undefined): void {
+  if (!gstNumber) return;
+  const problem = gstinProblem(normalizeGstin(gstNumber));
+  if (problem) throw new AppError(problem, 400, 'INVALID_GSTIN');
+  if (stateCode && gstNumber.slice(0, 2) !== stateCode) {
+    throw new AppError(
+      "The first two digits of a GSTIN are the state it's registered in: pick that state for the address.",
+      400,
+      'GSTIN_STATE_MISMATCH'
+    );
   }
 }

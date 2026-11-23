@@ -187,6 +187,10 @@ export interface AdminQuoteRow {
     | 'WITHDRAWN';
   companyName: string;
   contactPerson: string;
+  /** Everything the quote form sends (23 Nov 2026: shown in full) */
+  designation?: string | null;
+  employeeRange?: string | null;
+  currentToolStack?: string | null;
   email: string;
   phone: string;
   requiredCvCount: number | null;
@@ -199,18 +203,108 @@ export interface AdminQuoteRow {
   contactedAt: string | null;
   createdAt: string;
   updatedAt: string;
-  user?: { email: string; firstName: string | null; lastName: string | null };
-  offers?: Array<{
+  /** A guest quote has none */
+  userId?: string | null;
+  /** Staff notes (contacted, rejected) and the rejection reason the customer reads */
+  metadata?: {
+    staffNotes?: AdminQuoteStaffNote[];
+    rejectionReason?: string | null;
+    rejectedAt?: string;
+  } | null;
+  assignedToId?: string | null;
+  assignedTo?: AdminQuotePerson | null;
+  user?: {
+    id?: string;
+    email: string;
+    firstName: string | null;
+    lastName: string | null;
+    role?: string;
+    isActive?: boolean;
+    isSuspended?: boolean;
+    companyProfile?: {
+      id: string;
+      companyName: string;
+      slug: string | null;
+      isVerified: boolean;
+    } | null;
+  } | null;
+  /** The account's plans now (an account quote) */
+  accountPlans?: Array<{
     id: string;
-    status: string;
-    basePricePaise: number;
-    validityDays: number;
-    cvUnlocks: number;
-    seats: number;
-    expiresAt: string | null;
-    createdAt: string;
-    planId: string | null;
+    validUntil: string;
+    plan: { name: string; code: string; category: string };
   }>;
+  /** A guest quote: the employer account that uses its email, to link */
+  matchingAccount?: (AdminQuotePerson & { isEmailVerified: boolean }) | null;
+  offers?: AdminQuoteOffer[];
+}
+
+export interface AdminQuotePerson {
+  id: string;
+  email: string;
+  firstName: string | null;
+  lastName: string | null;
+}
+
+export interface AdminQuoteStaffNote {
+  kind: 'contacted' | 'rejected' | string;
+  text: string | null;
+  by: string | null;
+  at: string;
+}
+
+export interface AdminQuoteOffer {
+  id: string;
+  status: string;
+  /** With GST inside, or before GST when `gstInclusive` is false */
+  basePricePaise: number;
+  validityDays: number;
+  /** 0 when unlimited */
+  cvUnlocks: number;
+  /** Unlimited CV unlocks (23 Nov 2026) */
+  cvUnlocksUnlimited?: boolean;
+  /** The price includes GST (default) or GST is added on top (23 Nov 2026) */
+  gstInclusive?: boolean;
+  seats: number;
+  /** CV database search results the offer sells; null: unlimited */
+  searchResults: number | null;
+  expiresAt: string | null;
+  createdAt: string;
+  planId: string | null;
+  acceptedAt?: string | null;
+  /** Paid: the order */
+  acceptedOrderId?: string | null;
+  plan?: { id: string; code: string; status: string } | null;
+  createdBy?: AdminQuotePerson | null;
+  metadata?: {
+    extras?: { bulkDownload?: boolean; webhooksApi?: boolean; dedicatedSupport?: boolean };
+    customerNote?: string | null;
+    internalNote?: string | null;
+    replacedById?: string;
+    replacedAt?: string;
+    withdrawnAt?: string;
+    withdrawnById?: string | null;
+    withdrawnReason?: string | null;
+  } | null;
+}
+
+/** A new custom offer (the super-admin offer modal) */
+export interface CreateCustomOfferInput {
+  basePricePaise: number;
+  validityDays: number;
+  /** Left out when unlimited */
+  cvUnlocks?: number;
+  cvUnlocksUnlimited?: boolean;
+  gstInclusive?: boolean;
+  seats?: number;
+  /** CV database search results: a number, or null for unlimited */
+  searchResults?: number | null;
+  extras?: { bulkDownload?: boolean; webhooksApi?: boolean; dedicatedSupport?: boolean };
+  customerNote?: string;
+  internalNote?: string;
+  features?: Record<string, unknown>;
+  resources?: Record<string, unknown>;
+  expiresAt?: string;
 }
 
 // =====================================================================
@@ -428,26 +522,75 @@ export const superAdminBillingService = {
     );
     return data.data;
   },
-  async createOffer(
-    quoteId: string,
-    input: {
-      basePricePaise: number;
-      validityDays: number;
-      cvUnlocks: number;
-      seats?: number;
-      features?: Record<string, unknown>;
-      resources?: Record<string, unknown>;
-      expiresAt?: string;
-    },
-  ) {
+  async createOffer(quoteId: string, input: CreateCustomOfferInput) {
     const { data } = await api.post<
       BackendEnvelope<{
         offerId: string;
         planCode: string;
         planId: string;
         expiresAt: string | null;
+        /** Offers it replaced (23 Nov 2026) */
+        replaced?: number;
       }>
     >(`/super-admin/quotes/${encodeURIComponent(quoteId)}/offers`, input);
+    return data.data;
+  },
+  /** Give the quote to a staff member, or take it off them (null) */
+  async assignQuote(id: string, assignedToId: string | null) {
+    const { data } = await api.post<BackendEnvelope<AdminQuoteRow>>(
+      `/super-admin/quotes/${encodeURIComponent(id)}/assign`,
+      { assignedToId },
+    );
+    return data.data;
+  },
+  /** What an offer's plan would include, as the plan is made (the offer modal's summary) */
+  async offerFeatures(args: {
+    cvUnlocks: number;
+    cvUnlocksUnlimited: boolean;
+    seats: number;
+    /** Left out: unlimited */
+    searchResults?: number;
+    bulkDownload: boolean;
+    webhooksApi: boolean;
+    dedicatedSupport: boolean;
+  }) {
+    const { data } = await api.get<BackendEnvelope<string[]>>(
+      '/super-admin/quotes/offer-features',
+      {
+        params: {
+          cvUnlocks: args.cvUnlocks,
+          cvUnlocksUnlimited: String(args.cvUnlocksUnlimited),
+          seats: args.seats,
+          ...(args.searchResults ? { searchResults: args.searchResults } : {}),
+          bulkDownload: String(args.bulkDownload),
+          webhooksApi: String(args.webhooksApi),
+          dedicatedSupport: String(args.dedicatedSupport),
+        },
+      },
+    );
+    return data.data;
+  },
+  /** Staff who can take a quote */
+  async listQuoteAssignees() {
+    const { data } = await api.get<BackendEnvelope<Array<AdminQuotePerson & { role: string }>>>(
+      '/super-admin/quotes/assignees',
+    );
+    return data.data;
+  },
+  /** Withdraw an offer the customer could still accept */
+  async withdrawOffer(offerId: string, reason?: string) {
+    const { data } = await api.post<BackendEnvelope<AdminQuoteOffer>>(
+      `/super-admin/quotes/offers/${encodeURIComponent(offerId)}/withdraw`,
+      { reason },
+    );
+    return data.data;
+  },
+  /** Link a guest quote to the employer account that uses an email */
+  async linkQuoteAccount(id: string, email: string) {
+    const { data } = await api.post<BackendEnvelope<{ userId: string }>>(
+      `/super-admin/quotes/${encodeURIComponent(id)}/link-account`,
+      { email },
+    );
     return data.data;
   },
 

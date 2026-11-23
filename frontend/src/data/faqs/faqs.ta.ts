@@ -264,7 +264,7 @@ const TA_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'employer-bulk-cv-download': {
     question: 'Bulk CV download எப்படி வேலை செய்கிறது?',
     answer:
-      'CV Enterprise plans bulk download-ஐ unlock செய்கின்றன. Filters-உடன் CV database search செய்து → candidates check செய்யுங்கள் (max 100 per export) → "Download CVs as ZIP" click செய்யுங்கள். ZIP-ல் ஒவ்வொரு PDF candidate-இன் சமீபத்திய resume + structured profile summary. ஒவ்வொரு downloaded CV ஒரு CV-unlock quota-இலிருந்து consume செய்கிறது (Enterprise plans-ல் unlimited unlocks). Downloads audit-க்கு logged.',
+      'Bulk download, CV Enterprise-இன் ஒரு பகுதி. Find Candidates அல்லது உங்கள் saved candidates-இல் வேண்டியவர்களை tick செய்து, தோன்றும் bar-ஐ பயன்படுத்துங்கள்: "Export Resumes" 100 வரை resumes-ஐ ஒரு ZIP-ஆக அனுப்புகிறது, "Export" 1,000 வரை profiles-ஐ ஒரு spreadsheet (XLSX)-ஆக அனுப்புகிறது. இரண்டும் background-இல் தயாராகி, 7 நாட்கள் செயல்படும் download link-ஆக உங்கள் email-க்கு அனுப்பப்படுகின்றன. Export செய்ய எந்த CV unlock-உம் செலவாகாது. ஆனால் resume-இல் contact details இருப்பதால், resume export-இல் உள்ள ஒவ்வொரு candidate-உம் ஏற்கனவே unlock செய்யப்பட்டிருக்க வேண்டும், உங்கள் open job ஒன்றுக்கு apply செய்திருக்க வேண்டும், அல்லது Assisted Hiring மூலம் உங்களிடம் வந்திருக்க வேண்டும்; அதே bar-இல் உள்ள "Unlock" மீதமுள்ளவர்களை unlock செய்கிறது, ஒவ்வொருவருக்கும் உங்கள் plan-இலிருந்து 1 CV unlock. Spreadsheet-இல் நீங்கள் unlock செய்யாதவர்களின் email மற்றும் phone இடத்தில் "Locked" காட்டப்படும். Resume file-இல் இல்லாத candidates ZIP-இல் சேர்க்கப்பட மாட்டார்கள், எத்தனை பேர் விடுபட்டனர் என்று email சொல்லும். ஒவ்வொரு export-உம் audit-க்காக logged.',
   },
   'employer-application-export': {
     question: 'என் applications-ஐ Excel / CSV-க்கு export செய்ய முடியுமா?',
@@ -281,6 +281,11 @@ const TA_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
     answer:
       '/vendors (public directory)-ஐ பார்க்கவும் மற்றும் specialisation, location, industry, team size மற்றும் verification status-ஆல் filter செய்யவும். முழு profile + past placements-க்கு எந்த vendor-மீதும் click செய்யவும். Role விவரங்களை share செய்ய "Send hiring requirement" பயன்படுத்தவும் — vendor தங்கள் lead inbox-இல் இதை பார்க்கிறார்கள் மற்றும் வழக்கமாக 24 மணி நேரத்திற்குள் உங்களை contact செய்வார்கள். Requirement share செய்வது இலவசம்; vendor-உடன் நேரடியாக contract sign செய்தால் மட்டுமே நீங்கள் pay செய்கிறீர்கள் (platform fee இல்லை).',
   },
+  'employer-vendor-marketplace': {
+    question: 'Recruitment agencies என் company-ஐ தொடர்பு கொள்ள முடியுமா?',
+    answer:
+      'ஆம், நீங்கள் அதை அணைக்காத வரை. Vendor Connect-இல் உள்ள recruitment agencies தங்கள் employer marketplace-இல் உங்கள் company-ஐ காணலாம், அதில் உங்கள் company பெயர், logo, industry, location, size, website, ஒரு சிறிய அறிமுகம் மற்றும் உங்கள் open jobs தெரியும். ஒரு agency உங்கள் company-க்கு ஒரு employer connect செலவிடும் வரை உங்கள் contact person, email மற்றும் phone மறைக்கப்பட்டிருக்கும், verified company மற்றும் vendor profile உள்ள agencies மட்டுமே அதைச் செய்ய முடியும். ஒவ்வொரு முறையும் அப்படி நடக்கும்போது agency-இன் profile link-உடன் உங்களுக்கு அறிவிக்கப்படும். Marketplace-இலிருந்து வெளியேற Company Profile → Contact திறந்து "Let recruitment vendors find and contact your company"-ஐ அணைக்கவும்.',
+  },
   'employer-multi-location': {
     question: 'Multiple locations-ல் job post செய்ய முடியுமா?',
     answer:
@@ -289,12 +294,17 @@ const TA_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'vendor-what-is': {
     question: 'Vendor Connect என்றால் என்ன, யாருக்கு?',
     answer:
-      'Vendor Connect recruitment agencies, staffing partners மற்றும் independent recruiters-க்கு — பல client companies-க்காக candidates-ஐ source செய்பவர்களுக்கு. ₹199/மாதம் (auto-renewed)-க்கு, எங்கள் public Vendor Directory-இல் listed ஆகிறீர்கள், specialisations-உடன் match ஆகும் companies-இலிருந்து routed hiring leads பெறுகிறீர்கள், மற்றும் employers-க்கு referral option-ஆக surface ஆகிறீர்கள். Plan மாதாந்தரம், எப்போதும் cancel செய்யலாம்.',
+      'Vendor Connect recruitment agencies, staffing partners மற்றும் independent recruiters-க்கு — பல client companies-க்காக candidates-ஐ source செய்பவர்களுக்கு. Employer-ஆக register செய்யுங்கள் (அல்லது உங்கள் existing employer account-இல் sign in செய்யுங்கள்), employer pricing page-இலிருந்து ஒவ்வொரு 15 நாட்களுக்கும் ₹499 (auto-renewed)-க்கு Vendor Connect subscribe செய்யுங்கள். /employer/vendor/employers-இல் உள்ள employer marketplace-இல் Hire Adda-வின் ஒவ்வொரு employer-ஐயும் பார்க்கலாம், ஒவ்வொரு 15-நாள் cycle-இலும் 30 employer connects கிடைக்கும்: ஒரு connect ஒரு employer-இன் contact details-ஐ நிரந்தரமாக unlock செய்யும். உங்கள் company verify ஆகி, vendor profile live ஆன பிறகு, எங்கள் public Vendor Directory-இல் listed ஆகிறீர்கள், specialisations-உடன் match ஆகும் companies-இலிருந்து routed hiring leads பெறுகிறீர்கள். எல்லாமே /employer/vendor-இல் உள்ள vendor hub-இல் உள்ளது, எப்போது வேண்டுமானாலும் cancel செய்யலாம்.',
   },
   'vendor-receive-leads': {
     question: 'Hiring leads எப்படி பெறுவது?',
     answer:
-      'Subscribe செய்த பின் "Specialisations" (IT, BFSI, healthcare போன்றவை), service locations மற்றும் industries configure செய்யவும். உங்கள் criteria-உடன் match ஆகும் "Find Recruitment Partners" search செய்யும் companies-க்கு directory-இல் தோன்றுகிறீர்கள். அவர்கள் hiring requirement நேரடியாக அனுப்பலாம் — Dashboard → Lead Inbox-இல் முழு role விவரங்கள் மற்றும் contact info-உடன் பார்க்கலாம்.',
+      'இரண்டு வழிகள். உங்களிடம் வரும் leads: /employer/vendor/profile-இல் உங்கள் vendor profile-இல் specialisations (IT, BFSI, healthcare போன்றவை), service locations மற்றும் industries set செய்யுங்கள். உங்கள் criteria-உடன் match ஆகும் "Find Recruitment Partners" search செய்யும் companies-க்கு directory-இல் தோன்றுகிறீர்கள், அவர்கள் hiring requirement-ஐ நேரடியாக அனுப்பலாம். அது முழு role விவரங்கள் மற்றும் அவர்களின் contact info-உடன் /employer/vendor/leads-இல் உள்ள உங்கள் lead inbox-க்கு வரும், அதற்கு connect எதுவும் தேவையில்லை. நீங்களே அணுகும் employers: /employer/vendor/employers-இல் உள்ள employer marketplace-இல் Hire Adda-வின் ஒவ்வொரு employer-உம் உள்ளனர், hiring செய்தாலும் செய்யாவிட்டாலும், /employer/vendor/jobs-இல் உள்ள job board அவர்களின் open roles-ஐ காட்டுகிறது. ஒரு employer-இன் contact person, email மற்றும் phone-ஐ unlock செய்ய ஒரு employer connect செலவிடுங்கள்; அது unlocked-ஆகவே இருக்கும், எனவே அவர்களின் மற்ற jobs-க்கு எதுவும் கூடுதலாக ஆகாது.',
+  },
+  'vendor-employer-connects': {
+    question: 'Employer connects என்றால் என்ன?',
+    answer:
+      'Employer connects என்பவை Vendor Connect-இல் employers-ஐ unlock செய்யும் credits. /employer/vendor/employers-இல் உள்ள employer marketplace Hire Adda-வின் ஒவ்வொரு employer-ஐயும் காட்டுகிறது, ஆனால் நீங்கள் connect செய்யும் வரை அவர்களின் contact person, email மற்றும் phone மறைக்கப்பட்டிருக்கும். ஒரு connect ஒரு employer-ஐ நிரந்தரமாக unlock செய்யும்: marketplace-இலிருந்தோ job board-இல் அவர்களின் எந்த job-இலிருந்தோ மீண்டும் திறந்தால் எதுவும் ஆகாது. ஒவ்வொரு 15-நாள் cycle-இலும் 30 connects கிடைக்கும். பயன்படுத்தாத connects cycle முடிவில் lapse ஆகும், carry over ஆகாது, மீதமுள்ள எண்ணிக்கை marketplace, job board மற்றும் Billing → Credits-இல் தெரியும். Email அல்லது phone இல்லாத employer-க்கு ஒருபோதும் connect செலவாகாது. Connect செய்ய verified company மற்றும் vendor profile தேவை, எந்த agency connect செய்தது என்று employer-க்கு தெரிவிக்கப்படும்.',
   },
   'vendor-priority-leads': {
     question: 'Priority Access to New Leads எப்படி வேலை செய்கிறது?',
@@ -304,17 +314,17 @@ const TA_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'vendor-public-listing': {
     question: 'என் agency profile public-ஆக எங்கே காண்பிக்கப்படுகிறது?',
     answer:
-      'Active subscribers public /vendors directory-இல் தோன்றுகிறார்கள் (யாரும் browse செய்யலாம், Google indexed) மற்றும் /vendors/{slug}-இல் dedicated profile page உள்ளது — specialisations, locations, team size மற்றும் (optional) testimonials காண்பிக்கின்றன. Employer Dashboard → Vendor → Business Profile-இலிருந்து public profile edit செய்யவும் — content moderation review பின் சில நிமிடங்களில் changes live ஆகின்றன.',
+      'Company verify ஆன active subscribers public /vendors directory-இல் தோன்றுகிறார்கள் (யாரும் browse செய்யலாம், Google indexed) மற்றும் /vendors/{slug}-இல் dedicated profile page உள்ளது — specialisations, locations, team size மற்றும் (optional) testimonials காண்பிக்கின்றன. Employer Dashboard → Vendor → Business Profile-இலிருந்து public profile edit செய்யவும் — content moderation review பின் சில நிமிடங்களில் changes live ஆகின்றன.',
   },
   'vendor-cancel': {
     question: 'Vendor Connect-ஐ எப்படி cancel செய்வது?',
     answer:
-      'Billing → Subscriptions → Vendor Connect → "Cancel auto-renew" திறக்கவும். உங்கள் access current billing period-இன் முடிவு வரை (வாங்கிய 30 நாட்கள்) தொடர்கிறது மற்றும் பின்னர் lapse ஆகும் — புதிய leads பெறுவதை நிறுத்துகிறீர்கள் ஆனால் historical data retain ஆகிறது. எப்போதும் resubscribe செய்யலாம்; existing profile data subscriptions இடையே preserve ஆகிறது.',
+      'Billing → Subscriptions → Vendor Connect → "Cancel auto-renew" திறக்கவும். நீங்கள் பணம் செலுத்திய 15-நாள் cycle முடியும் வரை உங்கள் access தொடர்கிறது, பின்னர் lapse ஆகும் — புதிய leads பெறுவதை நிறுத்துகிறீர்கள், பயன்படுத்தாத employer connects-உம் அதனுடன் lapse ஆகும் (அவை ஒருபோதும் carry over ஆகாது). நீங்கள் connect செய்த employers connected-ஆகவே இருப்பார்கள், எனவே resubscribe செய்யும்போது புதிய connect இல்லாமலே அவர்களின் contact details திரும்ப வரும். Subscriptions இடையே உங்கள் profile data மற்றும் history preserve ஆகும்.',
   },
   'vendor-onboarding': {
     question: 'Vendor onboarding process எப்படி தோன்றுகிறது?',
     answer:
-      'Employer-ஆக உங்கள் company name + GST + PAN-உடன் register செய்யுங்கள் → employer dashboard-இலிருந்து Vendor Connect plan-ஐ subscribe செய்யுங்கள் → vendor profile complete செய்யுங்கள் (specialisations, service locations, industries, team size, sample placements) → verification-க்கு submit செய்யுங்கள் → approve ஆனால் Vendor Connect plan charge ஆரம்பிக்கிறது (வழக்கமாக 1-2 working days). Approval பின், public directory-இல் தோன்றுகிறீர்கள் மற்றும் routed leads ஆரம்பிக்கின்றன.',
+      'Employer-ஆக register செய்யுங்கள் (அல்லது உங்கள் existing employer account-இல் sign in செய்யுங்கள்) → /employer/verification-இல் உங்கள் company-ஐ verify செய்யுங்கள் (வழக்கமாக 2 நாட்களுக்குள் முடிவு) → employer pricing page-இலிருந்து Vendor Connect-ஐ (ஒவ்வொரு 15 நாட்களுக்கும் ₹499) subscribe செய்யுங்கள் → /employer/vendor/profile-இல் vendor profile complete செய்யுங்கள் (specialisations, service locations, industries, team size). Vendor profile public-ஆக listed ஆவதால், verified companies மட்டுமே அதை உருவாக்க முடியும், employers-உடன் connect செய்ய இரண்டும் தேவை. Profile live ஆனதும், public /vendors directory-இல் தோன்றுகிறீர்கள், /employer/vendor/leads-இல் routed leads வரத் தொடங்குகின்றன, /employer/vendor/employers-இல் உள்ள marketplace-இலிருந்து employers-உடன் connect செய்யலாம். Subscription-ஐ cancel செய்யாமல் /employer/vendor-இலிருந்து எப்போது வேண்டுமானாலும் listing-ஐ pause செய்யலாம்.',
   },
   'vendor-multiple-clients': {
     question: 'பல client companies-க்கு serve செய்ய முடியுமா?',
@@ -334,7 +344,7 @@ const TA_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'billing-gst': {
     question: 'விலையில் GST சேர்க்கப்பட்டுள்ளதா?',
     answer:
-      'ஆம் — பட்டியலிடப்பட்ட அனைத்து திட்டங்களும் 18% GST உள்ளடங்கியவை. கட்டணம் செலுத்திய பிறகு HSN code 998314-உடன் வரி invoice தானாக உருவாக்கப்பட்டு உங்களுக்கு மின்னஞ்சல் செய்யப்படும். Invoices Billing → Invoices-இல் PDF-ஆக எப்போது வேண்டுமானாலும் பதிவிறக்கம் செய்யலாம். B2B GSTIN உரிமைகோரல்களுக்கு checkout-க்கு முன் Billing → Tax Details-இல் உங்கள் நிறுவன GSTIN சேர்க்கவும்.',
+      'ஆம் — பட்டியலிடப்பட்ட அனைத்து திட்டங்களும் 18% GST உள்ளடங்கியவை. கட்டணம் செலுத்திய பிறகு HSN code 998314-உடன் வரி invoice தானாக உருவாக்கப்பட்டு உங்களுக்கு மின்னஞ்சல் செய்யப்படும். Invoices Billing → Invoices-இல் PDF-ஆக எப்போது வேண்டுமானாலும் பதிவிறக்கம் செய்யலாம். Input tax credit-க்கு checkout-இல் "Get a GST invoice" தேர்ந்தெடுத்து உங்கள் நிறுவன GSTIN சேர்க்கவும் — invoice-இல் உங்கள் GSTIN இருக்கும். Refund செய்யப்பட்டால் invoice-க்கு எதிராக credit note வழங்கப்படும்.',
   },
   'billing-payment-methods': {
     question: 'என்ன கட்டண முறைகளை ஏற்றுக்கொள்கிறீர்கள்?',
@@ -349,7 +359,7 @@ const TA_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'billing-recurring': {
     question: 'Recurring payments-ஐ ஆதரிக்கிறீர்களா?',
     answer:
-      'ஆம் — Vendor Connect (₹199/மாதம்) Razorpay eMandate (cards) அல்லது UPI AutoPay (UPI) மூலம் மாதாந்திரம் auto-renewed. மற்ற plans அதே window-ல் optional auto-renew ஆதரிக்கின்றன. Billing → Subscriptions-இலிருந்து எப்போதும் auto-renew cancel செய்யுங்கள்; cancellation எதிர்கால charges உடனடியாக நிறுத்துகிறது மற்றும் current cycle முடியும் வரை access தொடர்கிறது.',
+      'ஆம் — Vendor Connect (ஒவ்வொரு 15 நாட்களுக்கும் ₹499) Razorpay eMandate (cards) அல்லது UPI AutoPay (UPI) மூலம் ஒவ்வொரு 15 நாட்களுக்கும் auto-renew ஆகும். மற்ற plans அதே window-ல் optional auto-renew ஆதரிக்கின்றன. Billing → Subscriptions-இலிருந்து எப்போதும் auto-renew cancel செய்யுங்கள்; cancellation எதிர்கால charges உடனடியாக நிறுத்துகிறது மற்றும் current cycle முடியும் வரை access தொடர்கிறது.',
   },
   'billing-upgrade-mid-cycle': {
     question: 'Mid-cycle upgrades எப்படி வேலை செய்கின்றன?',
@@ -359,7 +369,7 @@ const TA_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'billing-quote-enterprise': {
     question: 'CV Enterprise-க்கு custom quote எப்படி பெறுவது?',
     answer:
-      'CV Enterprise card-ல் "Contact Sales" click செய்யுங்கள் அல்லது /billing/quote-க்கு செல்லுங்கள். Team size, expected CV unlock volume மற்றும் compliance requirements (DPDP, custom MSA, on-prem deployment) நிரப்புங்கள். எங்கள் sales team 1 working day-க்குள் tailored proposal-உடன் response செய்யும். Custom plans வழக்கமாக unlimited search results, multi-seat sharing, bulk CV download, dedicated CSM மற்றும் SLA-backed dedicated support உள்ளடக்கியவை.',
+      'CV Enterprise card-ல் "Contact Sales" click செய்யுங்கள் அல்லது /billing/quote-க்கு செல்லுங்கள். Team size, expected CV unlock volume மற்றும் compliance requirements (DPDP, custom MSA, on-prem deployment) நிரப்புங்கள். எங்கள் sales team 1 working day-க்குள் tailored proposal-உடன் response செய்யும். Custom plans வழக்கமாக custom search quota, multi-seat sharing, bulk CV download, dedicated CSM மற்றும் SLA-backed dedicated support உள்ளடக்கியவை.',
   },
   'billing-currency-fx': {
     question: 'INR அல்லாத currency-ல் pay செய்ய முடியுமா?',
@@ -374,7 +384,7 @@ const TA_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'billing-invoice-gstin': {
     question: 'Input tax credit-க்கு invoices-ல் என் company GSTIN சேர்க்க முடியுமா?',
     answer:
-      'ஆம் — Billing → Tax Details → checkout-க்கு முன் 15-digit GSTIN உள்ளிடுங்கள். Past invoices-ஐ GSTIN-உடன் reissue செய்ய invoice date-இலிருந்து 30 நாட்களுக்குள் support@hireadda.in-ஐ contact செய்யுங்கள். Reissue-ல் original invoice எங்கள் records-ல் void ஆகி புதியது (same number, GSTIN added) அனுப்பப்படுகிறது. Standard ITC rules apply — eligibility-க்கு உங்கள் CA-ஐ consult செய்யுங்கள்.',
+      'ஆம் — checkout-இல் "Get a GST invoice" தேர்ந்தெடுத்து உங்கள் GSTIN, அது பதிவு செய்யப்பட்ட legal name மற்றும் registered address-ஐ தேர்ந்தெடுக்கவும் அல்லது சேர்க்கவும் (இவை Billing → Payment Methods → Billing addresses-இல் சேமிக்கப்படும்). பின்னர் invoice-இல் உங்கள் GSTIN இருக்கும்: Punjab-க்கு வெளியே உள்ள GSTIN-க்கு IGST, Punjab-இல் CGST + SGST. Vendor Connect subscription-இன் ஒவ்வொரு renewal invoice-இலும் இது இருக்கும். பழைய invoice-க்கு Billing → Invoices-இல் அதைத் திறந்து "Request a GST invoice" தேர்ந்தெடுக்கவும்: நாங்கள் credit note மூலம் அதை ரத்து செய்து உங்கள் GSTIN-உடன் புதிய invoice வழங்குவோம், பொதுவாக ஒரு வேலை நாளுக்குள். GST விதிகளின்படி இது invoice-இன் financial year-க்குப் பிந்தைய 30 நவம்பர் வரை மட்டுமே செய்ய முடியும். Standard ITC rules apply — eligibility-க்கு உங்கள் CA-ஐ consult செய்யுங்கள்.',
   },
   'billing-promo-coupon': {
     question: 'Promo / coupon code எப்படி apply செய்வது?',

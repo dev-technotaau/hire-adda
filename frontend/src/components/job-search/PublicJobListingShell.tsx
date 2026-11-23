@@ -34,14 +34,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
-import {
-  Search,
-  Loader2,
-  Filter as FilterIcon,
-  SlidersHorizontal,
-  Sparkles,
-  X,
-} from 'lucide-react';
+import { Search, Loader2, Filter as FilterIcon, SlidersHorizontal, X } from 'lucide-react';
 import Pagination from '@/components/ui/Pagination';
 import Card from '@/components/ui/Card';
 import Skeleton from '@/components/ui/Skeleton';
@@ -1108,12 +1101,6 @@ export default function PublicJobListingShell({
 
       {/* Exit-intent modal — capped to once per 30 days for guests. */}
       {!isAuthenticated && <ExitIntentSaveSearchModal searchSnapshot={{ type: 'JOB', filters }} />}
-
-      {/* Sparkles import retained for symmetry with did-you-mean — used
-          when public-jobs backend ships a `didYouMean` field. */}
-      <span hidden aria-hidden="true">
-        <Sparkles className="h-3 w-3" />
-      </span>
     </div>
   );
 }

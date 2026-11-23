@@ -15,7 +15,7 @@ import {
   itemListSchema,
   productSchema,
 } from '@/lib/json-ld';
-import { ArrowRight, Sparkles } from 'lucide-react';
+import { ArrowRight, PartyPopper } from 'lucide-react';
 import FunnelStepMarker from '@/components/analytics/FunnelStepMarker';
 
 export const metadata: Metadata = buildMetadata({
@@ -98,7 +98,7 @@ export default async function PricingPage({
             <div className="mx-auto flex max-w-6xl flex-col items-start gap-4 md:flex-row md:items-center md:justify-between">
               <div className="flex items-start gap-3">
                 <div className="flex h-10 w-10 flex-none items-center justify-center rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-800/40 dark:text-emerald-300">
-                  <Sparkles className="h-5 w-5" />
+                  <PartyPopper className="h-5 w-5" />
                 </div>
                 <div>
                   <h2 className="text-lg font-bold text-emerald-900 dark:text-emerald-100">

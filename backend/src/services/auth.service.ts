@@ -920,6 +920,12 @@ export const verifyEmail = async (
     void import('./company-integrity.service')
       .then(({ afterEmployerEmailVerified }) => afterEmployerEmailVerified(user.id))
       .catch(() => {});
+    // Enterprise quotes they sent as a guest with this email become theirs,
+    // offers included (23 Nov 2026; after the seat above, so a team member's
+    // go to the company)
+    void import('./quote.service')
+      .then(({ linkGuestQuotesToUser }) => linkGuestQuotesToUser(user.id, user.email))
+      .catch(() => {});
   }
 
   // Generate tokens so user is auto-logged-in after verification (session created inside)

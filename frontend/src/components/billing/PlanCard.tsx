@@ -1,11 +1,19 @@
 'use client';
 
-import { Check, CheckCircle2, Sparkles } from 'lucide-react';
+import {
+  Check,
+  CheckCircle2,
+  SlidersHorizontal,
+  Flame,
+  BadgePercent,
+  ThumbsUp,
+  Star,
+} from 'lucide-react';
 import Link from 'next/link';
 import Button from '@/components/ui/Button';
 import { cn } from '@/lib/utils';
 import { useEntitlements } from '@/hooks/use-entitlements';
-import { formatPaise, PLAN_BILLING_LABELS, type Plan } from '@/types/billing';
+import { billingCycleLabel, formatPaise, renewalLabel, type Plan } from '@/types/billing';
 import { isMultiQuantityPlan } from '@/constants/billing';
 import BadgeFeatureNote from '@/components/billing/BadgeFeatureNote';
 import PlanVisualBand, { PlanParticles } from '@/components/billing/plan-visuals';
@@ -41,6 +49,21 @@ interface PlanCardProps {
    */
   layout?: 'stacked' | 'spotlight';
   className?: string;
+}
+
+/**
+ * The highlighted plan ribbon's icon, by what the ribbon says (22 Nov 2026;
+ * every ribbon had a sparkle before): "Most Popular", "Best Value",
+ * "Recommended", else a star. Solid shapes are filled, as the sparkle was.
+ */
+function RibbonIcon({ text }: { text: string }) {
+  const t = text.toLowerCase();
+  if (t.includes('popular')) {
+    return <Flame className="h-3.5 w-3.5 fill-current" aria-hidden="true" />;
+  }
+  if (t.includes('value')) return <BadgePercent className="h-3.5 w-3.5" aria-hidden="true" />;
+  if (t.includes('recommend')) return <ThumbsUp className="h-3.5 w-3.5" aria-hidden="true" />;
+  return <Star className="h-3.5 w-3.5 fill-current" aria-hidden="true" />;
 }
 
 export default function PlanCard({
@@ -148,19 +171,13 @@ export default function PlanCard({
   } else {
     priceLine = formatPaise(plan.basePricePaise, plan.currency);
   }
-  const cycleSuffix = requiresQuote
-    ? ''
-    : plan.basePricePaise === 0
-      ? ''
-      : PLAN_BILLING_LABELS[plan.billingCycle];
+  // "/ month", "/ 15 days" (22 Nov 2026: Vendor Connect's custom cycle), "one-time"
+  const cycleSuffix = requiresQuote ? '' : plan.basePricePaise === 0 ? '' : billingCycleLabel(plan);
 
-  // Validity blurb (logic unchanged).
+  // Validity blurb: a subscription says how it renews
   const validityLine =
-    plan.billingCycle === 'MONTHLY'
-      ? 'Auto-renewed monthly'
-      : plan.validityDays
-        ? `${plan.validityDays} days validity`
-        : 'Custom validity';
+    renewalLabel(plan) ??
+    (plan.validityDays ? `${plan.validityDays} days validity` : 'Custom validity');
 
   const includedFeatures = plan.features
     .filter((f) => f.included)
@@ -212,7 +229,7 @@ export default function PlanCard({
     (highlight ? (
       <div className="absolute -top-3.5 left-1/2 z-20 -translate-x-1/2">
         <span className="bg-primary inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-bold tracking-wider text-white uppercase shadow-md">
-          <Sparkles className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
+          <RibbonIcon text={plan.badgeText} />
           {plan.badgeText}
         </span>
       </div>
@@ -354,6 +371,24 @@ export default function PlanCard({
     </div>
   );
 
+  /* Quote-based plans (CV Enterprise) are made to each company's needs: the
+     price, CV unlocks, search results and seats are agreed per offer. A pill
+     at the foot of the card says so (22 Nov 2026), in the card's own colours
+     (brand primary when it is the selected card, like its ticks). */
+  const requirementBlock = requiresQuote && (
+    <div className="flex justify-center">
+      <span
+        className={cn(
+          'inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold',
+          isSelected ? 'bg-primary/10 text-primary' : cn(visual.soft, visual.text),
+        )}
+      >
+        <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+        As per your requirement
+      </span>
+    </div>
+  );
+
   // Shell classes are identical for both layouts — same border/ring/hover
   // treatment, so a spotlight card still reads as "highlighted" or "current".
   const shellClassName = cn(
@@ -405,6 +440,7 @@ export default function PlanCard({
               gap dumped underneath them. */}
           <div className="flex flex-col justify-center border-t border-[var(--border)] px-6 py-6 sm:px-7 lg:border-t-0 lg:border-l">
             {featuresBlock('grid gap-x-6 gap-y-2.5 sm:grid-cols-2', 'flex flex-col gap-3')}
+            {requirementBlock && <div className="mt-5">{requirementBlock}</div>}
           </div>
         </div>
       </article>
@@ -430,6 +466,10 @@ export default function PlanCard({
         <div className="-mx-6 border-t border-[var(--border)] sm:-mx-7" aria-hidden="true" />
 
         {featuresBlock('space-y-2.5')}
+
+        {/* Quote-based plans only: at the foot, below the features (the
+            features block grows, so it sits at the bottom of the card) */}
+        {requirementBlock}
       </div>
     </article>
   );

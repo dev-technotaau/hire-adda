@@ -6,11 +6,11 @@ import Link from 'next/link';
 import {
   ArrowLeft,
   ArrowRight,
-  Sparkles,
   AlertTriangle,
   Zap,
   Lock,
   CheckCircle2,
+  Forward,
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import Card from '@/components/ui/Card';
@@ -376,7 +376,7 @@ export default function UpgradePage() {
         {!isDowngrade && preview.carryForward.length > 0 && (
           <Card padding="lg" className="mt-4">
             <h2 className="flex items-center gap-2 text-base font-semibold text-[var(--text)]">
-              <Sparkles className="text-primary h-5 w-5" /> Carry-forward credits
+              <Forward className="text-primary h-5 w-5" /> Carry-forward credits
             </h2>
             <p className="mt-1 text-sm text-[var(--text-muted)]">
               Your unused units roll over (capped per resource).

@@ -35,6 +35,8 @@ const addressBodySchema = z.object({
 const updateBodySchema = addressBodySchema.partial();
 
 router.get('/', BillingAddressController.list);
+// The company's GSTIN, name and address to start from (before /:id)
+router.get('/gst-prefill', BillingAddressController.gstPrefill);
 
 router.post(
   '/',

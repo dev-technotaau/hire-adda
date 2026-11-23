@@ -24,8 +24,18 @@ interface SubmitBody {
 interface CreateOfferBody {
   basePricePaise: number;
   validityDays: number;
-  cvUnlocks: number;
+  /** Left out when `cvUnlocksUnlimited` (23 Nov 2026) */
+  cvUnlocks?: number;
+  cvUnlocksUnlimited?: boolean;
+  /** The price includes GST (default) or GST is added on top (23 Nov 2026) */
+  gstInclusive?: boolean;
   seats?: number;
+  /** Search results the offer sells; null or left out: unlimited */
+  searchResults?: number | null;
+  /** CV Enterprise extras to leave out (23 Nov 2026) */
+  extras?: QuoteService.OfferExtras;
+  customerNote?: string;
+  internalNote?: string;
   features?: Record<string, unknown>;
   resources?: Record<string, unknown>;
   expiresAt?: string;
@@ -131,6 +141,20 @@ export const acceptOffer = async (
   }
 };
 
+/** An accepted offer's plan for its checkout page (23 Nov 2026) */
+export const getOfferPlan = async (
+  req: Request<{ code: string }>,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const plan = await QuoteService.getOfferPlanForUser(req.params.code, billingUserIdOf(req));
+    success(res, plan, 'Plan fetched');
+  } catch (err) {
+    next(err);
+  }
+};
+
 // =====================================================================
 // Super-admin
 // =====================================================================
@@ -196,13 +220,26 @@ export const getQuoteAdmin = async (
 };
 
 export const assignQuote = async (
-  req: Request<{ id: string }, unknown, { assignedToId: string }>,
+  req: Request<{ id: string }, unknown, { assignedToId: string | null }>,
   res: Response,
   next: NextFunction
 ): Promise<void> => {
   try {
     const quote = await QuoteService.assignQuote(req.params.id, req.body.assignedToId);
-    success(res, quote, 'Quote assigned');
+    success(res, quote, req.body.assignedToId ? 'Quote assigned' : 'Quote unassigned');
+  } catch (err) {
+    next(err);
+  }
+};
+
+/** Staff who can take a quote (the Assign picker) */
+export const listQuoteAssignees = async (
+  _req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    success(res, await QuoteService.listQuoteAssignees(), 'Assignees fetched');
   } catch (err) {
     next(err);
   }
@@ -214,7 +251,11 @@ export const markQuoteContacted = async (
   next: NextFunction
 ): Promise<void> => {
   try {
-    const quote = await QuoteService.markQuoteContacted(req.params.id, req.body.notes);
+    const quote = await QuoteService.markQuoteContacted(
+      req.params.id,
+      req.body.notes,
+      req.user!.id
+    );
     success(res, quote, 'Quote marked as contacted');
   } catch (err) {
     next(err);
@@ -227,8 +268,86 @@ export const rejectQuote = async (
   next: NextFunction
 ): Promise<void> => {
   try {
-    const quote = await QuoteService.rejectQuote(req.params.id, req.body.reason);
+    const quote = await QuoteService.rejectQuote(req.params.id, req.body.reason, req.user!.id);
     success(res, quote, 'Quote rejected');
+  } catch (err) {
+    next(err);
+  }
+};
+
+/** What an offer's plan would include (the offer modal's summary, 23 Nov 2026) */
+export const offerFeatures = async (
+  req: Request<
+    unknown,
+    unknown,
+    unknown,
+    {
+      cvUnlocks?: number;
+      cvUnlocksUnlimited?: 'true' | 'false';
+      seats?: number;
+      searchResults?: number;
+      bulkDownload?: 'true' | 'false';
+      webhooksApi?: 'true' | 'false';
+      dedicatedSupport?: 'true' | 'false';
+    }
+  >,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const q = req.query;
+    const features = await QuoteService.enterpriseOfferFeatures({
+      cvUnlocks: Number(q.cvUnlocks ?? 0),
+      cvUnlocksUnlimited: q.cvUnlocksUnlimited === 'true',
+      seats: Number(q.seats ?? 1),
+      searchResults: q.searchResults === undefined ? null : Number(q.searchResults),
+      extras: {
+        bulkDownload: q.bulkDownload !== 'false',
+        webhooksApi: q.webhooksApi !== 'false',
+        dedicatedSupport: q.dedicatedSupport !== 'false',
+      },
+    });
+    const labels = [...features]
+      .filter((f) => f.included !== false)
+      .sort((a, b) => (a.displayOrder ?? 0) - (b.displayOrder ?? 0))
+      .map((f) => f.label);
+    success(res, labels, 'Offer features');
+  } catch (err) {
+    next(err);
+  }
+};
+
+/** Withdraw an offer the customer could still accept (23 Nov 2026) */
+export const withdrawOffer = async (
+  req: Request<{ offerId: string }, unknown, { reason?: string }>,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const offer = await QuoteService.withdrawOffer({
+      offerId: req.params.offerId,
+      actorId: req.user!.id,
+      reason: req.body.reason,
+    });
+    success(res, offer, 'Offer withdrawn');
+  } catch (err) {
+    next(err);
+  }
+};
+
+/** Link a guest quote to the employer account that uses an email (23 Nov 2026) */
+export const linkQuoteAccount = async (
+  req: Request<{ id: string }, unknown, { email: string }>,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const result = await QuoteService.linkQuoteToAccount({
+      quoteId: req.params.id,
+      email: req.body.email,
+      actorId: req.user!.id,
+    });
+    success(res, result, 'Quote linked to the account');
   } catch (err) {
     next(err);
   }
@@ -244,8 +363,14 @@ export const createOffer = async (
       quoteRequestId: req.params.id,
       basePricePaise: req.body.basePricePaise,
       validityDays: req.body.validityDays,
-      cvUnlocks: req.body.cvUnlocks,
+      cvUnlocks: req.body.cvUnlocks ?? 0,
+      cvUnlocksUnlimited: req.body.cvUnlocksUnlimited,
+      gstInclusive: req.body.gstInclusive,
       seats: req.body.seats,
+      searchResults: req.body.searchResults ?? null,
+      extras: req.body.extras,
+      customerNote: req.body.customerNote,
+      internalNote: req.body.internalNote,
       features: req.body.features as never,
       resources: req.body.resources as never,
       expiresAt: req.body.expiresAt ? new Date(req.body.expiresAt) : null,
@@ -258,6 +383,8 @@ export const createOffer = async (
         planCode: result.plan.code,
         planId: result.plan.id,
         expiresAt: result.offer.expiresAt,
+        // Offers it replaced (the customer can accept only this one now)
+        replaced: result.replaced,
       },
       'Custom plan offer created'
     );

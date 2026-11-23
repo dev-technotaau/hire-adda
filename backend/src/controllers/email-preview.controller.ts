@@ -1139,6 +1139,20 @@ export const TEMPLATE_REGISTRY: Record<
     ],
     description: 'Invoice issued with PDF link',
   },
+  'billing.gstInvoiceRequestDeclined': {
+    module: '../templates/email/billing',
+    export: 'gstInvoiceRequestDeclinedEmail',
+    sampleArgs: () => [
+      {
+        name: 'Acme Corp',
+        invoiceNumber: 'HA/2026-27/00042',
+        gstin: '27ABCDE1234F1Z0',
+        reason: 'The GSTIN is not active on the GST portal. Please check it and ask again.',
+        invoiceUrl: 'https://hireadda.in/billing/invoices/inv-1',
+      },
+    ],
+    description: "A past invoice couldn't be re-issued with the customer's GSTIN",
+  },
   'billing.subscriptionActivated': {
     module: '../templates/email/billing',
     export: 'subscriptionActivatedEmail',
@@ -1300,12 +1314,27 @@ export const TEMPLATE_REGISTRY: Record<
       {
         name: 'Priya Verma',
         companyName: 'Acme Corp',
-        totalPaise: 7500000,
+        // ₹75,000 + GST (23 Nov 2026: offers can add GST on top)
+        totalPaise: 8850000,
+        basePricePaise: 7500000,
+        gstInclusive: false,
         validityDays: 365,
         cvUnlocks: 5000,
         seats: 10,
+        searchResults: 50000,
         offerExpiresAt: new Date('2026-08-05T10:30:00Z'),
         acceptUrl: 'https://hireadda.in/billing/quotes/q_123',
+        inclusions: [
+          'CV Database Access',
+          'Access to 5,000 Database CVs',
+          '50,000 Search Results',
+          'Advanced Filters',
+          'Team accounts for 10 people, with roles & permissions',
+          'Bulk CV Download',
+          'Dedicated Support',
+        ],
+        customerNote:
+          'As discussed on the call: the price holds for a year and covers onboarding for your team.',
       },
     ],
     description: 'Custom enterprise quote ready to accept',
@@ -2775,10 +2804,12 @@ export const TEMPLATE_REGISTRY: Record<
         vendorName: 'TalentBridge Staffing',
         jobTitle: 'Senior React Developer',
         vendorUrl: 'https://hireadda.in/vendors/talentbridge-staffing',
+        marketplaceUrl:
+          'https://hireadda.in/employer/profile?section=contact&focus=vendor-marketplace',
         settingsUrl: 'https://hireadda.in/employer/settings?tab=notifications',
       },
     ],
-    description: 'A recruitment partner viewed the employer’s contact details',
+    description: 'A recruitment partner connected with the employer (unlocked its contact details)',
   },
   'vendor.hireFollowUp': {
     module: '../templates/email/vendor',

@@ -17,7 +17,7 @@ import {
   Save,
   Trash2,
   Unlock,
-  Wand2,
+  ShieldCheck,
 } from 'lucide-react';
 import Button from '@/components/ui/Button';
 import Modal from '@/components/ui/Modal';
@@ -295,7 +295,7 @@ export default function RecordPage() {
               <Button
                 size="sm"
                 variant="outline"
-                leftIcon={<Wand2 className="h-4 w-4" />}
+                leftIcon={<ShieldCheck className="h-4 w-4" />}
                 isLoading={busy === 'remoderate'}
                 onClick={() =>
                   act('remoderate', () => xjService.recordAction(id, { action: 'remoderate' }), {
