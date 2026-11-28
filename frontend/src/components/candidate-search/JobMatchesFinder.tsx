@@ -34,11 +34,29 @@ const LIVE_JOBS = 100;
  * CV Database offer stays below (PlanGate). The picked job is the CV search's
  * own "Best fit for" parameter (rankForJob), so one link opens the right job
  * on either plan.
+ *
+ * On Find Candidates the page owns that parameter (28 Nov 2026): it mirrors
+ * its filters into the address and doesn't read the address back, so a pick
+ * written to the address here was put back at once and the job couldn't be
+ * switched. The page passes its own value and setter; the address is the
+ * fallback anywhere else.
  */
-export default function JobMatchesFinder({ upgradeHref }: { upgradeHref: string }) {
+export default function JobMatchesFinder({
+  upgradeHref,
+  pickedJobId,
+  onPickJob,
+}: {
+  upgradeHref: string;
+  /** The job picked, from the page's own filters (its `rankForJob`) */
+  pickedJobId?: string;
+  /** Picks a job through the page's filters */
+  onPickJob?: (jobId: string) => void;
+}) {
   const { hasFeature, remaining, allocated } = useEntitlements();
   const team = useTeamContext();
-  const [picked, setPicked] = useUrlParam('rankForJob', '');
+  const [urlPicked, setUrlPicked] = useUrlParam('rankForJob', '');
+  const picked = pickedJobId ?? urlPicked;
+  const setPicked = onPickJob ?? setUrlPicked;
 
   // The CV plans have the whole search instead. Job matches need a job plan,
   // and seeing them the team's candidate-search and job permissions.

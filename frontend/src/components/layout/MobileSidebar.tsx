@@ -6,6 +6,7 @@ import { X, LogOut } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { cn } from '@/lib/utils';
 import { lockPageScroll } from '@/lib/scroll-lock';
+import { useBoxSmoothScroll } from '@/hooks/use-box-smooth-scroll';
 import { useAuth } from '@/hooks/use-auth';
 import { useUIStore } from '@/store/ui.store';
 import { ROLE_DASHBOARDS } from '@/constants/routes';
@@ -44,6 +45,8 @@ export default function MobileSidebar() {
   const { user, logout } = useAuth();
   const { sidebarOpen, setSidebarOpen } = useUIStore();
   const navRef = useRef<HTMLElement>(null);
+  // Smooth wheel scrolling while open, as on the rest of the site (a mouse on a narrow window)
+  useBoxSmoothScroll(navRef, sidebarOpen);
 
   const { data: companyData } = useQuery({
     queryKey: QUERY_KEYS.EMPLOYERS.COMPANY,

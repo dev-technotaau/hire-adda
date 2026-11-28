@@ -117,6 +117,7 @@ import { usePermissions } from '@/hooks/use-permissions';
 import { useTeamContext } from '@/hooks/use-team-context';
 import type { TeamPermission } from '@/constants/team-permissions';
 import { useSidebarPrefs } from '@/hooks/use-sidebar-prefs';
+import { useBoxSmoothScroll } from '@/hooks/use-box-smooth-scroll';
 import { PERM } from '@/constants/permissions';
 import { getRolePricingHref } from '@/lib/pricing-href';
 import type { LucideIcon } from 'lucide-react';
@@ -2077,6 +2078,8 @@ export default function Sidebar() {
   const { can, canAny, isSuperAdmin, isLoading: permissionsLoading } = usePermissions();
   const team = useTeamContext();
   const navRef = useRef<HTMLElement>(null);
+  // Smooth wheel scrolling, as on the rest of the site (hooks/use-box-smooth-scroll.ts)
+  useBoxSmoothScroll(navRef);
 
   useEffect(() => {
     const nav = navRef.current;

@@ -8539,7 +8539,7 @@ Seven plans face employers. Five are self-serve one-time purchases, one is a mon
 | CV Pro                  | CV Database     | ₹3,999         | 30 days           | One-time                         |
 | CV Enterprise           | CV Database     | On quotation   | Negotiated        | Sales-led, quote required        |
 | Assisted Hiring         | Assisted Hiring | ₹1,499         | 7 days            | One-time                         |
-| HireAdda Vendor Connect | Vendor Connect  | ₹199 per month | 30 days per cycle | Monthly, auto-renewing           |
+| Hire Adda Vendor Connect | Vendor Connect  | ₹199 per month | 30 days per cycle | Monthly, auto-renewing           |
 
 Every price shown is what the employer pays. All paid plans are priced **inclusive of 18% GST** on service code 998314, so ₹999 advertised is ₹999 charged, with the tax base reverse-computed onto the invoice. The free plan carries no tax line at all.
 
@@ -8651,7 +8651,7 @@ The done-for-you offering: the Hire Adda team sources candidates against the emp
 
 The moment an Assisted Hiring payment is confirmed, the platform automatically raises the internal sourcing request against that order, so the delivery team sees the brief without anyone re-keying it. That auto-creation is protected against duplication: the same order can only ever produce one request, however many payment confirmations arrive.
 
-#### HireAdda Vendor Connect — ₹199 per month
+#### Hire Adda Vendor Connect — ₹199 per month
 
 Vendor Connect is not a separate account type. It is a capability layered onto an ordinary employer account, turning that account into a recruitment partner that receives hiring requirements from other companies.
 
@@ -16722,7 +16722,7 @@ The whole catalogue is re-seedable on every deployment. Seeding matches on the p
 | CV Pro                  | Employers, Talent Vault | One-time | ₹3,999         | 30 days           | Highlighted, "Recommended"          |
 | CV Enterprise           | Employers, sales-led    | Custom   | Quote-driven   | Negotiated        | "Custom", cannot be bought directly |
 | Assisted Hiring         | Employers, done-for-you | One-time | ₹1,499         | 7 days            | —                                   |
-| HireAdda Vendor Connect | Recruitment vendors     | Monthly  | ₹199 per month | 30 days per cycle | Auto-renewing subscription          |
+| Hire Adda Vendor Connect | Recruitment vendors     | Monthly  | ₹199 per month | 30 days per cycle | Auto-renewing subscription          |
 
 Every paid plan carries 18% GST inclusive in the advertised price. The free plan carries a zero rate, because there is nothing to tax.
 
@@ -16768,7 +16768,7 @@ A done-for-you service package rather than a self-serve tool. It includes a requ
 
 When payment on an Assisted Hiring order succeeds, the assisted-hiring request is created automatically from the order — the operations team sees the brief in their queue without anyone re-keying it. The creation is protected against duplication, so a repeated payment notification cannot produce two briefs for one purchase.
 
-#### HireAdda Vendor Connect — ₹199 per month
+#### Hire Adda Vendor Connect — ₹199 per month
 
 The only true subscription in the catalogue. It is a capability added to an employer account rather than a separate account type: a vendor is an employer who holds this plan. It includes access to the vendor lead feed, client matching, a public vendor listing, priority leads, WhatsApp support, and thirty days of validity per cycle.
 

@@ -963,7 +963,7 @@ const PLANS: CreatePlanInput[] = [
   // ===========================================================
   {
     code: 'VENDOR_CONNECT',
-    name: 'HireAdda Vendor Connect',
+    name: 'Hire Adda Vendor Connect',
     slug: 'vendor-connect',
     category: PlanCategory.VENDOR_CONNECT,
     // Every 15 days (22 Nov 2026; ₹199 a month before): a CUSTOM cycle is

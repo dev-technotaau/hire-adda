@@ -325,7 +325,7 @@ export default function PlanCard({
           variant={isCurrentPlan && !canBuyAgain ? 'outline' : isSelected ? 'primary' : 'outline'}
           size="lg"
           // Labels are `Buy <plan name>` / `Upgrade to <plan name>`, so a long
-          // plan name ("HireAdda Vendor Connect") can exceed one line in a
+          // plan name ("Hire Adda Vendor Connect") can exceed one line in a
           // narrow column. `size="lg"` pins h-12, which crams a wrapped label
           // against the button edges — so swap to an auto height with a 3rem
           // floor and balanced wrapping. The button grows a line instead of

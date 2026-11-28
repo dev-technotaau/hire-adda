@@ -33,7 +33,7 @@ import { createSubscription, isRecurringPlan } from '../subscription.service';
 const VENDOR_CONNECT = {
   id: 'plan-vc',
   code: 'VENDOR_CONNECT',
-  name: 'HireAdda Vendor Connect',
+  name: 'Hire Adda Vendor Connect',
   slug: 'vendor-connect',
   category: 'VENDOR_CONNECT',
   billingCycle: 'CUSTOM',

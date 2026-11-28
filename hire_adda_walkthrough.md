@@ -10780,7 +10780,7 @@ Seeded by `backend/src/scripts/seed-plans.ts` (idempotent upsert by `code`). All
 | `CVDB_PRO`        | CV Pro                  | `EMPLOYER_CV_DATABASE`          | `ONE_TIME` | ₹3 999 (399 900 p)                | 30 days  | highlighted, "Recommended"              |
 | `CVDB_ENTERPRISE` | CV Enterprise           | `EMPLOYER_CV_ENTERPRISE_CUSTOM` | `CUSTOM`   | quote-driven (`basePricePaise` 0) | null     | "Custom", `isCustom`, `requiresQuote`   |
 | `ASSIST_HIRING`   | Assisted Hiring         | `EMPLOYER_ASSISTED_HIRING`      | `ONE_TIME` | ₹1 499 (149 900 p)                | 7 days   | —                                       |
-| `VENDOR_CONNECT`  | HireAdda Vendor Connect | `VENDOR_CONNECT`                | `CUSTOM`   | ₹499 every 15 days (49 900 p)     | 15 days  | auto-renewing subscription, 30 connects |
+| `VENDOR_CONNECT`  | Hire Adda Vendor Connect | `VENDOR_CONNECT`                | `CUSTOM`   | ₹499 every 15 days (49 900 p)     | 15 days  | auto-renewing subscription, 30 connects |
 
 **`CAND_PREMIUM` — candidate.** Features: `feature.candidate_ai_resume_premium`, `feature.candidate_verified_badge`, `feature.candidate_profile_boost` (countable 7), `feature.whatsapp_priority`, `feature.candidate_top_visibility`. Resource: `BOOST_DAYS × 7` with `perPeriodReset: false`.
 
@@ -18373,7 +18373,7 @@ hires for itself and recruits for others uses a single account, and the vendor s
 | Field              | Value                                                                                        |
 | ------------------ | -------------------------------------------------------------------------------------------- |
 | `code`             | `VENDOR_CONNECT`                                                                             |
-| `name`             | HireAdda Vendor Connect                                                                      |
+| `name`             | Hire Adda Vendor Connect                                                                      |
 | `slug`             | `vendor-connect`                                                                             |
 | `category`         | `PlanCategory.VENDOR_CONNECT`                                                                |
 | `billingCycle`     | `CUSTOM` — a 15-day recurring cycle (`isRecurringPlan`, Razorpay daily ×15)                  |

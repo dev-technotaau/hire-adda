@@ -1443,7 +1443,12 @@ export default function CandidateSearchPage() {
         // and spends its CV unlocks on them, above the CV Database offer
         // (22 Nov 2026; before, a note pointed to each job's page)
         aboveUpgrade={
-          <JobMatchesFinder upgradeHref="/pricing/employer?from=cv_db_access#employer_cv_database" />
+          <JobMatchesFinder
+            upgradeHref="/pricing/employer?from=cv_db_access#employer_cv_database"
+            // The page owns rankForJob (it mirrors its filters into the address)
+            pickedJobId={filters.rankForJob ?? ''}
+            onPickJob={(jobId) => handleFilterChange('rankForJob', jobId || undefined)}
+          />
         }
       >
         <div className="space-y-6">

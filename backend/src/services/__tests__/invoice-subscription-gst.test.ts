@@ -43,7 +43,7 @@ import { issueInvoiceForSubscriptionCycle, registerInvoicePdfEnqueuer } from '..
 
 const PLAN = {
   id: 'plan-vc',
-  name: 'HireAdda Vendor Connect',
+  name: 'Hire Adda Vendor Connect',
   hsnCode: '998314',
   gstRatePercent: 18,
   currency: 'INR',

@@ -102,11 +102,12 @@ async function main() {
   );
 }
 
+// Disconnects either way; the chain ends in catch (promise/catch-or-return)
 main()
+  .finally(() => disconnectPrisma())
   .catch((err) => {
     logger.error('Recalculating profile scores failed', {
       err: err instanceof Error ? err.message : err,
     });
     process.exitCode = 1;
-  })
-  .finally(() => disconnectPrisma());
+  });
