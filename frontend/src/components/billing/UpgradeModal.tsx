@@ -40,11 +40,11 @@ const UPGRADE_PRESETS: Record<string, UpgradeMeta> = {
     planName: 'Candidate Premium',
     pricePaise: 19_900,
     priceLabel: '₹199 / month',
-    title: 'Unlock 4 premium resume templates',
+    title: 'Unlock the Premium Resume Builder',
     subtitle:
-      'Choose from Modern, Executive, Minimal and Tech templates — designed to get more recruiter callbacks.',
+      'All 15 templates and full design control: any colour, every font, fine-tuned spacing, up to 5 versions aimed at different roles.',
     bullets: [
-      '5 stunning resume templates (vs. 1 on free)',
+      'All 15 resume templates (2 on free), with full design control',
       'Verified Badge on your profile and search results',
       '7 days of Profile Boost — appear at the top',
       'Top visibility in recruiter searches',
@@ -62,7 +62,7 @@ const UPGRADE_PRESETS: Record<string, UpgradeMeta> = {
       'The free plan includes one AI resume parse a month. Premium gives you five, so every new version of your resume can fill your profile.',
     bullets: [
       '5 AI resume parses a month (vs. 1 on free)',
-      '5 premium resume templates',
+      'All 15 resume templates & full design control',
       'Verified Badge on your profile',
       '7 days of Profile Boost',
       'Recruiter contact when shortlisted + Call / WhatsApp HR',
@@ -80,7 +80,7 @@ const UPGRADE_PRESETS: Record<string, UpgradeMeta> = {
       'Stand out to recruiters. The Verified badge shows on your profile once your ID is verified: verifying is free, and if your ID is already verified, the badge shows as soon as you upgrade.',
     bullets: [
       'Verified badge shown to every recruiter, once your ID is verified',
-      '5 premium resume templates',
+      'All 15 resume templates & full design control',
       '7 days of Profile Boost',
       'Top visibility in candidate search',
       'Recruiter contact when shortlisted + Call / WhatsApp HR',
@@ -99,7 +99,7 @@ const UPGRADE_PRESETS: Record<string, UpgradeMeta> = {
       '7 days Profile Boost included',
       'Verified Badge on every listing',
       'Top visibility in search results',
-      '5 premium resume templates',
+      'All 15 resume templates & full design control',
       'Recruiter contact when shortlisted + Call / WhatsApp HR',
       'Priority WhatsApp support',
     ],
@@ -150,7 +150,7 @@ const UPGRADE_PRESETS: Record<string, UpgradeMeta> = {
       'Top of recruiter search results',
       'Verified Badge for instant trust',
       '7 days Profile Boost',
-      '5 premium resume templates',
+      'All 15 resume templates & full design control',
       'Recruiter contact when shortlisted + Call / WhatsApp HR',
       'Priority WhatsApp support',
     ],
@@ -187,6 +187,92 @@ const UPGRADE_PRESETS: Record<string, UpgradeMeta> = {
       'Match Coach on every job',
       'Your priorities in every list you see',
       'Top visibility in recruiter searches',
+      'Verified Badge and 7 days of Profile Boost',
+    ],
+  },
+  // Stage features (27 Nov 2026; docs/candidate-career-stage/STAGE-FEATURES.md §9.1)
+  'feature.candidate_stage_alerts': {
+    planCode: 'CAND_PREMIUM',
+    planName: 'Candidate Premium',
+    pricePaise: 19_900,
+    priceLabel: '₹199 / month',
+    title: 'Alerts for your stage',
+    subtitle:
+      'Hear when a walk-in drive opens near you, a job takes your notice period, or a new job is open to your degree and batch.',
+    bullets: [
+      'Walk-in drives near you, with the date and venue',
+      'Jobs that accept your notice period, counted from your last working day',
+      'New jobs open to your degree, field of study or batch',
+      'In the app, by push, email and WhatsApp, your quiet hours kept',
+      'Instant alerts for jobs that fit you 70% or more',
+      'Verified Badge and 7 days of Profile Boost',
+    ],
+  },
+  'feature.candidate_pay_insights': {
+    planCode: 'CAND_PREMIUM',
+    planName: 'Candidate Premium',
+    pricePaise: 19_900,
+    priceLabel: '₹199 / month',
+    title: 'Know what your role pays',
+    subtitle:
+      'What jobs in your role and level pay in your city and across India, by company size, and where your own pay sits.',
+    bullets: [
+      'Pay by city and across India, from jobs that state it',
+      'Pay by company size',
+      'Where your current or expected pay sits',
+      'On jobs with pay: how it compares with your current CTC',
+      'Next-level roles you’re close to',
+      'Verified Badge and 7 days of Profile Boost',
+    ],
+  },
+  'feature.candidate_career_toolkit': {
+    planCode: 'CAND_PREMIUM',
+    planName: 'Candidate Premium',
+    pricePaise: 19_900,
+    priceLabel: '₹199 / month',
+    title: 'Plan your next move',
+    subtitle:
+      'How each job’s pay compares with your current CTC, the next-level roles you’re one step from, and your standing among applicants at your level.',
+    bullets: [
+      'Pay against your current CTC on jobs that show pay',
+      'Next-level roles you’re close to, and the step that gets you there',
+      'Your standing among applicants with similar years',
+      'An anonymous profile until you accept an employer',
+      'Instant alerts for jobs that fit you 70% or more',
+      'Verified Badge and 7 days of Profile Boost',
+    ],
+  },
+  'feature.candidate_fresher_toolkit': {
+    planCode: 'CAND_PREMIUM',
+    planName: 'Candidate Premium',
+    pricePaise: 19_900,
+    priceLabel: '₹199 / month',
+    title: 'Land your first job',
+    subtitle:
+      'The skills that open the most jobs for you, a project to prove each one, your standing among freshers, and interview prep for a first job.',
+    bullets: [
+      'The one skill that opens the most entry-level jobs near you',
+      'A project brief for each missing skill, and the resume line once done',
+      'Your standing among freshers who applied',
+      'Common questions for your role and the HR round, and a "tell me about yourself" draft',
+      'Instant alerts for jobs that fit you 70% or more',
+      'Verified Badge and 7 days of Profile Boost',
+    ],
+  },
+  'feature.candidate_anonymous_profile': {
+    planCode: 'CAND_PREMIUM',
+    planName: 'Candidate Premium',
+    pricePaise: 19_900,
+    priceLabel: '₹199 / month',
+    title: 'Search without being seen',
+    subtitle:
+      'Employers see your experience and skills, not your name, photo or current company, until you accept their request to connect.',
+    bullets: [
+      'Name, photo, current company and contact details hidden from employers',
+      'Employers ask to connect; you choose who sees you',
+      'Employers you applied to still see you, as before',
+      'Hide your profile from your current employer too',
+      'Instant alerts for jobs that fit you 70% or more',
       'Verified Badge and 7 days of Profile Boost',
     ],
   },
@@ -573,20 +659,20 @@ const UPGRADE_PRESETS: Record<string, UpgradeMeta> = {
     ],
   },
 
-  // ─── Assisted Hiring (₹1 499 / 7d) ───────────────────────────
+  // ─── Assisted Hiring (priced per quote since 27 Nov 2026) ───
   'feature.assisted_hiring': {
     planCode: 'ASSIST_HIRING',
     planName: 'Assisted Hiring',
-    pricePaise: 1_49_900,
-    priceLabel: '₹1 499 one-time',
-    title: 'Let our team find matching CVs for you',
+    pricePaise: 0,
+    priceLabel: 'Priced to your roles',
+    title: 'Let our team find candidates for you',
     subtitle:
-      'Tell us the role — we source 4-5 vetted matching CVs and email them to you within 7 days. No need to search yourself.',
+      'Tell us the roles you are hiring for, how many people and at what level. We price it to your need and deliver screened, matched candidates for every role on Hire Adda.',
     bullets: [
-      'Requirement discussion call with our team',
-      '4-5 matching CVs delivered to your inbox',
-      'Job post setup assistance',
-      'Fast candidate sourcing',
+      'Requirement discussion call with a specialist',
+      'Matched candidates for every role, by vacancy',
+      'Candidates from Hire Adda and beyond, with their CVs',
+      'Export every candidate, or all CVs as one ZIP',
       'WhatsApp support throughout',
     ],
   },
@@ -603,7 +689,7 @@ const UPGRADE_PRESETS: Record<string, UpgradeMeta> = {
     bullets: [
       'Priority WhatsApp support — under 30 min replies',
       'Verified Badge on your profile',
-      '5 premium resume templates',
+      'All 15 resume templates & full design control',
       '7 days Profile Boost',
       'Top visibility in recruiter searches',
       'Recruiter contact when shortlisted + Call / WhatsApp HR',
@@ -743,9 +829,12 @@ function UpgradeModalContent({
   const checkoutHref =
     planCode === 'CVDB_ENTERPRISE'
       ? ROUTES.BILLING.QUOTE
-      : holdsOtherPaidInCategory
-        ? `/billing/upgrade/${encodeURIComponent(planCode)}`
-        : ROUTES.BILLING.CHECKOUT(planCode);
+      : // Priced per quote (27 Nov 2026): its own form, never an upgrade
+        planCode === 'ASSIST_HIRING'
+        ? '/billing/quote/assisted-hiring'
+        : holdsOtherPaidInCategory
+          ? `/billing/upgrade/${encodeURIComponent(planCode)}`
+          : ROUTES.BILLING.CHECKOUT(planCode);
   // "View all plans" → role-scoped pricing surface
   // (/pricing/candidate or /pricing/employer based on the logged-in
   // user's role; vendors / unauthenticated fall back to /pricing).
@@ -841,6 +930,11 @@ function UpgradeModalContent({
                 {planCode === 'CVDB_ENTERPRISE' ? (
                   <>
                     <Headset className="mr-1.5 h-4 w-4" /> Talk to sales
+                  </>
+                ) : planCode === 'ASSIST_HIRING' ? (
+                  <>
+                    <Headset className="mr-1.5 h-4 w-4" /> Get a quote
+                    <ArrowRight className="ml-1.5 h-4 w-4" />
                   </>
                 ) : (
                   <>

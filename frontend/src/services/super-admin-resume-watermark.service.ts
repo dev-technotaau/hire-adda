@@ -12,7 +12,25 @@ import type {
 
 const A = API.SUPER_ADMIN;
 
+/** The download behind a CV's footer reference (backend cv-trace.service traceReference) */
+export interface CvTrace {
+  reference: string;
+  at: string;
+  /** dashboard, bulk, api, link */
+  channel: string;
+  stamped: boolean;
+  company: { id: string; name: string; slug: string | null } | null;
+  downloadedBy: { id: string; name: string | null; email: string } | null;
+  candidate: { userId: string; profileId: string | null; name: string | null };
+  application: { id: string; jobId: string | null; jobTitle: string | null } | null;
+}
+
 export const resumeWatermarkService = {
+  // ── tracing a CV's footer reference ──
+  async traceCv(reference: string): Promise<ApiResponse<CvTrace>> {
+    return (await api.get(A.RESUME_WM_TRACE(reference))).data;
+  },
+
   // ── watermark config ──
   async getConfig(): Promise<ApiResponse<WatermarkConfig>> {
     return (await api.get(A.RESUME_WM_CONFIG)).data;

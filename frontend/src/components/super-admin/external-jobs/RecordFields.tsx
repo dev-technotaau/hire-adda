@@ -6,7 +6,9 @@ import {
   EXPERIENCE_LEVEL_LABELS,
   FUNCTIONAL_AREA_LABELS,
   JOB_TYPE_LABELS,
+  NOTICE_PERIOD_PREFERENCE_LABELS,
   SALARY_TYPE_LABELS,
+  SPECIFIC_DEGREE_LABELS,
   WORK_MODE_LABELS,
 } from '@/constants/enums';
 import type { EditableField } from '@/types/external-jobs';
@@ -19,7 +21,19 @@ import DatePicker from '@/components/ui/DatePicker';
  * takes. An edited field is locked: syncs never overwrite it.
  */
 
-type FieldKind = 'text' | 'longtext' | 'list' | 'bool' | 'int' | 'money' | 'date' | 'enum';
+type FieldKind =
+  | 'text'
+  | 'longtext'
+  | 'list'
+  | 'bool'
+  | 'int'
+  | 'money'
+  | 'date'
+  | 'enum'
+  /** Several of a fixed set (chips) */
+  | 'enumlist'
+  /** Years, comma-separated */
+  | 'years';
 
 export const FIELD_SPECS: Record<
   EditableField,
@@ -49,13 +63,31 @@ export const FIELD_SPECS: Record<
   skillsRequired: { label: 'Skills', kind: 'list' },
   expiresAt: { label: 'Expires on', kind: 'date' },
   numberOfOpenings: { label: 'Openings', kind: 'int' },
+  specificDegrees: { label: 'Degrees', kind: 'enumlist', options: SPECIFIC_DEGREE_LABELS },
+  degreeSpecializations: { label: 'Fields of study', kind: 'list' },
+  eligibleBatches: { label: 'Batches (years of passing)', kind: 'years' },
+  noticePeriodPreference: {
+    label: 'Notice periods accepted',
+    kind: 'enumlist',
+    options: NOTICE_PERIOD_PREFERENCE_LABELS,
+  },
+  isWalkIn: { label: 'Walk-in drive', kind: 'bool' },
+  walkInStartDate: { label: 'Walk-in from', kind: 'date' },
+  walkInEndDate: { label: 'Walk-in until', kind: 'date' },
+  walkInTime: { label: 'Walk-in time', kind: 'text' },
+  walkInVenue: { label: 'Walk-in venue', kind: 'text' },
 };
+
+/** Walk-in days are dates, not deadlines: midnight UTC, as the description's reading stores them. */
+const DAY_FIELDS = new Set<EditableField>(['walkInStartDate', 'walkInEndDate']);
 
 /** The text an input shows for a stored value. */
 export function fieldText(field: EditableField, value: unknown): string {
   if (value === null || value === undefined) return '';
   const kind = FIELD_SPECS[field].kind;
-  if (kind === 'list') return Array.isArray(value) ? value.join(', ') : String(value);
+  if (kind === 'list' || kind === 'enumlist' || kind === 'years') {
+    return Array.isArray(value) ? value.join(', ') : String(value);
+  }
   if (kind === 'bool') return value ? 'yes' : 'no';
   if (kind === 'date') return String(value).slice(0, 10);
   return String(value);
@@ -65,13 +97,24 @@ export function fieldText(field: EditableField, value: unknown): string {
 export function fieldValue(field: EditableField, text: string): unknown {
   const kind = FIELD_SPECS[field].kind;
   const t = text.trim();
-  if (t === '') return undefined;
+  // A list or date a person emptied is cleared (only changed fields are sent).
+  if (t === '') {
+    if (kind === 'list' || kind === 'enumlist' || kind === 'years') return [];
+    if (kind === 'date') return null;
+    return undefined;
+  }
   switch (kind) {
     case 'list':
+    case 'enumlist':
       return t
         .split(/[\n,]+/)
         .map((s) => s.trim())
         .filter(Boolean);
+    case 'years':
+      return t
+        .split(/[\n,\s]+/)
+        .map((s) => Number(s.trim()))
+        .filter((y) => Number.isInteger(y) && y >= 1990 && y <= 2100);
     case 'bool':
       return t === 'yes';
     case 'int': {
@@ -83,7 +126,9 @@ export function fieldValue(field: EditableField, text: string): unknown {
       return Number.isFinite(n) ? n : undefined;
     }
     case 'date':
-      return new Date(`${t}T23:59:59+05:30`).toISOString();
+      return DAY_FIELDS.has(field)
+        ? new Date(`${t}T00:00:00.000Z`).toISOString()
+        : new Date(`${t}T23:59:59+05:30`).toISOString();
     case 'text':
       return field === 'currency' ? t.toUpperCase().slice(0, 3) : t;
     default:
@@ -166,15 +211,48 @@ export function FieldInput({
         />
       );
     case 'list':
+    case 'years':
       return (
         <input
           className={inputCls}
           disabled={disabled}
-          placeholder="Comma-separated"
+          placeholder={spec.kind === 'years' ? 'e.g. 2025, 2026' : 'Comma-separated'}
+          inputMode={spec.kind === 'years' ? 'numeric' : undefined}
           value={text}
           onChange={(e) => onChange(e.target.value)}
         />
       );
+    case 'enumlist': {
+      const chosen = text
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      return (
+        <div className="flex flex-wrap gap-1.5">
+          {Object.entries(spec.options ?? {}).map(([value, label]) => {
+            const on = chosen.includes(value);
+            return (
+              <button
+                key={value}
+                type="button"
+                disabled={disabled}
+                aria-pressed={on}
+                onClick={() =>
+                  onChange((on ? chosen.filter((c) => c !== value) : [...chosen, value]).join(', '))
+                }
+                className={`rounded-full border px-2.5 py-1 text-xs transition-colors disabled:opacity-60 ${
+                  on
+                    ? 'border-primary bg-primary/10 text-primary'
+                    : 'hover:border-primary/50 border-[var(--border)] text-[var(--text-muted)]'
+                }`}
+              >
+                {label}
+              </button>
+            );
+          })}
+        </div>
+      );
+    }
     default:
       return (
         <input

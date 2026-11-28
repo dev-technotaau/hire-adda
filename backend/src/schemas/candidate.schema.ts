@@ -215,6 +215,14 @@ export const updateCandidateProfileSchema = z.object({
       // Career Preferences
       noticePeriod: z.nativeEnum(NoticePeriod, { error: 'Invalid notice period' }).optional(),
       servingNoticePeriod: z.boolean().optional(),
+      // Serving notice: the last day at their current job (STAGE-FEATURES E4)
+      lastWorkingDay: z
+        .string()
+        .date()
+        .or(z.string().datetime())
+        .nullable()
+        .optional()
+        .transform((v) => (v === undefined ? undefined : v === null ? null : new Date(v))),
       workStatus: z.nativeEnum(WorkStatus, { error: 'Invalid work status' }).optional(),
       preferredJobType: z.array(z.nativeEnum(JobType, { error: 'Invalid job type' })).optional(),
       preferredWorkMode: z.array(z.nativeEnum(WorkMode, { error: 'Invalid work mode' })).optional(),

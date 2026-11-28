@@ -714,6 +714,7 @@ import assistedHiringRoutes from './routes/assisted-hiring.routes';
 import superAdminAssistedHiringRoutes from './routes/super-admin-assisted-hiring.routes';
 import superAdminCuratedRoutes from './routes/super-admin-curated.routes';
 import superAdminResumeWatermarkRoutes from './routes/super-admin-resume-watermark.routes';
+import superAdminCareerStageRoutes from './routes/super-admin-career-stage.routes';
 import superAdminCandidateDataRoutes from './routes/super-admin-candidate-data.routes';
 import superAdminResumeInsightsRoutes from './routes/super-admin-resume-insights.routes';
 import superAdminSearchInsightsRoutes from './routes/super-admin-search-insights.routes';
@@ -822,6 +823,8 @@ apiV1Router.use('/assisted-hiring', assistedHiringRoutes);
 apiV1Router.use('/super-admin/assisted-hiring', superAdminAssistedHiringRoutes);
 apiV1Router.use('/super-admin/curated-listings', superAdminCuratedRoutes);
 apiV1Router.use('/super-admin/resume-watermark', superAdminResumeWatermarkRoutes);
+// Career content and the career-stage features' settings (STAGE-FEATURES.md §9.2)
+apiV1Router.use('/super-admin/career-stage', superAdminCareerStageRoutes);
 apiV1Router.use('/super-admin/candidate-data', superAdminCandidateDataRoutes);
 apiV1Router.use('/super-admin/resume-insights', superAdminResumeInsightsRoutes);
 apiV1Router.use('/super-admin/search-insights', superAdminSearchInsightsRoutes);

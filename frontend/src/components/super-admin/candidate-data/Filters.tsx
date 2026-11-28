@@ -9,7 +9,13 @@ import TagField from '@/components/super-admin/candidate-data/TagField';
 import type { CandidateFilters, CandidateSort, DeskOptions } from '@/types/candidate-data';
 import DatePicker from '@/components/ui/DatePicker';
 
-type Flag = 'relocate' | 'servingNotice' | 'hasCv' | 'emailVerified' | 'mobileVerified';
+type Flag =
+  | 'relocate'
+  | 'servingNotice'
+  | 'anonymous'
+  | 'hasCv'
+  | 'emailVerified'
+  | 'mobileVerified';
 type Many =
   | 'experienceLevels'
   | 'noticePeriods'
@@ -28,6 +34,7 @@ const FLAGS: Array<{ key: Flag; label: string }> = [
   { key: 'hasCv', label: 'Has a CV' },
   { key: 'relocate', label: 'Willing to relocate' },
   { key: 'servingNotice', label: 'Serving notice' },
+  { key: 'anonymous', label: 'Anonymous to employers' },
   { key: 'emailVerified', label: 'Email verified' },
   { key: 'mobileVerified', label: 'Mobile verified' },
 ];
@@ -223,6 +230,19 @@ export default function Filters({ options, value, onChange, sort, onSort, open, 
               />
             </div>
           </div>
+          <Select
+            label="Career stage"
+            options={[
+              { value: '', label: 'Anyone' },
+              { value: 'FRESHER', label: 'Freshers & students' },
+              { value: 'EXPERIENCED', label: 'Experienced (any level)' },
+              { value: 'UNSET', label: 'Not chosen yet' },
+            ]}
+            value={value.careerStage ?? ''}
+            onChange={(v) =>
+              set('careerStage', (v || undefined) as CandidateFilters['careerStage'])
+            }
+          />
           {many('experienceLevels', 'Experience level')}
           {many('noticePeriods', 'Notice period')}
           {many('openToWork', 'Open to work')}

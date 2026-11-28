@@ -2,14 +2,14 @@
 
 <!-- Generated from backend/src/audit/registry-actions.ts by `npm run audit:catalogue` (in backend/). Do not edit by hand: a test fails when this is out of date. -->
 
-Every action Hire Adda writes to its audit trail: 962 in all. Each one's category decides how long its entries are kept (by default; the audit log settings can change it, and a legal hold keeps entries longer), and its severity how the audit page and the alerts treat it. How the trail works: [infra/AUDIT-RUNBOOK.md](../infra/AUDIT-RUNBOOK.md).
+Every action Hire Adda writes to its audit trail: 983 in all. Each one's category decides how long its entries are kept (by default; the audit log settings can change it, and a legal hold keeps entries longer), and its severity how the audit page and the alerts treat it. How the trail works: [infra/AUDIT-RUNBOOK.md](../infra/AUDIT-RUNBOOK.md).
 
 | Category     | Kept    | Actions |
 | ------------ | ------- | ------: |
 | Security     | 8 years |     178 |
-| Admin        | 8 years |     581 |
-| Finance      | 8 years |      85 |
-| User actions | 3 years |     104 |
+| Admin        | 8 years |     591 |
+| Finance      | 8 years |      86 |
+| User actions | 3 years |     114 |
 | Data access  | 1 year  |      14 |
 
 ## Security
@@ -205,6 +205,7 @@ Kept 8 years (LONG).
 | ------------------------------------- | ---------------------------------------------------------------------------- | -------- |
 | `ADD_MODERATION_KEYWORD`              | Add moderation keyword                                                       | INFO     |
 | `ADD_OFF_PLATFORM_RESUMES`            | Add off platform resumes                                                     | INFO     |
+| `ADMIN_CANDIDATE_ANONYMOUS_SET`       | Staff turned a candidate’s anonymous profile on or off                       | NOTICE   |
 | `ADMIN_CANDIDATE_RESUME_DELETE`       | Staff deleted a candidate’s resume                                           | WARNING  |
 | `ADMIN_CANDIDATE_RESUME_UPLOAD`       | Staff uploaded a candidate’s resume                                          | NOTICE   |
 | `ADMIN_COMPANY_COVER_REMOVE`          | Staff removed a company’s cover image                                        | INFO     |
@@ -240,6 +241,9 @@ Kept 8 years (LONG).
 | `ASSISTED_HIRING_PROFILE_ADDED`       | Assisted Hiring: Profile Shortlisted                                         | INFO     |
 | `ASSISTED_HIRING_PROFILE_REMOVED`     | Assisted Hiring: Profile Removed                                             | WARNING  |
 | `ASSISTED_HIRING_PROFILE_UPDATED`     | Assisted Hiring: Profile Edited                                              | NOTICE   |
+| `ASSISTED_HIRING_ROLE_ADDED`          | Assisted Hiring: Role Added                                                  | INFO     |
+| `ASSISTED_HIRING_ROLE_REMOVED`        | Assisted Hiring: Role Removed                                                | WARNING  |
+| `ASSISTED_HIRING_ROLE_UPDATED`        | Assisted Hiring: Role Edited                                                 | NOTICE   |
 | `ASSISTED_HIRING_SETTINGS_UPDATED`    | Assisted Hiring: Settings Changed                                            | NOTICE   |
 | `ASSISTED_HIRING_SOURCING_STARTED`    | Assisted Hiring: Sourcing Started                                            | INFO     |
 | `ASSISTED_HIRING_UNASSIGNED`          | Assisted Hiring: Unassigned                                                  | INFO     |
@@ -278,6 +282,11 @@ Kept 8 years (LONG).
 | `CANCEL_MANDATE`                      | Cancel mandate                                                               | WARNING  |
 | `CANDIDATE_DATA_CVS_EXPORTED`         | Candidate CVs downloaded in a bundle                                         | WARNING  |
 | `CANDIDATE_DATA_EXPORTED`             | Candidate data exported                                                      | WARNING  |
+| `CAREER_CONTENT_CREATE`               | Career content written                                                       | INFO     |
+| `CAREER_CONTENT_DELETE`               | Career content deleted                                                       | NOTICE   |
+| `CAREER_CONTENT_LOAD_DRAFTS`          | Hire Adda’s career content drafts loaded                                     | INFO     |
+| `CAREER_CONTENT_STATUS`               | Career content approved, archived or taken back                              | NOTICE   |
+| `CAREER_CONTENT_UPDATE`               | Career content edited                                                        | INFO     |
 | `COMPANY_ALIAS_ADD`                   | Company alias add                                                            | INFO     |
 | `COMPANY_ALIAS_REMOVE`                | Company alias remove                                                         | WARNING  |
 | `COMPANY_BRANDING_REFETCH`            | Company branding refetch                                                     | INFO     |
@@ -529,6 +538,7 @@ Kept 8 years (LONG).
 | `REPLAY_WEBHOOK_EVENT`                | Replay webhook event                                                         | INFO     |
 | `RESUME_INSIGHTS_EXPORTED`            | Resume builder or parsing activity exported                                  | NOTICE   |
 | `RESUME_WATERMARK_BULK_DOWNLOAD`      | Resumes downloaded in bulk                                                   | WARNING  |
+| `STAGE_SETTINGS_UPDATE`               | Career-stage settings changed                                                | NOTICE   |
 | `SUGGESTION_APPROVE`                  | Suggestion approved                                                          | INFO     |
 | `SUGGESTION_BULK`                     | Suggestions changed in bulk                                                  | NOTICE   |
 | `SUGGESTION_CREATE`                   | Suggestion added                                                             | INFO     |
@@ -862,6 +872,7 @@ Kept 8 years (LONG).
 | `SCHEDULE_DOWNGRADE`                      | Schedule downgrade                                                  | INFO     |
 | `SET_DEFAULT_BILLING_ADDRESS`             | Set default billing address                                         | NOTICE   |
 | `SET_DEFAULT_PAYMENT_METHOD`              | Set default payment method                                          | NOTICE   |
+| `SUBMIT_ASSISTED_HIRING_QUOTE`            | Assisted Hiring quote submitted                                     | INFO     |
 | `SUBMIT_QUOTE_REQUEST`                    | Submit quote request                                                | INFO     |
 | `SUBSCRIPTION_HISTORY`                    | Subscription history                                                | INFO     |
 | `SYNC_SETTLEMENTS`                        | Sync settlements                                                    | INFO     |
@@ -881,112 +892,122 @@ Kept 8 years (LONG).
 
 Kept 3 years (STANDARD).
 
-| Action                                  | What it records                                            | Severity |
-| --------------------------------------- | ---------------------------------------------------------- | -------- |
-| `APPLICATION_SELECT`                    | Application Select                                         | INFO     |
-| `APPLICATION_SHORTLIST`                 | Application Shortlist                                      | INFO     |
-| `APPLICATION_STATUS_UPDATE`             | Application status changed                                 | NOTICE   |
-| `APPLICATION_SUBMIT`                    | Applied to a job                                           | INFO     |
-| `APPLICATION_WITHDRAW`                  | Application withdrawn                                      | INFO     |
-| `ASSISTED_HIRING_CALL_PREFERENCES_SET`  | Assisted hiring call preferences set                       | INFO     |
-| `ASSISTED_HIRING_CLOSE`                 | Assisted hiring close                                      | NOTICE   |
-| `ASSISTED_HIRING_EMPLOYER_BRIEF_UPDATE` | Assisted hiring brief updated by the employer              | INFO     |
-| `ASSISTED_HIRING_EMPLOYER_MESSAGE`      | Assisted hiring message from the employer                  | INFO     |
-| `ASSISTED_HIRING_MORE_PROFILES_REQUEST` | Assisted hiring more profiles request                      | INFO     |
-| `ASSISTED_HIRING_PROFILE_FEEDBACK`      | Assisted hiring profile feedback                           | INFO     |
-| `ASSISTED_HIRING_RATE`                  | Assisted hiring rate                                       | INFO     |
-| `CANDIDATE_LIST_ADD`                    | Candidates added to a list                                 | INFO     |
-| `CANDIDATE_LIST_CREATE`                 | Candidate list create                                      | INFO     |
-| `CANDIDATE_LIST_DELETE`                 | Candidate list delete                                      | NOTICE   |
-| `CANDIDATE_LIST_NOTES_UPDATE`           | Candidate list notes update                                | INFO     |
-| `CANDIDATE_LIST_REMOVE`                 | Candidate removed from a list                              | INFO     |
-| `CANDIDATE_LIST_UPDATE`                 | Candidate list update                                      | INFO     |
-| `COMPANY_COVER_REMOVE`                  | Company cover remove                                       | INFO     |
-| `COMPANY_COVER_UPLOAD`                  | Company cover upload                                       | INFO     |
-| `COMPANY_JOIN_REQUEST_EXPIRED`          | Request to join a company expired                          | INFO     |
-| `COMPANY_LOGO_REMOVE`                   | Company logo remove                                        | INFO     |
-| `COMPANY_LOGO_UPLOAD`                   | Company logo upload                                        | INFO     |
-| `COMPANY_OFFICE_PHOTO_ADD`              | Office photo added                                         | INFO     |
-| `COMPANY_OFFICE_PHOTO_EDIT`             | Office photo caption edited                                | INFO     |
-| `COMPANY_OFFICE_PHOTO_REMOVE`           | Office photo removed                                       | INFO     |
-| `COMPANY_OFFICE_PHOTO_REORDER`          | Office photos reordered                                    | INFO     |
-| `COMPANY_REVIEW_DELETE`                 | Company review deleted                                     | NOTICE   |
-| `COMPANY_REVIEW_EMPLOYER_REPORT`        | Company review reported by the employer                    | NOTICE   |
-| `COMPANY_REVIEW_REPORT`                 | Company review reported                                    | NOTICE   |
-| `COMPANY_REVIEW_SUBMIT`                 | Company review submitted                                   | INFO     |
-| `COMPANY_REVIEW_VOTE`                   | Company review voted on                                    | INFO     |
-| `CONTACT_MESSAGE_SUBMIT`                | Contact form sent                                          | INFO     |
-| `DEVICE_PUSH_TOKEN_REGISTER`            | Push device registered                                     | INFO     |
-| `DEVICE_PUSH_TOKEN_REMOVE`              | Push device removed                                        | INFO     |
-| `DEVICE_WEB_PUSH_SUBSCRIBE`             | Browser notifications on                                   | INFO     |
-| `DEVICE_WEB_PUSH_UNSUBSCRIBE`           | Browser notifications off                                  | INFO     |
-| `EXTERNAL_JOB_APPLICATION_TRACK`        | External job application marked                            | INFO     |
-| `EXTERNAL_JOB_REPORT`                   | External job reported                                      | NOTICE   |
-| `FOLLOW_COMPANY`                        | Company followed                                           | INFO     |
-| `HIRING_ENQUIRY_SUBMIT`                 | Hiring enquiry sent                                        | INFO     |
-| `JOB_ALERT_CREATE`                      | Job alert create                                           | INFO     |
-| `JOB_ALERT_DELETE`                      | Job alert delete                                           | INFO     |
-| `JOB_ALERT_UPDATE`                      | Job alert update                                           | INFO     |
-| `JOB_CLOSE`                             | Job Close                                                  | INFO     |
-| `JOB_CREATE`                            | Job Create                                                 | INFO     |
-| `JOB_EXPIRED`                           | Job closed at its closing date                             | INFO     |
-| `JOB_HR_CONTACT_REVEAL`                 | HR contact reveal (refused)                                | NOTICE   |
-| `JOB_HR_CONTACT_REVEALED`               | HR Number Revealed                                         | NOTICE   |
-| `JOB_OFFLINE_HIRES_UPDATE`              | Job offline hires update                                   | INFO     |
-| `JOB_PUBLISHED_ON_SCHEDULE`             | Job published at its scheduled time                        | INFO     |
-| `JOB_REVIEW_AUTO_APPROVED`              | Job went live without review: its company was verified     | INFO     |
-| `JOB_REVIEW_WITHDRAW`                   | Job taken back from review by the employer                 | INFO     |
-| `JOB_SAVE_TOGGLE`                       | Job saved or unsaved                                       | INFO     |
-| `JOB_SENT_TO_REVIEW`                    | Scheduled job sent for review: its company is not verified | INFO     |
-| `JOB_TEMPLATE_CREATE`                   | Job template create                                        | INFO     |
-| `JOB_TEMPLATE_DELETE`                   | Job template delete                                        | INFO     |
-| `JOB_TEMPLATE_UPDATE`                   | Job template update                                        | INFO     |
-| `JOB_UPDATE`                            | Job Update                                                 | NOTICE   |
-| `PROFILE_AVATAR_REMOVE`                 | Profile photo removed                                      | INFO     |
-| `PROFILE_AVATAR_UPLOAD`                 | Profile photo uploaded                                     | INFO     |
-| `PROFILE_UPDATE`                        | Profile Update                                             | NOTICE   |
-| `RESUME_DELETE`                         | Resume delete                                              | WARNING  |
-| `RESUME_PARSE`                          | Resume parsed                                              | INFO     |
-| `RESUME_UPLOAD`                         | Resume Upload                                              | NOTICE   |
-| `RESUME_USE_GENERATED`                  | Generated resume chosen                                    | INFO     |
-| `REVIEW_FRAUD_FLAG`                     | Review fraud flag                                          | WARNING  |
-| `SAVED_CANDIDATES_BULK_REMOVE`          | Saved candidates removed in bulk                           | INFO     |
-| `SAVED_CANDIDATES_BULK_SAVE`            | Candidates saved in bulk                                   | INFO     |
-| `SAVED_CANDIDATE_NOTES_UPDATE`          | Saved candidate notes update                               | INFO     |
-| `SAVED_CANDIDATE_TOGGLE`                | Saved candidate toggle                                     | INFO     |
-| `SAVED_SEARCH_CREATE`                   | Saved search create                                        | INFO     |
-| `SAVED_SEARCH_DELETE`                   | Saved search delete                                        | INFO     |
-| `SAVED_SEARCH_UPDATE`                   | Saved search update                                        | INFO     |
-| `TEAM_PREFERENCES_UPDATE`               | Team notification preferences changed                      | INFO     |
-| `TICKET_CLOSE`                          | Support ticket closed                                      | INFO     |
-| `TICKET_CLOSED_AUTOMATICALLY`           | Ticket closed automatically                                | INFO     |
-| `TICKET_CREATE`                         | Support ticket opened                                      | INFO     |
-| `TICKET_MESSAGE_ADD`                    | Support ticket message                                     | INFO     |
-| `TICKET_REOPEN`                         | Support ticket reopened                                    | INFO     |
-| `TICKET_SATISFACTION`                   | Support ticket rated                                       | INFO     |
-| `UNFOLLOW_COMPANY`                      | Company unfollowed                                         | INFO     |
-| `VENDOR_EMPLOYER_CONNECT`               | Employer contact unlock (vendor)                           | NOTICE   |
-| `VENDOR_EMPLOYER_CONNECTED`             | Vendor connected with an employer                          | NOTICE   |
-| `VENDOR_HIRE_OUTCOME`                   | Vendor: Hire Recorded / Answered                           | INFO     |
-| `VENDOR_HIRE_RESTORE`                   | Vendor: Recorded Hire Restored                             | NOTICE   |
-| `VENDOR_HIRE_VOID`                      | Vendor: Recorded Hire Removed                              | WARNING  |
-| `VENDOR_JOB_CONTACT_REVEAL`             | Job contact revealed (vendor)                              | NOTICE   |
-| `VENDOR_JOB_CONTACT_REVEALED`           | Vendor job contact revealed                                | INFO     |
-| `VENDOR_JOB_SAVE`                       | Vendor job save                                            | INFO     |
-| `VENDOR_JOB_UNSAVE`                     | Vendor job unsave                                          | INFO     |
-| `VENDOR_LEADS_MATCH_SEND`               | Vendor leads match send                                    | INFO     |
-| `VENDOR_LEAD_EXPIRED`                   | Vendor lead expired unanswered                             | INFO     |
-| `VENDOR_LEAD_RESPOND`                   | Vendor lead respond                                        | INFO     |
-| `VENDOR_LEAD_SEND`                      | Vendor lead send                                           | INFO     |
-| `VENDOR_LOGO_UPLOAD`                    | Vendor logo upload                                         | INFO     |
-| `VENDOR_PROFILE_UPSERT`                 | Vendor profile upsert                                      | INFO     |
-| `VENDOR_REVIEW_DELETE`                  | Vendor review delete                                       | WARNING  |
-| `VENDOR_REVIEW_UPSERT`                  | Vendor review upsert                                       | INFO     |
-| `VENDOR_VERIFY`                         | Vendor verify                                              | INFO     |
-| `VENDOR_VISIBILITY`                     | Vendor visibility                                          | INFO     |
-| `VENDOR_VISIBILITY_SET`                 | Vendor visibility set                                      | INFO     |
-| `VERIFICATION_REQUEST`                  | Verification requested                                     | INFO     |
-| `VERIFICATION_RESUBMIT`                 | Verification resubmitted                                   | INFO     |
+| Action                                       | What it records                                            | Severity |
+| -------------------------------------------- | ---------------------------------------------------------- | -------- |
+| `APPLICATION_SELECT`                         | Application Select                                         | INFO     |
+| `APPLICATION_SHORTLIST`                      | Application Shortlist                                      | INFO     |
+| `APPLICATION_STATUS_UPDATE`                  | Application status changed                                 | NOTICE   |
+| `APPLICATION_SUBMIT`                         | Applied to a job                                           | INFO     |
+| `APPLICATION_WITHDRAW`                       | Application withdrawn                                      | INFO     |
+| `ASSISTED_HIRING_CALL_PREFERENCES_SET`       | Assisted hiring call preferences set                       | INFO     |
+| `ASSISTED_HIRING_CLOSE`                      | Assisted hiring close                                      | NOTICE   |
+| `ASSISTED_HIRING_EMPLOYER_BRIEF_UPDATE`      | Assisted hiring brief updated by the employer              | INFO     |
+| `ASSISTED_HIRING_EMPLOYER_MESSAGE`           | Assisted hiring message from the employer                  | INFO     |
+| `ASSISTED_HIRING_EMPLOYER_ROLE_BRIEF_UPDATE` | Assisted hiring role's brief updated by the employer       | INFO     |
+| `ASSISTED_HIRING_MORE_PROFILES_REQUEST`      | Assisted hiring more profiles request                      | INFO     |
+| `ASSISTED_HIRING_PROFILE_FEEDBACK`           | Assisted hiring profile feedback                           | INFO     |
+| `ASSISTED_HIRING_RATE`                       | Assisted hiring rate                                       | INFO     |
+| `CANDIDATE_ANONYMOUS_SET`                    | Anonymous profile turned on or off                         | NOTICE   |
+| `CANDIDATE_LIST_ADD`                         | Candidates added to a list                                 | INFO     |
+| `CANDIDATE_LIST_CREATE`                      | Candidate list create                                      | INFO     |
+| `CANDIDATE_LIST_DELETE`                      | Candidate list delete                                      | NOTICE   |
+| `CANDIDATE_LIST_NOTES_UPDATE`                | Candidate list notes update                                | INFO     |
+| `CANDIDATE_LIST_REMOVE`                      | Candidate removed from a list                              | INFO     |
+| `CANDIDATE_LIST_UPDATE`                      | Candidate list update                                      | INFO     |
+| `COMPANY_COVER_REMOVE`                       | Company cover remove                                       | INFO     |
+| `COMPANY_COVER_UPLOAD`                       | Company cover upload                                       | INFO     |
+| `COMPANY_JOIN_REQUEST_EXPIRED`               | Request to join a company expired                          | INFO     |
+| `COMPANY_LOGO_REMOVE`                        | Company logo remove                                        | INFO     |
+| `COMPANY_LOGO_UPLOAD`                        | Company logo upload                                        | INFO     |
+| `COMPANY_OFFICE_PHOTO_ADD`                   | Office photo added                                         | INFO     |
+| `COMPANY_OFFICE_PHOTO_EDIT`                  | Office photo caption edited                                | INFO     |
+| `COMPANY_OFFICE_PHOTO_REMOVE`                | Office photo removed                                       | INFO     |
+| `COMPANY_OFFICE_PHOTO_REORDER`               | Office photos reordered                                    | INFO     |
+| `COMPANY_REVIEW_DELETE`                      | Company review deleted                                     | NOTICE   |
+| `COMPANY_REVIEW_EMPLOYER_REPORT`             | Company review reported by the employer                    | NOTICE   |
+| `COMPANY_REVIEW_REPORT`                      | Company review reported                                    | NOTICE   |
+| `COMPANY_REVIEW_SUBMIT`                      | Company review submitted                                   | INFO     |
+| `COMPANY_REVIEW_VOTE`                        | Company review voted on                                    | INFO     |
+| `CONNECT_REQUEST_CREATE`                     | Employer asked an anonymous candidate to connect           | INFO     |
+| `CONNECT_REQUEST_RESPOND`                    | Candidate accepted or declined a request to connect        | NOTICE   |
+| `CONNECT_REQUEST_WITHDRAW`                   | Employer withdrew a request to connect                     | INFO     |
+| `CONTACT_MESSAGE_SUBMIT`                     | Contact form sent                                          | INFO     |
+| `DEVICE_PUSH_TOKEN_REGISTER`                 | Push device registered                                     | INFO     |
+| `DEVICE_PUSH_TOKEN_REMOVE`                   | Push device removed                                        | INFO     |
+| `DEVICE_WEB_PUSH_SUBSCRIBE`                  | Browser notifications on                                   | INFO     |
+| `DEVICE_WEB_PUSH_UNSUBSCRIBE`                | Browser notifications off                                  | INFO     |
+| `EXTERNAL_JOB_APPLICATION_TRACK`             | External job application marked                            | INFO     |
+| `EXTERNAL_JOB_REPORT`                        | External job reported                                      | NOTICE   |
+| `FOLLOW_COMPANY`                             | Company followed                                           | INFO     |
+| `HIRING_ENQUIRY_SUBMIT`                      | Hiring enquiry sent                                        | INFO     |
+| `JOB_ALERT_CREATE`                           | Job alert create                                           | INFO     |
+| `JOB_ALERT_DELETE`                           | Job alert delete                                           | INFO     |
+| `JOB_ALERT_STAGE_SET`                        | Stage alerts turned on or off                              | INFO     |
+| `JOB_ALERT_UPDATE`                           | Job alert update                                           | INFO     |
+| `JOB_CLOSE`                                  | Job Close                                                  | INFO     |
+| `JOB_CREATE`                                 | Job Create                                                 | INFO     |
+| `JOB_EXPIRED`                                | Job closed at its closing date                             | INFO     |
+| `JOB_HR_CONTACT_REVEAL`                      | HR contact reveal (refused)                                | NOTICE   |
+| `JOB_HR_CONTACT_REVEALED`                    | HR Number Revealed                                         | NOTICE   |
+| `JOB_OFFLINE_HIRES_UPDATE`                   | Job offline hires update                                   | INFO     |
+| `JOB_PUBLISHED_ON_SCHEDULE`                  | Job published at its scheduled time                        | INFO     |
+| `JOB_REVIEW_AUTO_APPROVED`                   | Job went live without review: its company was verified     | INFO     |
+| `JOB_REVIEW_WITHDRAW`                        | Job taken back from review by the employer                 | INFO     |
+| `JOB_SAVE_TOGGLE`                            | Job saved or unsaved                                       | INFO     |
+| `JOB_SENT_TO_REVIEW`                         | Scheduled job sent for review: its company is not verified | INFO     |
+| `JOB_TEMPLATE_CREATE`                        | Job template create                                        | INFO     |
+| `JOB_TEMPLATE_DELETE`                        | Job template delete                                        | INFO     |
+| `JOB_TEMPLATE_UPDATE`                        | Job template update                                        | INFO     |
+| `JOB_UPDATE`                                 | Job Update                                                 | NOTICE   |
+| `PROFILE_AVATAR_REMOVE`                      | Profile photo removed                                      | INFO     |
+| `PROFILE_AVATAR_UPLOAD`                      | Profile photo uploaded                                     | INFO     |
+| `PROFILE_UPDATE`                             | Profile Update                                             | NOTICE   |
+| `RESUME_DELETE`                              | Resume delete                                              | WARNING  |
+| `RESUME_DESIGN_CREATE`                       | Resume version created                                     | INFO     |
+| `RESUME_DESIGN_DELETE`                       | Resume version deleted                                     | INFO     |
+| `RESUME_GENERATE`                            | Resume PDF made                                            | INFO     |
+| `RESUME_PARSE`                               | Resume parsed                                              | INFO     |
+| `RESUME_PDF_REMOVE`                          | Resume version PDF removed                                 | INFO     |
+| `RESUME_UPLOAD`                              | Resume Upload                                              | NOTICE   |
+| `RESUME_USE_GENERATED`                       | Generated resume chosen                                    | INFO     |
+| `REVIEW_FRAUD_FLAG`                          | Review fraud flag                                          | WARNING  |
+| `SAVED_CANDIDATES_BULK_REMOVE`               | Saved candidates removed in bulk                           | INFO     |
+| `SAVED_CANDIDATES_BULK_SAVE`                 | Candidates saved in bulk                                   | INFO     |
+| `SAVED_CANDIDATE_NOTES_UPDATE`               | Saved candidate notes update                               | INFO     |
+| `SAVED_CANDIDATE_TOGGLE`                     | Saved candidate toggle                                     | INFO     |
+| `SAVED_SEARCH_CREATE`                        | Saved search create                                        | INFO     |
+| `SAVED_SEARCH_DELETE`                        | Saved search delete                                        | INFO     |
+| `SAVED_SEARCH_UPDATE`                        | Saved search update                                        | INFO     |
+| `TEAM_PREFERENCES_UPDATE`                    | Team notification preferences changed                      | INFO     |
+| `TICKET_CLOSE`                               | Support ticket closed                                      | INFO     |
+| `TICKET_CLOSED_AUTOMATICALLY`                | Ticket closed automatically                                | INFO     |
+| `TICKET_CREATE`                              | Support ticket opened                                      | INFO     |
+| `TICKET_MESSAGE_ADD`                         | Support ticket message                                     | INFO     |
+| `TICKET_REOPEN`                              | Support ticket reopened                                    | INFO     |
+| `TICKET_SATISFACTION`                        | Support ticket rated                                       | INFO     |
+| `UNFOLLOW_COMPANY`                           | Company unfollowed                                         | INFO     |
+| `VENDOR_EMPLOYER_CONNECT`                    | Employer contact unlock (vendor)                           | NOTICE   |
+| `VENDOR_EMPLOYER_CONNECTED`                  | Vendor connected with an employer                          | NOTICE   |
+| `VENDOR_HIRE_OUTCOME`                        | Vendor: Hire Recorded / Answered                           | INFO     |
+| `VENDOR_HIRE_RESTORE`                        | Vendor: Recorded Hire Restored                             | NOTICE   |
+| `VENDOR_HIRE_VOID`                           | Vendor: Recorded Hire Removed                              | WARNING  |
+| `VENDOR_JOB_CONTACT_REVEAL`                  | Job contact revealed (vendor)                              | NOTICE   |
+| `VENDOR_JOB_CONTACT_REVEALED`                | Vendor job contact revealed                                | INFO     |
+| `VENDOR_JOB_SAVE`                            | Vendor job save                                            | INFO     |
+| `VENDOR_JOB_UNSAVE`                          | Vendor job unsave                                          | INFO     |
+| `VENDOR_LEADS_MATCH_SEND`                    | Vendor leads match send                                    | INFO     |
+| `VENDOR_LEAD_EXPIRED`                        | Vendor lead expired unanswered                             | INFO     |
+| `VENDOR_LEAD_RESPOND`                        | Vendor lead respond                                        | INFO     |
+| `VENDOR_LEAD_SEND`                           | Vendor lead send                                           | INFO     |
+| `VENDOR_LOGO_UPLOAD`                         | Vendor logo upload                                         | INFO     |
+| `VENDOR_PROFILE_UPSERT`                      | Vendor profile upsert                                      | INFO     |
+| `VENDOR_REVIEW_DELETE`                       | Vendor review delete                                       | WARNING  |
+| `VENDOR_REVIEW_UPSERT`                       | Vendor review upsert                                       | INFO     |
+| `VENDOR_VERIFY`                              | Vendor verify                                              | INFO     |
+| `VENDOR_VISIBILITY`                          | Vendor visibility                                          | INFO     |
+| `VENDOR_VISIBILITY_SET`                      | Vendor visibility set                                      | INFO     |
+| `VERIFICATION_REQUEST`                       | Verification requested                                     | INFO     |
+| `VERIFICATION_RESUBMIT`                      | Verification resubmitted                                   | INFO     |
 
 ## Data access
 

@@ -360,12 +360,18 @@ export interface ListFollowersInput {
   employerUserId: string;
   page?: number;
   limit?: number;
-  /** Free-text search — first/last name + email + headline. */
+  /** Free-text search — first/last name + headline (never the email: see listFollowers). */
   q?: string;
   /** Sort key — defaults to most-recently-followed. */
   sort?: 'recent' | 'name';
 }
 
+/**
+ * The company's followers, for its Followers page. Never their email address
+ * (28 Nov 2026, the owner): following a company isn't sharing a contact, which
+ * an employer gets by a CV unlock or the candidate's application. The search
+ * doesn't read the email either, so typing an address can't confirm whose it is.
+ */
 export async function listFollowers(input: ListFollowersInput) {
   const limit = Math.min(input.limit ?? 20, 50);
   const page = Math.max(input.page ?? 1, 1);
@@ -382,9 +388,15 @@ export async function listFollowers(input: ListFollowersInput) {
       ? {
           user: {
             OR: [
-              { firstName: { contains: q, mode: 'insensitive' } },
-              { lastName: { contains: q, mode: 'insensitive' } },
-              { email: { contains: q, mode: 'insensitive' } },
+              // A name never finds an anonymous follower
+              // (anonymous-profile.service.ts; STAGE-FEATURES EP4)
+              {
+                NOT: { candidateProfile: { is: { anonymousToEmployers: true } } },
+                OR: [
+                  { firstName: { contains: q, mode: 'insensitive' } },
+                  { lastName: { contains: q, mode: 'insensitive' } },
+                ],
+              },
               { candidateProfile: { headline: { contains: q, mode: 'insensitive' } } },
             ],
           },
@@ -406,7 +418,6 @@ export async function listFollowers(input: ListFollowersInput) {
             id: true,
             firstName: true,
             lastName: true,
-            email: true,
             avatar: true,
             candidateProfile: {
               select: {
@@ -427,11 +438,36 @@ export async function listFollowers(input: ListFollowersInput) {
     prisma.companyFollow.count({ where }),
   ]);
 
+  // Anonymous followers the company may not see: the stand-in, no photo or
+  // current company (anonymous-profile.service.ts)
+  const { hiddenCandidates, withoutCompany } = await import('./anonymous-profile.service');
+  const hidden = await hiddenCandidates(
+    input.employerUserId,
+    items.map((row) => row.user.id)
+  );
   return {
-    items: items.map((row) => ({
-      followedAt: row.createdAt,
-      user: row.user,
-    })),
+    items: items.map((row) => {
+      const h = hidden.get(row.user.id);
+      if (!h) return { followedAt: row.createdAt, user: row.user };
+      const profile = row.user.candidateProfile;
+      return {
+        followedAt: row.createdAt,
+        user: {
+          ...row.user,
+          firstName: h.label,
+          lastName: '',
+          avatar: null,
+          candidateProfile: profile
+            ? {
+                ...profile,
+                headline: withoutCompany(profile.headline, profile.currentCompany) as string | null,
+                currentCompany: null,
+              }
+            : profile,
+          anonymous: { label: h.label },
+        },
+      };
+    }),
     pagination: {
       page,
       limit,
@@ -461,14 +497,19 @@ async function notifyEmployerOfNewFollower(
     }),
     prisma.user.findUnique({
       where: { id: followerUserId },
-      select: { firstName: true, lastName: true, avatar: true, email: true },
+      select: { firstName: true, lastName: true, avatar: true },
     }),
   ]);
   // An unclaimed company (external jobs) has no owner to tell.
   if (!company?.userId || !follower) return;
 
-  const followerName =
-    [follower.firstName, follower.lastName].filter(Boolean).join(' ').trim() || 'A candidate';
+  // An anonymous follower the company may not see: never their name
+  // (anonymous-profile.service.ts; STAGE-FEATURES EP4)
+  const { hiddenCandidates } = await import('./anonymous-profile.service');
+  const hidden = (await hiddenCandidates(company.userId, [followerUserId])).get(followerUserId);
+  const followerName = hidden
+    ? 'A candidate'
+    : [follower.firstName, follower.lastName].filter(Boolean).join(' ').trim() || 'A candidate';
 
   // 1. In-app notification — persisted to DB + auto-emitted via the
   //    in-app worker's generic 'notification' Socket.IO event so the
@@ -494,13 +535,21 @@ async function notifyEmployerOfNewFollower(
     const io = getIO();
     io.to(`user:${company.userId}`).emit('company:follower:added', {
       companyId,
-      follower: {
-        id: followerUserId,
-        firstName: follower.firstName,
-        lastName: follower.lastName,
-        email: follower.email,
-        avatar: follower.avatar,
-      },
+      follower: hidden
+        ? {
+            id: followerUserId,
+            firstName: hidden.label,
+            lastName: '',
+            avatar: null,
+            anonymous: { label: hidden.label },
+          }
+        : {
+            id: followerUserId,
+            firstName: follower.firstName,
+            lastName: follower.lastName,
+            // Never the email (listFollowers)
+            avatar: follower.avatar,
+          },
       followedAt: new Date().toISOString(),
     });
   } catch {

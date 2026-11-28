@@ -1,5 +1,6 @@
 'use client';
 
+import InternshipSuggestion from '@/components/candidate/career/InternshipSuggestion';
 import { useState } from 'react';
 import Card from '@/components/ui/Card';
 import Input from '@/components/ui/Input';
@@ -24,7 +25,14 @@ function toSelectOptions(labels: Record<string, string>): SelectOption[] {
   return Object.entries(labels).map(([value, label]) => ({ value, label }));
 }
 
-export default function PreferencesSection({ form, updateField }: ProfileSectionProps) {
+export default function PreferencesSection({
+  form,
+  updateField,
+  fresher = false,
+}: ProfileSectionProps & {
+  /** A fresher: internships are suggested beside the job types (27 Nov 2026) */
+  fresher?: boolean;
+}) {
   const [locationInput, setLocationInput] = useState('');
   const [industryInput, setIndustryInput] = useState('');
   const [roleCatInput, setRoleCatInput] = useState('');
@@ -62,16 +70,29 @@ export default function PreferencesSection({ form, updateField }: ProfileSection
       <Card header={<h2 className="text-lg font-semibold text-[var(--text)]">Job Preferences</h2>}>
         <div className="space-y-4">
           <div className="grid gap-4 sm:grid-cols-3">
-            <Select
-              label="Preferred Job Types"
-              options={toSelectOptions(JOB_TYPE_LABELS)}
-              value={form.preferredJobType || []}
-              onChange={(v) =>
-                updateField('preferredJobType', v as UpdateCandidateRequest['preferredJobType'])
-              }
-              multiple
-              placeholder="Select job types"
-            />
+            <div>
+              <Select
+                label="Preferred Job Types"
+                options={toSelectOptions(JOB_TYPE_LABELS)}
+                value={form.preferredJobType || []}
+                onChange={(v) =>
+                  updateField('preferredJobType', v as UpdateCandidateRequest['preferredJobType'])
+                }
+                multiple
+                placeholder="Select job types"
+              />
+              {fresher && (
+                <InternshipSuggestion
+                  types={form.preferredJobType}
+                  onAdd={() =>
+                    updateField('preferredJobType', [
+                      ...(form.preferredJobType || []),
+                      'INTERNSHIP',
+                    ] as UpdateCandidateRequest['preferredJobType'])
+                  }
+                />
+              )}
+            </div>
             <Select
               label="Preferred Work Mode"
               options={toSelectOptions(WORK_MODE_LABELS)}
@@ -336,6 +357,19 @@ export default function PreferencesSection({ form, updateField }: ProfileSection
               }}
               helperText="These companies won't see your profile in search"
             />
+            {/* Keep the search from the current employer in one step (STAGE-FEATURES E2) */}
+            {form.currentCompany?.trim() &&
+              !(form.blockedCompanies || []).some(
+                (c) => c.trim().toLowerCase() === form.currentCompany!.trim().toLowerCase(),
+              ) && (
+                <button
+                  type="button"
+                  onClick={() => addTagItem('blockedCompanies', form.currentCompany!.trim())}
+                  className="text-primary mt-2 cursor-pointer text-xs font-medium hover:underline"
+                >
+                  + Hide from my current employer ({form.currentCompany.trim()})
+                </button>
+              )}
             <div className="mt-2 flex flex-wrap gap-1.5">
               {(form.blockedCompanies || []).map((c) => (
                 <Tag

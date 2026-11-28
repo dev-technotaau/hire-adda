@@ -4,11 +4,16 @@ import { protect } from '../middleware/auth';
 import { restrictTo } from '../middleware/rbac';
 import { requireTeamPermission } from '../middleware/team-permission';
 import { multipartJson } from '../middleware/multipart-json';
-import { assistedHiringActionLimiter, assistedHiringCvLimiter } from '../middleware/rate-limit';
+import {
+  assistedHiringActionLimiter,
+  assistedHiringCvLimiter,
+  assistedHiringZipLimiter,
+} from '../middleware/rate-limit';
 import { validate } from '../validators/validate';
 import {
   callPreferencesBodySchema,
   closeBodySchema,
+  exportQuerySchema,
   feedbackBodySchema,
   messageBodySchema,
   moreBodySchema,
@@ -16,6 +21,8 @@ import {
   rateBodySchema,
   requestIdParamsSchema,
   requirementBodySchema,
+  roleBriefBodySchema,
+  roleParamsSchema,
 } from '../schemas/assisted-hiring.schema';
 import * as ctrl from '../controllers/assisted-hiring.controller';
 import { audit } from '../middleware/audit';
@@ -29,14 +36,17 @@ import { audit } from '../middleware/audit';
  *   GET   /summary                           any request, and the one in progress
  *   GET   /me                                older clients: the latest request
  *   GET   /:id                               one request (delivered profiles, history)
- *   PATCH /:id/requirement                   the brief (until delivery)
+ *   PATCH /:id/requirement                   the brief (a one-role request; until delivery)
+ *   PATCH /:id/roles/:roleId/brief           one role's brief (until its candidates are delivered)
  *   PUT   /:id/call-preferences              up to three suggested call times
  *   POST  /:id/messages                      a message to the team
  *   PATCH /:id/profiles/:profileId/feedback  Interested / Not a fit / Hired
- *   POST  /:id/more                          ask once for more profiles
- *   POST  /:id/close                         close a delivered request (rating optional)
+ *   POST  /:id/more                          ask once per role for more profiles
+ *   POST  /:id/close                         close once anything is delivered (rating optional)
  *   POST  /:id/rating                        rate a closed request
  *   GET   /:id/profiles/:profileId/cv        a delivered CV (stamped)
+ *   GET   /:id/export/candidates.csv         the delivered candidates (?roleId= one role's)
+ *   GET   /:id/export/cvs.zip                their CVs, stamped (?roleId= one role's)
  *   GET   /:id/calendar.ics                  the booked call
  *
  * Text bodies are multipart `payload` fields (middleware/multipart-json);
@@ -63,6 +73,15 @@ router.patch(
   validate({ params: requestIdParamsSchema, body: requirementBodySchema }),
   audit('ASSISTED_HIRING_EMPLOYER_BRIEF_UPDATE', 'AssistedHiringRequest'),
   ctrl.updateRequirement
+);
+// One role's brief (27 Nov 2026: a request hires for one or more roles)
+router.patch(
+  '/:id/roles/:roleId/brief',
+  assistedHiringActionLimiter,
+  multipartJson,
+  validate({ params: roleParamsSchema, body: roleBriefBodySchema }),
+  audit('ASSISTED_HIRING_EMPLOYER_ROLE_BRIEF_UPDATE', 'AssistedHiringRequest'),
+  ctrl.updateRoleBrief
 );
 router.put(
   '/:id/call-preferences',
@@ -117,6 +136,20 @@ router.get(
   assistedHiringCvLimiter,
   validate({ params: profileParamsSchema }),
   ctrl.downloadCv
+);
+// The delivered candidates to take away (27 Nov 2026): a CSV, and their CVs
+router.get(
+  '/:id/export/candidates.csv',
+  assistedHiringCvLimiter,
+  validate({ params: requestIdParamsSchema, query: exportQuerySchema }),
+  ctrl.exportCandidates
+);
+router.get(
+  '/:id/export/cvs.zip',
+  assistedHiringCvLimiter,
+  assistedHiringZipLimiter,
+  validate({ params: requestIdParamsSchema, query: exportQuerySchema }),
+  ctrl.exportCvs
 );
 router.get('/:id/calendar.ics', params, ctrl.calendar);
 

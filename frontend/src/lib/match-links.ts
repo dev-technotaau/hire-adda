@@ -20,10 +20,12 @@ const SECTION_OF: Record<ProfileSection, string> = {
   skills: 'skills',
   roles: 'preferences',
   locations: 'preferences',
-  salary: 'preferences',
+  // Expected salary and the notice period are under Experience (27 Nov 2026:
+  // these went to Preferences, which doesn't have them)
+  salary: 'experience',
   jobTypes: 'preferences',
   workModes: 'preferences',
-  notice: 'preferences',
+  notice: 'experience',
   shift: 'preferences',
   languages: 'languages',
   licence: 'personal',
@@ -32,11 +34,26 @@ const SECTION_OF: Record<ProfileSection, string> = {
 };
 
 /** Where on the profile to make a step. */
-export function profileHref(section?: ProfileSection): string {
-  return section ? `/candidate/profile?section=${SECTION_OF[section]}` : '/candidate/profile';
+export function profileHref(section?: ProfileSection, focus?: string): string {
+  if (!section) return '/candidate/profile';
+  return `/candidate/profile?section=${SECTION_OF[section]}${focus ? `&focus=${encodeURIComponent(focus)}` : ''}`;
 }
 
 /** How a standing among applicants reads. */
+/** "Top 25% of freshers who applied", by match (STAGE-FEATURES FP3, EP3) */
+export function peerStandingText(peers: NonNullable<ApplicantStanding['peers']>): string | null {
+  if (peers.tooFew || !peers.band) return null;
+  const share =
+    peers.band === 'TOP_10'
+      ? 'Top 10%'
+      : peers.band === 'TOP_25'
+        ? 'Top 25%'
+        : peers.band === 'TOP_50'
+          ? 'Top half'
+          : 'Lower half';
+  return `${share} of ${peers.label} who applied`;
+}
+
 export function standingText(standing: ApplicantStanding): string {
   if (standing.tooFew || !standing.band) return 'Too few applicants to compare yet';
   switch (standing.band) {

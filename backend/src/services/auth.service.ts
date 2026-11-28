@@ -1375,6 +1375,14 @@ export const verifyMobile = async (mobileNumber: string, otp: string): Promise<v
 
   logger.info(`Mobile verified: ${mobileNumber}`);
 
+  // Quotes an employer sent as a guest with this number become theirs
+  // (27 Nov 2026; never throws)
+  if (user.role === 'EMPLOYER') {
+    void import('./quote.service')
+      .then(({ linkGuestQuotesByPhone }) => linkGuestQuotesByPhone(user.id, mobileNumber))
+      .catch(() => {});
+  }
+
   // Fire the welcome SMS on first mobile verification (respects the SMS flag).
 };
 
@@ -1552,6 +1560,14 @@ export const confirmWhatsappOtp = async (
   });
   const verifiedNumber = whatsappNumber || user.mobileNumber;
   logger.info(`WhatsApp verified for ${verifiedNumber}`);
+
+  // Quotes an employer sent as a guest with this number become theirs
+  // (27 Nov 2026; never throws)
+  if (user.role === 'EMPLOYER' && verifiedNumber) {
+    void import('./quote.service')
+      .then(({ linkGuestQuotesByPhone }) => linkGuestQuotesByPhone(userId, verifiedNumber))
+      .catch(() => {});
+  }
 
   // Fire the WhatsApp welcome on FIRST verification only (not on number change).
   if (!user.isWhatsappVerified) sendWelcomeWhatsapp(userId).catch(() => {});
@@ -1944,6 +1960,15 @@ export const confirmChangeMobile = async (userId: string, otp: string): Promise<
   });
 
   logger.info(`Mobile changed for user ${userId} to ${user.pendingMobileNumber}`);
+
+  // Quotes an employer sent as a guest with the new number become theirs
+  // (27 Nov 2026; never throws)
+  if (user.role === 'EMPLOYER') {
+    const verified = user.pendingMobileNumber;
+    void import('./quote.service')
+      .then(({ linkGuestQuotesByPhone }) => linkGuestQuotesByPhone(userId, verified))
+      .catch(() => {});
+  }
 };
 
 export const resendChangeMobileOtp = async (userId: string): Promise<void> => {

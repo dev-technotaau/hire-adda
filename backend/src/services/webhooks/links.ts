@@ -58,15 +58,28 @@ function sign(payload: string): string {
   return crypto.createHmac('sha256', cvKey()).update(payload).digest('base64url');
 }
 
-/** A signed link to an application's CV, valid `CV_LINK_DAYS` days. */
+/**
+ * A signed link to an application's CV, valid `CV_LINK_DAYS` days (a
+ * webhook message's), or `ttlSeconds` (the API's 5-minute download). The
+ * link streams the CV from our API with the company's footer on it
+ * (cv-trace.service); `source` says which kind of download it was.
+ */
 export function cvLink(
   applicationId: string,
   companyId: string,
-  now = new Date()
+  now = new Date(),
+  opts: { ttlSeconds?: number; source?: 'api' | 'link' } = {}
 ): { url: string; expiresAt: string } {
-  const expires = new Date(now.getTime() + CV_LINK_DAYS * 86_400_000);
+  const expires = new Date(
+    now.getTime() + (opts.ttlSeconds ? opts.ttlSeconds * 1000 : CV_LINK_DAYS * 86_400_000)
+  );
   const payload = Buffer.from(
-    JSON.stringify({ a: applicationId, c: companyId, e: Math.floor(expires.getTime() / 1000) })
+    JSON.stringify({
+      a: applicationId,
+      c: companyId,
+      e: Math.floor(expires.getTime() / 1000),
+      ...(opts.source ? { s: opts.source } : {}),
+    })
   ).toString('base64url');
   return {
     url: apiUrl(`/api/v1/integrations/cv/${payload}.${sign(payload)}`),
@@ -77,7 +90,7 @@ export function cvLink(
 /** What a CV link's token names, when it is ours and hasn't expired. */
 export function readCvToken(
   token: string
-): { applicationId: string; companyId: string } | 'expired' | null {
+): { applicationId: string; companyId: string; source: 'api' | 'link' } | 'expired' | null {
   if (typeof token !== 'string' || token.length > 600) return null;
   const [payload, signature] = token.split('.');
   if (!payload || !signature) return null;
@@ -89,10 +102,16 @@ export function readCvToken(
       a?: unknown;
       c?: unknown;
       e?: unknown;
+      s?: unknown;
     };
     if (typeof parsed.a !== 'string' || typeof parsed.c !== 'string') return null;
     if (typeof parsed.e !== 'number' || parsed.e * 1000 < Date.now()) return 'expired';
-    return { applicationId: parsed.a, companyId: parsed.c };
+    // Links made before 26 Nov 2026 have no source: they came in webhook messages
+    return {
+      applicationId: parsed.a,
+      companyId: parsed.c,
+      source: parsed.s === 'api' ? 'api' : 'link',
+    };
   } catch {
     return null;
   }

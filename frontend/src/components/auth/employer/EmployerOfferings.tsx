@@ -45,8 +45,13 @@ const CATEGORIES: OfferingCardData[] = [
   },
   {
     title: 'Assisted Hiring',
-    description: 'Let our hiring specialists source matching CVs for your open roles.',
-    features: ['Dedicated hiring specialist', 'Hand-picked matching CVs', 'Faster shortlisting'],
+    description:
+      'Tell us the roles you are hiring for: our specialists source and screen candidates, priced to your need.',
+    features: [
+      'Dedicated hiring specialist',
+      'Screened candidates for each role',
+      'Priced by quote',
+    ],
     href: `${ROUTES.BILLING.PRICING_EMPLOYER}#employer_assisted_hiring`,
     ctaLabel: 'View plans',
     icon: Headphones,

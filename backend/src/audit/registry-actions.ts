@@ -28,6 +28,12 @@ export const AUDIT_ACTIONS: Record<string, AuditActionDef> = {
     severity: 'NOTICE',
     label: 'Staff uploaded a candidate’s resume',
   },
+  /** Staff turning a candidate's anonymous profile on or off (STAGE-FEATURES §9.2) */
+  ADMIN_CANDIDATE_ANONYMOUS_SET: {
+    category: 'ADMIN',
+    severity: 'NOTICE',
+    label: 'Staff turned a candidate’s anonymous profile on or off',
+  },
   ADMIN_COMPANY_COVER_REMOVE: {
     category: 'ADMIN',
     severity: 'INFO',
@@ -213,6 +219,12 @@ export const AUDIT_ACTIONS: Record<string, AuditActionDef> = {
     severity: 'INFO',
     label: 'Assisted hiring message from the employer',
   },
+  // A request hires for one or more roles (27 Nov 2026)
+  ASSISTED_HIRING_EMPLOYER_ROLE_BRIEF_UPDATE: {
+    category: 'USER',
+    severity: 'INFO',
+    label: "Assisted hiring role's brief updated by the employer",
+  },
   ASSISTED_HIRING_EXTENDED: {
     category: 'ADMIN',
     severity: 'INFO',
@@ -266,6 +278,21 @@ export const AUDIT_ACTIONS: Record<string, AuditActionDef> = {
     label: 'Assisted Hiring: Profile Edited',
   },
   ASSISTED_HIRING_RATE: { category: 'USER', severity: 'INFO' },
+  ASSISTED_HIRING_ROLE_ADDED: {
+    category: 'ADMIN',
+    severity: 'INFO',
+    label: 'Assisted Hiring: Role Added',
+  },
+  ASSISTED_HIRING_ROLE_REMOVED: {
+    category: 'ADMIN',
+    severity: 'WARNING',
+    label: 'Assisted Hiring: Role Removed',
+  },
+  ASSISTED_HIRING_ROLE_UPDATED: {
+    category: 'ADMIN',
+    severity: 'NOTICE',
+    label: 'Assisted Hiring: Role Edited',
+  },
   ASSISTED_HIRING_SETTINGS_UPDATED: {
     category: 'ADMIN',
     severity: 'NOTICE',
@@ -551,6 +578,12 @@ export const AUDIT_ACTIONS: Record<string, AuditActionDef> = {
   CANCEL_ORDER: { category: 'FINANCE', severity: 'WARNING' },
   CANCEL_PENDING_DOWNGRADE: { category: 'FINANCE', severity: 'WARNING' },
   CANCEL_SUBSCRIPTION: { category: 'FINANCE', severity: 'WARNING' },
+  /** Candidate Premium's anonymous profile (services/anonymous-profile.service.ts) */
+  CANDIDATE_ANONYMOUS_SET: {
+    category: 'USER',
+    severity: 'NOTICE',
+    label: 'Anonymous profile turned on or off',
+  },
   CANDIDATE_DATA_CVS_EXPORTED: {
     category: 'ADMIN',
     severity: 'WARNING',
@@ -766,6 +799,22 @@ export const AUDIT_ACTIONS: Record<string, AuditActionDef> = {
     label: 'Unclaimed company match confirmed',
   },
   COMPANY_VISIBILITY: { category: 'ADMIN', severity: 'INFO' },
+  /** Requests to connect with an anonymous candidate (anonymous-profile.service.ts) */
+  CONNECT_REQUEST_CREATE: {
+    category: 'USER',
+    severity: 'INFO',
+    label: 'Employer asked an anonymous candidate to connect',
+  },
+  CONNECT_REQUEST_RESPOND: {
+    category: 'USER',
+    severity: 'NOTICE',
+    label: 'Candidate accepted or declined a request to connect',
+  },
+  CONNECT_REQUEST_WITHDRAW: {
+    category: 'USER',
+    severity: 'INFO',
+    label: 'Employer withdrew a request to connect',
+  },
   CONSENT_GIVE: { category: 'SECURITY', severity: 'NOTICE', label: 'Consent given' },
   CONSENT_REVOKE: { category: 'SECURITY', severity: 'NOTICE', label: 'Consent withdrawn' },
   CONSUMERS_SUMMARY: {
@@ -1073,8 +1122,34 @@ export const AUDIT_ACTIONS: Record<string, AuditActionDef> = {
     severity: 'NOTICE',
     label: 'Invoice re-issued with GSTIN',
   },
+  /** Career content (STAGE-FEATURES FP2, FP4): drafted, edited, approved on the Career stage page */
+  CAREER_CONTENT_CREATE: { category: 'ADMIN', severity: 'INFO', label: 'Career content written' },
+  CAREER_CONTENT_UPDATE: { category: 'ADMIN', severity: 'INFO', label: 'Career content edited' },
+  CAREER_CONTENT_STATUS: {
+    category: 'ADMIN',
+    severity: 'NOTICE',
+    label: 'Career content approved, archived or taken back',
+  },
+  CAREER_CONTENT_DELETE: { category: 'ADMIN', severity: 'NOTICE', label: 'Career content deleted' },
+  CAREER_CONTENT_LOAD_DRAFTS: {
+    category: 'ADMIN',
+    severity: 'INFO',
+    label: 'Hire Adda’s career content drafts loaded',
+  },
+  /** The career-stage features' settings (STAGE-FEATURES §9.2) */
+  STAGE_SETTINGS_UPDATE: {
+    category: 'ADMIN',
+    severity: 'NOTICE',
+    label: 'Career-stage settings changed',
+  },
   JOB_ALERT_CREATE: { category: 'USER', severity: 'INFO' },
   JOB_ALERT_DELETE: { category: 'USER', severity: 'INFO' },
+  /** Candidate Premium's stage alerts turned on or off (services/stage-alerts.service.ts) */
+  JOB_ALERT_STAGE_SET: {
+    category: 'USER',
+    severity: 'INFO',
+    label: 'Stage alerts turned on or off',
+  },
   JOB_ALERT_UPDATE: { category: 'USER', severity: 'INFO' },
   JOB_BOARD_ACTION: { category: 'ADMIN', severity: 'INFO' },
   JOB_BOARD_BULK: {
@@ -1244,7 +1319,12 @@ export const AUDIT_ACTIONS: Record<string, AuditActionDef> = {
   // A customer asked for a past invoice to carry their GSTIN (23 Nov 2026)
   REQUEST_GST_INVOICE: { category: 'FINANCE', severity: 'INFO', label: 'GST invoice requested' },
   RESUME_DELETE: { category: 'USER', severity: 'WARNING' },
+  // The resume builder (25 Nov 2026): saved versions and PDFs made from them
+  RESUME_DESIGN_CREATE: { category: 'USER', severity: 'INFO', label: 'Resume version created' },
+  RESUME_DESIGN_DELETE: { category: 'USER', severity: 'INFO', label: 'Resume version deleted' },
+  RESUME_PDF_REMOVE: { category: 'USER', severity: 'INFO', label: 'Resume version PDF removed' },
   RESUME_DOWNLOAD: { category: 'READ', severity: 'INFO' },
+  RESUME_GENERATE: { category: 'USER', severity: 'INFO', label: 'Resume PDF made' },
   RESUME_PARSE: { category: 'USER', severity: 'INFO', label: 'Resume parsed' },
   RESUME_SUBSCRIPTION: { category: 'FINANCE', severity: 'NOTICE' },
   RESUME_INSIGHTS_EXPORTED: {
@@ -1295,6 +1375,12 @@ export const AUDIT_ACTIONS: Record<string, AuditActionDef> = {
   SESSION_TOKEN_REUSED: { category: 'SECURITY', severity: 'WARNING' },
   SET_DEFAULT_BILLING_ADDRESS: { category: 'FINANCE', severity: 'NOTICE' },
   SET_DEFAULT_PAYMENT_METHOD: { category: 'FINANCE', severity: 'NOTICE' },
+  // The Assisted Hiring quote form (27 Nov 2026; guests are not audited)
+  SUBMIT_ASSISTED_HIRING_QUOTE: {
+    category: 'FINANCE',
+    severity: 'INFO',
+    label: 'Assisted Hiring quote submitted',
+  },
   SUBMIT_QUOTE_REQUEST: { category: 'FINANCE', severity: 'INFO' },
   SUBSCRIPTION_HISTORY: { category: 'FINANCE', severity: 'INFO', label: 'Subscription history' },
   // The suggestion lists (/super-admin/suggestions, 11 Nov 2026)

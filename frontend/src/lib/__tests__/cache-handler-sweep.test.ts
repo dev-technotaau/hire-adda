@@ -1,10 +1,9 @@
 /**
- * @jest-environment node
- *
  * The pod's fetch cache is swept (cache-handler.cjs, 23 Nov 2026): Next.js
  * never removes a cached fetch, and crawlers left 479k files (7.4 GB) in each
  * pod after 3 days. Old entries go, then the oldest until the rest fit; any
- * other file in the folder stays.
+ * other file in the folder stays. (It runs in the default jsdom environment:
+ * src/test/setup.tsx mocks window, so a node environment can't load it.)
  */
 import fs from 'node:fs';
 import os from 'node:os';

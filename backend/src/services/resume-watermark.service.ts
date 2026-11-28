@@ -243,23 +243,21 @@ export async function convertDocxToPdf(buffer: Buffer): Promise<Buffer> {
     img{max-width:100%;height:auto;} a{color:#1e5caf;}
   </style></head><body>${html}</body></html>`;
 
-  const puppeteer = (await import('puppeteer')).default;
-  const browser = await puppeteer.launch({
-    args: ['--no-sandbox', '--disable-setuid-sandbox'],
-    headless: true,
-  });
-  try {
-    const page = await browser.newPage();
-    await page.setContent(fullHtml, { waitUntil: 'networkidle0' });
+  // A tab of the server's shared Chromium (utils/shared-browser.ts), which
+  // loads nothing: the file is the candidate's, and mammoth puts its pictures
+  // inside the HTML. Before 26 Nov 2026 each file launched its own Chromium
+  // with the network open.
+  const { withTab } = await import('../utils/shared-browser');
+  return withTab({ kind: 'word_to_pdf' }, async (page) => {
+    await page.setContent(fullHtml, { waitUntil: 'load', timeout: 30_000 });
     const pdf = await page.pdf({
       format: 'A4',
       printBackground: true,
       margin: { top: '20px', bottom: '20px', left: '20px', right: '20px' },
+      timeout: 30_000,
     });
     return Buffer.from(pdf);
-  } finally {
-    await browser.close();
-  }
+  });
 }
 
 function isPdf(mimeType: string, name?: string): boolean {

@@ -32,6 +32,7 @@
  * decides which subset (and which array indices) to send through.
  */
 
+import { isInternshipEntry } from '@/lib/career-stage';
 import {
   useMemo,
   useState,
@@ -1430,13 +1431,36 @@ interface ResumeParseReviewProps {
   parsedData: ParsedResumeData;
   onApplyFields: (fields: Partial<ApplyableResumeFields>) => void;
   onCancel: () => void;
+  /**
+   * The level on the profile now (27 Nov 2026): when the resume reads as the
+   * other career stage, its level starts unticked and the review says so,
+   * so applying it never switches fresher ↔ experienced without being asked
+   */
+  currentLevel?: string | null;
 }
+
+/** FRESHER or EXPERIENCED from a level, or null when there's none */
+const stageOfLevel = (level: string | null | undefined) =>
+  !level ? null : level === 'FRESHER' ? 'FRESHER' : 'EXPERIENCED';
 
 export default function ResumeParseReview({
   parsedData,
   onApplyFields,
   onCancel,
+  currentLevel,
 }: ResumeParseReviewProps) {
+  // The resume's stage against the profile's: a change is asked, never made
+  const parsedStage = stageOfLevel(parsedData.experienceLevel);
+  const profileStage = stageOfLevel(currentLevel);
+  const stageChange = parsedStage !== null && profileStage !== null && parsedStage !== profileStage;
+  // A fresher's resume with jobs that aren't internships: they come in as
+  // listed, and the stage stays fresher until the candidate switches it
+  const parsedJobs =
+    profileStage === 'FRESHER'
+      ? (parsedData.experience ?? []).filter(
+          (e) => e && !isInternshipEntry({ employmentType: e.employmentType, role: e.role }),
+        ).length
+      : 0;
   const availableSections = useMemo(
     () => SECTIONS.filter((s) => s.isAvailable(parsedData)),
     [parsedData],
@@ -1453,7 +1477,9 @@ export default function ResumeParseReview({
   // Field/item/chip-level deselections live in a single string-keyed
   // set with prefixed keys — see FieldDeselectContext comment for the
   // key format. Membership means "exclude from apply payload".
-  const [deselected, setDeselected] = useState<Set<string>>(() => new Set());
+  const [deselected, setDeselected] = useState<Set<string>>(
+    () => new Set(stageChange ? ['scalar:experienceLevel'] : []),
+  );
 
   function toggleDeselected(key: string) {
     setDeselected((prev) => {
@@ -1620,6 +1646,23 @@ export default function ResumeParseReview({
         {availableSections.length} sections extracted from your resume. Untick whole sections to
         skip them, or expand a section to untick individual fields, entries, or chips inside it.
       </p>
+      {stageChange && (
+        <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+          {parsedStage === 'EXPERIENCED'
+            ? 'Your resume reads as experienced, but your profile says student or fresher.'
+            : 'Your resume reads as a fresher’s, but your profile says you have work experience.'}{' '}
+          Your career stage stays as it is: tick “Experience level” under Professional snapshot to
+          switch.
+        </p>
+      )}
+      {parsedJobs > 0 && !(stageChange && parsedStage === 'EXPERIENCED') && (
+        <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+          Your resume lists {parsedJobs === 1 ? 'a job' : `${parsedJobs} jobs`} that{' '}
+          {parsedJobs === 1 ? 'isn’t an internship' : 'aren’t internships'}. Applying adds{' '}
+          {parsedJobs === 1 ? 'it' : 'them'} to your work history; your career stage stays fresher
+          until you switch it on your profile.
+        </p>
+      )}
 
       {/* Bulk controls */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--border)] bg-[var(--bg-secondary)] px-4 py-2.5">

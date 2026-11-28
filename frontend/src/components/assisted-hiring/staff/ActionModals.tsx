@@ -169,6 +169,54 @@ export function AssignModal({ req, onClose, onDone }: ModalProps) {
 
 // ── The brief ─────────────────────────────────────────────────────────
 
+/**
+ * The request's own contact details (27 Nov 2026): every request has roles
+ * now, each holding its brief (edited from the roles section), so the
+ * request keeps only how to reach the company and its budget.
+ */
+export function ContactModal({ req, onClose, onDone }: ModalProps) {
+  const { busy, run } = useRun({ onClose, onDone });
+  const b = req.brief;
+  const [contactPhone, setContactPhone] = useState(b.contactPhone ?? '');
+  const [budgetRange, setBudgetRange] = useState(b.budgetRange ?? '');
+  const submit = () =>
+    run(
+      () =>
+        assistedHiringService.superAdmin.updateBrief(req.id, {
+          contactPhone: contactPhone.trim() || null,
+          budgetRange: budgetRange.trim() || null,
+        }),
+      'Contact details saved',
+    );
+  return (
+    <Modal
+      isOpen
+      onClose={onClose}
+      title="Contact for the call"
+      footer={<Footer onClose={onClose} onSubmit={submit} busy={busy} label="Save" />}
+    >
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Phone for the call">
+          <input
+            className={inputCls}
+            maxLength={20}
+            value={contactPhone}
+            onChange={(e) => setContactPhone(e.target.value)}
+          />
+        </Field>
+        <Field label="Budget">
+          <input
+            className={inputCls}
+            maxLength={80}
+            value={budgetRange}
+            onChange={(e) => setBudgetRange(e.target.value)}
+          />
+        </Field>
+      </div>
+    </Modal>
+  );
+}
+
 export function BriefModal({ req, onClose, onDone }: ModalProps) {
   const { busy, run } = useRun({ onClose, onDone });
   const b = req.brief;
@@ -636,18 +684,32 @@ export function LinkJobModal({
   canPostJobs,
 }: ModalProps & { canPostJobs: boolean }) {
   const { busy, run } = useRun({ onClose, onDone });
-  const [chosen, setChosen] = useState(req.jobPost?.id ?? '');
+  // The role it is for (27 Nov 2026): one of several, or the request's only one
+  const several = req.roles.length > 1;
+  const [roleId, setRoleId] = useState(req.roles[0]?.id ?? '');
+  const role = req.roles.find((r) => r.id === roleId);
+  const current = several ? (role?.jobPost?.id ?? '') : (req.jobPost?.id ?? '');
+  const [picked, setPicked] = useState<string | null>(null);
+  const chosen = picked ?? current;
+  const setChosen = setPicked;
   const jobs = useQuery({
     queryKey: ['super-admin', 'assisted-hiring', 'jobs', req.id],
     queryFn: () => assistedHiringService.superAdmin.jobs(req.id),
   });
   const list = jobs.data ?? [];
+  const roleName = (id: string) => req.roles.find((r) => r.id === id)?.title || 'a role';
   const link = () => {
     if (!chosen) return showToast.error('Choose a job');
-    run(() => assistedHiringService.superAdmin.linkJob(req.id, chosen), 'Job linked');
+    run(
+      () => assistedHiringService.superAdmin.linkJob(req.id, chosen, several ? roleId : undefined),
+      several ? `Job linked to ${role?.title || 'the role'}` : 'Job linked',
+    );
   };
   const unlink = () =>
-    run(() => assistedHiringService.superAdmin.linkJob(req.id, null), 'Job unlinked');
+    run(
+      () => assistedHiringService.superAdmin.linkJob(req.id, null, several ? roleId : undefined),
+      'Job unlinked',
+    );
 
   return (
     <Modal
@@ -657,7 +719,7 @@ export function LinkJobModal({
       size="lg"
       footer={
         <>
-          {req.jobPost && (
+          {current && (
             <Button variant="ghost" onClick={unlink} disabled={busy}>
               Unlink
             </Button>
@@ -665,7 +727,7 @@ export function LinkJobModal({
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button onClick={link} isLoading={busy} disabled={!chosen || chosen === req.jobPost?.id}>
+          <Button onClick={link} isLoading={busy} disabled={!chosen || chosen === current}>
             Link job
           </Button>
         </>
@@ -673,8 +735,26 @@ export function LinkJobModal({
     >
       <div className="space-y-3">
         <p className="text-sm text-[var(--text-secondary)]">
-          The company&apos;s jobs. Linking tells the company the job is set up for this request.
+          The company&apos;s jobs. Linking tells the company the job is set up for this request. A
+          job post is never needed: it only brings in applicants beside the shortlist.
         </p>
+        {several && (
+          <div className="max-w-md">
+            <Select
+              label="For the role"
+              value={roleId}
+              onChange={(v) => {
+                setRoleId(v);
+                setPicked(null);
+              }}
+              clearable={false}
+              options={req.roles.map((r) => ({
+                value: r.id,
+                label: `${r.title || 'Role'}${r.jobPost ? ` · linked: ${r.jobPost.title}` : ''}`,
+              }))}
+            />
+          </div>
+        )}
         {jobs.isLoading && <Loading />}
         {jobs.error && <Notice tone="error">{errMsg(jobs.error)}</Notice>}
         {!jobs.isLoading && list.length === 0 && (
@@ -701,7 +781,11 @@ export function LinkJobModal({
                     <span className="block truncate text-sm font-medium text-[var(--text)]">
                       {j.title}
                       {j.linked && (
-                        <span className="ml-2 text-xs font-normal text-emerald-700">linked</span>
+                        <span className="ml-2 text-xs font-normal text-emerald-700">
+                          {several && j.linkedRoleIds?.length
+                            ? `linked to ${j.linkedRoleIds.map(roleName).join(', ')}`
+                            : 'linked'}
+                        </span>
                       )}
                     </span>
                     <span className="block text-xs text-[var(--text-muted)]">
@@ -716,10 +800,11 @@ export function LinkJobModal({
         )}
         {canPostJobs && (
           <Link
-            href={`${ROUTES.SUPER_ADMIN.JOB_NEW}?assistedHiring=${encodeURIComponent(req.id)}`}
+            href={`${ROUTES.SUPER_ADMIN.JOB_NEW}?assistedHiring=${encodeURIComponent(req.id)}${roleId ? `&role=${encodeURIComponent(roleId)}` : ''}`}
             className="text-primary inline-flex items-center gap-1 text-sm font-medium hover:underline"
           >
-            <Plus className="h-4 w-4" /> Post a new job for them
+            <Plus className="h-4 w-4" /> Post a new job for{' '}
+            {several ? (role?.title ?? 'this role') : 'them'}
           </Link>
         )}
       </div>

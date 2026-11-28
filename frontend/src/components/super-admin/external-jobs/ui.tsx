@@ -858,22 +858,25 @@ export function Check({
   onChange,
   label,
   indeterminate,
+  disabled,
 }: {
   checked: boolean;
   onChange: (on: boolean) => void;
   label: string;
   indeterminate?: boolean;
+  disabled?: boolean;
 }) {
   return (
     <input
       type="checkbox"
       aria-label={label}
       checked={checked}
+      disabled={disabled}
       ref={(el) => {
         if (el) el.indeterminate = Boolean(indeterminate) && !checked;
       }}
       onChange={(e) => onChange(e.target.checked)}
-      className="accent-primary h-4 w-4 cursor-pointer"
+      className="accent-primary h-4 w-4 cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
     />
   );
 }

@@ -317,10 +317,24 @@ export async function emitCvUnlocked(args: {
 export async function emitAssistedHiringDelivered(args: {
   companyId: string | null;
   employerUserId: string;
-  request: { id: string; reference: string | null; roleTitle: string | null; batch: number };
+  request: {
+    id: string;
+    reference: string | null;
+    roleTitle: string | null;
+    batch: number;
+    /** Every role has its promised candidates now (27 Nov 2026) */
+    complete?: boolean;
+  };
   requestUrl: string;
   profiles: Array<{
     id: string;
+    /** The role it is for (27 Nov 2026) */
+    roleId?: string | null;
+    role?: string | null;
+    qualification?: string | null;
+    currentCtc?: string | null;
+    /** What Hire Adda did with them before putting them forward (27 Nov 2026) */
+    screening?: string[];
     candidateName: string;
     candidateHeadline: string | null;
     candidateExperience: string | null;
@@ -346,11 +360,14 @@ export async function emitAssistedHiringDelivered(args: {
           reference: args.request.reference,
           roleTitle: args.request.roleTitle,
           batch: args.request.batch,
+          // Added 27 Nov 2026: a request hires for one or more roles
+          complete: args.request.complete ?? null,
           dashboardUrl: args.requestUrl,
         },
         // Delivered profiles come with their contact (the order paid for them)
         profiles: args.profiles.map((p) => ({
           id: p.id,
+          role: p.roleId ? { id: p.roleId, title: p.role ?? null } : null,
           name: p.candidateName,
           headline: p.candidateHeadline,
           experience: p.candidateExperience,
@@ -358,6 +375,9 @@ export async function emitAssistedHiringDelivered(args: {
           currentCompany: p.currentCompany,
           skills: p.candidateSkills.slice(0, 30),
           noticePeriod: p.noticePeriod,
+          qualification: p.qualification ?? null,
+          currentCtc: p.currentCtc ?? null,
+          screening: p.screening ?? [],
           expectedCtc: p.expectedCtc,
           contact:
             p.candidateEmail || p.candidatePhone

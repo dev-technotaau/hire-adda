@@ -6,6 +6,16 @@ import {
   AssistedHiringStatus,
 } from '@prisma/client';
 import { cleanLine, stripTags } from '../utils/rich-text';
+import {
+  CTC_BAND_KEYS,
+  EMPLOYMENT_TYPES,
+  LEVELS,
+  MAX_COMMITTED_PROFILES,
+  MAX_ROLES,
+  MAX_VACANCIES,
+  SCREENING_STEPS,
+  WORK_MODES,
+} from '../services/assisted-hiring-roles';
 
 /**
  * Assisted Hiring (/api/v1/assisted-hiring, /api/v1/super-admin/assisted-hiring).
@@ -66,6 +76,82 @@ export const profileParamsSchema = z.object({
   profileId: z.string().uuid(),
 });
 export const staffProfileParamsSchema = z.object({ profileId: z.string().uuid() });
+export const roleParamsSchema = z.object({ id: z.string().uuid(), roleId: z.string().uuid() });
+
+// ── A role (27 Nov 2026: a request hires for one or more) ─────────────
+
+/** Lakh a year (the column holds up to 9,999.99) */
+const lakh = z.number().min(0).max(9999.99).nullable().optional();
+
+/** A calendar day ("2026-12-15"), as midnight in India */
+const day = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, 'Choose a date')
+  .refine((v) => {
+    const d = new Date(`${v}T00:00:00Z`);
+    return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
+  }, 'Choose a date')
+  .transform((v) => new Date(`${v}T00:00:00+05:30`))
+  .nullable()
+  .optional();
+
+/** What the employer writes about a role (the team may write it too) */
+const roleBriefShape = {
+  title: optLine(160),
+  requirementText: optBlock(5000),
+  mustHaveSkills: skills.optional(),
+  niceToHaveSkills: skills.optional(),
+  education: optLine(300),
+  experienceMin: z.number().int().min(0).max(50).nullable().optional(),
+  experienceMax: z.number().int().min(0).max(60).nullable().optional(),
+  locations: z.array(line(120)).max(10, 'Add at most 10 locations').optional(),
+  workMode: z.enum(WORK_MODES).nullable().optional(),
+  employmentType: z.enum(EMPLOYMENT_TYPES).nullable().optional(),
+  noticePeriod: optLine(60),
+  ctcMin: lakh,
+  ctcMax: lakh,
+  joinBy: day,
+  notes: optBlock(2000),
+};
+
+/** What was sold for a role: only the team changes it */
+const roleTermsShape = {
+  vacancies: z.number().int().min(1).max(MAX_VACANCIES).optional(),
+  level: z.enum(LEVELS).nullable().optional(),
+  ctcBand: z.enum(CTC_BAND_KEYS).nullable().optional(),
+  profilesCommitted: z.number().int().min(1).max(MAX_COMMITTED_PROFILES).optional(),
+};
+
+const rangesInOrder = (v: {
+  experienceMin?: number | null;
+  experienceMax?: number | null;
+  ctcMin?: number | null;
+  ctcMax?: number | null;
+}) =>
+  (v.experienceMin == null || v.experienceMax == null || v.experienceMin <= v.experienceMax) &&
+  (v.ctcMin == null || v.ctcMax == null || v.ctcMin <= v.ctcMax);
+
+const RANGE_MESSAGE = {
+  message: 'The lower figure must not be more than the higher one',
+  path: ['experienceMax'],
+};
+
+/** The employer's brief for one role */
+export const roleBriefBodySchema = z.object(roleBriefShape).refine(rangesInOrder, RANGE_MESSAGE);
+
+/** The team's changes to a role: its brief and what was sold */
+export const staffRoleBodySchema = z
+  .object({ ...roleBriefShape, ...roleTermsShape })
+  .refine(rangesInOrder, RANGE_MESSAGE);
+
+/** A new role (the team adds one, or opens a request with its roles) */
+const newRoleObject = z.object({
+  ...roleBriefShape,
+  ...roleTermsShape,
+  title: required(line(160), 'The role', 2),
+  vacancies: z.number().int().min(1).max(MAX_VACANCIES).default(1),
+});
+export const newRoleBodySchema = newRoleObject.refine(rangesInOrder, RANGE_MESSAGE);
 
 // ── The employer ──────────────────────────────────────────────────────
 
@@ -103,7 +189,18 @@ export const feedbackBodySchema = z.object({
   note: optBlock(1000),
 });
 
-export const moreBodySchema = z.object({ note: optBlock(1000) });
+export const moreBodySchema = z.object({
+  /** The role to have more for (needed when the request has more than one) */
+  roleId: z.string().uuid().optional(),
+  note: optBlock(1000),
+});
+
+/** Which delivered candidates an export holds: one role's, or all */
+export const exportQuerySchema = z.object({
+  roleId: z.string().uuid().optional(),
+  // Past 100 CVs the ZIP comes in parts (27 Nov 2026)
+  part: z.coerce.number().int().min(1).max(100).optional(),
+});
 
 export const closeBodySchema = z.object({
   rating: z.number().int().min(1).max(5).nullable().optional(),
@@ -130,6 +227,8 @@ export const queueQuerySchema = z.object({
 export const searchQuerySchema = z.object({
   q: z.string().trim().max(120).optional(),
   suggest: z.enum(['true', 'false']).optional(),
+  /** Suggest for one role (27 Nov 2026) */
+  roleId: z.string().uuid().optional(),
 });
 
 export const createRequestBodySchema = z.object({
@@ -137,7 +236,13 @@ export const createRequestBodySchema = z.object({
   reason: required(block(1000), 'The reason', 5),
   roleTitle: optLine(120),
   requirementText: optBlock(5000),
-  validityDays: z.number().int().min(1).max(60).default(7),
+  /** The roles (27 Nov 2026); without them, one role from the title and text above */
+  roles: z
+    .array(newRoleObject.refine(rangesInOrder, RANGE_MESSAGE))
+    .max(MAX_ROLES, `Add at most ${MAX_ROLES} roles`)
+    .optional(),
+  /** Left out: the default in Settings (5 days since 27 Nov 2026; 7 before) */
+  validityDays: z.number().int().min(1).max(60).optional(),
   assignToMe: z.boolean().default(true),
 });
 
@@ -165,6 +270,8 @@ export const callOutcomeBodySchema = z.object({
 });
 
 export const profileBodySchema = z.object({
+  /** The role it is put forward for (needed when the request has more than one) */
+  roleId: z.string().uuid().nullable().optional(),
   candidateUserId: z.string().uuid().nullable().optional(),
   offPlatformCandidateId: z.string().uuid().nullable().optional(),
   offPlatformResumeId: z.string().uuid().nullable().optional(),
@@ -173,7 +280,12 @@ export const profileBodySchema = z.object({
   candidateExperience: optLine(80),
   candidateLocation: optLine(120),
   candidateSkills: skills.optional(),
+  /** Highest qualification ("B.Tech, IIT Delhi, 2019") */
+  qualification: optLine(300),
+  /** What the team did with the candidate (27 Nov 2026) */
+  screeningSteps: z.array(z.enum(SCREENING_STEPS)).max(SCREENING_STEPS.length).optional(),
   currentCompany: optLine(120),
+  currentCtc: optLine(80),
   expectedCtc: optLine(80),
   noticePeriod: optLine(60),
   candidateEmail: z
@@ -196,12 +308,13 @@ export const profileBodySchema = z.object({
   notes: optBlock(2000),
 });
 
+// A request's shortlist may run to hundreds across its roles (27 Nov 2026: 20)
 export const reorderBodySchema = z.object({
-  ids: z.array(z.string().uuid()).min(1).max(20),
+  ids: z.array(z.string().uuid()).min(1).max(500),
 });
 
 export const deliverBodySchema = z.object({
-  profileIds: z.array(z.string().uuid()).max(20).optional(),
+  profileIds: z.array(z.string().uuid()).max(500).optional(),
   message: optBlock(4000),
 });
 
@@ -222,6 +335,8 @@ export const noteBodySchema = z.object({
 
 export const jobPostBodySchema = z.object({
   jobPostId: z.string().uuid().nullable(),
+  /** The role it is for (27 Nov 2026); the request's when it has one role */
+  roleId: z.string().uuid().nullable().optional(),
 });
 
 export const settingsBodySchema = z.record(z.string(), z.unknown());

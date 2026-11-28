@@ -51,6 +51,7 @@ import {
 import {
   AssignModal,
   BriefModal,
+  ContactModal,
   CallOutcomeModal,
   CancelModal,
   CompleteModal,
@@ -63,6 +64,8 @@ import {
   EditProfileModal,
 } from '@/components/assisted-hiring/staff/ProfileModals';
 import DeliverModal from '@/components/assisted-hiring/staff/DeliverModal';
+import { RolesSection } from '@/components/assisted-hiring/staff/RolesSection';
+import { SCREENING_STEPS, SCREENING_STEP_LABEL } from '@/constants/assisted-hiring-roles';
 import {
   assistedHiringService,
   openBlob,
@@ -78,15 +81,18 @@ import { cn, formatCurrency } from '@/lib/utils';
 import Tooltip from '@/components/ui/Tooltip';
 
 /**
- * One Assisted Hiring request, worked end to end: the company and its
- * brief, the call, the shortlist and its deliveries, the conversation and
- * internal notes, the validity, the job post and the order. Buttons show
- * by permission and state; the API checks both again.
+ * One Assisted Hiring request, worked end to end: the company, its roles
+ * (27 Nov 2026: one or more, each with its vacancies, level, the candidates
+ * promised and its brief), the call, the shortlist by role and its
+ * deliveries, the conversation and internal notes, the validity, the job
+ * post and the order. Buttons show by permission and state; the API checks
+ * both again.
  */
 
 type ModalKind =
   | 'assign'
   | 'brief'
+  | 'contact'
   | 'schedule'
   | 'outcome'
   | 'complete'
@@ -118,6 +124,8 @@ export default function AssistedHiringWorkspacePage() {
   });
   const [modal, setModal] = useState<ModalKind | null>(null);
   const [editing, setEditing] = useState<AssistedStaffProfile | null>(null);
+  // The role "Add" was opened for (27 Nov 2026)
+  const [addFor, setAddFor] = useState<string | undefined>(undefined);
   const [busy, setBusy] = useState<string | null>(null);
 
   const refreshLists = () => {
@@ -322,11 +330,24 @@ export default function AssistedHiringWorkspacePage() {
 
       <div className="grid gap-5 lg:grid-cols-3">
         <div className="space-y-5 lg:col-span-2">
+          <RolesSection
+            req={req}
+            canEdit={P.edit && s.canEditRoles}
+            canAdd={P.add && s.canAddProfiles}
+            onAddFor={(roleId) => {
+              setAddFor(roleId);
+              setModal('add');
+            }}
+            onDone={apply}
+          />
           <ShortlistSection
             req={req}
             P={P}
             busy={busy}
-            onAdd={() => setModal('add')}
+            onAdd={(roleId) => {
+              setAddFor(roleId);
+              setModal('add');
+            }}
             onDeliver={() => setModal('deliver')}
             onEdit={setEditing}
             onDownload={downloadCv}
@@ -354,7 +375,7 @@ export default function AssistedHiringWorkspacePage() {
           <BriefSection
             req={req}
             canEdit={P.edit && s.canEditBrief}
-            onEdit={() => setModal('brief')}
+            onEdit={() => setModal(req.roles.length > 0 ? 'contact' : 'brief')}
           />
           <ActivitySection
             req={req}
@@ -456,6 +477,7 @@ export default function AssistedHiringWorkspacePage() {
 
       {modal === 'assign' && <AssignModal {...modalProps} />}
       {modal === 'brief' && <BriefModal {...modalProps} />}
+      {modal === 'contact' && <ContactModal {...modalProps} />}
       {modal === 'schedule' && <ScheduleCallModal {...modalProps} />}
       {modal === 'outcome' && <CallOutcomeModal {...modalProps} />}
       {modal === 'complete' && <CompleteModal {...modalProps} />}
@@ -466,13 +488,22 @@ export default function AssistedHiringWorkspacePage() {
       {modal === 'add' && (
         <AddProfileModal
           req={req}
-          onClose={() => setModal(null)}
+          roleId={addFor}
+          onClose={() => {
+            setModal(null);
+            setAddFor(undefined);
+          }}
           onAdded={reload}
           canLibrary={P.library}
         />
       )}
       {editing && (
-        <EditProfileModal profile={editing} onClose={() => setEditing(null)} onSaved={reload} />
+        <EditProfileModal
+          profile={editing}
+          roles={req.roles}
+          onClose={() => setEditing(null)}
+          onSaved={reload}
+        />
       )}
     </XjPage>
   );
@@ -541,27 +572,24 @@ function ShortlistSection({
   req: AssistedStaffRequest;
   P: Perms;
   busy: string | null;
-  onAdd: () => void;
+  /** Add for a role (none: the modal picks one with room) */
+  onAdd: (roleId?: string) => void;
   onDeliver: () => void;
   onEdit: (p: AssistedStaffProfile) => void;
   onDownload: (p: AssistedStaffProfile) => void;
   onMove: (ids: string[]) => void;
   onRemove: (p: AssistedStaffProfile) => void;
 }) {
-  const pending = req.profiles.filter((p) => !p.deliveredAt);
-  const delivered = req.profiles.filter((p) => p.deliveredAt);
-  const batches = new Map<number, AssistedStaffProfile[]>();
-  for (const p of delivered) {
-    const b = p.deliveryBatch ?? 1;
-    batches.set(b, [...(batches.get(b) ?? []), p]);
-  }
   const live = req.status !== 'COMPLETED' && req.status !== 'CANCELLED';
-  const move = (i: number, dir: -1 | 1) => {
-    const ids = pending.map((p) => p.id);
-    const j = i + dir;
-    [ids[i], ids[j]] = [ids[j], ids[i]];
-    onMove(ids);
-  };
+  // By role (27 Nov 2026), each with its not-sent list and its batches
+  const several = req.roles.length > 1;
+  const firstRole = req.roles[0]?.id ?? null;
+  const groups = several
+    ? req.roles.map((role) => ({
+        role,
+        profiles: req.profiles.filter((p) => (p.roleId ?? firstRole) === role.id),
+      }))
+    : [{ role: req.roles[0] ?? null, profiles: req.profiles }];
 
   return (
     <Section
@@ -574,7 +602,7 @@ function ShortlistSection({
               size="sm"
               variant="outline"
               leftIcon={<Plus className="h-4 w-4" />}
-              onClick={onAdd}
+              onClick={() => onAdd()}
             >
               Add
             </Button>
@@ -596,127 +624,174 @@ function ShortlistSection({
         </p>
       )}
 
-      {pending.length > 0 && (
-        <div>
-          <h3 className="mb-2 text-xs font-semibold tracking-wide text-[var(--text-muted)] uppercase">
-            Not sent yet
-          </h3>
-          <ol className="space-y-2">
-            {pending.map((p, i) => (
-              <li
-                key={p.id}
-                className={cn(
-                  'rounded-lg border p-3',
-                  p.blocksCompany || p.hiddenFromEmployers
-                    ? 'border-red-200 bg-red-50'
-                    : 'border-[var(--border)]',
-                )}
-              >
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <ProfileSummary p={p} index={i + 1} />
-                  <div className="flex shrink-0 items-center gap-1">
-                    {P.editProfile && live && pending.length > 1 && (
-                      <>
-                        <IconButton
-                          label="Move up"
-                          disabled={i === 0 || busy !== null}
-                          onClick={() => move(i, -1)}
-                        >
-                          <ArrowUp className="h-4 w-4" />
-                        </IconButton>
-                        <IconButton
-                          label="Move down"
-                          disabled={i === pending.length - 1 || busy !== null}
-                          onClick={() => move(i, 1)}
-                        >
-                          <ArrowDown className="h-4 w-4" />
-                        </IconButton>
-                      </>
-                    )}
-                    {p.cvSource && (
-                      <IconButton
-                        label="Open the CV"
-                        disabled={busy === `cv:${p.id}`}
-                        onClick={() => onDownload(p)}
-                      >
-                        <Download className="h-4 w-4" />
-                      </IconButton>
-                    )}
-                    {P.editProfile && live && (
-                      <IconButton label="Edit" onClick={() => onEdit(p)}>
-                        <Pencil className="h-4 w-4" />
-                      </IconButton>
-                    )}
-                    {P.remove && live && (
-                      <IconButton
-                        label="Remove"
-                        danger
-                        disabled={busy !== null}
-                        onClick={() => onRemove(p)}
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </IconButton>
-                    )}
-                  </div>
-                </div>
-                {p.blocksCompany && (
-                  <p className="mt-2 text-xs font-medium text-red-700">
-                    Asked not to be shown to this company. Remove them; they can&apos;t be
-                    delivered.
-                  </p>
-                )}
-                {p.hiddenFromEmployers && !p.blocksCompany && (
-                  <p className="mt-2 text-xs font-medium text-red-700">
-                    Hid their profile from employers since (private, or resume search off). Remove
-                    them; they can&apos;t be delivered.
-                  </p>
-                )}
-                {!p.notes && !p.blocksCompany && !p.hiddenFromEmployers && (
-                  <p className="mt-2 text-xs text-[var(--text-muted)]">
-                    No note on why they fit yet.
-                  </p>
-                )}
-              </li>
-            ))}
-          </ol>
-        </div>
-      )}
-
-      {[...batches.entries()]
-        .sort((a, b) => a[0] - b[0])
-        .map(([batch, list]) => (
-          <div key={batch} className={cn((pending.length > 0 || batch > 1) && 'mt-5')}>
-            <h3 className="mb-2 text-xs font-semibold tracking-wide text-[var(--text-muted)] uppercase">
-              Batch {batch} · delivered {fmtDate(list[0]?.deliveredAt)}
-            </h3>
-            <ol className="space-y-2">
-              {list.map((p) => (
-                <li key={p.id} className="rounded-lg border border-[var(--border)] p-3">
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <ProfileSummary p={p} />
-                    <div className="flex shrink-0 items-center gap-2">
-                      <FeedbackBadge status={p.employerStatus} />
-                      {p.cvSource && (
-                        <IconButton
-                          label="Open the CV"
-                          disabled={busy === `cv:${p.id}`}
-                          onClick={() => onDownload(p)}
-                        >
-                          <Download className="h-4 w-4" />
-                        </IconButton>
-                      )}
-                    </div>
-                  </div>
-                  {p.employerNote && (
-                    <p className="mt-2 rounded bg-[var(--bg-secondary)] px-2 py-1 text-xs whitespace-pre-wrap text-[var(--text-secondary)]">
-                      Company&apos;s note: {p.employerNote}
-                    </p>
+      {groups.map(({ role, profiles }) => {
+        if (profiles.length === 0) return null;
+        const pending = profiles.filter((p) => !p.deliveredAt);
+        const delivered = profiles.filter((p) => p.deliveredAt);
+        const batches = new Map<number, AssistedStaffProfile[]>();
+        for (const p of delivered) {
+          const b = p.deliveryBatch ?? 1;
+          batches.set(b, [...(batches.get(b) ?? []), p]);
+        }
+        const move = (i: number, dir: -1 | 1) => {
+          const ids = pending.map((p) => p.id);
+          const j = i + dir;
+          [ids[i], ids[j]] = [ids[j], ids[i]];
+          onMove(ids);
+        };
+        return (
+          <div key={role?.id ?? 'all'} className={cn(several && 'mb-6 last:mb-0')}>
+            {several && role && (
+              <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2 border-b border-[var(--border)] pb-1.5">
+                <h3 className="text-sm font-semibold text-[var(--text)]">
+                  {role.title || 'Not named yet'}{' '}
+                  <span className="font-normal text-[var(--text-muted)]">
+                    · {role.progress.delivered} of {role.profilesCommitted} delivered ·{' '}
+                    {role.progress.waiting} waiting
+                  </span>
+                </h3>
+                {P.add &&
+                  live &&
+                  role.progress.delivered + role.progress.waiting < role.progress.cap && (
+                    <button
+                      type="button"
+                      className="text-primary text-xs font-medium hover:underline"
+                      onClick={() => onAdd(role.id)}
+                    >
+                      Add for this role
+                    </button>
                   )}
-                </li>
+              </div>
+            )}
+            {pending.length > 0 && (
+              <div>
+                <h3 className="mb-2 text-xs font-semibold tracking-wide text-[var(--text-muted)] uppercase">
+                  Not sent yet
+                </h3>
+                <ol className="space-y-2">
+                  {pending.map((p, i) => (
+                    <li
+                      key={p.id}
+                      className={cn(
+                        'rounded-lg border p-3',
+                        p.blocksCompany || p.hiddenFromEmployers
+                          ? 'border-red-200 bg-red-50'
+                          : 'border-[var(--border)]',
+                      )}
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <ProfileSummary p={p} index={i + 1} />
+                        <div className="flex shrink-0 items-center gap-1">
+                          {P.editProfile && live && pending.length > 1 && (
+                            <>
+                              <IconButton
+                                label="Move up"
+                                disabled={i === 0 || busy !== null}
+                                onClick={() => move(i, -1)}
+                              >
+                                <ArrowUp className="h-4 w-4" />
+                              </IconButton>
+                              <IconButton
+                                label="Move down"
+                                disabled={i === pending.length - 1 || busy !== null}
+                                onClick={() => move(i, 1)}
+                              >
+                                <ArrowDown className="h-4 w-4" />
+                              </IconButton>
+                            </>
+                          )}
+                          {p.cvSource && (
+                            <IconButton
+                              label="Open the CV"
+                              disabled={busy === `cv:${p.id}`}
+                              onClick={() => onDownload(p)}
+                            >
+                              <Download className="h-4 w-4" />
+                            </IconButton>
+                          )}
+                          {P.editProfile && live && (
+                            <IconButton label="Edit" onClick={() => onEdit(p)}>
+                              <Pencil className="h-4 w-4" />
+                            </IconButton>
+                          )}
+                          {P.remove && live && (
+                            <IconButton
+                              label="Remove"
+                              danger
+                              disabled={busy !== null}
+                              onClick={() => onRemove(p)}
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </IconButton>
+                          )}
+                        </div>
+                      </div>
+                      {p.blocksCompany && (
+                        <p className="mt-2 text-xs font-medium text-red-700">
+                          Asked not to be shown to this company. Remove them; they can&apos;t be
+                          delivered.
+                        </p>
+                      )}
+                      {p.hiddenFromEmployers && !p.blocksCompany && (
+                        <p className="mt-2 text-xs font-medium text-red-700">
+                          Hid their profile from employers since (private, or resume search off).
+                          Remove them; they can&apos;t be delivered.
+                        </p>
+                      )}
+                      {p.missing.length > 0 && !p.blocksCompany && !p.hiddenFromEmployers && (
+                        <p className="mt-2 text-xs font-medium text-amber-700">
+                          Needs before delivery: {p.missing.join(', ')}.
+                        </p>
+                      )}
+                      {!p.notes && !p.blocksCompany && !p.hiddenFromEmployers && (
+                        <p className="mt-2 text-xs text-[var(--text-muted)]">
+                          No note on why they fit yet.
+                        </p>
+                      )}
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            )}
+
+            {[...batches.entries()]
+              .sort((a, b) => a[0] - b[0])
+              .map(([batch, list]) => (
+                <div key={batch} className={cn((pending.length > 0 || batch > 1) && 'mt-5')}>
+                  <h3 className="mb-2 text-xs font-semibold tracking-wide text-[var(--text-muted)] uppercase">
+                    Batch {batch} · delivered {fmtDate(list[0]?.deliveredAt)}
+                  </h3>
+                  <ol className="space-y-2">
+                    {list.map((p) => (
+                      <li key={p.id} className="rounded-lg border border-[var(--border)] p-3">
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <ProfileSummary p={p} />
+                          <div className="flex shrink-0 items-center gap-2">
+                            <FeedbackBadge status={p.employerStatus} />
+                            {p.cvSource && (
+                              <IconButton
+                                label="Open the CV"
+                                disabled={busy === `cv:${p.id}`}
+                                onClick={() => onDownload(p)}
+                              >
+                                <Download className="h-4 w-4" />
+                              </IconButton>
+                            )}
+                          </div>
+                        </div>
+                        {p.employerNote && (
+                          <p className="mt-2 rounded bg-[var(--bg-secondary)] px-2 py-1 text-xs whitespace-pre-wrap text-[var(--text-secondary)]">
+                            Company&apos;s note: {p.employerNote}
+                          </p>
+                        )}
+                      </li>
+                    ))}
+                  </ol>
+                </div>
               ))}
-            </ol>
           </div>
-        ))}
+        );
+      })}
     </Section>
   );
 }
@@ -726,6 +801,8 @@ function ProfileSummary({ p, index }: { p: AssistedStaffProfile; index?: number 
     p.candidateExperience,
     p.candidateLocation,
     p.currentCompany,
+    p.qualification,
+    p.currentCtc && `Earns ${p.currentCtc}`,
     p.expectedCtc && `Expects ${p.expectedCtc}`,
     p.noticePeriod && `Notice: ${p.noticePeriod}`,
   ].filter(Boolean);
@@ -774,6 +851,14 @@ function ProfileSummary({ p, index }: { p: AssistedStaffProfile; index?: number 
       {p.candidateSkills.length > 0 && (
         <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
           {p.candidateSkills.join(', ')}
+        </p>
+      )}
+      {p.screeningSteps.length > 0 && (
+        <p className="mt-0.5 text-xs text-emerald-700">
+          Screened:{' '}
+          {SCREENING_STEPS.filter((s) => p.screeningSteps.includes(s))
+            .map((s) => SCREENING_STEP_LABEL[s].toLowerCase())
+            .join(', ')}
         </p>
       )}
       {p.notes && (
@@ -830,6 +915,41 @@ function BriefSection({
   onEdit: () => void;
 }) {
   const b = req.brief;
+  // Requests have roles (27 Nov 2026): each holds its own brief above; the
+  // request keeps how to reach the company
+  if (req.roles.length > 0) {
+    return (
+      <Section
+        title="Contact for the call"
+        actions={
+          canEdit && (
+            <Button
+              size="sm"
+              variant="ghost"
+              leftIcon={<Pencil className="h-4 w-4" />}
+              onClick={onEdit}
+            >
+              Edit
+            </Button>
+          )
+        }
+      >
+        <KV
+          cols={3}
+          items={[
+            ['Contact email', b.contactEmail],
+            ['Contact phone', b.contactPhone],
+            ['Budget', b.budgetRange],
+          ]}
+        />
+        {!b.submittedAt && (
+          <p className="mt-2 text-xs text-[var(--text-muted)]">
+            The briefs are in once every role&apos;s is.
+          </p>
+        )}
+      </Section>
+    );
+  }
   return (
     <Section
       title="Brief"
@@ -1290,6 +1410,45 @@ function JobSection({
   onLink: () => void;
 }) {
   const job = req.jobPost;
+  // Several roles (27 Nov 2026): each may have its own job post
+  if (req.roles.length > 1) {
+    const linked = req.roles.filter((r) => r.jobPost);
+    return (
+      <Section
+        title="Job posts"
+        actions={
+          canLink && (
+            <Button size="sm" variant="ghost" onClick={onLink}>
+              {linked.length ? 'Change' : 'Link'}
+            </Button>
+          )
+        }
+      >
+        {linked.length ? (
+          <ul className="space-y-2 text-sm">
+            {linked.map((r) => (
+              <li key={r.id}>
+                <span className="block text-xs text-[var(--text-muted)]">{r.title || 'Role'}</span>
+                <Link
+                  href={ROUTES.SUPER_ADMIN.JOB_EDIT(r.jobPost!.id)}
+                  className="text-primary font-medium hover:underline"
+                >
+                  {r.jobPost!.title}
+                </Link>
+                <span className="ml-1 text-xs text-[var(--text-muted)]">
+                  · {r.jobPost!.status.toLowerCase().replace(/_/g, ' ')}
+                </span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-sm text-[var(--text-muted)]">
+            No job linked. A job post is never needed; link or post one per role.
+          </p>
+        )}
+      </Section>
+    );
+  }
   return (
     <Section
       title="Job post"
@@ -1376,6 +1535,15 @@ function OrderSection({
               ['Refunded', o.refundedAt ? fmtDate(o.refundedAt) : '—'],
             ]}
           />
+          {/* The quote and offer it was bought on (27 Nov 2026) */}
+          {req.quoteRequestId && (
+            <Link
+              href={`/super-admin/billing/quotes/${req.quoteRequestId}`}
+              className="text-primary mt-2 inline-flex items-center gap-1 text-sm hover:underline"
+            >
+              The quote and its offer <ExternalLink className="h-3.5 w-3.5" />
+            </Link>
+          )}
           {o.pendingRefundRequests > 0 && (
             <div className="mt-3">
               <Notice tone="warning">

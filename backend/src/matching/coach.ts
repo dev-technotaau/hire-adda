@@ -82,6 +82,8 @@ export interface CoachStep {
   /** How many points it adds (0 when unknown) */
   gain: number;
   section?: ProfileSection;
+  /** The field in that section to bring into view (27 Nov 2026: the career stage) */
+  focus?: string;
   /** A page that helps with a gap */
   action?: { label: string; href: string };
 }
@@ -415,8 +417,23 @@ function stepsFor(
   const tweaks: Tweak[] = [];
   const infos: CoachStep[] = [];
   const gaps: CoachStep[] = [];
-  const info = (id: string, title: string, detail: string, section: ProfileSection) =>
-    infos.push({ id, kind: 'profile', title, detail, projected: null, gain: 0, section });
+  const info = (
+    id: string,
+    title: string,
+    detail: string,
+    section: ProfileSection,
+    focus?: string
+  ) =>
+    infos.push({
+      id,
+      kind: 'profile',
+      title,
+      detail,
+      projected: null,
+      gain: 0,
+      section,
+      ...(focus ? { focus } : {}),
+    });
   const adj = (key: string) => ex.adjustments.find((a) => a.key === key);
 
   // Skills: each one asked that they don't list, if they know it
@@ -528,7 +545,9 @@ function stepsFor(
       'experience',
       'Add your work experience',
       'Or mark yourself a fresher, so jobs can be matched to your level.',
-      'experience'
+      'experience',
+      // The career-stage card, where marking yourself a fresher is done
+      'career-stage'
     );
   }
 

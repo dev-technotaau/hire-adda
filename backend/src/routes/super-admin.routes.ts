@@ -20,6 +20,8 @@ import * as adminController from '../controllers/admin.controller';
 import * as superAdminJobsController from '../controllers/super-admin-jobs.controller';
 import * as superAdminInsightsController from '../controllers/super-admin-insights.controller';
 import * as profileEditorController from '../controllers/super-admin-profile-editor.controller';
+import * as anonymousProfileController from '../controllers/anonymous-profile.controller';
+import { z } from 'zod';
 // The schemas of the person's own profile pages (PUT /candidates/me, PUT /employers/me)
 import { updateCandidateProfileSchema as candidateOwnProfileSchema } from '../schemas/candidate.schema';
 import {
@@ -317,6 +319,22 @@ router.get(
   requirePermission('users.candidates.profile.edit'),
   denyAdminTargets,
   profileEditorController.getCandidateProfile
+);
+// The anonymous profile, set by staff for a candidate (STAGE-FEATURES §9.2):
+// the plan isn't needed; staff always see everything either way
+router.get(
+  '/users/:id/candidate-anonymous',
+  requirePermission('users.candidates.profile.edit'),
+  denyAdminTargets,
+  anonymousProfileController.staffGetAnonymous
+);
+router.put(
+  '/users/:id/candidate-anonymous',
+  requirePermission('users.candidates.profile.edit'),
+  denyAdminTargets,
+  validate({ body: z.object({ on: z.boolean() }).strict() }),
+  audit('ADMIN_CANDIDATE_ANONYMOUS_SET', 'CandidateProfile'),
+  anonymousProfileController.staffSetAnonymous
 );
 router.put(
   '/users/:id/candidate-profile/full',

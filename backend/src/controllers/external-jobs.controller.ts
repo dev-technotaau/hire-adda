@@ -316,6 +316,7 @@ const RECORD_ACTION_PERMISSION: Record<string, string> = {
   lock: 'external_jobs.jobs.override',
   unlock: 'external_jobs.jobs.override',
   'move-company': 'external_jobs.warehouse.edit',
+  reread: 'external_jobs.warehouse.edit',
 };
 /** A bulk action needs what the same action on one record needs. */
 const BULK_ACTION_PERMISSION: Record<string, string> = {
@@ -324,6 +325,11 @@ const BULK_ACTION_PERMISSION: Record<string, string> = {
   export: 'external_jobs.warehouse.export',
 };
 export const listRecords = wrap(async (req, res) => ok(res, await warehouse.listRecords(q(req))));
+/** What live jobs' descriptions said, and the night walk's progress (admin/requirements.ts). */
+export const requirementsCoverage = wrap(async (req, res) => {
+  const { requirementsCoverage: coverage } = await import('../ingest/admin/requirements');
+  ok(res, await coverage({ fresh: req.query.fresh === '1' }));
+});
 export const recordCounts = wrap(async (req, res) => ok(res, await warehouse.recordCounts(q(req))));
 export const getRecord = wrap(async (req, res) => ok(res, await warehouse.recordDetail(id(req))));
 export const recordVersions = wrap(async (req, res) =>

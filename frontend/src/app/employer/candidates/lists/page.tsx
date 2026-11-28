@@ -1,6 +1,8 @@
 'use client';
 
+import { fresherLine } from '@/lib/career-stage';
 import { useState, useMemo } from 'react';
+import Link from 'next/link';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   FolderOpen,
@@ -18,7 +20,10 @@ import {
   Search,
   StickyNote,
   Building2,
+  EyeOff,
 } from 'lucide-react';
+import AnonymousBadge from '@/components/candidate-search/AnonymousBadge';
+import { ROUTES } from '@/constants/routes';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import { useTeamContext } from '@/hooks/use-team-context';
 import { useAuth } from '@/hooks/use-auth';
@@ -347,7 +352,9 @@ export default function CandidateListsPage() {
                             <div className="flex items-start justify-between gap-4">
                               <div className="flex min-w-0 flex-1 gap-3">
                                 <div className="bg-primary-light flex h-12 w-12 shrink-0 items-center justify-center rounded-full">
-                                  {member.candidate?.avatar ? (
+                                  {member.anonymous ? (
+                                    <EyeOff className="h-6 w-6 text-slate-500" aria-hidden="true" />
+                                  ) : member.candidate?.avatar ? (
                                     <img
                                       src={member.candidate.avatar}
                                       alt={name}
@@ -358,7 +365,23 @@ export default function CandidateListsPage() {
                                   )}
                                 </div>
                                 <div className="min-w-0 flex-1">
-                                  <p className="font-semibold text-[var(--text)]">{name}</p>
+                                  <p className="flex flex-wrap items-center gap-2 font-semibold text-[var(--text)]">
+                                    {name}
+                                    {/* Anonymous to the company: their profile asks to connect */}
+                                    {member.anonymous && (
+                                      <>
+                                        <AnonymousBadge />
+                                        <Link
+                                          href={ROUTES.EMPLOYER.CANDIDATE_DETAIL(
+                                            member.candidateId,
+                                          )}
+                                          className="text-primary text-xs font-medium hover:underline"
+                                        >
+                                          Ask to connect
+                                        </Link>
+                                      </>
+                                    )}
+                                  </p>
                                   {profile?.headline && (
                                     <p className="text-sm text-[var(--text-secondary)]">
                                       {profile.headline}
@@ -373,7 +396,8 @@ export default function CandidateListsPage() {
                                     {profile?.experienceYears !== undefined && (
                                       <span className="flex items-center gap-1">
                                         <Briefcase className="h-3.5 w-3.5" />{' '}
-                                        {profile.experienceYears} yrs exp
+                                        {fresherLine(profile) ??
+                                          `${profile.experienceYears} yrs exp`}
                                       </span>
                                     )}
                                     {profile?.currentCompany && (

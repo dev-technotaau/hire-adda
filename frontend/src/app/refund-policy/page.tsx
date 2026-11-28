@@ -46,7 +46,7 @@ const sections = [
   {
     title: 'Eligible plans',
     content:
-      'The refund window applies to: Candidate Premium (₹199 / 30 days); Employer Standard (₹499 / 15 days) and Employer Premium (₹999 / 30 days); CV Lite (₹1,999 / 15 days), CV Pro (₹3,999 / 30 days), and CV Enterprise (custom-quoted); Assisted Hiring (₹1,499 / 7 days); and each auto-renewal of the Vendor Connect employer add-on subscription (₹499 every 15 days). For Vendor Connect specifically, the 2-day window restarts at every auto-renewal — not just at signup.',
+      'The refund window applies to: Candidate Premium (₹199 / 30 days); Employer Standard (₹499 / 15 days) and Employer Premium (₹999 / 30 days); CV Lite (₹1,999 / 15 days), CV Pro (₹3,999 / 30 days), and CV Enterprise (custom-quoted); Assisted Hiring (custom-quoted; 5 days of service by default); and each auto-renewal of the Vendor Connect employer add-on subscription (₹499 every 15 days). For Vendor Connect specifically, the 2-day window restarts at every auto-renewal — not just at signup.',
   },
   {
     title: 'Cancellation is different from a refund',
@@ -81,7 +81,7 @@ const sections = [
   {
     title: 'Non-refundable items',
     content:
-      'The following are not eligible for a refund under any circumstance: free plans (you did not pay for them); CV Enterprise quotes once the dedicated CV access has been delivered; any plan whose entitlement has been fully consumed (every CV unlock redeemed, every job post validity fully elapsed, every assisted-hiring CV email delivered); accounts suspended for Terms of Service violations, fraud, or chargeback abuse; promotional plans where the promotion’s own terms explicitly say "non-refundable."',
+      'The following are not eligible for a refund under any circumstance: free plans (you did not pay for them); CV Enterprise quotes once the dedicated CV access has been delivered; any plan whose entitlement has been fully consumed (every CV unlock redeemed, every job post validity fully elapsed, every Assisted Hiring candidate promised on the offer delivered); accounts suspended for Terms of Service violations, fraud, or chargeback abuse; promotional plans where the promotion’s own terms explicitly say "non-refundable."',
   },
   {
     title: 'Disputes and chargebacks',

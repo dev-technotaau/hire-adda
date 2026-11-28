@@ -232,6 +232,14 @@ const STATIC_ENTRIES: SitemapEntry[] = [
     changeFrequency: 'monthly',
     priority: 0.7,
   },
+  // The Assisted Hiring quote (27 Nov 2026): priced per employer, so its
+  // form is the way in (the same robots exception covers it)
+  {
+    path: '/billing/quote/assisted-hiring',
+    source: 'src/app/billing/quote/assisted-hiring/page.tsx',
+    changeFrequency: 'monthly',
+    priority: 0.7,
+  },
 
   // Public vendor directory — lists employers who hold the VENDOR_CONNECT
   // plan (vendor is an employer capability, not a separate role). The index

@@ -664,6 +664,28 @@ export async function retryOrder(args: {
     );
   }
 
+  // The plan as a new order would find it (27 Nov 2026): an archived plan, one
+  // that now needs a quote (the old fixed Assisted Hiring plan) or an offer
+  // replaced, withdrawn, ended or paid is never paid through an old order
+  const plan = await prisma.plan.findUnique({
+    where: { id: order.planId },
+    select: { id: true, status: true, requiresQuote: true, isCustom: true },
+  });
+  if (!plan || plan.status !== PlanStatus.ACTIVE) {
+    throw new BadRequestError(
+      plan?.isCustom
+        ? 'This offer has ended. Your quote page has the latest one.'
+        : 'This plan is no longer sold. Choose a current plan to continue.'
+    );
+  }
+  if (plan.requiresQuote) {
+    throw new BadRequestError('This plan is now priced by quote. Ask us for a quote instead.');
+  }
+  if (plan.isCustom) {
+    const { assertOfferPlanPurchasable } = await import('./quote.service');
+    await assertOfferPlanPurchasable(plan.id, args.userId);
+  }
+
   // Upgrade orders freeze a pro-rata credit computed at execute time — the
   // credit decays as the source plan's window elapses, so an expired
   // upgrade quote must NOT be resurrectable at the frozen price days later.

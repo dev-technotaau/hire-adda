@@ -180,7 +180,8 @@ function Modal({
                 >
                   {title}
                 </h2>
-                <Tooltip content="Close dialog">
+                {/* Never squeezed by a long title (the tooltip's wrapper may shrink) */}
+                <Tooltip content="Close dialog" className="shrink-0">
                   <button
                     type="button"
                     onClick={onClose}

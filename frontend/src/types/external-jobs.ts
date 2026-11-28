@@ -236,8 +236,76 @@ export const EDITABLE_FIELDS = [
   'skillsRequired',
   'expiresAt',
   'numberOfOpenings',
+  // Read from the description (backend ingest/pipeline/requirements.ts), correctable by hand
+  'specificDegrees',
+  'degreeSpecializations',
+  'eligibleBatches',
+  'noticePeriodPreference',
+  'isWalkIn',
+  'walkInStartDate',
+  'walkInEndDate',
+  'walkInTime',
+  'walkInVenue',
 ] as const;
 export type EditableField = (typeof EDITABLE_FIELDS)[number];
+
+/** The job columns the description's reading writes (backend READING_COLUMNS). */
+export interface ReadingColumns {
+  specificDegrees: string[];
+  degreeSpecializations: string[];
+  eligibleBatches: number[];
+  noticePeriodPreference: string[];
+  descriptionPayMin: number | null;
+  descriptionPayMax: number | null;
+  isWalkIn: boolean;
+  walkInStartDate: string | null;
+  walkInEndDate: string | null;
+  walkInTime: string | null;
+  walkInVenue: string | null;
+}
+
+export type ReadingField = 'degrees' | 'branches' | 'batches' | 'notice' | 'walkIn' | 'pay';
+
+/** What a record's description says now, with the words each value came from. */
+export interface DescriptionReading {
+  rulesVersion: number;
+  degrees: string[];
+  branches: string[];
+  batches: number[];
+  notice: string[];
+  walkIn: {
+    startDate: string | null;
+    endDate: string | null;
+    time: string | null;
+    venue: string | null;
+  } | null;
+  /** Rupees a year */
+  pay: { min: number | null; max: number | null } | null;
+  evidence: Array<{ field: ReadingField; text: string }>;
+}
+
+/** Live external jobs with each kind of fact, and the night walk's progress. */
+export interface RequirementsCoverage {
+  rulesVersion: number;
+  live: number;
+  counts: {
+    degrees: number;
+    branches: number;
+    batches: number;
+    notice: number;
+    walkIns: number;
+    pay: number;
+  };
+  walk: {
+    total: number;
+    read: number;
+    filled: number;
+    done: boolean;
+    startedAt: string | null;
+    finishedAt: string | null;
+  };
+  countedAt: string;
+}
 
 // ── Common ───────────────────────────────────────────────────────────────
 
@@ -1401,27 +1469,31 @@ export interface RecordDetail {
     } | null;
     versions: RecordVersion[];
     changes: ChangeEvent[];
-    jobPost: {
-      id: string;
-      slug: string | null;
-      title: string;
-      status: string;
-      seoMode: SeoMode;
-      views: number;
-      publishedAt: string | null;
-      sourcePostedAt: string | null;
-      expiresAt: string | null;
-      closedAt: string | null;
-      closedReason: string | null;
-      externalApplyUrl: string | null;
-      companyId: string | null;
-      _count: { outboundClicks: number; savedBy: number; reports: number; shares?: number };
-    } | null;
+    jobPost:
+      | ({
+          id: string;
+          slug: string | null;
+          title: string;
+          status: string;
+          seoMode: SeoMode;
+          views: number;
+          publishedAt: string | null;
+          sourcePostedAt: string | null;
+          expiresAt: string | null;
+          closedAt: string | null;
+          closedReason: string | null;
+          externalApplyUrl: string | null;
+          companyId: string | null;
+          _count: { outboundClicks: number; savedBy: number; reports: number; shares?: number };
+        } & Partial<ReadingColumns>)
+      | null;
   };
   effectivePolicy: Pick<SourcePolicy, 'surfaces' | 'seo' | 'ranking' | 'apply'>;
   effectiveFields: FieldPolicy;
   overrides: RecordOverrides;
   preview: Record<string, unknown> | null;
+  /** What its description says now (absent before 27 Nov 2026's backend) */
+  reading?: DescriptionReading | null;
   clusterMembers: Array<{
     id: string;
     state: RecordState;
@@ -1454,7 +1526,8 @@ export type WarehouseRecordAction =
   | 'unpin'
   | 'lock'
   | 'unlock'
-  | 'move-company';
+  | 'move-company'
+  | 'reread';
 
 export interface RecordActionInput {
   action: WarehouseRecordAction;

@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+{{> rs-head}}
+<style>
+  /* Prestige (premium): for the boardroom. A deep band to the paper's
+     edges carries the name in spaced capitals, a fine rule and the title in
+     the accent's light shade; a line of key facts below it, divided by
+     hairlines; Playfair headings under a short bar, the summary set as a
+     quotation, and quiet diamonds for points. The band is the first text in
+     the PDF; one column after (tier A). */
+  .t-prestige .rs-band { display: flex; flex-direction: column; align-items: center; text-align: center; background: color-mix(in srgb, var(--dark) 58%, #0c0a08); color: #fbf7ee; padding: calc(var(--mt) + 3mm) var(--mx) 7.5mm; }
+  .t-prestige .rs-photo { width: 24mm; height: 24mm; margin-bottom: 4mm; border: 1.4pt solid var(--tint); }
+  .t-prestige .rs-name { font-family: var(--font-head); font-weight: 600; font-size: calc(2.45rem * var(--hk)); line-height: 1.08; letter-spacing: 0.06em; text-transform: uppercase; }
+  .t-prestige .rs-rule { width: 34mm; margin: 3.4mm auto 2.8mm; border-top: 0.8pt solid var(--tint); }
+  .t-prestige .rs-headline { font-size: 0.86rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--tint); }
+  .t-prestige .rs-band .rs-contact { justify-content: center; margin-top: 0.9em; font-size: 0.86rem; color: rgba(251, 247, 238, 0.9); gap: 0.1em 0; }
+  .t-prestige .rs-band .rs-contact + .rs-contact { margin-top: 0.2em; }
+  .t-prestige .rs-band .rs-contact-item + .rs-contact-item::before { content: ""; display: inline-block; width: 0.3em; height: 0.3em; margin: 0 0.8em; background: var(--tint); transform: rotate(45deg); vertical-align: 0.2em; }
+  .t-prestige .rs-band .rs-icon { color: var(--tint); }
+
+  .t-prestige .rs-wrap { padding: var(--mt) var(--mx) var(--mb); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+  .t-prestige .rs-wrap > :first-child { margin-top: calc(5.5mm - var(--mt)); }
+  .t-prestige .rs-facts-line { display: flex; justify-content: center; flex-wrap: wrap; row-gap: 2mm; padding-bottom: 4mm; border-bottom: 0.6pt solid var(--rule); }
+  .t-prestige .rs-facts-line li { flex: 0 1 auto; min-width: 0; padding: 0 1.25em; text-align: center; }
+  .t-prestige .rs-facts-line li + li { border-left: 0.6pt solid var(--tint); }
+  .t-prestige .rs-glance-value { display: block; font-family: var(--font-head); font-weight: 600; font-size: 1.04rem; color: var(--text); }
+  .t-prestige .rs-glance-label { display: block; margin-top: 0.1em; font-size: 0.68rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink); }
+  .t-prestige .rs-main > .rs-section:first-child { margin-top: calc(var(--sp-section) * 1.05); }
+
+  .t-prestige .rs-h { font-family: var(--font-head); font-weight: 600; font-size: calc(1.24rem * var(--hk)); line-height: 1.2; color: var(--text); }
+  .t-prestige .rs-h::before { content: ""; display: block; width: 11mm; height: 1.4pt; background: var(--accent); margin-bottom: 0.5em; }
+
+  .t-prestige .rs-entry-title, .t-prestige .rs-group-org { font-family: var(--font-head); font-weight: 600; font-size: calc(1.1rem * var(--hk)); }
+  .t-prestige .rs-entry-role .rs-entry-title { font-size: calc(1.02rem * var(--hk)); }
+  .t-prestige .rs-entry-org { font-size: 0.8rem; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: var(--ink); }
+  .t-prestige .rs-entry-head .rs-entry-dates, .t-prestige .rs-group-meta { font-weight: 500; color: var(--muted); font-size: 0.86rem; }
+  .t-prestige .rs-group-roles { border-left: 1pt solid var(--tint); }
+  .t-prestige .rs-bullets li::before { border-radius: 0; width: 0.3em; height: 0.3em; transform: rotate(45deg); background: var(--accent); }
+
+  /* The summary, set as a quotation */
+  .t-prestige .rs-summary { font-family: var(--font-head); font-style: italic; font-weight: 400; font-size: 1.1rem; line-height: 1.55; color: var(--text); padding-left: 1em; border-left: 1.4pt solid var(--tint); }
+
+  .t-prestige .rs-inline-list .rs-comma { display: none; }
+  .t-prestige .rs-inline-list .rs-tag + .rs-tag::before { content: ""; display: inline-block; width: 0.28em; height: 0.28em; margin: 0 0.75em 0 0.5em; background: var(--accent); transform: rotate(45deg); vertical-align: 0.2em; }
+  .t-prestige .rs-skill-label { color: var(--ink); }
+  .t-prestige .rs-item-title { font-family: var(--font-head); font-weight: 600; font-size: calc(1.02rem * var(--hk)); }
+  .t-prestige .rs-fact dt { color: var(--ink); }
+</style>
+</head>
+<body class="{{rs.bodyClass}}">
+<div class="rs-page">
+  <header class="rs-band rs-header">
+    {{> rs-photo}}
+    <h1 class="rs-name">{{person.name}}</h1>
+    <div class="rs-rule" aria-hidden="true"></div>
+    {{#if person.headline}}<p class="rs-headline">{{person.headline}}</p>{{/if}}
+    {{#each contactRows}}{{> rs-contact list=this}}{{/each}}
+  </header>
+  <div class="rs-wrap">
+    {{#if glance.length}}<ul class="rs-facts-line">{{#each glance}}<li><span class="rs-glance-value">{{value}}</span> <span class="rs-glance-label">{{label}}</span></li>{{/each}}</ul>{{/if}}
+    <main class="rs-main">{{> rs-sections list=sections.main}}</main>
+  </div>
+</div>
+{{> rs-locked}}
+</body>
+</html>

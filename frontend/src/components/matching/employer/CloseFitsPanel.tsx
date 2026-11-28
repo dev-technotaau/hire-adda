@@ -1,5 +1,6 @@
 'use client';
 
+import { fresherShort } from '@/lib/career-stage';
 import { useState } from 'react';
 import Link from 'next/link';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -7,6 +8,7 @@ import { CheckCircle2, Footprints, Mail, MapPin, Phone } from 'lucide-react';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import UnlockContactButton from '@/components/billing/UnlockContactButton';
+import AnonymousBadge from '@/components/candidate-search/AnonymousBadge';
 import { Lift } from '@/components/matching/RequirementChecks';
 import EmployerPlanTeaser from '@/components/matching/employer/EmployerPlanTeaser';
 import { recommendationService } from '@/services/recommendation.service';
@@ -113,12 +115,15 @@ export default function CloseFitsPanel({ jobId }: { jobId: string }) {
                         >
                           {name}
                         </Link>
+                        {candidate.anonymous && <AnonymousBadge className="ml-2" />}
                         {role && (
                           <p className="truncate text-xs text-[var(--text-muted)]">{role}</p>
                         )}
                         <p className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-[var(--text-muted)]">
                           {candidate.experienceYears != null && (
-                            <span>{candidate.experienceYears} yrs</span>
+                            <span>
+                              {fresherShort(candidate) ?? `${candidate.experienceYears} yrs`}
+                            </span>
                           )}
                           {candidate.currentLocation && (
                             <span className="inline-flex items-center gap-1">
@@ -166,6 +171,8 @@ export default function CloseFitsPanel({ jobId }: { jobId: string }) {
                           compact
                           candidateId={candidate.userId}
                           onUnlocked={(result) => onUnlocked(candidate.userId, result)}
+                          anonymous={candidate.anonymous ?? null}
+                          connect={candidate.connect ?? null}
                         />
                       )}
                     </div>

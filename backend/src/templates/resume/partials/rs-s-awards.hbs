@@ -1,0 +1,6 @@
+<section class="rs-section rs-s-awards">
+<h2 class="rs-h"><span class="rs-h-text">{{title}}</span></h2>
+<div class="rs-body">
+<div class="rs-items">{{#each items}}<div class="rs-item"><p class="rs-item-title">{{title}}</p>{{#if (or issuer date)}}<p class="rs-item-sub">{{#if issuer}}<span>{{issuer}}</span>{{/if}}{{#if date}}<span>{{date}}</span>{{/if}}</p>{{/if}}{{#if description}}<p class="rs-item-text">{{description}}</p>{{/if}}</div>{{/each}}</div>
+</div>
+</section>

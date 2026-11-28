@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+{{> rs-head}}
+<style>
+  /* Studio (premium): editorial. A large Playfair name, italic section
+     headings in the accent, and a framed strip for portfolio and profile
+     links. One column (tier B: the italic display headings). */
+  .t-studio .rs-header { display: flex; align-items: flex-end; justify-content: space-between; gap: 8mm; }
+  .t-studio .rs-name { font-family: var(--font-head); font-weight: 600; font-size: calc(3.2rem * var(--hk)); line-height: 0.98; letter-spacing: -0.012em; color: var(--text); }
+  .t-studio .rs-headline { margin-top: 0.55em; font-size: 0.88rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink); }
+  .t-studio .rs-header .rs-contact { margin-top: 0.8em; font-size: 0.9rem; color: var(--muted); gap: 0.25em 1.2em; }
+  .t-studio .rs-photo { width: 30mm; height: 30mm; flex: none; }
+
+  .t-studio .rs-strip { margin-top: 5.5mm; padding: 0.7em 1em; background: var(--soft); border-left: 2.6pt solid var(--accent); }
+  .t-studio .rs-strip-label { font-size: 0.76rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink); margin-bottom: 0.3em; }
+  .t-studio .rs-strip .rs-contact { font-size: 0.9rem; gap: 0.25em 1.3em; color: var(--text); }
+  .t-studio .rs-strip .rs-icon { color: var(--accent); }
+
+  .t-studio .rs-main > .rs-section:first-child { margin-top: calc(var(--sp-section) * 1.05); }
+  .t-studio .rs-h { display: flex; align-items: baseline; gap: 0.6em; font-family: var(--font-head); font-style: italic; font-weight: 400; font-size: calc(1.5rem * var(--hk)); line-height: 1.15; color: var(--ink); }
+  .t-studio .rs-h::after { content: ""; flex: 1; border-top: 0.5pt solid var(--tint); transform: translateY(-0.28em); }
+  .t-studio .rs-entry-title, .t-studio .rs-group-org { font-family: var(--font-body); font-weight: 600; font-size: 1.05rem; }
+  .t-studio .rs-entry-org { font-weight: 600; color: var(--ink); }
+  .t-studio .rs-bullets li::before { border-radius: 0; width: 0.32em; height: 0.32em; }
+  .t-studio .rs-summary { font-size: 1.04rem; color: var(--text); }
+  .t-studio .rs-inline-list .rs-comma { display: none; }
+  .t-studio .rs-inline-list .rs-tag + .rs-tag::before { content: "/"; margin: 0 0.55em 0 0.15em; color: var(--accent); }
+</style>
+</head>
+<body class="{{rs.bodyClass}}">
+<div class="rs-page">
+  <header class="rs-header">
+    <div class="rs-header-text">
+      <h1 class="rs-name">{{person.name}}</h1>
+      {{#if person.headline}}<p class="rs-headline">{{person.headline}}</p>{{/if}}
+      {{#if contactBasic.length}}{{> rs-contact list=contactBasic}}{{/if}}
+    </div>
+    {{> rs-photo}}
+  </header>
+  {{#if contactLinks.length}}<div class="rs-strip"><p class="rs-strip-label">Portfolio &amp; profiles</p>{{> rs-contact list=contactLinks}}</div>{{/if}}
+  <main class="rs-main">{{> rs-sections list=sections.main}}</main>
+</div>
+{{> rs-locked}}
+</body>
+</html>

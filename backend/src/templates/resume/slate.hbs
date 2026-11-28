@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+{{> rs-head}}
+<style>
+  /* Slate (free): a crisp sans, headings capped by a short accent bar,
+     skills as tags and an optional photo. ATS tier A. */
+  .t-slate .rs-header { display: flex; align-items: center; gap: 5.5mm; padding-bottom: 5mm; border-bottom: 0.6pt solid var(--rule); }
+  .t-slate .rs-photo { width: 23mm; height: 23mm; flex: none; }
+  .t-slate .rs-name { font-family: var(--font-head); font-weight: 700; font-size: calc(2.45rem * var(--hk)); line-height: 1.04; letter-spacing: -0.02em; color: var(--text); }
+  .t-slate .rs-headline { margin-top: 0.25em; font-size: 1.1rem; font-weight: 500; color: var(--ink); }
+  .t-slate .rs-contact { margin-top: 0.65em; font-size: 0.88rem; color: var(--muted); gap: 0.25em 1.25em; }
+
+  .t-slate .rs-main > .rs-section:first-child { margin-top: calc(var(--sp-section) * 0.9); }
+  .t-slate .rs-h { font-family: var(--font-head); font-weight: 700; font-size: 0.8rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink); }
+  .t-slate .rs-h::before { content: ""; display: block; width: 8mm; height: 1.6pt; background: var(--accent); margin-bottom: 0.55em; }
+  .t-slate .rs-summary { max-width: 152mm; }
+  .t-slate .rs-entry-title, .t-slate .rs-group-org { font-weight: 600; color: var(--text); }
+  .t-slate .rs-entry-org { font-weight: 600; color: var(--ink); }
+  .t-slate .rs-bullets li::before { width: 0.45em; height: 1.4pt; border-radius: 0; vertical-align: 0.32em; }
+  .t-slate .rs-stack { color: var(--muted); }
+  .t-slate .rs-tags .rs-tag { font-weight: 500; }
+</style>
+</head>
+<body class="{{rs.bodyClass}}">
+<div class="rs-page">
+  <header class="rs-header">
+    {{> rs-photo}}
+    <div class="rs-header-text">
+      <h1 class="rs-name">{{person.name}}</h1>
+      {{#if person.headline}}<p class="rs-headline">{{person.headline}}</p>{{/if}}
+      {{#if hasContact}}{{> rs-contact}}{{/if}}
+    </div>
+  </header>
+  <main class="rs-main">{{> rs-sections list=sections.main}}</main>
+</div>
+{{> rs-locked}}
+</body>
+</html>

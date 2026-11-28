@@ -140,6 +140,18 @@ export function FunnelDetail({ report, loading }: { report?: FunnelReport; loadi
             label="Source"
           />
         </Panel>
+        {/* Freshers and experienced candidates apart (27 Nov 2026) */}
+        {report.byStage && report.byStage.length > 0 && (
+          <Panel
+            title="By career stage"
+            note="Started and finished, by the stage the candidate chose (“not chosen”: left before choosing)."
+          >
+            <BreakdownTable
+              rows={report.byStage.map((r) => ({ ...r, key: r.stage }))}
+              label="Stage"
+            />
+          </Panel>
+        )}
       </div>
     </div>
   );

@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+{{> rs-head}}
+<style>
+  /* Scholar (premium): the academic CV. A centred serif masthead over a
+     double rule, education and publications first, publications and patents
+     numbered with hanging indents ([1], [2]...), appointments with the
+     institution in italic and the dates at the right. Made to run to as
+     many pages as a career needs. One column (tier B: dates at the right). */
+  .t-scholar .rs-header { text-align: center; padding-bottom: 4.2mm; border-bottom: 2.6pt double var(--accent); }
+  .t-scholar .rs-name { font-family: var(--font-head); font-weight: 600; font-size: calc(2.3rem * var(--hk)); line-height: 1.08; letter-spacing: 0.01em; color: var(--text); }
+  .t-scholar .rs-headline { margin-top: 0.3em; font-style: italic; font-weight: 400; font-size: 1.12rem; color: var(--muted); }
+  .t-scholar .rs-header .rs-contact { justify-content: center; margin-top: 0.55em; font-size: 0.92rem; color: var(--text); gap: 0.1em 0; }
+  .t-scholar .rs-header .rs-contact + .rs-contact { margin-top: 0.05em; }
+  .t-scholar .rs-contact-item + .rs-contact-item::before { content: "\00b7"; margin: 0 0.6em; color: var(--accent); font-weight: 700; }
+  .t-scholar .rs-photo { width: 25mm; height: 25mm; margin: 0 auto 3.5mm; }
+  .t-scholar .rs-header { display: flex; flex-direction: column; }
+  .t-scholar .rs-header .rs-photo { order: -1; }
+
+  .t-scholar .rs-main > .rs-section:first-child { margin-top: calc(var(--sp-section) * 0.95); }
+  .t-scholar .rs-h { font-family: var(--font-head); font-weight: 600; font-size: 0.98rem; letter-spacing: 0.05em; text-transform: uppercase; color: var(--ink); padding-bottom: 0.22em; border-bottom: 0.6pt solid var(--rule); }
+
+  .t-scholar .rs-entry-title, .t-scholar .rs-group-org { font-family: var(--font-head); font-weight: 600; font-size: calc(1.04rem * var(--hk)); }
+  .t-scholar .rs-entry-dates, .t-scholar .rs-group-meta { color: var(--muted); font-size: 0.94rem; }
+  .t-scholar .rs-entry-org { font-style: italic; font-weight: 400; color: var(--text); }
+  .t-scholar .rs-entry-meta { font-style: italic; }
+  .t-scholar .rs-edu-field { font-weight: 400; }
+  .t-scholar .rs-bullets li { padding-left: 1.15em; }
+  .t-scholar .rs-bullets li::before { width: 0.5em; height: 0.6pt; border-radius: 0; background: var(--text); margin: 0 0.65em 0 -1.15em; vertical-align: 0.3em; }
+
+  /* Publications and patents: numbered, with a hanging indent */
+  .t-scholar .rs-pubs, .t-scholar .rs-s-patents .rs-items { counter-reset: cite; }
+  .t-scholar .rs-pubs > .rs-item, .t-scholar .rs-s-patents .rs-item { counter-increment: cite; padding-left: 2.3em; }
+  .t-scholar .rs-pubs > .rs-item > .rs-item-title::before, .t-scholar .rs-s-patents .rs-item > .rs-item-title::before { content: "[" counter(cite) "]"; display: inline-block; width: 2.3em; margin-left: -2.3em; font-weight: 400; color: var(--ink); }
+  .t-scholar .rs-s-patents .rs-item > .rs-item-title::before { content: "[P" counter(cite) "]"; }
+  .t-scholar .rs-pubs .rs-item-title, .t-scholar .rs-s-patents .rs-item-title { font-weight: 600; }
+  .t-scholar .rs-pubs .rs-item-meta { font-style: italic; color: var(--text); font-size: 0.95rem; }
+  .t-scholar .rs-items > .rs-item + .rs-item { margin-top: calc(var(--sp-entry) * 0.6); }
+
+  .t-scholar .rs-item-title { font-weight: 600; }
+  .t-scholar .rs-item-sub, .t-scholar .rs-item-meta { font-size: 0.94rem; }
+  .t-scholar .rs-skill-label { font-style: italic; font-weight: 600; }
+  .t-scholar .rs-fact dt { font-style: italic; font-weight: 400; }
+  .t-scholar .rs-entry-link, .t-scholar .rs-item-link { color: var(--ink); }
+</style>
+</head>
+<body class="{{rs.bodyClass}}">
+<div class="rs-page">
+  <header class="rs-header">
+    <h1 class="rs-name">{{person.name}}</h1>
+    {{#if person.headline}}<p class="rs-headline">{{person.headline}}</p>{{/if}}
+    {{#each contactRows}}{{> rs-contact list=this}}{{/each}}
+    {{> rs-photo}}
+  </header>
+  <main class="rs-main">{{> rs-sections list=sections.main}}</main>
+</div>
+{{> rs-locked}}
+</body>
+</html>

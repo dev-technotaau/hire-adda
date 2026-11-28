@@ -377,6 +377,7 @@ export const handleCandidateRecommendationsDigest = (job: Job) => {
         where: { jobId: { in: openJobs.map((j) => j.id) }, createdAt: { gte: since } },
         select: {
           jobId: true,
+          candidateId: true,
           candidate: { select: { firstName: true, lastName: true } },
         },
         orderBy: { matchScore: 'desc' },
@@ -384,11 +385,23 @@ export const handleCandidateRecommendationsDigest = (job: Job) => {
       });
       if (matches.length === 0) return null;
 
+      // Anonymous candidates this company may not see go by their stand-in,
+      // never their name (anonymous-profile.service.ts; STAGE-FEATURES EP4)
+      const { hiddenCandidates } = await import('../services/anonymous-profile.service');
+      const hidden = await hiddenCandidates(
+        user.id,
+        matches.map((m) => m.candidateId)
+      ).catch(() => null);
+
       const byJob = new Map<string, { count: number; names: string[] }>();
       for (const m of matches) {
         const entry = byJob.get(m.jobId) ?? { count: 0, names: [] };
         entry.count += 1;
-        const full = [m.candidate?.firstName, m.candidate?.lastName].filter(Boolean).join(' ');
+        // The check failed: no names at all rather than a name that shouldn't show
+        const full = !hidden
+          ? ''
+          : (hidden.get(m.candidateId)?.label ??
+            [m.candidate?.firstName, m.candidate?.lastName].filter(Boolean).join(' '));
         if (full && entry.names.length < 3) entry.names.push(full);
         byJob.set(m.jobId, entry);
       }

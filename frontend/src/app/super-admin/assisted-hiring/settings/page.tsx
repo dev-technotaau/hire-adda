@@ -115,9 +115,14 @@ function SettingsForm({ initial, canEdit }: { initial: AssistedSettings; canEdit
     briefNudgeHours: String(initial.automation.briefNudgeHours),
     autoCompleteAfterDays: String(initial.automation.autoCompleteAfterDays),
     maxProfiles: String(initial.delivery.maxProfiles),
+    // Candidates per role (27 Nov 2026)
+    profilesPerVacancy: String(initial.delivery.profilesPerVacancy ?? 3),
+    minProfilesPerRole: String(initial.delivery.minProfilesPerRole ?? 5),
+    maxProfilesPerRole: String(initial.delivery.maxProfilesPerRole ?? 60),
     watermarkCvs: initial.delivery.watermarkCvs,
     allowMoreRequest: initial.delivery.allowMoreRequest,
     maxDays: String(initial.extension.maxDays),
+    validityDays: String(initial.defaults?.validityDays ?? 5),
   });
   const [saving, setSaving] = useState(false);
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) =>
@@ -138,10 +143,14 @@ function SettingsForm({ initial, canEdit }: { initial: AssistedSettings; canEdit
       },
       delivery: {
         maxProfiles: intIn(f.maxProfiles, 1, 20),
+        profilesPerVacancy: intIn(f.profilesPerVacancy, 1, 10),
+        minProfilesPerRole: intIn(f.minProfilesPerRole, 1, 20),
+        maxProfilesPerRole: intIn(f.maxProfilesPerRole, 1, 200),
         watermarkCvs: f.watermarkCvs,
         allowMoreRequest: f.allowMoreRequest,
       },
       extension: { maxDays: intIn(f.maxDays, 1, 60) },
+      defaults: { validityDays: intIn(f.validityDays, 1, 60) },
     };
     const numbers = [
       ...Object.values(next.sla),
@@ -149,9 +158,16 @@ function SettingsForm({ initial, canEdit }: { initial: AssistedSettings; canEdit
       next.automation.briefNudgeHours,
       next.automation.autoCompleteAfterDays,
       next.delivery.maxProfiles,
+      next.delivery.profilesPerVacancy,
+      next.delivery.minProfilesPerRole,
+      next.delivery.maxProfilesPerRole,
       next.extension.maxDays,
+      next.defaults.validityDays,
     ];
     if (numbers.some((n) => n === null)) return showToast.error('Fix the highlighted numbers');
+    if ((next.delivery.minProfilesPerRole ?? 0) > (next.delivery.maxProfilesPerRole ?? 0)) {
+      return showToast.error('The fewest candidates per role must not be more than the most');
+    }
     setSaving(true);
     try {
       const saved = await assistedHiringService.superAdmin.saveSettings(next as AssistedSettings);
@@ -255,10 +271,60 @@ function SettingsForm({ initial, canEdit }: { initial: AssistedSettings; canEdit
         </div>
       </Section>
 
+      <Section
+        title="Candidates per role"
+        description="What an offer suggests for each role: so many per vacancy, never fewer than the least nor more than the most (staff can change it on the offer, up to the most). A role then holds up to twice what it promised, for the company's one ask for more."
+      >
+        <div className="grid gap-4 sm:grid-cols-3">
+          <NumberField
+            label="Per vacancy"
+            hint="One vacancy at 3: 5 (the least); ten: 30."
+            value={f.profilesPerVacancy}
+            onChange={(v) => set('profilesPerVacancy', v)}
+            min={1}
+            max={10}
+            unit="candidates"
+            disabled={disabled}
+          />
+          <NumberField
+            label="At least"
+            hint="For any role."
+            value={f.minProfilesPerRole}
+            onChange={(v) => set('minProfilesPerRole', v)}
+            min={1}
+            max={20}
+            unit="candidates"
+            disabled={disabled}
+          />
+          <NumberField
+            label="At most"
+            hint="For any role, on any offer."
+            value={f.maxProfilesPerRole}
+            onChange={(v) => set('maxProfilesPerRole', v)}
+            min={1}
+            max={200}
+            unit="candidates"
+            disabled={disabled}
+          />
+        </div>
+        <div className="mt-4 grid gap-4 sm:grid-cols-3">
+          <NumberField
+            label="Service runs"
+            hint="An offer's suggestion, and a request the team opens."
+            value={f.validityDays}
+            onChange={(v) => set('validityDays', v)}
+            min={1}
+            max={60}
+            unit="days"
+            disabled={disabled}
+          />
+        </div>
+      </Section>
+
       <Section title="Delivery" description="How profiles reach the company.">
         <NumberField
-          label="Most profiles per request"
-          hint="Delivered and not; adding more is refused."
+          label="Most profiles on a request from before roles"
+          hint="Requests bought on the old fixed plan: delivered and not; adding more is refused."
           value={f.maxProfiles}
           onChange={(v) => set('maxProfiles', v)}
           min={1}
@@ -276,7 +342,7 @@ function SettingsForm({ initial, canEdit }: { initial: AssistedSettings; canEdit
           />
           <Switch
             label="Let companies ask for more"
-            description="Once per request, while it is valid and below the limit above."
+            description="Once per role, once its promised candidates are delivered, while the request is valid and the role below its cap."
             checked={f.allowMoreRequest}
             disabled={disabled}
             onChange={(e) => set('allowMoreRequest', e.target.checked)}

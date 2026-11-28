@@ -1,6 +1,25 @@
 import type { ResumeData } from './resume-document';
 
 /**
+ * The made-up candidate's photo: an illustration (no real person), so the
+ * templates with a photo show one in their previews.
+ */
+export const DEMO_PHOTO = `data:image/svg+xml;base64,${Buffer.from(
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400">' +
+    '<defs><linearGradient id="b" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e3ebf6"/><stop offset="1" stop-color="#b9cbe6"/></linearGradient>' +
+    '<linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a3f5f"/><stop offset="1" stop-color="#1b2a40"/></linearGradient></defs>' +
+    '<rect width="400" height="400" fill="url(#b)"/>' +
+    '<path d="M60 400c6-92 66-146 140-146s134 54 140 146z" fill="url(#s)"/>' +
+    '<path d="M168 252h64l-8 34-24 22-24-22z" fill="#c68f6c"/>' +
+    '<path d="M174 262l26 44 26-44 18 6-44 64-44-64z" fill="#f4f6fa"/>' +
+    '<ellipse cx="200" cy="168" rx="66" ry="78" fill="#d9a27e"/>' +
+    '<path d="M132 160c-4-64 32-98 70-98 44 0 74 30 70 92-10-30-30-46-52-50-30 10-60 16-88 56z" fill="#2b1d16"/>' +
+    '<ellipse cx="176" cy="176" rx="6" ry="7" fill="#3b2a22"/><ellipse cx="224" cy="176" rx="6" ry="7" fill="#3b2a22"/>' +
+    '<path d="M184 212c10 8 22 8 32 0" stroke="#9c5f45" stroke-width="5" fill="none" stroke-linecap="round"/>' +
+    '</svg>'
+).toString('base64')}`;
+
+/**
  * The made-up candidate every template preview shows (9 Nov 2026). A
  * candidate previews a template with this, never with their own profile:
  * the preview shows the design, the PDF they generate shows them.

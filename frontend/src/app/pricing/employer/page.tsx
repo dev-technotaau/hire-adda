@@ -134,6 +134,11 @@ export default async function EmployerPricingPage({
           plans={employerPlans}
           sections={EMPLOYER_PRICING_SECTIONS}
           upgradeMode={upgradeMode}
+          // The job and CV Database tables further down (EmployerPlanComparison)
+          comparisonLinks={{
+            EMPLOYER_JOB_POST: '#employer-compare-jobs',
+            EMPLOYER_CV_DATABASE: '#employer-compare-cv',
+          }}
         />
 
         {employerPlans.length === 0 && (

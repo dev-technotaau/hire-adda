@@ -1,5 +1,6 @@
 'use client';
 
+import { useStageCandidate } from '@/components/jobs/use-stage-candidate';
 import { Fragment, useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import {
@@ -92,6 +93,7 @@ import { useRememberAddress } from '@/hooks/use-url-state';
 import { useUpgradeModal } from '@/components/billing/UpgradeModal';
 import { savedSearchService } from '@/services/saved-search.service';
 import { candidateService } from '@/services/candidate.service';
+import { confirmDialog } from '@/components/ui/dialog-service';
 import { recommendationService } from '@/services/recommendation.service';
 
 import {
@@ -232,6 +234,57 @@ function buildFilterSections(
       anyOfOnly: true,
       collapsible: true,
       defaultOpen: true,
+    },
+    // For the candidate's career stage (STAGE-FEATURES.md, 27 Nov 2026):
+    // lists from what jobs state, not from a level tag that is often a guess
+    {
+      key: 'fresherFriendly',
+      label: 'Open to freshers',
+      type: 'select' as const,
+      options: { '': 'All jobs', true: 'Asking 0–1 year, or internships' },
+      collapsible: true,
+      defaultOpen: true,
+    },
+    {
+      key: 'atMyLevel',
+      label: 'Your level',
+      type: 'select' as const,
+      options: { '': 'All levels', true: 'At my level, a year either side' },
+      collapsible: true,
+      defaultOpen: false,
+    },
+    {
+      key: 'returners',
+      label: 'Career break',
+      type: 'select' as const,
+      options: { '': 'All jobs', true: 'Welcome a career break' },
+      collapsible: true,
+      defaultOpen: false,
+    },
+    // H1–H3 (STAGE-FEATURES.md): walk-ins not yet over, notice and eligibility
+    {
+      key: 'walkInUpcoming',
+      label: 'Walk-in drives',
+      type: 'select' as const,
+      options: { '': 'All jobs', true: 'Walk-ins not yet over' },
+      collapsible: true,
+      defaultOpen: false,
+    },
+    {
+      key: 'noticeMine',
+      label: 'Notice period',
+      type: 'select' as const,
+      options: { '': 'All jobs', true: 'Takes my notice period' },
+      collapsible: true,
+      defaultOpen: false,
+    },
+    {
+      key: 'openToMe',
+      label: 'Eligibility',
+      type: 'select' as const,
+      options: { '': 'All jobs', true: 'Open to my degree or batch' },
+      collapsible: true,
+      defaultOpen: false,
     },
     // Jobs that take applications here, not on another site (task 2.8).
     {
@@ -545,6 +598,13 @@ const FILTER_URL_KEYS = [
   'isFeatured',
   'isWalkIn',
   'easyApply',
+  // Career-stage lists (STAGE-FEATURES.md, 27 Nov 2026)
+  'fresherFriendly',
+  'atMyLevel',
+  'returners',
+  'walkInUpcoming',
+  'noticeMine',
+  'openToMe',
   'isPwdFriendly',
   'visaSponsorshipAvailable',
   'genderPreference',
@@ -655,6 +715,13 @@ export default function JobSearchPage() {
   const { applied: appliedJobIds, appliedElsewhere, markApplied } = useAppliedJobIds();
   const toggleSave = useToggleSaveJob();
   const applyJob = useApplyJob();
+  // An anonymous profile (STAGE-FEATURES EP4): one-click apply asks first,
+  // since applying shows them to the company
+  const { data: anonymousState } = useQuery({
+    queryKey: QUERY_KEYS.CANDIDATES.ANONYMOUS,
+    queryFn: () => candidateService.getAnonymous(),
+    staleTime: 60_000,
+  });
   const { data: didYouMeanData } = useDidYouMean(keyword, 'jobs');
   const { data: locationSuggestions, isLoading: isLoadingLocations } =
     useSuggestLocations(locationQuery);
@@ -701,6 +768,9 @@ export default function JobSearchPage() {
     const skills = profileData?.data?.skills;
     return skills?.length ? new Set(skills.map((s: string) => s.toLowerCase())) : new Set<string>();
   }, [profileData]);
+  // Their years, stage and current pay, for each card's notes on the job's
+  // level and pay (STAGE-FEATURES E1, F1, EP1)
+  const stageCandidate = useStageCandidate();
 
   // Recommendations for sparse results
   const showRecommendations = !isLoading && jobs.length < 5;
@@ -847,6 +917,12 @@ export default function JobSearchPage() {
       functionalArea: filters.functionalArea,
       industry: filters.industry,
       easyApply: filters.easyApply,
+      fresherFriendly: filters.fresherFriendly,
+      atMyLevel: filters.atMyLevel,
+      returners: filters.returners,
+      walkInUpcoming: filters.walkInUpcoming,
+      noticeMine: filters.noticeMine,
+      openToMe: filters.openToMe,
       isPwdFriendly: filters.isPwdFriendly,
       isWalkIn: filters.isWalkIn,
       visaSponsorshipAvailable: filters.visaSponsorshipAvailable,
@@ -1231,6 +1307,15 @@ export default function JobSearchPage() {
   };
 
   const handleQuickApply = async (jobId: string) => {
+    if (anonymousState?.on) {
+      const ok = await confirmDialog({
+        title: 'Show yourself to this company?',
+        message:
+          'Your profile is anonymous to employers. Applying shows this company who you are: your name, profile, contact details and resume.',
+        confirmLabel: 'Apply',
+      });
+      if (!ok) return;
+    }
     analytics.track({
       name: 'job_apply_click',
       props: { jobId, origin: 'NATIVE', surface: 'card' },
@@ -1300,9 +1385,9 @@ export default function JobSearchPage() {
               </p>
               <p className="mt-0.5 text-sm text-[var(--text-secondary)]">
                 Boosted profiles get 4× more recruiter views. Includes the Match Coach on every job,
-                instant alerts for strong matches, search by match, Verified Badge, AI Resume
-                Premium, 7-day Profile Boost, recruiter contact when shortlisted and Call or
-                WhatsApp HR — ₹199/month.
+                instant alerts for strong matches, search by match, Verified Badge, the Premium
+                Resume Builder (all 15 templates), 7-day Profile Boost, recruiter contact when
+                shortlisted and Call or WhatsApp HR — ₹199/month.
               </p>
             </div>
             <span className="hidden items-center gap-1 self-center rounded-lg bg-blue-600 px-3 py-1.5 text-sm font-semibold whitespace-nowrap text-white transition-colors group-hover:bg-blue-700 sm:inline-flex">
@@ -1691,6 +1776,7 @@ export default function JobSearchPage() {
                           job={job}
                           onCompanyFilter={handleCompanyFilter}
                           candidateSkills={candidateSkills}
+                          stageCandidate={stageCandidate}
                           userLat={userLat}
                           userLng={userLng}
                           isSaved={savedJobIds.has(job.id)}
@@ -1748,6 +1834,7 @@ export default function JobSearchPage() {
                           job={job}
                           onCompanyFilter={handleCompanyFilter}
                           candidateSkills={candidateSkills}
+                          stageCandidate={stageCandidate}
                           userLat={userLat}
                           userLng={userLng}
                           isSaved={savedJobIds.has(job.id)}
@@ -1783,6 +1870,7 @@ export default function JobSearchPage() {
                             onCompanyFilter={handleCompanyFilter}
                             searchKeyword={keyword}
                             candidateSkills={candidateSkills}
+                            stageCandidate={stageCandidate}
                             userLat={userLat}
                             userLng={userLng}
                             isSaved={savedJobIds.has(job.id)}
@@ -1800,6 +1888,7 @@ export default function JobSearchPage() {
                             onCompanyFilter={handleCompanyFilter}
                             searchKeyword={keyword}
                             candidateSkills={candidateSkills}
+                            stageCandidate={stageCandidate}
                             userLat={userLat}
                             userLng={userLng}
                             isSaved={savedJobIds.has(job.id)}
@@ -1904,6 +1993,7 @@ export default function JobSearchPage() {
                           job={job}
                           onCompanyFilter={handleCompanyFilter}
                           candidateSkills={candidateSkills}
+                          stageCandidate={stageCandidate}
                           userLat={userLat}
                           userLng={userLng}
                           isSaved={savedJobIds.has(job.id)}
@@ -1921,6 +2011,7 @@ export default function JobSearchPage() {
                           job={job}
                           onCompanyFilter={handleCompanyFilter}
                           candidateSkills={candidateSkills}
+                          stageCandidate={stageCandidate}
                           userLat={userLat}
                           userLng={userLng}
                           isSaved={savedJobIds.has(job.id)}

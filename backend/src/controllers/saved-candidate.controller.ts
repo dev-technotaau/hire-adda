@@ -112,6 +112,9 @@ export const listSaved = async (req: Request, res: Response, next: NextFunction)
       savedAt: sc.savedAt,
       notes: sc.notes,
       contactUnlocked: sc.contactUnlocked ?? false,
+      // Anonymous to this company (anonymous-profile.service.ts): the stand-in
+      // is already in the names above; the request to connect so far
+      ...(sc.anonymous && { anonymous: sc.anonymous, connect: sc.connect ?? null }),
     }));
 
     res.status(200).json({

@@ -1,5 +1,6 @@
 'use client';
 
+import { fresherLine } from '@/lib/career-stage';
 import { useState, useCallback, useMemo } from 'react';
 import Link from 'next/link';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -29,7 +30,9 @@ import {
   CheckSquare,
   Square,
   GitCompareArrows,
+  EyeOff,
 } from 'lucide-react';
+import AnonymousBadge from '@/components/candidate-search/AnonymousBadge';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import { useTeamContext } from '@/hooks/use-team-context';
 import { useUrlNumber, useUrlPageSize } from '@/hooks/use-url-state';
@@ -311,11 +314,23 @@ export default function SavedCandidatesPage() {
   // Bulk unlock — burns 1 CV unlock per locked selected candidate
   // (already-unlocked / applicants come back cached at no cost).
   async function handleBulkUnlock() {
+    // Anonymous candidates are asked to connect, one by one, never unlocked
+    // (STAGE-FEATURES EP4)
+    const anonymousPicked = candidates.filter(
+      (c) => selectedIds.has(c.id) && c.anonymous && !unlockedMap[c.id],
+    ).length;
     const targets = candidates.filter(
-      (c) => selectedIds.has(c.id) && c.contactUnlocked === false && !unlockedMap[c.id],
+      (c) =>
+        selectedIds.has(c.id) && !c.anonymous && c.contactUnlocked === false && !unlockedMap[c.id],
     );
     if (targets.length === 0) {
-      showToast.success('All selected candidates are already unlocked');
+      if (anonymousPicked) {
+        showToast.info(
+          `${anonymousPicked} selected ${anonymousPicked === 1 ? 'candidate is' : 'candidates are'} anonymous: ask each to connect from their card`,
+        );
+      } else {
+        showToast.success('All selected candidates are already unlocked');
+      }
       return;
     }
     setBulkUnlocking(true);
@@ -337,6 +352,7 @@ export default function SavedCandidatesPage() {
     if (fresh) parts.push(`${fresh} unlocked (${fresh} CV unlock${fresh === 1 ? '' : 's'} used)`);
     if (cached) parts.push(`${cached} already unlocked`);
     if (failed) parts.push(`${failed} failed`);
+    if (anonymousPicked) parts.push(`${anonymousPicked} anonymous (ask to connect)`);
     const summary = parts.join(' · ');
     if (failed && !fresh && !cached) showToast.error(summary);
     else showToast.success(summary);
@@ -768,7 +784,9 @@ function SavedCandidateCard({
             </button>
           </Tooltip>
           <div className="bg-primary-light flex h-12 w-12 shrink-0 items-center justify-center rounded-full">
-            {candidate.user?.avatar ? (
+            {candidate.anonymous ? (
+              <EyeOff className="h-6 w-6 text-slate-500" aria-hidden="true" />
+            ) : candidate.user?.avatar ? (
               <img
                 src={candidate.user.avatar}
                 alt={name}
@@ -787,6 +805,7 @@ function SavedCandidateCard({
                 {name}
               </Link>
               <PresenceIndicator userId={candidate.userId} />
+              {candidate.anonymous && <AnonymousBadge />}
             </p>
             {candidate.headline && (
               <p className="line-clamp-1 text-sm text-[var(--text-secondary)]">
@@ -801,7 +820,8 @@ function SavedCandidateCard({
                 </span>
               )}
               <span className="flex items-center gap-1">
-                <Briefcase className="h-3.5 w-3.5" /> {candidate.experienceYears} yrs exp
+                <Briefcase className="h-3.5 w-3.5" />{' '}
+                {fresherLine(candidate) ?? `${candidate.experienceYears} yrs exp`}
               </span>
               {candidate.currentCompany && (
                 <span className="flex items-center gap-1">
@@ -897,7 +917,7 @@ function SavedCandidateCard({
             </Badge>
           )}
           <div className="flex flex-wrap items-center justify-end gap-1.5">
-            {onShortlist && onSelect && (
+            {onShortlist && onSelect && !candidate.anonymous && (
               <>
                 <Tooltip content="Shortlist for a job">
                   <button
@@ -991,12 +1011,16 @@ function SavedCandidateCard({
                     {isContactLocked && (
                       <div className="space-y-1.5 p-2">
                         <p className="text-xs text-[var(--text-muted)]">
-                          Unlock contact & resume (1 CV unlock)
+                          {candidate.anonymous
+                            ? 'Anonymous: ask to connect (free; 1 CV unlock if they accept)'
+                            : 'Unlock contact & resume (1 CV unlock)'}
                         </p>
                         <UnlockContactButton
                           compact
                           candidateId={candidate.userId ?? candidate.id}
                           onUnlocked={onUnlocked}
+                          anonymous={candidate.anonymous ?? null}
+                          connect={candidate.connect ?? null}
                         />
                       </div>
                     )}

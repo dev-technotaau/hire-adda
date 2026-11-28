@@ -2,6 +2,13 @@
 
 import { useId } from 'react';
 import type { PremiumArtName } from './catalog';
+import {
+  AnonymousArt,
+  CareerMoveArt,
+  FresherArt,
+  PayArt,
+  StageAlertsArt,
+} from './premium-art-stage';
 
 /**
  * Candidate Premium's illustrations (20 Nov 2026): one hand-authored SVG per
@@ -915,24 +922,20 @@ function VerifiedArt({ animate }: ArtProps) {
 }
 
 /* ------------------------------------------------------------------ */
-/* AI Resume Premium: templates, built from your profile               */
+/* Premium Resume Builder: 15 templates, your colours, from your profile */
 /* ------------------------------------------------------------------ */
 
 function ResumeArt({ animate }: ArtProps) {
   const id = useId();
   const band = `${id}-band`;
-  const ai = `${id}-ai`;
   const clip = `${id}-clip`;
+  const swatches = ['#1e5caf', '#0f766e', '#8c1d40', '#6b2d5c', '#a3401e'];
   return (
     <svg viewBox="0 0 280 160" fill="none" className="h-full w-full" aria-hidden="true">
       <defs>
         <linearGradient id={band} x1="0" y1="0" x2="1" y2="0">
           <stop offset="0" stopColor="#e879f9" />
           <stop offset="1" stopColor="#a21caf" />
-        </linearGradient>
-        <linearGradient id={ai} x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#f0abfc" />
-          <stop offset="1" stopColor="#c026d3" />
         </linearGradient>
         <clipPath id={clip}>
           <rect x="104" y="20" width="82" height="114" rx="9" />
@@ -989,36 +992,54 @@ function ResumeArt({ animate }: ArtProps) {
             opacity={i % 3 === 0 ? 0.55 : 1}
           />
         ))}
-        {animate && (
-          <rect x="106" y="50" width="78" height="2" fill="#e879f9" opacity="0.7">
-            <animate attributeName="y" values="50;126;50" dur="3.4s" repeatCount="indefinite" />
-          </rect>
-        )}
       </g>
 
-      {/* AI, at work */}
-      <rect x="204" y="24" width="36" height="36" rx="11" fill={`url(#${ai})`} />
-      <path d="M222 31l2.6 6.4 6.4 2.6-6.4 2.6L222 49l-2.6-6.4L213 40l6.4-2.6z" fill="#fff" />
-      <path d="M236 52l1 2.2 2.2 1-2.2 1-1 2.2-1-2.2-2.2-1 2.2-1z" fill="#fdf4ff">
-        {animate && (
-          <animate attributeName="opacity" values="1;0.2;1" dur="1.6s" repeatCount="indefinite" />
-        )}
-      </path>
-
-      {/* A resume parsed into the profile */}
+      {/* Your colour: the palette, one chosen */}
       <rect
-        x="208"
-        y="84"
-        width="32"
+        x="200"
+        y="22"
+        width="58"
         height="40"
-        rx="5"
+        rx="10"
         fill="#fff"
         stroke="#f0abfc"
         strokeWidth="1.5"
       />
-      <path d="M230 84v8h10" stroke="#f0abfc" strokeWidth="1.5" />
-      <rect x="214" y="98" width="18" height="3" rx="1.5" fill="#f5d0fe" />
-      <rect x="214" y="105" width="20" height="3" rx="1.5" fill="#f5d0fe" />
+      {swatches.map((c, i) => (
+        <circle key={c} cx={211 + (i % 3) * 18} cy={i < 3 ? 34 : 50} r="5.5" fill={c}>
+          {animate && i === 1 && (
+            <animate attributeName="r" values="5.5;7;5.5" dur="2.4s" repeatCount="indefinite" />
+          )}
+        </circle>
+      ))}
+      <circle
+        cx="247"
+        cy="50"
+        r="5.5"
+        fill="none"
+        stroke="#d946ef"
+        strokeWidth="1.5"
+        strokeDasharray="2 2"
+      />
+
+      {/* Spacing and fonts: a slider and "Aa" */}
+      <rect
+        x="200"
+        y="72"
+        width="58"
+        height="30"
+        rx="10"
+        fill="#fff"
+        stroke="#f0abfc"
+        strokeWidth="1.5"
+      />
+      <rect x="209" y="86" width="40" height="3" rx="1.5" fill="#f5d0fe" />
+      <rect x="209" y="86" width="22" height="3" rx="1.5" fill="#d946ef" />
+      <circle cx="231" cy="87.5" r="4" fill="#fff" stroke="#c026d3" strokeWidth="1.5">
+        {animate && (
+          <animate attributeName="cx" values="221;239;221" dur="3.2s" repeatCount="indefinite" />
+        )}
+      </circle>
       <path
         d="M206 104 C 198 104, 194 100, 190 96"
         stroke="#e879f9"
@@ -1026,7 +1047,8 @@ function ResumeArt({ animate }: ArtProps) {
         strokeLinecap="round"
         strokeDasharray="3 4"
       />
-      {/* Five parses a month */}
+
+      {/* Five resume versions */}
       {[204, 214, 224, 234, 244].map((cx, i) => (
         <circle key={cx} cx={cx} cy="138" r="3.5" fill={i === 0 ? '#d946ef' : '#f5d0fe'} />
       ))}
@@ -1163,4 +1185,9 @@ export const PREMIUM_ART: Record<PremiumArtName, (props: ArtProps) => React.JSX.
   verified: VerifiedArt,
   resume: ResumeArt,
   contact: ContactArt,
+  fresher: FresherArt,
+  careerMove: CareerMoveArt,
+  stageAlerts: StageAlertsArt,
+  pay: PayArt,
+  anonymous: AnonymousArt,
 };

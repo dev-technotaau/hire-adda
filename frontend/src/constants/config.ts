@@ -119,6 +119,13 @@ export const QUERY_KEYS = {
     PROFILE: ['candidates', 'profile'],
     DASHBOARD: ['candidates', 'dashboard'],
     COMPLETENESS: ['candidates', 'completeness'],
+    STAGE_INSIGHTS: ['candidates', 'stage-insights'],
+    STAGE_ALERTS: ['candidates', 'stage-alerts'],
+    PAY_INSIGHTS: ['candidates', 'pay-insights'],
+    INTERVIEW_PREP: (family: string | null) => ['candidates', 'interview-prep', family],
+    PROJECT_BRIEFS: (skills: string[]) => ['candidates', 'project-briefs', skills],
+    ANONYMOUS: ['candidates', 'anonymous'],
+    CONNECT_REQUESTS: ['candidates', 'connect-requests'],
     PROFILE_VIEWS: ['candidates', 'profile-views'],
     SEARCH: (filters: Record<string, unknown>) => ['candidates', 'search', filters],
     DETAIL: (id: string) => ['candidates', 'detail', id],
@@ -203,6 +210,7 @@ export const QUERY_KEYS = {
     ONE_STEP: (page: number, limit: number) => ['recommendations', 'one-step', page, limit],
     /** Skill gaps for the target role */
     SKILL_GAPS: ['recommendations', 'skill-gaps'],
+    STAGE_COACH: ['recommendations', 'stage-coach'],
     /** What matters most to the candidate */
     PRIORITIES: ['recommendations', 'priorities'],
     /** Where they stand among a few jobs' applicants */

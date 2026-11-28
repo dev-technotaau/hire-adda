@@ -1,0 +1,6 @@
+<section class="rs-section rs-s-languages">
+<h2 class="rs-h"><span class="rs-h-text">{{title}}</span></h2>
+<div class="rs-body">
+<div class="rs-langs">{{#each items}}<div class="rs-lang"><span class="rs-lang-name">{{language}}</span>{{#if levelLabel}}<span class="rs-lang-level">{{levelLabel}}</span>{{/if}}{{#if ../isBars}}{{#if pct}}<span class="rs-bar"><i style="width:{{pct}}%"></i></span>{{/if}}{{/if}}{{#if ../isDots}}{{#if dots}}<span class="rs-dots">{{#each dots}}<i{{#if this}} class="on"{{/if}}></i>{{/each}}</span>{{/if}}{{/if}}{{#if abilities}}<span class="rs-lang-abilities">{{abilities}}</span>{{/if}}</div>{{/each}}</div>
+</div>
+</section>

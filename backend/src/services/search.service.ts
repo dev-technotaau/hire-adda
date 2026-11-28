@@ -1,4 +1,5 @@
 import { createHash } from 'crypto';
+import { careerStage } from './career-stage';
 import elasticClient, { searchAs } from '../config/elasticsearch';
 import { engineQueryOf, type EngineInsights } from './query-insights';
 import logger from '../config/logger';
@@ -69,6 +70,16 @@ import {
 import { joinedNameForms } from '../lib/company-name';
 import { companiesNamedBy } from './company-names';
 import { htmlToPlainText } from '../utils/rich-text';
+import { payMidpoint, yearlyPay } from './job-pay';
+import { ANONYMOUS_DOC, anonymousSafeFields } from './anonymous-search';
+import {
+  atLevelClauses,
+  fresherFriendlyClause,
+  noticeWithinClause,
+  openToClauses,
+  returnerClause,
+  walkInUpcomingClauses,
+} from './stage-job-filters';
 import { hubCoordinates, jobPlacesOf, resolveIndiaPlace } from '../ingest/geo/india-places';
 import { hubSpellings } from '../ingest/geo/india-location';
 import {
@@ -136,6 +147,31 @@ const JOB_INDEX_INCLUDE = {
  * which decide whether the candidate is in the index at all
  * (INDEXED_CANDIDATE).
  */
+/**
+ * The career stage as the candidate index keeps it (27 Nov 2026;
+ * services/career-stage.ts): what employers filter and read on a card.
+ */
+function careerStageFields(profile: {
+  experienceLevel?: string | null;
+  experienceYears?: number | null;
+  totalExperienceMonths?: number | null;
+  workStatus?: string | null;
+  hasCareerBreak?: boolean | null;
+  experience?: unknown;
+  education?: unknown;
+  projects?: unknown;
+}) {
+  const view = careerStage(profile);
+  return {
+    careerStage: view.stage,
+    careerStageDetail: view.detail,
+    graduationYear: view.graduationYear,
+    studying: view.studying,
+    internshipCount: view.internships,
+    projectCount: Array.isArray(profile.projects) ? profile.projects.length : 0,
+  };
+}
+
 const CANDIDATE_USER_SELECT = {
   firstName: true,
   lastName: true,
@@ -678,6 +714,18 @@ function facetsOf(aggregations: unknown): SearchFacets {
     }
   }
   return facets;
+}
+
+/** A job's pay as the index files it: rupees a year, and where it came from (services/job-pay.ts). */
+export function jobPayFields(job: Parameters<typeof yearlyPay>[0]) {
+  const pay = yearlyPay(job);
+  if (!pay) return { payYearlyMin: null, payYearlyMax: null, payYearlyMid: null, payFrom: null };
+  return {
+    payYearlyMin: pay.min,
+    payYearlyMax: pay.max,
+    payYearlyMid: payMidpoint(pay),
+    payFrom: pay.from,
+  };
 }
 
 /** Rows after `afterId`, for id-ordered batches. */
@@ -1740,6 +1788,13 @@ class SearchService {
           pgRequired: { type: 'keyword' },
           specificDegrees: { type: 'keyword' },
           degreeSpecializations: { type: 'keyword' },
+          // Years of passing it's open to (27 Nov 2026; employers' own, or read from imported descriptions)
+          eligibleBatches: { type: 'integer' },
+          // Rupees a year: its salary made yearly, else its description's pay (services/job-pay.ts)
+          payYearlyMin: { type: 'double' },
+          payYearlyMax: { type: 'double' },
+          payYearlyMid: { type: 'double' },
+          payFrom: { type: 'keyword' },
           salaryNegotiable: { type: 'boolean' },
           noticePeriodPreference: { type: 'keyword' },
           isConfidential: { type: 'boolean' },
@@ -1918,6 +1973,8 @@ class SearchService {
           // Employers may find the candidate (candidate-visibility.ts
           // DISCOVERABLE_CANDIDATE): profile not private, resume search on
           searchable: { type: 'boolean' },
+          // Anonymous to employers (STAGE-FEATURES EP4): never found by name, company or history
+          anonymous: { type: 'boolean' },
           interests: { type: 'keyword' },
           hobbies: { type: 'keyword' },
           publications: {
@@ -1966,6 +2023,13 @@ class SearchService {
           visaStatus: { type: 'keyword' },
           workPermitStatus: { type: 'keyword' },
           profileCompleteness: { type: 'integer' },
+          // The career stage (27 Nov 2026; services/career-stage.ts)
+          careerStage: { type: 'keyword' },
+          careerStageDetail: { type: 'keyword' },
+          graduationYear: { type: 'integer' },
+          studying: { type: 'boolean' },
+          internshipCount: { type: 'integer' },
+          projectCount: { type: 'integer' },
           lastActiveAt: { type: 'date' },
           createdAt: { type: 'date' },
           updatedAt: { type: 'date' },
@@ -2255,6 +2319,8 @@ class SearchService {
       pgRequired: job.pgRequired,
       specificDegrees: job.specificDegrees || [],
       degreeSpecializations: job.degreeSpecializations || [],
+      eligibleBatches: job.eligibleBatches || [],
+      ...jobPayFields(job),
       salaryNegotiable: job.salaryNegotiable,
       noticePeriodPreference: job.noticePeriodPreference || [],
       isConfidential: job.isConfidential,
@@ -2372,6 +2438,9 @@ class SearchService {
       blockedCompanies: profile.blockedCompanies || [],
       blockedCompanyKeys: blockedCompanyKeys(profile.blockedCompanies),
       searchable: profile.profileVisibility !== 'PRIVATE' && profile.resumeSearchable !== false,
+      // Anonymous to employers (STAGE-FEATURES EP4): an employer's words never
+      // find them by their name, current company or work history
+      anonymous: profile.anonymousToEmployers === true,
       interests: profile.interests || [],
       hobbies: profile.hobbies || [],
       itSkills: profile.itSkills,
@@ -2384,6 +2453,8 @@ class SearchService {
       visaStatus: profile.visaStatus,
       workPermitStatus: profile.workPermitStatus,
       profileCompleteness: profile.profileCompleteness || 0,
+      // Freshers, final-year students and the year they graduate (27 Nov 2026)
+      ...careerStageFields(profile),
       lastActiveAt: profile.user?.lastActiveAt,
       createdAt: profile.createdAt,
       updatedAt: profile.updatedAt,
@@ -3459,6 +3530,215 @@ class SearchService {
     }
   }
 
+  /**
+   * Open jobs anyone can find that match `filter`: how many, their most
+   * asked skills and the companies with the most of them. For the
+   * career-stage cards (services/stage-insights.service.ts), which open the
+   * same lists through the job search's own filters.
+   */
+  async stageAggregates(args: {
+    label: string;
+    filter: unknown[];
+    mustNot?: unknown[];
+    skills?: number;
+    /** Skill names left out of the skills' count */
+    excludeSkills?: readonly string[];
+    companies?: number;
+  }): Promise<{
+    total: number;
+    skills: Array<{ key: string; count: number }>;
+    companies: Array<{ id: string; count: number; name: string; logo: string | null }>;
+  }> {
+    const res = await searchAs(args.label).search({
+      index: ELASTIC_INDICES.JOBS,
+      size: 0,
+      _source: false,
+      track_total_hits: true,
+      query: {
+        bool: { filter: [...LISTED_JOB_FILTERS, ...args.filter], must_not: args.mustNot ?? [] },
+      },
+      aggs: {
+        ...(args.skills
+          ? {
+              skills: {
+                terms: {
+                  field: 'skills',
+                  size: args.skills,
+                  // Names also found in ordinary words ("Move", "Later"): not skills here
+                  ...(args.excludeSkills?.length ? { exclude: args.excludeSkills } : {}),
+                },
+              },
+            }
+          : {}),
+        ...(args.companies
+          ? {
+              companies: {
+                // The field has no mapping of its own: its exact value is under .keyword
+                terms: { field: 'companyId.keyword', size: args.companies },
+                aggs: {
+                  name: { terms: { field: 'companyName.keyword', size: 1 } },
+                  logo: { terms: { field: 'companyLogo', size: 1 } },
+                },
+              },
+            }
+          : {}),
+      },
+    });
+    type Term = { key: string; doc_count: number };
+    const total = Number(
+      typeof res?.hits?.total === 'number' ? res.hits.total : (res?.hits?.total?.value ?? 0)
+    );
+    const skills = ((res?.aggregations?.skills?.buckets ?? []) as Term[]).map((b) => ({
+      key: String(b.key),
+      count: b.doc_count,
+    }));
+    const companies = (
+      (res?.aggregations?.companies?.buckets ?? []) as Array<
+        Term & { name?: { buckets?: Term[] }; logo?: { buckets?: Term[] } }
+      >
+    )
+      .map((b) => ({
+        id: String(b.key),
+        count: b.doc_count,
+        name: String(b.name?.buckets?.[0]?.key ?? '').trim(),
+        logo: b.logo?.buckets?.[0]?.key ? String(b.logo.buckets[0].key) : null,
+      }))
+      .filter((c) => c.name);
+    return { total, skills, companies };
+  }
+
+  /**
+   * Open jobs anyone can find that match `filter`, nearest first when
+   * `near` is given (else soonest walk-in first): their ids and how far each
+   * is. For the walk-ins card (services/stage-insights.service.ts), which
+   * reads their details from the database.
+   */
+  async stageJobIds(args: {
+    label: string;
+    filter: unknown[];
+    near?: { lat: number; lon: number; km: number } | null;
+    size: number;
+  }): Promise<Array<{ id: string; distanceKm: number | null }>> {
+    const near = args.near ?? null;
+    const res = await searchAs(args.label).search({
+      index: ELASTIC_INDICES.JOBS,
+      size: args.size,
+      _source: ['id'],
+      query: {
+        bool: {
+          filter: [
+            ...LISTED_JOB_FILTERS,
+            ...args.filter,
+            ...(near
+              ? [
+                  {
+                    geo_distance: {
+                      distance: `${near.km}km`,
+                      location_geo: { lat: near.lat, lon: near.lon },
+                    },
+                  },
+                ]
+              : []),
+          ],
+        },
+      },
+      sort: near
+        ? [
+            {
+              _geo_distance: {
+                location_geo: { lat: near.lat, lon: near.lon },
+                order: 'asc',
+                unit: 'km',
+              },
+            },
+          ]
+        : [{ walkInStartDate: { order: 'asc', missing: '_last', unmapped_type: 'date' } }],
+    });
+    return ((res?.hits?.hits ?? []) as Array<{ _source?: { id?: string }; sort?: unknown[] }>)
+      .map((h) => ({
+        id: String(h._source?.id ?? ''),
+        distanceKm:
+          near && typeof h.sort?.[0] === 'number'
+            ? Math.round((h.sort[0] as number) * 10) / 10
+            : null,
+      }))
+      .filter((h) => h.id);
+  }
+
+  /**
+   * The pay of open jobs anyone can find that match `filter` and state it
+   * (their salary made yearly, else their description's: payYearlyMid), as
+   * the middle half and the median, internships left out (a stipend isn't
+   * a salary). `bySize`: the same for each company size. For the pay cards
+   * (services/pay-insights.service.ts).
+   */
+  async stagePay(args: {
+    label: string;
+    filter: unknown[];
+    mustNot?: unknown[];
+    bySize?: boolean;
+  }): Promise<{
+    jobs: number;
+    p25: number | null;
+    p50: number | null;
+    p75: number | null;
+    fromDescription: number;
+    bySize: Array<{
+      size: string;
+      jobs: number;
+      p25: number | null;
+      p50: number | null;
+      p75: number | null;
+    }>;
+  }> {
+    const percentiles = { percentiles: { field: 'payYearlyMid', percents: [25, 50, 75] } };
+    const res = await searchAs(args.label).search({
+      index: ELASTIC_INDICES.JOBS,
+      size: 0,
+      _source: false,
+      track_total_hits: true,
+      query: {
+        bool: {
+          filter: [...LISTED_JOB_FILTERS, ...args.filter, { exists: { field: 'payYearlyMid' } }],
+          must_not: [...(args.mustNot ?? []), { term: { type: 'INTERNSHIP' } }],
+        },
+      },
+      aggs: {
+        pay: percentiles,
+        from: { terms: { field: 'payFrom', size: 2 } },
+        ...(args.bySize
+          ? { sizes: { terms: { field: 'companySize', size: 8 }, aggs: { pay: percentiles } } }
+          : {}),
+      },
+    });
+    const pct = (agg: any, key: string): number | null => {
+      const values = agg?.values ?? {};
+      const v = values[key] ?? values[`${key}.0`];
+      return typeof v === 'number' && Number.isFinite(v) ? Math.round(v) : null;
+    };
+    const jobs = Number(
+      typeof res?.hits?.total === 'number' ? res.hits.total : (res?.hits?.total?.value ?? 0)
+    );
+    const from = (res?.aggregations?.from?.buckets ?? []) as Array<{
+      key: string;
+      doc_count: number;
+    }>;
+    return {
+      jobs,
+      p25: pct(res?.aggregations?.pay, '25'),
+      p50: pct(res?.aggregations?.pay, '50'),
+      p75: pct(res?.aggregations?.pay, '75'),
+      fromDescription: from.find((b) => b.key === 'DESCRIPTION')?.doc_count ?? 0,
+      bySize: ((res?.aggregations?.sizes?.buckets ?? []) as any[]).map((b) => ({
+        size: String(b.key),
+        jobs: b.doc_count as number,
+        p25: pct(b.pay, '25'),
+        p50: pct(b.pay, '50'),
+        p75: pct(b.pay, '75'),
+      })),
+    };
+  }
+
   async searchJobs(
     query: any,
     filters: any = {},
@@ -3776,6 +4056,26 @@ class SearchService {
       // A job that states no experience would match every value (stored as 0).
       mustNot.push({ term: { experienceKnown: false } });
     }
+    // ── Career stage (docs/candidate-career-stage/STAGE-FEATURES.md, 27 Nov 2026) ──
+    // F1: open to freshers for real (known experience from 0–1 year, or an internship)
+    if (filters.fresherFriendly === true) filter.push(fresherFriendlyClause());
+    // E1: at the candidate's level, a year either side
+    if (typeof filters.atLevel === 'number' && Number.isFinite(filters.atLevel)) {
+      const level = atLevelClauses(filters.atLevel);
+      filter.push(...level.filter);
+      mustNot.push(...level.mustNot);
+    }
+    // E5: descriptions that welcome a career break or a returnship
+    if (filters.returners === true) filter.push(returnerClause());
+    // H1: walk-in drives not yet over
+    if (filters.walkInUpcoming === true) filter.push(...walkInUpcomingClauses());
+    // H2: jobs that accept this notice period (it, a longer one, or negotiable)
+    if (filters.noticeWithin) {
+      const notice = noticeWithinClause(filters.noticeWithin);
+      if (notice) filter.push(notice);
+    }
+    // H3: jobs open to the candidate's batch, degree and field (where they state them)
+    if (filters.openTo) filter.push(...openToClauses(filters.openTo));
     if (filters.salaryMin) filter.push({ range: { salaryMax: { gte: filters.salaryMin } } });
     if (filters.salaryMax) filter.push({ range: { salaryMin: { lte: filters.salaryMax } } });
     // Skills — operator-aware. Three shapes accepted:
@@ -4755,12 +5055,37 @@ class SearchService {
     let highlightQuery: Record<string, unknown> | null = null;
     if (text) {
       const fields = CANDIDATE_SEARCH_FIELDS[filters.keywordScope] ?? CANDIDATE_SEARCH_FIELDS.all;
-      const words = textQuery(text, fields, {
-        requireAll: filters.keywordOperator === 'and',
-        relaxed: options.relaxed,
-      });
-      if (words.query) must.push(words.query);
-      mustNot.push(...words.mustNot);
+      const opts = { requireAll: filters.keywordOperator === 'and', relaxed: options.relaxed };
+      const words = textQuery(text, fields, opts);
+      if (filters.discoverableOnly) {
+        // An employer's search (staff's isn't): a named candidate by every
+        // field; an anonymous one only by the fields that can't say who they
+        // are, exclusions included (anonymousSafeFields)
+        const safe = textQuery(text, anonymousSafeFields(fields), opts);
+        must.push({
+          bool: {
+            should: [
+              {
+                bool: {
+                  must: [words.query ?? { match_all: {} }],
+                  must_not: [ANONYMOUS_DOC, ...words.mustNot],
+                },
+              },
+              {
+                bool: {
+                  filter: [ANONYMOUS_DOC],
+                  must: [safe.query ?? { match_all: {} }],
+                  must_not: safe.mustNot,
+                },
+              },
+            ],
+            minimum_should_match: 1,
+          },
+        });
+      } else {
+        if (words.query) must.push(words.query);
+        mustNot.push(...words.mustNot);
+      }
       highlightQuery = words.highlight;
     }
     // No words: every candidate scores 1 (not 0), so the Premium and boost
@@ -4854,7 +5179,23 @@ class SearchService {
       pick('experienceRange', { range: { experienceYears: { gte: filters.experienceMin } } });
     }
     if (filters.experienceMax) {
-      pick('experienceRange', { range: { experienceYears: { lte: filters.experienceMax } } });
+      // A range ending at a year or less (the "Fresher" bucket) also takes the
+      // candidates who say they're freshers, whatever their years say (27 Nov 2026)
+      const upToAYear = Number(filters.experienceMax) <= 1 && !filters.experienceMin;
+      pick(
+        'experienceRange',
+        upToAYear
+          ? {
+              bool: {
+                should: [
+                  { range: { experienceYears: { lte: filters.experienceMax } } },
+                  { term: { careerStage: 'FRESHER' } },
+                ],
+                minimum_should_match: 1,
+              },
+            }
+          : { range: { experienceYears: { lte: filters.experienceMax } } }
+      );
     }
     if (filters.salaryMin) {
       pick(
@@ -4926,24 +5267,54 @@ class SearchService {
       for (const t of Array.isArray(filters.excludeKeywords)
         ? filters.excludeKeywords
         : [filters.excludeKeywords]) {
+        const anyField = {
+          multi_match: {
+            query: t,
+            fields: ['fullName', 'headline', 'skills', 'currentRole', 'bio'],
+          },
+        };
         filter.push({
           bool: {
-            must_not: {
-              multi_match: {
-                query: t,
-                fields: ['fullName', 'headline', 'skills', 'currentRole', 'bio'],
-              },
-            },
+            must_not: filters.discoverableOnly
+              ? {
+                  // An anonymous candidate: only their role and skills count
+                  bool: {
+                    should: [
+                      { bool: { must: [anyField], must_not: [ANONYMOUS_DOC] } },
+                      {
+                        bool: {
+                          filter: [ANONYMOUS_DOC],
+                          must: [{ multi_match: { query: t, fields: ['skills', 'currentRole'] } }],
+                        },
+                      },
+                    ],
+                    minimum_should_match: 1,
+                  },
+                }
+              : anyField,
           },
         });
       }
     }
-    if (filters.currentCompany) filter.push({ match: { currentCompany: filters.currentCompany } });
+    if (filters.currentCompany) {
+      filter.push({ match: { currentCompany: filters.currentCompany } });
+      // An employer's search: an anonymous candidate's current company is
+      // theirs to keep, so it never places them (anonymous-profile.service.ts)
+      if (filters.discoverableOnly) filter.push({ bool: { must_not: [ANONYMOUS_DOC] } });
+    }
     if (filters.excludeCompany?.length > 0) {
       for (const c of Array.isArray(filters.excludeCompany)
         ? filters.excludeCompany
         : [filters.excludeCompany]) {
-        filter.push({ bool: { must_not: { match: { currentCompany: c } } } });
+        const atCompany = { match: { currentCompany: c } };
+        filter.push({
+          bool: {
+            // ... nor leaves them out (which would say where they work)
+            must_not: filters.discoverableOnly
+              ? { bool: { must: [atCompany], must_not: [ANONYMOUS_DOC] } }
+              : atCompany,
+          },
+        });
       }
     }
     if (filters.designation) filter.push({ match: { currentRole: filters.designation } });
@@ -4996,6 +5367,22 @@ class SearchService {
     }
     if (filters.experienceLevel) {
       pick('experienceLevel', { term: { experienceLevel: filters.experienceLevel } });
+    }
+    // Career stage (27 Nov 2026): freshers or experienced; final-year students;
+    // the year they graduate (or are expected to)
+    if (filters.careerStage === 'FRESHER' || filters.careerStage === 'EXPERIENCED') {
+      filter.push({ term: { careerStage: filters.careerStage } });
+    }
+    if (filters.studying === true) filter.push({ term: { studying: true } });
+    if (filters.graduationYearFrom || filters.graduationYearTo) {
+      filter.push({
+        range: {
+          graduationYear: {
+            ...(filters.graduationYearFrom ? { gte: filters.graduationYearFrom } : {}),
+            ...(filters.graduationYearTo ? { lte: filters.graduationYearTo } : {}),
+          },
+        },
+      });
     }
     if (filters.highestEducationLevel) {
       pick('highestEducationLevel', {
@@ -5084,6 +5471,8 @@ class SearchService {
     // from the database.
     if (filters.discoverableOnly) {
       filter.push({ bool: { must_not: [{ term: { searchable: false } }] } });
+      // (An anonymous candidate's words: matched only by the fields that
+      // can't say who they are, in the words clause above.)
     }
 
     const functions: any[] = [];
@@ -5291,6 +5680,15 @@ class SearchService {
       functionalArea: { terms: { field: 'functionalArea', size: 25 } },
       drivingLicenseType: { terms: { field: 'drivingLicenseType', size: 10 } },
     };
+
+    // An employer's search: the companies facet never counts an anonymous
+    // candidate (a result set of one would name their employer)
+    if (filters.discoverableOnly) {
+      aggs.topCompanies = {
+        filter: { bool: { must_not: [ANONYMOUS_DOC] } },
+        aggs: { inner: aggs.topCompanies },
+      };
+    }
 
     // Each facet counted with every pick but its own: picking "Immediate"
     // leaves the other notice periods with their counts. Hits and total are

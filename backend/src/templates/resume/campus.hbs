@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+{{> rs-head}}
+<style>
+  /* Campus (premium): the placement-cell one-pager. Compact type, tinted
+     heading bars, education first, everything on one page where it fits.
+     ATS tier A. */
+  html { font-size: calc(var(--fs) * 0.94); }
+  .t-campus .rs-header { text-align: center; padding-bottom: 3mm; border-bottom: 0.8pt solid var(--accent); }
+  .t-campus .rs-name { font-family: var(--font-head); font-weight: 700; font-size: calc(1.9rem * var(--hk)); line-height: 1.08; color: var(--text); }
+  .t-campus .rs-headline { margin-top: 0.2em; font-size: 1.04rem; font-weight: 500; color: var(--ink); }
+  .t-campus .rs-contact { justify-content: center; margin-top: 0.4em; font-size: 0.9rem; color: var(--muted); gap: 0.15em 0; }
+  .t-campus .rs-contact-item + .rs-contact-item::before { content: "|"; margin: 0 0.65em; color: var(--tint); }
+
+  .t-campus .rs-section { margin-top: calc(var(--sp-section) * 0.72); }
+  .t-campus .rs-h { background: var(--soft); border-left: 2.4pt solid var(--accent); padding: 0.16em 0.6em; font-family: var(--font-head); font-weight: 700; font-size: 0.86rem; letter-spacing: 0.05em; text-transform: uppercase; color: var(--ink); margin-bottom: calc(var(--sp-head) * 0.8); }
+  .t-campus .rs-body > * + * { margin-top: calc(var(--sp-entry) * 0.75); }
+  .t-campus .rs-entry-title, .t-campus .rs-group-org { font-weight: 700; font-size: calc(1rem * var(--hk)); }
+  .t-campus .rs-entry-head .rs-entry-dates, .t-campus .rs-group-meta { font-style: italic; font-size: 0.88rem; }
+  .t-campus .rs-entry-sub { font-size: 0.92rem; }
+  .t-campus .rs-entry-org { font-weight: 600; }
+  .t-campus .rs-bullets { margin-top: 0.1em; }
+  .t-campus .rs-bullets li { margin-top: 0.05em; }
+  .t-campus .rs-bullets li::before { width: 0.3em; height: 0.3em; }
+  .t-campus .rs-edu .rs-entry-title { font-weight: 700; }
+  .t-campus .rs-edu-grade { font-weight: 700; color: var(--text); }
+  .t-campus .rs-skill-line + .rs-skill-line, .t-campus .rs-items > .rs-item + .rs-item { margin-top: 0.1em; }
+  .t-campus .rs-items > .rs-item { display: flex; flex-wrap: wrap; column-gap: 0.5em; align-items: baseline; }
+  .t-campus .rs-items > .rs-item > .rs-item-sub::before { content: "\2014"; margin-right: 0.45em; color: var(--faint); }
+  .t-campus .rs-items > .rs-item > .rs-item-text, .t-campus .rs-items > .rs-item > .rs-item-meta, .t-campus .rs-items > .rs-item > .rs-item-link { flex-basis: 100%; margin-top: 0; }
+  .t-campus .rs-contact + .rs-contact { margin-top: 0.05em; }
+</style>
+</head>
+<body class="{{rs.bodyClass}}">
+<div class="rs-page">
+  <header class="rs-header">
+    <h1 class="rs-name">{{person.name}}</h1>
+    {{#if person.headline}}<p class="rs-headline">{{person.headline}}</p>{{/if}}
+    {{#each contactRows}}{{> rs-contact list=this}}{{/each}}
+  </header>
+  <main class="rs-main">{{> rs-sections list=sections.main}}</main>
+</div>
+{{> rs-locked}}
+</body>
+</html>

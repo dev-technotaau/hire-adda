@@ -126,6 +126,8 @@ export function JobFactsCard({ job }: { job: Job }) {
       ['UG required', label(EDUCATION_LEVEL_LABELS, job.ugRequired)],
       ['PG required', label(EDUCATION_LEVEL_LABELS, job.pgRequired)],
       ['Education field', job.preferredEducationField],
+      // Years of passing it's open to (STAGE-FEATURES H3)
+      ['Eligible batches', job.eligibleBatches?.length ? job.eligibleBatches.join(', ') : null],
       ['Notice period', notice || null],
       ['Apply by', job.applicationDeadline ? formatDate(job.applicationDeadline) : null],
       ['Listing open until', job.expiresAt ? formatDate(job.expiresAt) : null],

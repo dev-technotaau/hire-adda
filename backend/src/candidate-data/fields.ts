@@ -103,6 +103,9 @@ export const BASE_SELECT = {
   mediumProfile: true,
   youtubeChannel: true,
   profileCompleteness: true,
+  // Candidate Premium's anonymous profile (STAGE-FEATURES EP4)
+  anonymousToEmployers: true,
+  anonymousSince: true,
   createdAt: true,
   updatedAt: true,
   user: {
@@ -923,6 +926,13 @@ export const FIELDS: FieldDef[] = [
     group: 'account',
     essential: true,
     value: (c) => c.profileCompleteness,
+  },
+  {
+    // Their anonymous profile (STAGE-FEATURES EP4): employers see a stand-in
+    key: 'anonymousToEmployers',
+    label: 'Anonymous to employers',
+    group: 'account',
+    value: (c) => (c.anonymousToEmployers ? `Yes, since ${day(c.anonymousSince) ?? '?'}` : 'No'),
   },
   {
     key: 'emailVerified',

@@ -1,5 +1,9 @@
 import api from '@/lib/api';
 import type { Plan } from '@/types/billing';
+import type { AssistedHiringRequirements, OfferRole } from '@/constants/assisted-hiring-roles';
+
+/** What a quote asks for (27 Nov 2026) */
+export type QuoteKind = 'CV_ENTERPRISE' | 'ASSISTED_HIRING';
 
 interface BackendEnvelope<T> {
   success?: boolean;
@@ -18,6 +22,18 @@ export type QuoteRequestStatus =
   | 'WITHDRAWN';
 
 export type CustomPlanOfferStatus = 'DRAFT' | 'SENT' | 'ACCEPTED' | 'EXPIRED' | 'REJECTED';
+
+/** The Assisted Hiring quote form: the contact details, the roles and the timeline */
+export interface SubmitAssistedHiringQuote extends AssistedHiringRequirements {
+  companyName: string;
+  contactPerson: string;
+  designation?: string;
+  email: string;
+  phone: string;
+  employeeRange?: string;
+  budgetRange?: string;
+  additionalNotes?: string;
+}
 
 export interface SubmitQuoteRequest {
   companyName: string;
@@ -71,10 +87,16 @@ export interface CustomPlanOffer {
   withdrawn?: boolean;
   /** Accepted and not paid yet: checkout takes this plan code */
   planCode?: string | null;
+  /** Ended at its expiry before it was paid (27 Nov 2026) */
+  expired?: boolean;
+  /** Assisted Hiring: the roles it sells, each with the candidates it promises */
+  hiringRoles?: OfferRole[];
 }
 
 export interface MyQuoteRequest {
   id: string;
+  /** CV Enterprise unless said (27 Nov 2026) */
+  kind?: QuoteKind;
   status: QuoteRequestStatus;
   companyName: string;
   contactPerson: string;
@@ -95,6 +117,12 @@ export interface MyQuoteRequest {
   contactedAt: string | null;
   createdAt: string;
   updatedAt: string;
+  /** Assisted Hiring: the roles and the rest of the form */
+  requirements?: AssistedHiringRequirements | null;
+  rolesCount?: number | null;
+  totalVacancies?: number | null;
+  /** Assisted Hiring: the request a paid offer opened */
+  assistedHiringRequest?: { id: string; status: string; expiresAt: string | null } | null;
   offers: CustomPlanOffer[];
 }
 
@@ -126,8 +154,29 @@ export const quoteService = {
     return data.data;
   },
 
-  async list(): Promise<MyQuoteRequest[]> {
-    const { data } = await api.get<BackendEnvelope<MyQuoteRequest[]>>('/billing/quotes/me');
+  /**
+   * The Assisted Hiring quote (27 Nov 2026): guests and signed-in employers,
+   * behind Turnstile as the CV Enterprise one.
+   */
+  async submitAssistedHiring(
+    input: SubmitAssistedHiringQuote,
+    turnstileToken?: string,
+  ): Promise<{ id: string; status: QuoteRequestStatus; slaDueAt: string | null }> {
+    const { data } = await api.post<
+      BackendEnvelope<{ id: string; status: QuoteRequestStatus; slaDueAt: string | null }>
+    >('/billing/quotes/assisted-hiring', input, {
+      headers: {
+        'Idempotency-Key': generateIdempotencyKey(),
+        ...(turnstileToken && { 'cf-turnstile-response': turnstileToken }),
+      },
+    });
+    return data.data;
+  },
+
+  async list(kind?: QuoteKind): Promise<MyQuoteRequest[]> {
+    const { data } = await api.get<BackendEnvelope<MyQuoteRequest[]>>('/billing/quotes/me', {
+      params: kind ? { kind } : undefined,
+    });
     return data.data;
   },
 

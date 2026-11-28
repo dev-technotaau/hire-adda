@@ -47,7 +47,8 @@ export interface ResumeEventInput {
   durationMs?: number;
   bytes?: number;
   sections?: string[];
-  options?: Record<string, boolean>;
+  /** The choices made: { personal, preferences, declaration, design: { ... } } */
+  options?: Record<string, unknown>;
   errorCode?: string | null;
 }
 
@@ -147,6 +148,51 @@ function daysOf(range: InsightsRange): string[] {
     cursor = new Date(cursor.getTime() + DAY_MS);
   }
   return days;
+}
+
+/**
+ * The design choices behind the resumes made in a period (25 Nov 2026): the
+ * builder records each PDF's design (options.design, without any free text).
+ */
+async function designChoices(from: Date, to: Date) {
+  const rows = await prisma.$queryRaw<Array<{ kind: string; value: string | null; n: number }>>(
+    Prisma.sql`
+      WITH d AS (
+        SELECT options->'design' AS d
+        FROM "ResumeBuilderEvent"
+        WHERE "createdAt" >= ${from} AND "createdAt" <= ${to}
+          AND action = 'GENERATE' AND outcome = 'SUCCEEDED'
+          AND options->'design' IS NOT NULL
+      )
+      SELECT 'font' AS kind, d->>'font' AS value, COUNT(*)::int AS n FROM d GROUP BY 2
+      UNION ALL SELECT 'density', d->>'density', COUNT(*)::int FROM d GROUP BY 2
+      UNION ALL SELECT 'accent', d->>'accent', COUNT(*)::int FROM d GROUP BY 2
+      UNION ALL SELECT 'pageSize', d->>'pageSize', COUNT(*)::int FROM d GROUP BY 2
+      UNION ALL SELECT 'photo', d->>'photo', COUNT(*)::int FROM d GROUP BY 2
+      UNION ALL SELECT 'detail', COALESCE(d->>'detail', 'full'), COUNT(*)::int FROM d GROUP BY 2
+      UNION ALL SELECT 'premiumFeature', f, COUNT(*)::int
+        FROM d, jsonb_array_elements_text(COALESCE(d->'premiumFeatures', '[]'::jsonb)) AS f
+        GROUP BY 2
+      UNION ALL SELECT 'total', NULL, COUNT(*)::int FROM d`
+  );
+  const of = (kind: string) =>
+    rows
+      .filter((r) => r.kind === kind && r.value !== null)
+      .map((r) => ({ value: r.value as string, count: r.n }))
+      .sort((a, b) => b.count - a.count);
+  const total = rows.find((r) => r.kind === 'total')?.n ?? 0;
+  return {
+    /** Resumes made with a design recorded (from 25 Nov 2026) */
+    total,
+    fonts: of('font'),
+    densities: of('density'),
+    /** How much of the profile printed: full, focused, brief or one page (26 Nov 2026) */
+    lengths: of('detail'),
+    accents: of('accent').slice(0, 8),
+    pageSizes: of('pageSize'),
+    withPhoto: of('photo').find((r) => r.value === 'true')?.count ?? 0,
+    premiumFeatures: of('premiumFeature'),
+  };
 }
 
 export async function resumeInsightsSummary(range: InsightsRange, now = new Date()) {
@@ -359,6 +405,7 @@ export async function resumeInsightsSummary(range: InsightsRange, now = new Date
 
   return {
     range: { from: from.toISOString(), to: to.toISOString() },
+    design: await designChoices(from, to),
     builder: {
       generated,
       generators: users('GENERATE'),

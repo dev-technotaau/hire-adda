@@ -50,10 +50,13 @@ const educationOptions = toOptions(EDUCATION_LEVEL_LABELS);
  *
  * `?assistedHiring=<request id>` posts the role of an Assisted Hiring
  * request: its company and brief fill the form, and the new job is linked
- * to the request.
+ * to the request. With `&role=<role id>` (27 Nov 2026: a request hires for
+ * one or more roles) that role's brief fills it and the job links to it.
  */
 export default function SuperAdminNewJobPage() {
-  const assistedId = useSearchParams().get('assistedHiring');
+  const params = useSearchParams();
+  const assistedId = params.get('assistedHiring');
+  const roleParam = params.get('role');
   const { can } = usePermissions();
   const assisted = useQuery({
     queryKey: saRequestKey(assistedId ?? ''),
@@ -72,7 +75,11 @@ export default function SuperAdminNewJobPage() {
           <Spinner />
         </div>
       ) : (
-        <QuickPostForm key={assisted.data?.id ?? 'blank'} assisted={assisted.data ?? null} />
+        <QuickPostForm
+          key={`${assisted.data?.id ?? 'blank'}-${roleParam ?? ''}`}
+          assisted={assisted.data ?? null}
+          roleId={roleParam}
+        />
       )}
     </DashboardLayout>
   );
@@ -95,11 +102,24 @@ const textToHtml = (text: string) =>
     )
     .join('');
 
-function QuickPostForm({ assisted }: { assisted: AssistedStaffRequest | null }) {
+/** The job types a role's employment type maps to (the same words) */
+const JOB_TYPES = ['FULL_TIME', 'PART_TIME', 'CONTRACT', 'INTERNSHIP', 'FREELANCE', 'TEMPORARY'];
+
+function QuickPostForm({
+  assisted,
+  roleId,
+}: {
+  assisted: AssistedStaffRequest | null;
+  /** The request's role the job is for (its only one when left out) */
+  roleId?: string | null;
+}) {
   const router = useRouter();
   // "Back to Jobs" returns to the list as it was left
   const jobsHref = useListHref(ROUTES.SUPER_ADMIN.JOBS);
   const brief = assisted?.brief;
+  const role =
+    assisted?.roles.find((r) => r.id === roleId) ??
+    (assisted?.roles.length === 1 ? assisted.roles[0] : undefined);
   const [company, setCompany] = useState<SuperAdminCompanyOption | null>(
     assisted?.company
       ? {
@@ -114,18 +134,38 @@ function QuickPostForm({ assisted }: { assisted: AssistedStaffRequest | null }) 
       : null,
   );
   const [companyError, setCompanyError] = useState('');
-  const [form, setForm] = useState<CreateJobRequest>({
-    title: brief?.roleTitle ?? '',
-    description: brief?.requirementText ? textToHtml(brief.requirementText) : '',
-    location: brief?.preferredLocation ?? '',
-    type: 'FULL_TIME',
-    currency: 'INR',
-    experienceMin: 0,
-    // Required on create since the API started refusing jobs without it;
-    // this form never sent it, so every quick post failed validation.
-    numberOfOpenings: 1,
-    skillsRequired: brief?.preferredSkills ?? [],
-  } as CreateJobRequest);
+  const [form, setForm] = useState<CreateJobRequest>(
+    (role
+      ? {
+          // The role's own brief (27 Nov 2026)
+          title: role.title || brief?.roleTitle || '',
+          description: role.brief.requirementText ? textToHtml(role.brief.requirementText) : '',
+          location: role.brief.locations[0] ?? '',
+          type:
+            role.brief.employmentType && JOB_TYPES.includes(role.brief.employmentType)
+              ? role.brief.employmentType
+              : 'FULL_TIME',
+          currency: 'INR',
+          experienceMin: role.brief.experienceMin ?? 0,
+          ...(role.brief.experienceMax !== null ? { experienceMax: role.brief.experienceMax } : {}),
+          numberOfOpenings: Math.max(1, role.vacancies),
+          skillsRequired: [
+            ...new Set([...role.brief.mustHaveSkills, ...role.brief.niceToHaveSkills]),
+          ],
+        }
+      : {
+          title: brief?.roleTitle ?? '',
+          description: brief?.requirementText ? textToHtml(brief.requirementText) : '',
+          location: brief?.preferredLocation ?? '',
+          type: 'FULL_TIME',
+          currency: 'INR',
+          experienceMin: 0,
+          // Required on create since the API started refusing jobs without it;
+          // this form never sent it, so every quick post failed validation.
+          numberOfOpenings: 1,
+          skillsRequired: brief?.preferredSkills ?? [],
+        }) as CreateJobRequest,
+  );
 
   const set = <K extends keyof CreateJobRequest>(key: K, value: CreateJobRequest[K]) =>
     setForm((prev) => ({ ...prev, [key]: value }));
@@ -140,8 +180,10 @@ function QuickPostForm({ assisted }: { assisted: AssistedStaffRequest | null }) 
       // Posted for the request's company: link it to the request
       if (id && assisted?.company && company?.id === assisted.company.id) {
         try {
-          await assistedHiringService.superAdmin.linkJob(assisted.id, id);
-          showToast.success(`Job posted and linked to ${assisted.reference ?? 'the request'}.`);
+          await assistedHiringService.superAdmin.linkJob(assisted.id, id, role?.id);
+          showToast.success(
+            `Job posted and linked to ${assisted.reference ?? 'the request'}${role && assisted.roles.length > 1 ? ` (${role.title})` : ''}.`,
+          );
         } catch (err) {
           showToast.error(saveErrorMessage(err, 'Job posted, but not linked to the request'));
         }

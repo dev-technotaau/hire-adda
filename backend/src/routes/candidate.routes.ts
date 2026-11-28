@@ -5,14 +5,27 @@ import { protect } from '../middleware/auth';
 import { restrictTo } from '../middleware/rbac';
 import { trackAdminActivity } from '../middleware/admin-activity';
 import * as candidateController from '../controllers/candidate.controller';
+import * as resumeBuilder from '../controllers/resume-builder.controller';
 import * as jobAlertController from '../controllers/job-alert.controller';
+import * as anonymousController from '../controllers/anonymous-profile.controller';
+import { z } from 'zod';
 import { Role } from '@prisma/client';
 import { validate } from '../validators/validate';
 import { updateCandidateProfileSchema } from '../schemas/candidate.schema';
-import { createJobAlertSchema, updateJobAlertSchema } from '../schemas/job-alert.schema';
+import {
+  createJobAlertSchema,
+  setStageAlertsSchema,
+  updateJobAlertSchema,
+} from '../schemas/job-alert.schema';
 import { audit } from '../middleware/audit';
 import { cache } from '../middleware/cache';
-import { apiLimiter } from '../middleware/rate-limit';
+import {
+  apiLimiter,
+  resumeDesignWriteLimiter,
+  resumeGalleryLimiter,
+  resumeGenerateLimiter,
+  resumePreviewLimiter,
+} from '../middleware/rate-limit';
 import { planGate } from '../middleware/plan-gate';
 
 const router = Router();
@@ -58,6 +71,39 @@ router.use(trackAdminActivity);
 
 // Candidate-only routes
 router.get('/me/dashboard', restrictTo(Role.CANDIDATE), candidateController.getDashboard);
+// The cards for their career stage: skills jobs ask for, companies hiring
+// freshers, the stage lists' counts (docs/candidate-career-stage/STAGE-FEATURES.md)
+router.get('/me/stage-insights', restrictTo(Role.CANDIDATE), candidateController.getStageInsights);
+// Pay for their role and level, with its basis; by city, size and their own pay on Premium
+router.get('/me/pay-insights', restrictTo(Role.CANDIDATE), candidateController.getPayInsights);
+// The anonymous profile (STAGE-FEATURES EP4): the switch, and employers'
+// requests to connect (anonymous-profile.service.ts)
+router.get('/me/anonymous', restrictTo(Role.CANDIDATE), anonymousController.getMyAnonymous);
+router.put(
+  '/me/anonymous',
+  restrictTo(Role.CANDIDATE),
+  validate({ body: z.object({ on: z.boolean() }).strict() }),
+  audit('CANDIDATE_ANONYMOUS_SET', 'CandidateProfile'),
+  anonymousController.setMyAnonymous
+);
+router.get(
+  '/me/connect-requests',
+  restrictTo(Role.CANDIDATE),
+  anonymousController.getMyConnectRequests
+);
+router.post(
+  '/me/connect-requests/:id/respond',
+  restrictTo(Role.CANDIDATE),
+  validate({
+    params: z.object({ id: z.string().uuid() }),
+    body: z.object({ accept: z.boolean() }).strict(),
+  }),
+  audit('CONNECT_REQUEST_RESPOND', 'CandidateConnectRequest'),
+  anonymousController.answerConnectRequest
+);
+// The fresher toolkit's content (STAGE-FEATURES FP2, FP4): approved content only
+router.get('/me/interview-prep', restrictTo(Role.CANDIDATE), candidateController.getInterviewPrep);
+router.get('/me/project-briefs', restrictTo(Role.CANDIDATE), candidateController.getProjectBriefs);
 router.get(
   '/me/completeness',
   restrictTo(Role.CANDIDATE),
@@ -85,10 +131,66 @@ router.get(
   restrictTo(Role.CANDIDATE),
   candidateController.getResumeTemplatePreview
 );
+// The resume builder (25 Nov 2026): designs, live preview, gallery, PDF
+router.get('/me/resume/builder', restrictTo(Role.CANDIDATE), resumeBuilder.getResumeBuilder);
+// The resume as HTML in a design (live preview; renders, changes nothing)
+router.post(
+  '/me/resume/preview',
+  restrictTo(Role.CANDIDATE),
+  resumePreviewLimiter,
+  resumeBuilder.previewResumeDesign
+);
+// The resume in every template (the gallery; renders, changes nothing)
+router.post(
+  '/me/resume/gallery',
+  restrictTo(Role.CANDIDATE),
+  resumeGalleryLimiter,
+  resumeBuilder.resumeGallery
+);
+router.get('/me/resume/designs', restrictTo(Role.CANDIDATE), resumeBuilder.listResumeDesigns);
+router.post(
+  '/me/resume/designs',
+  restrictTo(Role.CANDIDATE),
+  resumeDesignWriteLimiter,
+  audit('RESUME_DESIGN_CREATE', 'ResumeDesign'),
+  resumeBuilder.createResumeDesign
+);
+// The builder saves each change a moment after it is made
+router.put(
+  '/me/resume/designs/:id',
+  restrictTo(Role.CANDIDATE),
+  resumeDesignWriteLimiter,
+  resumeBuilder.updateResumeDesign
+);
+router.delete(
+  '/me/resume/designs/:id',
+  restrictTo(Role.CANDIDATE),
+  resumeDesignWriteLimiter,
+  audit('RESUME_DESIGN_DELETE', 'ResumeDesign'),
+  resumeBuilder.deleteResumeDesign
+);
 router.get(
+  '/me/resume/designs/:id/text',
+  restrictTo(Role.CANDIDATE),
+  resumePreviewLimiter,
+  resumeBuilder.resumeDesignText
+);
+// A version's PDF taken off (each version keeps its own since 26 Nov 2026)
+router.delete(
+  '/me/resume/designs/:id/pdf',
+  restrictTo(Role.CANDIDATE),
+  resumeDesignWriteLimiter,
+  audit('RESUME_PDF_REMOVE', 'ResumeDesign'),
+  resumeBuilder.removeResumeDesignPdf
+);
+// Each version's PDF and what the profile resume is (the profile page's list)
+router.get('/me/resume/pdfs', restrictTo(Role.CANDIDATE), resumeBuilder.listResumePdfs);
+router.post(
   '/me/resume/generate',
   restrictTo(Role.CANDIDATE),
-  candidateController.generateResumePdf
+  resumeGenerateLimiter,
+  audit('RESUME_GENERATE', 'CandidateProfile'),
+  resumeBuilder.generateResumeFromDesign
 );
 router.post(
   '/me/resume/use-generated',
@@ -110,6 +212,16 @@ router.get('/me/analytics/export', restrictTo(Role.CANDIDATE), candidateControll
 
 // Job Alerts
 router.get('/me/job-alerts', restrictTo(Role.CANDIDATE), jobAlertController.getAlerts);
+// Candidate Premium's stage alerts: walk-ins near them, jobs that take their
+// notice period, jobs open to their degree and batch (STAGE-FEATURES H1–H3)
+router.get('/me/stage-alerts', restrictTo(Role.CANDIDATE), jobAlertController.getStageAlerts);
+router.put(
+  '/me/stage-alerts',
+  restrictTo(Role.CANDIDATE),
+  validate(setStageAlertsSchema),
+  audit('JOB_ALERT_STAGE_SET', 'JobAlert'),
+  jobAlertController.setStageAlerts
+);
 router.post(
   '/me/job-alerts',
   restrictTo(Role.CANDIDATE),
@@ -229,6 +341,15 @@ router.get(
   apiLimiter,
   audit('RESUME_DOWNLOAD', 'CandidateProfile'),
   candidateController.getResumeDownloadUrl
+);
+// The CV itself, with the employer's footer and reference (cv-trace.service)
+router.get(
+  '/:id/resume/file',
+  restrictTo(Role.EMPLOYER),
+  requireAnyTeamPermission('candidates.search', 'applications.view'),
+  apiLimiter,
+  audit('RESUME_DOWNLOAD', 'CandidateProfile'),
+  candidateController.getResumeFile
 );
 
 export default router;

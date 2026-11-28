@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+{{> rs-head}}
+<style>
+  /* Horizon (premium): a deep colour band to the paper's edges holds the
+     name, title and contact (nothing else); an at-a-glance strip below;
+     one column after. The band is the first text in the PDF. Tier A. */
+  .t-horizon .rs-band { display: flex; align-items: center; justify-content: space-between; gap: 8mm; background: var(--dark); color: #fff; padding: calc(var(--mt) + 1mm) var(--mx) 8mm; }
+  .t-horizon .rs-name { font-family: var(--font-head); font-weight: 700; font-size: calc(2.5rem * var(--hk)); line-height: 1.05; letter-spacing: -0.01em; }
+  .t-horizon .rs-headline { margin-top: 0.3em; font-size: 1.1rem; font-weight: 500; color: rgba(255, 255, 255, 0.88); }
+  .t-horizon .rs-contact { margin-top: 0.85em; font-size: 0.88rem; color: rgba(255, 255, 255, 0.94); gap: 0.3em 1.3em; }
+  .t-horizon .rs-contact .rs-icon { color: rgba(255, 255, 255, 0.72); }
+  .t-horizon .rs-photo { width: 28mm; height: 28mm; flex: none; border: 1.8pt solid #fff; }
+
+  .t-horizon .rs-wrap { padding: var(--mt) var(--mx) var(--mb); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+  .t-horizon .rs-wrap > :first-child { margin-top: calc(6mm - var(--mt)); }
+  .t-horizon .rs-glance { display: flex; gap: 2.5mm; }
+  .t-horizon .rs-glance li { flex: 1 1 0; min-width: 0; padding: 0.55em 0.85em; background: var(--soft); border-left: 2pt solid var(--accent); }
+  .t-horizon .rs-glance-value { font-family: var(--font-head); font-weight: 600; color: var(--ink); }
+  .t-horizon .rs-glance-label { color: var(--muted); font-size: 0.86rem; }
+  .t-horizon .rs-main > .rs-section:first-child { margin-top: calc(var(--sp-section) * 0.95); }
+
+  .t-horizon .rs-h { display: flex; align-items: center; gap: 0.8em; font-family: var(--font-head); font-weight: 600; font-size: 0.92rem; letter-spacing: 0.05em; text-transform: uppercase; color: var(--ink); }
+  .t-horizon .rs-h::after { content: ""; flex: 1; border-top: 0.5pt solid var(--tint); }
+  .t-horizon .rs-entry-title, .t-horizon .rs-group-org { font-family: var(--font-head); font-weight: 600; }
+  .t-horizon .rs-entry-head .rs-entry-dates, .t-horizon .rs-group-meta { color: var(--ink); font-weight: 600; font-size: 0.86rem; }
+  .t-horizon .rs-entry-org { font-weight: 600; }
+  .t-horizon .rs-bullets li::before { border-radius: 0; width: 0.32em; height: 0.32em; transform: rotate(45deg); }
+  .t-horizon .rs-inline-list .rs-comma { display: none; }
+  .t-horizon .rs-inline-list .rs-tag + .rs-tag::before { content: "\00b7"; margin: 0 0.5em 0 0.1em; color: var(--accent); font-weight: 700; }
+</style>
+</head>
+<body class="{{rs.bodyClass}}">
+<div class="rs-page">
+  <header class="rs-band">
+    <div class="rs-band-text">
+      <h1 class="rs-name">{{person.name}}</h1>
+      {{#if person.headline}}<p class="rs-headline">{{person.headline}}</p>{{/if}}
+      {{#if hasContact}}{{> rs-contact}}{{/if}}
+    </div>
+    {{> rs-photo}}
+  </header>
+  <div class="rs-wrap">
+    {{#if glance.length}}<ul class="rs-glance">{{#each glance}}<li><span class="rs-glance-value">{{value}}</span> <span class="rs-glance-label">{{label}}</span></li>{{/each}}</ul>{{/if}}
+    <main class="rs-main">{{> rs-sections list=sections.main}}</main>
+  </div>
+</div>
+{{> rs-locked}}
+</body>
+</html>

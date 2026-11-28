@@ -1,3 +1,5 @@
+import type { CareerStageView } from '@/lib/career-stage';
+import type { AnonymousMark, ConnectStatus } from './anonymous-profile';
 import type {
   WorkMode,
   ShiftType,
@@ -65,10 +67,21 @@ export type CandidateEmployerViewPreview = CandidateProfile & {
   preview: {
     profileVisibility: 'EMPLOYERS' | 'PRIVATE';
     resumeSearchable: boolean;
+    /** Their anonymous profile is on (Candidate Premium; STAGE-FEATURES EP4) */
+    anonymousToEmployers?: boolean;
   };
 };
 
 export interface CandidateProfile {
+  /**
+   * From the candidate index (27 Nov 2026; search cards only): the career
+   * stage, the year they graduate, still studying, and their counts
+   */
+  careerStage?: 'FRESHER' | 'EXPERIENCED';
+  graduationYear?: number | null;
+  studying?: boolean;
+  internshipCount?: number;
+  projectCount?: number;
   id: string;
   userId: string;
   /**
@@ -85,6 +98,18 @@ export interface CandidateProfile {
    * candidate-own and legacy responses.
    */
   contactUnlocked?: boolean;
+  /**
+   * Employer views: the candidate is anonymous to this employer (Candidate
+   * Premium's anonymous profile, STAGE-FEATURES EP4). The name is then a
+   * stand-in (`anonymous.label`), and there's no photo, current company,
+   * contact or CV. Staff never get it.
+   */
+  anonymous?: AnonymousMark | null;
+  /** Employer views of an anonymous candidate: the company's request to connect */
+  connect?: ConnectStatus | null;
+  /** The candidate's own profile: anonymous to employers (and since when) */
+  anonymousToEmployers?: boolean;
+  anonymousSince?: string | null;
   /**
    * Employer views (search cards, detail): Candidate Premium's Verified
    * badge, shown only on an ID check that stands
@@ -156,6 +181,8 @@ export interface CandidateProfile {
   salaryCurrency: string;
   noticePeriod: NoticePeriod | null;
   servingNoticePeriod: boolean;
+  /** Serving notice: their last day at their current job (STAGE-FEATURES E4) */
+  lastWorkingDay?: string | null;
   workStatus: WorkStatus | null;
   hasCareerBreak: boolean;
   careerBreakType: CareerBreakType | null;
@@ -451,6 +478,7 @@ export interface UpdateCandidateRequest {
   salaryCurrency?: string;
   noticePeriod?: NoticePeriod;
   servingNoticePeriod?: boolean;
+  lastWorkingDay?: string | null;
   workStatus?: WorkStatus;
   hasCareerBreak?: boolean;
   careerBreakType?: CareerBreakType;
@@ -522,6 +550,50 @@ export interface UpdateCandidateRequest {
   resumeSearchable?: boolean;
 }
 
+/** The profile page's sections (its ?section=) */
+export type ProfileSectionKey =
+  | 'personal'
+  | 'experience'
+  | 'education'
+  | 'skills'
+  | 'certifications'
+  | 'projects'
+  | 'publications'
+  | 'awards'
+  | 'courses'
+  | 'memberships'
+  | 'volunteering'
+  | 'interests'
+  | 'languages'
+  | 'resume'
+  | 'preferences'
+  | 'social';
+
+/** One thing the score counts (backend services/profile-completeness.ts) */
+export interface CompletenessItem {
+  key: string;
+  label: string;
+  done: boolean;
+  section: ProfileSectionKey;
+  /** The field to bring into view (?focus=) */
+  focus?: string;
+  action: string;
+  why: string;
+  /** Its share of 100 (essentials) */
+  weight?: number;
+}
+
+export interface CompletenessNextStep {
+  key: string;
+  /** A stage to choose or a contradiction, an essential, or an extra */
+  kind: 'stage' | 'essential' | 'extra';
+  label: string;
+  action: string;
+  why: string;
+  section: ProfileSectionKey;
+  focus?: string;
+}
+
 export interface ProfileCompleteness {
   score: number;
   sections: {
@@ -529,20 +601,21 @@ export interface ProfileCompleteness {
     completed: boolean;
     weight: number;
   }[];
+  /**
+   * Version 2 (27 Nov 2026): the essentials for the candidate's career stage
+   * make `score`; the extras are counted apart. An older API leaves these out.
+   */
+  version?: 2;
+  stage?: CareerStageView;
+  /** The level they chose (FRESHER, ENTRY…) */
+  level?: string | null;
+  essentials?: CompletenessItem[];
+  extras?: { done: number; total: number; items: CompletenessItem[] };
+  nextSteps?: CompletenessNextStep[];
 }
 
-export interface ResumeReadinessItem {
-  field: string;
-  message: string;
-  section: string;
-}
-
-export interface ResumeReadiness {
-  canGenerate: boolean;
-  errors: ResumeReadinessItem[];
-  warnings: ResumeReadinessItem[];
-  suggestions: ResumeReadinessItem[];
-}
+/** The resume checkup (types/resume-checkup.ts), under its older names */
+export type { ResumeCheckup as ResumeReadiness, ResumeReadinessItem } from './resume-checkup';
 
 export interface CandidateDashboard {
   applicationsCount: number;
@@ -657,6 +730,13 @@ export interface CandidateSearchFilters {
   currentIndustry?: string;
   hasCareerBreak?: string;
   careerBreakType?: CareerBreakType;
+  /** Freshers or experienced (27 Nov 2026) */
+  careerStage?: 'FRESHER' | 'EXPERIENCED';
+  /** "true": still studying */
+  studying?: string;
+  /** The year their latest qualification ends, from and to */
+  graduationYearMin?: string;
+  graduationYearMax?: string;
   openToWork?: OpenToWorkStatus;
   category?: ReservationCategory;
   isVeteran?: string;

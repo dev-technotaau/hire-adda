@@ -146,6 +146,8 @@ const CATEGORY_META: Record<string, { label: string; icon: LucideIcon }> = {
   vendor_hire_followup: { label: 'Vendor Connect', icon: Handshake },
   vendor_placement: { label: 'Vendor Connect', icon: Handshake },
   vendor_contact_revealed: { label: 'Vendor Connect', icon: Handshake },
+  // Requests to connect with an anonymous candidate (STAGE-FEATURES EP4)
+  connect_request: { label: 'Request to connect', icon: Handshake },
   ats_connection: { label: 'ATS connection', icon: Plug },
   integrations: { label: 'Integrations', icon: Webhook },
   external_jobs: { label: 'External jobs', icon: Globe },

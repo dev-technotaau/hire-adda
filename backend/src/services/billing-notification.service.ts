@@ -21,7 +21,9 @@ import { publishEvent } from '../kafka/producer';
 import { KafkaTopics } from '../kafka/topics';
 import { env } from '../config/env';
 import * as billingEmail from '../templates/email/billing';
+import * as quoteEmail from '../templates/email/quotes';
 import * as billingWa from '../templates/whatsapp';
+import { emailRolesFrom, offerEmailRoles } from './quote-notify';
 import { istDate } from '../utils/ist-time';
 
 // =====================================================================
@@ -618,27 +620,50 @@ async function renderBillingTemplates(args: RenderArgs): Promise<RenderedTemplat
       break;
     }
     case BillingNotificationKind.CUSTOM_PLAN_OFFER: {
-      const e = billingEmail.customPlanOfferEmail({
-        name,
-        companyName: String(meta.companyName ?? ''),
-        totalPaise: amountPaise,
-        validityDays: typeof meta.validityDays === 'number' ? meta.validityDays : 30,
-        cvUnlocks: typeof meta.cvUnlocks === 'number' ? meta.cvUnlocks : 0,
-        seats: typeof meta.seats === 'number' ? meta.seats : 1,
-        // A number the super-admin set, else unlimited (22 Nov 2026)
-        searchResults: typeof meta.searchResults === 'number' ? meta.searchResults : null,
-        offerExpiresAt:
-          typeof meta.offerExpiresAt === 'string' ? meta.offerExpiresAt : new Date().toISOString(),
-        acceptUrl: link,
-        // 23 Nov 2026: "+ GST" prices, unlimited unlocks, what it includes, our note
-        basePricePaise: typeof meta.basePricePaise === 'number' ? meta.basePricePaise : undefined,
-        gstInclusive: meta.gstInclusive !== false,
-        cvUnlocksUnlimited: meta.cvUnlocksUnlimited === true,
-        inclusions: Array.isArray(meta.inclusions)
-          ? meta.inclusions.filter((x): x is string => typeof x === 'string')
-          : undefined,
-        customerNote: typeof meta.customerNote === 'string' ? meta.customerNote : undefined,
-      });
+      // An Assisted Hiring offer (27 Nov 2026) lists its roles and candidates,
+      // not CV unlocks and seats
+      const e =
+        meta.kind === 'ASSISTED_HIRING'
+          ? quoteEmail.assistedHiringOfferEmail({
+              name,
+              companyName: String(meta.companyName ?? ''),
+              totalPaise: amountPaise,
+              basePricePaise:
+                typeof meta.basePricePaise === 'number' ? meta.basePricePaise : undefined,
+              gstInclusive: meta.gstInclusive !== false,
+              validityDays: typeof meta.validityDays === 'number' ? meta.validityDays : 5,
+              roles: offerEmailRoles(meta.hiringRoles),
+              offerExpiresAt: typeof meta.offerExpiresAt === 'string' ? meta.offerExpiresAt : null,
+              acceptUrl: link,
+              inclusions: Array.isArray(meta.inclusions)
+                ? meta.inclusions.filter((x): x is string => typeof x === 'string')
+                : undefined,
+              customerNote: typeof meta.customerNote === 'string' ? meta.customerNote : undefined,
+            })
+          : billingEmail.customPlanOfferEmail({
+              name,
+              companyName: String(meta.companyName ?? ''),
+              totalPaise: amountPaise,
+              validityDays: typeof meta.validityDays === 'number' ? meta.validityDays : 30,
+              cvUnlocks: typeof meta.cvUnlocks === 'number' ? meta.cvUnlocks : 0,
+              seats: typeof meta.seats === 'number' ? meta.seats : 1,
+              // A number the super-admin set, else unlimited (22 Nov 2026)
+              searchResults: typeof meta.searchResults === 'number' ? meta.searchResults : null,
+              offerExpiresAt:
+                typeof meta.offerExpiresAt === 'string'
+                  ? meta.offerExpiresAt
+                  : new Date().toISOString(),
+              acceptUrl: link,
+              // 23 Nov 2026: "+ GST" prices, unlimited unlocks, what it includes, our note
+              basePricePaise:
+                typeof meta.basePricePaise === 'number' ? meta.basePricePaise : undefined,
+              gstInclusive: meta.gstInclusive !== false,
+              cvUnlocksUnlimited: meta.cvUnlocksUnlimited === true,
+              inclusions: Array.isArray(meta.inclusions)
+                ? meta.inclusions.filter((x): x is string => typeof x === 'string')
+                : undefined,
+              customerNote: typeof meta.customerNote === 'string' ? meta.customerNote : undefined,
+            });
       if (emailDest) {
         out.emailOptions = { to: emailDest, subject: e.subject, html: e.html, text: e.text };
       }
@@ -683,6 +708,40 @@ async function renderBillingTemplates(args: RenderArgs): Promise<RenderedTemplat
       break;
     }
     case BillingNotificationKind.QUOTE_RECEIVED: {
+      // An Assisted Hiring quote (27 Nov 2026): its roles, and its own WhatsApp
+      // (the approved `billing_quote_received` says "CV Enterprise")
+      if (meta.kind === 'ASSISTED_HIRING') {
+        const roles = emailRolesFrom(meta.roles);
+        const e = quoteEmail.assistedHiringQuoteStaffEmail({
+          companyName: String(meta.companyName ?? ''),
+          contactPerson: String(meta.contactPerson ?? ''),
+          email: String(meta.contactEmail ?? ''),
+          phone: String(meta.contactPhone ?? ''),
+          roles,
+          timeline: typeof meta.timeline === 'string' ? meta.timeline : null,
+          respondBy: typeof meta.respondBy === 'string' ? new Date(meta.respondBy) : null,
+          reviewUrl: link,
+        });
+        if (emailDest) {
+          out.emailOptions = { to: emailDest, subject: e.subject, html: e.html, text: e.text };
+        }
+        if (waDest) {
+          const w = billingWa.assistedHiringQuoteLeadWhatsapp(
+            String(meta.companyName ?? ''),
+            String(meta.contactPerson ?? ''),
+            roles.length,
+            roles.reduce((n, r) => n + r.vacancies, 0),
+            link
+          );
+          out.whatsappOptions = {
+            to: waDest,
+            templateName: w.templateName,
+            languageCode: w.languageCode,
+            components: w.components,
+          };
+        }
+        break;
+      }
       const e = billingEmail.quoteReceivedEmail({
         companyName: String(meta.companyName ?? ''),
         contactPerson: String(meta.contactPerson ?? ''),

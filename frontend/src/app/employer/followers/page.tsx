@@ -9,6 +9,7 @@
  * gating). Followed-at timestamp surfaces freshness.
  */
 
+import { fresherShort } from '@/lib/career-stage';
 import { useEffect } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
@@ -22,6 +23,7 @@ import EmptyState from '@/components/ui/EmptyState';
 import Skeleton from '@/components/ui/Skeleton';
 import Pagination from '@/components/ui/Pagination';
 import Avatar from '@/components/ui/Avatar';
+import AnonymousBadge from '@/components/candidate-search/AnonymousBadge';
 import Select from '@/components/ui/Select';
 import { isOptimisableImageHost } from '@/lib/image-host';
 import { companyFollowService } from '@/services/company-follow.service';
@@ -104,7 +106,7 @@ export default function EmployerFollowersPage() {
                 setQ(e.target.value);
                 setPage(1);
               }}
-              placeholder="Search by name, email, or headline"
+              placeholder="Search by name or headline"
               className="flex-1 rounded-lg border border-[var(--border)] bg-white px-3 py-2 text-sm placeholder:text-[var(--text-muted)] focus:border-[var(--primary)] focus:outline-none"
             />
             <Select
@@ -185,7 +187,10 @@ export default function EmployerFollowersPage() {
                           <Avatar firstName={u.firstName} lastName={u.lastName} size="md" />
                         )}
                         <div className="min-w-0 flex-1">
-                          <p className="text-sm font-bold text-[var(--text)]">{fullName}</p>
+                          <p className="flex flex-wrap items-center gap-2 text-sm font-bold text-[var(--text)]">
+                            {fullName}
+                            {u.anonymous && <AnonymousBadge />}
+                          </p>
                           {headline && (
                             <p className="line-clamp-1 text-xs text-[var(--text-secondary)]">
                               {headline}
@@ -195,7 +200,8 @@ export default function EmployerFollowersPage() {
                             {u.candidateProfile?.experienceYears != null && (
                               <span className="flex items-center gap-0.5">
                                 <Briefcase className="h-3 w-3" />
-                                {u.candidateProfile.experienceYears} yrs
+                                {fresherShort(u.candidateProfile) ??
+                                  `${u.candidateProfile.experienceYears} yrs`}
                               </span>
                             )}
                             {u.candidateProfile?.currentLocation && (

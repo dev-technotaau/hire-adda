@@ -86,7 +86,7 @@ export function resolveEmployerHelplineHours(signedInEmployerSurface: boolean): 
  *   - Employer Standard (₹499)            → WhatsApp Support
  *   - Employer Premium (₹999)             → Priority WhatsApp Support
  *   - CV Pro (₹3999)                      → Priority Support (incl. WhatsApp)
- *   - Assisted Hiring (₹1499)             → WhatsApp Support
+ *   - Assisted Hiring (priced per quote)  → WhatsApp Support
  *   - Vendor Connect (₹499 / 15 days)     → WhatsApp Support
  *
  * Priority tier (HIGH ticket priority on the backend, ≤30 min response

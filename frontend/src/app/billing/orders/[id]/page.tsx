@@ -84,6 +84,31 @@ export default function OrderDetailPage() {
     };
   }, [id]);
 
+  // An Assisted Hiring order opens its request moments after payment: look
+  // again for a minute, so the button goes straight to it (27 Nov 2026)
+  const waitingForRequest =
+    order?.status === 'PAID' &&
+    order.plan?.category === 'EMPLOYER_ASSISTED_HIRING' &&
+    !order.assistedHiringRequest;
+  useEffect(() => {
+    if (!waitingForRequest || !id) return;
+    let tries = 0;
+    const timer = window.setInterval(() => {
+      tries += 1;
+      if (tries > 20) {
+        window.clearInterval(timer);
+        return;
+      }
+      orderService
+        .get(id)
+        .then((res) => {
+          if (res.assistedHiringRequest) setOrder(res);
+        })
+        .catch(() => {});
+    }, 3000);
+    return () => window.clearInterval(timer);
+  }, [waitingForRequest, id]);
+
   async function cancel() {
     if (!order) return;
     setCancelling(true);
@@ -149,7 +174,7 @@ export default function OrderDetailPage() {
                   <p className="font-semibold text-green-900">Payment successful</p>
                   <p className="text-sm text-green-800">
                     {order.plan?.category === 'EMPLOYER_ASSISTED_HIRING'
-                      ? 'Your Assisted Hiring request is open. Tell us about the role and pick times for your call; a specialist takes it from there.'
+                      ? 'Your Assisted Hiring request is open. Fill in the brief for each role and pick times for your call; a specialist takes it from there.'
                       : order.plan?.category === 'CANDIDATE_PREMIUM'
                         ? 'Your Premium is active: every feature is on now, and below is where to find each one.'
                         : 'Your plan is active.'}{' '}
@@ -159,7 +184,7 @@ export default function OrderDetailPage() {
               </div>
               {order.plan?.category === 'EMPLOYER_ASSISTED_HIRING' && (
                 <Link href={assistedHref} className="shrink-0">
-                  <Button size="sm">Tell us about the role</Button>
+                  <Button size="sm">Open your request</Button>
                 </Link>
               )}
             </div>

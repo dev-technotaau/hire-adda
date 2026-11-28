@@ -1,5 +1,8 @@
 'use client';
 
+import StageFitNote from '@/components/jobs/StageFitNote';
+import { useStageCandidate } from '@/components/jobs/use-stage-candidate';
+import JobEligibilityMarks from '@/components/jobs/JobEligibilityMarks';
 import { useState, useMemo, useEffect, useRef } from 'react';
 import { useParams } from 'next/navigation';
 import { useActionTrigger } from '@/hooks/use-action-trigger';
@@ -55,6 +58,9 @@ import { useJob, useApplyJob, useToggleSaveJob, useAppliedJobIds } from '@/hooks
 import { useListHref, useUrlParam } from '@/hooks/use-url-state';
 import { useBottomBar } from '@/hooks/use-bottom-bar';
 import { ROUTES } from '@/constants/routes';
+import { QUERY_KEYS } from '@/constants/config';
+import { useQuery } from '@tanstack/react-query';
+import { candidateService } from '@/services/candidate.service';
 import {
   JOB_TYPE_LABELS,
   WORK_MODE_LABELS,
@@ -191,6 +197,8 @@ export default function JobDetailPage() {
   const applyMutation = useApplyJob();
   const saveMutation = useToggleSaveJob();
   const { applied: appliedJobIds, appliedElsewhere } = useAppliedJobIds();
+  // Their years, stage and current pay, for the notes on the job's level and pay
+  const stageCandidate = useStageCandidate();
   // "Back to Jobs" returns to the search as it was left
   const jobsHref = useListHref(ROUTES.CANDIDATE.JOBS);
   // The phone's sticky Apply bar (either kind; only one shows): the corner's
@@ -319,6 +327,14 @@ export default function JobDetailPage() {
     setShowApplyModal(false);
     setApplyRequested(false);
   }
+  // An anonymous profile (STAGE-FEATURES EP4): applying shows them to this
+  // company, so the apply form says so (read only while it's open)
+  const { data: anonymousState } = useQuery({
+    queryKey: QUERY_KEYS.CANDIDATES.ANONYMOUS,
+    queryFn: () => candidateService.getAnonymous(),
+    enabled: applyFormOpen,
+    staleTime: 60_000,
+  });
   const closeHowToApply = () => {
     setShowHowToApply(false);
     setApplyRequested(false);
@@ -548,6 +564,14 @@ export default function JobDetailPage() {
                     </Tooltip>
                   )}
                 </div>
+                {/* The job against them: its level, its pay against their
+                    current CTC, and who may apply (STAGE-FEATURES E1, EP1, H2, H3) */}
+                <StageFitNote
+                  job={job}
+                  candidate={stageCandidate}
+                  className="mt-2 text-xs font-medium text-amber-700"
+                />
+                <JobEligibilityMarks job={job} />
                 <div className="mt-3 flex flex-wrap gap-1.5">
                   {job.type && jobTypeKnown(job) && (
                     <Badge variant="info">{JOB_TYPE_LABELS[job.type]}</Badge>
@@ -896,6 +920,18 @@ export default function JobDetailPage() {
               <div className="flex flex-wrap gap-1.5">
                 {job.specificDegrees.map((d) => (
                   <Tag key={d} label={SPECIFIC_DEGREE_LABELS[d] || d} size="sm" />
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Years of passing it's open to (STAGE-FEATURES H3) */}
+          {(job.eligibleBatches?.length ?? 0) > 0 && (
+            <div className="mt-3">
+              <p className="mb-1.5 text-xs text-[var(--text-muted)]">Eligible Batches</p>
+              <div className="flex flex-wrap gap-1.5">
+                {job.eligibleBatches!.map((y) => (
+                  <Tag key={y} label={String(y)} size="sm" />
                 ))}
               </div>
             </div>
@@ -1439,6 +1475,12 @@ export default function JobDetailPage() {
             <p className="text-xs text-[var(--text-muted)]">
               Your profile and resume will be shared with the employer.
             </p>
+            {anonymousState?.on && (
+              <p className="rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-700 ring-1 ring-slate-200">
+                Your profile is anonymous to employers. Applying shows this company who you are:
+                your name, profile, contact details and resume.
+              </p>
+            )}
           </div>
         </Modal>
       </div>

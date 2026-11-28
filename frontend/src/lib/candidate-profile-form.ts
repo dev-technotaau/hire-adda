@@ -49,6 +49,7 @@ export function candidateProfileToForm(profile: CandidateProfile): UpdateCandida
     salaryCurrency: profile.salaryCurrency || 'INR',
     noticePeriod: profile.noticePeriod || undefined,
     servingNoticePeriod: profile.servingNoticePeriod || false,
+    lastWorkingDay: profile.lastWorkingDay ? String(profile.lastWorkingDay).slice(0, 10) : '',
     workStatus: profile.workStatus || undefined,
     hasCareerBreak: profile.hasCareerBreak || false,
     careerBreakType: profile.careerBreakType || undefined,
@@ -125,6 +126,13 @@ export function candidateProfilePayload(data: UpdateCandidateRequest): UpdateCan
     dateOfAvailability: data.dateOfAvailability
       ? new Date(data.dateOfAvailability).toISOString()
       : undefined,
+    // Serving notice's last day (STAGE-FEATURES E4): a day, cleared when emptied or no longer serving
+    lastWorkingDay:
+      data.servingNoticePeriod && data.lastWorkingDay
+        ? String(data.lastWorkingDay).slice(0, 10)
+        : data.servingNoticePeriod === false || data.lastWorkingDay === ''
+          ? null
+          : undefined,
     passportExpiryDate: data.passportExpiryDate
       ? new Date(data.passportExpiryDate).toISOString()
       : undefined,

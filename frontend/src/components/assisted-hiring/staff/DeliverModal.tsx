@@ -16,14 +16,26 @@ import { assistedHiringService } from '@/services/assisted-hiring.service';
 import type { ModalProps } from './ActionModals';
 
 /**
- * Send shortlisted profiles to the company: choose which, add a message,
- * see the exact email, send. Delivered profiles can't be changed after.
+ * Send shortlisted profiles to the company: choose which (by role, when the
+ * request has several), add a message, see the exact email, send. A
+ * candidate from outside Hire Adda still missing its CV or details can't be
+ * chosen (27 Nov 2026; the API refuses it too). Delivered profiles can't be
+ * changed after. The request reads as delivered once every role has its
+ * promised candidates.
  */
 export default function DeliverModal({ req, onClose, onDone }: ModalProps) {
   const pending = req.profiles.filter((p) => !p.deliveredAt);
-  const [chosen, setChosen] = useState<string[]>(() =>
-    pending.filter((p) => !p.blocksCompany && !p.hiddenFromEmployers).map((p) => p.id),
-  );
+  const ready = (p: (typeof pending)[number]) =>
+    !p.blocksCompany && !p.hiddenFromEmployers && p.missing.length === 0;
+  const [chosen, setChosen] = useState<string[]>(() => pending.filter(ready).map((p) => p.id));
+  const several = req.roles.length > 1;
+  const firstRole = req.roles[0]?.id ?? null;
+  const roleOf = (p: (typeof pending)[number]) =>
+    req.roles.find((r) => r.id === (p.roleId ?? firstRole));
+  // Shown by role, in the request's role order
+  const ordered = several
+    ? req.roles.flatMap((r) => pending.filter((p) => (p.roleId ?? firstRole) === r.id))
+    : pending;
   const [message, setMessage] = useState('');
   const [preview, setPreview] = useState<{ subject: string; html: string } | null>(null);
   const [busy, setBusy] = useState<'preview' | 'send' | null>(null);
@@ -111,44 +123,63 @@ export default function DeliverModal({ req, onClose, onDone }: ModalProps) {
         </p>
 
         <ul className="divide-y divide-[var(--border)] rounded-lg border border-[var(--border)]">
-          {pending.map((p) => (
-            <li key={p.id} className="flex items-start gap-3 px-3 py-2.5">
-              <span className="pt-0.5">
-                <Check
-                  checked={chosen.includes(p.id)}
-                  onChange={(on) => toggle(p.id, on)}
-                  label={`Deliver ${p.candidateName}`}
-                />
-              </span>
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-medium text-[var(--text)]">
-                  {p.candidateName}
-                  {p.candidateHeadline && (
-                    <span className="font-normal text-[var(--text-secondary)]">
-                      {' '}
-                      · {p.candidateHeadline}
-                    </span>
-                  )}
-                </p>
-                <p className="text-xs text-[var(--text-muted)]">
-                  {p.cvSource ? 'CV ready' : 'No CV: details only'}
-                  {p.notes ? '' : ' · no note on why they fit'}
-                </p>
-                {p.blocksCompany && (
-                  <p className="mt-0.5 flex items-center gap-1 text-xs font-medium text-red-700">
-                    <AlertTriangle className="h-3.5 w-3.5" /> Asked not to be shown to this company:
-                    remove them from the shortlist
+          {ordered.map((p, i) => {
+            const role = roleOf(p);
+            const newRole = several && role && roleOf(ordered[i - 1] ?? p) !== role;
+            return (
+              <li key={p.id} className="flex flex-col">
+                {(newRole || (several && i === 0)) && role && (
+                  <p className="bg-[var(--bg-secondary)] px-3 py-1.5 text-xs font-semibold text-[var(--text-secondary)]">
+                    {role.title || 'Role'} · {role.progress.delivered} of {role.profilesCommitted}{' '}
+                    delivered so far
                   </p>
                 )}
-                {p.hiddenFromEmployers && !p.blocksCompany && (
-                  <p className="mt-0.5 flex items-center gap-1 text-xs font-medium text-red-700">
-                    <AlertTriangle className="h-3.5 w-3.5" /> Hid their profile from employers:
-                    remove them from the shortlist
-                  </p>
-                )}
-              </div>
-            </li>
-          ))}
+                <div className="flex items-start gap-3 px-3 py-2.5">
+                  <span className="pt-0.5">
+                    <Check
+                      checked={chosen.includes(p.id)}
+                      onChange={(on) => toggle(p.id, on)}
+                      label={`Deliver ${p.candidateName}`}
+                      disabled={p.missing.length > 0}
+                    />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-medium text-[var(--text)]">
+                      {p.candidateName}
+                      {p.candidateHeadline && (
+                        <span className="font-normal text-[var(--text-secondary)]">
+                          {' '}
+                          · {p.candidateHeadline}
+                        </span>
+                      )}
+                    </p>
+                    <p className="text-xs text-[var(--text-muted)]">
+                      {p.cvSource ? 'CV ready' : 'No CV: details only'}
+                      {p.notes ? '' : ' · no note on why they fit'}
+                    </p>
+                    {p.missing.length > 0 && (
+                      <p className="mt-0.5 flex items-center gap-1 text-xs font-medium text-amber-700">
+                        <AlertTriangle className="h-3.5 w-3.5" /> Complete it first (Edit on the
+                        shortlist): {p.missing.join(', ')}
+                      </p>
+                    )}
+                    {p.blocksCompany && (
+                      <p className="mt-0.5 flex items-center gap-1 text-xs font-medium text-red-700">
+                        <AlertTriangle className="h-3.5 w-3.5" /> Asked not to be shown to this
+                        company: remove them from the shortlist
+                      </p>
+                    )}
+                    {p.hiddenFromEmployers && !p.blocksCompany && (
+                      <p className="mt-0.5 flex items-center gap-1 text-xs font-medium text-red-700">
+                        <AlertTriangle className="h-3.5 w-3.5" /> Hid their profile from employers:
+                        remove them from the shortlist
+                      </p>
+                    )}
+                  </div>
+                </div>
+              </li>
+            );
+          })}
         </ul>
 
         {withoutCv.length > 0 && (

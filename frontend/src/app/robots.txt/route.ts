@@ -66,6 +66,8 @@ const PUBLIC_ALLOW_PATHS = [
   // crawlers — defence-in-depth across all rule tiers.
   '/billing/quote',
   '/billing/quote/',
+  // …and the Assisted Hiring quote form (27 Nov 2026)
+  '/billing/quote/assisted-hiring',
   // Public vendor directory — `/vendors/*` is the public browse + profile
   // pages (employers holding the VENDOR_CONNECT plan). The `/vendor/*`
   // prefix (no `s`) is legacy-redirect-only and is disallowed below.
@@ -462,6 +464,7 @@ function buildRobotsTxt(): string {
         // /billing/ disallow further down for catch-all UAs too.
         '/billing/quote',
         '/billing/quote/',
+        '/billing/quote/assisted-hiring',
         '/vendors',
         '/vendors/',
         '/auth/login',

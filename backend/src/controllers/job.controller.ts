@@ -115,6 +115,15 @@ export const searchJobs = async (req: Request, res: Response, next: NextFunction
       employer: typeof q.employer === 'string' ? q.employer.slice(0, 64) : undefined,
     };
 
+    // Career-stage lists (docs/candidate-career-stage/STAGE-FEATURES.md):
+    // fresher-friendly, at my level, welcomes a career break, walk-ins not yet
+    // over, accepts my notice period, open to my batch/degree/field
+    const { stageSearchFilters } = await import('../services/stage-insights.service');
+    Object.assign(
+      filters,
+      await stageSearchFilters(q, req.user?.role === 'CANDIDATE' ? req.user.id : undefined)
+    );
+
     // A signed-in candidate's best-match order fits their profile, unless
     // they turned it off (?personalized=false)
     const personalizeFor =

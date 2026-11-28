@@ -1,4 +1,5 @@
 import api from '@/lib/api';
+import type { AssistedHiringRequirements, OfferRole } from '@/constants/assisted-hiring-roles';
 import type { ListSortParams } from '@/types/api';
 import type { AdminPlan, Plan } from '@/types/billing';
 import type { OrderListItem } from '@/types/order';
@@ -176,6 +177,27 @@ export interface AdminCoupon {
 
 export interface AdminQuoteRow {
   id: string;
+  /** CV Enterprise unless said (27 Nov 2026) */
+  kind?: 'CV_ENTERPRISE' | 'ASSISTED_HIRING';
+  /** Assisted Hiring: its roles and vacancies in all */
+  rolesCount?: number | null;
+  totalVacancies?: number | null;
+  /** Assisted Hiring: the roles and the rest of the form (the detail) */
+  requirements?: AssistedHiringRequirements | null;
+  /** Assisted Hiring: what a new offer starts from, and the settings behind it */
+  assisted?: {
+    suggestedRoles: OfferRole[];
+    defaultValidityDays: number;
+    profileRule: { perVacancy: number; min: number; max: number };
+  } | null;
+  /** Assisted Hiring: the requests its paid offers opened */
+  assistedHiringRequests?: Array<{
+    id: string;
+    status: string;
+    createdAt: string;
+    expiresAt: string | null;
+    offerId: string | null;
+  }>;
   status:
     | 'NEW'
     | 'IN_REVIEW'
@@ -276,6 +298,8 @@ export interface AdminQuoteOffer {
   acceptedOrderId?: string | null;
   plan?: { id: string; code: string; status: string } | null;
   createdBy?: AdminQuotePerson | null;
+  /** Assisted Hiring (27 Nov 2026): the roles it sells */
+  hiringRoles?: OfferRole[];
   metadata?: {
     extras?: { bulkDownload?: boolean; webhooksApi?: boolean; dedicatedSupport?: boolean };
     customerNote?: string | null;
@@ -285,6 +309,9 @@ export interface AdminQuoteOffer {
     withdrawnAt?: string;
     withdrawnById?: string | null;
     withdrawnReason?: string | null;
+    /** Ended at its expiry before it was paid (27 Nov 2026) */
+    expiredAt?: string;
+    expiryReminderAt?: string;
   } | null;
 }
 
@@ -304,6 +331,8 @@ export interface CreateCustomOfferInput {
   internalNote?: string;
   features?: Record<string, unknown>;
   resources?: Record<string, unknown>;
+  /** Assisted Hiring (27 Nov 2026): the roles it sells, each with its candidates */
+  hiringRoles?: OfferRole[];
   expiresAt?: string;
 }
 
@@ -495,7 +524,13 @@ export const superAdminBillingService = {
 
   // Quotes
   async listQuotesAdmin(
-    args: { status?: AdminQuoteRow['status']; search?: string; page?: number; limit?: number } = {},
+    args: {
+      status?: AdminQuoteRow['status'];
+      kind?: AdminQuoteRow['kind'];
+      search?: string;
+      page?: number;
+      limit?: number;
+    } = {},
   ) {
     const { data } = await api.get<
       BackendEnvelope<{ items: AdminQuoteRow[]; total: number; page: number; limit: number }>
@@ -567,6 +602,14 @@ export const superAdminBillingService = {
           dedicatedSupport: String(args.dedicatedSupport),
         },
       },
+    );
+    return data.data;
+  },
+  /** What an Assisted Hiring offer's plan would include (27 Nov 2026) */
+  async assistedHiringOfferFeatures(args: { roles: OfferRole[]; validityDays: number }) {
+    const { data } = await api.get<BackendEnvelope<string[]>>(
+      '/super-admin/quotes/offer-features/assisted-hiring',
+      { params: { roles: JSON.stringify(args.roles), validityDays: args.validityDays } },
     );
     return data.data;
   },

@@ -12,6 +12,8 @@
  * candidate / public surfaces stay visually aligned.
  */
 
+import JobEligibilityMarks from '@/components/jobs/JobEligibilityMarks';
+import StageFitNote, { type StageCandidate } from '@/components/jobs/StageFitNote';
 import Link from 'next/link';
 import Image from 'next/image';
 import {
@@ -92,6 +94,8 @@ export interface CandidateJobCardProps {
   onQuickApply?: () => void;
   isApplying?: boolean;
   candidateSkills?: Set<string>;
+  /** The candidate's years and stage: a note when the job is far above or below them */
+  stageCandidate?: StageCandidate | null;
   userLat?: number;
   userLng?: number;
   isComparing?: boolean;
@@ -116,6 +120,7 @@ export default function CandidateJobCard({
   onQuickApply,
   isApplying,
   candidateSkills,
+  stageCandidate,
   userLat,
   userLng,
   isComparing,
@@ -427,6 +432,11 @@ export default function CandidateJobCard({
                 </Badge>
               )}
             </div>
+
+            {/* The job's level against theirs (STAGE-FEATURES E1, F1) */}
+            <StageFitNote job={job} candidate={stageCandidate} />
+            {/* What it states about who may apply (STAGE-FEATURES H2, H3) */}
+            <JobEligibilityMarks job={job} />
 
             {/* Skills */}
             {(job.skillsRequired?.length ?? 0) > 0 && (

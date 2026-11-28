@@ -66,22 +66,26 @@ export default async function PricingPage({
         description: p.shortDescription ?? `${p.name} — ${p.category} plan from Hire Adda.`,
       })),
     }),
-    ...visiblePlans.map((p) =>
-      productSchema({
-        url: `/pricing/${p.slug}`,
-        name: p.name,
-        description:
-          p.shortDescription ?? `${p.name} — ${p.category} subscription plan from Hire Adda.`,
-        category: p.category,
-        sku: p.code,
-        offers: {
-          pricePaise: p.basePricePaise,
-          currency: p.currency,
-          availability: 'https://schema.org/InStock',
+    // A quote-priced plan has no price to offer (27 Nov 2026: Assisted
+    // Hiring's old list price went out as the Offer, as /pricing/[slug] did)
+    ...visiblePlans
+      .filter((p) => !p.requiresQuote)
+      .map((p) =>
+        productSchema({
           url: `/pricing/${p.slug}`,
-        },
-      }),
-    ),
+          name: p.name,
+          description:
+            p.shortDescription ?? `${p.name} — ${p.category} subscription plan from Hire Adda.`,
+          category: p.category,
+          sku: p.code,
+          offers: {
+            pricePaise: p.basePricePaise,
+            currency: p.currency,
+            availability: 'https://schema.org/InStock',
+            url: `/pricing/${p.slug}`,
+          },
+        }),
+      ),
   );
 
   return (
@@ -159,6 +163,13 @@ export default async function PricingPage({
           sections={ALL_PRICING_SECTIONS}
           upgradeMode={upgradeMode}
           onboardingMode={onboardingMode}
+          // This page has no comparison tables: the employer and candidate
+          // pricing pages do, and open at them
+          comparisonLinks={{
+            EMPLOYER_JOB_POST: '/pricing/employer#employer-compare-jobs',
+            EMPLOYER_CV_DATABASE: '/pricing/employer#employer-compare-cv',
+            CANDIDATE_PREMIUM: '/pricing/candidate#premium-compare',
+          }}
         />
 
         {/* Empty state */}

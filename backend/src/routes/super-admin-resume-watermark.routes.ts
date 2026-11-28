@@ -60,6 +60,12 @@ router.get(
   requirePermission('resume_watermark.on_platform.view'),
   Ctrl.listOnPlatform
 );
+// Whose download a CV's footer reference is (services/cv-trace.service)
+router.get(
+  '/trace/:reference',
+  requirePermission('resume_watermark.on_platform.view'),
+  Ctrl.traceCv
+);
 router.post(
   '/on-platform/bulk-download',
   requirePermission('resume_watermark.on_platform.bulk_download'),

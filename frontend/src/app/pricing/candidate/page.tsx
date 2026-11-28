@@ -19,7 +19,7 @@ import CandidatePremiumShowcase from '@/components/billing/candidate-premium/Can
 import PremiumComparison from '@/components/billing/candidate-premium/PremiumComparison';
 
 const PAGE_DESCRIPTION =
-  'Hire Adda Candidate Premium: a Match Coach on every job, instant alerts for strong matches, top visibility, a Verified Badge, Profile Boost, AI Resume Premium and a direct line to recruiters.';
+  'Hire Adda Candidate Premium: a Match Coach on every job, instant alerts for strong matches, top visibility, a Verified Badge, Profile Boost, the Premium Resume Builder and a direct line to recruiters.';
 
 export const metadata: Metadata = buildMetadata({
   title: 'Candidate Premium — Match Coach, Instant Alerts & Top Visibility',
@@ -107,6 +107,8 @@ export default async function CandidatePricingPage({
           plans={candidatePlans}
           sections={CANDIDATE_PRICING_SECTIONS}
           upgradeMode={upgradeMode}
+          // Free and Premium side by side, further down (PremiumComparison)
+          comparisonLinks={{ CANDIDATE_PREMIUM: '#premium-compare' }}
         />
 
         {candidatePlans.length === 0 && (

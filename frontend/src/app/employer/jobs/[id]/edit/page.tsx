@@ -1,5 +1,6 @@
 'use client';
 
+import BatchYearsInput from '@/components/jobs/BatchYearsInput';
 import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
@@ -282,6 +283,7 @@ export default function EditJobPage() {
         pgRequired: job.pgRequired || undefined,
         specificDegrees: job.specificDegrees || [],
         degreeSpecializations: job.degreeSpecializations || [],
+        eligibleBatches: job.eligibleBatches || [],
         salaryNegotiable: job.salaryNegotiable ?? false,
         noticePeriodPreference: job.noticePeriodPreference || [],
         isConfidential: job.isConfidential ?? false,
@@ -755,6 +757,10 @@ export default function EditJobPage() {
               value={form.degreeSpecializations || []}
               onChange={(v) => handleChange('degreeSpecializations', v as string[])}
               category="field_of_study"
+            />
+            <BatchYearsInput
+              value={form.eligibleBatches || []}
+              onChange={(v) => handleChange('eligibleBatches', v)}
             />
           </div>
         </Card>

@@ -311,6 +311,9 @@ const REQUEST_CONTEXT_INCLUDE = {
           deliveredAt: true,
           deliveryCount: true,
           _count: { select: { matchedProfiles: { where: { deliveredAt: { not: null } } } } },
+          // What the offer promised, role by role (27 Nov 2026): the policy
+          // excludes a request whose promised candidates are all delivered
+          roles: { select: { profilesCommitted: true } },
         },
       },
     },

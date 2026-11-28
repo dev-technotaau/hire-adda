@@ -1,6 +1,7 @@
 import api from '@/lib/api';
 import { buildQueryString } from '@/lib/utils';
 import type { ApiResponse } from '@/types/api';
+import type { AnonymousRowFields } from '@/types/anonymous-profile';
 
 export interface CandidateList {
   id: string;
@@ -23,7 +24,8 @@ export interface CandidateList {
   };
 }
 
-export interface CandidateListMember {
+/** `anonymous`: the candidate is anonymous to the company (names are the stand-in) */
+export interface CandidateListMember extends AnonymousRowFields {
   id: string;
   listId: string;
   candidateId: string;

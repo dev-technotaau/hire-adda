@@ -1,0 +1,6 @@
+<section class="rs-section rs-s-interests">
+<h2 class="rs-h"><span class="rs-h-text">{{title}}</span></h2>
+<div class="rs-body">
+<p class="{{#if (eq @root.design.skillStyle 'tags')}}rs-tags{{else}}rs-inline-list{{/if}}">{{#each items}}<span class="rs-tag">{{name}}{{#unless @last}}<span class="rs-comma">,</span>{{/unless}}</span> {{/each}}</p>
+</div>
+</section>

@@ -35,19 +35,25 @@ export const LARGER_JSON_BODIES: ReadonlyArray<{
       '/api/v1/public/search-events', // 20 search events (~40 KB)
       '/api/v1/hiring-enquiries', // the enquiry form and staff emails
       '/api/v1/contact', // the contact form (~16 KB)
-      '/api/v1/billing/quotes', // a quote request (~16 KB)
       '/api/v1/candidates/me', // a candidate's profile (~14 KB) and job alerts
       '/api/v1/saved-candidates', // saving or removing up to 500 candidates (~19 KB)
       '/api/v1/super-admin/curated-listings', // reordering (~42 KB)
       '/api/v1/reports', // report filters (~16 KB)
       '/api/v1/external-jobs/bot/opt-out', // an employer's opt-out form (~18 KB)
       '/api/v1/auth/me/ui-preferences', // (~13 KB)
+      // The job coach reads a draft job: its skills, places and degrees (~22 KB;
+      // 27 Nov 2026: a job with long lists got a 413 and no coaching)
+      '/api/v1/recommendations/employer/job-coach',
     ],
   },
   {
     limit: '128kb',
     paths: [
       '/api/v1/tickets', // help desk messages, macros and automation rules (~112 KB)
+      // A quote request: CV Enterprise (~16 KB), Assisted Hiring's 25 roles (~105 KB)
+      '/api/v1/billing/quotes',
+      // An offer: an Assisted Hiring one's roles and notes (~12 KB)
+      '/api/v1/super-admin/quotes',
       '/api/v1/assisted-hiring', // a requirement and messages (~84 KB)
       '/api/v1/super-admin/assisted-hiring', // requests, profiles, deliveries, notes (~72 KB)
       '/api/v1/admin/locks', // a batch of record locks (~76 KB)

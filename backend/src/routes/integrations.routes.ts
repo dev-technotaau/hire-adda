@@ -18,10 +18,11 @@ import {
   apiListApplications,
   apiListJobs,
   apiMe,
-  cvLinkTarget,
+  cvLinkFile,
   listApplicationsQuery,
   listJobsQuery,
 } from '../services/webhooks/public-api';
+import { sendDocument } from '../utils/send-document';
 
 /**
  * /api/v1/integrations — the read-only API for a company's own systems
@@ -59,15 +60,19 @@ router.get(
   })
 );
 
-/** A CV link from a webhook message: a short-lived download, if the company may still see it. */
+/**
+ * A CV link (a webhook message's, or the API's 5-minute download): the CV
+ * itself, with the company's footer and reference on it, if the company may
+ * still see it.
+ */
 router.get(
   '/cv/:token',
   cvLinkLimiter,
   wrap(async (req, res) => {
-    const target = await cvLinkTarget(String(req.params.token));
-    res.setHeader('Cache-Control', 'no-store');
+    const file = await cvLinkFile(String(req.params.token));
     res.setHeader('Referrer-Policy', 'no-referrer');
-    res.redirect(302, target);
+    res.setHeader('X-CV-Reference', file.reference);
+    sendDocument(res, file, 'attachment');
   })
 );
 

@@ -107,6 +107,13 @@ router.put(
   }),
   recommendationController.setMatchPriorities
 );
+// Candidate Premium's matching for their career stage (STAGE-FEATURES FP1, EP2)
+router.get(
+  '/stage-coach',
+  restrictTo(Role.CANDIDATE),
+  cache({ ttl: 300, perUser: true }),
+  recommendationController.getStageCoach
+);
 router.get(
   '/applications/standing',
   restrictTo(Role.CANDIDATE),

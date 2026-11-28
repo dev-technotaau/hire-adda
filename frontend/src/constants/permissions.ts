@@ -184,6 +184,12 @@ export const PERM = {
   ASSISTED_HIRING_CREATE: 'assisted_hiring.create',
   ASSISTED_HIRING_SETTINGS: 'assisted_hiring.settings',
   CURATED_VIEW: 'curated_listings.view',
+  // Career stage (STAGE-FEATURES.md §9.2): content and settings
+  CAREER_CONTENT_VIEW: 'career_stage.content.view',
+  CAREER_CONTENT_EDIT: 'career_stage.content.edit',
+  CAREER_CONTENT_APPROVE: 'career_stage.content.approve',
+  CAREER_SETTINGS_VIEW: 'career_stage.settings.view',
+  CAREER_SETTINGS_EDIT: 'career_stage.settings.edit',
   RESUME_WATERMARK_CONFIG_VIEW: 'resume_watermark.config.view',
   RESUME_WATERMARK_ON_PLATFORM_VIEW: 'resume_watermark.on_platform.view',
   RESUME_WATERMARK_OFF_PLATFORM_VIEW: 'resume_watermark.off_platform.view',

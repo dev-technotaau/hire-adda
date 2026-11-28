@@ -17,6 +17,8 @@ interface Props {
   className?: string;
   /** Hide the button if the plan requires a quote (CV Enterprise) — caller should redirect to /billing/quote instead. */
   requiresQuote?: boolean;
+  /** Where a quote is asked for (27 Nov 2026: Assisted Hiring has its own form) */
+  quoteHref?: string;
 }
 
 export default function CheckoutButton({
@@ -27,6 +29,7 @@ export default function CheckoutButton({
   variant = 'primary',
   className,
   requiresQuote = false,
+  quoteHref = '/billing/quote',
 }: Props) {
   const router = useRouter();
   const { phase, error, beginCheckout } = useCheckout({
@@ -35,7 +38,7 @@ export default function CheckoutButton({
 
   if (requiresQuote) {
     return (
-      <Button variant={variant} onClick={() => router.push('/billing/quote')} className={className}>
+      <Button variant={variant} onClick={() => router.push(quoteHref)} className={className}>
         Request Quote <ArrowRight size={16} />
       </Button>
     );

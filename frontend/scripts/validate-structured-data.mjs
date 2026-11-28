@@ -55,6 +55,9 @@ const PAGES_TO_VALIDATE = [
   '/disclaimer',
   '/security',
   '/legal',
+  // The quote forms (ContactPage + BreadcrumbList)
+  '/billing/quote',
+  '/billing/quote/assisted-hiring',
   '/auth/login',
   '/auth/register',
   '/auth/forgot-password',

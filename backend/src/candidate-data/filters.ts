@@ -92,6 +92,8 @@ export const candidateFilterSchema = z.object({
   expMin: number(0, 60),
   expMax: number(0, 60),
   experienceLevels: enumList(ExperienceLevel),
+  /** Freshers, experienced (any level) or not chosen yet (27 Nov 2026; services/career-stage.ts) */
+  careerStage: z.preprocess(unset, z.enum(['FRESHER', 'EXPERIENCED', 'UNSET']).optional()),
   noticePeriods: enumList(NoticePeriod),
   workStatuses: enumList(WorkStatus),
   openToWork: enumList(OpenToWorkStatus),
@@ -104,6 +106,8 @@ export const candidateFilterSchema = z.object({
   salaryUpTo: number(0, 1_000_000_000),
   relocate: flag,
   servingNotice: flag,
+  /** Anonymous to employers (STAGE-FEATURES EP4) */
+  anonymous: flag,
   hasCv: flag,
   emailVerified: flag,
   mobileVerified: flag,
@@ -274,6 +278,10 @@ export function candidateWhere(
   }
 
   if (f.experienceLevels?.length) and.push({ experienceLevel: { in: f.experienceLevels } });
+  if (f.careerStage === 'FRESHER') and.push({ experienceLevel: 'FRESHER' });
+  else if (f.careerStage === 'EXPERIENCED') {
+    and.push({ experienceLevel: { not: null } }, { experienceLevel: { not: 'FRESHER' } });
+  } else if (f.careerStage === 'UNSET') and.push({ experienceLevel: null });
   if (f.noticePeriods?.length) and.push({ noticePeriod: { in: f.noticePeriods } });
   if (f.workStatuses?.length) and.push({ workStatus: { in: f.workStatuses } });
   if (f.openToWork?.length) and.push({ openToWork: { in: f.openToWork } });
@@ -299,6 +307,7 @@ export function candidateWhere(
 
   if (f.relocate !== undefined) and.push({ willingToRelocate: f.relocate });
   if (f.servingNotice !== undefined) and.push({ servingNoticePeriod: f.servingNotice });
+  if (f.anonymous !== undefined) and.push({ anonymousToEmployers: f.anonymous });
   if (f.hasCv === true) {
     and.push({ OR: [{ resume: { not: null } }, { generatedResumeUrl: { not: null } }] });
   } else if (f.hasCv === false) {

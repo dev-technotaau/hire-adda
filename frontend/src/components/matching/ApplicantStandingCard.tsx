@@ -9,7 +9,7 @@ import { useEntitlements } from '@/hooks/use-entitlements';
 import { recommendationService } from '@/services/recommendation.service';
 import { QUERY_KEYS } from '@/constants/config';
 import { FEATURE_KEYS } from '@/types/entitlement';
-import { standingText } from '@/lib/match-links';
+import { peerStandingText, standingText } from '@/lib/match-links';
 
 /**
  * "How you compare" on an application (Candidate Premium, 20 Nov 2026):
@@ -48,6 +48,12 @@ export default function ApplicantStandingCard({ jobId }: { jobId: string }) {
         </span>
         <div className="min-w-0">
           <p className="text-sm font-semibold text-[var(--text)]">{standingText(standing)}</p>
+          {/* Among applicants at their stage (the fresher and career-move toolkits, FP3/EP3) */}
+          {standing.peers && peerStandingText(standing.peers) && (
+            <p className="mt-0.5 text-sm text-[var(--text-secondary)]">
+              {peerStandingText(standing.peers)}
+            </p>
+          )}
           <p className="mt-0.5 text-xs text-[var(--text-muted)]">
             Among this job’s applicants, by how well each fits it. Counts are never shown.
           </p>

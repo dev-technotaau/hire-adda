@@ -38,7 +38,7 @@ import type { JobApplication } from '@/types/job';
 import type { ApiError } from '@/types/api';
 import type { ApplicantStanding } from '@/types/match';
 import { recommendationService } from '@/services/recommendation.service';
-import { standingText } from '@/lib/match-links';
+import { peerStandingText, standingText } from '@/lib/match-links';
 
 type BadgeVariant = 'success' | 'warning' | 'error' | 'info' | 'neutral';
 
@@ -303,6 +303,13 @@ function ApplicationCard({
                 <span className="flex items-center gap-1 font-medium text-[var(--text-secondary)]">
                   <Trophy className="h-3 w-3 text-[var(--warning-dark)]" aria-hidden />
                   {standingText(standing)}
+                </span>
+              )}
+              {/* Among applicants at their stage (STAGE-FEATURES FP3, EP3) */}
+              {standing?.peers && peerStandingText(standing.peers) && (
+                <span className="flex items-center gap-1 font-medium text-[var(--text-secondary)]">
+                  <Trophy className="h-3 w-3 text-[var(--primary)]" aria-hidden />
+                  {peerStandingText(standing.peers)}
                 </span>
               )}
             </div>

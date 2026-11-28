@@ -193,6 +193,8 @@ interface CreateJobDto {
   pgRequired?: EducationLevel;
   specificDegrees?: SpecificDegree[];
   degreeSpecializations?: string[];
+  /** Years of passing it's open to (STAGE-FEATURES H3) */
+  eligibleBatches?: number[];
   salaryNegotiable?: boolean;
   noticePeriodPreference?: NoticePeriodPreference[];
   isConfidential?: boolean;
@@ -264,6 +266,19 @@ interface JobSearchFilters {
   // Enterprise filters
   functionalArea?: FunctionalArea;
   noticePeriodPreference?: NoticePeriodPreference[];
+  // Career stage (docs/candidate-career-stage/STAGE-FEATURES.md; services/stage-job-filters.ts)
+  /** F1: known experience from 0–1 year, or an internship */
+  fresherFriendly?: boolean;
+  /** E1: jobs at this many years' level, a year either side */
+  atLevel?: number;
+  /** E5: descriptions that welcome a career break or a returnship */
+  returners?: boolean;
+  /** H1: walk-in drives not yet over */
+  walkInUpcoming?: boolean;
+  /** H2: jobs that accept this notice period */
+  noticeWithin?: NoticePeriodPreference;
+  /** H3: open to this batch, degree and field of study (where the job states them) */
+  openTo?: import('./stage-job-filters').Eligibility;
   isPwdFriendly?: boolean;
   visaSponsorshipAvailable?: boolean;
   genderPreference?: GenderPreference;
@@ -3405,6 +3420,7 @@ export class JobService {
         pgRequired: original.pgRequired,
         specificDegrees: original.specificDegrees,
         degreeSpecializations: original.degreeSpecializations,
+        eligibleBatches: original.eligibleBatches,
         salaryNegotiable: original.salaryNegotiable,
         noticePeriodPreference: original.noticePeriodPreference,
         isConfidential: original.isConfidential,

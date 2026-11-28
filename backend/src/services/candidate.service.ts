@@ -12,6 +12,11 @@ import { trackServerEvent } from '../tracking/ingest';
 import { moderationService } from './moderation.service';
 import { canonicalizeForSave } from './suggestions/catalog';
 import {
+  getProfileCompleteness as completenessOf,
+  refreshProfileCompleteness,
+  refreshProfileCompletenessLater,
+} from './profile-completeness';
+import {
   assertCandidateOpenTo,
   companyNameFor,
   toCandidateCard,
@@ -86,6 +91,18 @@ export class CandidateService {
     // Typed values in their lists' spelling ("reactjs" → "React", a merged
     // spelling → the entry it belongs to): services/suggestions/catalog.ts
     const data = await canonicalizeForSave('CANDIDATE', fields);
+    // No longer serving notice: its last working day goes with it (STAGE-FEATURES E4)
+    if ((data as { servingNoticePeriod?: boolean }).servingNoticePeriod === false) {
+      (data as { lastWorkingDay?: Date | null }).lastWorkingDay = null;
+    }
+    // The career stage before this save (27 Nov 2026): a change is recorded
+    const stageBefore =
+      'experienceLevel' in data
+        ? await prisma.candidateProfile.findUnique({
+            where: { userId },
+            select: { experienceLevel: true },
+          })
+        : undefined;
     // Content moderation screening for text fields
     const screenableFields = [data.bio, data.headline].filter(Boolean).join(' ');
     if (screenableFields) {
@@ -116,20 +133,24 @@ export class CandidateService {
       include: { user: true },
     });
 
-    // Update cached completeness score
-    const completeness = await this.getProfileCompleteness(userId);
-    if (completeness.percentage !== profile.profileCompleteness) {
-      await prisma.candidateProfile.update({
-        where: { userId },
-        data: { profileCompleteness: completeness.percentage },
-      });
+    // The stored score, refreshed (services/profile-completeness.ts: version 2
+    // since 27 Nov 2026; it records profile_completed at 100%, once)
+    await refreshProfileCompleteness(userId);
 
-      // Conversion: profile_completed when 100%, once (src/tracking)
-      if (completeness.percentage >= 100) {
+    // A new career stage (fresher ↔ experienced), for the funnels by stage
+    if (stageBefore !== undefined) {
+      const stageOf = (level: string | null | undefined) =>
+        !level ? 'unset' : level === 'FRESHER' ? 'fresher' : 'experienced';
+      const from = stageOf(stageBefore?.experienceLevel);
+      const to = stageOf(profile.experienceLevel);
+      if (from !== to) {
         void trackServerEvent(
           userId,
-          { name: 'profile_completed', params: { completeness: 100 } },
-          { role: 'CANDIDATE', dedupeKey: `profile_completed:${userId}` }
+          {
+            name: 'career_stage_changed',
+            params: { from, to, via: onboarding ? 'onboarding' : 'profile' },
+          },
+          { role: 'CANDIDATE' }
         );
       }
     }
@@ -205,6 +226,8 @@ export class CandidateService {
 
     // Conversion: resume_uploaded (src/tracking)
     void trackServerEvent(userId, { name: 'resume_uploaded' }, { role: 'CANDIDATE' });
+    // A resume is an essential of the score (27 Nov 2026: it went stale here)
+    refreshProfileCompletenessLater(userId);
 
     // Publish Kafka event
     publishEvent(KafkaTopics.RESUME_UPLOADED, userId, { userId }).catch(() => {});
@@ -267,6 +290,7 @@ export class CandidateService {
         })
       )
       .catch(() => {});
+    refreshProfileCompletenessLater(userId);
 
     return candidateProfile;
   }
@@ -297,6 +321,7 @@ export class CandidateService {
       const publicId = extractPublicId(existing.profileImage);
       if (publicId) deleteImage(publicId).catch(() => {});
     }
+    refreshProfileCompletenessLater(userId);
   }
 
   /**
@@ -327,9 +352,15 @@ export class CandidateService {
     // application was sent with one (it keeps the resume it was sent with)
     const letGo: string[] = [];
 
+    // A profile resume that is a generated PDF: the latest, or a version's own
+    // (each version keeps its PDF since 26 Nov 2026)
+    const versionHolds = async (url: string | null) =>
+      url ? (await prisma.resumeDesign.count({ where: { userId, generatedUrl: url } })) > 0 : false;
+
     // Handle uploaded resume deletion
     if (deleteUploadedResume && existing.resume) {
-      const isGeneratedResume = existing.resume === existing.generatedResumeUrl;
+      const isGeneratedResume =
+        existing.resume === existing.generatedResumeUrl || (await versionHolds(existing.resume));
 
       if (!isGeneratedResume) {
         // It's a manually uploaded resume: its file goes (below)
@@ -341,21 +372,30 @@ export class CandidateService {
         updateData.resumeSize = null;
         updateData.resumeMimeType = null;
         updateData.resumeUploadedAt = null;
-      } else if (resumeType === 'uploaded' && isGeneratedResume) {
-        // User wants to delete "active" resume which is generated - just clear the reference
+      } else {
+        // The profile resume is a generated PDF: it comes off the profile, and
+        // the PDF stays with its version (the generated one is handled below
+        // for "both")
         updateData.resume = null;
       }
     }
 
-    // Handle generated resume deletion
+    // Handle generated resume deletion: the latest PDF, taken off the version
+    // that holds it too; "the generated resume" moves to the newest other
+    // version's PDF
+    let releasedFromVersion = false;
     if (deleteGeneratedResume && existing.generatedResumeUrl) {
-      letGo.push(existing.generatedResumeUrl);
+      const url = existing.generatedResumeUrl;
+      letGo.push(url);
+      const { newestVersionPdf } = await import('./resume-file-retention');
+      const next = await newestVersionPdf(userId, url);
+      releasedFromVersion = await versionHolds(url);
 
-      updateData.generatedResumeUrl = null;
-      updateData.generatedResumeAt = null;
+      updateData.generatedResumeUrl = next?.url ?? null;
+      updateData.generatedResumeAt = next?.at ?? null;
 
       // If active resume is the generated one, clear it too
-      if (existing.resume === existing.generatedResumeUrl) {
+      if (existing.resume === url) {
         updateData.resume = null;
       }
     }
@@ -366,11 +406,18 @@ export class CandidateService {
       data: updateData,
       include: { user: true },
     });
+    if (releasedFromVersion && existing.generatedResumeUrl) {
+      await prisma.resumeDesign.updateMany({
+        where: { userId, generatedUrl: existing.generatedResumeUrl },
+        data: { generatedUrl: null, generatedHash: null },
+      });
+    }
 
     if (letGo.length > 0) {
       const { deleteResumeFileUnlessSent } = await import('./resume-file-retention');
       for (const url of letGo) void deleteResumeFileUnlessSent(existing.id, url);
     }
+    refreshProfileCompletenessLater(userId);
 
     // Tracking: resume_deleted (src/tracking)
     void trackServerEvent(
@@ -438,6 +485,13 @@ export class CandidateService {
       category?: string;
       isVeteran?: string;
       careerBreakType?: string;
+      /** FRESHER or EXPERIENCED (services/career-stage.ts) */
+      careerStage?: string;
+      /** Still studying: a qualification ends after today */
+      studying?: boolean;
+      /** The year their latest qualification ends, from and to */
+      graduationYearFrom?: number;
+      graduationYearTo?: number;
       keywordOperator?: string;
       itSkill?: string;
       workPermit?: string;
@@ -597,7 +651,10 @@ export class CandidateService {
         }));
       }
 
-      return out.map(toCandidateCard);
+      // Anonymous candidates the employer may not see: the stand-in
+      // (anonymous-profile.service.ts; STAGE-FEATURES §9.4)
+      const { withIdentityMask } = await import('./anonymous-profile.service');
+      return withIdentityMask(searcherUserId, out.map(toCandidateCard));
     };
 
     // "ID-verified only": the candidates whose identity check stands, read
@@ -877,7 +934,30 @@ export class CandidateService {
         where.experienceYears = { ...where.experienceYears, gte: filters.experienceMin };
       }
       if (filters.experienceMax) {
-        where.experienceYears = { ...where.experienceYears, lte: filters.experienceMax };
+        if (Number(filters.experienceMax) <= 1 && !filters.experienceMin) {
+          // Up to a year (the "Fresher" bucket): freshers by their stage too
+          where.AND = [
+            ...(where.AND || []),
+            {
+              OR: [
+                { experienceYears: { lte: filters.experienceMax } },
+                { experienceLevel: 'FRESHER' },
+              ],
+            },
+          ];
+        } else {
+          where.experienceYears = { ...where.experienceYears, lte: filters.experienceMax };
+        }
+      }
+      // Career stage, as the index has it (a profile without one isn't counted)
+      if (filters.careerStage === 'FRESHER') {
+        where.experienceLevel = 'FRESHER';
+      } else if (filters.careerStage === 'EXPERIENCED') {
+        where.AND = [
+          ...(where.AND || []),
+          { experienceLevel: { not: null } },
+          { experienceLevel: { not: 'FRESHER' } },
+        ];
       }
       if (filters.skills && filters.skills.length > 0) {
         where.skills = { ...where.skills, hasSome: filters.skills };
@@ -1051,214 +1131,13 @@ export class CandidateService {
   }
 
   /**
-   * Get profile completeness percentage
+   * How complete the profile is: version 2 (27 Nov 2026), the essentials for
+   * the candidate's career stage, with the extras apart
+   * (services/profile-completeness.ts). Reads only; `refreshProfileCompleteness`
+   * stores it.
    */
   async getProfileCompleteness(userId: string) {
-    const [profile, user] = await prisma.$transaction([
-      prisma.candidateProfile.findUnique({
-        where: { userId },
-        select: {
-          // Personal
-          gender: true,
-          dob: true,
-          bio: true,
-          nationality: true,
-          hometown: true,
-          // Contact
-          phone: true,
-          alternateEmail: true,
-          currentLocation: true,
-          // Professional
-          currentRole: true,
-          currentCompany: true,
-          experienceYears: true,
-          experienceLevel: true,
-          currentIndustry: true,
-          functionalArea: true,
-          // Skills & structured data
-          skills: true,
-          education: true,
-          experience: true,
-          certifications: true,
-          projects: true,
-          languageProficiency: true,
-          publications: true,
-          patents: true,
-          volunteerExperience: true,
-          interests: true,
-          hobbies: true,
-          references: true,
-          // Resume & Headline
-          resume: true,
-          headline: true,
-          // Preferences
-          preferredWorkMode: true,
-          preferredJobType: true,
-          willingToRelocate: true,
-          noticePeriod: true,
-          workStatus: true,
-          openToWork: true,
-          preferredShift: true,
-          preferredIndustries: true,
-          preferredRoleCategories: true,
-          // Social
-          linkedinProfile: true,
-          githubProfile: true,
-          portfolioUrl: true,
-          stackOverflowProfile: true,
-          twitterProfile: true,
-          personalBlogUrl: true,
-          // Documents
-          passportNumber: true,
-          hasDrivingLicense: true,
-          visaStatus: true,
-          workPermitStatus: true,
-        },
-      }),
-      prisma.user.findUnique({
-        where: { id: userId },
-        select: {
-          firstName: true,
-          lastName: true,
-          mobileNumber: true,
-        },
-      }),
-    ]);
-    if (!profile || !user) {
-      return { percentage: 0, completed: [], missing: ['Create your profile'] };
-    }
-
-    const isFresher = profile.experienceLevel === 'FRESHER';
-
-    const checks = [
-      {
-        field: 'Personal Info',
-        weight: 12,
-        check: !!(
-          user.firstName &&
-          user.lastName &&
-          (profile.gender || profile.dob || profile.bio || profile.nationality || profile.hometown)
-        ),
-      },
-      {
-        field: 'Contact',
-        weight: 6,
-        check: !!(
-          profile.phone ||
-          (user as any).mobileNumber ||
-          profile.alternateEmail ||
-          profile.currentLocation
-        ),
-      },
-      {
-        field: 'Professional',
-        weight: isFresher ? 0 : 12,
-        check: !!(
-          profile.currentRole ||
-          profile.experienceLevel ||
-          profile.currentCompany ||
-          profile.experienceYears > 0 ||
-          profile.currentIndustry ||
-          profile.functionalArea
-        ),
-      },
-      { field: 'Skills', weight: 10, check: profile.skills.length > 0 },
-      {
-        field: 'Education',
-        weight: 10,
-        check: !!(profile.education && (profile.education as any[]).length > 0),
-      },
-      {
-        field: 'Experience',
-        weight: isFresher ? 0 : 10,
-        check: !!(profile.experience && (profile.experience as any[]).length > 0),
-      },
-      { field: 'Resume', weight: isFresher ? 0 : 5, check: !!profile.resume },
-      { field: 'Headline', weight: 5, check: !!profile.headline },
-      {
-        field: 'Preferences',
-        weight: 5,
-        check: !!(
-          profile.preferredWorkMode.length > 0 ||
-          profile.preferredJobType.length > 0 ||
-          profile.willingToRelocate === true ||
-          profile.noticePeriod ||
-          profile.workStatus ||
-          profile.openToWork ||
-          profile.preferredShift ||
-          profile.preferredIndustries.length > 0 ||
-          profile.preferredRoleCategories.length > 0
-        ),
-      },
-      {
-        field: 'Certifications/Projects',
-        weight: 5,
-        check: !!(
-          (profile.certifications as any[])?.length > 0 || (profile.projects as any[])?.length > 0
-        ),
-      },
-      {
-        field: 'Language Proficiency',
-        weight: 5,
-        check: !!((profile.languageProficiency as any[])?.length > 0),
-      },
-      {
-        field: 'Social Profiles',
-        weight: 5,
-        check: !!(
-          profile.linkedinProfile ||
-          profile.githubProfile ||
-          profile.portfolioUrl ||
-          profile.stackOverflowProfile ||
-          profile.twitterProfile ||
-          profile.personalBlogUrl
-        ),
-      },
-      {
-        field: 'Publications/Patents/Volunteer',
-        weight: 3,
-        check: !!(
-          (profile.publications as any[])?.length ||
-          (profile.patents as any[])?.length ||
-          (profile.volunteerExperience as any[])?.length
-        ),
-      },
-      {
-        field: 'Interests/Hobbies',
-        weight: 3,
-        check: !!(profile.interests.length > 0 || profile.hobbies.length > 0),
-      },
-      { field: 'References', weight: 2, check: !!((profile.references as any[])?.length > 0) },
-      {
-        field: 'Documents',
-        weight: 2,
-        check: !!(
-          profile.passportNumber ||
-          profile.hasDrivingLicense ||
-          profile.visaStatus ||
-          profile.workPermitStatus
-        ),
-      },
-    ];
-
-    // Filter out zero-weight checks (not applicable for freshers)
-    const applicableChecks = checks.filter((c) => c.weight > 0);
-    const totalWeight = applicableChecks.reduce((acc, c) => acc + c.weight, 0);
-    const normalizedChecks = applicableChecks.map((c) => ({
-      ...c,
-      weight: Math.floor((c.weight / totalWeight) * 100),
-    }));
-    let remainder = 100 - normalizedChecks.reduce((acc, c) => acc + c.weight, 0);
-    for (let i = 0; remainder > 0 && i < normalizedChecks.length; i++) {
-      normalizedChecks[i].weight++;
-      remainder--;
-    }
-
-    const completed = normalizedChecks.filter((c) => c.check).map((c) => c.field);
-    const missing = normalizedChecks.filter((c) => !c.check).map((c) => c.field);
-    const percentage = normalizedChecks.reduce((acc, c) => acc + (c.check ? c.weight : 0), 0);
-
-    return { percentage, completed, missing };
+    return completenessOf(userId);
   }
   /**
    * Get Candidate Dashboard Statistics
@@ -1399,7 +1278,18 @@ export class CandidateService {
       }
     }
 
-    return shapeProfileForViewer(profile, { employerView, contactUnlocked });
+    const shaped = await shapeProfileForViewer(profile, { employerView, contactUnlocked });
+    // An anonymous candidate, to an employer that may not see them: the
+    // stand-in, never the name, photo, current company, contact or CV
+    // (anonymous-profile.service.ts). Staff see everything.
+    if (employerView && requester) {
+      const { withIdentityMask } = await import('./anonymous-profile.service');
+      const [masked] = await withIdentityMask(requester.id, [
+        shaped as unknown as Record<string, unknown>,
+      ]);
+      return masked as unknown as typeof shaped;
+    }
+    return shaped;
   }
 
   /**
@@ -1417,11 +1307,20 @@ export class CandidateService {
       employerView: true,
       contactUnlocked: opts.contactUnlocked,
     });
+    // Anonymous: what an employer in the CV database sees (the stand-in);
+    // "contact visible" is an employer who can see them (they applied, or
+    // accepted its request to connect)
+    let view: Record<string, unknown> = shaped as unknown as Record<string, unknown>;
+    if (profile.anonymousToEmployers && !opts.contactUnlocked) {
+      const { maskIdentity, standInLabel } = await import('./anonymous-profile.service');
+      view = maskIdentity(view, standInLabel(profile));
+    }
     return {
-      ...shaped,
+      ...(view as unknown as typeof shaped),
       preview: {
         profileVisibility: profile.profileVisibility,
         resumeSearchable: profile.resumeSearchable,
+        anonymousToEmployers: profile.anonymousToEmployers,
       },
     };
   }
@@ -1683,6 +1582,11 @@ const ADVANCED_FILTER_KEYS = new Set<string>([
   'keywordScope',
   'functionalArea',
   'radiusKm',
+  // Graduation year and still studying, as education's filters (27 Nov 2026);
+  // fresher or experienced stays open to every plan, as experience does
+  'studying',
+  'graduationYearFrom',
+  'graduationYearTo',
 ]);
 
 async function hasAdvancedFilters(userId: string): Promise<boolean> {

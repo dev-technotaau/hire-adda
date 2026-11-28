@@ -1,6 +1,12 @@
 import api from '@/lib/api';
 import { payloadForm } from '@/services/ticket.service';
 import type { SuperAdminCompanyOption } from '@/services/super-admin-jobs.service';
+import type {
+  AssistedHiringLevel,
+  CtcBandKey,
+  EmploymentType,
+  WorkMode,
+} from '@/constants/assisted-hiring-roles';
 
 /**
  * Assisted Hiring: the employer's side (/api/v1/assisted-hiring) and Hire
@@ -31,6 +37,86 @@ interface BackendEnvelope<T> {
 const MULTIPART = { headers: { 'Content-Type': 'multipart/form-data' } };
 const enc = encodeURIComponent;
 
+// ── Roles (27 Nov 2026: a request hires for one or more) ──────────────
+
+/** A role as both sides read it: what was sold, its brief, how far it is */
+export interface AssistedRole {
+  id: string;
+  position: number;
+  title: string;
+  vacancies: number;
+  level: AssistedHiringLevel | null;
+  levelLabel: string | null;
+  ctcBand: CtcBandKey | null;
+  ctcBandLabel: string | null;
+  /** The candidates the offer promised for it */
+  profilesCommitted: number;
+  brief: {
+    requirementText: string;
+    mustHaveSkills: string[];
+    niceToHaveSkills: string[];
+    education: string | null;
+    experienceMin: number | null;
+    experienceMax: number | null;
+    locations: string[];
+    workMode: WorkMode | null;
+    employmentType: EmploymentType | null;
+    noticePeriod: string | null;
+    /** Lakh a year */
+    ctcMin: number | null;
+    ctcMax: number | null;
+    joinBy: string | null;
+    notes: string | null;
+    submittedAt: string | null;
+  };
+  more: { requestedAt: string | null; note: string | null; fulfilledAt: string | null };
+  progress: {
+    delivered: number;
+    /** On the shortlist, not delivered yet */
+    waiting: number;
+    committed: number;
+    /** The most it may hold, delivered or not */
+    cap: number;
+    /** Its promised candidates are delivered and no ask for more is open */
+    fulfilled: boolean;
+    moreOpen: boolean;
+    /** Delivered candidates the employer marked hired */
+    hired: number;
+  };
+  jobPost: { id: string; title: string; status: string; slug: string | null } | null;
+}
+
+/** What the employer (or the team) writes about a role */
+export interface RoleBriefInput {
+  title?: string | null;
+  requirementText?: string | null;
+  mustHaveSkills?: string[];
+  niceToHaveSkills?: string[];
+  education?: string | null;
+  experienceMin?: number | null;
+  experienceMax?: number | null;
+  locations?: string[];
+  workMode?: WorkMode | null;
+  employmentType?: EmploymentType | null;
+  noticePeriod?: string | null;
+  ctcMin?: number | null;
+  ctcMax?: number | null;
+  /** A calendar day, "2026-12-15" */
+  joinBy?: string | null;
+  notes?: string | null;
+}
+
+/** What only the team sets on a role (what was sold) */
+export interface RoleTermsInput {
+  vacancies?: number;
+  level?: AssistedHiringLevel | null;
+  ctcBand?: CtcBandKey | null;
+  profilesCommitted?: number;
+}
+
+/** A new role (the team adds one, or opens a request with its roles) */
+export type NewRoleInput = RoleBriefInput & RoleTermsInput & { title: string; vacancies: number };
+
 // ── The employer ──────────────────────────────────────────────────────
 
 /** A request as a card (lists, the dashboard, the sidebar). */
@@ -50,6 +136,11 @@ export interface AssistedSummary {
   deliveredCount: number;
   briefSubmitted: boolean;
   specialist: { name: string } | null;
+  /** Its roles (27 Nov 2026; a request from before roles reads as one) */
+  roles?: Array<{ title: string | null; vacancies: number }>;
+  rolesCount?: number;
+  vacancies?: number;
+  profilesCommitted?: number;
 }
 
 export interface AssistedEmployerSummary {
@@ -82,12 +173,17 @@ export interface AssistedEvent {
 
 export interface AssistedEmployerProfile {
   id: string;
+  /** The role it was delivered for (27 Nov 2026) */
+  roleId: string | null;
   candidateName: string;
   candidateHeadline: string | null;
   candidateExperience: string | null;
   candidateLocation: string | null;
   candidateSkills: string[];
+  /** Highest qualification */
+  qualification: string | null;
   currentCompany: string | null;
+  currentCtc: string | null;
   expectedCtc: string | null;
   noticePeriod: string | null;
   candidateEmail: string | null;
@@ -95,6 +191,10 @@ export interface AssistedEmployerProfile {
   notes: string | null;
   /** A Hire Adda candidate: the profile opens in the CV database, contacts unlocked */
   candidateUserId: string | null;
+  /** Hire Adda's own candidate, or one sourced outside it */
+  origin: 'HIRE_ADDA' | 'EXTERNAL';
+  /** What Hire Adda did with them before putting them forward, in words */
+  screening: string[];
   cvAvailable: boolean;
   /** An https link to a CV held elsewhere (older profiles) */
   cvLink: string | null;
@@ -143,6 +243,17 @@ export interface AssistedEmployerRequest {
   specialist: { name: string; email: string } | null;
   order: { id: string; receiptNumber: string; paidAt: string | null } | null;
   jobPost: { id: string; title: string; status: string; slug: string | null } | null;
+  /** The quote it was bought on (27 Nov 2026) */
+  quoteRequestId: string | null;
+  roles: AssistedRole[];
+  totals: {
+    roles: number;
+    vacancies: number;
+    profilesCommitted: number;
+    delivered: number;
+    /** Every role has its promised candidates */
+    fulfilled: boolean;
+  };
   profiles: AssistedEmployerProfile[];
   events: AssistedEvent[];
   can: {
@@ -153,6 +264,18 @@ export interface AssistedEmployerRequest {
     close: boolean;
     rate: boolean;
     feedback: boolean;
+    /** Something is delivered: the CSV and the CVs' ZIP */
+    export: boolean;
+    /** Per role: its brief, and an ask for more */
+    roles: Record<
+      string,
+      {
+        editBrief: boolean;
+        requestMore: boolean;
+        /** Its name too (an unnamed role, or one bought on the old plan) */
+        rename?: boolean;
+      }
+    >;
   };
 }
 
@@ -207,6 +330,11 @@ export interface AssistedQueueItem {
   moreRequestedAt: string | null;
   matchedCount: number;
   deliveredCount: number;
+  /** Its roles (27 Nov 2026) */
+  rolesCount?: number;
+  vacancies?: number;
+  profilesCommitted?: number;
+  roleTitles?: string[];
   sla: AssistedSla;
 }
 
@@ -244,6 +372,8 @@ export interface AssistedSpecialist {
 
 export interface AssistedStaffProfile {
   id: string;
+  /** The role it is put forward for (27 Nov 2026) */
+  roleId: string | null;
   position: number;
   candidateUserId: string | null;
   candidate: { id: string; name: string; email: string; avatar: string | null } | null;
@@ -257,15 +387,21 @@ export interface AssistedStaffProfile {
   candidateExperience: string | null;
   candidateLocation: string | null;
   candidateSkills: string[];
+  qualification: string | null;
   currentCompany: string | null;
+  currentCtc: string | null;
   expectedCtc: string | null;
   noticePeriod: string | null;
   candidateEmail: string | null;
   candidatePhone: string | null;
   notes: string | null;
+  /** What the team did with them (SCREENING_STEPS keys) */
+  screeningSteps: string[];
   resumeUrl: string | null;
   resumeFileName: string | null;
   cvSource: AssistedCvSource;
+  /** What a candidate from outside Hire Adda still needs before delivery */
+  missing: string[];
   deliveredAt: string | null;
   deliveryBatch: number | null;
   employerStatus: AssistedProfileFeedback | null;
@@ -280,6 +416,13 @@ export interface AssistedStaffRequest {
   status: AssistedHiringStatus;
   source: AssistedSource;
   sourceNote: string | null;
+  /** The quote and offer it was bought on (27 Nov 2026) */
+  quoteRequestId: string | null;
+  offerId: string | null;
+  /** Bought on the old fixed plan (one role, the settings' most profiles) */
+  legacy: boolean;
+  roles: AssistedRole[];
+  totals: { roles: number; vacancies: number; profilesCommitted: number; fulfilled: boolean };
   createdBy: string | null;
   company: {
     id: string;
@@ -350,7 +493,13 @@ export interface AssistedStaffRequest {
   counts: { total: number; delivered: number; undelivered: number };
   events: AssistedEvent[];
   sla: AssistedSla;
-  limits: { maxProfiles: number; maxExtensionDays: number };
+  limits: {
+    maxProfiles: number;
+    maxExtensionDays: number;
+    maxProfilesPerRole: number;
+    profilesPerVacancy: number;
+    minProfilesPerRole: number;
+  };
   state: {
     canClaim: boolean;
     canSchedule: boolean;
@@ -362,6 +511,7 @@ export interface AssistedStaffRequest {
     canCancel: boolean;
     canExtend: boolean;
     canEditBrief: boolean;
+    canEditRoles: boolean;
     canMessage: boolean;
   };
 }
@@ -383,6 +533,8 @@ export interface AssistedCandidateHit {
   /** Private profile, or resume search off (Settings → Privacy): can't be added */
   hiddenFromEmployers?: boolean;
   alreadyAdded: boolean;
+  /** The role they are on the shortlist for */
+  addedForRoleId?: string | null;
 }
 
 export interface AssistedLibraryHit {
@@ -403,6 +555,12 @@ export interface AssistedLibraryHit {
 }
 
 export interface AssistedProfileInput {
+  /** The role it is for (needed when the request has more than one) */
+  roleId?: string | null;
+  qualification?: string | null;
+  currentCtc?: string | null;
+  /** What the team did with them (SCREENING_STEPS keys) */
+  screeningSteps?: string[];
   candidateUserId?: string | null;
   offPlatformCandidateId?: string | null;
   offPlatformResumeId?: string | null;
@@ -428,8 +586,18 @@ export interface AssistedSettings {
     briefNudgeHours: number;
     autoCompleteAfterDays: number;
   };
-  delivery: { maxProfiles: number; watermarkCvs: boolean; allowMoreRequest: boolean };
+  delivery: {
+    maxProfiles: number;
+    /** The candidates an offer suggests per vacancy of a role (27 Nov 2026) */
+    profilesPerVacancy: number;
+    minProfilesPerRole: number;
+    maxProfilesPerRole: number;
+    watermarkCvs: boolean;
+    allowMoreRequest: boolean;
+  };
   extension: { maxDays: number };
+  /** Days a request runs: an offer's suggestion, and a request the team opens */
+  defaults: { validityDays: number };
 }
 
 export interface AssistedCompanyJob {
@@ -439,6 +607,8 @@ export interface AssistedCompanyJob {
   createdAt: string;
   applications: number;
   linked: boolean;
+  /** The roles it is linked to (27 Nov 2026) */
+  linkedRoleIds?: string[];
 }
 
 // ── Calls ─────────────────────────────────────────────────────────────
@@ -474,6 +644,9 @@ export const assistedHiringService = {
   get: (id: string) => getData<AssistedEmployerRequest>(`${E}/${enc(id)}`),
   updateRequirement: (id: string, input: RequirementInput) =>
     sendForm<AssistedEmployerRequest>('patch', `${E}/${enc(id)}/requirement`, input),
+  /** One role's brief (27 Nov 2026) */
+  updateRoleBrief: (id: string, roleId: string, input: RoleBriefInput) =>
+    sendForm<AssistedEmployerRequest>('patch', `${E}/${enc(id)}/roles/${enc(roleId)}/brief`, input),
   setCallPreferences: (id: string, times: string[], note: string | null) =>
     sendForm<AssistedEmployerRequest>('put', `${E}/${enc(id)}/call-preferences`, {
       times,
@@ -492,8 +665,12 @@ export const assistedHiringService = {
       `${E}/${enc(id)}/profiles/${enc(profileId)}/feedback`,
       { status, note },
     ),
-  requestMore: (id: string, note: string | null) =>
-    sendForm<AssistedEmployerRequest>('post', `${E}/${enc(id)}/more`, { note }),
+  /** More candidates for one role (27 Nov 2026: once per role) */
+  requestMore: (id: string, note: string | null, roleId?: string) =>
+    sendForm<AssistedEmployerRequest>('post', `${E}/${enc(id)}/more`, {
+      note,
+      ...(roleId ? { roleId } : {}),
+    }),
   close: (id: string, rating: number | null, feedback: string | null) =>
     sendForm<AssistedEmployerRequest>('post', `${E}/${enc(id)}/close`, { rating, feedback }),
   rate: (id: string, rating: number, feedback: string | null) =>
@@ -501,6 +678,17 @@ export const assistedHiringService = {
   downloadCv: (id: string, profileId: string) =>
     getFile(`${E}/${enc(id)}/profiles/${enc(profileId)}/cv`),
   downloadCalendar: (id: string) => getFile(`${E}/${enc(id)}/calendar.ics`),
+  /** The delivered candidates as CSV (27 Nov 2026; one role's when given) */
+  exportCandidates: (id: string, roleId?: string) =>
+    getFile(`${E}/${enc(id)}/export/candidates.csv${roleId ? `?roleId=${enc(roleId)}` : ''}`),
+  /** Their CVs as one ZIP, stamped (27 Nov 2026; one role's when given; past 100, a part) */
+  exportCvs: (id: string, roleId?: string, part?: number) => {
+    const q = new URLSearchParams();
+    if (roleId) q.set('roleId', roleId);
+    if (part) q.set('part', String(part));
+    const qs = q.toString();
+    return getFile(`${E}/${enc(id)}/export/cvs.zip${qs ? `?${qs}` : ''}`);
+  },
 
   // ── Hire Adda's team ──
   superAdmin: {
@@ -530,7 +718,10 @@ export const assistedHiringService = {
       reason: string;
       roleTitle?: string | null;
       requirementText?: string | null;
-      validityDays: number;
+      /** The roles (27 Nov 2026) */
+      roles?: NewRoleInput[];
+      /** Left out: the settings' default */
+      validityDays?: number;
       assignToMe: boolean;
     }) => sendForm<{ id: string; reference: string | null }>('post', SA, input),
     /** Companies to open a request for */
@@ -549,6 +740,17 @@ export const assistedHiringService = {
       sendForm<AssistedStaffRequest>('patch', `${SA}/${enc(id)}/assign`, { assigneeId, note }),
     updateBrief: (id: string, input: RequirementInput) =>
       sendForm<AssistedStaffRequest>('patch', `${SA}/${enc(id)}/requirement`, input),
+    // Roles (27 Nov 2026)
+    addRole: (id: string, input: NewRoleInput) =>
+      sendForm<AssistedStaffRequest>('post', `${SA}/${enc(id)}/roles`, input),
+    updateRole: (id: string, roleId: string, input: RoleBriefInput & RoleTermsInput) =>
+      sendForm<AssistedStaffRequest>('patch', `${SA}/${enc(id)}/roles/${enc(roleId)}`, input),
+    async removeRole(id: string, roleId: string): Promise<AssistedStaffRequest> {
+      const { data } = await api.delete<BackendEnvelope<AssistedStaffRequest>>(
+        `${SA}/${enc(id)}/roles/${enc(roleId)}`,
+      );
+      return data.data;
+    },
     scheduleCall: (
       id: string,
       input: {
@@ -569,10 +771,11 @@ export const assistedHiringService = {
       );
       return data.data;
     },
-    candidates: (id: string, q?: string, suggest?: boolean) =>
+    candidates: (id: string, q?: string, suggest?: boolean, roleId?: string) =>
       getData<AssistedCandidateHit[]>(`${SA}/${enc(id)}/candidates`, {
         q: q || undefined,
         suggest: suggest ? 'true' : undefined,
+        roleId: roleId || undefined,
       }),
     library: (q?: string) => getData<AssistedLibraryHit[]>(`${SA}/library`, { q: q || undefined }),
     addProfile: (id: string, input: AssistedProfileInput) =>
@@ -601,11 +804,12 @@ export const assistedHiringService = {
     },
     downloadCv: (profileId: string) => getFile(`${SA}/profiles/${enc(profileId)}/cv`),
     previewDelivery: (id: string, profileIds: string[] | undefined, message: string | null) =>
-      sendForm<{ subject: string; html: string; count: number }>(
-        'post',
-        `${SA}/${enc(id)}/deliver/preview`,
-        { profileIds, message },
-      ),
+      sendForm<{
+        subject: string;
+        html: string;
+        count: number;
+        roles?: Array<{ id: string; title: string; count: number }>;
+      }>('post', `${SA}/${enc(id)}/deliver/preview`, { profileIds, message }),
     deliver: (id: string, profileIds: string[] | undefined, message: string | null) =>
       sendForm<AssistedStaffRequest>('post', `${SA}/${enc(id)}/deliver`, { profileIds, message }),
     complete: (id: string, note: string | null) =>
@@ -619,10 +823,14 @@ export const assistedHiringService = {
     sendMessage: (id: string, body: string) =>
       sendForm<AssistedStaffRequest>('post', `${SA}/${enc(id)}/messages`, { body }),
     jobs: (id: string) => getData<AssistedCompanyJob[]>(`${SA}/${enc(id)}/jobs`),
-    async linkJob(id: string, jobPostId: string | null): Promise<AssistedStaffRequest> {
+    async linkJob(
+      id: string,
+      jobPostId: string | null,
+      roleId?: string | null,
+    ): Promise<AssistedStaffRequest> {
       const { data } = await api.patch<BackendEnvelope<AssistedStaffRequest>>(
         `${SA}/${enc(id)}/job-post`,
-        { jobPostId },
+        { jobPostId, ...(roleId ? { roleId } : {}) },
       );
       return data.data;
     },

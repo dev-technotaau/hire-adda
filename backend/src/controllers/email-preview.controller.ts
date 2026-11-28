@@ -194,6 +194,30 @@ export const TEMPLATE_REGISTRY: Record<
     ],
     description: 'The last of those reminders, for an employer missing only their PAN',
   },
+  // For the career stage, with the one next step (27 Nov 2026)
+  'onboarding.profileReminderFresher': {
+    module: '../templates/email/onboarding',
+    export: 'profileCompletionReminder',
+    sampleArgs: () => [
+      'Asha',
+      60,
+      { stage: 'FRESHER', nextStep: 'Add a project, an internship or a certification' },
+    ],
+    description: 'Profile reminder for a fresher: what freshers add, and the next step',
+  },
+  'onboarding.profileReminderExperienced': {
+    module: '../templates/email/onboarding',
+    export: 'profileCompletionReminder',
+    sampleArgs: () => [
+      'Ravi',
+      70,
+      {
+        stage: 'EXPERIENCED',
+        nextStep: 'Add the jobs your experience comes from, with their dates',
+      },
+    ],
+    description: 'Profile reminder for an experienced candidate, with the next step',
+  },
   'onboarding.profileReminderNotStarted': {
     module: '../templates/email/onboarding',
     export: 'profileCompletionReminder',
@@ -1812,6 +1836,118 @@ export const TEMPLATE_REGISTRY: Record<
     ],
     description: 'Assisted Hiring: more profiles after the first shortlist',
   },
+  // ── Quotes and offers for both kinds (27 Nov 2026) ──
+  'quotes.received': {
+    module: '../templates/email/quotes',
+    export: 'quoteReceivedCustomerEmail',
+    sampleArgs: () => [
+      {
+        kind: 'ASSISTED_HIRING',
+        name: 'Priya Verma',
+        companyName: 'Acme Corp',
+        url: 'https://hireadda.in/billing/quote/6f1c2a7b-1e8d-4c6a-9b0f-9e2d7c4a1b8e',
+        signedIn: true,
+        email: 'priya@acme.example',
+        roles: [
+          { title: 'Senior React Developer', vacancies: 2, detail: 'Senior · ₹15–30 lakh a year' },
+          { title: 'Accountant', vacancies: 1, detail: 'Mid level · Pune' },
+        ],
+        respondBy: new Date(Date.now() + 86_400_000),
+      },
+    ],
+    description:
+      'Quote received: to the address on the form (one nobody proved gets a plain notice)',
+  },
+  'quotes.assistedHiringOffer': {
+    module: '../templates/email/quotes',
+    export: 'assistedHiringOfferEmail',
+    sampleArgs: () => [
+      {
+        name: 'Priya Verma',
+        companyName: 'Acme Corp',
+        totalPaise: 2950000,
+        basePricePaise: 2500000,
+        gstInclusive: false,
+        validityDays: 5,
+        roles: [
+          { title: 'Senior React Developer', vacancies: 2, profiles: 6 },
+          { title: 'Accountant', vacancies: 1, profiles: 5 },
+        ],
+        offerExpiresAt: new Date(Date.now() + 7 * 86_400_000),
+        acceptUrl: 'https://hireadda.in/billing/quote/6f1c2a7b-1e8d-4c6a-9b0f-9e2d7c4a1b8e',
+        inclusions: ['Dedicated hiring specialist', 'Screened candidates for each role'],
+        customerNote: 'Priced for both roles together, delivered within five days.',
+      },
+    ],
+    description: 'Assisted Hiring: the offer, its price and the candidates per role',
+  },
+  'quotes.cvEnterpriseGuestOffer': {
+    module: '../templates/email/quotes',
+    export: 'cvEnterpriseGuestOfferEmail',
+    sampleArgs: () => [
+      {
+        name: 'Priya Verma',
+        companyName: 'Acme Corp',
+        totalPaise: 8850000,
+        offerExpiresAt: new Date(Date.now() + 7 * 86_400_000),
+        signupUrl: 'https://hireadda.in/employer/register?email=priya%40acme.example',
+        email: 'priya@acme.example',
+        inclusions: ['CV Database Access', 'Access to 5,000 Database CVs'],
+        customerNote: null,
+      },
+    ],
+    description: 'CV Enterprise: an offer for a guest (sign up with the quote email to accept)',
+  },
+  'quotes.offerExpiring': {
+    module: '../templates/email/quotes',
+    export: 'offerExpiringEmail',
+    sampleArgs: () => [
+      {
+        kind: 'ASSISTED_HIRING',
+        name: 'Priya Verma',
+        companyName: 'Acme Corp',
+        totalPaise: 2950000,
+        expiresAt: new Date(Date.now() + 36 * 3_600_000),
+        url: 'https://hireadda.in/billing/quote/6f1c2a7b-1e8d-4c6a-9b0f-9e2d7c4a1b8e',
+        accepted: false,
+      },
+    ],
+    description: 'An offer ends soon (either kind)',
+  },
+  'quotes.offerExpired': {
+    module: '../templates/email/quotes',
+    export: 'offerExpiredEmail',
+    sampleArgs: () => [
+      {
+        kind: 'CV_ENTERPRISE',
+        name: 'Priya Verma',
+        companyName: 'Acme Corp',
+        url: 'https://hireadda.in/billing/quote/6f1c2a7b-1e8d-4c6a-9b0f-9e2d7c4a1b8e',
+      },
+    ],
+    description: 'An offer ended unpaid (either kind)',
+  },
+  'quotes.assistedHiringStaff': {
+    module: '../templates/email/quotes',
+    export: 'assistedHiringQuoteStaffEmail',
+    sampleArgs: () => [
+      {
+        companyName: 'Acme Corp',
+        contactPerson: 'Priya Verma',
+        email: 'priya@acme.example',
+        phone: '+91 98765 43210',
+        roles: [
+          { title: 'Senior React Developer', vacancies: 2, detail: 'Senior · ₹15–30 lakh a year' },
+          { title: 'Accountant', vacancies: 1, detail: 'Mid level · Pune' },
+        ],
+        timeline: 'Within 2 weeks',
+        respondBy: new Date(Date.now() + 86_400_000),
+        reviewUrl:
+          'https://hireadda.in/super-admin/billing/quotes/6f1c2a7b-1e8d-4c6a-9b0f-9e2d7c4a1b8e',
+      },
+    ],
+    description: 'Assisted Hiring: a new quote request, for super admins',
+  },
   'assistedHiring.opened': {
     module: '../templates/email/assisted-hiring',
     export: 'assistedHiringOpenedEmail',
@@ -1819,12 +1955,14 @@ export const TEMPLATE_REGISTRY: Record<
       {
         name: 'Priya',
         reference: 'AH-000042',
-        expiresAt: new Date(Date.now() + 7 * 86_400_000),
+        expiresAt: new Date(Date.now() + 5 * 86_400_000),
         requestUrl:
           'https://hireadda.in/employer/assisted-hiring/6f1c2a7b-1e8d-4c6a-9b0f-9e2d7c4a1b8e',
+        roles: 2,
       },
     ],
-    description: "Assisted Hiring: the request is open, tell us about the role (employer's team)",
+    description:
+      "Assisted Hiring: the request is open, fill in each role's brief (employer's team)",
   },
   'assistedHiring.specialist': {
     module: '../templates/email/assisted-hiring',
@@ -2780,6 +2918,49 @@ export const TEMPLATE_REGISTRY: Record<
     description: 'Vendor Connect, day 7: win more clients',
   },
 
+  // ── Requests to connect with an anonymous candidate (STAGE-FEATURES EP4) ──
+  'connect.request': {
+    module: '../templates/email/connect-request',
+    export: 'connectRequestEmail',
+    sampleArgs: () => [
+      {
+        candidateName: 'Priya',
+        companyName: 'Acme Analytics Pvt Ltd',
+        jobTitle: 'Senior Data Analyst',
+        message: 'We liked your retail analytics work and would love to talk about our new team.',
+        requestsUrl: 'https://hireadda.in/candidate/connect-requests',
+      },
+    ],
+    description: 'An employer asked to connect with an anonymous candidate',
+  },
+  'connect.accepted': {
+    module: '../templates/email/connect-request',
+    export: 'connectAnsweredEmail',
+    sampleArgs: () => [
+      {
+        recipientName: 'Rahul',
+        candidateName: 'Priya Sharma',
+        accepted: true,
+        unlocked: true,
+        profileUrl: 'https://hireadda.in/employer/candidates/00000000-0000-0000-0000-000000000000',
+      },
+    ],
+    description: 'An anonymous candidate accepted the employer’s request to connect',
+  },
+  'connect.declined': {
+    module: '../templates/email/connect-request',
+    export: 'connectAnsweredEmail',
+    sampleArgs: () => [
+      {
+        recipientName: 'Rahul',
+        candidateName: 'Senior Data Analyst · 6 years · Retail · Pune',
+        accepted: false,
+        unlocked: false,
+        profileUrl: 'https://hireadda.in/employer/candidates/00000000-0000-0000-0000-000000000000',
+      },
+    ],
+    description: 'An anonymous candidate declined the employer’s request to connect',
+  },
   // ── Vendor Connect (employer side) ──
   'vendor.leadResponse': {
     module: '../templates/email/vendor',

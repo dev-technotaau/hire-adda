@@ -8,6 +8,7 @@ import Modal from '@/components/ui/Modal';
 import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
 import Badge from '@/components/ui/Badge';
+import Select from '@/components/ui/Select';
 import { showToast } from '@/components/ui/Toast';
 import {
   assistedHiringService,
@@ -60,8 +61,10 @@ interface Props {
 /**
  * Hand ticked candidates to an Assisted Hiring request: each is added to its
  * shortlist (as Hire Adda candidates, through the request's own rules: the
- * cap, duplicates, companies a candidate blocked). The employer sees them
- * only when the specialist delivers.
+ * cap, duplicates, companies a candidate blocked), on one of its roles (27
+ * Nov 2026: a request hires for one or more; the API needs the role when
+ * there are several). The employer sees them only when the specialist
+ * delivers.
  */
 export default function AssistedHiringModal({ isOpen, onClose, candidates, onAdded }: Props) {
   const [q, setQ] = useState('');
@@ -83,8 +86,28 @@ export default function AssistedHiringModal({ isOpen, onClose, candidates, onAdd
   });
   const requests = (data?.items ?? []).filter((r) => LIVE.includes(r.status));
 
+  // The chosen request's roles, with how full each is
+  const { data: detail, isLoading: rolesLoading } = useQuery({
+    queryKey: ['candidate-data', 'assisted-request', chosen?.id],
+    queryFn: () => assistedHiringService.superAdmin.detail(chosen!.id),
+    enabled: isOpen && Boolean(chosen),
+    staleTime: 30_000,
+  });
+  const roles = detail?.roles ?? [];
+  const [pickedRole, setPickedRole] = useState('');
+  const roomOf = (r: (typeof roles)[number]) =>
+    r.progress.cap - r.progress.delivered - r.progress.waiting;
+  // The role picked, else the first with room
+  const roleId =
+    roles.find((r) => r.id === pickedRole)?.id ??
+    roles.find((r) => roomOf(r) > 0)?.id ??
+    roles[0]?.id ??
+    '';
+  const role = roles.find((r) => r.id === roleId);
+
   const close = () => {
     setChosen(null);
+    setPickedRole('');
     setOutcomes(null);
     setQ('');
     onClose();
@@ -101,6 +124,7 @@ export default function AssistedHiringModal({ isOpen, onClose, candidates, onAdd
         try {
           await assistedHiringService.superAdmin.addProfile(chosen.id, {
             candidateUserId: c.userId,
+            ...(roleId ? { roleId } : {}),
           });
           results.push({ name, ok: true, note: 'Added' });
           added.push(c.userId);
@@ -123,7 +147,7 @@ export default function AssistedHiringModal({ isOpen, onClose, candidates, onAdd
     if (added.length) {
       onAdded(added);
       showToast.success(
-        `${added.length} candidate${added.length === 1 ? '' : 's'} added to ${chosen.reference ?? 'the request'}’s shortlist.`,
+        `${added.length} candidate${added.length === 1 ? '' : 's'} added to ${chosen.reference ?? 'the request'}’s shortlist${role && roles.length > 1 ? ` for ${role.title || 'the role'}` : ''}.`,
       );
     } else {
       showToast.error('No candidate was added. See why in the list.');
@@ -158,7 +182,13 @@ export default function AssistedHiringModal({ isOpen, onClose, candidates, onAdd
             <Button
               onClick={() => void add()}
               isLoading={adding}
-              disabled={!chosen || adding || !candidates.length}
+              disabled={
+                !chosen ||
+                adding ||
+                !candidates.length ||
+                rolesLoading ||
+                (roles.length > 1 && !roleId)
+              }
               leftIcon={<Headphones className="h-4 w-4" />}
             >
               Add {candidates.length} candidate{candidates.length === 1 ? '' : 's'}
@@ -228,7 +258,10 @@ export default function AssistedHiringModal({ isOpen, onClose, candidates, onAdd
                     type="radio"
                     name="assisted-request"
                     checked={chosen?.id === r.id}
-                    onChange={() => setChosen(r)}
+                    onChange={() => {
+                      setChosen(r);
+                      setPickedRole('');
+                    }}
                     className="mt-1"
                   />
                   <span className="min-w-0 flex-1">
@@ -241,7 +274,12 @@ export default function AssistedHiringModal({ isOpen, onClose, candidates, onAdd
                       </Badge>
                     </span>
                     <span className="block text-xs text-[var(--text-muted)]">
-                      {[r.reference, r.company?.name, `${r.matchedCount} on the shortlist`]
+                      {[
+                        r.reference,
+                        r.company?.name,
+                        (r.rolesCount ?? 1) > 1 ? `${r.rolesCount} roles` : null,
+                        `${r.matchedCount} on the shortlist`,
+                      ]
                         .filter(Boolean)
                         .join(' · ')}
                     </span>
@@ -250,6 +288,26 @@ export default function AssistedHiringModal({ isOpen, onClose, candidates, onAdd
               ))
             )}
           </div>
+          {chosen && roles.length > 1 && (
+            <div className="max-w-md">
+              <Select
+                label="For the role"
+                value={roleId}
+                onChange={(v) => setPickedRole(v)}
+                clearable={false}
+                options={roles.map((x) => ({
+                  value: x.id,
+                  label: `${x.title || 'Role'} · ${x.progress.delivered + x.progress.waiting} of ${x.progress.cap}`,
+                }))}
+              />
+              {role && roomOf(role) < candidates.length && (
+                <p className="mt-1 text-xs text-amber-700">
+                  {role.title || 'This role'} has room for {Math.max(0, roomOf(role))} more: the
+                  rest won’t be added.
+                </p>
+              )}
+            </div>
+          )}
         </div>
       )}
     </Modal>

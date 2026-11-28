@@ -171,19 +171,24 @@ export interface ViewerScope {
 export async function candidateAccess(
   scope: ViewerScope,
   candidateUserIds: string[]
-): Promise<{ open: Set<string>; contact: Set<string> }> {
+): Promise<{ open: Set<string>; contact: Set<string>; anonymous?: Map<string, string> }> {
   const ids = [...new Set(candidateUserIds.filter(Boolean))];
   if (ids.length === 0) return { open: new Set(), contact: new Set() };
-  const [{ candidatesOpenTo }, { getContactVisibilitySet }] = await Promise.all([
-    import('../candidate-visibility'),
-    import('../cv-unlock.service'),
-  ]);
-  const [open, visibility] = await Promise.all([
+  const [{ candidatesOpenTo }, { getContactVisibilitySet }, { hiddenCandidates }] =
+    await Promise.all([
+      import('../candidate-visibility'),
+      import('../cv-unlock.service'),
+      import('../anonymous-profile.service'),
+    ]);
+  const [open, visibility, hidden] = await Promise.all([
     candidatesOpenTo(scope.ownerUserId, ids),
     getContactVisibilitySet(scope.ownerUserId, ids),
+    // Anonymous candidates the company may not see (anonymous-profile.service.ts)
+    hiddenCandidates(scope.ownerUserId, ids),
   ]);
   const contact = visibility.all ? new Set(ids) : visibility.visible;
-  return { open, contact };
+  const anonymous = new Map([...hidden].map(([id, h]) => [id, h.label]));
+  return { open, contact, anonymous };
 }
 
 type CandidateRow = Prisma.CandidateProfileGetPayload<{ select: typeof CANDIDATE_SELECT }>;
@@ -191,18 +196,23 @@ type CandidateRow = Prisma.CandidateProfileGetPayload<{ select: typeof CANDIDATE
 /** A candidate as the company may see them; null when it may not open them. */
 export function serializeCandidate(
   candidate: CandidateRow,
-  access: { open: Set<string>; contact: Set<string> },
+  access: { open: Set<string>; contact: Set<string>; anonymous?: Map<string, string> },
   cv: { applicationId: string; companyId: string; hasCv: boolean } | null
 ): Record<string, unknown> | null {
   if (!access.open.has(candidate.userId)) return null;
-  const contactVisible = access.contact.has(candidate.userId);
-  const name = [candidate.user?.firstName, candidate.user?.lastName].filter(Boolean).join(' ');
+  // Anonymous to the company: the stand-in, no company, contact or CV
+  const anonymousLabel = access.anonymous?.get(candidate.userId) ?? null;
+  const contactVisible = !anonymousLabel && access.contact.has(candidate.userId);
+  const name = anonymousLabel
+    ? anonymousLabel
+    : [candidate.user?.firstName, candidate.user?.lastName].filter(Boolean).join(' ');
   return {
     id: candidate.id,
     name: name || null,
-    headline: candidate.headline ?? null,
+    ...(anonymousLabel ? { anonymous: true } : {}),
+    headline: anonymousLabel ? null : (candidate.headline ?? null),
     currentRole: candidate.currentRole ?? null,
-    currentCompany: candidate.currentCompany ?? null,
+    currentCompany: anonymousLabel ? null : (candidate.currentCompany ?? null),
     location: candidate.currentLocation ?? null,
     experienceYears: candidate.experienceYears ?? null,
     skills: (candidate.skills ?? []).slice(0, 30),

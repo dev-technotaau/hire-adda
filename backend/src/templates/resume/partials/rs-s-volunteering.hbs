@@ -1,0 +1,6 @@
+<section class="rs-section rs-s-volunteering">
+<h2 class="rs-h"><span class="rs-h-text">{{title}}</span></h2>
+<div class="rs-body">
+<div class="rs-items">{{#each items}}<div class="rs-item"><p class="rs-item-title">{{#if role}}{{role}}{{#if organization}}<span class="rs-item-org">, {{organization}}</span>{{/if}}{{else}}{{organization}}{{/if}}</p>{{#if (or cause dates)}}<p class="rs-item-sub">{{#if cause}}<span>{{cause}}</span>{{/if}}{{#if dates}}<span>{{dates}}</span>{{/if}}</p>{{/if}}{{#if description}}<p class="rs-item-text">{{description}}</p>{{/if}}</div>{{/each}}</div>
+</div>
+</section>

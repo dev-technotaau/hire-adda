@@ -60,6 +60,20 @@ export const updateRequirement = wrap(async (req, res) => {
   );
 });
 
+/** One role's brief (27 Nov 2026) */
+export const updateRoleBrief = wrap(async (req, res) => {
+  ok(
+    res,
+    await svc.updateRoleBrief({
+      userId: me(req),
+      ctx: await loadEmployerContext(req),
+      requestId: id(req),
+      roleId: String(req.params.roleId),
+      input: req.body,
+    })
+  );
+});
+
 export const setCallPreferences = wrap(async (req, res) => {
   ok(
     res,
@@ -107,6 +121,7 @@ export const requestMore = wrap(async (req, res) => {
       userId: me(req),
       ctx: await loadEmployerContext(req),
       requestId: id(req),
+      roleId: req.body.roleId ?? null,
       note: req.body.note ?? null,
     })
   );
@@ -147,6 +162,41 @@ export const downloadCv = wrap(async (req, res) => {
     profileId: String(req.params.profileId),
   });
   sendDocument(res, file);
+});
+
+/** The delivered candidates as CSV (27 Nov 2026; one role's with ?roleId=) */
+export const exportCandidates = wrap(async (req, res) => {
+  const { deliveredCandidatesCsv } = await import('../services/assisted-hiring-export');
+  const file = await deliveredCandidatesCsv({
+    userId: me(req),
+    ctx: await loadEmployerContext(req),
+    requestId: id(req),
+    roleId: typeof req.query.roleId === 'string' ? req.query.roleId : null,
+  });
+  sendDocument(
+    res,
+    {
+      buffer: Buffer.from(file.body, 'utf8'),
+      fileName: file.fileName,
+      mimeType: 'text/csv; charset=utf-8',
+    },
+    'attachment'
+  );
+});
+
+/** Their CVs as a ZIP, stamped (27 Nov 2026; one role's with ?roleId=), streamed */
+export const exportCvs = wrap(async (req, res) => {
+  const { streamDeliveredCvs } = await import('../services/assisted-hiring-export');
+  await streamDeliveredCvs(
+    {
+      userId: me(req),
+      ctx: await loadEmployerContext(req),
+      requestId: id(req),
+      roleId: typeof req.query.roleId === 'string' ? req.query.roleId : null,
+      part: typeof req.query.part === 'number' ? req.query.part : Number(req.query.part) || null,
+    },
+    res
+  );
 });
 
 /** The booked call as an .ics file. */

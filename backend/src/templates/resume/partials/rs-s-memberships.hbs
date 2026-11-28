@@ -1,0 +1,6 @@
+<section class="rs-section rs-s-memberships">
+<h2 class="rs-h"><span class="rs-h-text">{{title}}</span></h2>
+<div class="rs-body">
+<div class="rs-items">{{#each items}}<div class="rs-item"><p class="rs-item-title">{{organization}}</p>{{#if (or role dates membershipId)}}<p class="rs-item-sub">{{#if role}}<span>{{role}}</span>{{/if}}{{#if dates}}<span>{{dates}}</span>{{/if}}{{#if membershipId}}<span>ID {{membershipId}}</span>{{/if}}</p>{{/if}}{{#if description}}<p class="rs-item-text">{{description}}</p>{{/if}}</div>{{/each}}</div>
+</div>
+</section>

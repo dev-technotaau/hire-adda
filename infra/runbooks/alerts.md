@@ -414,6 +414,43 @@ Admin → Billing → Transactions → the payment (Issue Refund takes an amount
 or contact the customer. Razorpay's dashboard shows why it failed. The
 notification clears once a new refund on that payment is under way.
 
+## PDFs and Chromium
+
+The backend draws resume PDFs, Premium resume pictures, invoices and Word
+resumes (as PDFs) in tabs of one shared Chromium
+(`backend/src/utils/shared-browser.ts`). Metrics: `pdf_jobs_total{kind,outcome}`,
+`pdf_job_seconds`, `pdf_queue_waiting`, `chromium_tabs_open`,
+`chromium_restarts_total{reason}`.
+
+### PdfJobsFailing
+
+More than 20% of one kind's jobs failed or timed out over 15 minutes. Check the
+backend logs for "Error generating resume PDF", "Invoice PDF render failed" or
+"Error drawing a resume preview". After an image change, check that Chromium
+starts (`chromium --version` in a backend pod) and its fonts are installed. A
+browser that stopped answering is restarted on its own (`ChromiumRestartsHigh`).
+
+### PdfBusyRefusals
+
+Jobs are refused before they start: at most 2 resume PDFs at once per pod (a
+30-second wait), 20 pictures a minute, none while the machine's load per core
+is above 0.9 (PDFs) or 0.6 (pictures). Candidates see "try again in a minute".
+Usually a burst; if it lasts, check what else is using the CPU. Do not raise
+the limits on the Hostinger VPS (see the CPU-suspension notes).
+
+### ChromiumRestartsHigh
+
+The shared Chromium crashed (disconnected) or stopped answering after a tab
+timed out, more than twice in an hour. It is started again each time; the jobs
+running then failed. Look for out-of-memory kills of the pod's Chromium
+processes, and for one resume or invoice that times out every time.
+
+### ChromiumTabsStuck
+
+A pod has kept more than 6 tabs open for 15 minutes. Every job closes its tab,
+so tabs that stay open mean renders that never finish. Check the logs;
+restarting the pod clears them.
+
 ## SLOs (backend API: 99.5% availability over 28 days, 95% of requests under 500 ms)
 
 ### SLOBudgetBurnFast

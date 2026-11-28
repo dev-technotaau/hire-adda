@@ -37,8 +37,17 @@ export const assistedHiringSettingsSchema = z.object({
     autoCompleteAfterDays: z.number().int().min(0).max(30),
   }),
   delivery: z.object({
-    /** Most profiles a request may hold (delivered and not) */
+    /**
+     * Most profiles a request from before roles (27 Nov 2026) may hold: its one
+     * role promised 5. A role now holds up to twice the profiles it promised
+     */
     maxProfiles: z.number().int().min(1).max(20),
+    /** The profiles an offer suggests per vacancy of a role (assisted-hiring-roles.ts) */
+    profilesPerVacancy: z.number().int().min(1).max(10),
+    /** …never fewer than this for a role */
+    minProfilesPerRole: z.number().int().min(1).max(20),
+    /** …nor more than this (staff may set any number on an offer, up to it) */
+    maxProfilesPerRole: z.number().int().min(1).max(200),
     /** Stamp delivered CVs (PDF; Word is converted) with the Hire Adda mark and the company's name */
     watermarkCvs: z.boolean(),
     /** The employer may ask once, within the validity, for another batch */
@@ -47,6 +56,10 @@ export const assistedHiringSettingsSchema = z.object({
   extension: z.object({
     /** Longest single extension of a request's validity */
     maxDays: z.number().int().min(1).max(60),
+  }),
+  defaults: z.object({
+    /** Days a request runs: an offer's suggestion, and a request the team opens (27 Nov 2026: 5, was 7) */
+    validityDays: z.number().int().min(1).max(60),
   }),
 });
 
@@ -60,8 +73,16 @@ export const DEFAULT_ASSISTED_HIRING_SETTINGS: AssistedHiringSettings = {
     briefNudgeHours: 24,
     autoCompleteAfterDays: 3,
   },
-  delivery: { maxProfiles: 10, watermarkCvs: true, allowMoreRequest: true },
+  delivery: {
+    maxProfiles: 10,
+    profilesPerVacancy: 3,
+    minProfilesPerRole: 5,
+    maxProfilesPerRole: 60,
+    watermarkCvs: true,
+    allowMoreRequest: true,
+  },
   extension: { maxDays: 14 },
+  defaults: { validityDays: 5 },
 };
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {

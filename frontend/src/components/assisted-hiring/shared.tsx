@@ -73,7 +73,9 @@ export function employerNextStep(r: AssistedSummary): string {
     case 'PENDING':
       return r.briefSubmitted
         ? 'Your specialist will book the requirement call'
-        : 'Send us the brief for the role';
+        : (r.rolesCount ?? 1) > 1
+          ? `Send us the brief for each of your ${r.rolesCount} roles`
+          : 'Send us the brief for the role';
     case 'CALL_SCHEDULED':
       return r.callScheduledAt ? `Call on ${fmtShort(r.callScheduledAt)}` : 'Call booked';
     case 'IN_PROGRESS':
@@ -87,6 +89,19 @@ export function employerNextStep(r: AssistedSummary): string {
     case 'CANCELLED':
       return `Cancelled ${fmtDate(r.cancelledAt)}`;
   }
+}
+
+/**
+ * A stored calendar day (midnight in India) as the date picker's
+ * "2026-12-15" (27 Nov 2026: the ISO string's first ten characters are the
+ * day before, in UTC, so every save moved the date back a day)
+ */
+export function dayInIndia(iso: string | null | undefined): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  // en-CA writes a date as YYYY-MM-DD
+  return d.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
 }
 
 /** "3 h", "2 d 4 h" for a number of hours (absolute value). */
@@ -173,7 +188,7 @@ export function ProgressSteps({
       label: audience === 'employer' ? 'Your brief' : 'Brief received',
       icon: FileText,
       at: input.briefAt,
-      pending: audience === 'employer' ? 'Tell us about the role' : 'Waiting for the employer',
+      pending: audience === 'employer' ? 'Fill in the brief' : 'Waiting for the employer',
     },
     {
       key: 'call',

@@ -339,6 +339,12 @@ export interface FunnelReport {
   steps: FunnelStepReport[];
   byDevice: { device: string; started: number; completed: number }[];
   bySource: { source: string; started: number; completed: number }[];
+  /**
+   * By the candidate's career stage (27 Nov 2026): the stage the journey's
+   * steps carry (candidate onboarding's, once "I am" is answered). Empty
+   * for a funnel whose steps carry none.
+   */
+  byStage: { stage: string; started: number; completed: number }[];
 }
 
 export interface FunnelSummary {
@@ -395,14 +401,18 @@ export async function funnelReport(
              percentile_cont(0.5) WITHIN GROUP (ORDER BY EXTRACT(EPOCH FROM (j.t - firsts.t0))) AS median_s
       FROM j JOIN firsts USING (jid)
       GROUP BY j.step`,
-    prisma.$queryRaw<{ furthest: unknown; device: string | null; src: string; n: unknown }[]>`
+    prisma.$queryRaw<
+      { furthest: unknown; device: string | null; src: string; stage: string | null; n: unknown }[]
+    >`
       WITH j AS (
         SELECT ${JOURNEY_SQL} AS jid, MAX(${index}) AS furthest,
-               MIN("device") AS device, MIN(${SOURCE_SQL}) AS src
+               MIN("device") AS device, MIN(${SOURCE_SQL}) AS src,
+               MIN("props"->>'stage') AS stage
         FROM "TrackingEvent" WHERE ${where} AND ${now}
         GROUP BY 1
       )
-      SELECT furthest, device, src, COUNT(*) AS n FROM j WHERE furthest IS NOT NULL GROUP BY 1, 2, 3`,
+      SELECT furthest, device, src, stage, COUNT(*) AS n FROM j
+      WHERE furthest IS NOT NULL GROUP BY 1, 2, 3, 4`,
   ]);
 
   const byStep = new Map(steps.map((s) => [s.step, s]));
@@ -410,6 +420,7 @@ export async function funnelReport(
   const leftAt = new Map<number, number>();
   const devices = new Map<string, { started: number; completed: number }>();
   const sources = new Map<string, { started: number; completed: number }>();
+  const stages = new Map<string, { started: number; completed: number }>();
   for (const r of journeys) {
     const furthest = num(r.furthest);
     const n = num(r.n);
@@ -418,6 +429,7 @@ export async function funnelReport(
     for (const [map, key] of [
       [devices, r.device ?? 'unknown'],
       [sources, r.src],
+      [stages, r.stage ?? 'not chosen'],
     ] as const) {
       const row = map.get(key) ?? { started: 0, completed: 0 };
       row.started += n;
@@ -465,6 +477,12 @@ export async function funnelReport(
       .map(([source, v]) => ({ source, ...v }))
       .sort((a, b) => b.started - a.started)
       .slice(0, 12),
+    // Only a funnel whose steps carry a stage has this breakdown
+    byStage: [...stages.keys()].some((k) => k !== 'not chosen')
+      ? [...stages.entries()]
+          .map(([stage, v]) => ({ stage, ...v }))
+          .sort((a, b) => b.started - a.started)
+      : [],
   };
 }
 

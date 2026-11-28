@@ -1658,6 +1658,38 @@ export const PERMISSION_TREE: PermissionNode[] = [
     ],
   },
 
+  // ── Career stage (27 Nov 2026; docs/candidate-career-stage/STAGE-FEATURES.md §9.2) ──
+  {
+    segment: 'career_stage',
+    label: 'Career stage',
+    description:
+      'The features for freshers and experienced candidates: their content and their settings.',
+    children: [
+      {
+        segment: 'content',
+        label: 'Career content',
+        description: 'Project briefs and first-job interview questions for candidates.',
+        children: [
+          view('career content'),
+          edit('career content (write, change, delete drafts, load the drafts)'),
+          {
+            segment: 'approve',
+            label: 'Approve',
+            description:
+              'Approve content so candidates see it, archive it, or take it back to a draft.',
+          },
+        ],
+      },
+      {
+        segment: 'settings',
+        label: 'Settings',
+        description:
+          'A switch per feature, the jobs a pay figure needs, how long numbers are kept, walk-in distance.',
+        children: [view('career-stage settings'), edit('career-stage settings')],
+      },
+    ],
+  },
+
   // ── Resume watermark ─────────────────────────────────────────────────
   {
     segment: 'resume_watermark',

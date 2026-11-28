@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+{{> rs-head}}
+<style>
+  /* Vertex (premium): an editorial two-column page with no colour band.
+     A split masthead (name left, contact stacked right of a hairline) over
+     a heavy and a fine rule; a wide main column and a narrow one for
+     education, skills and the short lists, divided by a hairline; section
+     labels under a rule like a magazine's departments. Main text comes first
+     in the PDF, the narrow column after (tier C: two columns). */
+  .t-vertex { --side-w: 60mm; --gutter: 6.5mm; }
+  .t-vertex .rs-header { display: flex; align-items: stretch; gap: var(--gutter); padding-bottom: 4.5mm; border-bottom: 2.4pt solid var(--accent); }
+  .t-vertex .rs-masthead { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: flex-end; }
+  .t-vertex .rs-name { font-family: var(--font-head); font-weight: 700; font-size: calc(2.75rem * var(--hk)); line-height: 0.98; letter-spacing: -0.028em; color: var(--text); }
+  .t-vertex .rs-headline { margin-top: 0.45em; font-size: 1.06rem; color: var(--muted); }
+  .t-vertex .rs-years { margin-top: 0.2em; font-size: 0.86rem; font-weight: 600; color: var(--ink); }
+  .t-vertex .rs-photo { width: 25mm; height: 25mm; flex: none; align-self: flex-end; }
+  .t-vertex .rs-header-contact { flex: none; max-width: 66mm; display: flex; align-items: flex-end; padding-left: var(--gutter); border-left: 0.6pt solid var(--rule); }
+  .t-vertex .rs-header .rs-contact { flex-direction: column; align-items: flex-start; gap: 0.18em; font-size: 0.86rem; color: var(--text); }
+  .t-vertex .rs-header .rs-contact .rs-icon { color: var(--ink); }
+
+  .t-vertex .rs-grid { display: grid; grid-template-columns: minmax(0, 1fr) var(--side-w); grid-template-areas: "main side"; margin-top: 1.1pt; border-top: 0.6pt solid var(--accent); }
+  .rs-side-left.t-vertex .rs-grid { grid-template-columns: var(--side-w) minmax(0, 1fr); grid-template-areas: "side main"; }
+  .t-vertex .rs-main { grid-area: main; min-width: 0; padding-right: var(--gutter); }
+  .t-vertex .rs-side { grid-area: side; min-width: 0; padding-left: var(--gutter); border-left: 0.6pt solid var(--rule); font-size: 0.95rem; }
+  .rs-side-left.t-vertex .rs-main { padding-right: 0; padding-left: var(--gutter); border-left: 0.6pt solid var(--rule); }
+  .rs-side-left.t-vertex .rs-side { padding-left: 0; padding-right: var(--gutter); border-left: 0; }
+  .t-vertex .rs-main > .rs-section:first-child, .t-vertex .rs-side > .rs-section:first-child { margin-top: 4.5mm; }
+
+  /* Section labels: a rule above, like a magazine's departments */
+  .t-vertex .rs-h { padding-top: 0.5em; border-top: 1.6pt solid var(--text); font-family: var(--font-head); font-weight: 700; font-size: 0.78rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink); }
+  .t-vertex .rs-side .rs-h { border-top-width: 0.8pt; }
+
+  .t-vertex .rs-entry-title, .t-vertex .rs-group-org { font-family: var(--font-head); font-weight: 600; font-size: calc(1.05rem * var(--hk)); }
+  .t-vertex .rs-entry-org { font-weight: 600; color: var(--ink); }
+  .t-vertex .rs-entry-dates, .t-vertex .rs-group-meta { font-size: 0.8rem; font-weight: 500; letter-spacing: 0.03em; text-transform: uppercase; color: var(--muted); }
+  .t-vertex .rs-bullets li::before { width: 0.6em; height: 1pt; border-radius: 0; background: var(--text); margin: 0 0.45em 0 -1.05em; vertical-align: 0.3em; }
+  .t-vertex .rs-group-roles { border-left-color: var(--rule); }
+
+  /* The narrow column */
+  .t-vertex .rs-side .rs-entry-head { display: block; }
+  .t-vertex .rs-side .rs-entry-head .rs-entry-dates { display: none; }
+  .t-vertex .rs-side .rs-entry-sub .rs-entry-dates { display: inline; }
+  .t-vertex .rs-side .rs-entry-title { font-size: calc(0.98rem * var(--hk)); }
+  .t-vertex .rs-side .rs-entry-sub > span { display: block; }
+  .t-vertex .rs-side .rs-entry-sub > span + span::before { content: none; }
+  .t-vertex .rs-side .rs-inline-list .rs-tag { display: block; }
+  .t-vertex .rs-side .rs-inline-list .rs-comma { display: none; }
+  .t-vertex .rs-side .rs-inline-list .rs-tag + .rs-tag { margin-top: var(--sp-item); }
+  .t-vertex .rs-side .rs-skill-line .rs-skill-label { display: block; }
+  .t-vertex .rs-side .rs-skill-label::after { content: ""; }
+  .t-vertex .rs-side .rs-fact dt { display: block; font-size: 0.74rem; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+  .t-vertex .rs-side .rs-fact dt::after { content: ""; }
+  .t-vertex .rs-side .rs-fact dd { display: block; }
+  .t-vertex .rs-side .rs-tool-name { display: block; font-weight: 600; }
+  .t-vertex .rs-side .rs-tool > .rs-tool-name + span::before { content: none; }
+  .t-vertex .rs-side .rs-lang { display: grid; grid-template-columns: 1fr auto; column-gap: 0.5em; align-items: baseline; }
+  .t-vertex .rs-side .rs-lang-level::before { content: none; }
+  .t-vertex .rs-side .rs-lang-abilities { grid-column: 1 / -1; font-size: 0.86rem; }
+  .t-vertex .rs-side .rs-lang-abilities::before { content: none; }
+  .t-vertex .rs-side .rs-lang .rs-dots { display: inline-flex; grid-column: 2; grid-row: 1; }
+  .t-vertex .rs-side .rs-lang .rs-bar { display: block; grid-column: 1 / -1; }
+  .t-vertex .rs-item-title { font-weight: 600; }
+  .t-vertex .rs-summary { font-size: 1.04rem; line-height: calc(var(--lh) + 0.04); }
+</style>
+</head>
+<body class="{{rs.bodyClass}}">
+<div class="rs-page">
+  <header class="rs-header">
+    {{> rs-photo}}
+    <div class="rs-masthead">
+      <h1 class="rs-name">{{person.name}}</h1>
+      {{#if person.headline}}<p class="rs-headline">{{person.headline}}</p>{{/if}}
+      {{#if person.experienceText}}<p class="rs-years">{{person.experienceText}}</p>{{/if}}
+    </div>
+    {{#if hasContact}}<div class="rs-header-contact">{{> rs-contact}}</div>{{/if}}
+  </header>
+  <div class="rs-grid">
+    <main class="rs-main">{{> rs-sections list=sections.main}}</main>
+    <aside class="rs-side">{{> rs-sections list=sections.side}}</aside>
+  </div>
+</div>
+{{> rs-locked}}
+</body>
+</html>

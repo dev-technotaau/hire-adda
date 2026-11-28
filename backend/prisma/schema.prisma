@@ -120,15 +120,19 @@ model User {
   smsMessages       SmsMessage[]
 
   // Saved Candidates & Searches
-  savedCandidates      SavedCandidate[]      @relation("EmployerSavedCandidates")
-  savedByEmployers     SavedCandidate[]      @relation("CandidateSavedBy")
-  savedSearches        SavedSearch[]
-  searchHistory        SearchHistory[]
-  followedCompanies    CompanyFollow[]
-  candidateLists       CandidateList[]       @relation("EmployerCandidateLists")
-  candidateListMembers CandidateListMember[] @relation("CandidateInLists")
-  addedListMembers     CandidateListMember[] @relation("ListMembersAddedBy")
-  jobMatches           JobCandidateMatch[]   @relation("CandidateMatches")
+  savedCandidates         SavedCandidate[]          @relation("EmployerSavedCandidates")
+  savedByEmployers        SavedCandidate[]          @relation("CandidateSavedBy")
+  savedSearches           SavedSearch[]
+  searchHistory           SearchHistory[]
+  followedCompanies       CompanyFollow[]
+  /// Anonymous profile (STAGE-FEATURES EP4): employers' requests to connect, as the candidate
+  connectRequestsReceived CandidateConnectRequest[] @relation("ConnectRequestCandidate")
+  /// …and as the employer (owner or team member) who asked
+  connectRequestsSent     CandidateConnectRequest[] @relation("ConnectRequestRequester")
+  candidateLists          CandidateList[]           @relation("EmployerCandidateLists")
+  candidateListMembers    CandidateListMember[]     @relation("CandidateInLists")
+  addedListMembers        CandidateListMember[]     @relation("ListMembersAddedBy")
+  jobMatches              JobCandidateMatch[]       @relation("CandidateMatches")
 
   // Employer multi-seat team
   employerTeamSeats   EmployerTeamMember[] @relation("EmployerTeamUser")
@@ -241,6 +245,12 @@ model User {
   resumeParseUsages   ResumeParseUsage[]
   // Resume builder: template previews opened and resumes made (statistics)
   resumeBuilderEvents ResumeBuilderEvent[]
+  // Resume builder: saved designs (template, colours, fonts, sections)
+  resumeDesigns       ResumeDesign[]
+  // CVs taken out by employers: the ones this person downloaded, and the
+  // downloads of this candidate's CV (each copy carries its reference)
+  cvDownloadsMade     CvDownload[]         @relation("CvDownloadsMade")
+  cvDownloadsOf       CvDownload[]         @relation("CvDownloadsOf")
 
   // External jobs: applications made on the employer's site, and job reports
   externalApplications ExternalApplication[]
@@ -917,6 +927,9 @@ model CandidateProfile {
   salaryCurrency        String            @default("INR")
   noticePeriod          NoticePeriod?
   servingNoticePeriod   Boolean           @default(false)
+  /// Serving notice: the last day at their current job (27 Nov 2026,
+  /// STAGE-FEATURES E4). Cleared when they stop serving notice
+  lastWorkingDay        DateTime?
   workStatus            WorkStatus?       @default(ACTIVELY_LOOKING)
   hasCareerBreak        Boolean           @default(false)
   careerBreakType       CareerBreakType?
@@ -955,11 +968,19 @@ model CandidateProfile {
   // Who may see the profile (Settings → Privacy, 11 Nov 2026;
   // services/candidate-visibility.ts). PRIVATE: only the employers the
   // candidate applied to, and out of every employer search and suggestion.
-  profileVisibility CandidateProfileVisibility @default(EMPLOYERS)
+  profileVisibility    CandidateProfileVisibility @default(EMPLOYERS)
   /// "Allow employers to search your resume": off keeps the candidate out of
   /// the CV search, similar candidates, recommendations and Assisted Hiring
   /// shortlists; employers they applied to, saved or unlocked keep them
-  resumeSearchable  Boolean                    @default(true)
+  resumeSearchable     Boolean                    @default(true)
+  /// Anonymous profile (27 Nov 2026; STAGE-FEATURES EP4, Candidate Premium):
+  /// employers see experience and skills but not the name, photo, current
+  /// company or contacts until the candidate accepts their request to
+  /// connect (services/anonymous-profile.service.ts). Employers the candidate
+  /// applied to, and those who unlocked, saved or were delivered them before
+  /// `anonymousSince`, see them as before. Staff always see everything
+  anonymousToEmployers Boolean                    @default(false)
+  anonymousSince       DateTime?
 
   // Skills & Education (JSON for flexibility)
   skills                  String[]
@@ -1236,6 +1257,8 @@ model CompanyProfile {
   assistedHiringRequests AssistedHiringRequest[]    @relation("CompanyAssistedHiring")
   teamActivity           TeamActivity[]
   followers              CompanyFollow[]
+  /// Requests to connect with anonymous candidates (STAGE-FEATURES EP4)
+  connectRequests        CandidateConnectRequest[]
   reviews                CompanyReview[]
   reviewAggregate        CompanyReviewAggregate?
 
@@ -1263,6 +1286,8 @@ model CompanyProfile {
   // Integrations (11 Nov 2026, services/webhooks): the company's webhook URLs and API keys
   webhookEndpoints       WebhookEndpoint[]
   apiKeys                ApiKey[]
+  /// The candidates' CVs the company took out (services/cv-trace.service)
+  cvDownloads            CvDownload[]
 
   @@index([userId])
   @@index([origin, claimStatus])
@@ -1327,18 +1352,25 @@ model JobPost {
   pgRequired              EducationLevel?
   specificDegrees         SpecificDegree[] @default([])
   degreeSpecializations   String[]         @default([])
+  /// Years of passing the job is open to ("2025 and 2026 batch"); empty: not said.
+  /// Employers set it; imported jobs get it from the description (ingest/pipeline/requirements.ts)
+  eligibleBatches         Int[]            @default([])
 
   // Compensation & Location
-  location         String
-  latitude         Float?
-  longitude        Float?
-  isRemote         Boolean     @default(false) // Kept for backward compat
-  salaryMin        Decimal?    @db.Decimal(12, 2)
-  salaryMax        Decimal?    @db.Decimal(12, 2)
-  currency         String      @default("INR")
-  salaryType       SalaryType? @default(ANNUAL) // ANNUAL, MONTHLY, HOURLY
-  salaryDisclosed  Boolean     @default(true)
-  salaryNegotiable Boolean     @default(false)
+  location          String
+  latitude          Float?
+  longitude         Float?
+  isRemote          Boolean     @default(false) // Kept for backward compat
+  salaryMin         Decimal?    @db.Decimal(12, 2)
+  salaryMax         Decimal?    @db.Decimal(12, 2)
+  currency          String      @default("INR")
+  salaryType        SalaryType? @default(ANNUAL) // ANNUAL, MONTHLY, HOURLY
+  salaryDisclosed   Boolean     @default(true)
+  salaryNegotiable  Boolean     @default(false)
+  /// Rupees a year read from an imported job's description where its source gave no
+  /// salary ("CTC 4-6 LPA"): for pay benchmarks and comparisons, never shown as its salary
+  descriptionPayMin Int?
+  descriptionPayMax Int?
 
   // Skills
   skillsRequired         String[]
@@ -1488,6 +1520,7 @@ model JobPost {
   vendorLeads            VendorLead[]
   savedByVendors         SavedVendorJob[]
   assistedHiringRequests AssistedHiringRequest[]   @relation("AssistedHiringJob")
+  assistedHiringRoles    AssistedHiringRole[]      @relation("AssistedHiringRoleJob")
 
   source               JobSource?            @relation(fields: [sourceId], references: [id], onDelete: Restrict)
   externalLink         ExternalJobLink?
@@ -2102,6 +2135,15 @@ enum AssistedHiringCallOutcome {
   NO_SHOW
 }
 
+/// How senior a role is (the quote form suggests it from the CTC band)
+enum AssistedHiringLevel {
+  ENTRY
+  MID
+  SENIOR
+  EXECUTIVE
+  SPECIALIZED
+}
+
 model AssistedHiringRequest {
   id                     String                     @id @default(uuid())
   /// "AH-000123": what the employer and the team quote
@@ -2111,6 +2153,9 @@ model AssistedHiringRequest {
   /// The company whose team it serves (kept through a handover)
   companyId              String?
   orderId                String?                    @unique
+  /// The quote and the offer it was bought on (27 Nov 2026: Assisted Hiring by quote)
+  quoteRequestId         String?
+  offerId                String?
   source                 AssistedHiringSource       @default(ORDER)
   /// Why the team opened a manual request
   sourceNote             String?
@@ -2179,6 +2224,9 @@ model AssistedHiringRequest {
   order           Order?                         @relation("AssistedHiringOrder", fields: [orderId], references: [id], onDelete: SetNull)
   jobPost         JobPost?                       @relation("AssistedHiringJob", fields: [jobPostId], references: [id], onDelete: SetNull)
   assignedAdmin   User?                          @relation("AssistedHiringAssignee", fields: [assignedAdminId], references: [id], onDelete: SetNull)
+  quoteRequest    QuoteRequest?                  @relation(fields: [quoteRequestId], references: [id], onDelete: SetNull)
+  offer           CustomPlanOffer?               @relation(fields: [offerId], references: [id], onDelete: SetNull)
+  roles           AssistedHiringRole[]
   matchedProfiles AssistedHiringMatchedProfile[]
   events          AssistedHiringEvent[]
 
@@ -2188,15 +2236,71 @@ model AssistedHiringRequest {
   @@index([orderId])
   @@index([companyId, createdAt])
   @@index([status, expiresAt])
+  @@index([quoteRequestId])
 }
 
 /**
- * One row per CV the admin team selects for a request — typically 4-5.
+ * A role a request hires for (27 Nov 2026): what was bought (title,
+ * vacancies, level, CTC band, the profiles promised) and the employer's
+ * brief for it. Requests from before have one, made from their brief.
+ */
+model AssistedHiringRole {
+  id                String               @id @default(uuid())
+  requestId         String
+  /// Order on the request (lower first)
+  position          Int                  @default(0)
+  title             String               @db.VarChar(160)
+  vacancies         Int                  @default(1)
+  level             AssistedHiringLevel?
+  /// A CTC band key (assisted-hiring-roles.ts CTC_BANDS: "5-10" = ₹5–10 lakh a year)
+  ctcBand           String?              @db.VarChar(16)
+  /// The profiles the offer promised for this role (more may be asked for, up to twice this)
+  profilesCommitted Int                  @default(5)
+  // The brief
+  requirementText   String?
+  mustHaveSkills    String[]             @default([])
+  niceToHaveSkills  String[]             @default([])
+  education         String?              @db.VarChar(300)
+  experienceMin     Int?
+  experienceMax     Int?
+  locations         String[]             @default([])
+  /// ONSITE, HYBRID, REMOTE
+  workMode          String?              @db.VarChar(16)
+  /// FULL_TIME, PART_TIME, CONTRACT, INTERNSHIP, FREELANCE, TEMPORARY
+  employmentType    String?              @db.VarChar(16)
+  /// The longest notice the employer accepts
+  noticePeriod      String?              @db.VarChar(60)
+  /// The salary range for the role, in lakh a year
+  ctcMin            Decimal?             @db.Decimal(6, 2)
+  ctcMax            Decimal?             @db.Decimal(6, 2)
+  joinBy            DateTime?
+  notes             String?
+  briefSubmittedAt  DateTime?
+  /// The employer asked once for more profiles on this role, and when a later batch answered it
+  moreRequestedAt   DateTime?
+  moreRequestNote   String?
+  moreFulfilledAt   DateTime?
+  /// A job post for the role on Hire Adda (never required)
+  jobPostId         String?
+  createdAt         DateTime             @default(now())
+  updatedAt         DateTime             @updatedAt
+
+  request  AssistedHiringRequest          @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  jobPost  JobPost?                       @relation("AssistedHiringRoleJob", fields: [jobPostId], references: [id], onDelete: SetNull)
+  profiles AssistedHiringMatchedProfile[]
+
+  @@index([requestId, position])
+}
+
+/**
+ * One row per CV the admin team selects for a request, on one of its roles.
  * The employer sees a profile once it is delivered.
  */
 model AssistedHiringMatchedProfile {
   id                     String                         @id @default(uuid())
   requestId              String
+  /// The role it is put forward for (27 Nov 2026)
+  roleId                 String?
   candidateUserId        String?
   candidateName          String
   candidateHeadline      String?
@@ -2212,8 +2316,16 @@ model AssistedHiringMatchedProfile {
   candidatePhone         String?
   candidateSkills        String[]                       @default([])
   currentCompany         String?
+  /// What the candidate earns now (typed by the team; a Hire Adda candidate's stays private)
+  currentCtc             String?
   expectedCtc            String?
   noticePeriod           String?
+  /// Highest qualification ("B.Tech, IIT Delhi, 2019")
+  qualification          String?
+  /// What the team did with the candidate before putting them forward
+  /// (assisted-hiring-roles.ts SCREENING_STEPS: phone screened, interest
+  /// confirmed...), shown to the employer with the profile
+  screeningSteps         String[]                       @default([])
   /// A CV uploaded for this profile: private, streamed by the API
   resumeKey              String?
   resumeFileName         String?
@@ -2232,11 +2344,13 @@ model AssistedHiringMatchedProfile {
   updatedAt              DateTime                       @default(now()) @updatedAt
 
   request              AssistedHiringRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  role                 AssistedHiringRole?   @relation(fields: [roleId], references: [id], onDelete: SetNull)
   candidate            User?                 @relation("AssistedHiringCandidate", fields: [candidateUserId], references: [id], onDelete: SetNull)
   offPlatformCandidate OffPlatformCandidate? @relation(fields: [offPlatformCandidateId], references: [id], onDelete: SetNull)
 
   @@index([requestId])
   @@index([requestId, deliveredAt])
+  @@index([roleId])
   @@index([candidateUserId])
 }
 
@@ -4231,6 +4345,12 @@ enum QuoteRequestStatus {
   WITHDRAWN
 }
 
+/// What a quote asks for: a CV Enterprise plan, or Assisted Hiring (27 Nov 2026)
+enum QuoteKind {
+  CV_ENTERPRISE
+  ASSISTED_HIRING
+}
+
 enum CustomPlanOfferStatus {
   DRAFT
   SENT
@@ -5222,6 +5342,7 @@ model RazorpayWebhookEvent {
 
 model QuoteRequest {
   id               String             @id @default(uuid())
+  kind             QuoteKind          @default(CV_ENTERPRISE)
   // Nullable so guests can submit enterprise quote requests from the
   // public pricing page without first creating an account. Logged-in
   // submissions still attach their userId so /billing/quote/me works.
@@ -5239,6 +5360,10 @@ model QuoteRequest {
   currentToolStack String?
   budgetRange      String?
   additionalNotes  String?
+  /// Assisted Hiring (27 Nov 2026): the roles and the rest of the form (assisted-hiring-roles.ts)
+  requirements     Json?
+  rolesCount       Int?
+  totalVacancies   Int?
   status           QuoteRequestStatus @default(NEW)
   assignedToId     String?
   slaDueAt         DateTime?
@@ -5252,13 +5377,15 @@ model QuoteRequest {
   // user is now optional — guests submit without an account; SetNull on
   // delete is irrelevant when userId is already null, but keeps the FK
   // consistent for the populated case.
-  user       User?             @relation(fields: [userId], references: [id], onDelete: SetNull)
-  assignedTo User?             @relation("QuoteAssignedTo", fields: [assignedToId], references: [id], onDelete: SetNull)
-  offers     CustomPlanOffer[]
+  user                   User?                   @relation(fields: [userId], references: [id], onDelete: SetNull)
+  assignedTo             User?                   @relation("QuoteAssignedTo", fields: [assignedToId], references: [id], onDelete: SetNull)
+  offers                 CustomPlanOffer[]
+  assistedHiringRequests AssistedHiringRequest[]
 
   @@index([userId])
   @@index([status, slaDueAt])
   @@index([assignedToId])
+  @@index([kind, status])
 }
 
 model CustomPlanOffer {
@@ -5281,6 +5408,8 @@ model CustomPlanOffer {
   gstInclusive       Boolean               @default(true)
   features           Json?
   resources          Json?
+  /// Assisted Hiring (27 Nov 2026): the roles it sells, each with the profiles it promises
+  hiringRoles        Json?
   status             CustomPlanOfferStatus @default(DRAFT)
   expiresAt          DateTime?
   createdById        String?
@@ -5290,9 +5419,10 @@ model CustomPlanOffer {
   createdAt          DateTime              @default(now())
   updatedAt          DateTime              @updatedAt
 
-  quoteRequest QuoteRequest @relation(fields: [quoteRequestId], references: [id], onDelete: Cascade)
-  plan         Plan?        @relation(fields: [planId], references: [id])
-  createdBy    User?        @relation("CustomPlanOffersCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  quoteRequest           QuoteRequest            @relation(fields: [quoteRequestId], references: [id], onDelete: Cascade)
+  plan                   Plan?                   @relation(fields: [planId], references: [id])
+  createdBy              User?                   @relation("CustomPlanOffersCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  assistedHiringRequests AssistedHiringRequest[]
 
   @@index([quoteRequestId])
   @@index([status, expiresAt])
@@ -8465,6 +8595,67 @@ enum ResumeBuilderOutcome {
   BLOCKED
 }
 
+/// A saved resume design (25 Nov 2026): a template and the resume builder's
+/// choices for it (services/resume-design.ts: colour, fonts, spacing, the
+/// photo, contact details, sections and entries shown, their order and
+/// headings). The profile is the content; a design is how it looks and what
+/// of it shows. Every candidate has one (the default); Candidate Premium
+/// keeps up to five, for resumes aimed at different roles.
+model ResumeDesign {
+  id              String    @id @default(uuid())
+  userId          String
+  name            String    @db.VarChar(60)
+  /// The template (config/resume-templates.ts), also inside `settings`
+  templateId      String    @db.VarChar(40)
+  /// The choices (ResumeDesignSettings, read through normalizeDesign)
+  settings        Json
+  /// The one used where no design is named (the profile page's Generate)
+  isDefault       Boolean   @default(false)
+  /// When a PDF was last made from it
+  lastGeneratedAt DateTime?
+  /// That PDF (R2): each version keeps its own (26 Nov 2026), until it is made again or removed
+  generatedUrl    String?
+  /// What that PDF printed (resume-builder.service resumeFingerprint); a different one now: out of date
+  generatedHash   String?   @db.VarChar(64)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, updatedAt])
+}
+
+/// A candidate's CV taken out by an employer (26 Nov 2026,
+/// services/cv-trace.service): every copy carries "Downloaded via Hire Adda
+/// by <company> · <date> · Ref <reference>" at the foot of its pages, so a
+/// CV found elsewhere traces back to this download. Goes with the
+/// candidate's account; the company and the person who downloaded it are
+/// unlinked when theirs go.
+model CvDownload {
+  id              String   @id @default(uuid())
+  /// "HA-7F3K-2Q9M", printed on the CV
+  reference       String   @unique @db.VarChar(16)
+  companyId       String?
+  /// Who downloaded it: a team member, or the company's owner for API and webhook downloads
+  userId          String?
+  candidateUserId String
+  /// The application it was sent with, when it came from one (no link: an application can go)
+  applicationId   String?
+  /// dashboard, bulk (the ZIP export), api, link (a webhook's CV link)
+  channel         String   @db.VarChar(16)
+  /// Whether the file took the footer (an old .doc or an encrypted PDF can't)
+  stamped         Boolean
+  createdAt       DateTime @default(now())
+
+  company   CompanyProfile? @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  user      User?           @relation("CvDownloadsMade", fields: [userId], references: [id], onDelete: SetNull)
+  candidate User            @relation("CvDownloadsOf", fields: [candidateUserId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, createdAt])
+  @@index([candidateUserId, createdAt])
+  @@index([userId])
+}
+
 /// One thing a candidate did with the resume builder (9 Nov 2026): the
 /// super admin's resume insights page counts these. Kept when the account
 /// goes (the person is unlinked, the count stays).
@@ -10970,4 +11161,87 @@ model WaImportJob {
   finishedAt      DateTime?
 
   @@index([createdAt])
+}
+
+// ── Career content (27 Nov 2026; docs/candidate-career-stage/STAGE-FEATURES.md FP2, FP4) ──
+// Project briefs for freshers' missing skills, and first-job interview
+// questions. Written as drafts, reviewed and approved by staff on the super
+// admin's Career content page; only APPROVED rows reach candidates. Every
+// change is audited (CAREER_CONTENT_*).
+
+enum CareerContentKind {
+  PROJECT_BRIEF
+  INTERVIEW_QUESTION
+}
+
+enum CareerContentStatus {
+  DRAFT
+  APPROVED
+  ARCHIVED
+}
+
+model CareerContent {
+  id           String              @id @default(uuid())
+  kind         CareerContentKind
+  /// PROJECT_BRIEF: the skill it proves ("Excel"); INTERVIEW_QUESTION: the role family ("sales", "hr-round")
+  topic        String
+  /// The project's name, or the question
+  title        String
+  /// The brief and its steps, or how to answer
+  body         String
+  /// The resume line once done, or why it's asked
+  extra        String?
+  /// A project's time needed ("2 weekends")
+  note         String?
+  sortOrder    Int                 @default(0)
+  status       CareerContentStatus @default(DRAFT)
+  approvedAt   DateTime?
+  approvedById String?
+  createdById  String?
+  updatedById  String?
+  createdAt    DateTime            @default(now())
+  updatedAt    DateTime            @updatedAt
+
+  @@index([kind, status, topic])
+  @@index([kind, topic, sortOrder])
+}
+
+// ── Anonymous profile: requests to connect (27 Nov 2026; STAGE-FEATURES EP4) ──
+// An employer asks to connect with a candidate who is anonymous to it, in
+// place of unlocking them. No credit is spent until the candidate accepts;
+// then the unlock happens as usual (the company's own credits). A decline
+// spends nothing. One request per candidate and company (a new ask reopens
+// it). services/anonymous-profile.service.ts.
+
+enum ConnectRequestStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  WITHDRAWN
+}
+
+model CandidateConnectRequest {
+  id              String               @id @default(uuid())
+  candidateUserId String
+  companyId       String
+  /// The employer (owner or team member) who asked
+  requestedById   String
+  /// The job it's about, when the employer named one
+  jobId           String?
+  /// Their note to the candidate (at most 500 characters)
+  message         String?
+  status          ConnectRequestStatus @default(PENDING)
+  respondedAt     DateTime?
+  /// When the accepted request's unlock was spent (null: not yet, e.g. no credits then)
+  unlockedAt      DateTime?
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+
+  candidate   User           @relation("ConnectRequestCandidate", fields: [candidateUserId], references: [id], onDelete: Cascade)
+  requestedBy User           @relation("ConnectRequestRequester", fields: [requestedById], references: [id], onDelete: Cascade)
+  company     CompanyProfile @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([candidateUserId, companyId])
+  @@index([candidateUserId, status])
+  @@index([companyId, status])
 }

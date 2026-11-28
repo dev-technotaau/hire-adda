@@ -1,20 +1,29 @@
 /**
- * CV Enterprise quote intake + custom plan offer flow.
+ * Quote intake + custom plan offer flow, for CV Enterprise and (27 Nov 2026)
+ * Assisted Hiring: a quote's `kind` (docs/assisted-hiring-quotes/PLAN.md).
  *
- *   1. Employer submits a quote request (form on /billing/quote)
- *   2. All super-admins are notified across channels (email, WA, push, in-app)
+ *   1. Employer (or a guest) submits a quote request (/billing/quote, or
+ *      /billing/quote/assisted-hiring with the roles they hire for)
+ *   2. The customer is told it arrived; all super-admins are notified across
+ *      channels (email, WA, push, in-app)
  *   3. Super-admin reviews the queue, contacts the employer
- *   4. Super-admin builds a custom plan offer (price + validity + cv unlocks
- *      + seats + features) — creates a hidden Plan + CustomPlanOffer row.
- *      The hidden Plan carries CV Enterprise's features (enterpriseOfferFeatures)
- *   5. Offer link is emailed to the employer
+ *   4. Super-admin builds a custom plan offer — creates a hidden Plan +
+ *      CustomPlanOffer row. CV Enterprise: price, validity, CV unlocks, seats,
+ *      search (enterpriseOfferFeatures). Assisted Hiring: price, the service's
+ *      days, and the roles with the candidates promised for each
+ *      (assistedHiringOfferFeatures)
+ *   5. The offer reaches the employer on every channel; a guest is emailed it
  *   6. Employer accepts → backend creates a normal Order against the hidden
- *      Plan → standard Razorpay checkout takes over
+ *      Plan → standard Razorpay checkout takes over. Paying an Assisted Hiring
+ *      offer opens its request, with the offer's roles
+ *   7. An offer ends unpaid at its expiry (accept, checkout and payment refuse
+ *      it after; the daily sweep expires it and reminds a day before)
  */
 import { randomBytes } from 'crypto';
 import { prisma } from '../config/prisma';
 import {
   Prisma,
+  QuoteKind,
   QuoteRequestStatus,
   CustomPlanOfferStatus,
   EntitlementStatus,
@@ -22,6 +31,7 @@ import {
   PlanBillingCycle,
   PlanFeatureKind,
   PlanStatus,
+  ResourceUnit,
   Role,
   type QuoteRequest,
   type CustomPlanOffer,
@@ -32,6 +42,20 @@ import { AppError, NotFoundError, ConflictError, BadRequestError } from '../exce
 import logger from '../config/logger';
 import { workItem } from './staff-work-items';
 import { istDate, istTime } from '../utils/ist-time';
+import { toE164 } from '../utils/phone';
+import {
+  HIRING_TIMELINE_LABEL,
+  offerRolesFromQuote,
+  readOfferRoles,
+  readRequirements,
+  requirementsSummary,
+  roleDetail,
+  rolesPhrase,
+  totalProfiles,
+  totalVacancies,
+  type AssistedHiringRequirements,
+  type OfferRole,
+} from './assisted-hiring-roles';
 
 /** A JSON column as an object (empty when it holds anything else) */
 function jsonObject(value: Prisma.JsonValue | null | undefined): Record<string, unknown> {
@@ -61,6 +85,21 @@ function isLiveOffer(offer: Pick<CustomPlanOffer, 'status' | 'acceptedOrderId'>)
   );
 }
 
+/**
+ * An offer past its expiry (27 Nov 2026). Until then an accepted offer could
+ * be opened at checkout and paid after its expiry date, for either kind: only
+ * accepting checked it.
+ */
+function isPastExpiry(offer: Pick<CustomPlanOffer, 'expiresAt'>, now = new Date()): boolean {
+  return Boolean(offer.expiresAt && offer.expiresAt.getTime() <= now.getTime());
+}
+
+/** The days an Assisted Hiring offer's service runs by default (the settings say) */
+async function assistedHiringDefaults() {
+  const { getAssistedHiringSettings } = await import('./assisted-hiring-settings.service');
+  return getAssistedHiringSettings();
+}
+
 // =====================================================================
 // Submit a quote (employer-facing)
 // =====================================================================
@@ -69,6 +108,12 @@ export interface SubmitQuoteInput {
   // Nullable — guests submit from the public pricing page without an
   // account. Only authenticated callers attach their userId.
   userId: string | null;
+  /** Who sent it, when signed in (a team member asks on its owner's account, `userId`) */
+  submittedById?: string | null;
+  /** CV Enterprise unless said (27 Nov 2026) */
+  kind?: QuoteKind;
+  /** Assisted Hiring: the roles and the rest of its form */
+  requirements?: AssistedHiringRequirements;
   companyName: string;
   contactPerson: string;
   designation?: string;
@@ -88,9 +133,15 @@ export interface SubmitQuoteInput {
 
 export async function submitQuote(input: SubmitQuoteInput): Promise<QuoteRequest> {
   const slaDueAt = new Date(Date.now() + 24 * 60 * 60 * 1000); // 24h SLA
+  const kind = input.kind ?? QuoteKind.CV_ENTERPRISE;
+  const requirements = kind === QuoteKind.ASSISTED_HIRING ? (input.requirements ?? null) : null;
+  if (kind === QuoteKind.ASSISTED_HIRING && !requirements?.roles.length) {
+    throw new BadRequestError('Add at least one role you are hiring for.');
+  }
 
   const quote = await prisma.quoteRequest.create({
     data: {
+      kind,
       userId: input.userId,
       companyName: input.companyName,
       contactPerson: input.contactPerson,
@@ -98,17 +149,29 @@ export async function submitQuote(input: SubmitQuoteInput): Promise<QuoteRequest
       email: input.email,
       phone: input.phone,
       employeeRange: input.employeeRange ?? null,
-      hiringNeed: input.hiringNeed ?? null,
-      requiredCvCount: input.requiredCvCount ?? null,
-      validityDays: input.validityDays ?? null,
-      expectedSeats: input.expectedSeats ?? null,
-      currentToolStack: input.currentToolStack ?? null,
+      // An Assisted Hiring quote's roles in a line each, for the list and
+      // anything that reads only the text
+      hiringNeed: requirements ? requirementsSummary(requirements) : (input.hiringNeed ?? null),
+      requiredCvCount: requirements ? null : (input.requiredCvCount ?? null),
+      validityDays: requirements ? null : (input.validityDays ?? null),
+      expectedSeats: requirements ? null : (input.expectedSeats ?? null),
+      currentToolStack: requirements ? null : (input.currentToolStack ?? null),
       budgetRange: input.budgetRange ?? null,
       additionalNotes: input.additionalNotes ?? null,
+      ...(requirements
+        ? {
+            requirements: requirements as unknown as Prisma.InputJsonValue,
+            rolesCount: requirements.roles.length,
+            totalVacancies: totalVacancies(requirements.roles),
+          }
+        : {}),
       status: QuoteRequestStatus.NEW,
       slaDueAt,
       ipAddress: input.ipAddress ?? null,
       userAgent: input.userAgent ?? null,
+      ...(input.submittedById && input.submittedById !== input.userId
+        ? { metadata: { submittedById: input.submittedById } }
+        : {}),
     },
   });
 
@@ -116,11 +179,16 @@ export async function submitQuote(input: SubmitQuoteInput): Promise<QuoteRequest
   await notifySuperAdminsOfQuote(quote).catch((err) => {
     logger.error('Quote notification fan-out failed', err);
   });
+  // The customer hears it arrived (27 Nov 2026: they heard nothing before)
+  const { confirmQuoteReceived } = await import('./quote-notify');
+  await confirmQuoteReceived(quote, { submittedById: input.submittedById ?? null });
 
   logger.info('Quote submitted', {
     quoteId: quote.id,
+    kind,
     userId: input.userId,
     companyName: input.companyName,
+    ...(requirements ? { roles: quote.rolesCount, vacancies: quote.totalVacancies } : {}),
   });
   return quote;
 }
@@ -132,17 +200,47 @@ async function notifySuperAdminsOfQuote(quote: QuoteRequest): Promise<void> {
   });
   if (superAdmins.length === 0) return;
   // Through the billing notifications (QUOTE_RECEIVED): in-app, push, the
-  // email and WhatsApp `billing_quote_received`. Until 11 Nov 2026 it listed
-  // email and WhatsApp here and sent neither.
+  // email and WhatsApp `billing_quote_received` (an Assisted Hiring quote:
+  // its own email and `assisted_hiring_quote_lead`, the renderer reads
+  // `kind`). Until 11 Nov 2026 it listed email and WhatsApp here and sent
+  // neither.
   const { sendBillingNotification } = await import('./billing-notification.service');
+  const respondBy = quote.slaDueAt ? istTime(quote.slaDueAt) : 'within 24 hours';
+  const requirements =
+    quote.kind === QuoteKind.ASSISTED_HIRING ? readRequirements(quote.requirements) : null;
+  const what = requirements
+    ? {
+        title: `New Assisted Hiring quote: ${quote.companyName}`,
+        message: `${quote.contactPerson} (${quote.email}) is hiring for ${rolesPhrase(requirements.roles)}: ${totalVacancies(requirements.roles)} ${totalVacancies(requirements.roles) === 1 ? 'vacancy' : 'vacancies'} in all. Respond by ${respondBy}.`,
+        extra: {
+          kind: QuoteKind.ASSISTED_HIRING,
+          // What the email lists (small: the full form stays on the quote)
+          roles: requirements.roles.map((r) => ({
+            title: r.title,
+            vacancies: r.vacancies,
+            detail: roleDetail(r) || null,
+          })),
+          timeline: HIRING_TIMELINE_LABEL[requirements.hiringTimeline],
+          ...(quote.slaDueAt ? { respondBy: quote.slaDueAt.toISOString() } : {}),
+        },
+      }
+    : {
+        title: `New CV Enterprise quote: ${quote.companyName}`,
+        message: `${quote.contactPerson} (${quote.email}) wants ${quote.requiredCvCount ?? 'custom'} CV access. Respond by ${respondBy}.`,
+        extra: {
+          kind: QuoteKind.CV_ENTERPRISE,
+          hiringNeed: quote.hiringNeed ?? '',
+          cvCount: quote.requiredCvCount ?? 0,
+        },
+      };
   for (const admin of superAdmins) {
     await sendBillingNotification({
       userId: admin.id,
       kind: 'QUOTE_RECEIVED',
       refType: 'QUOTE',
       refId: quote.id,
-      title: `New CV Enterprise quote: ${quote.companyName}`,
-      message: `${quote.contactPerson} (${quote.email}) wants ${quote.requiredCvCount ?? 'custom'} CV access. Respond by ${quote.slaDueAt ? istTime(quote.slaDueAt) : 'within 24 hours'}.`,
+      title: what.title,
+      message: what.message,
       link: `/super-admin/billing/quotes/${quote.id}`,
       metadata: {
         ...workItem('quote', quote.id),
@@ -150,8 +248,7 @@ async function notifySuperAdminsOfQuote(quote: QuoteRequest): Promise<void> {
         contactPerson: quote.contactPerson,
         contactEmail: quote.email,
         contactPhone: quote.phone,
-        hiringNeed: quote.hiringNeed ?? '',
-        cvCount: quote.requiredCvCount ?? 0,
+        ...what.extra,
       },
     }).catch((err) => logger.error('Quote notification failed', { adminId: admin.id, err }));
   }
@@ -185,17 +282,29 @@ type UserOfferRow = Prisma.CustomPlanOfferGetPayload<{ include: typeof USER_OFFE
 function toUserOffer(offer: UserOfferRow) {
   const meta = jsonObject(offer.metadata);
   const { plan, metadata: _metadata, createdById: _createdById, ...rest } = offer;
+  // Ended at its expiry while unpaid (27 Nov 2026): the sweep marks it, and
+  // until it runs the page reads the date
+  const lapsed =
+    !offer.acceptedOrderId &&
+    (typeof meta.expiredAt === 'string' ||
+      ((offer.status === CustomPlanOfferStatus.SENT ||
+        offer.status === CustomPlanOfferStatus.ACCEPTED) &&
+        isPastExpiry(offer)));
   return {
     ...rest,
+    status: lapsed ? CustomPlanOfferStatus.EXPIRED : offer.status,
     totalPaise: offerTotalPaise(offer.basePricePaise, offer.gstInclusive),
     customerNote: typeof meta.customerNote === 'string' ? meta.customerNote : null,
     inclusions: plan?.features.map((f) => f.label) ?? [],
+    // Assisted Hiring (27 Nov 2026): the roles it sells, each with its candidates
+    hiringRoles: readOfferRoles(offer.hiringRoles),
     paid: Boolean(offer.acceptedOrderId),
     replaced: typeof meta.replacedById === 'string',
     withdrawn: typeof meta.withdrawnAt === 'string',
-    // Checkout takes it once accepted (and not paid yet)
+    expired: lapsed,
+    // Checkout takes it once accepted (and not paid yet, nor past its expiry)
     planCode:
-      offer.status === CustomPlanOfferStatus.ACCEPTED && !offer.acceptedOrderId
+      offer.status === CustomPlanOfferStatus.ACCEPTED && !offer.acceptedOrderId && !lapsed
         ? (plan?.code ?? null)
         : null,
   };
@@ -206,11 +315,25 @@ function toUserOffer(offer: UserOfferRow) {
  * rejection reason staff gave is theirs to read; the IP address, browser,
  * assignee and staff notes are not.
  */
-function toUserQuote(quote: QuoteRequest & { offers: UserOfferRow[] }): Omit<
+/** The Assisted Hiring request a paid quote opened (the newest, should there be more) */
+const USER_REQUEST_SELECT = {
+  orderBy: { createdAt: 'desc' as const },
+  take: 1,
+  select: { id: true, status: true, expiresAt: true },
+};
+
+type UserQuoteRow = QuoteRequest & {
+  offers: UserOfferRow[];
+  assistedHiringRequests: Array<{ id: string; status: string; expiresAt: Date | null }>;
+};
+
+function toUserQuote(quote: UserQuoteRow): Omit<
   QuoteRequest,
-  'ipAddress' | 'userAgent' | 'assignedToId' | 'metadata'
+  'ipAddress' | 'userAgent' | 'assignedToId' | 'metadata' | 'requirements'
 > & {
   rejectionReason: string | null;
+  requirements: AssistedHiringRequirements | null;
+  assistedHiringRequest: { id: string; status: string; expiresAt: Date | null } | null;
   offers: ReturnType<typeof toUserOffer>[];
 } {
   const meta = jsonObject(quote.metadata);
@@ -219,6 +342,8 @@ function toUserQuote(quote: QuoteRequest & { offers: UserOfferRow[] }): Omit<
     userAgent: _ua,
     assignedToId: _assignee,
     metadata: _metadata,
+    requirements: _requirements,
+    assistedHiringRequests,
     offers,
     ...rest
   } = quote;
@@ -228,13 +353,18 @@ function toUserQuote(quote: QuoteRequest & { offers: UserOfferRow[] }): Omit<
       quote.status === QuoteRequestStatus.REJECTED && typeof meta.rejectionReason === 'string'
         ? meta.rejectionReason
         : null,
+    // Assisted Hiring (27 Nov 2026): the roles they asked for, and the request
+    // their paid offer opened
+    requirements:
+      quote.kind === QuoteKind.ASSISTED_HIRING ? readRequirements(quote.requirements) : null,
+    assistedHiringRequest: assistedHiringRequests[0] ?? null,
     offers: offers.map(toUserOffer),
   };
 }
 
-export async function listQuotesForUser(userId: string) {
+export async function listQuotesForUser(userId: string, kind?: QuoteKind) {
   const quotes = await prisma.quoteRequest.findMany({
-    where: { userId },
+    where: { userId, ...(kind ? { kind } : {}) },
     orderBy: { createdAt: 'desc' },
     include: {
       offers: {
@@ -242,6 +372,7 @@ export async function listQuotesForUser(userId: string) {
         take: 1,
         include: USER_OFFER_INCLUDE,
       },
+      assistedHiringRequests: USER_REQUEST_SELECT,
     },
   });
   return quotes.map(toUserQuote);
@@ -252,6 +383,7 @@ export async function getQuoteForUser(quoteId: string, userId: string) {
     where: { id: quoteId, userId },
     include: {
       offers: { orderBy: { createdAt: 'desc' }, include: USER_OFFER_INCLUDE },
+      assistedHiringRequests: USER_REQUEST_SELECT,
     },
   });
   if (!quote) throw new NotFoundError('Quote request not found');
@@ -264,6 +396,8 @@ export async function getQuoteForUser(quoteId: string, userId: string) {
 
 export async function listQuotesAdmin(args: {
   status?: QuoteRequestStatus;
+  /** CV Enterprise or Assisted Hiring (27 Nov 2026); both when left out */
+  kind?: QuoteKind;
   search?: string;
   page?: number;
   limit?: number;
@@ -272,11 +406,14 @@ export async function listQuotesAdmin(args: {
   const limit = Math.min(100, Math.max(1, args.limit ?? 50));
   const where: Prisma.QuoteRequestWhereInput = {};
   if (args.status) where.status = args.status;
+  if (args.kind) where.kind = args.kind;
   if (args.search) {
     where.OR = [
       { companyName: { contains: args.search, mode: 'insensitive' } },
       { email: { contains: args.search, mode: 'insensitive' } },
       { contactPerson: { contains: args.search, mode: 'insensitive' } },
+      // What they hire for (an Assisted Hiring quote's roles are in it, 27 Nov 2026)
+      { hiringNeed: { contains: args.search, mode: 'insensitive' } },
     ];
   }
   const [items, total] = await prisma.$transaction([
@@ -323,9 +460,34 @@ export async function getQuoteAdmin(quoteId: string) {
         },
       },
       assignedTo: { select: STAFF_PERSON },
+      // The Assisted Hiring requests its paid offers opened (27 Nov 2026)
+      assistedHiringRequests: {
+        orderBy: { createdAt: 'desc' },
+        select: { id: true, status: true, createdAt: true, expiresAt: true, offerId: true },
+      },
     },
   });
   if (!quote) throw new NotFoundError('Quote not found');
+
+  // Assisted Hiring: the form read back, and the roles a new offer starts
+  // from (each with the candidates the settings suggest)
+  const requirements =
+    quote.kind === QuoteKind.ASSISTED_HIRING ? readRequirements(quote.requirements) : null;
+  const assisted =
+    quote.kind === QuoteKind.ASSISTED_HIRING
+      ? await (async () => {
+          const settings = await assistedHiringDefaults();
+          return {
+            suggestedRoles: offerRolesFromQuote(requirements, settings.delivery),
+            defaultValidityDays: settings.defaults.validityDays,
+            profileRule: {
+              perVacancy: settings.delivery.profilesPerVacancy,
+              min: settings.delivery.minProfilesPerRole,
+              max: settings.delivery.maxProfilesPerRole,
+            },
+          };
+        })()
+      : null;
 
   const [accountPlans, matchingAccount] = await Promise.all([
     quote.userId
@@ -345,13 +507,47 @@ export async function getQuoteAdmin(quoteId: string) {
       : Promise.resolve([]),
     quote.userId
       ? Promise.resolve(null)
-      : prisma.user.findFirst({
-          where: { email: { equals: quote.email, mode: 'insensitive' }, role: Role.EMPLOYER },
-          select: { ...STAFF_PERSON, isEmailVerified: true },
-        }),
+      : (async () =>
+          (await prisma.user.findFirst({
+            where: { email: { equals: quote.email, mode: 'insensitive' }, role: Role.EMPLOYER },
+            select: { ...STAFF_PERSON, isEmailVerified: true },
+          })) ??
+          // …or the one whose verified mobile is the quote's phone (27 Nov 2026)
+          employerWithVerifiedPhone(quote.phone))(),
   ]);
 
-  return { ...quote, accountPlans, matchingAccount };
+  return {
+    ...quote,
+    requirements,
+    offers: quote.offers.map((o) => ({ ...o, hiringRoles: readOfferRoles(o.hiringRoles) })),
+    assisted,
+    accountPlans,
+    matchingAccount,
+  };
+}
+
+/** The employer account whose verified mobile (or WhatsApp) number is `phone` */
+async function employerWithVerifiedPhone(phone: string | null | undefined) {
+  const e164 = toE164(phone);
+  if (!e164) return null;
+  // Numbers are kept as typed at sign-up, mostly E.164; the bare national
+  // form covers the rest
+  const national = e164.startsWith('+91') ? e164.slice(3) : null;
+  const forms = [e164, e164.slice(1), ...(national ? [national, `0${national}`] : [])];
+  const user = await prisma.user.findFirst({
+    where: {
+      role: Role.EMPLOYER,
+      isActive: true,
+      OR: [
+        { isMobileVerified: true, mobileNumber: { in: forms } },
+        { isWhatsappVerified: true, whatsappNumber: { in: forms } },
+        // WhatsApp verified on the mobile number itself
+        { isWhatsappVerified: true, whatsappNumber: null, mobileNumber: { in: forms } },
+      ],
+    },
+    select: { ...STAFF_PERSON, isEmailVerified: true },
+  });
+  return user;
 }
 
 /** Hire Adda staff who can take a quote (the Assign picker) */
@@ -700,6 +896,165 @@ function offerSearchResults(value: number | null | undefined): number | null {
   return Math.max(1, Math.floor(value));
 }
 
+// =====================================================================
+// Assisted Hiring offers (27 Nov 2026)
+// =====================================================================
+
+/** The public Assisted Hiring plan: an offer includes what it lists */
+const ASSISTED_HIRING_TEMPLATE_CODE = 'ASSIST_HIRING';
+
+/** What an Assisted Hiring offer sets itself rather than copying from the plan */
+const AH_SET_BY_OFFER = new Set([
+  'feature.role_support',
+  'feature.matched_profiles',
+  'feature.assistance_validity',
+  'feature.more_profiles',
+  'feature.candidate_export',
+]);
+
+/** Listed first, before the roles */
+const AH_HEAD = ['feature.assisted_hiring', 'feature.requirement_call'];
+
+/** The plan's features as seed-plans.ts defines them, for a database without it */
+const AH_FEATURES_FALLBACK: OfferFeature[] = [
+  { key: 'feature.assisted_hiring', label: 'Assisted Hiring Service' },
+  { key: 'feature.requirement_call', label: 'Requirement Discussion Call' },
+  { key: 'feature.post_setup_assist', label: 'Optional job post on Hire Adda (never required)' },
+  { key: 'feature.fast_sourcing', label: 'Fast Candidate Sourcing' },
+  { key: 'feature.whatsapp_support', label: 'WhatsApp Support' },
+].map((f, i) => ({
+  ...f,
+  kind: PlanFeatureKind.BOOLEAN,
+  included: true,
+  displayOrder: (i + 1) * 10,
+}));
+
+const howMany = (n: number, one: string, many = `${one}s`) =>
+  `${n.toLocaleString('en-IN')} ${n === 1 ? one : many}`;
+
+/**
+ * The features of an Assisted Hiring offer's plan: the public plan's (the
+ * service, the call, support), and what the offer itself sells: its roles
+ * (in all, and one line each with its vacancies and candidates), the
+ * candidates in all, more on request, exporting them, and its days. The plan
+ * lists them; nothing reads them as limits (the request holds the roles).
+ */
+export async function assistedHiringOfferFeatures(args: {
+  roles: OfferRole[];
+  validityDays: number;
+}): Promise<OfferFeature[]> {
+  const [template, settings] = await Promise.all([
+    prisma.plan.findUnique({
+      where: { code: ASSISTED_HIRING_TEMPLATE_CODE },
+      select: { features: { orderBy: { displayOrder: 'asc' } } },
+    }),
+    assistedHiringDefaults(),
+  ]);
+  const base: OfferFeature[] = template?.features.length
+    ? template.features
+        .filter((f) => f.included && !AH_SET_BY_OFFER.has(f.key))
+        .map((f) => ({
+          key: f.key,
+          label: f.label,
+          kind: f.kind,
+          countableLimit: f.countableLimit,
+          enumValue: f.enumValue,
+          textValue: f.textValue,
+          included: f.included,
+          displayOrder: f.displayOrder,
+          description: f.description,
+        }))
+    : AH_FEATURES_FALLBACK;
+  const roles = args.roles;
+  const vacancies = totalVacancies(roles);
+  const profiles = totalProfiles(roles);
+  const days = Math.max(1, Math.floor(args.validityDays));
+  const boolean = (key: string, label: string): OfferFeature => ({
+    key,
+    label,
+    kind: PlanFeatureKind.BOOLEAN,
+    included: true,
+    displayOrder: 0,
+  });
+  const ordered: OfferFeature[] = [
+    ...base.filter((f) => AH_HEAD.includes(f.key)),
+    {
+      key: 'feature.role_support',
+      label: `Hiring for ${howMany(roles.length, 'role')}, ${howMany(vacancies, 'vacancy', 'vacancies')}`,
+      kind: PlanFeatureKind.COUNTABLE,
+      countableLimit: roles.length,
+      included: true,
+      displayOrder: 0,
+    },
+    ...roles.map((r, i) =>
+      boolean(
+        `feature.hiring_role.${i + 1}`,
+        `${r.title}: ${howMany(r.vacancies, 'vacancy', 'vacancies')}, ${howMany(r.profilesCommitted, 'matched candidate')}`
+      )
+    ),
+    {
+      key: 'feature.matched_profiles',
+      label: `${howMany(profiles, 'matched candidate')} in all, delivered on Hire Adda`,
+      kind: PlanFeatureKind.COUNTABLE,
+      countableLimit: profiles,
+      included: true,
+      displayOrder: 0,
+    },
+    ...(settings.delivery.allowMoreRequest
+      ? [boolean('feature.more_profiles', 'Ask once per role for more candidates')]
+      : []),
+    boolean('feature.candidate_export', 'View, download and export every candidate'),
+    ...base.filter((f) => !AH_HEAD.includes(f.key)),
+    {
+      key: 'feature.assistance_validity',
+      label: `${howMany(days, 'Day')} Assistance`,
+      kind: PlanFeatureKind.COUNTABLE,
+      countableLimit: days,
+      included: true,
+      displayOrder: 0,
+    },
+  ];
+  // In the order listed (the template's own numbers would interleave the roles)
+  return ordered.map((f, i) => ({ ...f, displayOrder: (i + 1) * 5 }));
+}
+
+/** An Assisted Hiring offer's hidden plan code, per offer as CV Enterprise's */
+function assistedHiringPlanCode(quoteId: string): { code: string; slug: string } {
+  const quotePart = quoteId.slice(0, 8);
+  const offerPart = randomBytes(3).toString('hex');
+  return {
+    code: `AH_${quotePart.toUpperCase()}_${offerPart.toUpperCase()}`,
+    slug: `assisted-hiring-${quotePart}-${offerPart}`,
+  };
+}
+
+/**
+ * Check an Assisted Hiring offer's roles against the settings: at most the
+ * candidates a role may promise (Settings → Assisted Hiring → Delivery).
+ */
+async function checkOfferRoles(roles: OfferRole[] | undefined): Promise<OfferRole[]> {
+  if (!roles?.length) {
+    throw new BadRequestError('Add the roles this offer covers, each with its candidates.');
+  }
+  const { delivery } = await assistedHiringDefaults();
+  const over = roles.find((r) => r.profilesCommitted > delivery.maxProfilesPerRole);
+  if (over) {
+    throw new BadRequestError(
+      `${over.title}: a role can promise at most ${delivery.maxProfilesPerRole} candidates (Settings → Assisted Hiring).`
+    );
+  }
+  return roles.map((r) => ({
+    title: r.title.trim(),
+    vacancies: r.vacancies,
+    level: r.level ?? null,
+    ctcBand: r.ctcBand ?? null,
+    profilesCommitted: r.profilesCommitted,
+  }));
+}
+
+/** The longest an Assisted Hiring offer's service may run */
+const AH_MAX_VALIDITY_DAYS = 60;
+
 export interface CreateOfferInput {
   quoteRequestId: string;
   basePricePaise: number;
@@ -721,6 +1076,12 @@ export interface CreateOfferInput {
   internalNote?: string;
   features?: Prisma.InputJsonValue;
   resources?: Prisma.InputJsonValue;
+  /**
+   * Assisted Hiring (27 Nov 2026): the roles it sells, each with the
+   * candidates it promises. Required on an Assisted Hiring quote; the CV
+   * fields above are ignored there
+   */
+  hiringRoles?: OfferRole[];
   expiresAt?: Date | null;
   createdById: string;
 }
@@ -761,6 +1122,17 @@ export async function createCustomPlanOffer(
   const expiresAt =
     input.expiresAt ??
     new Date(Date.now() + env.BILLING_CUSTOM_OFFER_EXPIRY_DAYS * 24 * 60 * 60 * 1000);
+  if (expiresAt.getTime() <= Date.now()) {
+    throw new BadRequestError('The offer has to stay open until a date still to come.');
+  }
+
+  // An Assisted Hiring quote sells roles and candidates (27 Nov 2026)
+  if (quote.kind === QuoteKind.ASSISTED_HIRING) {
+    return createAssistedHiringOffer(quote, input, expiresAt);
+  }
+  if (!input.cvUnlocksUnlimited && !(Number.isFinite(input.cvUnlocks) && input.cvUnlocks > 0)) {
+    throw new BadRequestError('Give a number of CV unlocks, or make them unlimited.');
+  }
 
   const cvUnlocksUnlimited = Boolean(input.cvUnlocksUnlimited);
   const cvUnlocks = cvUnlocksUnlimited ? 0 : Math.max(1, Math.floor(input.cvUnlocks));
@@ -878,17 +1250,11 @@ export async function createCustomPlanOffer(
     result = await create(offerPlanCode(quote.id));
   }
 
-  // Notify the employer if the quote was submitted by a logged-in user.
-  // Guest quotes have no account to ping — the sales team contacts them
-  // out-of-band via the email/phone captured on the form, and the offer
-  // reaches them when the quote is linked to their account.
-  if (quote.userId) {
-    notifyEmployerOfOffer(quote.userId, result.offer, result.plan, quote.companyName).catch((err) =>
-      logger.error('Custom offer notification failed', err)
-    );
-  } else {
-    logger.info('Skipping offer notification — guest quote has no userId', { quoteId: quote.id });
-  }
+  // The employer hears of it: an account on every channel; a guest by email
+  // to the quote's address, with the way to sign up for it (27 Nov 2026:
+  // until then a guest heard nothing, and the offer waited for staff to link
+  // the quote to an account)
+  tellCustomerOfOffer(quote, result.offer, result.plan);
 
   logger.info('Custom plan offer created', {
     offerId: result.offer.id,
@@ -901,6 +1267,180 @@ export async function createCustomPlanOffer(
   });
 
   return { ...result, replaced: toReplace.length };
+}
+
+/**
+ * An Assisted Hiring offer (27 Nov 2026): its price, the days its service
+ * runs once paid, and its roles, each with the candidates it promises. Like
+ * CV Enterprise's it is a hidden plan of its own, in the Assisted Hiring
+ * category, so paying it opens a request (assisted-hiring.service
+ * createRequestFromOrder) with these roles; its MATCHED_PROFILE_EMAIL
+ * credits are the candidates promised in all. It replaces the quote's live
+ * offer as CV Enterprise's do.
+ */
+async function createAssistedHiringOffer(
+  quote: QuoteRequest & { offers: CustomPlanOffer[] },
+  input: CreateOfferInput,
+  expiresAt: Date
+): Promise<{ offer: CustomPlanOffer; plan: Plan; replaced: number }> {
+  const roles = await checkOfferRoles(input.hiringRoles);
+  const validityDays = Math.floor(input.validityDays);
+  if (!(validityDays >= 1 && validityDays <= AH_MAX_VALIDITY_DAYS)) {
+    throw new BadRequestError(
+      `An Assisted Hiring offer runs 1 to ${AH_MAX_VALIDITY_DAYS} days once paid.`
+    );
+  }
+  const gstInclusive = input.gstInclusive !== false;
+  const features = await assistedHiringOfferFeatures({ roles, validityDays });
+  const profiles = totalProfiles(roles);
+  const customerNote = input.customerNote?.trim() || null;
+  const internalNote = input.internalNote?.trim() || null;
+  const toReplace = quote.offers.filter(isLiveOffer);
+
+  const create = async (codes: { code: string; slug: string }) =>
+    prisma.$transaction(async (tx) => {
+      const plan = await tx.plan.create({
+        data: {
+          code: codes.code,
+          slug: codes.slug,
+          name: `Assisted Hiring — ${quote.companyName}`.slice(0, 190),
+          category: PlanCategory.EMPLOYER_ASSISTED_HIRING,
+          billingCycle: PlanBillingCycle.ONE_TIME,
+          status: PlanStatus.ACTIVE,
+          basePricePaise: input.basePricePaise,
+          currency: 'INR',
+          gstRatePercent: OFFER_GST_PERCENT,
+          gstInclusive,
+          hsnCode: '998314',
+          validityDays,
+          isCustom: true,
+          requiresQuote: false, // accepted offer leads directly to checkout
+          isPublic: false,
+          displayOrder: 999,
+          shortDescription: `Assisted Hiring for ${quote.companyName}: ${rolesPhrase(roles)}`.slice(
+            0,
+            480
+          ),
+          createdById: input.createdById,
+          metadata: {
+            quoteRequestId: quote.id,
+            kind: QuoteKind.ASSISTED_HIRING,
+            hiringRoles: roles,
+          } as unknown as Prisma.InputJsonValue,
+          // The candidates promised, drawn one per delivered candidate
+          // (assisted-hiring.service consumeForDelivery)
+          resources: {
+            create: [{ unit: ResourceUnit.MATCHED_PROFILE_EMAIL, quantity: profiles }],
+          },
+          features: { create: features },
+        },
+      });
+
+      const offer = await tx.customPlanOffer.create({
+        data: {
+          quoteRequestId: quote.id,
+          planId: plan.id,
+          basePricePaise: input.basePricePaise,
+          validityDays,
+          cvUnlocks: 0,
+          cvUnlocksUnlimited: false,
+          gstInclusive,
+          seats: 1,
+          searchResults: null,
+          hiringRoles: roles as unknown as Prisma.InputJsonValue,
+          features: input.features ?? Prisma.JsonNull,
+          resources: input.resources ?? Prisma.JsonNull,
+          status: CustomPlanOfferStatus.SENT,
+          expiresAt,
+          createdById: input.createdById,
+          metadata: {
+            customerNote,
+            internalNote,
+            ...(toReplace.length ? { replaces: toReplace.map((o) => o.id) } : {}),
+          } as Prisma.InputJsonValue,
+        },
+      });
+
+      const replacedAt = new Date().toISOString();
+      for (const old of toReplace) {
+        await endOffer(tx, old, { replacedById: offer.id, replacedAt });
+      }
+      await tx.quoteRequest.update({
+        where: { id: quote.id },
+        data: { status: QuoteRequestStatus.NEGOTIATING },
+      });
+      return { plan, offer };
+    });
+
+  let result: { plan: Plan; offer: CustomPlanOffer };
+  try {
+    result = await create(assistedHiringPlanCode(quote.id));
+  } catch (err) {
+    if (!(err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002')) throw err;
+    result = await create(assistedHiringPlanCode(quote.id));
+  }
+
+  tellCustomerOfOffer(quote, result.offer, result.plan);
+
+  logger.info('Assisted Hiring offer created', {
+    offerId: result.offer.id,
+    planId: result.plan.id,
+    quoteId: quote.id,
+    pricePaise: input.basePricePaise,
+    gstInclusive,
+    roles: roles.length,
+    profiles,
+    replaced: toReplace.length,
+  });
+  return { ...result, replaced: toReplace.length };
+}
+
+/** What an offer's plan includes, as its customer reads it ([] if it can't be read) */
+async function offerInclusions(planId: string, offerId: string): Promise<string[]> {
+  try {
+    return (
+      await prisma.planFeature.findMany({
+        where: { planId, included: true },
+        orderBy: { displayOrder: 'asc' },
+        select: { label: true },
+      })
+    ).map((f) => f.label);
+  } catch (err) {
+    logger.warn('Offer inclusions unavailable for the notification', {
+      offerId,
+      err: err instanceof Error ? err.message : err,
+    });
+    return [];
+  }
+}
+
+/**
+ * Tell the customer of a new offer, without waiting: the account the quote
+ * is on through the billing notifications, a guest by email.
+ */
+function tellCustomerOfOffer(
+  quote: Pick<QuoteRequest, 'id' | 'kind' | 'userId' | 'email' | 'contactPerson' | 'companyName'>,
+  offer: CustomPlanOffer,
+  plan: Plan
+): void {
+  if (quote.userId) {
+    notifyEmployerOfOffer(quote.userId, offer, plan, quote.companyName, quote.kind).catch((err) =>
+      logger.error('Custom offer notification failed', err)
+    );
+    return;
+  }
+  void (async () => {
+    const meta = jsonObject(offer.metadata);
+    const { emailGuestOffer } = await import('./quote-notify');
+    await emailGuestOffer(
+      quote,
+      { ...offer, totalPaise: offerTotalPaise(offer.basePricePaise, offer.gstInclusive) },
+      {
+        inclusions: await offerInclusions(plan.id, offer.id),
+        customerNote: typeof meta.customerNote === 'string' ? meta.customerNote : null,
+      }
+    );
+  })().catch((err) => logger.error('Guest offer email failed', err));
 }
 
 /**
@@ -952,7 +1492,8 @@ async function notifyEmployerOfOffer(
   userId: string,
   offer: CustomPlanOffer,
   plan: Plan,
-  companyName: string
+  companyName: string,
+  kind: QuoteKind = QuoteKind.CV_ENTERPRISE
 ): Promise<void> {
   const { sendBillingNotification } = await import('./billing-notification.service');
   const meta = jsonObject(offer.metadata);
@@ -960,25 +1501,40 @@ async function notifyEmployerOfOffer(
   const totalPaise = offerTotalPaise(offer.basePricePaise, offer.gstInclusive);
   // What the plan includes, as the customer's offer card lists it (the offer
   // still goes out without the list if it can't be read)
-  let inclusions: string[] = [];
-  try {
-    inclusions = (
-      await prisma.planFeature.findMany({
-        where: { planId: plan.id, included: true },
-        orderBy: { displayOrder: 'asc' },
-        select: { label: true },
-      })
-    ).map((f) => f.label);
-  } catch (err) {
-    logger.warn('Offer inclusions unavailable for the notification', {
-      offerId: offer.id,
-      err: err instanceof Error ? err.message : err,
-    });
-  }
+  const inclusions = await offerInclusions(plan.id, offer.id);
   const rupees = (paise: number) => `₹${(paise / 100).toLocaleString('en-IN')}`;
   const price = offer.gstInclusive
     ? rupees(offer.basePricePaise)
     : `${rupees(offer.basePricePaise)} + GST (${rupees(totalPaise)} in all)`;
+  // An Assisted Hiring offer (27 Nov 2026): its roles and candidates, the
+  // days its service runs
+  if (kind === QuoteKind.ASSISTED_HIRING) {
+    const roles = readOfferRoles(offer.hiringRoles);
+    await sendBillingNotification({
+      userId,
+      kind: 'CUSTOM_PLAN_OFFER',
+      refType: 'OFFER',
+      refId: offer.id,
+      title: 'Your Assisted Hiring offer is ready',
+      message: `${price} · ${howMany(roles.length, 'role')}, ${howMany(totalVacancies(roles), 'vacancy', 'vacancies')} · ${howMany(totalProfiles(roles), 'matched candidate')} · ${offer.validityDays} days of service. Accept and pay by ${offer.expiresAt ? istDate(offer.expiresAt) : 'the date on your quote'}.`,
+      link: `/billing/quote/${offer.quoteRequestId}`,
+      metadata: {
+        kind: QuoteKind.ASSISTED_HIRING,
+        offerId: offer.id,
+        planCode: plan.code,
+        companyName,
+        totalPaise,
+        basePricePaise: offer.basePricePaise,
+        gstInclusive: offer.gstInclusive,
+        validityDays: offer.validityDays,
+        hiringRoles: roles,
+        inclusions,
+        ...(customerNote ? { customerNote } : {}),
+        ...(offer.expiresAt ? { offerExpiresAt: offer.expiresAt.toISOString() } : {}),
+      },
+    });
+    return;
+  }
   await sendBillingNotification({
     userId,
     kind: 'CUSTOM_PLAN_OFFER',
@@ -988,6 +1544,7 @@ async function notifyEmployerOfOffer(
     message: `Custom plan for ${price} · ${offer.cvUnlocksUnlimited ? 'unlimited CV unlocks' : `${offer.cvUnlocks} CV unlocks`} · ${offer.searchResults === null ? 'unlimited search' : `${offer.searchResults.toLocaleString('en-IN')} search results`} · ${offer.validityDays} days validity. Accept and pay anytime before ${offer.expiresAt ? istDate(offer.expiresAt) : '7 days'}.`,
     link: `/billing/quote/${offer.quoteRequestId}`,
     metadata: {
+      kind: QuoteKind.CV_ENTERPRISE,
       offerId: offer.id,
       planCode: plan.code,
       companyName,
@@ -1023,12 +1580,14 @@ export async function acceptOffer(args: {
   if (offer.status !== CustomPlanOfferStatus.SENT) {
     throw new BadRequestError(`Offer is ${offer.status.toLowerCase()} — cannot be accepted`);
   }
-  if (offer.expiresAt && offer.expiresAt < new Date()) {
-    await prisma.customPlanOffer.update({
-      where: { id: offer.id },
-      data: { status: CustomPlanOfferStatus.EXPIRED },
-    });
-    throw new BadRequestError('Offer has expired');
+  if (isPastExpiry(offer)) {
+    // It ends now as the sweep would end it: archived plan, quote negotiating
+    await expireOffer(offer, offer.quoteRequest.status);
+    throw new AppError(
+      `This offer ended on ${istDate(offer.expiresAt!)}. Ask us for a new one on your quote page.`,
+      410,
+      'OFFER_EXPIRED'
+    );
   }
   if (!offer.plan) throw new ConflictError('Offer has no linked plan — contact support');
   // Replaced by a newer offer, withdrawn or its quote closed (23 Nov 2026)
@@ -1039,14 +1598,27 @@ export async function acceptOffer(args: {
     throw new BadRequestError('This offer is no longer available. Please check your latest offer.');
   }
 
-  await prisma.customPlanOffer.update({
-    where: { id: offer.id },
-    data: { status: CustomPlanOfferStatus.ACCEPTED, acceptedAt: new Date() },
+  // Only while it is still SENT and its plan live: a withdraw or a newer offer
+  // landing at the same moment wins (27 Nov 2026: it was read, then written)
+  const accepted = await prisma.$transaction(async (tx) => {
+    const { count } = await tx.customPlanOffer.updateMany({
+      where: {
+        id: offer.id,
+        status: CustomPlanOfferStatus.SENT,
+        plan: { is: { status: PlanStatus.ACTIVE } },
+      },
+      data: { status: CustomPlanOfferStatus.ACCEPTED, acceptedAt: new Date() },
+    });
+    if (count === 0) return false;
+    await tx.quoteRequest.update({
+      where: { id: offer.quoteRequestId },
+      data: { status: QuoteRequestStatus.ACCEPTED },
+    });
+    return true;
   });
-  await prisma.quoteRequest.update({
-    where: { id: offer.quoteRequestId },
-    data: { status: QuoteRequestStatus.ACCEPTED },
-  });
+  if (!accepted) {
+    throw new BadRequestError('This offer is no longer available. Please check your latest offer.');
+  }
 
   return { planCode: offer.plan.code };
 }
@@ -1068,10 +1640,19 @@ export async function getOfferPlanForUser(code: string, userId: string) {
       status: CustomPlanOfferStatus.ACCEPTED,
       acceptedOrderId: null,
     },
-    select: { planId: true, plan: { select: { status: true } } },
+    select: { planId: true, expiresAt: true, plan: { select: { status: true } } },
   });
   if (!offer?.planId || offer.plan?.status !== PlanStatus.ACTIVE) {
     throw new NotFoundError('Plan not found');
+  }
+  // Checkout refuses an offer past its expiry (27 Nov 2026: it opened, and
+  // could be paid, until the sweep or staff ended it)
+  if (isPastExpiry(offer)) {
+    throw new AppError(
+      `This offer ended on ${istDate(offer.expiresAt!)}. Ask us for a new one on your quote page.`,
+      410,
+      'OFFER_EXPIRED'
+    );
   }
   const { getPlanDtoById } = await import('./plan.service');
   const plan = await getPlanDtoById(offer.planId);
@@ -1091,6 +1672,7 @@ export async function assertOfferPlanPurchasable(planId: string, userId: string)
     select: {
       status: true,
       acceptedOrderId: true,
+      expiresAt: true,
       quoteRequest: { select: { userId: true } },
     },
   });
@@ -1098,11 +1680,20 @@ export async function assertOfferPlanPurchasable(planId: string, userId: string)
   if (offer.quoteRequest.userId !== userId) {
     throw new AppError('This plan was made for another company.', 403, 'FORBIDDEN');
   }
-  if (offer.status !== CustomPlanOfferStatus.ACCEPTED) {
-    throw new BadRequestError('Accept the offer on your quote page before paying for it.');
-  }
   if (offer.acceptedOrderId) {
     throw new ConflictError('This offer has been paid for already.');
+  }
+  // Past its expiry no new order is made for it (27 Nov 2026). An order made
+  // before then is still honoured when it is paid.
+  if (isPastExpiry(offer)) {
+    throw new AppError(
+      `This offer ended on ${istDate(offer.expiresAt!)}. Ask us for a new one on your quote page.`,
+      410,
+      'OFFER_EXPIRED'
+    );
+  }
+  if (offer.status !== CustomPlanOfferStatus.ACCEPTED) {
+    throw new BadRequestError('Accept the offer on your quote page before paying for it.');
   }
 }
 
@@ -1114,24 +1705,115 @@ export async function assertOfferPlanPurchasable(planId: string, userId: string)
 export async function markOfferPaid(planId: string, orderId: string): Promise<void> {
   const offer = await prisma.customPlanOffer.findFirst({
     where: { planId },
-    select: { id: true, quoteRequestId: true, acceptedOrderId: true, acceptedAt: true },
+    select: {
+      id: true,
+      quoteRequestId: true,
+      acceptedOrderId: true,
+      acceptedAt: true,
+      status: true,
+      metadata: true,
+      quoteRequest: { select: { id: true, kind: true, companyName: true, assignedToId: true } },
+    },
   });
-  if (!offer || offer.acceptedOrderId) return;
-  await prisma.$transaction([
-    prisma.customPlanOffer.update({
-      where: { id: offer.id },
+  if (!offer) return;
+  if (offer.acceptedOrderId) {
+    // A second payment for one offer (two checkouts open at once): it is kept
+    // and granted as paid, and the team hears of it to refund one
+    if (offer.acceptedOrderId !== orderId) {
+      await tellStaffOfOddOfferPayment(offer.quoteRequest, offer.id, orderId, 'paid-twice');
+    }
+    return;
+  }
+  // Staff had replaced or withdrawn it while a checkout was open (an order
+  // made before its expiry is honoured by design; this one is told too)
+  const meta = jsonObject(offer.metadata);
+  const endedByStaff =
+    offer.status === CustomPlanOfferStatus.EXPIRED &&
+    (typeof meta.replacedById === 'string' || typeof meta.withdrawnAt === 'string');
+  const marked = await prisma.$transaction(async (tx) => {
+    const { count } = await tx.customPlanOffer.updateMany({
+      where: { id: offer.id, acceptedOrderId: null },
       data: {
         acceptedOrderId: orderId,
         status: CustomPlanOfferStatus.ACCEPTED,
         acceptedAt: offer.acceptedAt ?? new Date(),
       },
-    }),
-    prisma.quoteRequest.update({
+    });
+    if (count === 0) return false;
+    await tx.quoteRequest.update({
       where: { id: offer.quoteRequestId },
       data: { status: QuoteRequestStatus.CONVERTED },
-    }),
-  ]);
-  logger.info('Custom plan offer paid', { offerId: offer.id, orderId });
+    });
+    // Any other offer still open on the quote ends: it can't be paid as well
+    const others = await tx.customPlanOffer.findMany({
+      where: {
+        quoteRequestId: offer.quoteRequestId,
+        id: { not: offer.id },
+        acceptedOrderId: null,
+        status: { in: [CustomPlanOfferStatus.SENT, CustomPlanOfferStatus.ACCEPTED] },
+      },
+      select: { id: true, planId: true, metadata: true },
+    });
+    const endedAt = new Date().toISOString();
+    for (const other of others) {
+      await endOffer(tx, other, { replacedById: offer.id, replacedAt: endedAt, paidInstead: true });
+    }
+    return true;
+  });
+  if (!marked) return;
+  logger.info('Custom plan offer paid', { offerId: offer.id, orderId, endedByStaff });
+  if (endedByStaff) {
+    await tellStaffOfOddOfferPayment(offer.quoteRequest, offer.id, orderId, 'ended');
+  }
+}
+
+/**
+ * A payment staff should look at (27 Nov 2026): on an offer they had replaced
+ * or withdrawn, or a second one for an offer already paid. Both are granted
+ * as paid (the money was taken); the quote's owner on the team, or every
+ * super admin when nobody has it, hears of it to sort it out or refund it.
+ */
+async function tellStaffOfOddOfferPayment(
+  quote: { id: string; kind: QuoteKind; companyName: string; assignedToId: string | null },
+  offerId: string,
+  orderId: string,
+  why: 'ended' | 'paid-twice'
+): Promise<void> {
+  try {
+    const people = quote.assignedToId
+      ? [quote.assignedToId]
+      : (
+          await prisma.user.findMany({
+            where: { role: Role.SUPER_ADMIN, isActive: true, isSuspended: false },
+            select: { id: true },
+          })
+        ).map((u) => u.id);
+    const { notificationService } = await import('./notification.service');
+    for (const userId of people) {
+      await notificationService.send({
+        userId,
+        title:
+          why === 'ended'
+            ? `Paid after it ended: ${quote.companyName}`
+            : `Offer paid twice: ${quote.companyName}`,
+        message:
+          why === 'ended'
+            ? 'A payment came in for an offer that had been replaced or withdrawn, from a checkout opened before. It was honoured and any newer offer ended. Check what they bought.'
+            : 'A second payment came in for an offer already paid (two checkouts open at once). Both were granted: refund one if they did not mean to buy twice.',
+        type: 'WARNING',
+        category: 'billing',
+        link: `/super-admin/billing/quotes/${quote.id}`,
+        metadata: { quoteRequestId: quote.id, offerId, orderId, why },
+        channels: ['in_app'],
+      });
+    }
+  } catch (err) {
+    logger.warn('Odd offer payment notice failed', {
+      offerId,
+      orderId,
+      err: err instanceof Error ? err.message : err,
+    });
+  }
 }
 
 // =====================================================================
@@ -1147,7 +1829,7 @@ export async function markOfferPaid(planId: string, orderId: string): Promise<vo
 async function attachQuotes(
   quoteIds: string[],
   userId: string,
-  via: 'signup' | 'staff',
+  via: 'signup' | 'signin' | 'phone' | 'staff',
   actorId: string | null
 ): Promise<number> {
   if (quoteIds.length === 0) return 0;
@@ -1175,10 +1857,13 @@ async function attachQuotes(
   });
   for (const quote of quotes) {
     const live = quote.offers.find(
-      (o) => o.status === CustomPlanOfferStatus.SENT && o.plan?.status === PlanStatus.ACTIVE
+      (o) =>
+        o.status === CustomPlanOfferStatus.SENT &&
+        o.plan?.status === PlanStatus.ACTIVE &&
+        !isPastExpiry(o)
     );
     if (live?.plan) {
-      notifyEmployerOfOffer(ownerId, live, live.plan, quote.companyName).catch((err) =>
+      notifyEmployerOfOffer(ownerId, live, live.plan, quote.companyName, quote.kind).catch((err) =>
         logger.error('Linked-quote offer notification failed', err)
       );
     }
@@ -1192,7 +1877,11 @@ async function attachQuotes(
  * or a Google or LinkedIn sign-up), the quotes they sent as a guest with that
  * email become theirs. Never throws.
  */
-export async function linkGuestQuotesToUser(userId: string, email: string): Promise<number> {
+export async function linkGuestQuotesToUser(
+  userId: string,
+  email: string,
+  via: 'signup' | 'signin' = 'signup'
+): Promise<number> {
   try {
     const quotes = await prisma.quoteRequest.findMany({
       where: { userId: null, email: { equals: email.trim(), mode: 'insensitive' } },
@@ -1201,7 +1890,7 @@ export async function linkGuestQuotesToUser(userId: string, email: string): Prom
     return await attachQuotes(
       quotes.map((q) => q.id),
       userId,
-      'signup',
+      via,
       userId
     );
   } catch (err) {
@@ -1211,6 +1900,222 @@ export async function linkGuestQuotesToUser(userId: string, email: string): Prom
     });
     return 0;
   }
+}
+
+/**
+ * At every sign-in (utils/sign-in-checks, 27 Nov 2026): an employer whose
+ * email is confirmed gets the quotes sent as a guest with it, as a sign-up
+ * does. The guest emails say "Already have one? Sign in with that email", and
+ * until now only a sign-up linked them. Never throws.
+ */
+export async function linkGuestQuotesOnSignIn(userId: string): Promise<number> {
+  try {
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { email: true, role: true, isEmailVerified: true, isActive: true, isSuspended: true },
+    });
+    if (
+      !user ||
+      user.role !== Role.EMPLOYER ||
+      !user.isEmailVerified ||
+      !user.isActive ||
+      user.isSuspended
+    ) {
+      return 0;
+    }
+    return await linkGuestQuotesToUser(userId, user.email, 'signin');
+  } catch (err) {
+    logger.warn('Linking guest quotes at sign-in failed', {
+      userId,
+      err: err instanceof Error ? err.message : err,
+    });
+    return 0;
+  }
+}
+
+/** How far back a verified number looks for the guest quotes it typed */
+const PHONE_LINK_LOOKBACK_DAYS = 180;
+
+/**
+ * When an employer verifies a mobile or WhatsApp number (27 Nov 2026), the
+ * guest quotes that typed it become theirs, offers included, as an email does
+ * on sign-up. The number is proven by its code, so only its owner gets them.
+ * A company name is never matched: anyone can type one. Never throws.
+ */
+export async function linkGuestQuotesByPhone(userId: string, phone: string | null | undefined) {
+  try {
+    const e164 = toE164(phone);
+    if (!e164) return 0;
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { role: true, isActive: true, isSuspended: true },
+    });
+    if (!user || user.role !== Role.EMPLOYER || !user.isActive || user.isSuspended) return 0;
+    // Phones are kept as typed on the form, so they are compared normalised
+    const since = new Date(Date.now() - PHONE_LINK_LOOKBACK_DAYS * 24 * 60 * 60 * 1000);
+    const guests = await prisma.quoteRequest.findMany({
+      where: { userId: null, createdAt: { gte: since } },
+      select: { id: true, phone: true },
+      orderBy: { createdAt: 'desc' },
+      take: 1000,
+    });
+    const ids = guests.filter((q) => toE164(q.phone) === e164).map((q) => q.id);
+    return await attachQuotes(ids, userId, 'phone', userId);
+  } catch (err) {
+    logger.warn('Linking guest quotes by phone failed', {
+      userId,
+      err: err instanceof Error ? err.message : err,
+    });
+    return 0;
+  }
+}
+
+// =====================================================================
+// Offers ending (27 Nov 2026)
+// =====================================================================
+
+/** The daily sweep reminds of an offer ending within this long */
+const EXPIRY_REMINDER_AHEAD_MS = 36 * 60 * 60 * 1000;
+/**
+ * An offer that ended longer ago than this is ended without telling anyone:
+ * the sweep's first run would otherwise send "your offer has ended" for
+ * offers weeks old (27 Nov 2026)
+ */
+const EXPIRY_NOTICE_WITHIN_MS = 2 * 24 * 60 * 60 * 1000;
+
+/**
+ * End an offer at its expiry: expired (noted, so its page says why), its plan
+ * archived so checkout refuses it, and a quote that had accepted it back to
+ * negotiating. True when this call ended it (a paid or ended one is left).
+ */
+async function expireOffer(
+  offer: Pick<CustomPlanOffer, 'id' | 'planId' | 'quoteRequestId' | 'metadata'>,
+  quoteStatus: QuoteRequestStatus,
+  now = new Date()
+): Promise<boolean> {
+  return prisma.$transaction(async (tx) => {
+    const { count } = await tx.customPlanOffer.updateMany({
+      where: {
+        id: offer.id,
+        acceptedOrderId: null,
+        status: { in: [CustomPlanOfferStatus.SENT, CustomPlanOfferStatus.ACCEPTED] },
+      },
+      data: {
+        status: CustomPlanOfferStatus.EXPIRED,
+        metadata: {
+          ...jsonObject(offer.metadata),
+          expiredAt: now.toISOString(),
+        } as Prisma.InputJsonValue,
+      },
+    });
+    if (count === 0) return false;
+    if (offer.planId) {
+      await tx.plan.update({ where: { id: offer.planId }, data: { status: PlanStatus.ARCHIVED } });
+    }
+    if (quoteStatus === QuoteRequestStatus.ACCEPTED) {
+      await tx.quoteRequest.updateMany({
+        where: { id: offer.quoteRequestId, status: QuoteRequestStatus.ACCEPTED },
+        data: { status: QuoteRequestStatus.NEGOTIATING },
+      });
+    }
+    return true;
+  });
+}
+
+const SWEEP_QUOTE_SELECT = {
+  id: true,
+  kind: true,
+  userId: true,
+  email: true,
+  contactPerson: true,
+  companyName: true,
+  status: true,
+  assignedToId: true,
+} as const;
+
+/**
+ * The daily offer sweep (jobs/billing-reminder.worker.ts): an offer the
+ * customer can still act on is reminded of once when it ends within a day
+ * and a half, and ended once it is past its expiry, with a notice to the
+ * customer and to whoever on the team has the quote. Both kinds. Each offer
+ * is claimed before its notice goes, so a sweep run twice sends once.
+ */
+export async function sweepCustomOffers(
+  now = new Date()
+): Promise<{ reminded: number; expired: number }> {
+  const { remindOfferExpiring, tellOfferExpired } = await import('./quote-notify');
+  let reminded = 0;
+  let expired = 0;
+  const openStatuses = [CustomPlanOfferStatus.SENT, CustomPlanOfferStatus.ACCEPTED];
+
+  const ending = await prisma.customPlanOffer.findMany({
+    where: {
+      status: { in: openStatuses },
+      acceptedOrderId: null,
+      expiresAt: { gt: now, lte: new Date(now.getTime() + EXPIRY_REMINDER_AHEAD_MS) },
+      plan: { status: PlanStatus.ACTIVE },
+      quoteRequest: { status: { notIn: CLOSED_QUOTE_STATUSES } },
+    },
+    include: { quoteRequest: { select: SWEEP_QUOTE_SELECT } },
+    orderBy: { expiresAt: 'asc' },
+    take: 500,
+  });
+  for (const offer of ending) {
+    // Claimed by writing the mark: a second run finds it there
+    const claimed = await prisma.$executeRaw`
+      UPDATE "CustomPlanOffer"
+      SET "metadata" = (CASE WHEN jsonb_typeof("metadata") = 'object' THEN "metadata" ELSE '{}'::jsonb END)
+                       || jsonb_build_object('expiryReminderAt', ${now.toISOString()}::text),
+          "updatedAt" = NOW()
+      WHERE "id" = ${offer.id}
+        AND (jsonb_typeof("metadata") IS DISTINCT FROM 'object'
+             OR ("metadata"->>'expiryReminderAt') IS NULL)`;
+    if (claimed === 0) continue;
+    await remindOfferExpiring(offer.quoteRequest, {
+      ...offer,
+      totalPaise: offerTotalPaise(offer.basePricePaise, offer.gstInclusive),
+    });
+    reminded += 1;
+  }
+
+  const lapsed = await prisma.customPlanOffer.findMany({
+    where: { status: { in: openStatuses }, acceptedOrderId: null, expiresAt: { lte: now } },
+    include: { quoteRequest: { select: SWEEP_QUOTE_SELECT } },
+    orderBy: { expiresAt: 'asc' },
+    take: 500,
+  });
+  for (const offer of lapsed) {
+    if (!(await expireOffer(offer, offer.quoteRequest.status, now))) continue;
+    expired += 1;
+    if (CLOSED_QUOTE_STATUSES.includes(offer.quoteRequest.status)) continue;
+    const stale =
+      offer.expiresAt !== null &&
+      now.getTime() - offer.expiresAt.getTime() > EXPIRY_NOTICE_WITHIN_MS;
+    if (stale) continue;
+    await tellOfferExpired(offer.quoteRequest, offer);
+    await tellAssigneeOfferExpired(offer.quoteRequest, offer.id).catch(() => {});
+  }
+  if (reminded || expired) logger.info('Custom offers swept', { reminded, expired });
+  return { reminded, expired };
+}
+
+/** Whoever on the team has the quote hears its offer ended unpaid (in-app) */
+async function tellAssigneeOfferExpired(
+  quote: { id: string; kind: QuoteKind; companyName: string; assignedToId: string | null },
+  offerId: string
+): Promise<void> {
+  if (!quote.assignedToId) return;
+  const { notificationService } = await import('./notification.service');
+  await notificationService.send({
+    userId: quote.assignedToId,
+    title: `Offer ended unpaid: ${quote.companyName}`,
+    message: `The ${quote.kind === QuoteKind.ASSISTED_HIRING ? 'Assisted Hiring' : 'CV Enterprise'} offer reached its expiry before it was paid. Send a new one if they are still interested.`,
+    type: 'WARNING',
+    category: 'billing',
+    link: `/super-admin/billing/quotes/${quote.id}`,
+    metadata: { quoteRequestId: quote.id, offerId },
+    channels: ['in_app'],
+  });
 }
 
 /**

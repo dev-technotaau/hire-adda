@@ -1,5 +1,6 @@
 'use client';
 
+import BatchYearsInput from '@/components/jobs/BatchYearsInput';
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -1007,8 +1008,8 @@ export default function PostJobPage() {
                   Don&apos;t have time to source candidates?
                 </p>
                 <p className="mt-0.5 text-sm text-white/90">
-                  Try Assisted Hiring (₹1,499) — our team finds 4-5 matching CVs and emails them to
-                  you within 7 days. Includes a requirement call + job-post setup help.
+                  Try Assisted Hiring: tell us the roles you are hiring for and we price it to your
+                  need. Our team sources screened candidates for every role, no job post needed.
                 </p>
               </div>
               <span className="hidden items-center gap-1 self-center rounded-lg bg-white px-3 py-1.5 text-sm font-semibold whitespace-nowrap text-emerald-700 shadow-sm transition-colors group-hover:bg-emerald-50 sm:inline-flex">
@@ -1364,6 +1365,10 @@ export default function PostJobPage() {
                   allowCreate
                   value={form.degreeSpecializations || []}
                   onChange={(v) => updateField('degreeSpecializations', v as string[])}
+                />
+                <BatchYearsInput
+                  value={form.eligibleBatches || []}
+                  onChange={(v) => updateField('eligibleBatches', v)}
                 />
               </div>
             )}
@@ -2329,6 +2334,25 @@ export default function PostJobPage() {
                     <div className="flex flex-wrap gap-1.5">
                       {(form.specificDegrees || []).map((d) => (
                         <Tag key={d} label={SPECIFIC_DEGREE_LABELS[d] || d} />
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {(form.eligibleBatches || []).length > 0 && (
+                  <div>
+                    <Tooltip content="Edit Eligible Batches — jumps to the Degree Specializations step">
+                      <button
+                        type="button"
+                        onClick={() => goToStepFromReview(0 as Step)}
+                        className="mb-2 inline-flex items-center gap-1.5 font-medium text-[var(--text)] transition-colors hover:text-[var(--primary)]"
+                      >
+                        Eligible Batches <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                    </Tooltip>
+                    <div className="flex flex-wrap gap-1.5">
+                      {(form.eligibleBatches || []).map((y) => (
+                        <Tag key={y} label={String(y)} />
                       ))}
                     </div>
                   </div>

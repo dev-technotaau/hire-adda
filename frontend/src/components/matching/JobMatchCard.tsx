@@ -30,6 +30,23 @@ function previewText(preview: { steps: number; bestCase: number | null }, score:
  * they stand among applicants, and an application note. Without it, how far
  * the coach's steps reach. Nothing when the job can't be scored.
  */
+/**
+ * Where on the profile a gap is filled (27 Nov 2026): "mark yourself a
+ * fresher" goes to the career stage, salary to Experience where it is asked
+ */
+const GAP_SECTION: Record<string, string> = {
+  roles: 'preferences',
+  skills: 'skills',
+  locations: 'preferences',
+  experience: 'experience&focus=career-stage',
+  salary: 'experience',
+  preferences: 'preferences',
+};
+const gapHref = (key: string) =>
+  GAP_SECTION[key]
+    ? `${ROUTES.CANDIDATE.PROFILE}?section=${GAP_SECTION[key]}`
+    : ROUTES.CANDIDATE.PROFILE;
+
 export default function JobMatchCard({
   jobId,
   onUseNote,
@@ -67,7 +84,7 @@ export default function JobMatchCard({
         </div>
         <p className="mt-2 text-sm text-[var(--text-muted)]">{gaps[0].label}.</p>
         <Link
-          href={ROUTES.CANDIDATE.PROFILE}
+          href={gapHref(gaps[0].key)}
           className="text-primary mt-2 inline-flex items-center text-sm font-medium hover:underline"
         >
           Go to your profile <ChevronRight className="h-4 w-4" />

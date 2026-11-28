@@ -353,6 +353,8 @@ const publicPaths = [
   // renders DashboardLayout for logged-in users and PublicLayout for
   // guests, so no proxy-level redirect is needed here.
   '/billing/quote',
+  // The Assisted Hiring quote (27 Nov 2026): the same, for its own form
+  '/billing/quote/assisted-hiring',
 ];
 // Auth paths where authenticated users should be redirected away (no reason to visit)
 const guestOnlyPaths = ['/auth/login', '/auth/register', '/auth/forgot-password', '/portal/login'];
@@ -530,6 +532,6 @@ export const config = {
     // `monitoring` is the Sentry tunnelRoute (next.config.ts). It MUST be
     // excluded here — Sentry's docs warn that if the middleware matches the
     // tunnel route, client-side error reporting fails (the /monitoring 500s).
-    '/((?!_next/static|_next/image|favicon.ico|monitoring|\\.well-known|.*\\.(?:svg|png|jpg|jpeg|gif|webp|txt|xml)$).*)',
+    '/((?!_next/static|_next/image|favicon.ico|monitoring|\\.well-known|.*\\.(?:svg|png|jpg|jpeg|gif|webp|txt|xml|woff2)$).*)',
   ],
 };

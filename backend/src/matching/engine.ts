@@ -284,6 +284,9 @@ async function gatherJobDocs(
     exclude: Set<string>;
     size: number;
     signals?: CandidateSignals;
+    /** More clauses: a career stage's scope (stage-coach.service.ts) */
+    extra?: unknown[];
+    extraMustNot?: unknown[];
   }
 ): Promise<JobFeatures[] | null> {
   if (!(await isFeatureEnabled('enableElasticsearch'))) return null;
@@ -293,10 +296,12 @@ async function gatherJobDocs(
       { term: { status: 'OPEN' } },
       surfaceClause(opts.surface),
       ...(await jobFilterClauses(opts.filters)),
+      ...(opts.extra ?? []),
     ];
-    const mustNot = opts.exclude.size
-      ? [{ ids: { values: [...opts.exclude].slice(0, 2000) } }]
-      : [];
+    const mustNot = [
+      ...(opts.exclude.size ? [{ ids: { values: [...opts.exclude].slice(0, 2000) } }] : []),
+      ...(opts.extraMustNot ?? []),
+    ];
     const query = should.length
       ? { bool: { filter, should, minimum_should_match: 1, must_not: mustNot } }
       : { bool: { filter, must_not: mustNot } };
@@ -1710,10 +1715,34 @@ const SKILL_GAPS_TTL = 60 * 60;
  * without a profile.
  */
 export async function skillGapReport(userId: string): Promise<SkillGapReport | null> {
+  return skillGapReportWith(userId, null);
+}
+
+/** A part of the open jobs a skill gap report reads (the career-stage features). */
+export interface SkillGapScope {
+  /** Names its cache entry ("entry-near", "next-level:SENIOR") */
+  key: string;
+  /** Search clauses the jobs must meet */
+  filter: unknown[];
+  mustNot?: unknown[];
+}
+
+/**
+ * Skill gaps within a scope of the open jobs (STAGE-FEATURES FP1, EP2):
+ * entry-level jobs near a fresher, or the next level's jobs for the
+ * experienced. The same reading as skillGapReport; null without a profile,
+ * or (scoped) when the index can't answer.
+ */
+export async function skillGapReportWith(
+  userId: string,
+  scope: SkillGapScope | null
+): Promise<SkillGapReport | null> {
   const candidate = await loadCandidate(userId);
   if (!candidate) return null;
   const { row, features: c } = candidate;
-  const key = `match:skillgaps:v1:${row.userId}:${hash({ at: row.updatedAt.getTime() })}`;
+  const key = scope
+    ? `match:skillgaps:v1:${scope.key}:${row.userId}:${hash({ at: row.updatedAt.getTime(), scope })}`
+    : `match:skillgaps:v1:${row.userId}:${hash({ at: row.updatedAt.getTime() })}`;
   try {
     const cached = await redis.get(key);
     if (cached) return JSON.parse(cached) as SkillGapReport;
@@ -1729,8 +1758,12 @@ export async function skillGapReport(userId: string): Promise<SkillGapReport | n
     exclude: signals.excluded,
     size: POOL,
     signals,
+    ...(scope ? { extra: scope.filter, extraMustNot: scope.mustNot ?? [] } : {}),
   };
-  const pool = (await gatherJobDocs(c, opts)) ?? (await gatherJobRows(c, opts));
+  const docs = await gatherJobDocs(c, opts);
+  // A scope is read from the index only: the database can't apply its clauses
+  if (!docs && scope) return null;
+  const pool = docs ?? (await gatherJobRows(c, opts));
   const scored = pool.map((job) => ({ job, match: scoreMatch(c, job) }));
   // The jobs for their target role; else jobs of any role of theirs; else every fit
   const targetWords = target ? roleWords(target.text) : null;
@@ -1951,6 +1984,80 @@ export async function applicantStandings(
       tooFew: false,
     });
   }
+  return out;
+}
+
+/** Who a candidate is compared with (STAGE-FEATURES FP3, EP3). */
+export type StandingPeers =
+  | { kind: 'FRESHERS' }
+  | { kind: 'YEARS'; min: number; max: number | null };
+
+/**
+ * Where an applicant's match sits among a job's applicants at their stage:
+ * freshers among freshers (FP3), the experienced among applicants with
+ * similar years (EP3). The same bands and minimum as applicantStandings, run
+ * after it (which scores their own applications first). Never a count.
+ */
+export async function applicantStandingsAmong(
+  userId: string,
+  jobIds: string[],
+  peers: StandingPeers
+): Promise<Map<string, ApplicantStanding>> {
+  const out = new Map<string, ApplicantStanding>();
+  const ids = [...new Set(jobIds.filter(Boolean))].slice(0, MATCH_BATCH);
+  if (!ids.length) return out;
+  const profile = await prisma.candidateProfile.findUnique({
+    where: { userId },
+    select: { id: true },
+  });
+  if (!profile) return out;
+  const mine = await prisma.jobApplication.findMany({
+    where: {
+      candidateId: profile.id,
+      jobId: { in: ids },
+      status: { not: 'WITHDRAWN' },
+      matchScore: { not: null },
+    },
+    select: { jobId: true, matchScore: true },
+  });
+  if (!mine.length) return out;
+  const pairs = Prisma.join(
+    mine.map((a) => Prisma.sql`(${a.jobId}::text, ${a.matchScore}::float8)`)
+  );
+  // Years as the profile says them: months when given, else years
+  const years = Prisma.sql`COALESCE(cp."totalExperienceMonths" / 12.0, cp."experienceYears", 0)`;
+  const peer =
+    peers.kind === 'FRESHERS'
+      ? Prisma.sql`(cp."experienceLevel" = 'FRESHER' OR (cp."experienceLevel" IS NULL AND ${years} < 1))`
+      : peers.max === null
+        ? Prisma.sql`(${years} >= ${peers.min} AND (cp."experienceLevel" IS NULL OR cp."experienceLevel" <> 'FRESHER'))`
+        : Prisma.sql`(${years} >= ${peers.min} AND ${years} < ${peers.max} AND (cp."experienceLevel" IS NULL OR cp."experienceLevel" <> 'FRESHER'))`;
+  const rows = await prisma.$queryRaw<Array<{ jobId: string; total: number; above: number }>>(
+    Prisma.sql`
+      SELECT m."jobId" AS "jobId",
+             (COUNT(a."id") FILTER (WHERE a."matchScore" IS NOT NULL))::int AS "total",
+             (COUNT(a."id") FILTER (WHERE a."matchScore" > m."score"))::int AS "above"
+      FROM (VALUES ${pairs}) AS m("jobId", "score")
+      JOIN "JobApplication" a ON a."jobId" = m."jobId" AND a."status" <> 'WITHDRAWN'
+      JOIN "CandidateProfile" cp ON cp."id" = a."candidateId"
+      WHERE ${peer}
+      GROUP BY m."jobId"`
+  );
+  for (const r of rows) {
+    const total = Number(r.total) || 0;
+    if (total < STANDING_MIN) {
+      out.set(r.jobId, { band: null, tooFew: true });
+      continue;
+    }
+    const ahead = (Number(r.above) || 0) / total;
+    out.set(r.jobId, {
+      band:
+        ahead < 0.1 ? 'TOP_10' : ahead < 0.25 ? 'TOP_25' : ahead < 0.5 ? 'TOP_50' : 'LOWER_HALF',
+      tooFew: false,
+    });
+  }
+  // A job with no peers among its applicants at all: too few to say
+  for (const a of mine) if (!out.has(a.jobId)) out.set(a.jobId, { band: null, tooFew: true });
   return out;
 }
 

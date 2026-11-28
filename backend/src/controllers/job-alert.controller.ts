@@ -12,6 +12,35 @@ export const getAlerts = async (req: Request, res: Response, next: NextFunction)
   }
 };
 
+/** Candidate Premium's stage alerts, on or off, with what each needs (services/stage-alerts.service.ts). */
+export const getStageAlerts = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    if (!req.user) throw new AppError('Not authorized', 401);
+    const { stageAlertsState } = await import('../services/stage-alerts.service');
+    res.status(200).json({ status: 'success', data: await stageAlertsState(req.user.id) });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const setStageAlerts = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    if (!req.user) throw new AppError('Not authorized', 401);
+    const { setStageAlerts: set } = await import('../services/stage-alerts.service');
+    res.status(200).json({ status: 'success', data: await set(req.user.id, req.body.on) });
+  } catch (error) {
+    next(error);
+  }
+};
+
 export const createAlert = async (
   req: Request,
   res: Response,

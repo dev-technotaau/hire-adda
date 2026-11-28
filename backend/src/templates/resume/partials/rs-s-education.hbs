@@ -1,0 +1,12 @@
+<section class="rs-section rs-s-education">
+<h2 class="rs-h"><span class="rs-h-text">{{title}}</span></h2>
+<div class="rs-body">
+{{#each items}}<article class="rs-entry rs-edu{{#if condensed}} rs-condensed{{/if}}">
+<div class="rs-entry-head"><h3 class="rs-entry-title">{{degree}}{{#if field}}<span class="rs-edu-field">, {{field}}</span>{{/if}}</h3>{{#if dates}}<span class="rs-entry-dates">{{dates}}</span>{{/if}}</div>
+{{#if (or institution grade dates)}}<p class="rs-entry-sub">{{#if institution}}<span class="rs-entry-org">{{institution}}</span>{{/if}}{{#if grade}}<span class="rs-edu-grade">{{grade}}</span>{{/if}}{{#if dates}}<span class="rs-entry-dates">{{dates}}</span>{{/if}}</p>{{/if}}
+{{#if meta}}<p class="rs-entry-meta">{{meta}}</p>{{/if}}
+{{#if description}}<p class="rs-entry-text">{{description}}</p>{{/if}}
+{{#if activities}}<p class="rs-entry-text rs-edu-activities">{{activities}}</p>{{/if}}
+</article>{{/each}}
+</div>
+</section>

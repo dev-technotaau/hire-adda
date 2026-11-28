@@ -115,7 +115,7 @@ const PLANS: CreatePlanInput[] = [
     highlight: true,
     badgeText: 'Most Popular',
     shortDescription:
-      'Match Coach, Instant Strong-Match Alerts, AI Resume Premium, Verified Badge, Profile Boost, Priority Support, Recruiter Contact & Call/WhatsApp HR',
+      'Match Coach, Instant Strong-Match Alerts, Premium Resume Builder, Verified Badge, Profile Boost, Priority Support, Recruiter Contact & Call/WhatsApp HR',
     status: PlanStatus.ACTIVE,
     isPublic: true,
     features: [
@@ -186,11 +186,62 @@ const PLANS: CreatePlanInput[] = [
         included: true,
         displayOrder: 7,
       },
+      // The career-stage features (27 Nov 2026; STAGE-FEATURES.md §9.1), by
+      // group, each checked by its own key (config/stage-features.ts). Live
+      // databases got these rows from migration 20261127160000.
       {
-        key: 'feature.candidate_ai_resume_premium',
-        label: 'AI Resume Premium',
+        key: 'feature.candidate_fresher_toolkit',
+        label: 'Fresher toolkit',
         description:
-          '4 premium resume templates (Modern, Executive, Minimal and Tech) beyond the free Classic one, each laid out from your profile.',
+          'The skills that open the most entry-level jobs near you, a project to prove each one with the resume line once done, your standing among freshers who applied, and interview prep for a first job with a "tell me about yourself" draft made from your profile.',
+        kind: PlanFeatureKind.BOOLEAN,
+        included: true,
+        displayOrder: 8,
+      },
+      {
+        key: 'feature.candidate_career_toolkit',
+        label: 'Career-move toolkit',
+        description:
+          "Each job's pay against your current CTC, the next-level roles you're one step from and the step that gets you there, and your standing among applicants with similar years.",
+        kind: PlanFeatureKind.BOOLEAN,
+        included: true,
+        displayOrder: 9,
+      },
+      {
+        key: 'feature.candidate_stage_alerts',
+        label: 'Stage alerts',
+        description:
+          'Alerts within the hour when a walk-in drive opens near you, a job takes your notice period, or a new job is open to your degree and batch. Your quiet hours still apply.',
+        kind: PlanFeatureKind.BOOLEAN,
+        included: true,
+        displayOrder: 11,
+      },
+      {
+        key: 'feature.candidate_pay_insights',
+        label: 'Pay insights',
+        description:
+          'What your role and level pay in your city and across India, by company size, and where your own pay sits, each from at least 20 jobs that state their pay.',
+        kind: PlanFeatureKind.BOOLEAN,
+        included: true,
+        displayOrder: 12,
+      },
+      {
+        key: 'feature.candidate_anonymous_profile',
+        label: 'Anonymous profile',
+        description:
+          'Employers see your experience and skills but not your name, photo, current company or contact details until you accept their request to connect. Employers you applied to see you as before.',
+        kind: PlanFeatureKind.BOOLEAN,
+        included: true,
+        displayOrder: 13,
+      },
+      {
+        // The resume builder's premium side (25 Nov 2026): 13 premium templates
+        // and the full design panel (services/resume-design.ts). Live
+        // databases got this wording from migration 20261125120000.
+        key: 'feature.candidate_ai_resume_premium',
+        label: 'Premium Resume Builder',
+        description:
+          'All 15 resume templates (13 premium designs beyond the 2 free ones) and full control in the resume builder: any colour, every font pairing, fine-tuned spacing, sidebar layouts, skill bars, hiding single entries, a title and summary for each resume, and up to 5 saved resume versions.',
         kind: PlanFeatureKind.BOOLEAN,
         included: true,
         displayOrder: 10,
@@ -830,14 +881,19 @@ const PLANS: CreatePlanInput[] = [
     slug: 'assisted-hiring',
     category: PlanCategory.EMPLOYER_ASSISTED_HIRING,
     billingCycle: PlanBillingCycle.ONE_TIME,
-    basePricePaise: 1_49_900, // ₹1 499
+    // Priced per quote since 27 Nov 2026 (docs/assisted-hiring-quotes/PLAN.md):
+    // the card asks for a quote, and each accepted offer is its own hidden
+    // plan in this category. The price stays as the old list price only.
+    basePricePaise: 1_49_900,
+    requiresQuote: true,
     currency: 'INR',
     gstRatePercent: 18,
     gstInclusive: true,
     hsnCode: '998314',
-    validityDays: 7,
+    validityDays: 5,
     displayOrder: 10,
-    shortDescription: 'Our team finds 4-5 matching CVs for your role',
+    shortDescription:
+      'Tell us the roles you are hiring for: we price it to your need and deliver matched candidates on Hire Adda',
     status: PlanStatus.ACTIVE,
     isPublic: true,
     features: [
@@ -857,24 +913,22 @@ const PLANS: CreatePlanInput[] = [
       },
       {
         key: 'feature.role_support',
-        label: '1 Job Role Hiring Support',
-        kind: PlanFeatureKind.COUNTABLE,
-        countableLimit: 1,
+        label: 'Any number of roles, each with its vacancies',
+        kind: PlanFeatureKind.BOOLEAN,
         included: true,
         displayOrder: 20,
       },
       {
         key: 'feature.post_setup_assist',
-        label: 'Job Post Setup Assistance',
+        label: 'Optional job post on Hire Adda (never required)',
         kind: PlanFeatureKind.BOOLEAN,
         included: true,
         displayOrder: 30,
       },
       {
         key: 'feature.matched_profiles',
-        label: '4 to 5 Matching Profile CVs on Email',
-        kind: PlanFeatureKind.COUNTABLE,
-        countableLimit: 5,
+        label: 'Matched candidates for every role: 3 per vacancy, at least 5 a role',
+        kind: PlanFeatureKind.BOOLEAN,
         included: true,
         displayOrder: 40,
       },
@@ -894,9 +948,9 @@ const PLANS: CreatePlanInput[] = [
       },
       {
         key: 'feature.assistance_validity',
-        label: '7 Days Assistance',
+        label: '5 Days Assistance',
         kind: PlanFeatureKind.COUNTABLE,
-        countableLimit: 7,
+        countableLimit: 5,
         included: true,
         displayOrder: 70,
       },

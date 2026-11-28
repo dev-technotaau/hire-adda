@@ -68,6 +68,11 @@ export const ROUTES = {
     ANALYTICS: '/candidate/analytics',
     PROFILE: '/candidate/profile',
     PROFILE_PREVIEW: '/candidate/profile/preview',
+    RESUME_BUILDER: '/candidate/resume-builder',
+    /** First-job interview prep (STAGE-FEATURES FP4) */
+    INTERVIEW_PREP: '/candidate/interview-prep',
+    /** Employers' requests to connect with an anonymous profile (EP4) */
+    CONNECT_REQUESTS: '/candidate/connect-requests',
     JOBS: '/candidate/jobs',
     JOB_DETAIL: (id: string) => `/candidate/jobs/${id}`,
     RECOMMENDATIONS: '/candidate/recommendations',
@@ -147,6 +152,8 @@ export const ROUTES = {
     USER_CANDIDATE_PROFILE: (id: string) => `/super-admin/users/${id}/candidate-profile`,
     USER_COMPANY_PROFILE: (id: string) => `/super-admin/users/${id}/company-profile`,
     RESUME_WATERMARK: '/super-admin/resume-watermark',
+    /** Career content and the career-stage features' settings */
+    CAREER_STAGE: '/super-admin/career-stage',
     CANDIDATE_DATA: '/super-admin/candidate-data',
     RESUME_INSIGHTS: '/super-admin/resume-insights',
     SEARCH_INSIGHTS: '/super-admin/search-insights',
@@ -279,6 +286,8 @@ export const ROUTES = {
     RESUME_CHECKOUT: (orderId: string) => `/billing/checkout/order/${orderId}`,
     UPGRADE: (planCode: string) => `/billing/upgrade/${planCode}`,
     QUOTE: '/billing/quote',
+    /** The Assisted Hiring quote (27 Nov 2026): public, guests and employers */
+    QUOTE_ASSISTED_HIRING: '/billing/quote/assisted-hiring',
     QUOTE_DETAIL: (id: string) => `/billing/quote/${id}`,
     CANCEL_SUBSCRIPTION: (subId: string) => `/billing/cancel?id=${encodeURIComponent(subId)}`,
   },
@@ -304,6 +313,9 @@ export const PUBLIC_ROUTES = [
   ROUTES.PUBLIC.SECURITY,
   ROUTES.PUBLIC.LEGAL,
   ROUTES.VENDORS_PUBLIC.LIST,
+  // The quote forms: public lead capture under /billing (27 Nov 2026)
+  ROUTES.BILLING.QUOTE,
+  ROUTES.BILLING.QUOTE_ASSISTED_HIRING,
   // Public job + company surfaces (Phase 21).
   ROUTES.PUBLIC.JOBS,
   ROUTES.PUBLIC.COMPANIES,

@@ -70,24 +70,32 @@ export const assistedHiringOpenedEmail = (args: {
   requestUrl: string;
   /** Opened by the team for the company (no order) */
   manual?: boolean;
-}): EmailTemplate => ({
-  subject: `Your Assisted Hiring request ${args.reference} is open: tell us about the role`,
-  html: emailLayout(
-    `
+  /** The roles it hires for (27 Nov 2026) */
+  roles?: number;
+}): EmailTemplate => {
+  const several = (args.roles ?? 1) > 1;
+  const about = several
+    ? `tell us about each of your ${args.roles} roles`
+    : 'tell us about the role';
+  return {
+    subject: `Your Assisted Hiring request ${args.reference} is open: ${about}`,
+    html: emailLayout(
+      `
     ${iconCircle('&#129309;', '#eff6ff')}
     ${heading('Your Assisted Hiring request is open')}
     ${subtitle(`Reference ${esc(args.reference)}${args.expiresAt ? ` · our commitment runs until ${esc(longDate(args.expiresAt))}` : ''}`)}
     ${greeting(esc(args.name))}
     ${paragraph(args.manual ? "Hire Adda's team has opened an Assisted Hiring request for your company." : 'Thank you for choosing Assisted Hiring. A Hire Adda specialist will take it from here.')}
-    ${paragraph('<strong>What happens next</strong><br>1. Tell us about the role: what it involves, the skills, location and budget.<br>2. Your specialist books a short call to scope it with you.<br>3. We source candidates and send you a shortlist of matching CVs.')}
-    ${button('Tell us about the role', args.requestUrl)}
-    ${smallText('The more detail you add, the better the matches. You can change the brief any time until we deliver.')}
+    ${paragraph(`<strong>What happens next</strong><br>1. ${several ? 'Fill in the brief for each role' : 'Tell us about the role'}: what it involves, the skills, education, experience, location and salary.<br>2. Your specialist books a short call to scope it with you.<br>3. We source and screen candidates and deliver them on Hire Adda, ${several ? 'role by role' : 'in batches'}.`)}
+    ${button(several ? 'Fill in the briefs' : 'Tell us about the role', args.requestUrl)}
+    ${smallText("The more detail you add, the better the matches. You can change a role's brief any time until its candidates are delivered.")}
     ${signature()}
   `,
-    `Reference ${args.reference}: tell us about the role.`
-  ),
-  text: `Your Assisted Hiring request ${args.reference} is open.${args.expiresAt ? ` Our commitment runs until ${longDate(args.expiresAt)}.` : ''}\n\nNext: tell us about the role, your specialist books a call, then we send you matching CVs.\n\nFill in the brief: ${args.requestUrl}`,
-});
+      `Reference ${args.reference}: ${about}.`
+    ),
+    text: `Your Assisted Hiring request ${args.reference} is open.${args.expiresAt ? ` Our commitment runs until ${longDate(args.expiresAt)}.` : ''}\n\nNext: ${about}, your specialist books a call, then we deliver matched candidates on Hire Adda.\n\nFill in the brief: ${args.requestUrl}`,
+  };
+};
 
 export const assistedHiringSpecialistEmail = (args: {
   name: string;
@@ -219,7 +227,23 @@ interface MatchedProfileRow {
   candidateLocation: string | null;
   notes: string | null;
   candidateSkills?: string[] | null;
+  /** Highest qualification (27 Nov 2026) */
+  qualification?: string | null;
+  /** Screening steps done (SCREENING_STEPS keys) */
+  screeningSteps?: string[] | null;
 }
+
+/** The screening steps, in words (assisted-hiring-roles.ts SCREENING_STEP_LABEL) */
+const SCREENING_WORDS: Record<string, string> = {
+  PHONE_SCREENED: 'Phone screened',
+  INTEREST_CONFIRMED: 'Interested in the role',
+  CTC_CONFIRMED: 'Salary expectation confirmed',
+  NOTICE_CONFIRMED: 'Notice period confirmed',
+  LOCATION_CONFIRMED: 'Location confirmed',
+  SKILLS_CHECKED: 'Key skills checked',
+  CV_CHECKED: 'CV details checked',
+  INTERVIEW_AVAILABLE: 'Available for interviews',
+};
 
 const profileCard = (p: MatchedProfileRow, link: string | null): string => {
   const meta = [p.candidateHeadline, p.candidateExperience, p.candidateLocation]
@@ -233,6 +257,17 @@ const profileCard = (p: MatchedProfileRow, link: string | null): string => {
         <td style="padding:14px 18px;background-color:#f8fafc;border-radius:10px;border-left:4px solid #10B981;">
           <p style="margin:0;font-size:15px;color:#0F172A;font-weight:700;">${esc(p.candidateName)}</p>
           ${meta ? `<p style="margin:4px 0 0 0;font-size:13px;color:#475569;">${meta}</p>` : ''}
+          ${p.qualification ? `<p style="margin:4px 0 0 0;font-size:13px;color:#475569;">${esc(p.qualification)}</p>` : ''}
+          ${
+            (p.screeningSteps ?? []).filter((s) => SCREENING_WORDS[s]).length
+              ? `<p style="margin:6px 0 0 0;font-size:12px;color:#047857;">${(
+                  p.screeningSteps ?? []
+                )
+                  .filter((s) => SCREENING_WORDS[s])
+                  .map((s) => `&#10003; ${SCREENING_WORDS[s]}`)
+                  .join(' &nbsp; ')}</p>`
+              : ''
+          }
           ${skills.length ? `<p style="margin:6px 0 0 0;font-size:12px;color:#64748b;">${skills.map((s) => esc(s)).join(' · ')}</p>` : ''}
           ${p.notes ? `<p style="margin:6px 0 0 0;font-size:13px;color:#4b5563;font-style:italic;">${multiline(p.notes)}</p>` : ''}
           ${link ? `<p style="margin:8px 0 0 0;"><a href="${esc(link)}" style="color:#2563EB;text-decoration:none;font-weight:600;">View profile and CV &rarr;</a></p>` : ''}
@@ -249,17 +284,30 @@ export const assistedHiringDeliveryEmail = (args: {
   recipientName?: string;
   roleTitle: string;
   profiles: MatchedProfileRow[];
+  /** A batch for several roles (27 Nov 2026): its profiles under each role */
+  roles?: Array<{ title: string; profiles: MatchedProfileRow[] }>;
   customMessage?: string;
   reference?: string;
   /** 2 and up: more profiles after the first shortlist */
   batch?: number;
   requestUrl?: string;
+  /** Not every role has all its candidates yet */
+  moreToCome?: boolean;
 }): EmailTemplate => {
   const n = args.profiles.length;
   const more = (args.batch ?? 1) > 1;
   const role = roleOf(args.roleTitle);
   const link = args.requestUrl ?? `${BRAND.url}/employer/assisted-hiring`;
-  const cards = args.profiles.map((p) => profileCard(p, link)).join('\n');
+  const groups = args.roles?.filter((g) => g.profiles.length) ?? [];
+  const cards =
+    groups.length > 1
+      ? groups
+          .map(
+            (g) =>
+              `<p style="margin:22px 0 4px 0;font-size:13px;font-weight:700;color:#0F172A;text-transform:uppercase;letter-spacing:0.4px;">${esc(g.title)} &middot; ${g.profiles.length}</p>\n${g.profiles.map((p) => profileCard(p, link)).join('\n')}`
+          )
+          .join('\n')
+      : args.profiles.map((p) => profileCard(p, link)).join('\n');
   return {
     subject: `${more ? `${n} more` : n} matching candidate${n === 1 ? '' : 's'} for ${role}${args.reference ? ` (${args.reference})` : ''}`,
     html: emailLayout(
@@ -270,20 +318,29 @@ export const assistedHiringDeliveryEmail = (args: {
       ${greeting(esc(args.recipientName ?? 'there'))}
       ${args.customMessage ? paragraph(multiline(args.customMessage)) : paragraph('Our team has reviewed your requirement and curated these candidates. Open each profile to download the CV and see how to reach them.')}
       ${cards}
+      ${args.moreToCome ? paragraph('More candidates are on the way: we will let you know as each batch is ready.') : ''}
       ${button('Review the shortlist', link)}
-      ${smallText('Tell us what you think of each candidate on the request page: it helps us if you want more profiles.')}
+      ${smallText('Tell us what you think of each candidate on the request page: it helps us if you want more profiles. You can also export them all as a spreadsheet, or their CVs as one ZIP.')}
       ${signature()}
     `,
       `${n} candidate${n === 1 ? '' : 's'} for ${role}.`
     ),
     text:
       `${more ? 'More' : 'Your'} ${n} matching candidate(s) for ${role}${args.reference ? ` (${args.reference})` : ''}:\n\n` +
-      args.profiles
-        .map(
-          (p) =>
-            `• ${p.candidateName}${p.candidateHeadline ? ` — ${p.candidateHeadline}` : ''}${p.candidateLocation ? ` (${p.candidateLocation})` : ''}`
-        )
-        .join('\n') +
+      (groups.length > 1
+        ? groups
+            .map(
+              (g) =>
+                `${g.title}:\n${g.profiles.map((p) => `• ${p.candidateName}${p.candidateHeadline ? ` — ${p.candidateHeadline}` : ''}${p.candidateLocation ? ` (${p.candidateLocation})` : ''}`).join('\n')}`
+            )
+            .join('\n\n')
+        : args.profiles
+            .map(
+              (p) =>
+                `• ${p.candidateName}${p.candidateHeadline ? ` — ${p.candidateHeadline}` : ''}${p.candidateLocation ? ` (${p.candidateLocation})` : ''}`
+            )
+            .join('\n')) +
+      `${args.moreToCome ? '\n\nMore candidates are on the way.' : ''}` +
       `\n\nReview the shortlist and download the CVs: ${link}`,
   };
 };
@@ -423,23 +480,32 @@ export const assistedHiringBriefNudgeEmail = (args: {
   reference: string;
   expiresAt: Date | null;
   requestUrl: string;
-}): EmailTemplate => ({
-  subject: `Tell us about the role so we can start sourcing (${args.reference})`,
-  html: emailLayout(
-    `
+  /** Roles whose brief is still missing (27 Nov 2026) */
+  rolesMissing?: number;
+}): EmailTemplate => {
+  const several = (args.rolesMissing ?? 1) > 1;
+  return {
+    subject: several
+      ? `Tell us about your ${args.rolesMissing} roles so we can start sourcing (${args.reference})`
+      : `Tell us about the role so we can start sourcing (${args.reference})`,
+    html: emailLayout(
+      `
     ${iconCircle('&#128221;', '#fff7ed')}
     ${heading("We're ready when you are")}
     ${subtitle(`Assisted Hiring · ${esc(args.reference)}`)}
     ${greeting(esc(args.name))}
-    ${paragraph("Your specialist is waiting for the role's details. A few lines on what the person will do, the skills, location and budget is enough to get going.")}
+    ${paragraph(several ? `Your specialist is waiting for the details of ${args.rolesMissing} of your roles. A few lines on each, what the person will do, the skills, location and salary, is enough to get going.` : "Your specialist is waiting for the role's details. A few lines on what the person will do, the skills, location and salary is enough to get going.")}
     ${args.expiresAt ? warningBox(`Your request runs until <strong>${esc(longDate(args.expiresAt))}</strong>.`) : ''}
-    ${button('Tell us about the role', args.requestUrl)}
+    ${button(several ? 'Fill in the briefs' : 'Tell us about the role', args.requestUrl)}
     ${signature()}
   `,
-    'A few lines about the role gets us going.'
-  ),
-  text: `Your specialist is waiting for the role's details for Assisted Hiring request ${args.reference}.${args.expiresAt ? ` It runs until ${longDate(args.expiresAt)}.` : ''}\n\nTell us about the role: ${args.requestUrl}`,
-});
+      several
+        ? 'A few lines about each role gets us going.'
+        : 'A few lines about the role gets us going.'
+    ),
+    text: `Your specialist is waiting for ${several ? `the details of ${args.rolesMissing} of your roles` : "the role's details"} for Assisted Hiring request ${args.reference}.${args.expiresAt ? ` It runs until ${longDate(args.expiresAt)}.` : ''}\n\nFill in the brief: ${args.requestUrl}`,
+  };
+};
 
 // ── To Hire Adda's team ───────────────────────────────────────────────
 

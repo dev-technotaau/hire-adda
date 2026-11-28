@@ -1,0 +1,12 @@
+<section class="rs-section rs-s-projects">
+<h2 class="rs-h"><span class="rs-h-text">{{title}}</span></h2>
+<div class="rs-body">
+{{#each items}}<article class="rs-entry rs-project{{#if condensed}} rs-condensed{{/if}}">
+<div class="rs-entry-head"><h3 class="rs-entry-title">{{name}}</h3>{{#if dates}}<span class="rs-entry-dates">{{dates}}</span>{{/if}}</div>
+{{#if (or meta dates)}}<p class="rs-entry-sub">{{#if meta}}<span class="rs-entry-org">{{meta}}</span>{{/if}}{{#if dates}}<span class="rs-entry-dates">{{dates}}</span>{{/if}}</p>{{/if}}
+{{#if description}}<p class="rs-entry-text">{{description}}</p>{{/if}}
+{{#if technologies}}<p class="rs-stack"><span class="rs-stack-label">Stack</span> {{#each technologies}}<span class="rs-tech">{{this}}{{#unless @last}}<span class="rs-comma">,</span>{{/unless}}</span> {{/each}}</p>{{/if}}
+{{#if url}}<p class="rs-entry-link"><a href="{{url}}">{{urlLabel}}</a></p>{{/if}}
+</article>{{/each}}
+</div>
+</section>

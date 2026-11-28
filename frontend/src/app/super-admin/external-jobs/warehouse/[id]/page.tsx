@@ -69,6 +69,7 @@ import {
 } from '@/components/super-admin/external-jobs/labels';
 import DatePicker from '@/components/ui/DatePicker';
 import Tooltip from '@/components/ui/Tooltip';
+import { DescriptionReadingSection } from '@/components/super-admin/external-jobs/DescriptionReading';
 
 const R = ROUTES.SUPER_ADMIN;
 
@@ -672,6 +673,7 @@ function JobTab({ d }: { d: RecordDetail }) {
           </p>
         )}
       </Section>
+      <DescriptionReadingSection d={d} />
       <Section title="Record">
         <KV
           cols={4}
@@ -765,29 +767,33 @@ function EditTab({ d, canEdit, canLock }: { d: RecordDetail; canEdit: boolean; c
         }
       >
         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-          {d.editableFields.map((f) => (
-            <Field
-              key={f}
-              label={
-                <span className="flex items-center gap-1">
-                  {FIELD_SPECS[f].label}
-                  {r.lockedFields.includes(f) && (
-                    <Lock className="h-3 w-3 text-[var(--text-muted)]" aria-label="Locked" />
-                  )}
-                </span>
-              }
-              className={
-                FIELD_SPECS[f].kind === 'longtext' ? 'md:col-span-2 lg:col-span-3' : undefined
-              }
-            >
-              <FieldInput
-                field={f}
-                text={texts[f] ?? ''}
-                disabled={!canEdit}
-                onChange={(t) => setTexts((x) => ({ ...x, [f]: t }))}
-              />
-            </Field>
-          ))}
+          {d.editableFields
+            .filter((f) => FIELD_SPECS[f])
+            .map((f) => (
+              <Field
+                key={f}
+                label={
+                  <span className="flex items-center gap-1">
+                    {FIELD_SPECS[f].label}
+                    {r.lockedFields.includes(f) && (
+                      <Lock className="h-3 w-3 text-[var(--text-muted)]" aria-label="Locked" />
+                    )}
+                  </span>
+                }
+                className={
+                  FIELD_SPECS[f].kind === 'longtext' || FIELD_SPECS[f].kind === 'enumlist'
+                    ? 'md:col-span-2 lg:col-span-3'
+                    : undefined
+                }
+              >
+                <FieldInput
+                  field={f}
+                  text={texts[f] ?? ''}
+                  disabled={!canEdit}
+                  onChange={(t) => setTexts((x) => ({ ...x, [f]: t }))}
+                />
+              </Field>
+            ))}
         </div>
       </Section>
 

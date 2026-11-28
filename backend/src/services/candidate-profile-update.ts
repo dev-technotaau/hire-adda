@@ -88,7 +88,7 @@ export function candidateProfileUpdate(
       update.noticePeriod = noticePeriodFromDays(value);
     } else if (column === 'openToWork' && typeof value === 'boolean') {
       update.openToWork = value ? OpenToWorkStatus.OPEN_TO_OFFERS : OpenToWorkStatus.NOT_LOOKING;
-    } else if (column === 'dob' || column === 'dateOfAvailability') {
+    } else if (column === 'dob' || column === 'dateOfAvailability' || column === 'lastWorkingDay') {
       if (value === null || value === '') {
         update[column] = null;
       } else {
@@ -119,5 +119,7 @@ export function candidateProfileUpdate(
       update[column] = value;
     }
   }
+  // No longer serving notice: its last working day goes with it (STAGE-FEATURES E4)
+  if (update.servingNoticePeriod === false) update.lastWorkingDay = null;
   return update as Prisma.CandidateProfileUpdateInput;
 }

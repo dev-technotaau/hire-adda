@@ -194,6 +194,7 @@ describe('candidates', () => {
     expect(Object.keys(counts).sort()).toEqual(
       [
         'applicationUpdates',
+        'connectRequestsPending',
         'myPlansExpiring',
         'myTicketsAwaitingReply',
         'myVerificationChanges',

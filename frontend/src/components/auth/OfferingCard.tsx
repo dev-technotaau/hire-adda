@@ -59,21 +59,21 @@ const ACCENTS: Record<
   },
   emerald: {
     tile: 'from-emerald-500 to-teal-600',
-    text: 'text-emerald-600',
+    text: 'text-emerald-700',
     hoverBorder: 'hover:border-emerald-400/70',
     glow: 'bg-emerald-400/25',
     bar: 'from-emerald-500 to-teal-600',
     wash: 'from-emerald-500/[0.07]',
-    badge: 'bg-emerald-600',
+    badge: 'bg-emerald-700',
   },
   amber: {
     tile: 'from-amber-500 to-orange-600',
-    text: 'text-amber-600',
+    text: 'text-amber-700',
     hoverBorder: 'hover:border-amber-400/70',
     glow: 'bg-amber-400/25',
     bar: 'from-amber-500 to-orange-600',
     wash: 'from-amber-500/[0.07]',
-    badge: 'bg-amber-600',
+    badge: 'bg-amber-700',
   },
 };
 

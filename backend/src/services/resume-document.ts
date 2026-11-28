@@ -8,14 +8,21 @@
  *
  * Two parts are the candidate's choice when they generate:
  * - `preferences` (on unless turned off): notice period, availability,
- *   preferred locations and roles, relocation, job types, work modes and work
- *   authorisation;
+ *   preferred locations and roles, relocation, job types, work modes, shift,
+ *   travel and work authorisation;
  * - `personal` (off unless turned on): date of birth, gender, marital status,
- *   nationality, hometown, driving licence.
+ *   nationality, hometown, driving licence, own vehicle, veteran status and
+ *   whether they hold a valid passport (its validity, never its number).
+ *
+ * The builder's design decides the rest (resume-design.ts): a second email
+ * or phone, pronouns, the full postal address and a career break are kept
+ * here and show only when the candidate turns them on.
  *
  * Never on a resume: salaries (current or expected), reservation category,
- * disability, passport details and references (other people's contact
- * details).
+ * disability, the passport's number, references (other people's contact
+ * details), the work status ("unemployed" says nothing a recruiter needs),
+ * companies the candidate blocked, and what the matching uses
+ * (match priorities, coordinates).
  *
  * Entries the profile editor saved half-filled (no title, no company) are
  * left out rather than printed empty. Experience and education are newest
@@ -45,7 +52,9 @@ export type ResumeLinkKind =
   | 'dribbble'
   | 'behance'
   | 'medium'
-  | 'youtube';
+  | 'youtube'
+  /** The profile's video resume (a link the candidate typed) */
+  | 'video';
 
 export interface ResumeLink {
   kind: ResumeLinkKind;
@@ -62,9 +71,23 @@ export interface ResumeData {
   email: string;
   phone: string;
   location: string;
+  /** A second email and phone (shown only when the design turns them on) */
+  altEmail?: string;
+  altPhone?: string;
+  /** "she/her" (shown only when the design turns it on) */
+  pronouns?: string;
+  /** The full postal address, for resumes that ask for one (shown only when turned on) */
+  address?: string;
+  /** "Caregiving: looking after a parent" (shown only when the design turns it on) */
+  careerBreak?: string;
   headline?: string;
   /** Total experience, in years */
   experienceYears?: number;
+  /**
+   * The career stage the candidate chose (27 Nov 2026; services/career-stage.ts).
+   * Left out when they chose none: the layout then reads their jobs.
+   */
+  careerStage?: 'FRESHER' | 'EXPERIENCED';
   linkedin?: string;
   portfolio?: string;
   github?: string;
@@ -77,17 +100,30 @@ export interface ResumeData {
     location?: string;
     employmentType?: string;
     industry?: string;
+    department?: string;
     teamSize?: number;
     reportingTo?: string;
     startDate: string;
     endDate: string;
     current?: boolean;
+    /**
+     * No end date, and not marked as the current job: it prints as "Present"
+     * (the resume checkup asks for the end date)
+     */
+    openEnded?: boolean;
     description: string;
     highlights?: string[];
   }>;
   education?: Array<{
     institution: string;
     degree: string;
+    /** Class 10 or 12 (a shorter resume puts these on one line, or leaves them off) */
+    school?: boolean;
+    /**
+     * How high a qualification it is (Class 10: 1 ... post-doctoral: 7; 3 when
+     * the profile doesn't say): a one-page resume keeps the highest ones
+     */
+    rank?: number;
     field?: string;
     specialization?: string;
     board?: string;
@@ -173,8 +209,21 @@ export interface ResumeData {
     membershipId?: string;
     description?: string;
   }>;
-  courses?: Array<{ name: string; provider?: string; date?: string; url?: string }>;
-  testScores?: Array<{ name: string; score: string; date?: string; description?: string }>;
+  courses?: Array<{
+    name: string;
+    provider?: string;
+    date?: string;
+    url?: string;
+    /** The study or job it was part of */
+    associatedWith?: string;
+  }>;
+  testScores?: Array<{
+    name: string;
+    score: string;
+    date?: string;
+    description?: string;
+    associatedWith?: string;
+  }>;
   languages?: Array<{
     language: string;
     /** BASIC, INTERMEDIATE, FLUENT, NATIVE (or typed text); empty when not given */
@@ -196,14 +245,29 @@ export interface ResumeProfile {
   /** The account's mobile number, used when the profile has no phone */
   mobileNumber?: string | null;
   headline?: string | null;
+  pronouns?: string | null;
   bio?: string | null;
   phone?: string | null;
+  alternatePhone?: string | null;
+  alternateEmail?: string | null;
   currentLocation?: string | null;
+  addressLine1?: string | null;
+  addressLine2?: string | null;
   city?: string | null;
   state?: string | null;
+  pincode?: string | null;
+  country?: string | null;
   experienceYears?: number | null;
+  /** FRESHER, or a level of experience: the career stage (services/career-stage.ts) */
+  experienceLevel?: string | null;
   currentRole?: string | null;
   currentCompany?: string | null;
+  currentIndustry?: string | null;
+  currentDepartment?: string | null;
+  videoResumeUrl?: string | null;
+  hasCareerBreak?: boolean | null;
+  careerBreakType?: string | null;
+  careerBreakReason?: string | null;
   linkedinProfile?: string | null;
   githubProfile?: string | null;
   portfolioUrl?: string | null;
@@ -243,6 +307,8 @@ export interface ResumeProfile {
   preferredWorkMode?: string[] | null;
   preferredRoleCategories?: string[] | null;
   preferredIndustries?: string[] | null;
+  preferredShift?: string | null;
+  travelWillingnessPercent?: number | null;
   visaStatus?: string | null;
   workPermitStatus?: string | null;
   // Personal
@@ -253,6 +319,12 @@ export interface ResumeProfile {
   hometown?: string | null;
   hasDrivingLicense?: boolean | null;
   drivingLicenseType?: string | null;
+  ownVehicle?: boolean | null;
+  vehicleTypes?: string[] | null;
+  isVeteran?: boolean | null;
+  /** Read only to say whether there is a passport: the number itself never prints */
+  passportNumber?: string | null;
+  passportExpiryDate?: Date | string | null;
 }
 
 // ── Reading the profile's free-form lists ──────────────────────────────
@@ -343,6 +415,28 @@ const LICENCE: Record<string, string> = {
   HEAVY_VEHICLE: 'Heavy vehicle',
 };
 
+const SHIFT: Record<string, string> = {
+  DAY: 'Day',
+  NIGHT: 'Night',
+  ROTATIONAL: 'Rotational',
+  FLEXIBLE: 'Flexible',
+};
+
+const VEHICLE: Record<string, string> = { BIKE: 'Bike', CAR: 'Car', SCOOTER: 'Scooter' };
+
+/** A career break's kind, as the profile form names it */
+const CAREER_BREAK: Record<string, string> = {
+  HEALTH: 'Health',
+  FAMILY: 'Family responsibilities',
+  HIGHER_EDUCATION: 'Higher education',
+  TRAVEL: 'Travel / sabbatical',
+  LAYOFF: 'Layoff / restructuring',
+  PERSONAL: 'Personal reasons',
+  CAREGIVING: 'Caregiving',
+  CAREER_TRANSITION: 'Career transition',
+  OTHER: '',
+};
+
 const EDUCATION_LEVEL: Record<string, string> = {
   TENTH: 'Class 10',
   TWELFTH: 'Class 12',
@@ -354,6 +448,17 @@ const EDUCATION_LEVEL: Record<string, string> = {
 };
 
 const GRADE: Record<string, string> = { PERCENTAGE: '%', CGPA: 'CGPA', GPA: 'GPA' };
+
+/** How high a qualification each level is (a one-page resume keeps the highest) */
+const EDUCATION_RANK: Record<string, number> = {
+  TENTH: 1,
+  TWELFTH: 2,
+  DIPLOMA: 3,
+  BACHELORS: 4,
+  MASTERS: 5,
+  PHD: 6,
+  POST_DOCTORAL: 7,
+};
 
 /** A school entry's board, by the code the form keeps in `degree` ('' says nothing). */
 const SCHOOL_BOARD: Record<string, string> = {
@@ -513,6 +618,7 @@ const LINK_FIELDS: Array<[ResumeLinkKind, keyof ResumeProfile]> = [
   ['behance', 'behanceProfile'],
   ['medium', 'mediumProfile'],
   ['youtube', 'youtubeChannel'],
+  ['video', 'videoResumeUrl'],
 ];
 
 /** A grade as people write it: "86%", "8.6 CGPA" (never "8.6 CGPA CGPA"). */
@@ -544,6 +650,21 @@ function dayText(v: unknown): string | undefined {
     'Dec',
   ];
   return `${ist.getUTCDate()} ${months[ist.getUTCMonth()]} ${ist.getUTCFullYear()}`;
+}
+
+/**
+ * Whether the candidate holds a passport, as a resume for work abroad says
+ * it: "Valid till Mar 2031" (nothing once it has expired), or "Yes" when
+ * only a number is on the profile. The number itself never prints.
+ */
+function passportText(profile: ResumeProfile): string | undefined {
+  const expiry = profile.passportExpiryDate ? new Date(profile.passportExpiryDate) : null;
+  if (expiry && !Number.isNaN(expiry.getTime())) {
+    if (expiry.getTime() <= Date.now()) return undefined;
+    const day = dayText(expiry);
+    return day ? `Valid till ${day.replace(/^\d+ /, '')}` : undefined;
+  }
+  return text(profile.passportNumber) ? 'Yes' : undefined;
 }
 
 const facts = (pairs: Array<[string, string | undefined]>): ResumeFact[] =>
@@ -580,12 +701,17 @@ export function resumeDataFromProfile(
           company: company ?? '',
           location: text(e.location, 120),
           employmentType: mapped(EMPLOYMENT, e.employmentType),
-          industry: text(e.industry, 120),
+          // The current role takes the profile's industry and department when it names none
+          industry:
+            text(e.industry, 120) ?? (current ? text(profile.currentIndustry, 120) : undefined),
+          department:
+            text(e.department, 120) ?? (current ? text(profile.currentDepartment, 120) : undefined),
           teamSize: positive(e.teamSize),
           reportingTo: text(e.reportingTo, 120),
           startDate: text(e.startDate, 40) ?? '',
           endDate: current ? 'Present' : (text(e.endDate, 40) ?? 'Present'),
           current: current || !text(e.endDate),
+          openEnded: !current && !text(e.endDate) ? true : undefined,
           description: text(e.description) ?? '',
           highlights: words(e.keyAchievements).length ? words(e.keyAchievements) : undefined,
         };
@@ -614,6 +740,8 @@ export function resumeDataFromProfile(
         return {
           institution: institution ?? '',
           degree: degree ?? '',
+          school: school ? true : undefined,
+          rank: EDUCATION_RANK[String(e.educationLevel ?? '')] ?? 3,
           field,
           specialization: specialization && specialization !== field ? specialization : undefined,
           board: school ? school.board : text(e.boardState, 120),
@@ -780,6 +908,7 @@ export function resumeDataFromProfile(
         provider: text(c.provider, 160),
         date: text(c.completionDate, 40),
         url: safeUrl(c.url),
+        associatedWith: text(c.associatedWith, 160),
       };
     })
     .filter((c): c is NonNullable<typeof c> => c !== null);
@@ -789,7 +918,13 @@ export function resumeDataFromProfile(
       const name = text(t.testName, 120) ?? text(t.name, 120);
       const score = text(t.score, 60);
       if (!name || !score) return null;
-      return { name, score, date: text(t.dateOfExam, 40), description: text(t.description) };
+      return {
+        name,
+        score,
+        date: text(t.dateOfExam, 40),
+        description: text(t.description),
+        associatedWith: text(t.associatedWith, 160),
+      };
     })
     .filter((t): t is NonNullable<typeof t> => t !== null);
 
@@ -850,6 +985,16 @@ export function resumeDataFromProfile(
             .filter(Boolean)
             .join(', ') || undefined,
         ],
+        ['Preferred shift', mapped(SHIFT, profile.preferredShift)],
+        [
+          'Willing to travel',
+          // 0 is "not chosen" on the form as much as "no travel": said only when above it
+          profile.travelWillingnessPercent && profile.travelWillingnessPercent > 0
+            ? profile.travelWillingnessPercent >= 100
+              ? 'Any amount'
+              : `Up to ${Math.round(profile.travelWillingnessPercent)}% of the time`
+            : undefined,
+        ],
         ['Roles of interest', words(profile.preferredRoleCategories).join(', ') || undefined],
         ['Industries of interest', words(profile.preferredIndustries).join(', ') || undefined],
         ['Visa status', text(profile.visaStatus, 120)],
@@ -882,8 +1027,40 @@ export function resumeDataFromProfile(
               ? 'Yes'
               : undefined,
         ],
+        [
+          'Own vehicle',
+          profile.ownVehicle
+            ? (profile.vehicleTypes ?? [])
+                .map((v) => mapped(VEHICLE, v))
+                .filter(Boolean)
+                .join(', ') || 'Yes'
+            : undefined,
+        ],
+        ['Passport', passportText(profile)],
+        ['Veteran', profile.isVeteran ? 'Ex-serviceman (armed forces)' : undefined],
       ])
     : [];
+
+  // Kept for the design to show when the candidate turns them on. An address
+  // is a street line at least (the city alone is the location)
+  const street = [text(profile.addressLine1, 160), text(profile.addressLine2, 160)];
+  const address = street.some(Boolean)
+    ? [
+        ...street,
+        text(profile.city, 80),
+        [text(profile.state, 80), text(profile.pincode, 12)].filter(Boolean).join(' ') || undefined,
+        text(profile.country, 60),
+      ]
+        .filter(Boolean)
+        .join(', ')
+    : '';
+  const breakKind = mapped(CAREER_BREAK, profile.careerBreakType);
+  const breakReason = text(profile.careerBreakReason, 300);
+  const careerBreak = profile.hasCareerBreak
+    ? [breakKind, breakReason].filter(Boolean).join(': ') || 'Yes'
+    : undefined;
+  const altEmail = text(profile.alternateEmail, 160);
+  const altPhone = text(profile.alternatePhone, 40);
 
   const currentHeadline =
     text(profile.currentRole) && text(profile.currentCompany)
@@ -892,13 +1069,26 @@ export function resumeDataFromProfile(
 
   const some = <T>(list: T[]) => (list.length ? list : undefined);
 
+  const email = profile.user.email;
+  const phone = text(profile.phone, 40) ?? text(profile.mobileNumber, 40) ?? '';
+
   return {
     fullName,
-    email: profile.user.email,
-    phone: text(profile.phone, 40) ?? text(profile.mobileNumber, 40) ?? '',
+    email,
+    phone,
     location,
+    // A second email or phone only when it isn't the first again
+    altEmail: altEmail && altEmail.toLowerCase() !== email.toLowerCase() ? altEmail : undefined,
+    altPhone:
+      altPhone && altPhone.replace(/\D/g, '') !== phone.replace(/\D/g, '') ? altPhone : undefined,
+    pronouns: text(profile.pronouns, 30),
+    address: address || undefined,
+    careerBreak,
     headline: text(profile.headline, 200) ?? currentHeadline,
     experienceYears: positive(profile.experienceYears),
+    ...(profile.experienceLevel
+      ? { careerStage: profile.experienceLevel === 'FRESHER' ? 'FRESHER' : 'EXPERIENCED' }
+      : {}),
     linkedin: links.find((l) => l.kind === 'linkedin')?.url,
     github: links.find((l) => l.kind === 'github')?.url,
     portfolio: links.find((l) => l.kind === 'portfolio')?.url,

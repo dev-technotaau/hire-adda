@@ -215,7 +215,12 @@ export const getCloseFits = async (
         };
       })
       .filter((item): item is NonNullable<typeof item> => item !== null);
-    res.status(200).json({ status: 'success', data: { items, total: fits.length } });
+    // Anonymous candidates the employer may not see: the stand-in (anonymous-profile.service.ts)
+    const { withIdentityMask } = await import('../services/anonymous-profile.service');
+    res.status(200).json({
+      status: 'success',
+      data: { items: await withIdentityMask(req.user.id, items), total: fits.length },
+    });
   } catch (error) {
     next(error);
   }

@@ -1,3 +1,4 @@
+import type { AnonymousRowFields } from './anonymous-profile';
 /**
  * A candidate's fit for a job, as the match engine scores it (backend
  * matching/score.ts, 19 Nov 2026). The same score on both sides: the
@@ -135,6 +136,8 @@ export interface CoachStep {
   projected: number | null;
   gain: number;
   section?: ProfileSection;
+  /** The field in that section to bring into view (the career stage) */
+  focus?: string;
   /** A page that helps with a gap */
   action?: { label: string; href: string };
 }
@@ -176,6 +179,25 @@ export interface ApplicantStanding {
   band: StandingBand | null;
   /** Too few scored applicants yet to say */
   tooFew: boolean;
+  /**
+   * Among applicants at their stage (STAGE-FEATURES FP3, EP3): freshers among
+   * freshers, the rest among similar years; with their stage's toolkit
+   */
+  peers?: { label: string; band: StandingBand | null; tooFew: boolean };
+}
+
+/** Candidate Premium's matching for their career stage (FP1, EP2) */
+export interface StageCoach {
+  /** Switched on for the site (Super Admin → Career Stage → Settings) */
+  enabled?: boolean;
+  stage: 'FRESHER' | 'EXPERIENCED';
+  locked: boolean;
+  fresherSkills: (SkillGapReport & { city: string | null }) | null;
+  nextLevel:
+    | (SkillGapReport & {
+        band: { label: 'JUNIOR' | 'MID' | 'SENIOR' | 'LEAD'; min: number; max: number | null };
+      })
+    | null;
 }
 
 /** A job page's coach answer: the match, and the coach (Premium) or its preview. */
@@ -366,7 +388,7 @@ export interface EmployerCoachMeta {
 }
 
 /** A close fit: someone one change to the job lifts to a good match. */
-export interface CloseFitCandidate {
+export interface CloseFitCandidate extends AnonymousRowFields {
   id: string;
   userId: string;
   headline: string | null;

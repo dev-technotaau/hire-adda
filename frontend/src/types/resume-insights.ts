@@ -36,8 +36,25 @@ export interface TemplateUsage {
   used: number;
 }
 
+export interface ResumeDesignChoice {
+  value: string;
+  count: number;
+}
+
 export interface ResumeInsightsSummary {
   range: { from: string; to: string };
+  /** The design choices behind the resumes made (recorded from 25 Nov 2026) */
+  design?: {
+    total: number;
+    fonts: ResumeDesignChoice[];
+    densities: ResumeDesignChoice[];
+    /** Full, focused, brief or one page (26 Nov 2026) */
+    lengths?: Array<{ value: string; count: number }>;
+    accents: ResumeDesignChoice[];
+    pageSizes: ResumeDesignChoice[];
+    withPhoto: number;
+    premiumFeatures: ResumeDesignChoice[];
+  };
   builder: {
     generated: number;
     generators: number;

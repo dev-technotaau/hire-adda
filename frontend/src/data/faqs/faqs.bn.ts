@@ -134,7 +134,7 @@ const BN_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'candidate-premium-benefits': {
     question: 'Candidate Premium (₹199) এ কী অন্তর্ভুক্ত আছে?',
     answer:
-      'Candidate Premium ₹199 (এককালীন), 30 দিনের জন্য। এতে আছে এমন matching যা আপনাকে বোঝে: প্রতিটি job-এ Match Coach (আপনার প্রোফাইলের সাথে প্রতিটি requirement যাচাই, আপনার match কেন কম, কোন steps তা বাড়াবে এবং প্রতিটিতে score কত হবে, apply করবেন কিনা, আর একটি তৈরি application note), ভালো match থেকে এক step দূরের jobs, আপনার target role-এর skill gaps, প্রতিটি list-এ আপনার priorities, match এবং যেসব job-এর জন্য আপনি qualify করেন সেই অনুযায়ী search, এবং একটি job-এর applicants-এর মধ্যে আপনার অবস্থান। সবার আগে খবর: 70% বা তার বেশি fit হওয়া jobs সঙ্গে সঙ্গে app, push, email ও WhatsApp-এ (দিনে 3টি পর্যন্ত, quiet hours মেনে)। সবার আগে চোখে পড়ুন: recruiter searches-এ Top Visibility, employers-এর lists-এ সমান fit-দের আগে, 7 দিনের Profile Boost এবং Verified Badge (ID verify হলে)। AI Resume Premium (4টি premium templates) ও মাসে 5টি AI resume parses, আর যাঁরা hiring করছেন তাঁদের সাথে সরাসরি যোগাযোগ: shortlist হলে recruiter-এর contact, যেসব job-এ সুবিধাটি আছে সেখানে Call বা WhatsApp HR, এবং Priority WhatsApp সাপোর্ট।',
+      'Candidate Premium ₹199 (এককালীন), 30 দিনের জন্য। এতে আছে এমন matching যা আপনাকে বোঝে: প্রতিটি job-এ Match Coach (আপনার প্রোফাইলের সাথে প্রতিটি requirement যাচাই, আপনার match কেন কম, কোন steps তা বাড়াবে এবং প্রতিটিতে score কত হবে, apply করবেন কিনা, আর একটি তৈরি application note), ভালো match থেকে এক step দূরের jobs, আপনার target role-এর skill gaps, প্রতিটি list-এ আপনার priorities, match এবং যেসব job-এর জন্য আপনি qualify করেন সেই অনুযায়ী search, এবং একটি job-এর applicants-এর মধ্যে আপনার অবস্থান। সবার আগে খবর: 70% বা তার বেশি fit হওয়া jobs সঙ্গে সঙ্গে app, push, email ও WhatsApp-এ (দিনে 3টি পর্যন্ত, quiet hours মেনে)। সবার আগে চোখে পড়ুন: recruiter searches-এ Top Visibility, employers-এর lists-এ সমান fit-দের আগে, 7 দিনের Profile Boost এবং Verified Badge (ID verify হলে)। Premium Resume Builder (সব 15টি templates ও পুরো design control) ও মাসে 5টি AI resume parses, আর যাঁরা hiring করছেন তাঁদের সাথে সরাসরি যোগাযোগ: shortlist হলে recruiter-এর contact, যেসব job-এ সুবিধাটি আছে সেখানে Call বা WhatsApp HR, এবং Priority WhatsApp সাপোর্ট।',
   },
   'candidate-applications-track': {
     question: 'আমার applications কীভাবে track করব?',
@@ -164,7 +164,7 @@ const BN_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
   'candidate-resume-templates': {
     question: 'Candidate Premium কোন resume templates অন্তর্ভুক্ত করে?',
     answer:
-      'Premium free Classic template-এর বাইরে 4টি premium templates unlock করে: Modern, Executive, Minimal এবং Tech। প্রতিটি template আপনার existing profile data থেকে নিজে থেকেই তৈরি হয় — কোন re-typing নেই। কেনার আগে সমস্ত 5টি (1 free + 4 premium) preview করতে পারেন; non-premium users premium previews-এ একটি watermark দেখেন।',
+      'Resume Builder-এ 15টি templates আছে: Classic ও Slate free, আর Premium বাকি 13টি unlock করে: Executive, Modern, Minimal, Tech, Horizon, Duo, Campus, Studio, Chronicle, Scholar, Metro, Vertex এবং Prestige। প্রতিটি template আপনার existing profile data থেকে নিজে থেকেই তৈরি হয় — কোন re-typing নেই — আর live preview-এ আপনি নিজের resume-ই দেখেন। Free-তে পাবেন 8টি colours, 3টি font pairings এবং spacing, page size, বড় profile-এর কতটা ছাপা হবে (এক page পর্যন্ত), page numbers, photo, contact details ও sections-এর control; Premium-এ যেকোনো colour, সব font pairings, fine-tuned spacing, sidebar layouts, skill bars, আলাদা entries লুকানো, প্রতিটি resume-এর নিজস্ব title ও summary, আর 5টি পর্যন্ত saved versions। প্রতিটি Premium template ও option আগে preview-এ চেষ্টা করে দেখতে পারেন; সেগুলো দিয়ে PDF download করতে Premium লাগবে।',
   },
   'candidate-saved-jobs': {
     question: 'Saved jobs কীভাবে কাজ করে?',
@@ -227,9 +227,9 @@ const BN_TRANSLATIONS: Record<string, { question: string; answer: string }> = {
       'হ্যাঁ — Dashboard → Team থেকে teammates invite করুন। CV Enterprise plans multi-seat sharing অন্তর্ভুক্ত করে: invitees RECRUITER বা ADMIN team members হন এবং company-র shared CV-unlock + search-result quota pool থেকে consume করেন। Lower-tier plans (Standard, Premium, CV Lite, CV Pro) single-seat only। Owner যেকোনো সময় ownership transfer করতে পারেন বা seats revoke করতে পারেন।',
   },
   'employer-assisted-hiring': {
-    question: 'Assisted Hiring (₹1499) কীভাবে কাজ করে?',
+    question: 'Assisted Hiring কীভাবে কাজ করে এবং এর দাম কত?',
     answer:
-      '₹1499 pay → আমাদের specialist এক business day-এর মধ্যে আপনাকে call করে role scope করতে → আমরা 4-5 matching CVs source করি এবং 7 দিনের মধ্যে আপনাকে email করি। আপনি নিজে candidates-দের contact এবং interview করেন; আমরা matching legwork করি। প্রতিটি plan একটি job role cover করে। Dashboard → Assisted Hiring-এ Pending → Call Scheduled → Sourcing → Delivered status updates সহ progress track করুন।',
+      'Assisted Hiring-এর দাম আপনার requirement অনুযায়ী ঠিক হয়। Quote form-এ (Pricing → Assisted Hiring → Get a quote) জানান আপনি কোন roles-এর জন্য hiring করছেন: প্রতিটি role-এর vacancies, level ও salary band, location ও কাজের ধরন, এবং কবে লোক দরকার। আমাদের specialist সাধারণত 24 ঘণ্টার মধ্যে একটি custom offer পাঠান, যাতে দাম এবং প্রতিটি role-এর জন্য প্রতিশ্রুত matched candidates থাকে (সাধারণত প্রতি vacancy-তে 3 জন, প্রতি role-এ অন্তত 5 জন)। Offer-এর তারিখের আগে accept করে pay করুন, তারপর প্রতিটি role-এর brief দিন এবং call-এর সময় বেছে নিন। আমরা Hire Adda ও তার বাইরে থেকে candidates source ও screen করে Hire Adda-তে batch-এ deliver করি: প্রতিটি CV দেখুন ও download করুন, feedback দিন, সবাইকে spreadsheet-এ বা সব CV একটি ZIP-এ export করুন, এবং প্রতিটি role-এর জন্য একবার আরও candidates চাইতে পারেন। কোনো job post লাগে না। Service default হিসেবে payment থেকে 5 দিন চলে, এবং আপনার specialist তা বাড়াতে পারেন। Dashboard → Assisted Hiring-এ সব track করুন।',
   },
   'employer-urgent-badge': {
     question: 'Urgent Hiring Badge কীভাবে কাজ করে?',

@@ -1,9 +1,27 @@
 import type { Request, Response, NextFunction } from 'express';
+import { QuoteKind, type QuoteRequestStatus } from '@prisma/client';
 import * as QuoteService from '../services/quote.service';
 import { success, created, noContent } from '../utils/response';
 import { commitIdempotency } from '../middleware/idempotency-key';
 import { billingUserIdOf } from '../middleware/billing-account';
 import { trackServerEvent } from '../tracking/ingest';
+import {
+  offerRolesSchema,
+  type AssistedHiringRequirements,
+  type OfferRole,
+} from '../services/assisted-hiring-roles';
+
+/** The Assisted Hiring quote form (routes/quote.routes.ts assistedHiringSubmitSchema) */
+interface AssistedHiringSubmitBody extends AssistedHiringRequirements {
+  companyName: string;
+  contactPerson: string;
+  designation?: string;
+  email: string;
+  phone: string;
+  employeeRange?: string;
+  budgetRange?: string;
+  additionalNotes?: string;
+}
 
 interface SubmitBody {
   companyName: string;
@@ -38,12 +56,28 @@ interface CreateOfferBody {
   internalNote?: string;
   features?: Record<string, unknown>;
   resources?: Record<string, unknown>;
+  /** Assisted Hiring (27 Nov 2026): the roles it sells */
+  hiringRoles?: OfferRole[];
   expiresAt?: string;
 }
 
 // =====================================================================
 // User-facing
 // =====================================================================
+
+/**
+ * The account a quote goes on: none for a guest (the public pricing page),
+ * the company's owner for a team member, else the caller.
+ */
+async function quoteAccountOf(req: Request): Promise<string | null> {
+  if (!req.user) return null;
+  const { companyOwnerIdOf, getEmployerContext } =
+    await import('../services/employer-context.service');
+  return companyOwnerIdOf(
+    req.user.role === 'EMPLOYER' ? await getEmployerContext(req.user.id) : null,
+    req.user.id
+  );
+}
 
 export const submitQuote = async (
   req: Request<unknown, unknown, SubmitBody>,
@@ -55,16 +89,8 @@ export const submitQuote = async (
       // Guests submit from the public pricing page (req.user is undefined);
       // authenticated callers attach their id.
       // A team member asks on the company's account (its owner's)
-      userId: req.user
-        ? (await import('../services/employer-context.service')).companyOwnerIdOf(
-            req.user.role === 'EMPLOYER'
-              ? await (
-                  await import('../services/employer-context.service')
-                ).getEmployerContext(req.user.id)
-              : null,
-            req.user.id
-          )
-        : null,
+      userId: await quoteAccountOf(req as Request),
+      submittedById: req.user?.id ?? null,
       companyName: req.body.companyName,
       contactPerson: req.body.contactPerson,
       designation: req.body.designation,
@@ -99,13 +125,66 @@ export const submitQuote = async (
   }
 };
 
-export const listMyQuotes = async (
-  req: Request,
+/**
+ * The Assisted Hiring quote form (27 Nov 2026): the contact details, the
+ * roles and the timeline. Guests and signed-in employers, as the CV one.
+ */
+export const submitAssistedHiringQuote = async (
+  req: Request<unknown, unknown, AssistedHiringSubmitBody>,
   res: Response,
   next: NextFunction
 ): Promise<void> => {
   try {
-    const quotes = await QuoteService.listQuotesForUser(billingUserIdOf(req));
+    const { roles, hiringTimeline, industry, companyWebsite, companyCity } = req.body;
+    const quote = await QuoteService.submitQuote({
+      kind: QuoteKind.ASSISTED_HIRING,
+      userId: await quoteAccountOf(req as Request),
+      submittedById: req.user?.id ?? null,
+      requirements: { roles, hiringTimeline, industry, companyWebsite, companyCity },
+      companyName: req.body.companyName,
+      contactPerson: req.body.contactPerson,
+      designation: req.body.designation,
+      email: req.body.email,
+      phone: req.body.phone,
+      employeeRange: req.body.employeeRange,
+      budgetRange: req.body.budgetRange,
+      additionalNotes: req.body.additionalNotes,
+      ipAddress: req.ip,
+      userAgent: req.get('user-agent') ?? undefined,
+    });
+    // Conversion: a lead from the Assisted Hiring quote form (src/tracking)
+    void trackServerEvent(
+      req.user?.id ?? null,
+      { name: 'generate_lead', params: { kind: 'assisted_hiring_quote' } },
+      { subject: 'quote', dedupeKey: `generate_lead:quote:${quote.id}` }
+    );
+    const body = {
+      success: true as const,
+      data: {
+        id: quote.id,
+        status: quote.status,
+        kind: quote.kind,
+        slaDueAt: quote.slaDueAt,
+      },
+      message: 'Quote received — our team will send you an offer within 24 hours',
+    };
+    await commitIdempotency(req as Request, 201, body);
+    res.status(201).json(body);
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const listMyQuotes = async (
+  req: Request<unknown, unknown, unknown, { kind?: QuoteKind }>,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const quotes = await QuoteService.listQuotesForUser(
+      billingUserIdOf(req as Request),
+      req.query.kind
+    );
     success(res, quotes, 'Quotes fetched');
   } catch (err) {
     next(err);
@@ -165,17 +244,8 @@ export const listQuotesAdmin = async (
     unknown,
     unknown,
     {
-      status?: QuoteService.SubmitQuoteInput extends never
-        ? never
-        :
-            | 'NEW'
-            | 'IN_REVIEW'
-            | 'CONTACTED'
-            | 'NEGOTIATING'
-            | 'ACCEPTED'
-            | 'REJECTED'
-            | 'CONVERTED'
-            | 'WITHDRAWN';
+      status?: QuoteRequestStatus;
+      kind?: QuoteKind;
       search?: string;
       page?: number;
       limit?: number;
@@ -187,6 +257,7 @@ export const listQuotesAdmin = async (
   try {
     const result = await QuoteService.listQuotesAdmin({
       status: req.query.status,
+      kind: req.query.kind,
       search: req.query.search,
       page: req.query.page,
       limit: req.query.limit,
@@ -317,6 +388,33 @@ export const offerFeatures = async (
   }
 };
 
+/**
+ * What an Assisted Hiring offer's plan would include (27 Nov 2026): the same
+ * list the plan is made with, for the offer modal's summary
+ */
+export const assistedHiringOfferFeatures = async (
+  req: Request<unknown, unknown, unknown, { roles?: unknown; validityDays?: number }>,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    // The route parsed the roles; a raw string is read the same way
+    const raw = req.query.roles;
+    const roles = offerRolesSchema.parse(typeof raw === 'string' ? JSON.parse(raw) : raw);
+    const features = await QuoteService.assistedHiringOfferFeatures({
+      roles,
+      validityDays: Number(req.query.validityDays ?? 5),
+    });
+    success(
+      res,
+      features.map((f) => f.label),
+      'Offer features'
+    );
+  } catch (err) {
+    next(err);
+  }
+};
+
 /** Withdraw an offer the customer could still accept (23 Nov 2026) */
 export const withdrawOffer = async (
   req: Request<{ offerId: string }, unknown, { reason?: string }>,
@@ -373,6 +471,7 @@ export const createOffer = async (
       internalNote: req.body.internalNote,
       features: req.body.features as never,
       resources: req.body.resources as never,
+      hiringRoles: req.body.hiringRoles,
       expiresAt: req.body.expiresAt ? new Date(req.body.expiresAt) : null,
       createdById: req.user!.id,
     });

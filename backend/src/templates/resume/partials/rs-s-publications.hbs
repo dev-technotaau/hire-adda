@@ -1,0 +1,6 @@
+<section class="rs-section rs-s-publications">
+<h2 class="rs-h"><span class="rs-h-text">{{title}}</span></h2>
+<div class="rs-body">
+<ol class="rs-items rs-pubs">{{#each items}}<li class="rs-item"><p class="rs-item-title">{{title}}</p>{{#if meta}}<p class="rs-item-sub"><span>{{meta}}</span></p>{{/if}}{{#if authors}}<p class="rs-item-meta">{{authors}}</p>{{/if}}{{#if description}}<p class="rs-item-text">{{description}}</p>{{/if}}{{#if url}}<p class="rs-item-link"><a href="{{url}}">{{urlLabel}}</a></p>{{/if}}</li>{{/each}}</ol>
+</div>
+</section>

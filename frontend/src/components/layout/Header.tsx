@@ -126,7 +126,7 @@ const serviceMenuGroups: ServiceMenuGroup[] = [
       },
       {
         label: 'Assisted Hiring',
-        sublabel: 'Our team sources matching CVs for your role',
+        sublabel: 'Our specialists find and screen candidates for your roles',
         href: `${ROUTES.BILLING.PRICING_EMPLOYER}#employer_assisted_hiring`,
         icon: Headphones,
       },

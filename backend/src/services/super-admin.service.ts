@@ -671,6 +671,9 @@ class SuperAdminService {
         prisma.user.update({ where: { id: userId }, data: { avatar: avatarUrl } }),
         prisma.candidateProfile.update({ where: { userId }, data: { profileImage: avatarUrl } }),
       ]);
+      // A photo is one of the profile's extras
+      const { refreshProfileCompletenessLater } = await import('./profile-completeness');
+      refreshProfileCompletenessLater(userId);
     } else {
       await prisma.user.update({ where: { id: userId }, data: { avatar: avatarUrl } });
     }
@@ -699,6 +702,8 @@ class SuperAdminService {
         prisma.user.update({ where: { id: userId }, data: { avatar: null } }),
         prisma.candidateProfile.update({ where: { userId }, data: { profileImage: null } }),
       ]);
+      const { refreshProfileCompletenessLater } = await import('./profile-completeness');
+      refreshProfileCompletenessLater(userId);
     } else {
       await prisma.user.update({ where: { id: userId }, data: { avatar: null } });
     }

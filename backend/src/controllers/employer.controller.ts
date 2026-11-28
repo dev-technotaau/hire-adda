@@ -739,6 +739,17 @@ export const bulkExportResumes = async (
     // unlimited-unlock plan. (The old check also accepted free saves, and
     // its saved lookup compared employerId against the company id while
     // saves store the user id — a dead branch.)
+    // An anonymous candidate's resume names them: only once they accept a
+    // request to connect (anonymous-profile.service.ts)
+    const { identityHiddenFrom } = await import('../services/anonymous-profile.service');
+    const anonymous = await identityHiddenFrom(req.user.id, exportable);
+    if (anonymous.size > 0) {
+      throw new AppError(
+        `${anonymous.size} of these candidates are anonymous. Ask them to connect first: once they accept, you can export their resumes.`,
+        409,
+        'ANONYMOUS_CANDIDATE'
+      );
+    }
     const { getContactVisibilitySet } = await import('../services/cv-unlock.service');
     const { all, visible } = await getContactVisibilitySet(req.user.id, exportable);
     const unauthorizedIds = all ? [] : exportable.filter((id: string) => !visible.has(id));
@@ -901,8 +912,11 @@ export const getSimilarCandidates = async (
       (r) => r.userId,
       (n) => `Similar candidates — ${n} new result(s) charged`
     );
-    const candidates = (await visibility.withContactPaywall(req.user.id, metered)).map(
-      visibility.toCandidateCard
+    // Anonymous candidates the employer may not see: the stand-in (anonymous-profile.service.ts)
+    const { withIdentityMask } = await import('../services/anonymous-profile.service');
+    const candidates = await withIdentityMask(
+      req.user.id,
+      (await visibility.withContactPaywall(req.user.id, metered)).map(visibility.toCandidateCard)
     );
     // Each one's best match among the company's live jobs, and the job, as on
     // search results (matching/engine.ts, 20 Nov 2026). Best-effort

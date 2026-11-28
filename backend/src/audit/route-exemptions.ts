@@ -12,6 +12,14 @@
  * Keyed by the file under routes/, then 'METHOD path' as the router declares it.
  */
 export const ROUTE_EXEMPTIONS: Record<string, Record<string, string>> = {
+  'candidate.routes.ts': {
+    'POST /me/resume/preview':
+      "Renders the candidate's own resume as HTML for the resume builder's live preview; changes nothing",
+    'POST /me/resume/gallery':
+      "Renders the candidate's own resume in every template for the builder's gallery; changes nothing",
+    'PUT /me/resume/designs/:id':
+      "The resume builder saves a candidate's design choices (colour, fonts, sections) a moment after each change; creating and deleting versions and making PDFs are audited",
+  },
   'admin.routes.ts': {
     'POST /locks': 'Edit lock taken while an admin has a record open; the edit itself is audited',
     'POST /locks/heartbeat': 'Edit lock heartbeat, every few seconds while a record is open',

@@ -1,0 +1,7 @@
+<article class="rs-entry{{#if inGroup}} rs-entry-role{{/if}}{{#if current}} rs-current{{/if}}{{#if condensed}} rs-condensed{{/if}}">
+<div class="rs-entry-head"><h3 class="rs-entry-title">{{title}}</h3>{{#if dates}}<span class="rs-entry-dates">{{dates}}</span>{{/if}}</div>
+{{#if inGroup}}{{#if dates}}<p class="rs-entry-sub rs-role-sub"><span class="rs-entry-dates">{{dates}}</span></p>{{/if}}{{else}}{{#if (or company location dates)}}<p class="rs-entry-sub">{{#if company}}<span class="rs-entry-org">{{company}}</span>{{/if}}{{#if location}}<span class="rs-entry-loc">{{location}}</span>{{/if}}{{#if dates}}<span class="rs-entry-dates">{{dates}}</span>{{/if}}</p>{{/if}}{{/if}}
+{{#if meta}}<p class="rs-entry-meta">{{meta}}</p>{{/if}}
+{{#if description}}<p class="rs-entry-text">{{description}}</p>{{/if}}
+{{#if highlights}}<ul class="rs-bullets">{{#each highlights}}<li>{{this}}</li>{{/each}}</ul>{{/if}}
+</article>

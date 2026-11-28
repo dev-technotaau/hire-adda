@@ -20,6 +20,7 @@ import {
   PaymentStatus,
   InvoiceStatus,
   LedgerEntryType,
+  PlanCategory,
   Role,
   type Refund,
   type Payment,
@@ -483,7 +484,9 @@ async function onRefundProcessed(refundId: string): Promise<void> {
     );
   }
 
-  if (fullyRefunded && order.plan.code === 'ASSIST_HIRING') {
+  // Any Assisted Hiring plan (27 Nov 2026): the fixed one, and each accepted
+  // offer's own plan, which only its code check missed
+  if (fullyRefunded && order.plan.category === PlanCategory.EMPLOYER_ASSISTED_HIRING) {
     // The engagement ends with the money: its request is closed and the
     // employer and the specialist are told (never throws)
     const { cancelForRefund } = await import('./assisted-hiring.service');

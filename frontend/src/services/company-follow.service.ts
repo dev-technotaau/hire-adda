@@ -91,8 +91,10 @@ export interface FollowerItem {
     id: string;
     firstName: string | null;
     lastName: string | null;
-    email: string;
+    // No email: a follower's address isn't shared with the company (28 Nov 2026)
     avatar: string | null;
+    /** Anonymous to the company (STAGE-FEATURES EP4): the name is this stand-in */
+    anonymous?: { label: string } | null;
     candidateProfile: {
       headline: string | null;
       currentRole: string | null;

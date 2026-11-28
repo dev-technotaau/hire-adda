@@ -5,12 +5,14 @@ import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import {
   ArrowLeft,
+  ArrowRight,
   CheckCircle2,
   Clock,
   AlertCircle,
   Building2,
   Handshake,
   Check,
+  Users,
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import { useBillingAccess } from '@/hooks/use-billing-access';
@@ -27,9 +29,18 @@ import { formatPaise } from '@/types/billing';
 import {
   OFFER_STATE_LABELS,
   OFFER_STATE_VARIANTS,
+  QUOTE_FORM_HREF,
+  QUOTE_KIND_LABELS,
   QUOTE_STATUS_LABELS_FOR_CUSTOMER,
   offerState,
 } from '@/constants/quotes';
+import {
+  EMPLOYMENT_TYPE_LABEL,
+  HIRING_TIMELINE_LABEL,
+  plural,
+  roleDetail,
+  type EmploymentType,
+} from '@/constants/assisted-hiring-roles';
 
 const STATUS_TONE: Record<QuoteRequestStatus, string> = {
   NEW: 'bg-blue-100 text-blue-900',
@@ -98,27 +109,53 @@ export default function MyQuoteDetailPage() {
         <div className="mx-auto max-w-2xl px-4 py-12">
           <Card padding="lg">
             <p className="text-[var(--text-muted)]">{error ?? 'Quote not found.'}</p>
-            <Link
-              href="/billing/quote"
-              className="text-primary mt-4 inline-flex items-center gap-2"
-            >
-              <ArrowLeft className="h-4 w-4" /> Submit a new quote
-            </Link>
+            <div className="mt-4 flex flex-wrap gap-4">
+              <Link href="/billing/quote" className="text-primary inline-flex items-center gap-2">
+                <ArrowLeft className="h-4 w-4" /> CV Enterprise quote
+              </Link>
+              <Link
+                href="/billing/quote/assisted-hiring"
+                className="text-primary inline-flex items-center gap-2"
+              >
+                Assisted Hiring quote
+              </Link>
+            </div>
           </Card>
         </div>
       </DashboardLayout>
     );
   }
 
+  const kind = quote.kind ?? 'CV_ENTERPRISE';
+  const assisted = kind === 'ASSISTED_HIRING';
+  const roles = quote.requirements?.roles ?? [];
+
   return (
     <DashboardLayout>
       <div className="mx-auto max-w-3xl px-4 py-10">
         <Link
-          href="/billing/quote"
+          href={QUOTE_FORM_HREF[kind]}
           className="text-primary mb-6 inline-flex items-center gap-2 text-sm"
         >
-          <ArrowLeft className="h-4 w-4" /> All quotes
+          <ArrowLeft className="h-4 w-4" /> {QUOTE_KIND_LABELS[kind]} quotes
         </Link>
+
+        {/* Paid: the Assisted Hiring request it opened (27 Nov 2026) */}
+        {assisted && quote.assistedHiringRequest && (
+          <Card padding="md" className="mb-6 border-emerald-300 bg-emerald-50">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <p className="text-sm text-emerald-900">
+                Your Assisted Hiring request is open: brief each role and follow the candidates
+                there.
+              </p>
+              <Link href={`/employer/assisted-hiring/${quote.assistedHiringRequest.id}`}>
+                <Button size="sm" variant="primary">
+                  Open the request <ArrowRight className="ml-1.5 h-4 w-4" />
+                </Button>
+              </Link>
+            </div>
+          </Card>
+        )}
 
         <Card padding="lg">
           <div className="flex items-start justify-between gap-4">
@@ -129,7 +166,8 @@ export default function MyQuoteDetailPage() {
               <div>
                 <h1 className="text-2xl font-bold text-[var(--text)]">{quote.companyName}</h1>
                 <p className="text-sm text-[var(--text-muted)]">
-                  Submitted {new Date(quote.createdAt).toLocaleString('en-IN')}
+                  {QUOTE_KIND_LABELS[kind]} · Submitted{' '}
+                  {new Date(quote.createdAt).toLocaleString('en-IN')}
                 </p>
               </div>
             </div>
@@ -164,13 +202,61 @@ export default function MyQuoteDetailPage() {
             {quote.validityDays && <Row k="Validity" v={`${quote.validityDays} days`} />}
             {quote.expectedSeats && <Row k="Recruiter seats" v={String(quote.expectedSeats)} />}
             {quote.budgetRange && <Row k="Budget" v={quote.budgetRange} />}
-            {quote.hiringNeed && (
+            {assisted && quote.requirements && (
+              <Row k="Hiring" v={HIRING_TIMELINE_LABEL[quote.requirements.hiringTimeline]} />
+            )}
+            {quote.hiringNeed && !assisted && (
               <div className="border-t border-[var(--border)] pt-3 text-sm">
                 <p className="text-[var(--text-muted)]">Hiring need</p>
                 <p className="mt-1 text-[var(--text)]">{quote.hiringNeed}</p>
               </div>
             )}
           </div>
+
+          {/* The roles they asked for (Assisted Hiring) */}
+          {assisted && roles.length > 0 && (
+            <div className="mt-5 border-t border-[var(--border)] pt-4">
+              <p className="inline-flex items-center gap-2 text-sm font-semibold text-[var(--text)]">
+                <Users className="h-4 w-4 text-[var(--text-muted)]" />{' '}
+                {plural(roles.length, 'role')} ·{' '}
+                {plural(
+                  roles.reduce((n, r) => n + r.vacancies, 0),
+                  'vacancy',
+                  'vacancies',
+                )}
+              </p>
+              <ul className="mt-3 divide-y divide-[var(--border)] rounded-lg border border-[var(--border)]">
+                {roles.map((r, i) => (
+                  <li key={`${r.title}-${i}`} className="p-3 text-sm">
+                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                      <span className="font-medium text-[var(--text)]">{r.title}</span>
+                      <span className="text-[var(--text-secondary)]">
+                        {plural(r.vacancies, 'vacancy', 'vacancies')}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 text-xs text-[var(--text-muted)]">
+                      {[
+                        roleDetail(r, { allLocations: true }),
+                        r.employmentType
+                          ? EMPLOYMENT_TYPE_LABEL[r.employmentType as EmploymentType]
+                          : null,
+                        r.experienceMin !== undefined || r.experienceMax !== undefined
+                          ? `${r.experienceMin ?? 0}–${r.experienceMax ?? '…'} years`
+                          : null,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </p>
+                    {r.skills.length > 0 && (
+                      <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                        {r.skills.join(', ')}
+                      </p>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
         </Card>
 
         {quote.offers.length > 0 && (
@@ -206,20 +292,52 @@ export default function MyQuoteDetailPage() {
                             ? `${formatPaise(offer.basePricePaise, 'INR')} + 18% GST`
                             : 'GST included'}
                         </p>
-                        <p className="mt-1 text-sm text-[var(--text-muted)]">
-                          {offer.cvUnlocksUnlimited
-                            ? 'Unlimited CV unlocks'
-                            : `${offer.cvUnlocks.toLocaleString('en-IN')} CV unlocks`}{' '}
-                          · {/* Set by our team per offer (22 Nov 2026); null: unlimited */}
-                          {typeof offer.searchResults === 'number'
-                            ? `${offer.searchResults.toLocaleString('en-IN')} search results`
-                            : 'Unlimited search'}{' '}
-                          · {offer.validityDays} days · {offer.seats}{' '}
-                          {offer.seats === 1 ? 'seat' : 'seats'}
-                        </p>
-                        {offer.expiresAt && state === 'sent' && (
+                        {assisted ? (
+                          <p className="mt-1 text-sm text-[var(--text-muted)]">
+                            {plural(offer.hiringRoles?.length ?? 0, 'role')} ·{' '}
+                            {plural(
+                              (offer.hiringRoles ?? []).reduce((n, r) => n + r.vacancies, 0),
+                              'vacancy',
+                              'vacancies',
+                            )}{' '}
+                            ·{' '}
+                            {plural(
+                              (offer.hiringRoles ?? []).reduce(
+                                (n, r) => n + r.profilesCommitted,
+                                0,
+                              ),
+                              'matched candidate',
+                            )}{' '}
+                            · {offer.validityDays} days of service from payment
+                          </p>
+                        ) : (
+                          <p className="mt-1 text-sm text-[var(--text-muted)]">
+                            {offer.cvUnlocksUnlimited
+                              ? 'Unlimited CV unlocks'
+                              : `${offer.cvUnlocks.toLocaleString('en-IN')} CV unlocks`}{' '}
+                            · {/* Set by our team per offer (22 Nov 2026); null: unlimited */}
+                            {typeof offer.searchResults === 'number'
+                              ? `${offer.searchResults.toLocaleString('en-IN')} search results`
+                              : 'Unlimited search'}{' '}
+                            · {offer.validityDays} days · {offer.seats}{' '}
+                            {offer.seats === 1 ? 'seat' : 'seats'}
+                          </p>
+                        )}
+                        {offer.expiresAt && (state === 'sent' || state === 'accepted') && (
                           <p className="mt-1 text-xs text-[var(--text-muted)]">
-                            Valid till {new Date(offer.expiresAt).toLocaleDateString('en-IN')}
+                            {state === 'accepted' ? 'Pay by' : 'Accept and pay by'}{' '}
+                            {new Date(offer.expiresAt).toLocaleDateString('en-IN', {
+                              day: 'numeric',
+                              month: 'short',
+                              year: 'numeric',
+                            })}
+                            : the offer ends then
+                          </p>
+                        )}
+                        {state === 'expired' && (
+                          <p className="mt-1 text-xs text-[var(--text-muted)]">
+                            It ended before it was paid. Still hiring? Reply to our email or send a
+                            new quote and we will make you another offer.
                           </p>
                         )}
                         {state === 'replaced' && (
@@ -232,6 +350,31 @@ export default function MyQuoteDetailPage() {
                         {OFFER_STATE_LABELS[state]}
                       </Badge>
                     </div>
+
+                    {/* The roles it covers, each with its candidates (Assisted Hiring) */}
+                    {assisted && (offer.hiringRoles?.length ?? 0) > 0 && !ended && (
+                      <ul className="mt-4 divide-y divide-[var(--border)] rounded-lg border border-[var(--border)]">
+                        {offer.hiringRoles!.map((r, i) => (
+                          <li
+                            key={`${r.title}-${i}`}
+                            className="flex flex-wrap items-baseline justify-between gap-2 p-3 text-sm"
+                          >
+                            <span>
+                              <span className="font-medium text-[var(--text)]">{r.title}</span>
+                              {roleDetail(r) && (
+                                <span className="block text-xs text-[var(--text-muted)]">
+                                  {roleDetail(r)}
+                                </span>
+                              )}
+                            </span>
+                            <span className="text-[var(--text-secondary)]">
+                              {plural(r.vacancies, 'vacancy', 'vacancies')} ·{' '}
+                              {plural(r.profilesCommitted, 'candidate')}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
 
                     {/* What the plan includes (its own feature list) */}
                     {offer.inclusions && offer.inclusions.length > 0 && !ended && (
@@ -270,6 +413,13 @@ export default function MyQuoteDetailPage() {
                         Accept &amp; pay
                       </Button>
                     )}
+                    {(isAcceptable || (state === 'accepted' && offer.planCode)) &&
+                      !billing.canManage && (
+                        <p className="mt-4 rounded-lg bg-[var(--bg-secondary)] p-3 text-sm text-[var(--text-secondary)]">
+                          Someone on your team with <strong>Buy and manage plans</strong> can accept
+                          and pay for this offer.
+                        </p>
+                      )}
                     {/* Accepted, not paid yet: back to its checkout */}
                     {state === 'accepted' && offer.planCode && billing.canManage && (
                       <Button
@@ -292,8 +442,9 @@ export default function MyQuoteDetailPage() {
         {quote.offers.length === 0 && (
           <Card padding="md" className="mt-6 border-blue-300 bg-blue-50">
             <p className="text-sm text-blue-900">
-              Our team is reviewing your request. SLA is 24 hours — you&apos;ll get an email +
-              WhatsApp ping when an offer is ready.
+              {assisted
+                ? 'A specialist is looking at your roles and will send your custom offer, usually within 24 hours. We may call you first. You will hear by email, WhatsApp and here as soon as it is ready.'
+                : 'Our team is reviewing your request. SLA is 24 hours: you will get an email and a WhatsApp message when an offer is ready.'}
             </p>
           </Card>
         )}

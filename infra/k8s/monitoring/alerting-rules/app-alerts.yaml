@@ -734,6 +734,67 @@ spec:
             description: '{{ $value | humanize }} refund(s) failed in the last 15 minutes. Retry from Super Admin > Billing > Transactions (the payment), or contact the customer.'
             runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#billingrefundfailed'
 
+    - name: hire-adda.pdf
+      rules:
+        # The shared Chromium's work (backend/src/utils/shared-browser.ts,
+        # pdf-metrics.ts): resume PDFs and pictures, invoices, Word files as
+        # PDF. Kinds: resume_pdf, resume_picture, invoice, word_to_pdf.
+        - alert: PdfJobsFailing
+          expr: |
+            (
+              sum by (kind) (increase(pdf_jobs_total{namespace="hire-adda",outcome=~"failed|timeout"}[15m]))
+              / clamp_min(sum by (kind) (increase(pdf_jobs_total{namespace="hire-adda",outcome=~"ok|failed|timeout"}[15m])), 1)
+            ) > 0.2
+            and on (kind)
+            sum by (kind) (increase(pdf_jobs_total{namespace="hire-adda",outcome=~"failed|timeout"}[15m])) >= 3
+          for: 5m
+          labels:
+            severity: warning
+            team: backend
+          annotations:
+            summary: 'More than 20% of {{ $labels.kind }} jobs are failing'
+            description: '{{ $value | humanizePercentage }} of {{ $labels.kind }} jobs failed or timed out in the last 15 minutes: candidates may not get their resume PDF, or invoices are not being drawn.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#pdfjobsfailing'
+
+        # Refused before starting: the server's limit (2 PDFs at once, 20
+        # pictures a minute) or its load cut-off. Candidates see "try again".
+        - alert: PdfBusyRefusals
+          expr: |
+            sum by (kind) (increase(pdf_jobs_total{namespace="hire-adda",outcome="busy"}[15m])) > 20
+          for: 10m
+          labels:
+            severity: warning
+            team: backend
+          annotations:
+            summary: 'Candidates are being told to try again ({{ $labels.kind }})'
+            description: '{{ $value | humanize }} {{ $labels.kind }} jobs were refused in the last 15 minutes because the server was at its limit or under load.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#pdfbusyrefusals'
+
+        - alert: ChromiumRestartsHigh
+          expr: |
+            sum(increase(chromium_restarts_total{namespace="hire-adda",reason=~"crashed|hung"}[1h])) > 2
+          labels:
+            severity: warning
+            team: backend
+          annotations:
+            summary: 'The shared Chromium crashed or hung {{ $value | humanize }} times in an hour'
+            description: 'It is started again each time, but the jobs running then failed. Recycling every 300 tabs or 6 hours is not counted here.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#chromiumrestartshigh'
+
+        # Every job closes its tab (withTab). Tabs that stay open are a leak:
+        # at most 2 resume PDFs, 1 picture and a few invoices run at once.
+        - alert: ChromiumTabsStuck
+          expr: |
+            max by (pod) (chromium_tabs_open{namespace="hire-adda"}) > 6
+          for: 15m
+          labels:
+            severity: warning
+            team: backend
+          annotations:
+            summary: 'Pod {{ $labels.pod }} has kept {{ $value | humanize }} Chromium tabs open for 15 minutes'
+            description: 'Tabs that never close hold memory and a slot. Check the logs for stuck renders; restarting the pod clears them.'
+            runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#chromiumtabsstuck'
+
     - name: hire-adda.audit
       rules:
         # An audit entry that could not be written is an action missing from

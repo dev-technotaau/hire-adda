@@ -98,6 +98,10 @@ export const HOUSEKEEPING: Array<{ name: string; pattern: string }> = [
   { name: 'rescore-scam', pattern: '*/5 * * * *' },
   // Only does anything after the title rules change, then a batch at a time
   { name: 'retitle', pattern: '*/5 * * * *' },
+  // Stored jobs' descriptions read for degrees, batches, notice, walk-ins and
+  // pay (pipeline/requirements-walk.ts): at night, until every job is read,
+  // then only after REQUIREMENTS_RULES_VERSION moves. The database only.
+  { name: 'read-requirements', pattern: '*/5 1-6 * * *' },
   // Once after a rule set changes (PLACE_RULES_VERSION, DESCRIPTION_RULES_VERSION,
   // TITLE_LENGTH_RULES_VERSION, QUALITY_BACKFILL_VERSION): its rejections decided again
   { name: 'reconsider', pattern: '*/5 * * * *' },
@@ -268,6 +272,11 @@ export async function runHousekeeping(name: string): Promise<unknown> {
     case 'retitle': {
       const { retitleJobs } = await import('./pipeline/retitle');
       return retitleJobs();
+    }
+    case 'read-requirements': {
+      // The database only: no request leaves.
+      const { readStoredRequirements } = await import('./pipeline/requirements-walk');
+      return readStoredRequirements();
     }
     case 'repair-board-keys': {
       const { repairBoardKeys } = await import('./discovery/repair-board-keys');

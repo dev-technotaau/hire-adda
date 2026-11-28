@@ -62,6 +62,7 @@
 - [Contact](https://hireadda.in/contact)      — Support + business enquiries
 - [Help Center](https://hireadda.in/help)     — FAQ, how-to articles, user guidance (multi-locale)
 - [Pricing](https://hireadda.in/pricing)      — Employer + Vendor subscription tiers
+- [Assisted Hiring quote](https://hireadda.in/billing/quote/assisted-hiring) — Tell us your roles; we price it and deliver matched candidates
 - [Site Map](https://hireadda.in/site-map)    — Complete HTML navigation index
 
 ### Public job + company surfaces (the meat of /llms.txt)

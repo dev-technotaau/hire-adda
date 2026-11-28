@@ -148,6 +148,12 @@ export const TRACKING_EVENTS: Record<string, TrackingEventDef> = {
   social_auth_start: { category: 'engagement', label: 'Social sign-in started' },
   password_reset: { category: 'engagement', label: 'Password reset', web: false },
   resume_deleted: { category: 'engagement', label: 'Resume deleted', web: false },
+  /** Fresher ↔ experienced (27 Nov 2026; params from, to, via) */
+  career_stage_changed: {
+    category: 'engagement',
+    label: 'Career stage changed',
+    web: false,
+  },
   job_closed: { category: 'engagement', label: 'Job closed', web: false },
   support_ticket: {
     category: 'engagement',

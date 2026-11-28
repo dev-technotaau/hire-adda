@@ -169,6 +169,8 @@ export default function CandidateDetailsCard({ profile }: { profile: CandidatePr
           value: detailLabel(FUNCTIONAL_AREA_LABELS, profile.functionalArea),
         },
         { label: 'Serving notice period', value: detailYesNo(profile.servingNoticePeriod) },
+        // Serving notice's last day (STAGE-FEATURES E4, 27 Nov 2026)
+        { label: 'Last working day', value: detailDate(profile.lastWorkingDay ?? null) },
         { label: 'Available from', value: detailDate(profile.dateOfAvailability) },
         {
           label: 'Career break',
@@ -307,6 +309,14 @@ export default function CandidateDetailsCard({ profile }: { profile: CandidatePr
         { label: 'Video resume', value: detailLink(profile.videoResumeUrl, 'Open the video') },
         { label: 'Profile photo', value: detailLink(profile.profileImage, 'Open the photo') },
         { label: 'Profile boost', value: boost(profile.profileBoostActiveUntil) },
+        // Candidate Premium's anonymous profile (STAGE-FEATURES EP4): staff see
+        // everything either way; employers see a stand-in until they're accepted
+        {
+          label: 'Anonymous to employers',
+          value: profile.anonymousToEmployers
+            ? `Yes${profile.anonymousSince ? `, since ${detailDate(profile.anonymousSince)}` : ''}`
+            : detailYesNo(profile.anonymousToEmployers ?? false),
+        },
         { label: 'Profile created', value: detailDate(profile.createdAt, true) },
         { label: 'Last updated', value: detailDate(profile.updatedAt, true) },
       ],

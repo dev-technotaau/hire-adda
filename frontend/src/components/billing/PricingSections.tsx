@@ -1,6 +1,15 @@
+import Link from 'next/link';
 import PlanCard from '@/components/billing/PlanCard';
 import { PLAN_CATEGORY_LABELS, type Plan, type PlanCategory } from '@/types/billing';
-import { Building2, GraduationCap, Headphones, Search, Users } from 'lucide-react';
+import {
+  ArrowDown,
+  ArrowRight,
+  Building2,
+  GraduationCap,
+  Headphones,
+  Search,
+  Users,
+} from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 
 export interface PricingSectionConfig {
@@ -43,7 +52,7 @@ export const ALL_PRICING_SECTIONS: PricingSectionConfig[] = [
   {
     category: 'EMPLOYER_ASSISTED_HIRING',
     icon: Headphones,
-    description: 'Our team sources matching CVs for your role.',
+    description: 'Our specialists source and screen candidates for your roles, priced by quote.',
   },
   {
     category: 'VENDOR_CONNECT',
@@ -101,6 +110,12 @@ interface PricingSectionsProps {
   upgradeMode?: boolean;
   /** Adds `?from=onboarding` mode for the post-employer-onboarding banner. */
   onboardingMode?: boolean;
+  /**
+   * "See the full comparison" under a section's cards (28 Nov 2026): where its
+   * comparison table is, by category. "#id" scrolls to it on the same page
+   * (components/common/SmoothScroll.tsx); "/path#id" opens the page that has it.
+   */
+  comparisonLinks?: Partial<Record<PlanCategory, string>>;
 }
 
 export default function PricingSections({
@@ -108,6 +123,7 @@ export default function PricingSections({
   sections,
   upgradeMode = false,
   onboardingMode = false,
+  comparisonLinks,
 }: PricingSectionsProps) {
   const grouped = new Map<PlanCategory, Plan[]>();
   for (const plan of plans) {
@@ -138,6 +154,7 @@ export default function PricingSections({
         // Alternate background between sections so adjacent groupings
         // read as distinct without needing visible dividers.
         const alternate = sectionIndex % 2 === 1;
+        const comparisonHref = comparisonLinks?.[category];
         return (
           <section
             key={category}
@@ -205,6 +222,23 @@ export default function PricingSections({
                   />
                 ))}
               </div>
+
+              {/* Every feature of these plans, side by side */}
+              {comparisonHref && (
+                <div className="mt-8 text-center sm:mt-10">
+                  <Link
+                    href={comparisonHref}
+                    className="text-primary hover:text-primary-dark inline-flex items-center gap-1.5 text-sm font-semibold hover:underline sm:text-base"
+                  >
+                    See the full comparison
+                    {comparisonHref.startsWith('#') ? (
+                      <ArrowDown className="h-4 w-4" aria-hidden="true" />
+                    ) : (
+                      <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                    )}
+                  </Link>
+                </div>
+              )}
             </div>
           </section>
         );

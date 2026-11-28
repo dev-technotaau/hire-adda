@@ -19,8 +19,23 @@ import type {
   CandidateEmployerViewPreview,
 } from '@/types/candidate';
 import type { Job } from '@/types/job';
+import type {
+  InterviewPrep,
+  PayInsights,
+  ProjectBrief,
+  StageAlertKind,
+  StageAlertsState,
+  StageInsights,
+} from '@/types/stage-insights';
 import type { ParsedResumeData, ResumeParseQuota, ResumeParseStart } from '@/types/resume-parse';
+import type { ResumeSheetSource } from '@/types/resume-builder';
+import type {
+  AnonymousState,
+  CandidateConnectRequest,
+  ConnectStatus,
+} from '@/types/anonymous-profile';
 import { analytics } from '@/lib/analytics/track';
+import { blobFromResponse } from '@/lib/open-document';
 
 /**
  * Mirrors `backend/src/config/resume-templates.ts:ResumeTemplateConfig`.
@@ -33,14 +48,6 @@ export interface ResumeTemplate {
   file: string;
   requiresPremium: boolean;
   accentColor: string;
-}
-
-/** What goes on a generated resume besides the profile's sections. */
-export interface ResumeGenerateOptions {
-  /** Notice period, availability and job preferences (on by default) */
-  preferences?: boolean;
-  /** Date of birth, gender, marital status, nationality (off by default) */
-  personal?: boolean;
 }
 
 export const candidateService = {
@@ -86,11 +93,77 @@ export const candidateService = {
     };
   },
 
+  /** First-job interview prep (FP4): their family's and the HR round's questions, an intro draft */
+  async getInterviewPrep(family?: string | null): Promise<InterviewPrep> {
+    const res = await api.get(API.CANDIDATES.INTERVIEW_PREP, {
+      params: family ? { family } : {},
+    });
+    return res.data.data as InterviewPrep;
+  },
+
+  /** An approved project brief for each skill (FP2); null without the fresher toolkit */
+  async getProjectBriefs(skills: string[]): Promise<Record<string, ProjectBrief> | null> {
+    if (!skills.length) return {};
+    const res = await api.get(API.CANDIDATES.PROJECT_BRIEFS, {
+      params: { skills: skills.slice(0, 20).join(',') },
+    });
+    return (res.data.data ?? null) as Record<string, ProjectBrief> | null;
+  },
+
+  /** The anonymous profile's switch (Candidate Premium; EP4) */
+  async getAnonymous(): Promise<AnonymousState> {
+    const res = await api.get(API.CANDIDATES.ANONYMOUS);
+    return res.data.data as AnonymousState;
+  },
+
+  async setAnonymous(on: boolean): Promise<AnonymousState> {
+    const res = await api.put(API.CANDIDATES.ANONYMOUS, { on });
+    return res.data.data as AnonymousState;
+  },
+
+  /** Employers' requests to connect, pending first */
+  async getConnectRequests(): Promise<CandidateConnectRequest[]> {
+    const res = await api.get(API.CANDIDATES.CONNECT_REQUESTS);
+    return (res.data.data ?? []) as CandidateConnectRequest[];
+  },
+
+  async answerConnectRequest(
+    id: string,
+    accept: boolean,
+  ): Promise<{ status: ConnectStatus; unlocked: boolean }> {
+    const res = await api.post(API.CANDIDATES.CONNECT_REQUEST_RESPOND(id), { accept });
+    return res.data.data as { status: ConnectStatus; unlocked: boolean };
+  },
+
+  /** Pay for their role and level, with its basis; by city, size and their own pay on Premium */
+  async getPayInsights(): Promise<PayInsights> {
+    const res = await api.get(API.CANDIDATES.PAY_INSIGHTS);
+    return res.data.data as PayInsights;
+  },
+
+  /** Candidate Premium's stage alerts: walk-ins near them, their notice period, their degree and batch */
+  async getStageAlerts(): Promise<StageAlertsState> {
+    const res = await api.get(API.CANDIDATES.STAGE_ALERTS);
+    return res.data.data as StageAlertsState;
+  },
+
+  async setStageAlerts(on: StageAlertKind[]): Promise<StageAlertsState> {
+    const res = await api.put(API.CANDIDATES.STAGE_ALERTS, { on });
+    return res.data.data as StageAlertsState;
+  },
+
+  /** The cards for their career stage (skills jobs ask for, companies hiring freshers, list counts) */
+  async getStageInsights(): Promise<StageInsights> {
+    const res = await api.get(API.CANDIDATES.STAGE_INSIGHTS);
+    return res.data.data as StageInsights;
+  },
+
   async getCompleteness(): Promise<ApiResponse<ProfileCompleteness>> {
     const res = await api.get(API.CANDIDATES.COMPLETENESS);
     const body = res.data;
     const d = body.data;
-    // Transform backend { percentage, completed, missing } to { score, sections }
+    // Transform backend { percentage, completed, missing } to { score, sections },
+    // with version 2's stage, essentials, extras and next steps (27 Nov 2026)
     return {
       ...body,
       data: {
@@ -100,6 +173,16 @@ export const candidateService = {
           ...(d?.missing ?? []).map((name: string) => ({ name, completed: false, weight: 1 })),
           ...(d?.sections ?? []),
         ],
+        ...(d?.version === 2
+          ? {
+              version: 2 as const,
+              stage: d.stage,
+              level: d.level ?? null,
+              essentials: d.essentials ?? [],
+              extras: d.extras,
+              nextSteps: d.nextSteps ?? [],
+            }
+          : {}),
       },
     };
   },
@@ -151,24 +234,11 @@ export const candidateService = {
     return res.data;
   },
 
-  async generateResume(
-    templateId?: string,
-    options: ResumeGenerateOptions = {},
-  ): Promise<ApiResponse<{ url: string; generatedAt: string }>> {
-    const params: Record<string, string> = {};
-    if (templateId) params.template = templateId;
-    if (options.preferences !== undefined) params.preferences = String(options.preferences);
-    if (options.personal !== undefined) params.personal = String(options.personal);
-    const res = await api.get(API.CANDIDATES.RESUME_GENERATE, {
-      params,
-      // Rendering the PDF can take a while on a busy server
-      timeout: 60_000,
-    });
-    return res.data;
-  },
-
-  /** Every template with a made-up candidate (the picker's thumbnails). */
-  async getResumeTemplatePreviews(): Promise<ApiResponse<Record<string, string>>> {
+  /**
+   * Every template with a made-up candidate (the gallery's cards): HTML, or
+   * a picture of a Premium template for a candidate without Premium.
+   */
+  async getResumeTemplatePreviews(): Promise<ApiResponse<Record<string, ResumeSheetSource>>> {
     const res = await api.get(API.CANDIDATES.RESUME_TEMPLATE_PREVIEWS);
     return res.data;
   },
@@ -176,7 +246,7 @@ export const candidateService = {
   /** One template with a made-up candidate, opened to look at before choosing. */
   async getResumeTemplatePreview(
     templateId: string,
-  ): Promise<ApiResponse<{ template: ResumeTemplate; html: string }>> {
+  ): Promise<ApiResponse<{ template: ResumeTemplate } & ResumeSheetSource>> {
     const res = await api.get(API.CANDIDATES.RESUME_TEMPLATE_PREVIEW(templateId));
     return res.data;
   },
@@ -186,8 +256,12 @@ export const candidateService = {
     return res.data;
   },
 
-  async useGeneratedResume(): Promise<ApiResponse<{ resume: string }>> {
-    const res = await api.post(API.CANDIDATES.RESUME_USE_GENERATED);
+  /** A generated PDF as the profile resume: that version's, or the latest one */
+  async useGeneratedResume(designId?: string | null): Promise<ApiResponse<{ resume: string }>> {
+    const res = await api.post(
+      API.CANDIDATES.RESUME_USE_GENERATED,
+      designId ? { designId } : undefined,
+    );
     return res.data;
   },
 
@@ -218,6 +292,20 @@ export const candidateService = {
     const qs = applicationId ? `?applicationId=${applicationId}` : '';
     const res = await api.get(`${API.CANDIDATES.RESUME_DOWNLOAD(candidateUserId)}${qs}`);
     return res.data;
+  },
+
+  /**
+   * An employer's download of a candidate's CV: the file itself, with
+   * "Downloaded via Hire Adda by <company> · <date> · Ref …" at the foot of
+   * its pages (backend services/cv-trace.service).
+   */
+  async getResumeFile(candidateUserId: string, applicationId?: string): Promise<Blob> {
+    const res = await api.get(API.CANDIDATES.RESUME_FILE(candidateUserId), {
+      params: applicationId ? { applicationId } : undefined,
+      responseType: 'blob',
+      validateStatus: () => true,
+    });
+    return blobFromResponse(res, 'The resume couldn’t be downloaded');
   },
 
   /** Starts an AI parse, taking one from the monthly quota (403 once it's used up). */

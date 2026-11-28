@@ -3,12 +3,12 @@
  * to produce an A4 PDF. Used by `invoice.service.issueInvoice()` and the
  * BullMQ `invoice-generation.worker`.
  */
-import puppeteer, { type Browser } from 'puppeteer';
 import handlebars from 'handlebars';
 import fs from 'fs';
 import path from 'path';
 import { trace, SpanStatusCode } from '@opentelemetry/api';
 import logger from '../config/logger';
+import { withTab } from './shared-browser';
 
 const tracer = trace.getTracer('invoice-pdf');
 
@@ -103,26 +103,8 @@ function templateForInvoiceType(type: string | undefined): TemplateName {
   }
 }
 
-let _sharedBrowser: Browser | null = null;
-async function getSharedBrowser(): Promise<Browser> {
-  if (_sharedBrowser && _sharedBrowser.connected) return _sharedBrowser;
-  _sharedBrowser = await puppeteer.launch({
-    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'],
-    headless: true,
-  });
-  return _sharedBrowser;
-}
-
-export async function shutdownInvoicePdfBrowser(): Promise<void> {
-  if (_sharedBrowser) {
-    try {
-      await _sharedBrowser.close();
-    } catch {
-      /* noop */
-    }
-    _sharedBrowser = null;
-  }
-}
+/** The Google Fonts the invoice templates load (Inter, Roboto Mono): nothing else */
+const INVOICE_FONT_HOSTS = ['fonts.googleapis.com', 'fonts.gstatic.com'];
 
 export async function renderInvoicePdf(
   data: Record<string, unknown>,
@@ -134,10 +116,10 @@ export async function renderInvoicePdf(
       span.setAttribute('invoice.template', tplName);
       const template = getTemplate(tplName);
       const html = template(data);
-      const browser = await getSharedBrowser();
-      const page = await browser.newPage();
-      try {
-        await page.setContent(html, { waitUntil: 'networkidle0' });
+      // A tab of the server's shared Chromium (shared-browser.ts) that may
+      // load the templates' fonts and nothing else
+      return await withTab({ kind: 'invoice', allowHosts: INVOICE_FONT_HOSTS }, async (page) => {
+        await page.setContent(html, { waitUntil: 'networkidle0', timeout: 30_000 });
         const pdf = await page.pdf({
           format: 'A4',
           printBackground: true,
@@ -146,12 +128,11 @@ export async function renderInvoicePdf(
           // (12mm 14mm; the receipt 14mm 18mm). Fitting a document on one
           // page is therefore up to the template's spacing, not this value.
           margin: { top: '12px', right: '12px', bottom: '12px', left: '12px' },
+          timeout: 30_000,
         });
         span.setStatus({ code: SpanStatusCode.OK });
         return Buffer.from(pdf);
-      } finally {
-        await page.close().catch(() => {});
-      }
+      });
     } catch (err) {
       const e = err as Error;
       span.recordException(e);

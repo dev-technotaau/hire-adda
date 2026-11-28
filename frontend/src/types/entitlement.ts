@@ -120,6 +120,12 @@ export const FEATURE_KEYS = {
   CANDIDATE_SEARCH_FILTERS: 'feature.candidate_search_filters',
   /** Where they stand among a job's applicants */
   CANDIDATE_APPLICANT_STANDING: 'feature.candidate_applicant_standing',
+  // The career-stage groups (27 Nov 2026; backend config/stage-features.ts)
+  CANDIDATE_FRESHER_TOOLKIT: 'feature.candidate_fresher_toolkit',
+  CANDIDATE_CAREER_TOOLKIT: 'feature.candidate_career_toolkit',
+  CANDIDATE_STAGE_ALERTS: 'feature.candidate_stage_alerts',
+  CANDIDATE_PAY_INSIGHTS: 'feature.candidate_pay_insights',
+  CANDIDATE_ANONYMOUS_PROFILE: 'feature.candidate_anonymous_profile',
   // The employer plans' matching (20 Nov 2026; backend matching/engine.ts EMPLOYER_MATCHING)
   /** Each applicant checked against the job, with a verdict */
   APPLICANT_BREAKDOWN: 'feature.applicant_breakdown',

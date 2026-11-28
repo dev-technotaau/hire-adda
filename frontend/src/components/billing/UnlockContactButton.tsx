@@ -11,6 +11,8 @@ import { useTeamContext } from '@/hooks/use-team-context';
 import { useUpgradeModal } from '@/components/billing/UpgradeModal';
 import type { ApiError } from '@/types/api';
 import Tooltip from '@/components/ui/Tooltip';
+import ConnectRequestButton from '@/components/candidate-search/ConnectRequestButton';
+import { ANONYMOUS_CODE, type AnonymousMark, type ConnectStatus } from '@/types/anonymous-profile';
 
 interface UnlockContactButtonProps {
   candidateId: string;
@@ -25,6 +27,13 @@ interface UnlockContactButtonProps {
   compact?: boolean;
   /** Fired with the unlock result (also on cached re-unlocks). */
   onUnlocked?: (result: UnlockResult) => void;
+  /**
+   * The candidate is anonymous to this employer (the row's `anonymous`):
+   * they're asked to connect instead (STAGE-FEATURES EP4), no unlock
+   */
+  anonymous?: AnonymousMark | null;
+  /** The company's request to connect so far (the row's `connect`) */
+  connect?: ConnectStatus | null;
 }
 
 /**
@@ -46,6 +55,8 @@ export default function UnlockContactButton({
   className,
   compact = false,
   onUnlocked,
+  anonymous = null,
+  connect = null,
 }: UnlockContactButtonProps) {
   const { hasFeature, remaining, refetch } = useEntitlements();
   const upgrade = useUpgradeModal();
@@ -54,6 +65,21 @@ export default function UnlockContactButton({
   const [revealed, setRevealed] = useState<UnlockResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The server said they're anonymous (turned on since the page loaded)
+  const [anonymousHit, setAnonymousHit] = useState(false);
+
+  // An anonymous candidate: ask to connect, never unlock (STAGE-FEATURES EP4)
+  if ((anonymous || anonymousHit) && !revealed) {
+    return (
+      <ConnectRequestButton
+        candidateId={candidateId}
+        label={anonymous?.label ?? null}
+        status={connect}
+        compact={compact}
+        className={className}
+      />
+    );
+  }
 
   if (!canUnlock && !revealed) {
     return (
@@ -176,6 +202,14 @@ export default function UnlockContactButton({
       void refetch();
     } catch (err) {
       const apiErr = err as unknown as ApiError;
+      if (apiErr?.code === ANONYMOUS_CODE) {
+        // They turned on their anonymous profile: ask to connect instead
+        setAnonymousHit(true);
+        showToast.info(
+          'This candidate is anonymous. Ask to connect: nothing is spent unless they accept.',
+        );
+        return;
+      }
       const message = apiErr?.message ?? 'Failed to unlock';
       setError(message);
       if (compact) showToast.error(message);

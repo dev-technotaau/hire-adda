@@ -55,6 +55,8 @@ const OWN_PARSERS: Array<{ path: string; limit: string }> = [
 const ACCEPTED: Record<string, string> = {
   'POST /api/v1/super-admin/external-jobs/sources/:id/manual-jobs':
     '200 jobs at full length (~42 MB); staff type a few, and the Next proxy stops at 20 MB',
+  'POST /api/v1/super-admin/assisted-hiring':
+    '25 roles with every brief field full (~888 KB); staff open a request with a few roles and a line each, and each brief comes later, role by role',
 };
 
 const WA_CONTENT =
@@ -66,6 +68,8 @@ const REVIEWED_HINDI: Record<string, string> = {
   'POST /api/v1/super-admin/email/suppressions/import':
     'reasons are short or empty: 50,000 rows with a 20-character reason are ~3.5 MB',
   'POST /api/v1/super-admin/plans': 'staff write plans in English (~115 KB)',
+  'POST /api/v1/billing/quotes/assisted-hiring':
+    'titles, places and skills are short: 25 full roles in English are ~105 KB, a few roles in Hindi ~20 KB',
   'PATCH /api/v1/super-admin/plans/:id': 'staff write plans in English (~115 KB)',
   'POST /api/v1/super-admin/external-jobs/discovery/seeds':
     'websites are ASCII; with names in Hindi a full request is ~5.7 MB',

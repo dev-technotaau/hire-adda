@@ -1,5 +1,6 @@
 'use client';
 
+import { fresherLine } from '@/lib/career-stage';
 import { X, MapPin, Building2, Briefcase, GraduationCap, User as UserIcon } from 'lucide-react';
 import Modal from '@/components/ui/Modal';
 import Badge from '@/components/ui/Badge';
@@ -144,8 +145,11 @@ export default function CompareModal({ isOpen, onClose, candidates, onRemove }: 
             <CompareRow label="Location" values={candidates.map((c) => c.currentLocation || '—')} />
             <CompareRow
               label="Experience"
-              values={candidates.map((c) =>
-                c.experienceYears !== undefined ? `${c.experienceYears} years` : '—',
+              values={candidates.map(
+                (c) =>
+                  // A fresher reads as one (27 Nov 2026)
+                  fresherLine(c) ??
+                  (c.experienceYears !== undefined ? `${c.experienceYears} years` : '—'),
               )}
             />
             <CompareRow
@@ -259,9 +263,14 @@ export default function CompareModal({ isOpen, onClose, candidates, onRemove }: 
               values={candidates.map((c) => (c.user?.isMobileVerified ? '✓ Yes' : '✗ No'))}
             />
             <CompareRow
-              label="Profile Completeness"
+              label="Profile"
               values={candidates.map((c) =>
-                c.profileCompleteness !== undefined ? `${c.profileCompleteness}%` : '—',
+                // Complete or not, never a raw percentage (27 Nov 2026, decision D4)
+                c.profileCompleteness === undefined
+                  ? '—'
+                  : c.profileCompleteness >= 100
+                    ? 'Complete'
+                    : 'In progress',
               )}
             />
           </tbody>

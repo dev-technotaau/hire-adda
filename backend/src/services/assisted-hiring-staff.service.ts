@@ -30,26 +30,47 @@ import { isDiscoverable } from './candidate-visibility';
 import {
   getAssistedHiringSettings,
   updateAssistedHiringSettings,
+  type AssistedHiringSettings,
 } from './assisted-hiring-settings.service';
 import {
   LIVE_STATUSES,
   OPEN_STATUSES,
   PLACEHOLDER_REQUIREMENT,
   PLACEHOLDER_ROLE,
+  allRolesFulfilled,
   allocateReference,
   announceNewRequest,
   assertStatus,
   briefChanges,
-  briefFilled,
   consumeForDelivery,
   isExpired,
+  loadRoles,
   recordEvent,
   roleLabel,
+  roleView,
   slaFlags,
+  syncRequestFromRoles,
   transition,
   type RequestMeta,
   type RequirementInput,
 } from './assisted-hiring.service';
+import {
+  MAX_ROLES,
+  SCREENING_STEPS,
+  ensureRoles,
+  isLegacyRequest,
+  levelForBand,
+  qualificationOf,
+  requestRoleTitle,
+  roleBriefFilled,
+  roleCapFor,
+  roleChanges,
+  roleProgress,
+  screeningLabels,
+  suggestedProfiles,
+  type RoleBriefInput,
+  type RoleTermsInput,
+} from './assisted-hiring-roles';
 import {
   appUrl,
   displayName,
@@ -144,6 +165,8 @@ export async function listQueue(args: ListQueueArgs) {
       OR: [
         { reference: { contains: q, mode: 'insensitive' } },
         { roleTitle: { contains: q, mode: 'insensitive' } },
+        // Any of its roles (27 Nov 2026)
+        { roles: { some: { title: { contains: q, mode: 'insensitive' } } } },
         { contactEmail: { contains: q, mode: 'insensitive' } },
         { company: { companyName: { contains: q, mode: 'insensitive' } } },
         { employer: { email: { contains: q, mode: 'insensitive' } } },
@@ -189,6 +212,10 @@ export async function listQueue(args: ListQueueArgs) {
         employer: { select: { id: true, email: true, firstName: true, lastName: true } },
         assignedAdmin: { select: { id: true, firstName: true, lastName: true, email: true } },
         matchedProfiles: { select: { deliveredAt: true } },
+        roles: {
+          orderBy: { position: 'asc' },
+          select: { title: true, vacancies: true, profilesCommitted: true },
+        },
       },
     }),
     prisma.assistedHiringRequest.count({ where }),
@@ -225,6 +252,14 @@ export async function listQueue(args: ListQueueArgs) {
       moreRequestedAt: r.moreRequestedAt,
       matchedCount: r.matchedProfiles.length,
       deliveredCount: r.matchedProfiles.filter((p) => p.deliveredAt).length,
+      // Its roles, vacancies and candidates promised (one role before roles)
+      rolesCount: Math.max(1, r.roles.length),
+      vacancies: r.roles.length ? r.roles.reduce((n, x) => n + x.vacancies, 0) : 1,
+      profilesCommitted: r.roles.length ? r.roles.reduce((n, x) => n + x.profilesCommitted, 0) : 5,
+      roleTitles: r.roles
+        .map((x) => x.title)
+        .filter((t) => t !== PLACEHOLDER_ROLE)
+        .slice(0, 5),
       sla: slaFlags(r, settings, now),
     })),
     pagination: { total, page, limit, pages: Math.ceil(total / limit) || 1 },
@@ -453,9 +488,16 @@ export async function getRequestDetail(id: string) {
     for (const u of users) people.set(u.id, displayName(u));
   }
 
+  // Its roles (27 Nov 2026), each with what was sold, its brief and progress
+  const loaded = await loadRoles(row.id);
+  const legacy = isLegacyRequest(row);
+  const roles = loaded.map((r) => roleView(r, { legacy, settings }));
+  const firstRoleId = roles[0]?.id ?? null;
+
   const profiles = await Promise.all(
     row.matchedProfiles.map(async (p) => ({
       id: p.id,
+      roleId: p.roleId ?? firstRoleId,
       position: p.position,
       candidateUserId: p.candidateUserId,
       candidate: p.candidate
@@ -481,15 +523,20 @@ export async function getRequestDetail(id: string) {
       candidateExperience: p.candidateExperience,
       candidateLocation: p.candidateLocation,
       candidateSkills: p.candidateSkills,
+      qualification: p.qualification,
       currentCompany: p.currentCompany,
+      currentCtc: p.currentCtc,
       expectedCtc: p.expectedCtc,
       noticePeriod: p.noticePeriod,
       candidateEmail: p.candidateEmail,
       candidatePhone: p.candidatePhone,
       notes: p.notes,
+      screeningSteps: p.screeningSteps,
       resumeUrl: p.resumeUrl,
       resumeFileName: p.resumeFileName,
       cvSource: await cvSourceOf(p).catch(() => null),
+      // What a candidate from outside Hire Adda still needs before delivery
+      missing: p.deliveredAt ? [] : await missingForDelivery(p),
       deliveredAt: p.deliveredAt,
       deliveryBatch: p.deliveryBatch,
       employerStatus: p.employerStatus,
@@ -500,12 +547,26 @@ export async function getRequestDetail(id: string) {
   );
 
   const delivered = profiles.filter((p) => p.deliveredAt).length;
+  const roomOnSomeRole = roles.some(
+    (r) => r.progress.delivered + r.progress.waiting < r.progress.cap
+  );
   return {
     id: row.id,
     reference: row.reference,
     status: row.status,
     source: row.source,
     sourceNote: row.sourceNote,
+    // The quote and offer it was bought on (27 Nov 2026)
+    quoteRequestId: row.quoteRequestId,
+    offerId: row.offerId,
+    legacy,
+    roles,
+    totals: {
+      roles: roles.length,
+      vacancies: roles.reduce((n, r) => n + r.vacancies, 0),
+      profilesCommitted: roles.reduce((n, r) => n + r.profilesCommitted, 0),
+      fulfilled: allRolesFulfilled(loaded),
+    },
     createdBy: row.createdById ? (people.get(row.createdById) ?? null) : null,
     company: row.company
       ? {
@@ -619,16 +680,19 @@ export async function getRequestDetail(id: string) {
     })),
     sla: slaFlags(row, settings, new Date()),
     limits: {
-      maxProfiles: settings.delivery.maxProfiles,
+      // A request from before roles: its one role's most; else each role's cap
+      maxProfiles: roles.reduce((n, r) => n + r.progress.cap, 0),
       maxExtensionDays: settings.extension.maxDays,
+      maxProfilesPerRole: settings.delivery.maxProfilesPerRole,
+      profilesPerVacancy: settings.delivery.profilesPerVacancy,
+      minProfilesPerRole: settings.delivery.minProfilesPerRole,
     },
     state: {
       canClaim: LIVE_STATUSES.includes(row.status) && !row.assignedAdminId,
       canSchedule: OPEN_STATUSES.includes(row.status),
       canRecordOutcome: OPEN_STATUSES.includes(row.status) && Boolean(row.callScheduledAt),
       canStart: row.status === S.PENDING || row.status === S.CALL_SCHEDULED,
-      canAddProfiles:
-        LIVE_STATUSES.includes(row.status) && profiles.length < settings.delivery.maxProfiles,
+      canAddProfiles: LIVE_STATUSES.includes(row.status) && roomOnSomeRole,
       canDeliver:
         (row.status === S.IN_PROGRESS || row.status === S.DELIVERED) &&
         profiles.length - delivered > 0,
@@ -637,14 +701,105 @@ export async function getRequestDetail(id: string) {
       canCancel: LIVE_STATUSES.includes(row.status),
       canExtend: LIVE_STATUSES.includes(row.status),
       canEditBrief: LIVE_STATUSES.includes(row.status),
+      canEditRoles: LIVE_STATUSES.includes(row.status),
       canMessage: row.status !== S.CANCELLED,
     },
   };
 }
 
+/**
+ * What a shortlisted candidate still needs before they can be delivered
+ * (27 Nov 2026). A Hire Adda candidate's details come from their profile;
+ * one from outside it (the CV library, or typed in) needs its CV file and
+ * the details an employer reads: their current role, experience, location,
+ * skills, qualification, and an email or phone to reach them.
+ */
+async function missingForDelivery(p: {
+  candidateUserId: string | null;
+  candidateName: string;
+  candidateHeadline: string | null;
+  candidateExperience: string | null;
+  candidateLocation: string | null;
+  candidateSkills: string[];
+  qualification: string | null;
+  candidateEmail: string | null;
+  candidatePhone: string | null;
+  resumeKey: string | null;
+  resumeFileName: string | null;
+  resumeMimeType: string | null;
+  offPlatformResumeId: string | null;
+  resumeUrl: string | null;
+  id: string;
+}): Promise<string[]> {
+  if (p.candidateUserId) return [];
+  const missing: string[] = [];
+  const source = await cvSourceOf(p).catch(() => null);
+  if (source !== 'UPLOAD' && source !== 'LIBRARY') missing.push('CV file');
+  if (!p.candidateHeadline?.trim()) missing.push('current role');
+  if (!p.candidateExperience?.trim()) missing.push('experience');
+  if (!p.candidateLocation?.trim()) missing.push('location');
+  if (!p.candidateSkills?.length) missing.push('skills');
+  if (!p.qualification?.trim()) missing.push('qualification');
+  if (!p.candidateEmail?.trim() && !p.candidatePhone?.trim()) missing.push('email or phone');
+  return missing;
+}
+
 // =====================================================================
 // Opening a request by hand
 // =====================================================================
+
+/** A role the team opens a request with, or adds to one */
+export type NewRoleInput = RoleBriefInput & RoleTermsInput & { title: string; vacancies: number };
+
+/**
+ * The rows for new roles: each with the candidates it promises (the settings'
+ * suggestion for its vacancies when left out, at most the settings' most).
+ */
+function newRoleRows(
+  requestId: string,
+  roles: NewRoleInput[],
+  delivery: AssistedHiringSettings['delivery'],
+  startAt = 0
+): Prisma.AssistedHiringRoleCreateManyInput[] {
+  return roles.map((r, i) => {
+    const profilesCommitted = r.profilesCommitted ?? suggestedProfiles(r.vacancies, delivery);
+    if (profilesCommitted > delivery.maxProfilesPerRole) {
+      throw new BadRequestError(
+        `${r.title}: a role can promise at most ${delivery.maxProfilesPerRole} candidates (Settings → Assisted Hiring).`
+      );
+    }
+    const text = (v: string | null | undefined) => v?.trim() || null;
+    return {
+      requestId,
+      position: startAt + i,
+      title: r.title.trim(),
+      vacancies: r.vacancies,
+      level: r.level ?? levelForBand(r.ctcBand) ?? null,
+      ctcBand: r.ctcBand ?? null,
+      profilesCommitted,
+      requirementText: text(r.requirementText),
+      mustHaveSkills: r.mustHaveSkills ?? [],
+      niceToHaveSkills: r.niceToHaveSkills ?? [],
+      education: text(r.education),
+      experienceMin: r.experienceMin ?? null,
+      experienceMax: r.experienceMax ?? null,
+      locations: r.locations ?? [],
+      workMode: r.workMode ?? null,
+      employmentType: r.employmentType ?? null,
+      noticePeriod: text(r.noticePeriod),
+      ctcMin: r.ctcMin ?? null,
+      ctcMax: r.ctcMax ?? null,
+      joinBy: r.joinBy ?? null,
+      notes: text(r.notes),
+      briefSubmittedAt: roleBriefFilled({
+        title: r.title,
+        requirementText: text(r.requirementText),
+      })
+        ? new Date()
+        : null,
+    };
+  });
+}
 
 /** The team opens a request for a company (complimentary, enterprise, a replacement). */
 export async function createManualRequest(
@@ -653,7 +808,10 @@ export async function createManualRequest(
     reason: string;
     roleTitle?: string | null;
     requirementText?: string | null;
-    validityDays: number;
+    /** The roles (27 Nov 2026); without them, one from the title and text */
+    roles?: NewRoleInput[];
+    /** Left out: the settings' default */
+    validityDays?: number;
     assignToMe: boolean;
   }
 ) {
@@ -677,11 +835,23 @@ export async function createManualRequest(
   }
   const owner = company.user;
   const now = new Date();
+  const settings = await getAssistedHiringSettings();
+  const validityDays = actor.validityDays ?? settings.defaults.validityDays;
+  // Its roles; without any, one made from the title and text (as before roles)
+  const roles: NewRoleInput[] = actor.roles?.length
+    ? actor.roles
+    : [
+        {
+          title: actor.roleTitle?.trim() || PLACEHOLDER_ROLE,
+          vacancies: 1,
+          requirementText: actor.requirementText ?? null,
+        },
+      ];
   const created = await prisma.$transaction(async (tx) => {
     const reference = await allocateReference(tx);
     const role = actor.roleTitle?.trim() || PLACEHOLDER_ROLE;
     const text = actor.requirementText?.trim() || PLACEHOLDER_REQUIREMENT;
-    return tx.assistedHiringRequest.create({
+    const row = await tx.assistedHiringRequest.create({
       data: {
         reference,
         employerId: owner.id,
@@ -691,16 +861,21 @@ export async function createManualRequest(
         createdById: actor.adminUserId,
         roleTitle: role,
         requirementText: text,
-        requirementSubmittedAt: briefFilled(role, text) ? now : null,
         contactEmail: owner.email,
         contactPhone: owner.mobileNumber ?? null,
         startedAt: now,
-        expiresAt: new Date(now.getTime() + actor.validityDays * 86_400_000),
+        expiresAt: new Date(now.getTime() + validityDays * 86_400_000),
         status: S.PENDING,
         ...(actor.assignToMe ? { assignedAdminId: actor.adminUserId, claimedAt: now } : {}),
       },
       select: { id: true, reference: true },
     });
+    await tx.assistedHiringRole.createMany({
+      data: newRoleRows(row.id, roles, settings.delivery),
+    });
+    // The request's title, text and "brief in" follow its roles
+    await syncRequestFromRoles(tx, row.id);
+    return row;
   });
   await recordEvent({
     requestId: created.id,
@@ -709,7 +884,12 @@ export async function createManualRequest(
     actorUserId: actor.adminUserId,
     visible: true,
     body: null,
-    data: { validityDays: actor.validityDays, companyId: company.id },
+    data: {
+      validityDays,
+      companyId: company.id,
+      roles: roles.length,
+      vacancies: roles.reduce((n, r) => n + r.vacancies, 0),
+    },
     audit: { request: actor.request, details: { reason: actor.reason } },
   });
   if (actor.assignToMe) {
@@ -895,33 +1075,243 @@ export async function assignRequest(
 // The brief and the call
 // =====================================================================
 
-/** The team writes the brief (from the call) or corrects it. */
+/**
+ * The team writes the request's brief (from the call) or corrects it, as
+ * pages before roles sent it: the contact phone and budget are the
+ * request's; the role fields go to its one role (a request with several
+ * roles takes them per role, `updateRole`).
+ */
 export async function updateBriefAsStaff(
   actor: Actor & { requestId: string; input: RequirementInput }
 ) {
   const req = await loadRequest(actor.requestId);
   assertStatus(req, LIVE_STATUSES, 'edited');
-  const { data, changed } = briefChanges(req, actor.input);
-  if (changed.length === 0) return getRequestDetail(req.id);
-  const nextRole = (data.roleTitle as string | undefined) ?? req.roleTitle;
-  const nextText = (data.requirementText as string | undefined) ?? req.requirementText;
-  const firstTime = !req.requirementSubmittedAt && briefFilled(nextRole, nextText);
-  await transition(
-    req.id,
-    LIVE_STATUSES,
-    { ...data, ...(firstTime ? { requirementSubmittedAt: new Date() } : {}) },
-    'edited'
-  );
+  const { contactPhone, budgetRange, ...brief } = actor.input;
+  const own = briefChanges(req, { contactPhone, budgetRange });
+  if (own.changed.length) {
+    await transition(req.id, LIVE_STATUSES, own.data, 'edited');
+    await recordEvent({
+      requestId: req.id,
+      action: 'BRIEF_UPDATED',
+      actor: STAFF,
+      actorUserId: actor.adminUserId,
+      visible: true,
+      data: { fields: own.changed },
+      audit: { request: actor.request },
+    });
+  }
+  if (Object.values(brief).every((v) => v === undefined)) return getRequestDetail(req.id);
+  const loaded = await loadRoles(req.id);
+  if (loaded.length !== 1) {
+    throw new AppError(
+      'This request hires for several roles: edit each role instead.',
+      409,
+      'BRIEF_PER_ROLE'
+    );
+  }
+  return updateRole({
+    ...actor,
+    roleId: loaded[0].role.id,
+    input: {
+      title: brief.roleTitle,
+      requirementText: brief.requirementText,
+      mustHaveSkills: brief.preferredSkills,
+      locations:
+        brief.preferredLocation === undefined
+          ? undefined
+          : brief.preferredLocation
+            ? [brief.preferredLocation]
+            : [],
+      noticePeriod: brief.noticePeriod,
+    },
+  });
+}
+
+// =====================================================================
+// Roles (27 Nov 2026)
+// =====================================================================
+
+async function loadRole(requestId: string, roleId: string) {
+  await ensureRoles(requestId);
+  const role = await prisma.assistedHiringRole.findFirst({ where: { id: roleId, requestId } });
+  if (!role) throw new NotFoundError('Role not found');
+  return role;
+}
+
+/** Lock the request for a change to its roles, checking it is still live */
+async function lockLive(tx: Prisma.TransactionClient, requestId: string, verb: string) {
+  const [locked] = await tx.$queryRaw<Array<{ status: AssistedHiringStatus }>>`
+    SELECT "status" FROM "AssistedHiringRequest" WHERE "id" = ${requestId} FOR UPDATE`;
+  if (!locked) throw new NotFoundError('Request not found');
+  assertStatus(locked, LIVE_STATUSES, verb);
+}
+
+/**
+ * The team adds a role to a live request (a manual request, or what the
+ * call agreed), with the candidates it promises.
+ */
+export async function addRole(actor: Actor & { requestId: string; input: NewRoleInput }) {
+  const req = await loadRequest(actor.requestId);
+  assertStatus(req, LIVE_STATUSES, 'given another role');
+  await ensureRoles(req.id);
+  const settings = await getAssistedHiringSettings();
+  const created = await prisma.$transaction(async (tx) => {
+    await lockLive(tx, req.id, 'given another role');
+    const count = await tx.assistedHiringRole.count({ where: { requestId: req.id } });
+    if (count >= MAX_ROLES) {
+      throw new AppError(`A request holds at most ${MAX_ROLES} roles.`, 409, 'ROLE_CAP_REACHED');
+    }
+    const last = await tx.assistedHiringRole.aggregate({
+      where: { requestId: req.id },
+      _max: { position: true },
+    });
+    const [data] = newRoleRows(
+      req.id,
+      [actor.input],
+      settings.delivery,
+      (last._max.position ?? -1) + 1
+    );
+    const role = await tx.assistedHiringRole.create({ data, select: { id: true, title: true } });
+    await syncRequestFromRoles(tx, req.id);
+    return role;
+  });
   await recordEvent({
     requestId: req.id,
-    action: 'BRIEF_UPDATED',
+    action: 'ROLE_ADDED',
     actor: STAFF,
     actorUserId: actor.adminUserId,
     visible: true,
-    data: { fields: changed },
+    data: { roleId: created.id, role: created.title, vacancies: actor.input.vacancies },
     audit: { request: actor.request },
   });
+  // A delivered request is being sourced again: the new role has nothing yet
+  await settleDeliveryStatus(req.id);
   return getRequestDetail(req.id);
+}
+
+/**
+ * The team edits a role: its brief, and what was sold (vacancies, level,
+ * band, the candidates promised, which never drops below what it already
+ * holds delivered). A role with delivered candidates keeps its brief as the
+ * employer saw it unless the team changes it here.
+ */
+export async function updateRole(
+  actor: Actor & { requestId: string; roleId: string; input: RoleBriefInput & RoleTermsInput }
+) {
+  const req = await loadRequest(actor.requestId);
+  assertStatus(req, LIVE_STATUSES, 'edited');
+  const role = await loadRole(req.id, actor.roleId);
+  const settings = await getAssistedHiringSettings();
+  const { data, changed } = roleChanges(role as unknown as Record<string, unknown>, actor.input, {
+    terms: true,
+  });
+  if (changed.length === 0) return getRequestDetail(req.id);
+  const committed = data.profilesCommitted as number | undefined;
+  if (committed !== undefined && committed > settings.delivery.maxProfilesPerRole) {
+    throw new BadRequestError(
+      `A role can promise at most ${settings.delivery.maxProfilesPerRole} candidates (Settings → Assisted Hiring).`
+    );
+  }
+  const next = {
+    title: (data.title as string | undefined) ?? role.title,
+    requirementText:
+      data.requirementText === undefined
+        ? role.requirementText
+        : (data.requirementText as string | null),
+  };
+  const firstTime = !role.briefSubmittedAt && roleBriefFilled(next);
+  await prisma.$transaction(async (tx) => {
+    await lockLive(tx, req.id, 'edited');
+    if (committed !== undefined) {
+      const delivered = await tx.assistedHiringMatchedProfile.count({
+        where: { roleId: role.id, deliveredAt: { not: null } },
+      });
+      if (committed < delivered) {
+        throw new BadRequestError(
+          `${next.title} already has ${delivered} candidates delivered: it can't promise fewer.`
+        );
+      }
+    }
+    await tx.assistedHiringRole.update({
+      where: { id: role.id },
+      data: { ...data, ...(firstTime ? { briefSubmittedAt: new Date() } : {}) },
+    });
+    await syncRequestFromRoles(tx, req.id);
+  });
+  await recordEvent({
+    requestId: req.id,
+    action: 'ROLE_UPDATED',
+    actor: STAFF,
+    actorUserId: actor.adminUserId,
+    visible: true,
+    data: { roleId: role.id, role: next.title, fields: changed },
+    audit: { request: actor.request },
+  });
+  // Promising more may reopen a delivered request; fewer may complete one
+  if (committed !== undefined) await settleDeliveryStatus(req.id);
+  return getRequestDetail(req.id);
+}
+
+/** The team removes a role that holds no candidates (a request keeps at least one) */
+export async function removeRole(actor: Actor & { requestId: string; roleId: string }) {
+  const req = await loadRequest(actor.requestId);
+  assertStatus(req, LIVE_STATUSES, 'edited');
+  const role = await loadRole(req.id, actor.roleId);
+  await prisma.$transaction(async (tx) => {
+    await lockLive(tx, req.id, 'edited');
+    const [roles, held] = await Promise.all([
+      tx.assistedHiringRole.count({ where: { requestId: req.id } }),
+      tx.assistedHiringMatchedProfile.count({ where: { roleId: role.id } }),
+    ]);
+    if (roles <= 1) {
+      throw new AppError('A request keeps at least one role.', 409, 'LAST_ROLE');
+    }
+    if (held > 0) {
+      throw new AppError(
+        `${role.title} holds ${held} candidate${held === 1 ? '' : 's'}: move or remove them first.`,
+        409,
+        'ROLE_HAS_PROFILES'
+      );
+    }
+    await tx.assistedHiringRole.delete({ where: { id: role.id } });
+    await syncRequestFromRoles(tx, req.id);
+  });
+  await recordEvent({
+    requestId: req.id,
+    action: 'ROLE_REMOVED',
+    actor: STAFF,
+    actorUserId: actor.adminUserId,
+    visible: true,
+    data: { roleId: role.id, role: role.title },
+    audit: { request: actor.request },
+  });
+  await settleDeliveryStatus(req.id);
+  return getRequestDetail(req.id);
+}
+
+/**
+ * After the roles change: a delivered request whose roles are no longer all
+ * fulfilled goes back to being sourced, and one being sourced whose roles
+ * now all are (with something delivered) reads as delivered.
+ */
+async function settleDeliveryStatus(requestId: string): Promise<void> {
+  const req = await prisma.assistedHiringRequest.findUnique({
+    where: { id: requestId },
+    select: { status: true, deliveryCount: true },
+  });
+  if (!req || req.deliveryCount === 0) return;
+  const fulfilled = allRolesFulfilled(await loadRoles(requestId));
+  if (req.status === S.DELIVERED && !fulfilled) {
+    await prisma.assistedHiringRequest.updateMany({
+      where: { id: requestId, status: S.DELIVERED },
+      data: { status: S.IN_PROGRESS },
+    });
+  } else if (req.status === S.IN_PROGRESS && fulfilled) {
+    await prisma.assistedHiringRequest.updateMany({
+      where: { id: requestId, status: S.IN_PROGRESS },
+      data: { status: S.DELIVERED },
+    });
+  }
 }
 
 /** Book (or move) the requirement call; the employer's team is told. */
@@ -1129,8 +1519,23 @@ function ctcText(min: Prisma.Decimal | null, max: Prisma.Decimal | null, currenc
  * Hire Adda candidates for the request: by name, email, headline, role,
  * company or skill, or (with `suggest`) whose skills match the brief.
  */
-export async function searchCandidates(args: { requestId: string; q?: string; suggest?: boolean }) {
-  const req = await loadRequest(args.requestId);
+export async function searchCandidates(args: {
+  requestId: string;
+  q?: string;
+  suggest?: boolean;
+  /** Suggest for this role (27 Nov 2026): its skills and title */
+  roleId?: string;
+}) {
+  const loaded = await loadRequest(args.requestId);
+  const role = args.roleId ? await loadRole(loaded.id, args.roleId) : null;
+  // A role's skills and title stand in for the request's own
+  const req = role
+    ? {
+        ...loaded,
+        roleTitle: role.title,
+        preferredSkills: [...new Set([...role.mustHaveSkills, ...role.niceToHaveSkills])],
+      }
+    : loaded;
   const q = args.q?.trim();
   const and: Prisma.CandidateProfileWhereInput[] = [
     { user: { role: Role.CANDIDATE, isActive: true, isSuspended: false } },
@@ -1185,14 +1590,12 @@ export async function searchCandidates(args: { requestId: string; q?: string; su
       user: { select: { firstName: true, lastName: true, email: true, avatar: true } },
     },
   });
-  const added = new Set(
-    (
-      await prisma.assistedHiringMatchedProfile.findMany({
-        where: { requestId: req.id, candidateUserId: { not: null } },
-        select: { candidateUserId: true },
-      })
-    ).map((p) => p.candidateUserId)
-  );
+  const shortlisted = await prisma.assistedHiringMatchedProfile.findMany({
+    where: { requestId: req.id, candidateUserId: { not: null } },
+    select: { candidateUserId: true, roleId: true },
+  });
+  const added = new Set(shortlisted.map((p) => p.candidateUserId));
+  const addedFor = new Map(shortlisted.map((p) => [p.candidateUserId, p.roleId]));
   const wanted = new Set(req.preferredSkills.map((s) => s.toLowerCase()));
   return rows.map((r) => ({
     userId: r.userId,
@@ -1211,6 +1614,8 @@ export async function searchCandidates(args: { requestId: string; q?: string; su
     // Private, or resume search off (Settings → Privacy): not to be sent
     hiddenFromEmployers: !isDiscoverable(r),
     alreadyAdded: added.has(r.userId),
+    /** The role they are on the shortlist for */
+    addedForRoleId: addedFor.get(r.userId) ?? null,
   }));
 }
 
@@ -1254,6 +1659,12 @@ export async function searchLibrary(args: { q?: string }) {
 // =====================================================================
 
 export interface ProfileInput {
+  /** The role it is put forward for (27 Nov 2026) */
+  roleId?: string | null;
+  qualification?: string | null;
+  currentCtc?: string | null;
+  /** What the team did with the candidate (SCREENING_STEPS) */
+  screeningSteps?: string[];
   candidateUserId?: string | null;
   offPlatformCandidateId?: string | null;
   offPlatformResumeId?: string | null;
@@ -1274,21 +1685,46 @@ export interface ProfileInput {
 const pick = (typed: string | null | undefined, fallback: string | null | undefined) =>
   typed?.trim() ? typed.trim() : (fallback ?? null);
 
-const capReached = (max: number) =>
+/** Screening steps as stored: known ones, once each, in their order */
+const steps = (list: string[] | undefined): string[] =>
+  SCREENING_STEPS.filter((s) => list?.includes(s));
+
+const capReached = (max: number, role?: string) =>
   new AppError(
-    `Already at the curation cap (${max}): remove one before adding more.`,
+    `${role ? `${role} is` : 'Already'} at its curation cap (${max}): remove one before adding more.`,
     409,
     'PROFILE_CAP_REACHED'
   );
+
+/**
+ * The role a profile goes on: the one named, or the request's only role
+ * (27 Nov 2026). A request with several roles needs it named.
+ */
+async function roleFor(requestId: string, roleId: string | null | undefined) {
+  await ensureRoles(requestId);
+  if (roleId) return loadRole(requestId, roleId);
+  const roles = await prisma.assistedHiringRole.findMany({
+    where: { requestId },
+    orderBy: [{ position: 'asc' }, { createdAt: 'asc' }],
+    take: 2,
+  });
+  if (roles.length !== 1) {
+    throw new BadRequestError('Choose the role this candidate is for.');
+  }
+  return roles[0];
+}
 
 /** Add a profile to the shortlist (not shown to the employer until delivered). */
 export async function addMatchedProfile(actor: Actor & { requestId: string; input: ProfileInput }) {
   const req = await loadRequest(actor.requestId);
   assertStatus(req, LIVE_STATUSES, 'given more profiles');
   const settings = await getAssistedHiringSettings();
-  // Early answer; the transaction below is what holds
-  const count = await prisma.assistedHiringMatchedProfile.count({ where: { requestId: req.id } });
-  if (count >= settings.delivery.maxProfiles) throw capReached(settings.delivery.maxProfiles);
+  const role = await roleFor(req.id, actor.input.roleId);
+  // A role holds up to twice what it promised (a request from before roles:
+  // the settings' most); early answer, the transaction below is what holds
+  const cap = roleCapFor(role, isLegacyRequest(req), settings.delivery);
+  const count = await prisma.assistedHiringMatchedProfile.count({ where: { roleId: role.id } });
+  if (count >= cap) throw capReached(cap, role.title);
   const input = actor.input;
   let data: Prisma.AssistedHiringMatchedProfileUncheckedCreateInput;
 
@@ -1338,6 +1774,7 @@ export async function addMatchedProfile(actor: Actor & { requestId: string; inpu
     }
     data = {
       requestId: req.id,
+      roleId: role.id,
       candidateUserId: input.candidateUserId,
       candidateName: pick(input.candidateName, displayName(cand.user)) as string,
       candidateHeadline: pick(input.candidateHeadline, cand.headline ?? cand.currentRole),
@@ -1355,6 +1792,11 @@ export async function addMatchedProfile(actor: Actor & { requestId: string; inpu
         input.noticePeriod,
         cand.noticePeriod ? NOTICE_LABEL[cand.noticePeriod] : null
       ),
+      // From their profile's education; what they earn now stays theirs
+      // unless the team types it (from the call with them)
+      qualification: pick(input.qualification, qualificationOf(cand.education)),
+      currentCtc: input.currentCtc ?? null,
+      screeningSteps: steps(input.screeningSteps),
       notes: input.notes ?? null,
     };
   } else if (input.offPlatformCandidateId) {
@@ -1377,6 +1819,7 @@ export async function addMatchedProfile(actor: Actor & { requestId: string; inpu
         : (lib.resumes[0]?.id ?? null);
     data = {
       requestId: req.id,
+      roleId: role.id,
       offPlatformCandidateId: lib.id,
       offPlatformResumeId: resumeId,
       candidateName: pick(input.candidateName, lib.name) as string,
@@ -1389,12 +1832,16 @@ export async function addMatchedProfile(actor: Actor & { requestId: string; inpu
       noticePeriod: input.noticePeriod ?? null,
       candidateEmail: pick(input.candidateEmail, lib.email),
       candidatePhone: pick(input.candidatePhone, lib.phone),
+      qualification: input.qualification ?? null,
+      currentCtc: input.currentCtc ?? null,
+      screeningSteps: steps(input.screeningSteps),
       notes: input.notes ?? null,
     };
   } else {
     if (!input.candidateName?.trim()) throw new BadRequestError("Enter the candidate's name");
     data = {
       requestId: req.id,
+      roleId: role.id,
       candidateName: input.candidateName.trim(),
       candidateHeadline: input.candidateHeadline ?? null,
       candidateExperience: input.candidateExperience ?? null,
@@ -1406,6 +1853,9 @@ export async function addMatchedProfile(actor: Actor & { requestId: string; inpu
       candidateEmail: input.candidateEmail ?? null,
       candidatePhone: input.candidatePhone ?? null,
       resumeUrl: input.resumeUrl ?? null,
+      qualification: input.qualification ?? null,
+      currentCtc: input.currentCtc ?? null,
+      screeningSteps: steps(input.screeningSteps),
       notes: input.notes ?? null,
     };
   }
@@ -1417,8 +1867,8 @@ export async function addMatchedProfile(actor: Actor & { requestId: string; inpu
       SELECT "status" FROM "AssistedHiringRequest" WHERE "id" = ${req.id} FOR UPDATE`;
     if (!locked) throw new NotFoundError('Request not found');
     assertStatus(locked, LIVE_STATUSES, 'given more profiles');
-    const count = await tx.assistedHiringMatchedProfile.count({ where: { requestId: req.id } });
-    if (count >= settings.delivery.maxProfiles) throw capReached(settings.delivery.maxProfiles);
+    const count = await tx.assistedHiringMatchedProfile.count({ where: { roleId: role.id } });
+    if (count >= cap) throw capReached(cap, role.title);
     const same = data.candidateUserId
       ? { candidateUserId: data.candidateUserId }
       : data.offPlatformCandidateId
@@ -1446,6 +1896,8 @@ export async function addMatchedProfile(actor: Actor & { requestId: string; inpu
     data: {
       matchedProfileId: created.id,
       candidateName: created.candidateName,
+      roleId: role.id,
+      role: role.title,
       from: input.candidateUserId
         ? 'HIRE_ADDA'
         : input.offPlatformCandidateId
@@ -1497,13 +1949,15 @@ export async function updateMatchedProfile(
 ) {
   const profile = await loadUndelivered(actor.profileId);
   const i = actor.input;
-  const data: Prisma.AssistedHiringMatchedProfileUpdateManyMutationInput = {};
+  const data: Prisma.AssistedHiringMatchedProfileUncheckedUpdateManyInput = {};
   const fields = [
     'candidateName',
     'candidateHeadline',
     'candidateExperience',
     'candidateLocation',
+    'qualification',
     'currentCompany',
+    'currentCtc',
     'expectedCtc',
     'noticePeriod',
     'candidateEmail',
@@ -1519,6 +1973,24 @@ export async function updateMatchedProfile(
     (data as Record<string, unknown>)[f] = i[f] === '' ? null : i[f];
   }
   if (i.candidateSkills !== undefined) data.candidateSkills = i.candidateSkills;
+  if (i.screeningSteps !== undefined) data.screeningSteps = steps(i.screeningSteps);
+  // Moved to another role of the request (27 Nov 2026), if it has room
+  let moveTo: { id: string; title: string } | null = null;
+  if (i.roleId && i.roleId !== profile.roleId) {
+    const [role, req, settings] = await Promise.all([
+      loadRole(profile.requestId, i.roleId),
+      prisma.assistedHiringRequest.findUniqueOrThrow({
+        where: { id: profile.requestId },
+        select: { offerId: true, source: true },
+      }),
+      getAssistedHiringSettings(),
+    ]);
+    const cap = roleCapFor(role, isLegacyRequest(req), settings.delivery);
+    const held = await prisma.assistedHiringMatchedProfile.count({ where: { roleId: role.id } });
+    if (held >= cap) throw capReached(cap, role.title);
+    data.roleId = role.id;
+    moveTo = { id: role.id, title: role.title };
+  }
   const res = await prisma.assistedHiringMatchedProfile.updateMany({
     where: stillOpen(profile.id),
     data,
@@ -1532,7 +2004,11 @@ export async function updateMatchedProfile(
     action: 'PROFILE_UPDATED',
     actor: STAFF,
     actorUserId: actor.adminUserId,
-    data: { matchedProfileId: profile.id, candidateName: updated.candidateName },
+    data: {
+      matchedProfileId: profile.id,
+      candidateName: updated.candidateName,
+      ...(moveTo ? { movedToRoleId: moveTo.id, movedToRole: moveTo.title } : {}),
+    },
     audit: { request: actor.request },
   });
   return updated;
@@ -1708,6 +2184,41 @@ async function assertStillDeliverable(
   }
 }
 
+/**
+ * Refuse candidates from outside Hire Adda who still lack their CV file or
+ * the details an employer reads (27 Nov 2026: a delivery is the whole
+ * profile, not a name).
+ */
+async function assertCompleteForDelivery(
+  profiles: Parameters<typeof missingForDelivery>[0][]
+): Promise<void> {
+  const gaps: string[] = [];
+  for (const p of profiles) {
+    const missing = await missingForDelivery(p);
+    if (missing.length) gaps.push(`${p.candidateName} (${missing.join(', ')})`);
+  }
+  if (gaps.length) {
+    throw new AppError(
+      `Complete ${gaps.length === 1 ? 'this candidate' : 'these candidates'} before delivering: ${gaps.join('; ')}.`,
+      409,
+      'PROFILE_INCOMPLETE'
+    );
+  }
+}
+
+/** The chosen profiles by role, in the request's role order, for the emails */
+async function byRole(requestId: string, chosen: Array<{ roleId: string | null }>) {
+  const loaded = await loadRoles(requestId);
+  const first = loaded[0]?.role.id ?? null;
+  return loaded
+    .map(({ role }) => ({
+      id: role.id,
+      title: role.title === PLACEHOLDER_ROLE ? '' : role.title,
+      count: chosen.filter((p) => (p.roleId ?? first) === role.id).length,
+    }))
+    .filter((r) => r.count > 0);
+}
+
 /** What the employer will receive, for the delivery dialog. */
 export async function previewDelivery(args: {
   requestId: string;
@@ -1717,17 +2228,39 @@ export async function previewDelivery(args: {
   const req = await loadRequest(args.requestId);
   const chosen = await chooseForDelivery(req.id, args.profileIds);
   await assertStillDeliverable(chosen, req.company?.companyName);
+  await assertCompleteForDelivery(chosen);
+  const roles = await byRole(req.id, chosen);
+  const roleTitle = roles.length
+    ? requestRoleTitle(roles.map((r) => ({ title: r.title || 'Role' })))
+    : req.roleTitle;
   const { assistedHiringDeliveryEmail } = await import('../templates/email/assisted-hiring');
   const tmpl = assistedHiringDeliveryEmail({
     recipientName: 'there',
-    roleTitle: req.roleTitle,
+    roleTitle,
     profiles: chosen,
+    roles: await profileGroups(req.id, chosen),
     customMessage: args.message ?? undefined,
     reference: refOf(req),
     batch: req.deliveryCount + 1,
     requestUrl: requestUrl(req.id),
   });
-  return { subject: tmpl.subject, html: tmpl.html, count: chosen.length };
+  return { subject: tmpl.subject, html: tmpl.html, count: chosen.length, roles };
+}
+
+/** The chosen profiles grouped under their roles' titles (several roles only) */
+async function profileGroups<T extends { roleId: string | null }>(
+  requestId: string,
+  chosen: T[]
+): Promise<Array<{ title: string; profiles: T[] }> | undefined> {
+  const loaded = await loadRoles(requestId);
+  if (loaded.length < 2) return undefined;
+  const first = loaded[0]?.role.id ?? null;
+  return loaded
+    .map(({ role }) => ({
+      title: role.title === PLACEHOLDER_ROLE ? 'Role' : role.title,
+      profiles: chosen.filter((p) => (p.roleId ?? first) === role.id),
+    }))
+    .filter((g) => g.profiles.length > 0);
 }
 
 /**
@@ -1743,9 +2276,12 @@ export async function deliverMatches(
   assertStatus(req, [S.IN_PROGRESS, S.DELIVERED], 'delivered (start sourcing first)');
   const chosen = await chooseForDelivery(req.id, actor.profileIds);
   await assertStillDeliverable(chosen, req.company?.companyName);
+  await assertCompleteForDelivery(chosen);
+  await ensureRoles(req.id);
   const ids = chosen.map((p) => p.id);
   const batch = req.deliveryCount + 1;
   const now = new Date();
+  let fulfilled = false;
   await prisma.$transaction(async (tx) => {
     const res = await tx.assistedHiringRequest.updateMany({
       where: {
@@ -1753,7 +2289,7 @@ export async function deliverMatches(
         status: { in: [S.IN_PROGRESS, S.DELIVERED] },
         deliveryCount: req.deliveryCount,
       },
-      data: { status: S.DELIVERED, deliveredAt: now, deliveryCount: batch },
+      data: { deliveredAt: now, deliveryCount: batch },
     });
     if (res.count === 0) {
       throw new AppError(
@@ -1773,9 +2309,49 @@ export async function deliverMatches(
         'CHANGED'
       );
     }
+    // A role whose ask for more was open is answered by this batch
+    const roles = await tx.assistedHiringRole.findMany({
+      where: { requestId: req.id },
+      orderBy: [{ position: 'asc' }, { createdAt: 'asc' }],
+    });
+    const first = roles[0]?.id ?? null;
+    const inBatch = new Set(chosen.map((p) => p.roleId ?? first));
+    await tx.assistedHiringRole.updateMany({
+      where: {
+        id: { in: [...inBatch].filter((x): x is string => Boolean(x)) },
+        moreRequestedAt: { not: null },
+        moreFulfilledAt: null,
+      },
+      data: { moreFulfilledAt: now },
+    });
+    // Delivered once every role has its promised candidates and no ask for
+    // more is open (27 Nov 2026: a single batch made it delivered before);
+    // until then it stays in progress with what is delivered visible
+    const counts = await tx.assistedHiringMatchedProfile.groupBy({
+      by: ['roleId'],
+      where: { requestId: req.id, deliveredAt: { not: null } },
+      _count: { _all: true },
+    });
+    const sent = new Map(counts.map((c) => [c.roleId ?? first, 0]));
+    for (const c of counts) {
+      const key = c.roleId ?? first;
+      sent.set(key, (sent.get(key) ?? 0) + c._count._all);
+    }
+    const fresh = await tx.assistedHiringRole.findMany({ where: { requestId: req.id } });
+    fulfilled =
+      fresh.length > 0 &&
+      fresh.every(
+        (r) =>
+          roleProgress(r, { delivered: sent.get(r.id) ?? 0, total: sent.get(r.id) ?? 0 }).fulfilled
+      );
+    await tx.assistedHiringRequest.update({
+      where: { id: req.id },
+      data: { status: fulfilled ? S.DELIVERED : S.IN_PROGRESS },
+    });
   });
   await ensureAssigned(req.id, actor);
   const credits = await consumeForDelivery(req, chosen);
+  const roles = await byRole(req.id, chosen);
   await recordEvent({
     requestId: req.id,
     action: 'DELIVERED',
@@ -1788,6 +2364,8 @@ export async function deliverMatches(
       count: chosen.length,
       profileIds: ids,
       candidates: chosen.map((p) => p.candidateName),
+      roles: roles.map((r) => ({ roleId: r.id, role: r.title, count: r.count })),
+      complete: fulfilled,
     },
     audit: { request: actor.request, details: { creditsUsed: credits } },
   });
@@ -1795,44 +2373,73 @@ export async function deliverMatches(
   const specialist = fresh.assignedAdminId ? await adminName(fresh.assignedAdminId) : null;
   const { assistedHiringDeliveryEmail } = await import('../templates/email/assisted-hiring');
   const reference = refOf(fresh);
+  // The roles this batch is for, in a phrase ("Sales Executive (+1 more)")
+  const forRoles = roles.length
+    ? requestRoleTitle(roles.map((r) => ({ title: r.title || roleLabel(fresh.roleTitle) })))
+    : roleLabel(fresh.roleTitle);
+  const groups = await profileGroups(req.id, chosen);
   await tellEmployerTeam(fresh, {
     title:
       batch > 1
         ? `${chosen.length} more matched candidate${chosen.length === 1 ? '' : 's'}`
         : `${chosen.length} matched candidate${chosen.length === 1 ? '' : 's'} for you`,
-    message: `${reference}: review the shortlist for ${roleLabel(fresh.roleTitle)} and download the CVs.`,
+    message: `${reference}: review the candidates for ${forRoles} and download the CVs.${fulfilled ? '' : ' More are on the way.'}`,
     type: 'SUCCESS',
     email: (p) =>
       assistedHiringDeliveryEmail({
         recipientName: p.firstName ?? 'there',
-        roleTitle: fresh.roleTitle,
+        roleTitle: forRoles,
         profiles: chosen,
+        roles: groups,
         customMessage: actor.customMessage ?? undefined,
         reference,
         batch,
         requestUrl: requestUrl(fresh.id),
+        moreToCome: !fulfilled,
       }),
     replyTo: specialist?.email ?? null,
     whatsapp: async () => {
       const { assistedHiringDeliveredWhatsapp } = await import('../templates/whatsapp');
       return assistedHiringDeliveredWhatsapp(
         String(chosen.length),
-        roleLabel(fresh.roleTitle).replace(/[\r\n\t]+/g, ' '),
+        forRoles.replace(/[\r\n\t]+/g, ' '),
         requestUrl(fresh.id)
       );
     },
     method: 'deliverAssistedHiring',
     push: true,
   });
-  // The company's webhooks (services/webhooks): the profiles delivered
+  // The company's webhooks (services/webhooks): the profiles delivered, and
+  // the role each is for
+  const titleOf = new Map(
+    (await loadRoles(req.id)).map(({ role }) => [
+      role.id,
+      role.title === PLACEHOLDER_ROLE ? null : role.title,
+    ])
+  );
+  const firstRole = [...titleOf.keys()][0] ?? null;
   void import('./webhooks/emit')
     .then(({ emitAssistedHiringDelivered }) =>
       emitAssistedHiringDelivered({
         companyId: fresh.companyId ?? null,
         employerUserId: fresh.employerId,
-        request: { id: fresh.id, reference, roleTitle: fresh.roleTitle ?? null, batch },
+        request: {
+          id: fresh.id,
+          reference,
+          roleTitle: fresh.roleTitle ?? null,
+          batch,
+          complete: fulfilled,
+        },
         requestUrl: requestUrl(fresh.id),
-        profiles: chosen,
+        profiles: chosen.map((p) => {
+          const roleId = p.roleId ?? firstRole;
+          return {
+            ...p,
+            roleId,
+            role: roleId ? (titleOf.get(roleId) ?? null) : null,
+            screening: screeningLabels(p.screeningSteps),
+          };
+        }),
       })
     )
     .catch(() => {});
@@ -2034,6 +2641,11 @@ export async function postStaffMessage(actor: Actor & { requestId: string; body:
 export async function listCompanyJobs(requestId: string) {
   const req = await loadRequest(requestId);
   if (!req.companyId) return [];
+  // Which of its roles each job is linked to (27 Nov 2026)
+  const roles = await prisma.assistedHiringRole.findMany({
+    where: { requestId: req.id, jobPostId: { not: null } },
+    select: { id: true, jobPostId: true },
+  });
   const jobs = await prisma.jobPost.findMany({
     where: { companyId: req.companyId },
     orderBy: { createdAt: 'desc' },
@@ -2052,24 +2664,59 @@ export async function listCompanyJobs(requestId: string) {
     status: j.status,
     createdAt: j.createdAt,
     applications: j._count.applications,
-    linked: j.id === req.jobPostId,
+    linked: j.id === req.jobPostId || roles.some((r) => r.jobPostId === j.id),
+    linkedRoleIds: roles.filter((r) => r.jobPostId === j.id).map((r) => r.id),
   }));
 }
 
-/** Link the job post the team set up (or one the company posted), or unlink it. */
-export async function linkJobPost(actor: Actor & { requestId: string; jobPostId: string | null }) {
+/**
+ * Link the job post the team set up (or one the company posted), or unlink
+ * it: for one role (27 Nov 2026), or for the request when it has one role.
+ * A job post is never needed: Assisted Hiring fills roles whether or not
+ * they are posted on Hire Adda.
+ */
+export async function linkJobPost(
+  actor: Actor & { requestId: string; jobPostId: string | null; roleId?: string | null }
+) {
   const req = await loadRequest(actor.requestId);
   if (req.status === S.CANCELLED) {
     throw new AppError('This request is cancelled.', 409, 'INVALID_STATE');
   }
+  await ensureRoles(req.id);
+  const roles = await prisma.assistedHiringRole.findMany({
+    where: { requestId: req.id },
+    select: { id: true, title: true, jobPostId: true },
+  });
+  const role = actor.roleId
+    ? roles.find((r) => r.id === actor.roleId)
+    : roles.length === 1
+      ? roles[0]
+      : null;
+  if (actor.roleId && !role) throw new NotFoundError('Role not found');
+  // The request's own link follows a one-role request's role
+  const alsoRequest = !role || roles.length === 1;
+  const current = role ? role.jobPostId : req.jobPostId;
   if (!actor.jobPostId) {
-    if (!req.jobPostId) return getRequestDetail(req.id);
-    await prisma.assistedHiringRequest.update({ where: { id: req.id }, data: { jobPostId: null } });
+    if (!current && !(alsoRequest && req.jobPostId)) return getRequestDetail(req.id);
+    await prisma.$transaction([
+      ...(role
+        ? [prisma.assistedHiringRole.update({ where: { id: role.id }, data: { jobPostId: null } })]
+        : []),
+      ...(alsoRequest
+        ? [
+            prisma.assistedHiringRequest.update({
+              where: { id: req.id },
+              data: { jobPostId: null },
+            }),
+          ]
+        : []),
+    ]);
     await recordEvent({
       requestId: req.id,
       action: 'JOB_UNLINKED',
       actor: STAFF,
       actorUserId: actor.adminUserId,
+      data: role ? { roleId: role.id, role: role.title } : null,
       audit: { request: actor.request },
     });
     return getRequestDetail(req.id);
@@ -2084,15 +2731,31 @@ export async function linkJobPost(actor: Actor & { requestId: string; jobPostId:
       "That job belongs to another company. Link one of this company's jobs."
     );
   }
-  if (req.jobPostId === job.id) return getRequestDetail(req.id);
-  await prisma.assistedHiringRequest.update({ where: { id: req.id }, data: { jobPostId: job.id } });
+  if (current === job.id) return getRequestDetail(req.id);
+  await prisma.$transaction([
+    ...(role
+      ? [prisma.assistedHiringRole.update({ where: { id: role.id }, data: { jobPostId: job.id } })]
+      : []),
+    ...(alsoRequest
+      ? [
+          prisma.assistedHiringRequest.update({
+            where: { id: req.id },
+            data: { jobPostId: job.id },
+          }),
+        ]
+      : []),
+  ]);
   await recordEvent({
     requestId: req.id,
     action: 'JOB_LINKED',
     actor: STAFF,
     actorUserId: actor.adminUserId,
     visible: true,
-    data: { jobPostId: job.id, title: job.title },
+    data: {
+      jobPostId: job.id,
+      title: job.title,
+      ...(role ? { roleId: role.id, role: role.title } : {}),
+    },
     audit: { request: actor.request },
   });
   const { assistedHiringJobPostedEmail } = await import('../templates/email/assisted-hiring');

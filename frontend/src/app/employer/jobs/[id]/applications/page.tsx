@@ -1,5 +1,6 @@
 'use client';
 
+import { fresherLine } from '@/lib/career-stage';
 import { useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
@@ -468,7 +469,8 @@ function ApplicationCard({
               <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[var(--text-muted)]">
                 {candidate?.experienceYears !== undefined && (
                   <span className="flex items-center gap-1">
-                    <Briefcase className="h-3 w-3" /> {candidate.experienceYears} yrs experience
+                    <Briefcase className="h-3 w-3" />{' '}
+                    {fresherLine(candidate) ?? `${candidate.experienceYears} yrs experience`}
                   </span>
                 )}
                 {candidate?.currentCompany && (

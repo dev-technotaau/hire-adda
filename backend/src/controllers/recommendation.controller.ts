@@ -376,7 +376,9 @@ export const getRecommendedCandidates = async (
       })
       .filter((item): item is NonNullable<typeof item> => item !== null);
 
-    res.status(200).json({ status: 'success', data });
+    // Anonymous candidates the employer may not see: the stand-in (anonymous-profile.service.ts)
+    const { withIdentityMask } = await import('../services/anonymous-profile.service');
+    res.status(200).json({ status: 'success', data: await withIdentityMask(req.user.id, data) });
   } catch (error) {
     next(error);
   }
@@ -479,13 +481,16 @@ export const getRecommendedCandidatesForEmployer = async (
     );
     // The contact paywall, as on search results (fails closed), then what a
     // card shows (candidate-visibility.ts), with the match and its job
-    const data = (await withContactPaywall(req.user.id, metered)).map((c) => {
+    const cards = (await withContactPaywall(req.user.id, metered)).map((c) => {
       const chosen = best.get(c.id);
       return {
         ...toCandidateCard(c),
         ...(chosen && { match: summarise(chosen.item.match), matchedJob: chosen.job }),
       };
     });
+    // Anonymous candidates the employer may not see: the stand-in (anonymous-profile.service.ts)
+    const { withIdentityMask } = await import('../services/anonymous-profile.service');
+    const data = await withIdentityMask(req.user.id, cards);
 
     res.status(200).json({
       status: 'success',
@@ -938,6 +943,29 @@ export const setMatchPriorities = async (
  * where their match sits among each job's applicants, as a band (never a
  * count), by job id. `data` is null for anyone else.
  */
+/**
+ * GET /api/v1/recommendations/stage-coach
+ * Candidate Premium's matching for their career stage (services/stage-coach.service.ts):
+ * the skills that open the most entry-level jobs near a fresher (FP1), the
+ * next-level roles an experienced candidate is close to (EP2). `locked`
+ * without their stage's toolkit.
+ */
+export const getStageCoach = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    if (!req.user) throw new AppError('Not authorized', 401);
+    const { stageCoach } = await import('../services/stage-coach.service');
+    const data = await stageCoach(req.user.id);
+    if (!data) throw new AppError('Candidate profile not found', 404);
+    res.status(200).json({ status: 'success', data });
+  } catch (error) {
+    next(error);
+  }
+};
+
 export const getApplicantStandings = async (
   req: Request,
   res: Response,
@@ -949,8 +977,23 @@ export const getApplicantStandings = async (
       res.status(200).json({ status: 'success', data: null, meta: { locked: true } });
       return;
     }
-    const standings = await applicantStandings(req.user.id, idsOf(req.query.jobIds));
-    res.status(200).json({ status: 'success', data: Object.fromEntries(standings) });
+    const jobIds = idsOf(req.query.jobIds);
+    const standings = await applicantStandings(req.user.id, jobIds);
+    // Among their peers too (STAGE-FEATURES FP3, EP3): freshers among
+    // freshers, the rest among similar years, with their stage's toolkit
+    const { peerStandings } = await import('../services/stage-coach.service');
+    const peers = await peerStandings(req.user.id, jobIds).catch(() => null);
+    res.status(200).json({
+      status: 'success',
+      data: Object.fromEntries(
+        [...standings].map(([jobId, standing]) => [
+          jobId,
+          peers?.standings.has(jobId)
+            ? { ...standing, peers: { label: peers.label, ...peers.standings.get(jobId)! } }
+            : standing,
+        ])
+      ),
+    });
   } catch (error) {
     next(error);
   }

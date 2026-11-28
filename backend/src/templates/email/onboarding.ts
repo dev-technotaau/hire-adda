@@ -13,8 +13,33 @@ import {
   BRAND,
 } from './_layout';
 
-export const profileCompletionReminder = (name: string, progress: number): EmailTemplate => {
+/** Text for HTML */
+const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+export const profileCompletionReminder = (
+  name: string,
+  progress: number,
+  /**
+   * Their career stage and the one thing to do next (27 Nov 2026;
+   * services/profile-completeness.ts); without them, the general list
+   */
+  opts: { stage?: 'FRESHER' | 'EXPERIENCED'; nextStep?: string | null } = {}
+): EmailTemplate => {
   const remaining = 100 - progress;
+  const fresher = opts.stage === 'FRESHER';
+  const things = fresher
+    ? [
+        'Your education, with its passing year',
+        'A project, an internship or a certification',
+        'The skills you use',
+        'A resume: make one from your profile in a click',
+      ]
+    : [
+        'Professional summary and headline',
+        'Work experience and achievements',
+        'Skills, certifications, and education',
+        'Upload a professional photo and resume',
+      ];
   const progressBarFill = Math.min(Math.max(progress, 0), 100);
   // Not started: signed up but never saved a profile (left onboarding before
   // finishing or skipping it), so the guided set-up rather than a 0% bar
@@ -54,14 +79,12 @@ export const profileCompletionReminder = (name: string, progress: number): Email
             ${paragraph(notStarted ? "Employers searching for candidates can't find you until your profile has your details, and it takes about five minutes." : "Candidates with 100% complete profiles get <strong>up to 5x more interview invitations</strong>. Don't miss out on opportunities!")}
             ${progressBar}
 
+            ${!notStarted && opts.nextStep ? paragraph(`<strong>Your next step:</strong> ${esc(opts.nextStep)}.`) : ''}
             ${paragraph(notStarted ? 'Here is what to add:' : 'Here are some things you can add to boost your profile:')}
             <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 20px 0;">
               <tr>
                 <td style="padding:8px 0;font-size:15px;color:#374151;line-height:1.8;">
-                  &bull;&nbsp;&nbsp;Professional summary and headline<br>
-                  &bull;&nbsp;&nbsp;Work experience and achievements<br>
-                  &bull;&nbsp;&nbsp;Skills, certifications, and education<br>
-                  &bull;&nbsp;&nbsp;Upload a professional photo and resume
+                  ${things.map((t) => `&bull;&nbsp;&nbsp;${t}`).join('<br>')}
                 </td>
               </tr>
             </table>
@@ -76,7 +99,7 @@ export const profileCompletionReminder = (name: string, progress: number): Email
     ),
     text: notStarted
       ? `Hi ${name}, you signed up for Hire Adda but haven't set up your profile yet. Employers can't find you until you add your details: ${link}`
-      : `Hi ${name}, your profile is ${progress}% complete. Candidates with complete profiles get 5x more interview calls. Complete it now: ${link}`,
+      : `Hi ${name}, your profile is ${progress}% complete.${opts.nextStep ? ` Your next step: ${opts.nextStep}.` : ''} Candidates with complete profiles get 5x more interview calls. Complete it now: ${link}`,
   };
 };
 

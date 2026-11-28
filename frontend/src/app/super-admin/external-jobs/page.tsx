@@ -29,6 +29,7 @@ import {
   useCan,
 } from '@/components/super-admin/external-jobs/ui';
 import Tooltip from '@/components/ui/Tooltip';
+import { RequirementsCoverageSection } from '@/components/super-admin/external-jobs/DescriptionReading';
 
 const R = ROUTES.SUPER_ADMIN;
 
@@ -570,6 +571,9 @@ export default function ExternalJobsOverviewPage() {
               </div>
             </Section>
           </div>
+
+          {/* ── What descriptions say (STAGE-FEATURES §9.2) ── */}
+          <RequirementsCoverageSection />
         </>
       )}
     </XjPage>

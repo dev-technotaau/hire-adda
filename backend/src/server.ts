@@ -86,6 +86,10 @@ const startServer = async () => {
       await closeAllImap();
       await closeAllWatchers();
       await shutdownServices();
+      // The shared Chromium (PDFs and pictures): its processes go with the pod
+      // anyway, but closed it leaves no half-written temp files
+      const { closeSharedBrowser } = await import('./utils/shared-browser');
+      await closeSharedBrowser().catch(() => undefined);
 
       clearTimeout(forceExit);
       logger.info('All connections closed. Exiting.');

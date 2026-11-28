@@ -25,6 +25,10 @@ interface ExportedData {
   assistedHiringRequests: unknown[];
   /** A candidate: where Hire Adda's team shared their profile through Assisted Hiring */
   assistedHiringShares: unknown[];
+  /** A candidate: their saved resume designs (the resume builder), with any title or summary written for one */
+  resumeDesigns: unknown[];
+  /** A candidate: employers' requests to connect with their anonymous profile, and their answers */
+  connectRequests: unknown[];
 }
 
 /**
@@ -295,6 +299,31 @@ export async function collectUserData(userId: string): Promise<ExportedData> {
         employerRating: true,
         employerFeedback: true,
         company: { select: { companyName: true } },
+        // Each role it hired for, with its brief (27 Nov 2026)
+        roles: {
+          orderBy: { position: 'asc' },
+          select: {
+            title: true,
+            vacancies: true,
+            level: true,
+            ctcBand: true,
+            profilesCommitted: true,
+            requirementText: true,
+            mustHaveSkills: true,
+            niceToHaveSkills: true,
+            education: true,
+            experienceMin: true,
+            experienceMax: true,
+            locations: true,
+            workMode: true,
+            employmentType: true,
+            noticePeriod: true,
+            ctcMin: true,
+            ctcMax: true,
+            joinBy: true,
+            notes: true,
+          },
+        },
         matchedProfiles: {
           where: { deliveredAt: { not: null } },
           select: {
@@ -302,6 +331,7 @@ export async function collectUserData(userId: string): Promise<ExportedData> {
             deliveredAt: true,
             employerStatus: true,
             employerNote: true,
+            role: { select: { title: true } },
           },
         },
         events: {
@@ -318,6 +348,13 @@ export async function collectUserData(userId: string): Promise<ExportedData> {
       where: { candidateUserId: userId, deliveredAt: { not: null } },
       select: {
         deliveredAt: true,
+        // What the team wrote about them for the company (27 Nov 2026)
+        candidateHeadline: true,
+        qualification: true,
+        currentCtc: true,
+        expectedCtc: true,
+        noticePeriod: true,
+        role: { select: { title: true } },
         request: {
           select: { reference: true, roleTitle: true, company: { select: { companyName: true } } },
         },
@@ -356,15 +393,57 @@ export async function collectUserData(userId: string): Promise<ExportedData> {
     assistedHiringRequests: assistedRequests.map(({ company, events, matchedProfiles, ...r }) => ({
       company: company?.companyName ?? null,
       ...r,
-      deliveredProfiles: matchedProfiles,
+      deliveredProfiles: matchedProfiles.map(({ role, ...p }) => ({
+        ...p,
+        role: role?.title ?? null,
+      })),
       messages: events.map((e) => ({ from: e.actor, text: e.body, at: e.createdAt })),
     })),
     assistedHiringShares: assistedShares.map((s) => ({
       company: s.request.company?.companyName ?? null,
-      role: s.request.roleTitle,
+      role: s.role?.title ?? s.request.roleTitle,
       reference: s.request.reference,
       sharedAt: s.deliveredAt,
+      // What the company was told about them
+      shared: {
+        headline: s.candidateHeadline,
+        qualification: s.qualification,
+        currentCtc: s.currentCtc,
+        expectedCtc: s.expectedCtc,
+        noticePeriod: s.noticePeriod,
+      },
     })),
+    resumeDesigns: await prisma.resumeDesign.findMany({
+      where: { userId },
+      select: {
+        name: true,
+        templateId: true,
+        settings: true,
+        isDefault: true,
+        lastGeneratedAt: true,
+        // Each version's own PDF (26 Nov 2026)
+        generatedUrl: true,
+        createdAt: true,
+        updatedAt: true,
+      },
+      orderBy: { createdAt: 'asc' },
+    }),
+    // The anonymous profile (STAGE-FEATURES EP4): who asked, about what, and the answer
+    connectRequests: (
+      await prisma.candidateConnectRequest.findMany({
+        where: { candidateUserId: userId },
+        select: {
+          company: { select: { companyName: true } },
+          jobId: true,
+          message: true,
+          status: true,
+          createdAt: true,
+          respondedAt: true,
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 500,
+      })
+    ).map(({ company, ...r }) => ({ company: company.companyName, ...r })),
   };
 }
 

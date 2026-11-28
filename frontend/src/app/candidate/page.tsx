@@ -6,32 +6,34 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useMemo } from 'react';
 import {
-  Briefcase,
-  Bookmark,
-  Eye,
-  UserCheck,
-  ArrowRight,
-  Clock,
-  Building2,
-  TrendingUp,
-  HelpCircle,
-  FileText,
-  Upload,
-  Brain,
-  Bell,
-  BarChart3,
-  Settings,
-  Award,
-  Target,
-  ArrowUpRight,
-  ArrowDownRight,
-  Info,
-  CheckCircle,
-  AlertTriangle,
-  XCircle,
   Activity,
-  Crown,
+  AlertTriangle,
+  ArrowDownRight,
+  ArrowRight,
+  ArrowUpRight,
+  Award,
+  BarChart3,
+  Bell,
+  Bookmark,
+  Brain,
+  Briefcase,
+  Building2,
+  CheckCircle,
+  Clock,
   Compass,
+  Crown,
+  Eye,
+  FileText,
+  FileUser,
+  GraduationCap,
+  HelpCircle,
+  Info,
+  Settings,
+  Target,
+  TrendingUp,
+  Upload,
+  UserCheck,
+  XCircle,
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import JobSearchHistoryChips from '@/components/job-search/JobSearchHistoryChips';
@@ -68,6 +70,20 @@ import { useUpgradeModal } from '@/components/billing/UpgradeModal';
 import WhatsappSupportCard from '@/components/support/WhatsappSupportCard';
 import WelcomeScreen from '@/components/common/WelcomeScreen';
 import ProfileBoostCard from '@/components/candidate/ProfileBoostCard';
+import ProfileStrength from '@/components/candidate/career/ProfileStrength';
+import NextStepsCard from '@/components/candidate/career/NextStepsCard';
+import StageSkillsCard from '@/components/candidate/career/StageSkillsCard';
+import FresherCompaniesCard from '@/components/candidate/career/FresherCompaniesCard';
+import StageListsCard from '@/components/candidate/career/StageListsCard';
+import WalkInsNearCard from '@/components/candidate/career/WalkInsNearCard';
+import StageAlertsCard from '@/components/candidate/career/StageAlertsCard';
+import PayCard from '@/components/candidate/career/PayCard';
+import ConnectRequestsNotice from '@/components/candidate/ConnectRequestsNotice';
+import StageCoachCard from '@/components/candidate/career/StageCoachCard';
+import {
+  HideFromEmployerPrompt,
+  ServingNoticePrompt,
+} from '@/components/candidate/career/StagePrompts';
 import BadgeIdCheckNotice from '@/components/billing/BadgeIdCheckNotice';
 import JobShareButton from '@/components/jobs/JobShareButton';
 import MatchBadge from '@/components/matching/MatchBadge';
@@ -219,6 +235,15 @@ export default function CandidateDashboard() {
     retry: false,
   });
 
+  // The cards for their career stage (STAGE-FEATURES.md, 27 Nov 2026): kept
+  // five minutes here; the server keeps its numbers a day
+  const { data: stageInsights } = useQuery({
+    queryKey: QUERY_KEYS.CANDIDATES.STAGE_INSIGHTS,
+    queryFn: () => candidateService.getStageInsights(),
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
+
   const { data: analyticsData } = useQuery({
     queryKey: QUERY_KEYS.CANDIDATES.ANALYTICS({ groupBy: 'week' }),
     queryFn: () => candidateService.getAnalytics({ groupBy: 'week' }),
@@ -298,7 +323,9 @@ export default function CandidateDashboard() {
     },
     {
       label: 'Profile Score',
-      value: `${stats?.profileCompleteness ?? 0}%`,
+      // The live score first (27 Nov 2026: the stored one could lag an upload,
+      // so the dashboard showed two numbers)
+      value: `${profile?.score ?? stats?.profileCompleteness ?? 0}%`,
       icon: UserCheck,
       color: 'text-accent bg-accent-light',
       href: ROUTES.CANDIDATE.PROFILE,
@@ -480,8 +507,10 @@ export default function CandidateDashboard() {
               <p className="mt-0.5 text-sm text-white/90">
                 Match Coach on every job · Instant alerts for strong matches · Jobs one step away
                 &amp; skill gaps · Top visibility in recruiter searches · Verified Badge (with a
-                verified ID) · AI Resume Premium (5 templates) · 7-day Profile Boost · Recruiter
-                contact when shortlisted · Call or WhatsApp HR · Priority WhatsApp support.
+                verified ID) · Premium Resume Builder (15 templates) · 7-day Profile Boost ·
+                Recruiter contact when shortlisted · Call or WhatsApp HR · Priority WhatsApp support
+                · Fresher and career-move toolkits · Stage alerts · Pay insights · Anonymous
+                profile.
               </p>
             </div>
             {/* Action button inverts to white-on-white-bg vs the amber
@@ -497,6 +526,9 @@ export default function CandidateDashboard() {
             what it waits on, and the way there (hides itself otherwise) */}
         <BadgeIdCheckNotice />
 
+        {/* Employers asking to connect with their anonymous profile (EP4) */}
+        <ConnectRequestsNotice />
+
         {/* Premium-fulfilment surface: Premium candidates see their actual
             Priority WhatsApp Support channel here (auto-hides for non-
             entitled users via the card's internal entitlement check). */}
@@ -511,8 +543,41 @@ export default function CandidateDashboard() {
             card so all "what does my plan give me?" widgets cluster. */}
         <ProfileBoostCard />
 
-        {/* Profile Completeness */}
-        {!compLoading && profile && profile.score < 100 && (
+        {/* Profile completeness, version 2 (27 Nov 2026): the essentials for the
+            candidate's career stage; the extras count apart */}
+        {!compLoading && profile?.version === 2 && profile.score < 100 && (
+          <Card className="border-primary/20 bg-primary-50/30">
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+              <div className="flex-1">
+                <div className="flex items-center gap-2">
+                  <TrendingUp className="text-primary h-5 w-5" />
+                  <h3 className="font-semibold text-[var(--text)]">Complete Your Profile</h3>
+                </div>
+                <p className="mt-1 mb-3 text-sm text-[var(--text-secondary)]">
+                  {profile.stage?.stage === 'FRESHER'
+                    ? 'Employers hiring freshers look at your education, your skills and what you’ve done: projects, internships, certifications.'
+                    : 'A complete profile increases your chances of getting hired by 3x.'}
+                </p>
+                <ProfileStrength completeness={profile} />
+              </div>
+              <Link href={ROUTES.CANDIDATE.PROFILE} className="shrink-0 self-start">
+                <Button size="sm" tooltip="Update your profile">
+                  Update Profile
+                </Button>
+              </Link>
+            </div>
+          </Card>
+        )}
+
+        {/* Complete: said, with the extras that would make it stand out (27 Nov 2026) */}
+        {!compLoading && profile?.version === 2 && profile.score >= 100 && (
+          <Card>
+            <ProfileStrength completeness={profile} />
+          </Card>
+        )}
+
+        {/* Profile Completeness (an older API) */}
+        {!compLoading && profile && profile.version !== 2 && profile.score < 100 && (
           <Card className="border-primary/20 bg-primary-50/30">
             <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex-1">
@@ -558,9 +623,53 @@ export default function CandidateDashboard() {
           </Card>
         )}
 
-        {/* Smart Profile Tips */}
+        {/* Your next steps, for the candidate's career stage (27 Nov 2026) */}
+        {!compLoading && profile?.version === 2 && (
+          <NextStepsCard steps={profile.nextSteps ?? []} stage={profile.stage} />
+        )}
+
+        {/* For their career stage (STAGE-FEATURES.md, 27 Nov 2026): one-step
+            prompts for the employed, the stage's job lists, what jobs at the
+            stage ask for and, for freshers, who's hiring them nearby */}
+        {stageInsights && (
+          <>
+            {stageInsights.prompts.hideFromEmployer && (
+              <HideFromEmployerPrompt
+                company={stageInsights.prompts.hideFromEmployer}
+                blockedCompanies={savedProfile?.blockedCompanies ?? []}
+              />
+            )}
+            {(stageInsights.prompts.servingNotice ||
+              stageInsights.prompts.lastWorkingDayMissing) && (
+              <ServingNoticePrompt missingDayOnly={stageInsights.prompts.lastWorkingDayMissing} />
+            )}
+            <StageListsCard insights={stageInsights} />
+            {(stageInsights.skills || stageInsights.stage === 'FRESHER') && (
+              <div className="grid gap-6 lg:grid-cols-2">
+                <StageSkillsCard insights={stageInsights} />
+                <FresherCompaniesCard insights={stageInsights} />
+              </div>
+            )}
+            {/* Premium matching for their stage (FP1, EP2) */}
+            <StageCoachCard onUpgrade={(feature) => upgrade.open({ feature })} />
+            {/* Pay for their role (F5, H4), walk-ins near them (H1) and the
+                Premium stage alerts (H1–H3) */}
+            <div className="grid gap-6 lg:grid-cols-2">
+              <PayCard
+                onUpgrade={() => upgrade.open({ feature: 'feature.candidate_pay_insights' })}
+              />
+              <WalkInsNearCard insights={stageInsights} />
+              <StageAlertsCard
+                onUpgrade={() => upgrade.open({ feature: 'feature.candidate_stage_alerts' })}
+              />
+            </div>
+          </>
+        )}
+
+        {/* Smart Profile Tips (an older API) */}
         {!compLoading &&
           profile &&
+          profile.version !== 2 &&
           profile.score < 100 &&
           profile.sections.filter((s) => !s.completed).length > 0 && (
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -664,6 +773,46 @@ export default function CandidateDashboard() {
         <div>
           <h2 className="mb-3 text-lg font-semibold text-[var(--text)]">Quick Actions</h2>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {/* For the career stage (27 Nov 2026) */}
+            {profile?.stage?.set && (
+              <Tooltip
+                content={
+                  profile.stage.stage === 'FRESHER'
+                    ? 'Internships and jobs open to freshers'
+                    : 'Make or update your resume from your profile'
+                }
+              >
+                <Link
+                  href={
+                    profile.stage.stage === 'FRESHER'
+                      ? `${ROUTES.CANDIDATE.JOBS}?fresherFriendly=true`
+                      : ROUTES.CANDIDATE.RESUME_BUILDER
+                  }
+                >
+                  <Card className="group hover:border-primary/30 cursor-pointer transition-all hover:shadow-md">
+                    <div className="flex items-center gap-3">
+                      <div className="bg-primary-light flex h-10 w-10 items-center justify-center rounded-lg">
+                        {profile.stage.stage === 'FRESHER' ? (
+                          <GraduationCap className="text-primary h-5 w-5" />
+                        ) : (
+                          <FileText className="text-primary h-5 w-5" />
+                        )}
+                      </div>
+                      <div>
+                        <p className="group-hover:text-primary font-medium text-[var(--text)] transition-colors">
+                          {profile.stage.stage === 'FRESHER' ? 'Fresher Jobs' : 'Resume Builder'}
+                        </p>
+                        <p className="text-xs text-[var(--text-muted)]">
+                          {profile.stage.stage === 'FRESHER'
+                            ? 'Internships and first jobs'
+                            : 'Keep your resume up to date'}
+                        </p>
+                      </div>
+                    </div>
+                  </Card>
+                </Link>
+              </Tooltip>
+            )}
             <Tooltip content="Search and browse job listings">
               <Link href={ROUTES.CANDIDATE.JOBS}>
                 <Card className="group hover:border-primary/30 cursor-pointer transition-all hover:shadow-md">
@@ -887,7 +1036,9 @@ export default function CandidateDashboard() {
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <Target className="text-primary h-5 w-5" />
-                  <h2 className="text-lg font-semibold text-[var(--text)]">Skills in Demand</h2>
+                  <h2 className="text-lg font-semibold text-[var(--text)]">
+                    Skills in jobs you applied to
+                  </h2>
                 </div>
                 <div className="flex items-center gap-4 text-xs text-[var(--text-muted)]">
                   <span className="flex items-center gap-1">
@@ -990,18 +1141,18 @@ export default function CandidateDashboard() {
                 </div>
               </Link>
             </Tooltip>
-            <Tooltip content="Create a professional resume from your profile">
-              <Link href={`${ROUTES.CANDIDATE.PROFILE}?section=resume&focus=generate-resume`}>
+            <Tooltip content="Design your resume from your profile, with a live preview">
+              <Link href={ROUTES.CANDIDATE.RESUME_BUILDER}>
                 <div className="group hover:border-primary/30 flex cursor-pointer items-center gap-3 rounded-lg border border-[var(--border)] p-4 transition-all hover:shadow-sm">
                   <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[var(--success-light)]">
-                    <FileText className="h-5 w-5 text-[var(--success)]" />
+                    <FileUser className="h-5 w-5 text-[var(--success)]" />
                   </div>
                   <div className="min-w-0">
                     <p className="group-hover:text-primary text-sm font-medium text-[var(--text)] transition-colors">
-                      Generate Resume
+                      Resume Builder
                     </p>
                     <p className="text-xs text-[var(--text-muted)]">
-                      Create a professional resume from your profile
+                      15 templates, your colours and sections, live preview
                     </p>
                   </div>
                 </div>
@@ -1125,15 +1276,45 @@ export default function CandidateDashboard() {
           <Card
             header={
               <div className="flex items-center justify-between">
-                <h2 className="text-lg font-semibold text-[var(--text)]">Recommended For You</h2>
-                <Tooltip content="View all recommended jobs">
-                  <Link
-                    href={ROUTES.CANDIDATE.JOBS}
-                    className="text-primary text-sm hover:underline"
+                <h2 className="text-lg font-semibold text-[var(--text)]">
+                  {profile?.stage?.stage === 'FRESHER'
+                    ? 'Recommended for you: fresher jobs and internships'
+                    : profile?.stage?.set
+                      ? 'Recommended for you: jobs at your level'
+                      : 'Recommended For You'}
+                </h2>
+                <div className="flex items-center gap-3">
+                  {profile?.stage?.stage === 'FRESHER' && (
+                    <Tooltip content="Internships open now">
+                      <Link
+                        href={`${ROUTES.CANDIDATE.JOBS}?type=INTERNSHIP`}
+                        className="text-primary text-sm hover:underline"
+                      >
+                        Internships
+                      </Link>
+                    </Tooltip>
+                  )}
+                  <Tooltip
+                    content={
+                      profile?.stage?.stage === 'FRESHER'
+                        ? 'Jobs open to freshers and entry level'
+                        : 'View all recommended jobs'
+                    }
                   >
-                    View All <ArrowRight className="ml-1 inline h-3.5 w-3.5" />
-                  </Link>
-                </Tooltip>
+                    <Link
+                      href={
+                        profile?.stage?.stage === 'FRESHER'
+                          ? `${ROUTES.CANDIDATE.JOBS}?experienceLevel=FRESHER,ENTRY`
+                          : profile?.level
+                            ? `${ROUTES.CANDIDATE.JOBS}?experienceLevel=${encodeURIComponent(profile.level)}`
+                            : ROUTES.CANDIDATE.JOBS
+                      }
+                      className="text-primary text-sm hover:underline"
+                    >
+                      View All <ArrowRight className="ml-1 inline h-3.5 w-3.5" />
+                    </Link>
+                  </Tooltip>
+                </div>
               </div>
             }
           >

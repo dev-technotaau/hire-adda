@@ -40,4 +40,9 @@ export function runSignInChecks(userId: string, req: Request): void {
   void import('../services/device-security.service')
     .then(({ postLoginChecks }) => postLoginChecks(userId, ip, userAgent, deviceKey))
     .catch(() => {});
+  // Quotes sent as a guest with this account's confirmed email become its own
+  // (27 Nov 2026: only a sign-up linked them, though the emails say "sign in")
+  void import('../services/quote.service')
+    .then(({ linkGuestQuotesOnSignIn }) => linkGuestQuotesOnSignIn(userId))
+    .catch(() => {});
 }

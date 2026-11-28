@@ -7,16 +7,18 @@ import Tabs from '@/components/ui/Tabs';
 import Button from '@/components/ui/Button';
 import OnPlatformTab from '@/components/super-admin/resume-watermark/OnPlatformTab';
 import OffPlatformTab from '@/components/super-admin/resume-watermark/OffPlatformTab';
+import TraceTab from '@/components/super-admin/resume-watermark/TraceTab';
 import WatermarkConfigModal from '@/components/super-admin/resume-watermark/WatermarkConfigModal';
 import { useUrlParam } from '@/hooks/use-url-state';
 
 const TABS = [
   { key: 'on', label: 'On-platform candidates' },
   { key: 'off', label: 'Off-platform candidates' },
+  { key: 'trace', label: 'Trace a CV' },
 ];
 
 export default function ResumeWatermarkPage() {
-  const [tab, setTab] = useUrlParam<string>('tab', 'on', ['on', 'off']);
+  const [tab, setTab] = useUrlParam<string>('tab', 'on', ['on', 'off', 'trace']);
   const [configOpen, setConfigOpen] = useState(false);
 
   return (
@@ -51,7 +53,7 @@ export default function ResumeWatermarkPage() {
 
         <Tabs tabs={TABS} activeTab={tab} onChange={setTab} />
 
-        {tab === 'on' ? <OnPlatformTab /> : <OffPlatformTab />}
+        {tab === 'on' ? <OnPlatformTab /> : tab === 'off' ? <OffPlatformTab /> : <TraceTab />}
 
         <WatermarkConfigModal isOpen={configOpen} onClose={() => setConfigOpen(false)} />
       </div>

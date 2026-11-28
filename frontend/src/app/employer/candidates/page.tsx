@@ -1,5 +1,6 @@
 'use client';
 
+import { fresherLine } from '@/lib/career-stage';
 import { useState, useCallback, useMemo, useEffect } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
@@ -39,7 +40,9 @@ import {
   AlertCircle,
   Footprints,
   Compass,
+  EyeOff,
 } from 'lucide-react';
+import AnonymousBadge from '@/components/candidate-search/AnonymousBadge';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import CandidateMatchTools from '@/components/matching/employer/CandidateMatchTools';
 import { useTeamContext } from '@/hooks/use-team-context';
@@ -71,6 +74,7 @@ import AdvancedFilters, {
 } from '@/components/ui/AdvancedFilters';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { candidateService } from '@/services/candidate.service';
+import { openDocumentInNewTab } from '@/lib/open-document';
 import { cvUnlockService, type UnlockResult } from '@/services/cv-unlock.service';
 import UnlockContactButton from '@/components/billing/UnlockContactButton';
 import {
@@ -234,6 +238,27 @@ function buildCandidateFilterSections(facets: SearchFacets): FilterSection[] {
             rangeSuffix: 'yrs',
           },
         ]),
+    // Career stage (27 Nov 2026): freshers or experienced, the year they
+    // graduate, and those still studying
+    {
+      key: 'careerStage',
+      label: 'Career Stage',
+      type: 'select' as const,
+      options: { FRESHER: 'Freshers & students', EXPERIENCED: 'Experienced' },
+    },
+    {
+      key: 'graduationYear',
+      label: 'Graduating (year)',
+      type: 'range' as const,
+      rangePlaceholderMin: 'e.g. 2025',
+      rangePlaceholderMax: 'e.g. 2027',
+    },
+    {
+      key: 'studying',
+      label: 'Still Studying',
+      type: 'select' as const,
+      options: { true: 'Yes' },
+    },
     ...(facets.salaryRange?.length
       ? [
           {
@@ -1227,6 +1252,10 @@ export default function CandidateSearchPage() {
       hasCareerBreak: filters.hasCareerBreak,
       openToWork: filters.openToWork,
       careerBreakType: filters.careerBreakType,
+      careerStage: filters.careerStage,
+      studying: filters.studying,
+      graduationYearMin: filters.graduationYearMin,
+      graduationYearMax: filters.graduationYearMax,
       category: filters.category,
       isVeteran: filters.isVeteran,
       verifiedEmail: filters.verifiedEmail,
@@ -1345,12 +1374,10 @@ export default function CandidateSearchPage() {
 
   const didYouMean = didYouMeanData?.data?.suggestion;
 
+  // The CV opens in a new tab with the company's footer on it (cv-trace.service)
   const handleResumeDownload = useCallback(async (candidateUserId: string) => {
     try {
-      const res = await candidateService.getResumeDownloadUrl(candidateUserId);
-      if (res.data?.url) {
-        window.open(res.data.url, '_blank', 'noopener,noreferrer');
-      }
+      await openDocumentInNewTab(() => candidateService.getResumeFile(candidateUserId));
     } catch (err) {
       // Surface the backend's reason — e.g. the contact-paywall nudge
       // "Unlock this candidate (1 CV unlock) to download their resume."
@@ -1362,11 +1389,23 @@ export default function CandidateSearchPage() {
   // Bulk unlock — burns 1 CV unlock per locked selected candidate
   // (already-unlocked / applicants come back cached at no cost).
   async function handleBulkUnlock() {
+    // Anonymous candidates are asked to connect, one by one, never unlocked
+    // (STAGE-FEATURES EP4)
+    const anonymousPicked = candidates.filter(
+      (c) => selectedIds.has(c.id) && c.anonymous && !unlockedMap[c.id],
+    ).length;
     const targets = candidates.filter(
-      (c) => selectedIds.has(c.id) && c.contactUnlocked === false && !unlockedMap[c.id],
+      (c) =>
+        selectedIds.has(c.id) && !c.anonymous && c.contactUnlocked === false && !unlockedMap[c.id],
     );
     if (targets.length === 0) {
-      showToast.success('All selected candidates are already unlocked');
+      if (anonymousPicked) {
+        showToast.info(
+          `${anonymousPicked} selected ${anonymousPicked === 1 ? 'candidate is' : 'candidates are'} anonymous: ask each to connect from their card`,
+        );
+      } else {
+        showToast.success('All selected candidates are already unlocked');
+      }
       return;
     }
     setBulkUnlocking(true);
@@ -1388,6 +1427,7 @@ export default function CandidateSearchPage() {
     if (fresh) parts.push(`${fresh} unlocked (${fresh} CV unlock${fresh === 1 ? '' : 's'} used)`);
     if (cached) parts.push(`${cached} already unlocked`);
     if (failed) parts.push(`${failed} failed`);
+    if (anonymousPicked) parts.push(`${anonymousPicked} anonymous (ask to connect)`);
     const summary = parts.join(' · ');
     if (failed && !fresh && !cached) showToast.error(summary);
     else showToast.success(summary);
@@ -2981,7 +3021,9 @@ function CandidateCard({
             </button>
           )}
           <div className="bg-primary-light flex h-12 w-12 shrink-0 items-center justify-center rounded-full">
-            {candidate.user?.avatar ? (
+            {candidate.anonymous ? (
+              <EyeOff className="h-6 w-6 text-slate-500" aria-hidden="true" />
+            ) : candidate.user?.avatar ? (
               <img
                 src={candidate.user.avatar}
                 alt={
@@ -3007,6 +3049,7 @@ function CandidateCard({
               />
               <PresenceIndicator userId={candidate.userId} />
               <VerifiedBadge isVerified={Boolean(candidate.hasVerifiedBadge)} size="sm" />
+              {candidate.anonymous && <AnonymousBadge />}
             </Link>
             {candidate.headline && (
               <p className="text-sm text-[var(--text-secondary)]">
@@ -3072,7 +3115,9 @@ function CandidateCard({
                 </span>
               )}
               <span className="flex items-center gap-1">
-                <Briefcase className="h-3.5 w-3.5" /> {candidate.experienceYears} yrs exp
+                <Briefcase className="h-3.5 w-3.5" />{' '}
+                {/* A fresher reads as one, not as "0 yrs exp" (27 Nov 2026) */}
+                {fresherLine(candidate) ?? `${candidate.experienceYears} yrs exp`}
               </span>
               {candidate.currentCompany && (
                 <span className="flex items-center gap-1">
@@ -3237,7 +3282,7 @@ function CandidateCard({
             </Badge>
           )}
           <div className="flex flex-wrap items-center justify-end gap-1.5">
-            {onShortlist && onSelect && (
+            {onShortlist && onSelect && !candidate.anonymous && (
               <>
                 <Tooltip content="Shortlist for a job">
                   <button
@@ -3325,12 +3370,16 @@ function CandidateCard({
                     {isContactLocked && (
                       <div className="space-y-1.5 p-2">
                         <p className="text-xs text-[var(--text-muted)]">
-                          Unlock contact & resume (1 CV unlock)
+                          {candidate.anonymous
+                            ? 'Anonymous: ask to connect (free; 1 CV unlock if they accept)'
+                            : 'Unlock contact & resume (1 CV unlock)'}
                         </p>
                         <UnlockContactButton
                           compact
                           candidateId={candidate.userId ?? candidate.id}
                           onUnlocked={onUnlocked}
+                          anonymous={candidate.anonymous ?? null}
+                          connect={candidate.connect ?? null}
                         />
                       </div>
                     )}
@@ -3394,7 +3443,7 @@ function CandidateCard({
                   </button>
                 </Tooltip>
               ) : (
-                <Tooltip content="Download resume">
+                <Tooltip content="Download resume. It carries your company’s name and a reference at the foot of each page.">
                   <button
                     type="button"
                     onClick={onResumeDownload}
@@ -3587,7 +3636,9 @@ function CompactCandidateCard({
 
         {/* Avatar */}
         <div className="bg-primary-light flex h-10 w-10 shrink-0 items-center justify-center rounded-full">
-          {candidate.user?.avatar ? (
+          {candidate.anonymous ? (
+            <EyeOff className="h-5 w-5 text-slate-500" aria-hidden="true" />
+          ) : candidate.user?.avatar ? (
             <img
               src={candidate.user.avatar}
               alt={name}
@@ -3615,6 +3666,7 @@ function CompactCandidateCard({
               </Link>
               <PresenceIndicator userId={candidate.userId} />
               <VerifiedBadge isVerified={Boolean(candidate.hasVerifiedBadge)} size="sm" />
+              {candidate.anonymous && <AnonymousBadge />}
               {candidate.workStatus && WORK_STATUS_LABELS[candidate.workStatus] && (
                 <Badge
                   variant={candidate.workStatus === 'ACTIVELY_LOOKING' ? 'success' : 'neutral'}
@@ -3669,7 +3721,8 @@ function CompactCandidateCard({
                 </span>
               )}
               <span className="flex items-center gap-0.5">
-                <Briefcase className="h-3 w-3" /> {candidate.experienceYears} yrs
+                <Briefcase className="h-3 w-3" />{' '}
+                {fresherLine(candidate)?.split(' · ')[0] ?? `${candidate.experienceYears} yrs`}
               </span>
               {candidate.currentCompany && (
                 <span className="flex items-center gap-0.5">

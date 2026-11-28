@@ -1,5 +1,6 @@
 'use client';
 
+import { fresherLine } from '@/lib/career-stage';
 import { useState } from 'react';
 import Link from 'next/link';
 import { useQueryClient } from '@tanstack/react-query';
@@ -8,6 +9,7 @@ import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import EmptyState from '@/components/ui/EmptyState';
 import UnlockContactButton from '@/components/billing/UnlockContactButton';
+import AnonymousBadge from '@/components/candidate-search/AnonymousBadge';
 import MatchBadge from '@/components/matching/MatchBadge';
 import MatchDetails from '@/components/matching/MatchDetails';
 import { useEntitlements } from '@/hooks/use-entitlements';
@@ -145,12 +147,15 @@ export default function JobMatchedCandidates({
                     >
                       {name}
                     </Link>
+                    {candidate.anonymous && <AnonymousBadge className="ml-2" />}
                     {role ? (
                       <p className="truncate text-sm text-[var(--text-muted)]">{role}</p>
                     ) : null}
                     <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-[var(--text-muted)]">
                       {candidate.experienceYears != null && (
-                        <span>{candidate.experienceYears} yrs experience</span>
+                        <span>
+                          {fresherLine(candidate) ?? `${candidate.experienceYears} yrs experience`}
+                        </span>
                       )}
                       {candidate.currentLocation && (
                         <span className="inline-flex items-center gap-1">
@@ -236,6 +241,8 @@ export default function JobMatchedCandidates({
                       compact
                       candidateId={candidate.userId}
                       onUnlocked={(result) => onUnlocked(candidate.userId, result)}
+                      anonymous={candidate.anonymous ?? null}
+                      connect={candidate.connect ?? null}
                     />
                   )}
                 </div>

@@ -166,7 +166,7 @@ export default function CustomOfferModal({
           ? 'Offer sent. It replaces the earlier offer, which can no longer be accepted.'
           : quote.userId
             ? 'Offer sent. The customer has been emailed.'
-            : 'Offer saved. This is a guest quote: it reaches them once linked to their account.',
+            : `Offer sent. As a guest they are emailed it at ${quote.email}, with how to sign up to accept it.`,
       );
       onSent();
     } catch (err) {
@@ -214,7 +214,7 @@ export default function CustomOfferModal({
             A CV Enterprise plan made for <strong>{quote.companyName}</strong>.{' '}
             {quote.userId
               ? 'They get it by email and on their quote page, and pay to start.'
-              : 'This is a guest quote: the offer reaches them once the quote is linked to their account (it links on its own when they sign up with its email).'}
+              : `This is a guest quote: they are emailed the offer at ${quote.email}, with how to sign up (or in) with that email to accept and pay. The quote links to the account on its own then.`}
           </p>
           {asked.length > 0 && (
             <p className="rounded-lg bg-[var(--bg-secondary)] px-3 py-2 text-xs">

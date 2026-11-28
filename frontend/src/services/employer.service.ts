@@ -15,6 +15,7 @@ import type {
 import type { CandidateProfile, CandidateSearchFilters } from '@/types/candidate';
 import type { JobApplication, ApplicationStatus } from '@/types/job';
 import type { UnlockResult } from '@/services/cv-unlock.service';
+import type { ConnectStatus } from '@/types/anonymous-profile';
 import type {
   CompanyJobsParams,
   CompanyJobsResult,
@@ -278,6 +279,25 @@ export const employerService = {
   ): Promise<ApiResponse<PipelineResult>> {
     const res = await api.post(API.EMPLOYERS.SELECT_CANDIDATE(candidateId), { jobId });
     return res.data;
+  },
+
+  /**
+   * Ask an anonymous candidate to connect (STAGE-FEATURES EP4). Nothing is
+   * spent; when they accept, the contact unlock happens as usual.
+   */
+  async requestConnect(
+    candidateId: string,
+    input: { message?: string; jobId?: string } = {},
+  ): Promise<{ status: ConnectStatus; id: string }> {
+    const body: { message?: string; jobId?: string } = {};
+    if (input.message?.trim()) body.message = input.message.trim();
+    if (input.jobId) body.jobId = input.jobId;
+    const res = await api.post(API.EMPLOYERS.CONNECT_CANDIDATE(candidateId), body);
+    return res.data.data as { status: ConnectStatus; id: string };
+  },
+
+  async withdrawConnect(candidateId: string): Promise<void> {
+    await api.delete(API.EMPLOYERS.CONNECT_CANDIDATE(candidateId));
   },
 
   async bulkExportCandidates(data: {

@@ -14,9 +14,15 @@ import { Prisma } from '@prisma/client';
 
 const tx = {
   plan: { create: jest.fn(), update: jest.fn() },
-  customPlanOffer: { create: jest.fn(), update: jest.fn() },
+  customPlanOffer: {
+    create: jest.fn(),
+    update: jest.fn(),
+    updateMany: jest.fn(),
+    findMany: jest.fn(),
+  },
   quoteRequest: { update: jest.fn() },
 };
+const notificationSend = jest.fn();
 const prisma = {
   plan: { findUnique: jest.fn() },
   planFeature: { findMany: jest.fn() },
@@ -62,8 +68,12 @@ jest.mock('../entitlement.service', () => ({
 jest.mock('../plan.service', () => ({
   getPlanDtoById: (...a: unknown[]) => getPlanDtoById(...a),
 }));
+jest.mock('../notification.service', () => ({
+  notificationService: { send: (...a: unknown[]) => notificationSend(...a) },
+}));
 
 import {
+  acceptOffer,
   assertOfferPlanPurchasable,
   assignQuote,
   createCustomPlanOffer,
@@ -158,7 +168,10 @@ beforeEach(() => {
     async ({ data }: { data: Record<string, unknown> }) => ({ id: 'offer-new', ...data })
   );
   tx.customPlanOffer.update.mockResolvedValue({});
+  tx.customPlanOffer.updateMany.mockResolvedValue({ count: 1 });
+  tx.customPlanOffer.findMany.mockResolvedValue([]);
   tx.plan.update.mockResolvedValue({});
+  notificationSend.mockResolvedValue(undefined);
   tx.quoteRequest.update.mockResolvedValue({});
   sendBillingNotification.mockResolvedValue(undefined);
   resolveBillingUserId.mockImplementation(async (id: string) => id);
@@ -475,28 +488,118 @@ describe('buying an offer plan', () => {
     );
   });
 
+  const QUOTE_ON_OFFER = {
+    id: QUOTE_ID,
+    kind: 'CV_ENTERPRISE',
+    companyName: 'Example Co',
+    assignedToId: 'admin-1',
+  };
+
   it('paying converts the quote and keeps the order on the offer, once', async () => {
     prisma.customPlanOffer.findFirst.mockResolvedValue({
       id: 'offer-1',
       quoteRequestId: QUOTE_ID,
       acceptedOrderId: null,
       acceptedAt: new Date('2026-11-20T00:00:00Z'),
-    });
-    prisma.customPlanOffer.update.mockResolvedValue({});
-    prisma.quoteRequest.update.mockResolvedValue({});
-    await markOfferPaid('plan-1', 'order-9');
-    expect(prisma.customPlanOffer.update.mock.calls[0][0].data).toMatchObject({
-      acceptedOrderId: 'order-9',
       status: 'ACCEPTED',
+      metadata: null,
+      quoteRequest: QUOTE_ON_OFFER,
     });
-    expect(prisma.quoteRequest.update.mock.calls[0][0].data).toEqual({ status: 'CONVERTED' });
+    await markOfferPaid('plan-1', 'order-9');
+    expect(tx.customPlanOffer.updateMany.mock.calls[0][0]).toMatchObject({
+      where: { id: 'offer-1', acceptedOrderId: null },
+      data: { acceptedOrderId: 'order-9', status: 'ACCEPTED' },
+    });
+    expect(tx.quoteRequest.update.mock.calls[0][0].data).toEqual({ status: 'CONVERTED' });
+    expect(notificationSend).not.toHaveBeenCalled();
 
+    // Paid again by the same order (the webhook and the verify call): nothing more
     prisma.customPlanOffer.findFirst.mockResolvedValue({
       id: 'offer-1',
       acceptedOrderId: 'order-9',
+      quoteRequest: QUOTE_ON_OFFER,
     });
     await markOfferPaid('plan-1', 'order-9');
-    expect(prisma.customPlanOffer.update).toHaveBeenCalledTimes(1);
+    expect(tx.customPlanOffer.updateMany).toHaveBeenCalledTimes(1);
+    expect(notificationSend).not.toHaveBeenCalled();
+  });
+
+  it('a second order paying for one offer is kept, and the team told to refund one', async () => {
+    prisma.customPlanOffer.findFirst.mockResolvedValue({
+      id: 'offer-1',
+      acceptedOrderId: 'order-9',
+      quoteRequest: QUOTE_ON_OFFER,
+    });
+    await markOfferPaid('plan-1', 'order-10');
+    expect(tx.customPlanOffer.updateMany).not.toHaveBeenCalled();
+    expect(notificationSend).toHaveBeenCalledTimes(1);
+    expect(notificationSend.mock.calls[0][0]).toMatchObject({
+      userId: 'admin-1',
+      metadata: { offerId: 'offer-1', orderId: 'order-10', why: 'paid-twice' },
+    });
+  });
+
+  it('a payment on an offer staff replaced is honoured, ends the newer one, and is told', async () => {
+    prisma.customPlanOffer.findFirst.mockResolvedValue({
+      id: 'offer-1',
+      quoteRequestId: QUOTE_ID,
+      acceptedOrderId: null,
+      acceptedAt: new Date('2026-11-20T00:00:00Z'),
+      status: 'EXPIRED',
+      metadata: { replacedById: 'offer-2' },
+      quoteRequest: QUOTE_ON_OFFER,
+    });
+    tx.customPlanOffer.findMany.mockResolvedValue([
+      { id: 'offer-2', planId: 'plan-2', metadata: null },
+    ]);
+    await markOfferPaid('plan-1', 'order-9');
+    expect(tx.customPlanOffer.updateMany.mock.calls[0][0].data).toMatchObject({
+      acceptedOrderId: 'order-9',
+      status: 'ACCEPTED',
+    });
+    // The newer offer ends and its plan is archived: it can't be paid as well
+    expect(tx.customPlanOffer.update.mock.calls[0][0]).toMatchObject({
+      where: { id: 'offer-2' },
+      data: { status: 'EXPIRED', metadata: { replacedById: 'offer-1', paidInstead: true } },
+    });
+    expect(tx.plan.update.mock.calls[0][0]).toEqual({
+      where: { id: 'plan-2' },
+      data: { status: 'ARCHIVED' },
+    });
+    expect(notificationSend.mock.calls[0][0].metadata).toMatchObject({ why: 'ended' });
+  });
+});
+
+describe('accepting an offer', () => {
+  const sent = {
+    id: 'offer-1',
+    quoteRequestId: QUOTE_ID,
+    status: 'SENT',
+    expiresAt: null,
+    quoteRequest: { userId: 'owner-1', status: 'NEGOTIATING' },
+    plan: { code: 'ENT_X', status: 'ACTIVE' },
+  };
+
+  it('accepts a sent offer whose plan is live, in one step', async () => {
+    prisma.customPlanOffer.findUnique.mockResolvedValue(sent);
+    await expect(acceptOffer({ offerId: 'offer-1', userId: 'owner-1' })).resolves.toEqual({
+      planCode: 'ENT_X',
+    });
+    expect(tx.customPlanOffer.updateMany.mock.calls[0][0].where).toEqual({
+      id: 'offer-1',
+      status: 'SENT',
+      plan: { is: { status: 'ACTIVE' } },
+    });
+    expect(tx.quoteRequest.update.mock.calls[0][0].data).toEqual({ status: 'ACCEPTED' });
+  });
+
+  it('loses to a withdraw or a newer offer landing at the same moment', async () => {
+    prisma.customPlanOffer.findUnique.mockResolvedValue(sent);
+    tx.customPlanOffer.updateMany.mockResolvedValue({ count: 0 });
+    await expect(acceptOffer({ offerId: 'offer-1', userId: 'owner-1' })).rejects.toBeInstanceOf(
+      BadRequestError
+    );
+    expect(tx.quoteRequest.update).not.toHaveBeenCalled();
   });
 });
 
@@ -580,6 +683,7 @@ describe('what the customer reads', () => {
       userAgent: 'UA',
       assignedToId: 'admin-1',
       metadata: { rejectionReason: 'Budget too low', staffNotes: [{ kind: 'rejected' }] },
+      assistedHiringRequests: [],
       offers: [
         {
           ...offerRow({

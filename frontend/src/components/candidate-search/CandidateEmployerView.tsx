@@ -1,5 +1,6 @@
 'use client';
 
+import { fresherLine } from '@/lib/career-stage';
 import {
   MapPin,
   Briefcase,
@@ -27,7 +28,9 @@ import {
   Activity,
   Pencil,
   Lock,
+  EyeOff,
 } from 'lucide-react';
+import AnonymousBadge from '@/components/candidate-search/AnonymousBadge';
 import BrandIcon from '@/components/common/BrandIcon';
 import Card from '@/components/ui/Card';
 import Badge from '@/components/ui/Badge';
@@ -230,7 +233,12 @@ export default function CandidateEmployerView({
       <Card>
         <div className="flex flex-col gap-6 sm:flex-row">
           <div className="flex shrink-0 flex-col items-center gap-3">
-            {profile.profileImage ? (
+            {profile.anonymous ? (
+              // Anonymous to this employer (STAGE-FEATURES EP4): no photo, no initials
+              <div className="flex h-28 w-28 items-center justify-center rounded-full bg-slate-100 text-slate-500">
+                <EyeOff className="h-10 w-10" aria-hidden="true" />
+              </div>
+            ) : profile.profileImage ? (
               <img
                 src={profile.profileImage}
                 alt={`${name}'s photo`}
@@ -243,9 +251,12 @@ export default function CandidateEmployerView({
             )}
             <div className="flex items-center gap-1.5">
               <PresenceIndicator userId={profile.userId} />
-              <span className="text-xs text-[var(--text-muted)]">
-                {profile.profileCompleteness}% complete
-              </span>
+              {/* A badge, not a raw percentage (27 Nov 2026, decision D4) */}
+              {profile.profileCompleteness >= 100 && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700">
+                  Profile complete
+                </span>
+              )}
             </div>
           </div>
 
@@ -253,6 +264,7 @@ export default function CandidateEmployerView({
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="text-2xl font-bold text-[var(--text)]">{name}</h1>
+                {profile.anonymous && <AnonymousBadge />}
                 <VerifiedBadge isVerified={Boolean(profile.hasVerifiedBadge)} size="md" />
                 {/* "ID verified" when the badge (which says it) isn't shown */}
                 <CandidateTrustChips
@@ -263,6 +275,12 @@ export default function CandidateEmployerView({
               {profile.pronouns && (
                 <span className="text-sm text-[var(--text-muted)]">({profile.pronouns})</span>
               )}
+              {profile.anonymous && (
+                <p className="mt-1 text-sm text-[var(--text-secondary)]">
+                  Anonymous: their name, photo, current company, contact details and CV stay private
+                  until they accept a request to connect. Asking is free.
+                </p>
+              )}
               {profile.headline && (
                 <p className="mt-0.5 text-base text-[var(--text-secondary)]">{profile.headline}</p>
               )}
@@ -272,6 +290,12 @@ export default function CandidateEmployerView({
               {profile.currentLocation && (
                 <span className="flex items-center gap-1">
                   <MapPin className="h-4 w-4" /> {profile.currentLocation}
+                </span>
+              )}
+              {/* A fresher at a glance: graduating, internships, projects (27 Nov 2026) */}
+              {fresherLine(profile) && (
+                <span className="flex items-center gap-1">
+                  <GraduationCap className="h-4 w-4" /> {fresherLine(profile)}
                 </span>
               )}
               {profile.experienceYears > 0 && (
@@ -327,7 +351,10 @@ export default function CandidateEmployerView({
               {profile.noticePeriod && (
                 <Badge variant="info" size="sm" className={hasGlance ? 'lg:hidden' : undefined}>
                   {NOTICE_PERIOD_LABELS[profile.noticePeriod]}
-                  {profile.servingNoticePeriod && ' (Serving)'}
+                  {profile.servingNoticePeriod &&
+                    (profile.lastWorkingDay
+                      ? ` (Serving, last day ${formatFullDate(profile.lastWorkingDay)})`
+                      : ' (Serving)')}
                 </Badge>
               )}
               {profile.user?.isEmailVerified && (
@@ -442,7 +469,10 @@ export default function CandidateEmployerView({
                   <span className="text-[var(--text-muted)]">Notice Period</span>
                   <span className="text-right font-medium text-[var(--text)]">
                     {noticeLabel}
-                    {profile.servingNoticePeriod && ' (Serving)'}
+                    {profile.servingNoticePeriod &&
+                      (profile.lastWorkingDay
+                        ? ` (Serving, last day ${formatFullDate(profile.lastWorkingDay)})`
+                        : ' (Serving)')}
                   </span>
                 </div>
               )}
@@ -1560,7 +1590,7 @@ export default function CandidateEmployerView({
               <h2 className="mb-3 text-base font-semibold text-[var(--text)]">Documents</h2>
               <div className="space-y-2">
                 {profile.resume && (
-                  <Tooltip content="Download resume">
+                  <Tooltip content="Download resume. It carries your company’s name and a reference at the foot of each page.">
                     <button
                       type="button"
                       onClick={() => handleResumeDownload()}

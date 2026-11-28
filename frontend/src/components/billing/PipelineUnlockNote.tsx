@@ -7,6 +7,7 @@ import { useTeamContext } from '@/hooks/use-team-context';
 import type { ApiError, ApiResponse } from '@/types/api';
 import { employerService, type PipelineResult } from '@/services/employer.service';
 import type { UnlockResult } from '@/services/cv-unlock.service';
+import { ANONYMOUS_CODE } from '@/types/anonymous-profile';
 
 /**
  * Adding a candidate from the CV database to a job (Shortlist or Select)
@@ -94,6 +95,8 @@ export interface BulkPipelineResult {
   contacts: Record<string, UnlockResult>;
   /** Not added: no CV unlocks left for a locked contact */
   outOfUnlocks: number;
+  /** Not added: anonymous to the company (ask each to connect first) */
+  anonymous: number;
   /** Not added for another reason (the first reason is in `firstError`) */
   failed: number;
   firstError: string | null;
@@ -114,6 +117,7 @@ export async function addCandidatesToJob(
     unlocksUsed: 0,
     contacts: {},
     outOfUnlocks: 0,
+    anonymous: 0,
     failed: 0,
     firstError: null,
   };
@@ -130,6 +134,8 @@ export async function addCandidatesToJob(
     } catch (err) {
       if (isOutOfCvUnlocks(err)) {
         out.outOfUnlocks += 1;
+      } else if ((err as ApiError | undefined)?.code === ANONYMOUS_CODE) {
+        out.anonymous += 1;
       } else {
         out.failed += 1;
         out.firstError ??= (err as ApiError | undefined)?.message || null;
@@ -157,6 +163,11 @@ export function bulkPipelineMessage(
   }
   if (r.outOfUnlocks > 0) {
     parts.push(`${r.outOfUnlocks} not added: no CV unlocks left for their locked contacts`);
+  }
+  if (r.anonymous > 0) {
+    parts.push(
+      `${r.anonymous} not added: anonymous, so ask ${r.anonymous === 1 ? 'them' : 'each'} to connect first`,
+    );
   }
   if (r.failed > 0) {
     parts.push(`${r.failed} not added${r.firstError ? `: ${r.firstError}` : ''}`);

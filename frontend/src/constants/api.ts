@@ -48,6 +48,20 @@ export const API = {
     EMPLOYER_VIEW: '/candidates/me/employer-view',
     DASHBOARD: '/candidates/me/dashboard',
     COMPLETENESS: '/candidates/me/completeness',
+    /** The cards for their career stage (STAGE-FEATURES.md) */
+    STAGE_INSIGHTS: '/candidates/me/stage-insights',
+    /** Candidate Premium's stage alerts, on or off */
+    STAGE_ALERTS: '/candidates/me/stage-alerts',
+    /** Pay for their role and level (F5, H4) */
+    PAY_INSIGHTS: '/candidates/me/pay-insights',
+    /** The fresher toolkit's content (FP2, FP4) */
+    INTERVIEW_PREP: '/candidates/me/interview-prep',
+    PROJECT_BRIEFS: '/candidates/me/project-briefs',
+    /** The anonymous profile (EP4): the switch, and employers' requests to connect */
+    ANONYMOUS: '/candidates/me/anonymous',
+    CONNECT_REQUESTS: '/candidates/me/connect-requests',
+    CONNECT_REQUEST_RESPOND: (id: string) =>
+      `/candidates/me/connect-requests/${encodeURIComponent(id)}/respond`,
     RESUME: '/candidates/me/resume',
     RESUME_GENERATE: '/candidates/me/resume/generate',
     RESUME_READINESS: '/candidates/me/resume/readiness',
@@ -56,6 +70,18 @@ export const API = {
     RESUME_TEMPLATE_PREVIEW: (id: string) =>
       `/candidates/me/resume/templates/${encodeURIComponent(id)}/preview`,
     RESUME_USE_GENERATED: '/candidates/me/resume/use-generated',
+    /** The resume builder (25 Nov 2026) */
+    RESUME_BUILDER: '/candidates/me/resume/builder',
+    RESUME_PREVIEW: '/candidates/me/resume/preview',
+    RESUME_GALLERY: '/candidates/me/resume/gallery',
+    RESUME_DESIGNS: '/candidates/me/resume/designs',
+    /** Each version's PDF, and what the profile resume is */
+    RESUME_PDFS: '/candidates/me/resume/pdfs',
+    RESUME_DESIGN_PDF: (id: string) =>
+      `/candidates/me/resume/designs/${encodeURIComponent(id)}/pdf`,
+    RESUME_DESIGN: (id: string) => `/candidates/me/resume/designs/${encodeURIComponent(id)}`,
+    RESUME_DESIGN_TEXT: (id: string) =>
+      `/candidates/me/resume/designs/${encodeURIComponent(id)}/text`,
     AVATAR: '/candidates/me/avatar',
     PROFILE_VIEWS: '/candidates/me/profile-views',
     BOOST: '/candidates/me/boost',
@@ -63,6 +89,8 @@ export const API = {
     SEARCH: '/candidates',
     DETAIL: (id: string) => `/candidates/${id}`,
     RESUME_DOWNLOAD: (id: string) => `/candidates/${id}/resume`,
+    /** The CV itself, with the employer's footer and reference (employers) */
+    RESUME_FILE: (id: string) => `/candidates/${id}/resume/file`,
   },
   EMPLOYERS: {
     DASHBOARD: '/employers/dashboard',
@@ -89,6 +117,9 @@ export const API = {
     SAVED_CANDIDATES_BULK_REMOVE: '/saved-candidates/bulk-remove',
     SHORTLIST_CANDIDATE: (candidateId: string) => `/employers/candidates/${candidateId}/shortlist`,
     SELECT_CANDIDATE: (candidateId: string) => `/employers/candidates/${candidateId}/select`,
+    /** Ask an anonymous candidate to connect (no credit until they accept), or withdraw */
+    CONNECT_CANDIDATE: (candidateId: string) =>
+      `/employers/candidates/${encodeURIComponent(candidateId)}/connect`,
     BULK_EXPORT_CANDIDATES: '/employers/candidates/bulk-export',
     BULK_EXPORT_RESUMES: '/employers/candidates/bulk-export-resumes',
     CANDIDATE_MATCH_SCORE: (candidateId: string, jobId: string) =>
@@ -194,6 +225,8 @@ export const API = {
     REMOVE_ADMIN: (id: string) => `/super-admin/admins/${id}`,
     // Resume Watermark Toolkit
     RESUME_WM_CONFIG: '/super-admin/resume-watermark/config',
+    RESUME_WM_TRACE: (reference: string) =>
+      `/super-admin/resume-watermark/trace/${encodeURIComponent(reference)}`,
     RESUME_WM_ON_PLATFORM: '/super-admin/resume-watermark/on-platform',
     RESUME_WM_ON_PLATFORM_DOWNLOAD: (id: string) =>
       `/super-admin/resume-watermark/on-platform/${id}/download`,
@@ -933,6 +966,8 @@ export const API = {
     ONE_STEP: '/recommendations/jobs/one-step',
     /** Skill gaps for the target role */
     SKILL_GAPS: '/recommendations/skill-gaps',
+    /** Matching for their career stage (FP1, EP2) */
+    STAGE_COACH: '/recommendations/stage-coach',
     /** What matters most to the candidate */
     PRIORITIES: '/recommendations/priorities',
     /** Where they stand among applicants (?jobIds=) */

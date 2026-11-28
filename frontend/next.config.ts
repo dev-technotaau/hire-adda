@@ -333,6 +333,12 @@ const nextConfig: NextConfig = {
         headers: [{ key: 'Cache-Control', value: STATIC_ASSET_CACHE }],
       },
       {
+        // The resume typefaces the resume builder's live preview loads (the
+        // same files the PDF embeds: backend/src/assets/fonts/resume)
+        source: '/resume-fonts/:path*',
+        headers: [{ key: 'Cache-Control', value: STATIC_ASSET_CACHE }],
+      },
+      {
         // `(?!icons(?:/|$))` — excludes the bare /icons path too, so no path
         // ever matches BOTH rules and receives the header twice.
         source: '/:path((?!icons(?:/|$)).*)',

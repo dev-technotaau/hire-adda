@@ -1,7 +1,7 @@
 'use client';
 
-import { useState } from 'react';
-import { Plus, Trash2 } from 'lucide-react';
+import { useState, type ReactNode } from 'react';
+import { ArrowRightLeft, Plus, Trash2 } from 'lucide-react';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Tooltip from '@/components/ui/Tooltip';
@@ -25,12 +25,34 @@ import {
 } from '@/constants/enums';
 import type { ProfileSectionProps } from './types';
 import type { ExperienceEntry, UpdateCandidateRequest } from '@/types/candidate';
+import {
+  FRESHER_WORK_STATUSES,
+  FRESHER_WORK_STATUS_LABEL,
+  isInternshipEntry,
+} from '@/lib/career-stage';
 
 function toSelectOptions(labels: Record<string, string>): SelectOption[] {
   return Object.entries(labels).map(([value, label]) => ({ value, label }));
 }
 
-export default function ExperienceSection({ form, updateField }: ProfileSectionProps) {
+export default function ExperienceSection({
+  form,
+  updateField,
+  fresher = false,
+  onSwitchStage,
+  payHint,
+}: ProfileSectionProps & {
+  /**
+   * A fresher's view (27 Nov 2026): their internships, part-time work and
+   * work status; total experience and the level are the career stage's
+   * (the card at the top of the profile) while they're a fresher
+   */
+  fresher?: boolean;
+  /** Brings the career-stage card into view */
+  onSwitchStage?: () => void;
+  /** Under the salary fields: what jobs at their stage pay (the candidate's own profile only) */
+  payHint?: ReactNode;
+}) {
   // Mirrors the onboarding wizard rule: current-employment fields apply only
   // when the candidate's Work Status is EMPLOYED. For Unemployed / Student /
   // Freelancer (and missing values), we hide currentCompany/currentRole/
@@ -59,7 +81,13 @@ export default function ExperienceSection({ form, updateField }: ProfileSectionP
         : undefined;
 
   const addExperience = () => {
-    const newExp: ExperienceEntry = { company: '', role: '', startDate: '' };
+    // A fresher's next entry is usually an internship
+    const newExp: ExperienceEntry = {
+      company: '',
+      role: '',
+      startDate: '',
+      ...(fresher ? { employmentType: 'INTERNSHIP' } : {}),
+    };
     updateField('experience', [...(form.experience || []), newExp]);
   };
 
@@ -80,66 +108,90 @@ export default function ExperienceSection({ form, updateField }: ProfileSectionP
     <Card
       header={
         <div className="flex items-center justify-between">
-          <h2 className="text-lg font-semibold text-[var(--text)]">Work Experience</h2>
+          <h2 className="text-lg font-semibold text-[var(--text)]">
+            {fresher ? 'Internships & experience' : 'Work Experience'}
+          </h2>
           <Button
             size="sm"
             variant="outline"
             onClick={addExperience}
-            tooltip="Add a new work experience entry"
+            tooltip={
+              fresher ? 'Add an internship or part-time work' : 'Add a new work experience entry'
+            }
           >
-            <Plus className="mr-1 h-4 w-4" /> Add
+            <Plus className="mr-1 h-4 w-4" /> {fresher ? 'Add internship' : 'Add'}
           </Button>
         </div>
       }
     >
       <div className="space-y-4">
-        <div
-          className={`grid gap-4 ${
-            showCurrentEmployment ? 'sm:grid-cols-2 lg:grid-cols-4' : 'sm:grid-cols-2'
-          }`}
-        >
-          <Input
-            label="Total Experience (years)"
-            type="number"
-            value={form.experienceYears?.toString() || '0'}
-            onChange={(e) => {
-              const years = parseInt(e.target.value) || 0;
-              updateField('experienceYears', years);
-              // The level these years usually mean, until one is picked
-              if (!form.experienceLevel || form.experienceLevel === suggestedLevel) {
-                const level = experienceLevelForYears(years);
-                setSuggestedLevel(level);
-                updateField('experienceLevel', level as UpdateCandidateRequest['experienceLevel']);
+        {fresher && (
+          <div className="flex flex-col gap-2 rounded-lg bg-[var(--bg-secondary)] p-3 text-sm text-[var(--text-secondary)] sm:flex-row sm:items-center sm:justify-between">
+            <p>
+              Add your internships, apprenticeships and part-time work: they count as much as a
+              project. Have a full-time job now? Switch your career stage to experienced.
+            </p>
+            {onSwitchStage && (
+              <Button size="sm" variant="outline" onClick={onSwitchStage}>
+                <ArrowRightLeft className="mr-1 h-4 w-4" /> Career stage
+              </Button>
+            )}
+          </div>
+        )}
+        {!fresher && (
+          <div
+            className={`grid gap-4 ${
+              showCurrentEmployment ? 'sm:grid-cols-2 lg:grid-cols-4' : 'sm:grid-cols-2'
+            }`}
+          >
+            <Input
+              label="Total Experience (years)"
+              type="number"
+              value={form.experienceYears?.toString() || '0'}
+              onChange={(e) => {
+                const years = parseInt(e.target.value) || 0;
+                updateField('experienceYears', years);
+                // The level these years usually mean, until one is picked
+                if (!form.experienceLevel || form.experienceLevel === suggestedLevel) {
+                  const level = experienceLevelForYears(years);
+                  setSuggestedLevel(level);
+                  updateField(
+                    'experienceLevel',
+                    level as UpdateCandidateRequest['experienceLevel'],
+                  );
+                }
+              }}
+            />
+            {/* Fresher too: choosing it moves the candidate to that stage on save
+              (27 Nov 2026: left out, so nobody could become a fresher here) */}
+            <Select
+              label="Experience Level"
+              options={toSelectOptions(EXPERIENCE_LEVEL_LABELS)}
+              value={form.experienceLevel || ''}
+              onChange={(v) =>
+                updateField('experienceLevel', v as UpdateCandidateRequest['experienceLevel'])
               }
-            }}
-          />
-          <Select
-            label="Experience Level"
-            options={toSelectOptions(EXPERIENCE_LEVEL_LABELS).filter((o) => o.value !== 'FRESHER')}
-            value={form.experienceLevel || ''}
-            onChange={(v) =>
-              updateField('experienceLevel', v as UpdateCandidateRequest['experienceLevel'])
-            }
-            placeholder="Select level"
-            helperText={levelHint}
-          />
-          {showCurrentEmployment && (
-            <>
-              <ServerSuggestionInput
-                category="company"
-                label="Current Company"
-                value={form.currentCompany || ''}
-                onChange={(val) => updateField('currentCompany', val)}
-              />
-              <ServerSuggestionInput
-                category="role_category"
-                label="Current Role"
-                value={form.currentRole || ''}
-                onChange={(val) => updateField('currentRole', val)}
-              />
-            </>
-          )}
-        </div>
+              placeholder="Select level"
+              helperText={levelHint}
+            />
+            {showCurrentEmployment && (
+              <>
+                <ServerSuggestionInput
+                  category="company"
+                  label="Current Company"
+                  value={form.currentCompany || ''}
+                  onChange={(val) => updateField('currentCompany', val)}
+                />
+                <ServerSuggestionInput
+                  category="role_category"
+                  label="Current Role"
+                  value={form.currentRole || ''}
+                  onChange={(val) => updateField('currentRole', val)}
+                />
+              </>
+            )}
+          </div>
+        )}
         {showCurrentEmployment && (
           <div className="grid gap-4 sm:grid-cols-3">
             <ServerSuggestionInput
@@ -170,7 +222,30 @@ export default function ExperienceSection({ form, updateField }: ProfileSectionP
         >
           <Select
             label="Work Status"
-            options={toSelectOptions(WORK_STATUS_LABELS)}
+            options={
+              fresher
+                ? FRESHER_WORK_STATUSES.map(
+                    (v): SelectOption => ({
+                      value: v,
+                      label: FRESHER_WORK_STATUS_LABEL[v],
+                    }),
+                  ).concat(
+                    form.workStatus &&
+                      !(FRESHER_WORK_STATUSES as readonly string[]).includes(form.workStatus)
+                      ? [
+                          {
+                            value: form.workStatus,
+                            label:
+                              WORK_STATUS_LABELS[form.workStatus] ??
+                              (form.workStatus === 'ACTIVELY_LOOKING'
+                                ? 'Actively looking'
+                                : form.workStatus),
+                          },
+                        ]
+                      : [],
+                  )
+                : toSelectOptions(WORK_STATUS_LABELS)
+            }
             value={form.workStatus || ''}
             onChange={(v) => updateField('workStatus', v as UpdateCandidateRequest['workStatus'])}
             placeholder="Select status"
@@ -233,6 +308,7 @@ export default function ExperienceSection({ form, updateField }: ProfileSectionP
             }
           />
         </div>
+        {payHint}
         {showCurrentEmployment && (
           <label className="flex items-center gap-3">
             <input
@@ -244,31 +320,51 @@ export default function ExperienceSection({ form, updateField }: ProfileSectionP
             <span className="text-sm text-[var(--text)]">Currently Serving Notice Period</span>
           </label>
         )}
-        <label className="flex items-center gap-3">
+        {/* Serving notice: the last working day (STAGE-FEATURES E4). Employers
+            see it, and jobs that accept a notice period count the days left */}
+        {showCurrentEmployment && form.servingNoticePeriod && (
+          <div className="max-w-xs">
+            <DatePicker
+              label="Last Working Day"
+              value={form.lastWorkingDay || ''}
+              onChange={(val) => updateField('lastWorkingDay', val)}
+              clearable
+              helperText="Your last day at your current job"
+            />
+          </div>
+        )}
+        {/* Back after a break (STAGE-FEATURES E5, §9.3): said plainly, as normal */}
+        <label className="flex items-start gap-3">
           <input
             type="checkbox"
             checked={form.hasCareerBreak || false}
             onChange={(e) => updateField('hasCareerBreak', e.target.checked)}
-            className="text-primary h-4 w-4 rounded border-[var(--border)]"
+            className="text-primary mt-0.5 h-4 w-4 rounded border-[var(--border)]"
           />
-          <span className="text-sm text-[var(--text)]">Career Break</span>
+          <span className="text-sm text-[var(--text)]">
+            I’m back after a career break
+            <span className="mt-0.5 block text-xs text-[var(--text-muted)]">
+              Breaks are common. Say so, and we show you jobs that welcome a career break. Employers
+              see the kind of break, and your reason only if you give one.
+            </span>
+          </span>
         </label>
         {form.hasCareerBreak && (
           <div className="grid gap-4 sm:grid-cols-2">
             <Select
-              label="Career Break Type"
+              label="Kind of Break"
               options={toSelectOptions(CAREER_BREAK_TYPE_LABELS)}
               value={form.careerBreakType || ''}
               onChange={(v) =>
                 updateField('careerBreakType', v as UpdateCandidateRequest['careerBreakType'])
               }
-              placeholder="Select type"
+              placeholder="Select the kind"
             />
             <Input
-              label="Reason"
+              label="Reason (optional)"
               value={form.careerBreakReason || ''}
               onChange={(e) => updateField('careerBreakReason', e.target.value)}
-              placeholder="Brief reason"
+              placeholder="In a few words, if you'd like to"
             />
           </div>
         )}
@@ -276,8 +372,24 @@ export default function ExperienceSection({ form, updateField }: ProfileSectionP
         {/* Experience Entries */}
         {(form.experience || []).map((exp, i) => (
           <div key={i} className="space-y-3 rounded-lg border border-[var(--border)] p-4">
+            {fresher && exp.employmentType && !isInternshipEntry(exp) && (
+              <div className="flex flex-col gap-2 rounded-md border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900 sm:flex-row sm:items-center sm:justify-between">
+                <span>A job, not an internship? Switch to experienced so employers see it.</span>
+                {onSwitchStage && (
+                  <button
+                    type="button"
+                    onClick={onSwitchStage}
+                    className="cursor-pointer font-medium underline"
+                  >
+                    Career stage
+                  </button>
+                )}
+              </div>
+            )}
             <div className="flex items-center justify-between">
-              <h4 className="text-sm font-medium text-[var(--text)]">Experience {i + 1}</h4>
+              <h4 className="text-sm font-medium text-[var(--text)]">
+                {fresher && isInternshipEntry(exp) ? 'Internship' : 'Experience'} {i + 1}
+              </h4>
               <Tooltip content="Remove this experience entry">
                 <button
                   onClick={() => removeExperience(i)}

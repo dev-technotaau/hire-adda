@@ -337,6 +337,8 @@ export interface Job {
   pgRequired: EducationLevel | null;
   specificDegrees: SpecificDegree[];
   degreeSpecializations: string[];
+  /** Years of passing it's open to (27 Nov 2026; read from imported descriptions too) */
+  eligibleBatches?: number[];
   salaryNegotiable: boolean;
   noticePeriodPreference: NoticePeriodPreference[];
   isConfidential: boolean;
@@ -583,6 +585,8 @@ export interface CreateJobRequest {
   pgRequired?: EducationLevel;
   specificDegrees?: SpecificDegree[];
   degreeSpecializations?: string[];
+  /** Years of passing it's open to (STAGE-FEATURES H3) */
+  eligibleBatches?: number[];
   salaryNegotiable?: boolean;
   noticePeriodPreference?: NoticePeriodPreference[];
   isConfidential?: boolean;
@@ -704,6 +708,19 @@ export interface JobSearchFilters {
   isWalkIn?: string;
   /** "true": only jobs that take applications on Hire Adda (no external jobs) */
   easyApply?: string;
+  // Career-stage lists (STAGE-FEATURES.md, 27 Nov 2026): "true" each
+  /** Known experience from 0–1 year, or an internship */
+  fresherFriendly?: string;
+  /** At the candidate's own level, a year either side */
+  atMyLevel?: string;
+  /** Descriptions that welcome a career break */
+  returners?: string;
+  /** Walk-in drives not yet over */
+  walkInUpcoming?: string;
+  /** Jobs that accept the candidate's notice period */
+  noticeMine?: string;
+  /** Jobs open to the candidate's degree, field of study or batch */
+  openToMe?: string;
   latitude?: string;
   longitude?: string;
   radiusKm?: string;

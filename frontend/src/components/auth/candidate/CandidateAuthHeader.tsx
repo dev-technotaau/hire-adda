@@ -74,8 +74,8 @@ const OFFERINGS_COLUMNS: OfferingGroup[][] = [
           badge: 'Premium',
         },
         {
-          label: 'AI Resume Builder',
-          sublabel: 'Create an ATS-friendly resume in minutes',
+          label: 'Resume Builder',
+          sublabel: '15 templates, your colours and sections, live preview',
           href: ROUTES.BILLING.PRICING_CANDIDATE,
           icon: FileText,
         },

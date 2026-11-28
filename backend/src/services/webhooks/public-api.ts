@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { prisma } from '../../config/prisma';
 import { AppError } from '../../middleware/error';
 import { companyHasIntegrations } from './plan';
-import { readCvToken } from './links';
+import { cvLink, readCvToken } from './links';
 import {
   APPLICATION_SELECT,
   JOB_SELECT,
@@ -189,19 +189,22 @@ export async function apiGetApplication(ctx: ApiKeyContext, id: string) {
 }
 
 /**
- * A short-lived download link (5 minutes) for an application's CV, when the
- * company may see it now: the candidate open to it and their contact
- * visible (the CV holds the same details).
+ * An application's CV, when the company may see it now: the candidate open
+ * to it and their contact visible (the CV holds the same details).
  */
-async function cvDownloadFor(
-  scope: ViewerScope,
-  applicationId: string
-): Promise<{ url: string; expiresAt: string }> {
+async function cvSourceFor(scope: ViewerScope, applicationId: string) {
   const app = await prisma.jobApplication.findFirst({
     where: { id: applicationId, job: { companyId: scope.companyId } },
     select: {
       resumeSnapshot: true,
-      candidate: { select: { userId: true, resume: true } },
+      candidate: {
+        select: {
+          userId: true,
+          resume: true,
+          resumeOriginalName: true,
+          user: { select: { firstName: true, lastName: true } },
+        },
+      },
     },
   });
   if (!app) throw new AppError('Application not found', 404, 'NOT_FOUND');
@@ -216,25 +219,38 @@ async function cvDownloadFor(
   if (!(await canViewContact(scope.ownerUserId, app.candidate.userId))) {
     throw new AppError('Unlock this candidate to download their CV', 403, 'CV_LOCKED');
   }
+  // An anonymous candidate's CV names them: only once the company can see them
+  const { assertIdentityOpen } = await import('../anonymous-profile.service');
+  await assertIdentityOpen(scope.ownerUserId, app.candidate.userId);
   const resumeUrl = app.resumeSnapshot || app.candidate.resume;
   if (!resumeUrl) throw new AppError('This application has no CV', 404, 'NO_CV');
-  const { extractR2KeyFromUrl, getSignedDownloadUrl } = await import('../storage.service');
-  const key = extractR2KeyFromUrl(resumeUrl);
-  const ttl = 300;
-  const url = key ? await getSignedDownloadUrl(key, ttl) : resumeUrl;
-  return { url, expiresAt: new Date(Date.now() + ttl * 1000).toISOString() };
-}
-
-export async function apiApplicationCv(ctx: ApiKeyContext, applicationId: string) {
-  return cvDownloadFor(scopeOf(ctx), applicationId);
+  return {
+    url: resumeUrl,
+    candidateUserId: app.candidate.userId,
+    candidateName:
+      [app.candidate.user.firstName, app.candidate.user.lastName].filter(Boolean).join(' ') ||
+      'Candidate',
+    originalName: app.candidate.resumeOriginalName,
+  };
 }
 
 /**
- * A CV link from a webhook message: where it leads now (a 5-minute download
- * link), if the company may still see the CV. 404 for a link that isn't
+ * GET /applications/:id/cv: a download link valid 5 minutes. It leads to our
+ * API, which sends the CV with the company's footer on it (cv-trace.service).
+ */
+export async function apiApplicationCv(ctx: ApiKeyContext, applicationId: string) {
+  const scope = scopeOf(ctx);
+  await cvSourceFor(scope, applicationId);
+  return cvLink(applicationId, scope.companyId, new Date(), { ttlSeconds: 300, source: 'api' });
+}
+
+/**
+ * The CV behind a link (a webhook message's, or the API's 5-minute one), if
+ * the company may still see it: stamped with the company's footer and
+ * recorded under its reference (cv-trace.service). 404 for a link that isn't
  * ours, 410 for one that expired.
  */
-export async function cvLinkTarget(token: string): Promise<string> {
+export async function cvLinkFile(token: string) {
   const read = readCvToken(token);
   if (read === 'expired') {
     throw new AppError(
@@ -246,7 +262,7 @@ export async function cvLinkTarget(token: string): Promise<string> {
   if (!read) throw new AppError('Link not found', 404, 'NOT_FOUND');
   const company = await prisma.companyProfile.findUnique({
     where: { id: read.companyId },
-    select: { id: true, userId: true, integrityStatus: true },
+    select: { id: true, userId: true, integrityStatus: true, companyName: true },
   });
   if (!company?.userId || company.integrityStatus === 'RESTRICTED') {
     throw new AppError('Link not found', 404, 'NOT_FOUND');
@@ -258,9 +274,20 @@ export async function cvLinkTarget(token: string): Promise<string> {
       'PLAN_REQUIRED'
     );
   }
-  const { url } = await cvDownloadFor(
+  const source = await cvSourceFor(
     { companyId: company.id, ownerUserId: company.userId },
     read.applicationId
   );
-  return url;
+  const { handOutCv } = await import('../cv-trace.service');
+  return handOutCv({
+    url: source.url,
+    company: { id: company.id, name: company.companyName },
+    // A link has no person behind it: the company's owner stands for it
+    userId: company.userId,
+    candidateUserId: source.candidateUserId,
+    candidateName: source.candidateName,
+    originalName: source.originalName,
+    applicationId: read.applicationId,
+    channel: read.source,
+  });
 }

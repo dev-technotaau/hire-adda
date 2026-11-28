@@ -71,6 +71,17 @@ const enterpriseFields = {
   pgRequired: z.nativeEnum(EducationLevel, { error: 'Invalid PG level' }).optional(),
   specificDegrees: z.array(z.nativeEnum(SpecificDegree)).optional(),
   degreeSpecializations: z.array(z.string()).optional(),
+  // Years of passing the job is open to ("2025 and 2026 batch"; STAGE-FEATURES H3)
+  eligibleBatches: z
+    .array(
+      z
+        .number({ error: 'Invalid year' })
+        .int({ error: 'Invalid year' })
+        .min(1990, { error: 'Invalid year' })
+        .max(2100, { error: 'Invalid year' })
+    )
+    .max(12, { error: 'At most 12 batches' })
+    .optional(),
 
   // Compensation
   salaryNegotiable: z.boolean().optional(),

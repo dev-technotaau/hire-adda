@@ -127,6 +127,8 @@ import type {
   WorkMode,
 } from '@/types/job';
 import type { ApplyableResumeFields, ParsedResumeData } from '@/types/resume-parse';
+import { FRESHER_WORK_STATUSES, FRESHER_WORK_STATUS_LABEL } from '@/lib/career-stage';
+import InternshipSuggestion from '@/components/candidate/career/InternshipSuggestion';
 import {
   cleanAwards,
   cleanCertifications,
@@ -506,6 +508,11 @@ const INITIAL_DATA: CandidateOnboardingData = {
 const GENDER_OPTIONS = toSelectOptions(GENDER_LABELS);
 const MARITAL_OPTIONS = toSelectOptions(MARITAL_STATUS_LABELS);
 const WORK_STATUS_OPTIONS = toSelectOptions(WORK_STATUS_LABELS);
+// A fresher's choices (27 Nov 2026): Employed is for experienced candidates
+const FRESHER_WORK_STATUS_OPTIONS = FRESHER_WORK_STATUSES.map((value) => ({
+  value,
+  label: FRESHER_WORK_STATUS_LABEL[value],
+}));
 const NOTICE_PERIOD_OPTIONS = toSelectOptions(NOTICE_PERIOD_LABELS);
 const JOB_TYPE_OPTIONS = toSelectOptions(JOB_TYPE_LABELS);
 const WORK_MODE_OPTIONS = toSelectOptions(WORK_MODE_LABELS);
@@ -935,7 +942,16 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
     visibleSteps.findIndex((s) => s.key === STEPS[step]?.key),
   );
   // Conversion tracking: each step shown, and where candidates leave (src/tracking)
-  useFunnelStep('onboarding_candidate', STEPS[step]?.key, { index: currentVisibleStep });
+  // Each step carries the stage once "I am" is answered: the funnel by stage (27 Nov 2026)
+  const funnelStage = data.candidateType
+    ? data.candidateType === 'FRESHER'
+      ? 'fresher'
+      : 'experienced'
+    : undefined;
+  useFunnelStep('onboarding_candidate', STEPS[step]?.key, {
+    index: currentVisibleStep,
+    stage: funnelStage,
+  });
 
   // Wrap next/prev to skip hidden steps when transitioning
   const handleNextSmart = useCallback(() => {
@@ -1341,7 +1357,9 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
         markOnboardingComplete(`ha_candidate_onboarding_${userId}`);
         clearSavedData();
         // Conversion: onboarding finished
-        trackFunnelStep('onboarding_candidate', 'complete');
+        trackFunnelStep('onboarding_candidate', 'complete', {
+          ...(funnelStage ? { props: { stage: funnelStage } } : {}),
+        });
         formSucceeded('onboarding_candidate');
         analytics.track(
           { name: 'onboarding_complete', props: { role: 'CANDIDATE', skipped: false } },
@@ -1382,6 +1400,7 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
     router,
     userId,
     step,
+    funnelStage,
   ]);
 
   // Persist whatever the user has filled so far before leaving — otherwise
@@ -1722,6 +1741,8 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
                       updates.experienceLevel = 'FRESHER';
                       updates.experienceYears = 0;
                       updates.totalExperienceMonths = 0;
+                      // A fresher isn't employed yet (27 Nov 2026): asked again
+                      if (data.workStatus === 'EMPLOYED') updates.workStatus = '';
                     } else if (data.experienceLevel === 'FRESHER') {
                       updates.experienceLevel = '';
                     }
@@ -2127,6 +2148,7 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
               parsedData={parsedResumeData}
               onApplyFields={handleApplyParsedFields}
               onCancel={() => setParsedResumeData(null)}
+              currentLevel={data.experienceLevel || null}
             />
           )}
 
@@ -2405,7 +2427,7 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
           <div className="grid gap-4 sm:grid-cols-2">
             <Select
               label="Work Status"
-              options={WORK_STATUS_OPTIONS}
+              options={isFresher ? FRESHER_WORK_STATUS_OPTIONS : WORK_STATUS_OPTIONS}
               value={data.workStatus}
               onChange={(val) => updateData({ workStatus: val })}
               placeholder="Select work status"
@@ -3010,6 +3032,7 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
                   mode="month"
                   value={edu.endDate || ''}
                   onChange={(val) => updateEducation(i, { endDate: val })}
+                  helperText="Still studying? Use the date you expect to finish."
                 />
                 <Input
                   label="Grade / CGPA"
@@ -4219,15 +4242,26 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2">
-            <Select
-              label="Preferred Job Type"
-              options={JOB_TYPE_OPTIONS}
-              value={data.preferredJobType}
-              onChange={(val) => updateData({ preferredJobType: val })}
-              multiple
-              placeholder="Select job types"
-              required
-            />
+            <div>
+              <Select
+                label="Preferred Job Type"
+                options={JOB_TYPE_OPTIONS}
+                value={data.preferredJobType}
+                onChange={(val) => updateData({ preferredJobType: val })}
+                multiple
+                placeholder="Select job types"
+                required
+              />
+              {/* A suggestion for freshers, not a step (27 Nov 2026) */}
+              {isFresher && (
+                <InternshipSuggestion
+                  types={data.preferredJobType}
+                  onAdd={() =>
+                    updateData({ preferredJobType: [...data.preferredJobType, 'INTERNSHIP'] })
+                  }
+                />
+              )}
+            </div>
             <Select
               label="Preferred Work Mode"
               options={WORK_MODE_OPTIONS}

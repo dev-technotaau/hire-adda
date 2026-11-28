@@ -39,6 +39,7 @@ import Skeleton from '@/components/ui/Skeleton';
 import Tooltip from '@/components/ui/Tooltip';
 import { showToast } from '@/components/ui/Toast';
 import { candidateService } from '@/services/candidate.service';
+import { openDocumentInNewTab } from '@/lib/open-document';
 import { employerService } from '@/services/employer.service';
 import { jobService } from '@/services/job.service';
 import { QUERY_KEYS } from '@/constants/config';
@@ -156,6 +157,9 @@ export default function EmployerCandidateDetailPage() {
   }
 
   const profile = data?.data as CandidateProfile | undefined;
+  // Anonymous to this company (STAGE-FEATURES EP4): they're asked to connect;
+  // a job's pipeline takes them once they accept (the server refuses before)
+  const anonymous = profile?.anonymous ?? null;
   // Adding them to a job would use a CV unlock (their contact is still locked)
   const pickerLocked = profile?.contactUnlocked === false && !unlockedContact;
   const candidateApplications = (candidateAppsData?.data?.items || []) as JobApplication[];
@@ -185,11 +189,11 @@ export default function EmployerCandidateDetailPage() {
   const handleResumeDownload = useCallback(
     async (applicationId?: string) => {
       if (!resumeOwnerId) return;
+      // The CV opens in a new tab with the company's footer on it (cv-trace.service)
       try {
-        const res = await candidateService.getResumeDownloadUrl(resumeOwnerId, applicationId);
-        if (res.data?.url) {
-          window.open(res.data.url, '_blank', 'noopener,noreferrer');
-        }
+        await openDocumentInNewTab(() =>
+          candidateService.getResumeFile(resumeOwnerId, applicationId),
+        );
       } catch (err) {
         // Surface the backend's reason — e.g. the contact-paywall nudge
         // "Unlock this candidate (1 CV unlock) to download their resume."
@@ -214,7 +218,7 @@ export default function EmployerCandidateDetailPage() {
                 {actionedStatus === 'shortlisted' ? 'Shortlisted' : 'Selected'}
               </Badge>
             )}
-            {canPipeline && (
+            {canPipeline && !anonymous && (
               <>
                 <Button
                   size="sm"
@@ -262,6 +266,8 @@ export default function EmployerCandidateDetailPage() {
                 compact
                 candidateId={profile.userId}
                 onUnlocked={onContactUnlocked}
+                anonymous={anonymous}
+                connect={profile.connect ?? null}
               />
             )}
 
@@ -346,12 +352,15 @@ export default function EmployerCandidateDetailPage() {
                   ) : (
                     <div className="space-y-2 p-2">
                       <p className="text-xs text-[var(--text-secondary)]">
-                        Unlock this candidate&apos;s contact details using 1 CV unlock from your
-                        plan.
+                        {anonymous
+                          ? 'This candidate is anonymous. Ask to connect: once they accept, you see who they are and their contact is unlocked as usual.'
+                          : 'Unlock this candidate’s contact details using 1 CV unlock from your plan.'}
                       </p>
                       <UnlockContactButton
                         candidateId={profile?.userId ?? String(id)}
                         onUnlocked={onContactUnlocked}
+                        anonymous={anonymous}
+                        connect={profile?.connect ?? null}
                       />
                       {hasFeature('feature.cv_db_access') ? (
                         <button
@@ -391,7 +400,7 @@ export default function EmployerCandidateDetailPage() {
               <Button
                 variant="ghost"
                 size="sm"
-                tooltip="Download resume"
+                tooltip="Download resume. It carries your company’s name and a reference at the foot of each page."
                 onClick={() => handleResumeDownload()}
               >
                 <Download className="h-4 w-4" />

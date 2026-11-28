@@ -40,6 +40,7 @@ import ServerSuggestionInput from '@/components/ui/ServerSuggestionInput';
 import { showToast } from '@/components/ui/Toast';
 import { promptDialog } from '@/components/ui/dialog-service';
 import EventFeed from '@/components/assisted-hiring/EventFeed';
+import { ExportButtons, RolesCard } from '@/components/assisted-hiring/EmployerRoles';
 import {
   AssistedStatusBadge,
   FEEDBACK_META,
@@ -69,8 +70,10 @@ import { saveErrorMessage } from '@/lib/form-fields';
 
 /**
  * One Assisted Hiring request, as the company sees it: where it stands, the
- * call, the brief, the delivered profiles with their CVs and the company's
- * feedback on each, the conversation with the specialist, closing and
+ * call, its roles (27 Nov 2026: one or more, each with its vacancies, level,
+ * the candidates promised and its own brief), the delivered candidates by
+ * role with their CVs and the company's feedback on each, exports, the
+ * conversation with the specialist, asking for more per role, closing and
  * rating. Anyone on the team with hiring services works it.
  */
 
@@ -115,7 +118,13 @@ export default function EmployerAssistedHiringRequestPage() {
     qc.invalidateQueries({ queryKey: ASSISTED_SUMMARY_KEY });
   };
 
+  // The role an ask for more is for ('' until one is chosen)
   const [moreOpen, setMoreOpen] = useState(false);
+  const [moreRole, setMoreRole] = useState('');
+  const openMore = (roleId = '') => {
+    setMoreRole(roleId);
+    setMoreOpen(true);
+  };
   const [closeOpen, setCloseOpen] = useState(false);
   const [rateOpen, setRateOpen] = useState(false);
   // The completion email links here with ?rate=1
@@ -162,7 +171,7 @@ export default function EmployerAssistedHiringRequestPage() {
           <>
             <HeaderCard
               req={req}
-              onMore={() => setMoreOpen(true)}
+              onMore={() => openMore()}
               onClose={() => setCloseOpen(true)}
               onRate={() => setRateOpen(true)}
             />
@@ -174,11 +183,15 @@ export default function EmployerAssistedHiringRequestPage() {
                     req={req}
                     onChange={apply}
                     canViewProfiles={canViewProfiles}
-                    onMore={() => setMoreOpen(true)}
+                    onMore={() => openMore()}
                     onClose={() => setCloseOpen(true)}
                   />
                 )}
-                <BriefCard req={req} onSaved={apply} />
+                {req.roles.length > 0 ? (
+                  <RolesCard req={req} onSaved={apply} onMore={(roleId) => openMore(roleId)} />
+                ) : (
+                  <BriefCard req={req} onSaved={apply} />
+                )}
                 <ConversationCard req={req} onSent={apply} />
               </div>
               <div className="space-y-6">
@@ -196,8 +209,10 @@ export default function EmployerAssistedHiringRequestPage() {
             </div>
 
             <MoreModal
+              key={`${moreOpen}-${moreRole}`}
               req={req}
               open={moreOpen}
+              roleId={moreRole}
               onClose={() => setMoreOpen(false)}
               onDone={apply}
             />
@@ -243,6 +258,9 @@ function HeaderCard({
             {[
               req.reference,
               req.company?.name,
+              req.roles.length > 1
+                ? `${req.roles.length} roles, ${req.totals.vacancies} vacancies`
+                : null,
               `Opened ${fmtDate(req.createdAt)}`,
               req.expiresAt
                 ? `${req.expired ? 'Validity ended' : 'Valid until'} ${fmtDate(req.expiresAt)}`
@@ -311,10 +329,13 @@ function NextStep({
   switch (req.status) {
     case 'PENDING':
       if (!req.requirementSubmittedAt) {
-        title = 'Tell us about the role';
-        text = 'Fill in the brief below. The more we know about the role, the better the matches.';
+        title = req.roles.length > 1 ? 'Tell us about each role' : 'Tell us about the role';
+        text =
+          req.roles.length > 1
+            ? 'Fill in the brief for every role below. The more we know about each, the better the matches.'
+            : 'Fill in the brief below. The more we know about the role, the better the matches.';
         actions = (
-          <a href="#brief">
+          <a href={req.roles.length ? '#roles' : '#brief'}>
             <Button size="sm">Write the brief</Button>
           </a>
         );
@@ -346,7 +367,30 @@ function NextStep({
     case 'IN_PROGRESS':
       title = delivered > 0 ? 'We are finding more candidates' : 'We are finding candidates';
       text =
-        'Your specialist is sourcing and screening profiles. You will get an email and a WhatsApp message as soon as they are ready.';
+        delivered > 0
+          ? `${delivered} of ${req.totals.profilesCommitted} candidates are delivered so far: review them below while your specialist finds the rest. You will get an email and a WhatsApp message with each batch.`
+          : 'Your specialist is sourcing and screening profiles. You will get an email and a WhatsApp message as soon as they are ready.';
+      if (delivered > 0) {
+        actions = (
+          <div className="flex flex-wrap gap-2">
+            {req.can.requestMore && (
+              <Button
+                size="sm"
+                variant="outline"
+                leftIcon={<Plus className="h-4 w-4" />}
+                onClick={onMore}
+              >
+                Ask for more
+              </Button>
+            )}
+            {req.can.close && (
+              <Button size="sm" variant="outline" onClick={onClose}>
+                Close request
+              </Button>
+            )}
+          </div>
+        );
+      }
       break;
     case 'DELIVERED':
       title = `${delivered} profile${delivered === 1 ? ' is' : 's are'} ready`;
@@ -415,12 +459,24 @@ function ProfilesCard({
   onMore: () => void;
   onClose: () => void;
 }) {
-  const batches = new Map<number, AssistedEmployerProfile[]>();
-  for (const p of req.profiles) {
-    const b = p.deliveryBatch ?? 1;
-    batches.set(b, [...(batches.get(b) ?? []), p]);
-  }
-  const ordered = [...batches.entries()].sort((a, b) => a[0] - b[0]);
+  // By role (27 Nov 2026), then by batch within each
+  const several = req.roles.length > 1;
+  const groups = several
+    ? req.roles
+        .map((role) => ({
+          role,
+          profiles: req.profiles.filter((p) => (p.roleId ?? req.roles[0]?.id) === role.id),
+        }))
+        .filter((g) => g.profiles.length > 0)
+    : [{ role: req.roles[0] ?? null, profiles: req.profiles }];
+  const byBatch = (list: AssistedEmployerProfile[]) => {
+    const batches = new Map<number, AssistedEmployerProfile[]>();
+    for (const p of list) {
+      const b = p.deliveryBatch ?? 1;
+      batches.set(b, [...(batches.get(b) ?? []), p]);
+    }
+    return [...batches.entries()].sort((a, b) => a[0] - b[0]);
+  };
 
   return (
     <Card padding="lg">
@@ -435,6 +491,7 @@ function ProfilesCard({
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <ExportButtons req={req} />
           {req.can.requestMore && (
             <Button
               size="sm"
@@ -452,35 +509,60 @@ function ProfilesCard({
           )}
         </div>
       </div>
-      {req.moreRequestedAt && req.status !== 'COMPLETED' && req.status !== 'CANCELLED' && (
-        <p className="mt-3 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-sm text-blue-900">
-          You asked for more profiles on {fmtDate(req.moreRequestedAt)}.
-          {req.status === 'DELIVERED' ? '' : ' Your specialist is on it.'}
-        </p>
-      )}
+      {req.roles.length === 0 &&
+        req.moreRequestedAt &&
+        req.status !== 'COMPLETED' &&
+        req.status !== 'CANCELLED' && (
+          <p className="mt-3 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-sm text-blue-900">
+            You asked for more profiles on {fmtDate(req.moreRequestedAt)}.
+            {req.status === 'DELIVERED' ? '' : ' Your specialist is on it.'}
+          </p>
+        )}
 
-      <div className="mt-4 space-y-6">
-        {ordered.map(([batch, profiles]) => (
-          <section key={batch}>
-            {ordered.length > 1 && (
-              <h3 className="mb-2 text-xs font-semibold tracking-wide text-[var(--text-muted)] uppercase">
-                {batch === 1 ? 'First batch' : `Batch ${batch}`} ·{' '}
-                {fmtDate(profiles[0]?.deliveredAt)}
-              </h3>
-            )}
-            <ul className="grid gap-3 md:grid-cols-2">
-              {profiles.map((p) => (
-                <ProfileCard
-                  key={p.id}
-                  req={req}
-                  profile={p}
-                  onChange={onChange}
-                  canViewProfile={canViewProfiles}
-                />
-              ))}
-            </ul>
-          </section>
-        ))}
+      <div className="mt-4 space-y-8">
+        {groups.map(({ role, profiles: list }) => {
+          const ordered = byBatch(list);
+          return (
+            <div key={role?.id ?? 'all'}>
+              {several && role && (
+                <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2 border-b border-[var(--border)] pb-2">
+                  <h3 className="text-base font-semibold text-[var(--text)]">
+                    {role.title || 'Role'}{' '}
+                    <span className="text-sm font-normal text-[var(--text-muted)]">
+                      · {list.length} of {role.profilesCommitted}
+                    </span>
+                  </h3>
+                  <a href={`#role-${role.id}`} className="text-primary text-xs hover:underline">
+                    The brief
+                  </a>
+                </div>
+              )}
+              <div className="space-y-6">
+                {ordered.map(([batch, profiles]) => (
+                  <section key={batch}>
+                    {ordered.length > 1 && (
+                      <h4 className="mb-2 text-xs font-semibold tracking-wide text-[var(--text-muted)] uppercase">
+                        {batch === 1 ? 'First batch' : `Batch ${batch}`} ·{' '}
+                        {fmtDate(profiles[0]?.deliveredAt)}
+                      </h4>
+                    )}
+                    <ul className="grid gap-3 md:grid-cols-2">
+                      {profiles.map((p) => (
+                        <ProfileCard
+                          key={p.id}
+                          req={req}
+                          profile={p}
+                          onChange={onChange}
+                          canViewProfile={canViewProfiles}
+                        />
+                      ))}
+                    </ul>
+                  </section>
+                ))}
+              </div>
+            </div>
+          );
+        })}
       </div>
     </Card>
   );
@@ -537,6 +619,7 @@ function ProfileCard({
     p.candidateExperience,
     p.candidateLocation,
     p.currentCompany ? `At ${p.currentCompany}` : null,
+    p.currentCtc ? `Earns ${p.currentCtc}` : null,
     p.expectedCtc ? `Expects ${p.expectedCtc}` : null,
     p.noticePeriod ? `Notice: ${p.noticePeriod}` : null,
   ].filter(Boolean) as string[];
@@ -549,8 +632,16 @@ function ProfileCard({
           {p.candidateHeadline && (
             <p className="mt-0.5 text-xs text-[var(--text-muted)]">{p.candidateHeadline}</p>
           )}
+          {p.qualification && (
+            <p className="mt-0.5 text-xs text-[var(--text-secondary)]">{p.qualification}</p>
+          )}
         </div>
-        <FeedbackBadge status={p.employerStatus} />
+        <div className="flex shrink-0 flex-col items-end gap-1">
+          <FeedbackBadge status={p.employerStatus} />
+          <Badge variant={p.origin === 'HIRE_ADDA' ? 'info' : 'neutral'} size="sm">
+            {p.origin === 'HIRE_ADDA' ? 'On Hire Adda' : 'Sourced for you'}
+          </Badge>
+        </div>
       </div>
 
       {facts.length > 0 && (
@@ -587,6 +678,15 @@ function ProfileCard({
             </a>
           )}
         </p>
+      )}
+      {p.screening.length > 0 && (
+        <ul className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-emerald-700">
+          {p.screening.map((step) => (
+            <li key={step} className="inline-flex items-center gap-1">
+              <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" /> {step}
+            </li>
+          ))}
+        </ul>
       )}
       {p.notes && (
         <p className="mt-2 rounded-lg bg-[var(--bg-secondary)] px-3 py-2 text-xs whitespace-pre-wrap text-[var(--text-secondary)]">
@@ -1082,8 +1182,9 @@ function LinksCard({
   canJobs: boolean;
 }) {
   const showOrder = req.order && canBilling;
-  const showJob = req.jobPost && canJobs;
-  if (!showOrder && !showJob && req.source !== 'MANUAL') return null;
+  const showJob = req.jobPost && canJobs && req.roles.every((r) => !r.jobPost);
+  const showQuote = req.quoteRequestId && canBilling;
+  if (!showOrder && !showJob && !showQuote && req.source !== 'MANUAL') return null;
   return (
     <Card padding="lg">
       <h2 className="text-base font-semibold text-[var(--text)]">Details</h2>
@@ -1096,6 +1197,17 @@ function LinksCard({
               className="text-primary hover:underline"
             >
               {req.jobPost.title}
+            </Link>
+          </li>
+        )}
+        {showQuote && (
+          <li className="flex items-center gap-2">
+            <FileText className="h-4 w-4 text-[var(--text-muted)]" />
+            <Link
+              href={`/billing/quote/${req.quoteRequestId}`}
+              className="text-primary hover:underline"
+            >
+              Your quote and offer
             </Link>
           </li>
         )}
@@ -1173,17 +1285,25 @@ function ConversationCard({ req, onSent }: { req: AssistedEmployerRequest; onSen
 function MoreModal({
   req,
   open,
+  roleId: chosen,
   onClose,
   onDone,
 }: {
   req: AssistedEmployerRequest;
   open: boolean;
+  /** The role it is for; '' lets them pick one that can still ask */
+  roleId: string;
   onClose: () => void;
   onDone: Apply;
 }) {
   const [note, setNote] = useState('');
+  // Roles that may still ask (27 Nov 2026: once per role)
+  const askable = req.roles.filter((r) => req.can.roles[r.id]?.requestMore);
+  const [roleId, setRoleId] = useState(chosen || (askable.length === 1 ? askable[0].id : ''));
+  const role = req.roles.find((r) => r.id === roleId);
   const ask = useMutation({
-    mutationFn: () => assistedHiringService.requestMore(req.id, note.trim() || null),
+    mutationFn: () =>
+      assistedHiringService.requestMore(req.id, note.trim() || null, roleId || undefined),
     onSuccess: (next) => {
       onDone(next);
       onClose();
@@ -1202,16 +1322,57 @@ function MoreModal({
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button onClick={() => ask.mutate()} isLoading={ask.isPending}>
+          <Button
+            onClick={() => ask.mutate()}
+            isLoading={ask.isPending}
+            disabled={req.roles.length > 1 && !roleId}
+          >
             Ask for more
           </Button>
         </>
       }
     >
       <p className="text-sm text-[var(--text-muted)]">
-        You can ask once while the request is valid. Tell your specialist what to change so the next
-        profiles fit better.
+        {req.roles.length > 1
+          ? 'You can ask once for each role, once its promised candidates are delivered and while the request is valid.'
+          : 'You can ask once while the request is valid.'}{' '}
+        Tell your specialist what to change so the next profiles fit better.
       </p>
+      {req.roles.length > 1 && (
+        <div className="mt-3 space-y-2">
+          <p className="text-sm font-medium text-[var(--text)]">Which role?</p>
+          {askable.length === 0 && (
+            <p className="text-sm text-[var(--text-muted)]">No role can ask for more right now.</p>
+          )}
+          {askable.map((r) => (
+            <label
+              key={r.id}
+              className={`flex cursor-pointer items-center justify-between gap-3 rounded-lg border px-3 py-2 text-sm ${
+                roleId === r.id
+                  ? 'border-primary bg-primary/5'
+                  : 'border-[var(--border)] hover:bg-[var(--bg-secondary)]'
+              }`}
+            >
+              <span className="flex items-center gap-2">
+                <input
+                  type="radio"
+                  name="more-role"
+                  className="accent-primary"
+                  checked={roleId === r.id}
+                  onChange={() => setRoleId(r.id)}
+                />
+                {r.title || 'Role'}
+              </span>
+              <span className="text-xs text-[var(--text-muted)]">
+                {r.progress.delivered} delivered
+              </span>
+            </label>
+          ))}
+        </div>
+      )}
+      {role && req.roles.length === 1 && (
+        <p className="mt-2 text-xs text-[var(--text-muted)]">For {role.title || 'the role'}.</p>
+      )}
       <Textarea
         className="mt-3"
         label="What should be different? (optional)"
@@ -1264,8 +1425,11 @@ function CloseModal({
       }
     >
       <p className="text-sm text-[var(--text-muted)]">
-        Closing tells your specialist you are done. The profiles, their CVs and this history stay
-        here.
+        Closing tells your specialist you are done
+        {req.status === 'IN_PROGRESS'
+          ? ', and stops the search for the candidates not delivered yet'
+          : ''}
+        . The profiles, their CVs and this history stay here.
       </p>
       <div className="mt-4">
         <p className="text-sm font-medium text-[var(--text)]">How did we do? (optional)</p>

@@ -71,6 +71,7 @@ export const NAV_COUNTER_KEYS = [
   // Candidates
   'applicationUpdates',
   'savedJobsClosingSoon',
+  'connectRequestsPending',
   // Employers
   'newApplications',
   'jobsExpiringSoon',
@@ -500,6 +501,21 @@ const COUNTERS: Record<NavCounterKey, CounterDef> = {
     };
   },
 
+  // Employers' requests to connect with their anonymous profile, unanswered
+  // (anonymous-profile.service.ts; STAGE-FEATURES EP4)
+  connectRequestsPending: (v) =>
+    v.role === Role.CANDIDATE
+      ? {
+          scope: `user:${v.userId}`,
+          ttlSeconds: PERSONAL_TTL,
+          count: () =>
+            prisma.candidateConnectRequest.count({
+              where: { candidateUserId: v.userId, status: 'PENDING' },
+              take: CAP,
+            }),
+        }
+      : null,
+
   // Employers: the company's
   newApplications: companyCounter('applications.view', (companyId) =>
     prisma.jobApplication.count({ where: { status: 'APPLIED', job: { companyId } }, take: CAP })
@@ -514,8 +530,17 @@ const COUNTERS: Record<NavCounterKey, CounterDef> = {
       },
     })
   ),
+  // Requests with delivered candidates the company hasn't reviewed yet (27 Nov
+  // 2026: a request hiring for several roles stays in progress while batches
+  // arrive, and counted only once fully delivered before)
   assistedHiringDelivered: companyCounter('services.manage', (companyId) =>
-    prisma.assistedHiringRequest.count({ where: { companyId, status: 'DELIVERED' } })
+    prisma.assistedHiringRequest.count({
+      where: {
+        companyId,
+        status: { in: ['IN_PROGRESS', 'DELIVERED'] },
+        matchedProfiles: { some: { deliveredAt: { not: null }, employerStatus: null } },
+      },
+    })
   ),
   // Employers: the vendor profile's inbox, and the requests they sent
   vendorLeadsPending: (v) => {

@@ -18,16 +18,19 @@ import {
   extendBodySchema,
   jobPostBodySchema,
   messageBodySchema,
+  newRoleBodySchema,
   noteBodySchema,
   profileBodySchema,
   queueQuerySchema,
   reorderBodySchema,
   requestIdParamsSchema,
   requirementBodySchema,
+  roleParamsSchema,
   scheduleCallBodySchema,
   searchQuerySchema,
   settingsBodySchema,
   staffProfileParamsSchema,
+  staffRoleBodySchema,
 } from '../schemas/assisted-hiring.schema';
 import * as ctrl from '../controllers/super-admin-assisted-hiring.controller';
 import { audit } from '../middleware/audit';
@@ -51,7 +54,10 @@ import { audit } from '../middleware/audit';
  *   GET    /:id                       view          one request in full
  *   PATCH  /:id/claim                 claim
  *   PATCH  /:id/assign                assign        give it to a specialist
- *   PATCH  /:id/requirement           edit          the brief
+ *   PATCH  /:id/requirement           edit          the brief (a one-role request)
+ *   POST   /:id/roles                 edit          add a role (27 Nov 2026)
+ *   PATCH  /:id/roles/:roleId         edit          a role: its brief and what was sold
+ *   DELETE /:id/roles/:roleId         edit          a role holding no candidates
  *   PATCH  /:id/schedule-call         workflow.schedule_call
  *   POST   /:id/call-outcome          workflow.schedule_call
  *   PATCH  /:id/start                 workflow.start
@@ -66,7 +72,7 @@ import { audit } from '../middleware/audit';
  *   POST   /:id/notes                 notes         internal
  *   POST   /:id/messages              messages      to the employer
  *   GET    /:id/jobs                  job_post      the company's jobs (to link one)
- *   PATCH  /:id/job-post              job_post      link or unlink
+ *   PATCH  /:id/job-post              job_post      link or unlink (for a role, or the request)
  *
  * Each change is audited by the service (ASSISTED_HIRING_*, with the IP
  * and browser) and lands in the request's history. Literal segments come
@@ -177,6 +183,32 @@ router.patch(
   validate({ params: requestIdParamsSchema, body: requirementBodySchema }),
   audit('ASSISTED_HIRING_BRIEF_UPDATED', 'AssistedHiringRequest', { failuresOnly: true }),
   ctrl.updateBrief
+);
+router.post(
+  '/:id/roles',
+  P('assisted_hiring.edit'),
+  limit,
+  multipartJson,
+  validate({ params: requestIdParamsSchema, body: newRoleBodySchema }),
+  audit('ASSISTED_HIRING_ROLE_ADDED', 'AssistedHiringRequest', { failuresOnly: true }),
+  ctrl.addRole
+);
+router.patch(
+  '/:id/roles/:roleId',
+  P('assisted_hiring.edit'),
+  limit,
+  multipartJson,
+  validate({ params: roleParamsSchema, body: staffRoleBodySchema }),
+  audit('ASSISTED_HIRING_ROLE_UPDATED', 'AssistedHiringRequest', { failuresOnly: true }),
+  ctrl.updateRole
+);
+router.delete(
+  '/:id/roles/:roleId',
+  P('assisted_hiring.edit'),
+  limit,
+  validate({ params: roleParamsSchema }),
+  audit('ASSISTED_HIRING_ROLE_REMOVED', 'AssistedHiringRequest', { failuresOnly: true }),
+  ctrl.removeRole
 );
 router.patch(
   '/:id/schedule-call',

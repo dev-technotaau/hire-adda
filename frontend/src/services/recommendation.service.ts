@@ -3,8 +3,10 @@ import { API } from '@/constants/api';
 import { buildQueryString } from '@/lib/utils';
 import type { ApiResponse, PaginatedData, PaginatedResponse } from '@/types/api';
 import type { Job } from '@/types/job';
+import type { AnonymousRowFields } from '@/types/anonymous-profile';
 import type {
   ApplicantStanding,
+  StageCoach,
   BreakdownData,
   BreakdownMeta,
   CloseFitsData,
@@ -31,7 +33,7 @@ import type {
   PublicCompanySearchResult,
 } from '@/services/public-companies.service';
 
-export interface RecommendedCandidate {
+export interface RecommendedCandidate extends AnonymousRowFields {
   id: string;
   userId: string;
   headline: string | null;
@@ -192,6 +194,12 @@ export const recommendationService = {
   },
 
   /** Where they stand among applicants, by job id (Candidate Premium; null otherwise). */
+  /** Candidate Premium's matching for their career stage (FP1, EP2) */
+  async getStageCoach(): Promise<StageCoach> {
+    const res = await api.get(API.RECOMMENDATIONS.STAGE_COACH);
+    return res.data.data as StageCoach;
+  },
+
   async getStandings(jobIds: string[]): Promise<Record<string, ApplicantStanding> | null> {
     const res = await api.get(API.RECOMMENDATIONS.STANDING, {
       params: { jobIds: jobIds.slice(0, 60).join(',') },

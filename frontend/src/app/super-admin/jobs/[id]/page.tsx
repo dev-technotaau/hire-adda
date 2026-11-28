@@ -1013,6 +1013,18 @@ function OverviewTab({ job }: { job: Job }) {
           </Card>
         )}
 
+        {/* Years of passing it's open to (STAGE-FEATURES H3) */}
+        {(job.eligibleBatches?.length ?? 0) > 0 && (
+          <Card>
+            <h2 className="mb-3 text-base font-semibold text-[var(--text)]">Eligible Batches</h2>
+            <div className="flex flex-wrap gap-1.5">
+              {job.eligibleBatches!.map((y) => (
+                <Tag key={y} label={String(y)} size="sm" />
+              ))}
+            </div>
+          </Card>
+        )}
+
         {/* Degree Specializations */}
         {(job.degreeSpecializations?.length ?? 0) > 0 && (
           <Card>

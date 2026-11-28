@@ -225,18 +225,21 @@ export const WEBHOOK_EVENTS: WebhookEventSpec[] = [
     key: 'assisted_hiring.profiles_delivered',
     group: 'Assisted Hiring',
     label: 'Assisted Hiring profiles delivered',
-    description: "Hire Adda's Assisted Hiring team delivered matched profiles to your company.",
+    description:
+      "Hire Adda's Assisted Hiring team delivered matched profiles to your company, each with the role it is for.",
     sample: () => ({
       request: {
         id: 'ah_5d7e',
         reference: 'AH-000123',
         roleTitle: 'Senior Accountant',
         batch: 1,
+        complete: false,
         dashboardUrl: 'https://hireadda.in/employer/assisted-hiring/ah_5d7e',
       },
       profiles: [
         {
           id: 'mp_1a2b',
+          role: { id: 'ahr_7c1d', title: 'Senior Accountant' },
           name: 'Priya Sharma',
           headline: 'Chartered Accountant',
           experience: '5 years',
@@ -244,6 +247,9 @@ export const WEBHOOK_EVENTS: WebhookEventSpec[] = [
           currentCompany: 'Mehta & Co.',
           skills: ['Tally', 'GST', 'Audit'],
           noticePeriod: '30 days',
+          qualification: 'CA, ICAI, 2020',
+          currentCtc: '₹9 lakh',
+          screening: ['Phone screened', 'Interested in the role', 'Notice period confirmed'],
           expectedCtc: '₹11 lakh',
           contact: { email: 'priya.sharma@example.com', phone: '+91 98765 43210' },
           notes: 'Strong GST experience; can join in a month.',

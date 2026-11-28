@@ -52,13 +52,18 @@ export function trackFunnelStep(
 export function useFunnelStep(
   funnel: FunnelId,
   step: string | null | undefined,
-  opts: { index?: number; enabled?: boolean } = {},
+  opts: {
+    index?: number;
+    enabled?: boolean;
+    /** One flat value the step carries, never personal data (the candidate's stage) */
+    stage?: string;
+  } = {},
 ): void {
-  const { index, enabled = true } = opts;
+  const { index, enabled = true, stage } = opts;
   useEffect(() => {
     if (!enabled || !step) return;
-    trackFunnelStep(funnel, step, { index });
-  }, [funnel, step, index, enabled]);
+    trackFunnelStep(funnel, step, { index, ...(stage ? { props: { stage } } : {}) });
+  }, [funnel, step, index, enabled, stage]);
 }
 
 /** Begin a funnel afresh (e.g. a second sign-up in the same page load) */

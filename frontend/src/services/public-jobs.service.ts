@@ -91,6 +91,8 @@ export interface PublicJobDetailResult {
     pgRequired?: string | null;
     specificDegrees?: string[];
     degreeSpecializations?: string[];
+    /** Years of passing it's open to (STAGE-FEATURES H3) */
+    eligibleBatches?: number[];
     preferredEducationField?: string | null;
     jobPerks?: string[];
     interviewProcess?: string | null;

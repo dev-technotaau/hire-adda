@@ -83,6 +83,8 @@ export const create = wrap(async (req, res) => {
       reason: req.body.reason,
       roleTitle: req.body.roleTitle ?? null,
       requirementText: req.body.requirementText ?? null,
+      // The roles (27 Nov 2026), and the settings' days when left out
+      roles: req.body.roles,
       validityDays: req.body.validityDays,
       assignToMe: req.body.assignToMe,
     }),
@@ -126,6 +128,30 @@ export const updateBrief = wrap(async (req, res) => {
   ok(res, await staff.updateBriefAsStaff({ ...actor(req), requestId: id(req), input: req.body }));
 });
 
+// ── Roles (27 Nov 2026) ──
+
+const roleId = (req: Request) => String(req.params.roleId);
+
+export const addRole = wrap(async (req, res) => {
+  ok(res, await staff.addRole({ ...actor(req), requestId: id(req), input: req.body }), 201);
+});
+
+export const updateRole = wrap(async (req, res) => {
+  ok(
+    res,
+    await staff.updateRole({
+      ...actor(req),
+      requestId: id(req),
+      roleId: roleId(req),
+      input: req.body,
+    })
+  );
+});
+
+export const removeRole = wrap(async (req, res) => {
+  ok(res, await staff.removeRole({ ...actor(req), requestId: id(req), roleId: roleId(req) }));
+});
+
 export const scheduleCall = wrap(async (req, res) => {
   ok(
     res,
@@ -163,6 +189,7 @@ export const candidates = wrap(async (req, res) => {
       requestId: id(req),
       q: (req.query.q as string | undefined) ?? undefined,
       suggest: req.query.suggest === 'true',
+      roleId: (req.query.roleId as string | undefined) ?? undefined,
     })
   );
 });
@@ -243,7 +270,12 @@ export const postMessage = wrap(async (req, res) => {
 export const linkJobPost = wrap(async (req, res) => {
   ok(
     res,
-    await staff.linkJobPost({ ...actor(req), requestId: id(req), jobPostId: req.body.jobPostId })
+    await staff.linkJobPost({
+      ...actor(req),
+      requestId: id(req),
+      jobPostId: req.body.jobPostId,
+      roleId: req.body.roleId ?? null,
+    })
   );
 });
 

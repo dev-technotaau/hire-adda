@@ -1,19 +1,24 @@
 import {
   BadgeCheck,
   BellRing,
-  FileText,
+  EyeOff,
+  FileUser,
   Footprints,
+  GraduationCap,
+  IndianRupee,
   PhoneCall,
   Rocket,
   SlidersHorizontal,
   Target,
+  TrendingUp,
   Trophy,
   type LucideIcon,
 } from 'lucide-react';
 
 /**
  * Candidate Premium, as the pages tell it (20 Nov 2026): every plan feature
- * (backend seed-plans.ts CAND_PREMIUM, the keys below) in nine capabilities,
+ * (backend seed-plans.ts CAND_PREMIUM, the keys below) in fourteen capabilities (the five for
+ * the career stage added 27 Nov 2026),
  * each with its illustration, the words for it, and where a holder uses it;
  * the free plan beside Premium; and the plan's features in groups. The plan
  * cards and checkout list the features from the plan itself; this says
@@ -29,7 +34,13 @@ export type PremiumArtName =
   | 'visibility'
   | 'verified'
   | 'resume'
-  | 'contact';
+  | 'contact'
+  // The career-stage features (27 Nov 2026; STAGE-FEATURES.md §9.1)
+  | 'fresher'
+  | 'careerMove'
+  | 'stageAlerts'
+  | 'pay'
+  | 'anonymous';
 
 export type PremiumAccent =
   | 'violet'
@@ -40,7 +51,12 @@ export type PremiumAccent =
   | 'sky'
   | 'teal'
   | 'fuchsia'
-  | 'rose';
+  | 'rose'
+  | 'orange'
+  | 'cyan'
+  | 'purple'
+  | 'lime'
+  | 'slate';
 
 export interface PremiumCapability {
   /** Its anchor on the pricing page (`premium-<id>`) */
@@ -151,6 +167,99 @@ export const PREMIUM_CAPABILITIES: PremiumCapability[] = [
     art: 'compare',
     use: { label: 'See your applications', href: '/candidate/applications' },
   },
+  // ── For the candidate's career stage (27 Nov 2026; STAGE-FEATURES.md §9.1) ──
+  {
+    id: 'fresher',
+    title: 'Fresher toolkit',
+    tag: 'Your first job',
+    description:
+      'The one skill that opens the most entry-level jobs near you, a project to prove it, where you stand among freshers, and interview prep for a first job.',
+    points: [
+      'The skills that open the most entry-level jobs, and how many',
+      'A project for each, with the resume line once done',
+      'Your standing among freshers who applied',
+      'First-job interview prep and a “tell me about yourself” draft from your profile',
+    ],
+    chips: ['+ SQL: 120 more jobs', 'Project brief', 'Top 25% of freshers'],
+    features: ['feature.candidate_fresher_toolkit'],
+    icon: GraduationCap,
+    accent: 'orange',
+    art: 'fresher',
+    use: { label: 'Open your dashboard', href: '/candidate' },
+  },
+  {
+    id: 'career-move',
+    title: 'Career-move toolkit',
+    tag: 'Your next move',
+    description:
+      'Plan the move, not just the next job: each job’s pay against your current CTC, the next-level roles you’re close to, and where you stand at your level.',
+    points: [
+      'Pay against your current CTC on jobs that show it',
+      'Next-level roles you’re one step from, and the step',
+      'Your standing among applicants with similar years',
+    ],
+    chips: ['+25–40% over your CTC', 'Senior roles: add Power BI'],
+    features: ['feature.candidate_career_toolkit'],
+    icon: TrendingUp,
+    accent: 'cyan',
+    art: 'careerMove',
+    use: { label: 'Open your dashboard', href: '/candidate' },
+  },
+  {
+    id: 'stage-alerts',
+    title: 'Stage alerts',
+    tag: 'Hear in time',
+    description:
+      'Within the hour: a walk-in drive opening near you, a job that takes your notice period, a new job open to your degree and batch.',
+    points: [
+      'Walk-in drives near you, with the date and venue',
+      'Jobs that take your notice period, counted from your last day',
+      'New jobs open to your degree, field or batch',
+    ],
+    chips: ['Walk-in near you', '30-day notice', '2026 batch'],
+    features: ['feature.candidate_stage_alerts'],
+    icon: BellRing,
+    accent: 'purple',
+    art: 'stageAlerts',
+    use: { label: 'Turn on stage alerts', href: '/candidate' },
+  },
+  {
+    id: 'pay',
+    title: 'Pay insights',
+    tag: 'Know your worth',
+    description:
+      'What your role and level pay in your city and across India, by company size, and where your own pay sits, from jobs that state their pay.',
+    points: [
+      'Pay in your city and across India',
+      'Pay by company size',
+      'Where your current or expected pay sits',
+      'Always with how many jobs it comes from',
+    ],
+    chips: ['₹4–6 LPA', 'By city', 'By company size'],
+    features: ['feature.candidate_pay_insights'],
+    icon: IndianRupee,
+    accent: 'lime',
+    art: 'pay',
+    use: { label: 'See your pay', href: '/candidate' },
+  },
+  {
+    id: 'anonymous',
+    title: 'Anonymous profile',
+    tag: 'Search quietly',
+    description:
+      'Employers see your experience and skills, not your name, photo, current company or contact details, until you accept their request to connect.',
+    points: [
+      'Name, photo, company and contact kept back',
+      'Employers ask to connect; you decide',
+      'Employers you applied to see you as before',
+    ],
+    chips: ['Senior Data Analyst · 6 years', 'Request to connect'],
+    features: ['feature.candidate_anonymous_profile'],
+    icon: EyeOff,
+    accent: 'slate',
+    art: 'anonymous',
+    use: { label: 'Turn it on in Settings', href: '/candidate/settings?tab=privacy' },
+  },
   {
     id: 'visibility',
     title: 'Top visibility & Profile Boost',
@@ -189,21 +298,22 @@ export const PREMIUM_CAPABILITIES: PremiumCapability[] = [
   },
   {
     id: 'resume',
-    title: 'AI Resume Premium',
+    title: 'Premium Resume Builder',
     tag: 'Stand out',
     description:
-      'Four premium resume templates laid out from your profile, and 5 AI resume parses a month so every new version fills your profile.',
+      'All 15 resume templates and full design control, built from your profile with a live preview, plus 5 AI resume parses a month so every new version fills your profile.',
     points: [
-      'Modern, Executive, Minimal and Tech templates',
+      '13 premium templates: Executive, Modern, Minimal, Tech, Horizon, Duo, Campus, Studio, Chronicle, Scholar, Metro, Vertex and Prestige',
+      'Any colour, every font pairing and fine-tuned margins, lines and spacing',
+      'Up to 5 resume versions, each with its own title, summary and chosen entries',
       '5 AI resume parses a month (1 on the free plan)',
-      'Built from your profile, no retyping',
     ],
-    chips: ['Modern', 'Executive', 'Minimal', 'Tech'],
+    chips: ['15 templates', 'Any colour', '9 font pairings', '5 versions'],
     features: ['feature.candidate_ai_resume_premium', 'feature.resume_parse'],
-    icon: FileText,
+    icon: FileUser,
     accent: 'fuchsia',
     art: 'resume',
-    use: { label: 'Open your resume', href: '/candidate/profile?section=resume' },
+    use: { label: 'Open the Resume Builder', href: '/candidate/resume-builder' },
   },
   {
     id: 'contact',
@@ -254,6 +364,44 @@ export const PREMIUM_COMPARISON: Array<{ group: string; rows: ComparisonRow[] }>
     ],
   },
   {
+    // The career-stage features (27 Nov 2026; STAGE-FEATURES.md §9.1)
+    group: 'Your career stage',
+    rows: [
+      {
+        label: 'Jobs open to freshers, at your level, taking your notice, open to your batch',
+        free: true,
+        premium: true,
+      },
+      {
+        label: 'What jobs at your stage ask for; companies hiring freshers',
+        free: true,
+        premium: true,
+      },
+      { label: 'Walk-in drives near you', free: true, premium: true },
+      { label: 'A guided first resume', free: true, premium: true },
+      {
+        label: 'Pay for your role and level',
+        free: 'Across India',
+        premium: 'By city, company size and your own pay',
+      },
+      {
+        label: 'Alerts for walk-ins, your notice period and your batch',
+        free: false,
+        premium: true,
+      },
+      {
+        label: 'The skills that open the most jobs, and a project for each',
+        free: false,
+        premium: true,
+      },
+      { label: 'Next-level roles you’re close to', free: false, premium: true },
+      { label: 'Pay against your current CTC on every job with pay', free: false, premium: true },
+      { label: 'Your standing among freshers or people at your level', free: false, premium: true },
+      { label: 'Interview prep for a first job', free: false, premium: true },
+      { label: 'Anonymous profile until you accept an employer', free: false, premium: true },
+    ],
+  },
+  {
     group: 'Alerts',
     rows: [
       { label: 'Job match alerts', free: 'Daily digest', premium: 'Instant for 70%+ matches' },
@@ -272,7 +420,24 @@ export const PREMIUM_COMPARISON: Array<{ group: string; rows: ComparisonRow[] }>
   {
     group: 'Resume',
     rows: [
-      { label: 'Resume templates', free: '1', premium: '5' },
+      { label: 'Resume templates', free: '2', premium: 'All 15' },
+      { label: 'Live preview of your own resume', free: true, premium: true },
+      { label: 'Colours', free: '8', premium: '16 + any colour' },
+      { label: 'Font pairings', free: '3', premium: 'All 9' },
+      { label: 'Text size, spacing, page size and date style', free: true, premium: true },
+      {
+        label: 'Length for long profiles: full, focused, brief or one page',
+        free: true,
+        premium: true,
+      },
+      { label: 'Page numbers on longer resumes', free: true, premium: true },
+      { label: 'Photo, contact details and sections shown your way', free: true, premium: true },
+      { label: 'Reorder and rename sections', free: true, premium: true },
+      { label: 'Fine-tuned margins, line height and spacing', free: false, premium: true },
+      { label: 'Skill bars and dots, sidebar layouts', free: false, premium: true },
+      { label: 'Hide single entries, a title and summary per resume', free: false, premium: true },
+      { label: 'Saved resume versions', free: '1', premium: '5' },
+      { label: 'PDF and plain-text downloads', free: 'Unlimited', premium: 'Unlimited' },
       { label: 'AI resume parses', free: '1 a month', premium: '5 a month' },
     ],
   },
@@ -304,6 +469,19 @@ export const PREMIUM_FEATURE_GROUPS: Array<{
       'feature.candidate_smart_ranking',
       'feature.candidate_search_filters',
       'feature.candidate_applicant_standing',
+    ],
+  },
+  {
+    // The career-stage features (27 Nov 2026; STAGE-FEATURES.md §9.1)
+    id: 'stage',
+    title: 'For your career stage',
+    icon: GraduationCap,
+    keys: [
+      'feature.candidate_fresher_toolkit',
+      'feature.candidate_career_toolkit',
+      'feature.candidate_stage_alerts',
+      'feature.candidate_pay_insights',
+      'feature.candidate_anonymous_profile',
     ],
   },
   {

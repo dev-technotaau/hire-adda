@@ -807,6 +807,93 @@ export const quoteReceivedWhatsapp = (
   text: `New CV Enterprise quote from ${companyName} (${contactPerson}). Open: ${reviewUrl}`,
 });
 
+/**
+ * #71 (27 Nov 2026): the customer's quote arrived (both kinds; only to an
+ * account's verified number). Before it the customer heard nothing.
+ */
+export const quoteRequestReceivedWhatsapp = (
+  kindLabel: string,
+  companyName: string,
+  byDate: string,
+  quoteUrl: string
+): WhatsappTemplate => ({
+  templateName: 'quote_request_received',
+  languageCode: 'en',
+  components: [
+    {
+      type: 'body',
+      parameters: [
+        { type: 'text', text: oneLine(kindLabel) },
+        { type: 'text', text: oneLine(companyName) },
+        { type: 'text', text: oneLine(byDate) },
+      ],
+    },
+    {
+      type: 'button',
+      sub_type: 'url',
+      index: '0',
+      parameters: [{ type: 'text', text: urlPath(quoteUrl) }],
+    },
+  ],
+  text: `Your ${kindLabel} quote request for ${companyName} has been received. Our team will send the offer by ${byDate}. View: ${quoteUrl}`,
+});
+
+/** #72 (27 Nov 2026): a new Assisted Hiring quote, for Hire Adda's team (internal) */
+export const assistedHiringQuoteLeadWhatsapp = (
+  companyName: string,
+  contactPerson: string,
+  roles: number,
+  vacancies: number,
+  reviewUrl: string
+): WhatsappTemplate => ({
+  templateName: 'assisted_hiring_quote_lead',
+  languageCode: 'en',
+  components: [
+    {
+      type: 'body',
+      parameters: [
+        { type: 'text', text: oneLine(companyName) },
+        { type: 'text', text: oneLine(contactPerson) },
+        { type: 'text', text: String(roles) },
+        { type: 'text', text: String(vacancies) },
+      ],
+    },
+    {
+      type: 'button',
+      sub_type: 'url',
+      index: '0',
+      parameters: [{ type: 'text', text: urlPath(reviewUrl) }],
+    },
+  ],
+  text: `New Assisted Hiring quote from ${companyName} (${contactPerson}). Roles: ${roles}, vacancies: ${vacancies}. Open: ${reviewUrl}`,
+});
+
+/** #73 (27 Nov 2026): a custom offer (either kind) ends within a day */
+export const offerExpiringWhatsapp = (
+  companyName: string,
+  endsOn: string,
+  quoteUrl: string
+): WhatsappTemplate => ({
+  templateName: 'billing_offer_expiring',
+  languageCode: 'en',
+  components: [
+    {
+      type: 'body',
+      parameters: [
+        { type: 'text', text: oneLine(companyName) },
+        { type: 'text', text: oneLine(endsOn) },
+      ],
+    },
+    {
+      type: 'button',
+      sub_type: 'url',
+      index: '0',
+      parameters: [{ type: 'text', text: urlPath(quoteUrl) }],
+    },
+  ],
+  text: `The custom offer for ${companyName} on your Hire Adda quote ends on ${endsOn}. View: ${quoteUrl}`,
+});
+
 export const planUpgradedWhatsapp = (
   fromPlanName: string,
   toPlanName: string,

@@ -19,6 +19,7 @@ import type { Prisma, ResourceUnit } from '@prisma/client';
 import {
   EntitlementSource,
   EntitlementStatus,
+  PlanCategory,
   ResourceLedgerReason,
   OrderStatus,
   type Entitlement,
@@ -426,11 +427,18 @@ export async function grantEntitlementForOrder(orderId: string): Promise<Entitle
       sourceOrder: { select: { quantity: true } },
     },
   });
-  const toSupersede = sameCategoryActive.filter(
-    (prev) =>
-      (order.upgradeFromOrderId && prev.sourceOrderId === order.upgradeFromOrderId) ||
-      prev.plan.basePricePaise <= order.plan.basePricePaise
-  );
+  // Assisted Hiring purchases stack (27 Nov 2026): each is its own engagement
+  // with its own request, and since offers are priced per quote each is its
+  // own plan, so a second one would have cancelled the first while its
+  // request still ran and taken its candidates' credits with it
+  const stacks = order.plan.category === PlanCategory.EMPLOYER_ASSISTED_HIRING;
+  const toSupersede = stacks
+    ? []
+    : sameCategoryActive.filter(
+        (prev) =>
+          (order.upgradeFromOrderId && prev.sourceOrderId === order.upgradeFromOrderId) ||
+          prev.plan.basePricePaise <= order.plan.basePricePaise
+      );
 
   const sysCaps = new Map<string, number>();
   if (toSupersede.length > 0) {

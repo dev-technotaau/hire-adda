@@ -50,12 +50,21 @@ WORKDIR /app
 # depend on any — without them PDF text renders as boxes.
 #   - fonts-liberation: standard Latin (Arial / Times / Courier metric-compatible)
 #   - fonts-noto-color-emoji: emoji glyphs (sparkle/checkmark icons in templates)
+#   - fonts-noto-core (26 Nov 2026): the scripts a resume may be written in
+#     beyond Latin: Devanagari, Bengali, Tamil, Telugu, Kannada, Malayalam,
+#     Gujarati, Gurmukhi, Odia, Sinhala, and Urdu and Arabic (Nastaliq,
+#     Naskh), each static Regular and Bold. The resume fonts are Latin only,
+#     so without these a name or summary in Hindi or Tamil printed as boxes
+#     in the PDF while the browser preview showed it. ~12 MB download, ~43 MB
+#     on disk. Chromium falls back to them per character (fontconfig); no
+#     template names them.
 # ca-certificates is needed for outbound HTTPS (R2 uploads, webhooks).
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
          chromium \
          fonts-liberation \
          fonts-noto-color-emoji \
+         fonts-noto-core \
          ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 

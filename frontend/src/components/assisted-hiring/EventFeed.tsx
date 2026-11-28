@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   Circle,
   ClipboardList,
+  Download,
   EyeOff,
   FileText,
   ListOrdered,
@@ -45,7 +46,31 @@ const BRIEF_FIELD: Record<string, string> = {
   budgetRange: 'budget',
   noticePeriod: 'notice period',
   contactPhone: 'phone',
+  // A role's brief and terms (27 Nov 2026)
+  title: 'role',
+  mustHaveSkills: 'must-have skills',
+  niceToHaveSkills: 'good-to-have skills',
+  education: 'education',
+  experienceMin: 'experience',
+  experienceMax: 'experience',
+  locations: 'locations',
+  workMode: 'work mode',
+  employmentType: 'employment type',
+  ctcMin: 'salary',
+  ctcMax: 'salary',
+  joinBy: 'join-by date',
+  notes: 'notes',
+  vacancies: 'vacancies',
+  level: 'level',
+  ctcBand: 'salary band',
+  profilesCommitted: 'candidates promised',
 };
+
+/** " for Sales Executive" when an event is about one role (27 Nov 2026) */
+const forRole = (d: Record<string, unknown>) =>
+  typeof d.role === 'string' && d.role && d.role !== 'To be discussed on call'
+    ? ` for ${d.role}`
+    : '';
 
 const FROM_LABEL: Record<string, string> = {
   HIRE_ADDA: 'a Hire Adda candidate',
@@ -82,6 +107,10 @@ const ICON: Record<string, LucideIcon> = {
   JOB_LINKED: Briefcase,
   JOB_UNLINKED: Briefcase,
   SLA_OVERDUE: AlertTriangle,
+  ROLE_ADDED: Plus,
+  ROLE_UPDATED: FileText,
+  ROLE_REMOVED: XCircle,
+  EXPORTED: Download,
 };
 
 const str = (v: unknown) => (typeof v === 'string' ? v : null);
@@ -108,13 +137,27 @@ function describe(e: AssistedEvent, audience: Audience): { text: string; details
       };
     }
     case 'BRIEF_SUBMITTED':
-      return { text: `${who} sent the brief` };
+      return { text: `${who} sent the brief${forRole(d)}` };
     case 'BRIEF_UPDATED': {
       const fields = Array.isArray(d.fields)
-        ? (d.fields as unknown[]).map((f) => BRIEF_FIELD[String(f)] ?? String(f))
+        ? [...new Set((d.fields as unknown[]).map((f) => BRIEF_FIELD[String(f)] ?? String(f)))]
         : [];
-      return { text: `${who} updated the brief${fields.length ? `: ${fields.join(', ')}` : ''}` };
+      return {
+        text: `${who} updated the brief${forRole(d)}${fields.length ? `: ${fields.join(', ')}` : ''}`,
+      };
     }
+    case 'ROLE_ADDED':
+      return { text: `${who} added a role: ${str(d.role) ?? 'a new role'}` };
+    case 'ROLE_UPDATED': {
+      const fields = Array.isArray(d.fields)
+        ? [...new Set((d.fields as unknown[]).map((f) => BRIEF_FIELD[String(f)] ?? String(f)))]
+        : [];
+      return {
+        text: `${who} updated ${str(d.role) ?? 'a role'}${fields.length ? `: ${fields.join(', ')}` : ''}`,
+      };
+    }
+    case 'ROLE_REMOVED':
+      return { text: `${who} removed the role ${str(d.role) ?? ''}`.trim() };
     case 'CALL_PREFERENCES': {
       const times = Array.isArray(d.times) ? (d.times as unknown[]).map(String) : [];
       return {
@@ -163,7 +206,7 @@ function describe(e: AssistedEvent, audience: Audience): { text: string; details
     case 'PROFILE_ADDED': {
       const from = FROM_LABEL[str(d.from) ?? ''];
       return {
-        text: `${who} shortlisted ${str(d.candidateName) ?? 'a candidate'}${from ? ` (${from})` : ''}`,
+        text: `${who} shortlisted ${str(d.candidateName) ?? 'a candidate'}${forRole(d)}${from ? ` (${from})` : ''}`,
       };
     }
     case 'PROFILE_UPDATED':
@@ -180,13 +223,22 @@ function describe(e: AssistedEvent, audience: Audience): { text: string; details
       const count = num(d.count) ?? 0;
       const batch = num(d.batch) ?? 1;
       const names = Array.isArray(d.candidates) ? (d.candidates as unknown[]).map(String) : [];
+      // By role, when the batch covered several (27 Nov 2026)
+      const roles = Array.isArray(d.roles)
+        ? (d.roles as Array<{ role?: unknown; count?: unknown }>)
+            .filter((r) => typeof r?.role === 'string' && r.role && typeof r.count === 'number')
+            .map((r) => `${String(r.role)}: ${String(r.count)}`)
+        : [];
       return {
         text: `${plural(count, 'profile')} delivered${batch > 1 ? ` (batch ${batch})` : ''}`,
-        details: names.length ? [names.join(', ')] : undefined,
+        details: [
+          ...(roles.length > 1 ? [roles.join(' · ')] : []),
+          ...(names.length ? [names.join(', ')] : []),
+        ].filter(Boolean),
       };
     }
     case 'MORE_REQUESTED':
-      return { text: `${who} asked for more profiles` };
+      return { text: `${who} asked for more profiles${forRole(d)}` };
     case 'FEEDBACK': {
       const name = str(d.candidateName) ?? 'a candidate';
       const status = str(d.status);
@@ -217,11 +269,22 @@ function describe(e: AssistedEvent, audience: Audience): { text: string; details
       };
     }
     case 'JOB_LINKED':
-      return { text: `Job post linked: ${str(d.title) ?? 'a job'}` };
+      return { text: `Job post linked${forRole(d)}: ${str(d.title) ?? 'a job'}` };
     case 'JOB_UNLINKED':
       return { text: `${who} unlinked the job post` };
     case 'SLA_OVERDUE':
       return { text: 'Validity ended before delivery' };
+    case 'EXPORTED': {
+      // The company took the delivered candidates away (27 Nov 2026)
+      const count = num(d.count) ?? 0;
+      const missing = num(d.missing);
+      return d.format === 'ZIP'
+        ? {
+            text: `${who} downloaded ${plural(count, 'CV')}${forRole(d)} as a ZIP`,
+            details: missing ? [`${plural(missing, 'CV')} could not be added`] : undefined,
+          }
+        : { text: `${who} downloaded ${plural(count, 'candidate')}${forRole(d)} as a spreadsheet` };
+    }
     default:
       return { text: e.action.toLowerCase().replace(/_/g, ' ') };
   }

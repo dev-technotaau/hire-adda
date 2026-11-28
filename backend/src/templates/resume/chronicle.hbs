@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+{{> rs-head}}
+<style>
+  /* Chronicle (premium): the career as a timeline. A spine runs down the
+     page from the header's rule; each section heading is a ring on it, each
+     role a node (filled for the current one), roles at one employer hang
+     off their company, and the dates sit in pills. One column, every line
+     in reading order (tier A). Decoration is borders and empty
+     pseudo-elements only. */
+  .t-chronicle { --spine: 7mm; --spine-w: 1.2pt; }
+  .t-chronicle .rs-header { display: flex; align-items: center; justify-content: space-between; gap: 8mm; padding-bottom: 5mm; border-bottom: 1.6pt solid var(--accent); }
+  .t-chronicle .rs-name { font-family: var(--font-head); font-weight: 800; font-size: calc(2.6rem * var(--hk)); line-height: 1.02; letter-spacing: -0.022em; color: var(--text); }
+  .t-chronicle .rs-headline { margin-top: 0.38em; font-size: 1.1rem; font-weight: 600; color: var(--ink); }
+  .t-chronicle .rs-years { display: inline-block; margin-top: 0.6em; padding: 0.12em 0.75em; border-radius: 1em; background: var(--soft); color: var(--ink); font-size: 0.82rem; font-weight: 700; }
+  .t-chronicle .rs-header .rs-contact { margin-top: 0.7em; font-size: 0.88rem; color: var(--muted); gap: 0.25em 1.15em; }
+  .t-chronicle .rs-header .rs-contact + .rs-contact { margin-top: 0.15em; }
+  .t-chronicle .rs-photo { width: 27mm; height: 27mm; flex: none; border: 2.2pt solid var(--soft); }
+
+  /* The spine: the main column's left border, from the header's rule down */
+  .t-chronicle .rs-main { margin-left: 2.2mm; padding-left: var(--spine); border-left: var(--spine-w) solid var(--tint); padding-bottom: 1mm; }
+  .t-chronicle .rs-main > .rs-section:first-child { margin-top: calc(var(--sp-section) * 0.95); }
+
+  /* Section headings: a ring on the spine */
+  .t-chronicle .rs-h { display: flex; align-items: center; font-family: var(--font-head); font-weight: 800; font-size: 0.84rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink); }
+  .t-chronicle .rs-h::before { content: ""; flex: none; box-sizing: border-box; width: 10pt; height: 10pt; border-radius: 50%; background: #fff; border: 2.6pt solid var(--accent); margin-left: calc(-1 * var(--spine) - var(--spine-w) / 2 - 5pt); margin-right: calc(var(--spine) + var(--spine-w) / 2 - 5pt); }
+
+  /* Entries: a node on the spine at the title's line */
+  .t-chronicle .rs-entry-head, .t-chronicle .rs-group-head { justify-content: flex-start; gap: 0; }
+  .t-chronicle .rs-entry-head::before, .t-chronicle .rs-group-head::before { content: ""; flex: none; box-sizing: border-box; width: 7pt; height: 7pt; border-radius: 50%; background: #fff; border: 1.7pt solid var(--accent); margin-left: calc(-1 * var(--spine) - var(--spine-w) / 2 - 3.5pt); margin-right: calc(var(--spine) + var(--spine-w) / 2 - 3.5pt); align-self: center; }
+  .t-chronicle .rs-current > .rs-entry-head::before { background: var(--accent); }
+  .t-chronicle .rs-group-roles { padding-left: 0; border-left: 0; margin-top: 0.35em; }
+  .t-chronicle .rs-entry-role > .rs-entry-head::before { width: 5pt; height: 5pt; border-width: 0; background: var(--tint); margin-left: calc(-1 * var(--spine) - var(--spine-w) / 2 - 2.5pt); margin-right: calc(var(--spine) + var(--spine-w) / 2 - 2.5pt); }
+  .t-chronicle .rs-entry-role.rs-current > .rs-entry-head::before { background: var(--accent); }
+  .t-chronicle .rs-condensed > .rs-entry-head::before { width: 5pt; height: 5pt; border-width: 1.2pt; margin-left: calc(-1 * var(--spine) - var(--spine-w) / 2 - 2.5pt); margin-right: calc(var(--spine) + var(--spine-w) / 2 - 2.5pt); }
+  .t-chronicle .rs-body > .rs-condensed + .rs-condensed { margin-top: calc(var(--sp-entry) * 0.55); }
+
+  .t-chronicle .rs-entry-title, .t-chronicle .rs-group-org { font-family: var(--font-head); font-weight: 700; font-size: calc(1.06rem * var(--hk)); }
+  .t-chronicle .rs-entry-role .rs-entry-title { font-size: calc(1rem * var(--hk)); }
+  .t-chronicle .rs-entry-head .rs-entry-dates, .t-chronicle .rs-group-meta { margin-left: auto; padding-left: 1em; }
+  .t-chronicle .rs-entry-head .rs-entry-dates, .t-chronicle .rs-group-dates { padding: 0.06em 0.7em; border-radius: 1em; background: var(--soft); color: var(--ink); font-weight: 700; font-size: 0.78rem; }
+  .t-chronicle .rs-group-meta .rs-group-loc { color: var(--muted); }
+  .t-chronicle .rs-group-meta > span + span::before { content: none; }
+  .t-chronicle .rs-group-meta .rs-group-loc + .rs-group-dates { margin-left: 0.6em; }
+  .t-chronicle .rs-entry-org { font-weight: 700; color: var(--ink); }
+  .t-chronicle .rs-entry-sub { margin-top: 0.05em; }
+
+  /* Points: small chevrons in the accent */
+  .t-chronicle .rs-bullets li::before { width: 0.34em; height: 0.34em; border-radius: 0; background: none; border-top: 1.3pt solid var(--accent); border-right: 1.3pt solid var(--accent); transform: rotate(45deg); vertical-align: 0.18em; }
+
+  /* The summary as a callout on the timeline */
+  .t-chronicle .rs-summary { padding: 0.65em 0.9em; background: var(--soft); border-radius: 3pt; }
+
+  .t-chronicle .rs-tags .rs-tag { background: #fff; border: 0.8pt solid var(--tint); border-radius: 1em; padding: 0 0.7em; }
+  .t-chronicle .rs-item-title { font-family: var(--font-head); font-weight: 700; }
+  .t-chronicle .rs-skill-label, .t-chronicle .rs-fact dt { color: var(--ink); }
+</style>
+</head>
+<body class="{{rs.bodyClass}}">
+<div class="rs-page">
+  <header class="rs-header">
+    <div class="rs-header-text">
+      <h1 class="rs-name">{{person.name}}</h1>
+      {{#if person.headline}}<p class="rs-headline">{{person.headline}}</p>{{/if}}
+      {{#if person.experienceText}}<p class="rs-years">{{person.experienceText}}</p>{{/if}}
+      {{#each contactRows}}{{> rs-contact list=this}}{{/each}}
+    </div>
+    {{> rs-photo}}
+  </header>
+  <main class="rs-main">{{> rs-sections list=sections.main}}</main>
+</div>
+{{> rs-locked}}
+</body>
+</html>

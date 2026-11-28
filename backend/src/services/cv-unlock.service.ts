@@ -96,6 +96,11 @@ export async function unlockContact(args: UnlockContactArgs): Promise<UnlockResu
   if (args.requesterRole !== 'ADMIN' && args.requesterRole !== 'SUPER_ADMIN') {
     const { assertCandidateOpenTo } = await import('./candidate-visibility');
     await assertCandidateOpenTo(args.employerUserId, candidateUserId);
+    // An anonymous candidate: the employer asks to connect instead, and the
+    // unlock happens once they accept (anonymous-profile.service.ts). Staff
+    // are never held back by it.
+    const { assertIdentityOpen } = await import('./anonymous-profile.service');
+    await assertIdentityOpen(args.employerUserId, candidateUserId);
   }
 
   // Idempotency: has this company already unlocked this candidate?
@@ -218,6 +223,10 @@ export async function unlockForPipeline(args: {
   ipAddress?: string;
   userAgent?: string;
 }): Promise<PipelineUnlock> {
+  // An anonymous candidate joins a job's pipeline only once they can be
+  // seen: adding them would show who they are (anonymous-profile.service.ts)
+  const { assertIdentityOpen } = await import('./anonymous-profile.service');
+  await assertIdentityOpen(args.employerUserId, args.candidateUserId);
   if (await canViewContact(args.employerUserId, args.candidateUserId)) {
     return { used: false, contact: null };
   }

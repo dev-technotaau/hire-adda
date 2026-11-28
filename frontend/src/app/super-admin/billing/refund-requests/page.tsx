@@ -84,6 +84,8 @@ function AssistedWork({
   request: NonNullable<AdminRefundRequestRow['order']['assistedHiringRequest']>;
 }) {
   const delivered = r._count.matchedProfiles;
+  // Promised on the offer, every role together (a request from before roles: 5)
+  const promised = r.roles?.length ? r.roles.reduce((n, x) => n + x.profilesCommitted, 0) : null;
   return (
     <p className="text-sm text-[var(--text-secondary)]">
       Assisted Hiring{' '}
@@ -98,7 +100,8 @@ function AssistedWork({
       {' · '}
       {delivered > 0 ? (
         <span className="font-medium text-amber-700">
-          {delivered} profile{delivered === 1 ? '' : 's'} delivered
+          {delivered}
+          {promised ? ` of ${promised} promised` : ''} profile{delivered === 1 ? '' : 's'} delivered
           {r.deliveryCount > 1 ? ` in ${r.deliveryCount} batches` : ''}
           {r.deliveredAt ? `, last ${fmt(r.deliveredAt)}` : ''}
         </span>

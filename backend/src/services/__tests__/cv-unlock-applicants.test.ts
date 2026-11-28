@@ -36,6 +36,12 @@ jest.mock('../candidate-visibility', () => ({
 jest.mock('../webhooks/emit', () => ({
   emitCvUnlocked: jest.fn(async () => undefined),
 }));
+// The anonymous profile (STAGE-FEATURES EP4): an employer may not unlock an
+// anonymous candidate before they accept its request to connect
+const assertIdentityOpen = jest.fn();
+jest.mock('../anonymous-profile.service', () => ({
+  assertIdentityOpen: (...args: unknown[]) => assertIdentityOpen(...args),
+}));
 
 import { getContactVisibilitySet, unlockContact } from '../cv-unlock.service';
 
@@ -62,6 +68,7 @@ beforeEach(() => {
   prisma.resourceLedger.findFirst.mockResolvedValue(null);
   prisma.jobApplication.findFirst.mockResolvedValue(null);
   consumeResource.mockResolvedValue(undefined);
+  assertIdentityOpen.mockResolvedValue(undefined);
 });
 
 describe("who an employer may contact among a page's candidates", () => {
@@ -111,6 +118,27 @@ describe('unlocking an applicant', () => {
     expect(consumeResource).toHaveBeenCalledWith(
       expect.objectContaining({ unit: 'CV_UNLOCK', amount: 1, refId: 'cand-1' })
     );
+  });
+
+  it('refuses an anonymous candidate before anything is spent, and never holds back staff', async () => {
+    const refusal = Object.assign(new Error('This candidate is anonymous'), {
+      statusCode: 409,
+      code: 'ANONYMOUS_CANDIDATE',
+    });
+    assertIdentityOpen.mockRejectedValue(refusal);
+    await expect(
+      unlockContact({ employerUserId: 'employer', candidateId: 'cand-1' })
+    ).rejects.toMatchObject({ code: 'ANONYMOUS_CANDIDATE' });
+    expect(consumeResource).not.toHaveBeenCalled();
+
+    // Staff: the check isn't made at all
+    assertIdentityOpen.mockClear();
+    await unlockContact({
+      employerUserId: 'admin-1',
+      candidateId: 'cand-1',
+      requesterRole: 'SUPER_ADMIN',
+    });
+    expect(assertIdentityOpen).not.toHaveBeenCalled();
   });
 
   it('costs nothing again after the company unlocked them, and asks about no application', async () => {

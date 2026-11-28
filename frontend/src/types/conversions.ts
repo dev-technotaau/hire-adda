@@ -71,6 +71,8 @@ export interface FunnelReport {
   steps: FunnelStepReport[];
   byDevice: { device: string; started: number; completed: number }[];
   bySource: { source: string; started: number; completed: number }[];
+  /** By career stage (27 Nov 2026): candidate onboarding; an older API leaves it out */
+  byStage?: { stage: string; started: number; completed: number }[];
 }
 
 export interface FormReport {

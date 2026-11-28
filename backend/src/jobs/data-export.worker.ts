@@ -126,6 +126,9 @@ export async function handleDataExport(job: Job<DataExportJob>) {
           const exporterIsAdmin =
             job.data.requesterRole === 'ADMIN' || job.data.requesterRole === 'SUPER_ADMIN';
           let contactVisible = (_id: string) => true;
+          // Anonymous candidates the exporter may not see: their stand-in,
+          // never their name, company or contact (anonymous-profile.service.ts)
+          let anonymous = new Map<string, { label: string }>();
           if (!exporterIsAdmin) {
             const { getContactVisibilitySet } = await import('../services/cv-unlock.service');
             const { all, visible } = await getContactVisibilitySet(
@@ -133,6 +136,11 @@ export async function handleDataExport(job: Job<DataExportJob>) {
               candidates.map((c) => c.userId)
             );
             contactVisible = (id: string) => all || visible.has(id);
+            const { hiddenCandidates } = await import('../services/anonymous-profile.service');
+            anonymous = await hiddenCandidates(
+              userId,
+              candidates.map((c) => c.userId)
+            );
           }
 
           const ExcelJS = (await import('exceljs')).default;
@@ -162,14 +170,21 @@ export async function handleDataExport(job: Job<DataExportJob>) {
           };
 
           for (const c of candidates) {
-            const showContact = contactVisible(c.userId);
+            const hidden = anonymous.get(c.userId);
+            const showContact = !hidden && contactVisible(c.userId);
             sheet.addRow({
-              name: `${c.user?.firstName || ''} ${c.user?.lastName || ''}`.trim() || '-',
-              email: showContact ? c.user?.email || '-' : 'Locked',
-              phone: showContact ? c.phone || c.user?.mobileNumber || '-' : 'Locked',
+              name: hidden
+                ? `${hidden.label} (anonymous)`
+                : `${c.user?.firstName || ''} ${c.user?.lastName || ''}`.trim() || '-',
+              email: showContact ? c.user?.email || '-' : hidden ? 'Anonymous' : 'Locked',
+              phone: showContact
+                ? c.phone || c.user?.mobileNumber || '-'
+                : hidden
+                  ? 'Anonymous'
+                  : 'Locked',
               location: c.currentLocation || '-',
               experience: c.experienceYears || 0,
-              company: c.currentCompany || '-',
+              company: hidden ? 'Hidden' : c.currentCompany || '-',
               role: c.currentRole || '-',
               skills: ((c.skills as string[]) || []).join(', ') || '-',
               salaryMin: c.expectedSalaryMin
@@ -269,6 +284,12 @@ export async function handleDataExport(job: Job<DataExportJob>) {
           } = await import('../services/storage.service');
           const archiver = (await import('archiver')).default;
           const path = await import('path');
+          // Each CV carries the employer's footer and its own reference
+          // (cv-trace.service); staff exports go out as they are
+          const { companyOf, stampAndRecord } = await import('../services/cv-trace.service');
+          const staff =
+            job.data.requesterRole === 'ADMIN' || job.data.requesterRole === 'SUPER_ADMIN';
+          const company = staff ? null : await companyOf(userId);
 
           // Create ZIP archive in memory
           const archive = archiver('zip', { zlib: { level: 6 } });
@@ -279,8 +300,19 @@ export async function handleDataExport(job: Job<DataExportJob>) {
           let resumeCount = 0;
           let skippedCount = 0;
 
+          // Anonymous to this employer now (turned on after the export was
+          // asked for): their CV names them, so it stays out
+          // (anonymous-profile.service.ts). Staff exports hold everyone.
+          const { identityHiddenFrom } = await import('../services/anonymous-profile.service');
+          const anonymousNow = staff
+            ? new Set<string>()
+            : await identityHiddenFrom(
+                userId,
+                resumeCandidates.map((c) => c.user?.id).filter((id): id is string => Boolean(id))
+              );
+
           for (const c of resumeCandidates) {
-            if (!c.resume) {
+            if (!c.resume || (c.user?.id && anonymousNow.has(c.user.id))) {
               skippedCount++;
               continue;
             }
@@ -292,10 +324,24 @@ export async function handleDataExport(job: Job<DataExportJob>) {
             }
 
             try {
-              const fileBuffer = await downloadFileFromR2(r2Key);
-              const ext = c.resumeOriginalName
+              let fileBuffer = await downloadFileFromR2(r2Key);
+              let ext = c.resumeOriginalName
                 ? path.extname(c.resumeOriginalName)
                 : path.extname(r2Key) || '.pdf';
+              if (company && c.user?.id) {
+                const stamped = await stampAndRecord(fileBuffer, {
+                  company,
+                  userId,
+                  candidateUserId: c.user.id,
+                  candidateName:
+                    [c.user.firstName, c.user.lastName].filter(Boolean).join(' ') || 'Candidate',
+                  originalName: c.resumeOriginalName,
+                  applicationId: null,
+                  channel: 'bulk',
+                });
+                fileBuffer = stamped.buffer;
+                ext = path.extname(stamped.fileName) || ext;
+              }
               const baseName =
                 `${c.user?.firstName || 'Unknown'}_${c.user?.lastName || 'Candidate'}`.replace(
                   /[^a-zA-Z0-9_-]/g,

@@ -53,6 +53,11 @@ import MembershipsSection from '@/components/profile/MembershipsSection';
 import VolunteeringSection from '@/components/profile/VolunteeringSection';
 import InterestsSection from '@/components/profile/InterestsSection';
 import { adminService } from '@/services/admin.service';
+import StaffAnonymousSwitch from '@/components/super-admin/StaffAnonymousSwitch';
+import CareerStageCard, {
+  type CareerStageChange,
+} from '@/components/candidate/career/CareerStageCard';
+import { careerStage, type CareerStageInput } from '@/lib/career-stage';
 import { candidateProfilePayload, candidateProfileToForm } from '@/lib/candidate-profile-form';
 import { formatFileSize, formatRelativeDate } from '@/lib/utils';
 import { FILE_LIMITS, QUERY_KEYS } from '@/constants/config';
@@ -380,6 +385,34 @@ export default function SuperAdminCandidateProfileEditorPage() {
               </p>
             </div>
 
+            {/* Their anonymous profile (EP4): saves at once, apart from Save Changes */}
+            <StaffAnonymousSwitch userId={userId} />
+
+            {/* The career stage, as on the candidate's own page (27 Nov 2026):
+                changed here, kept when the profile is saved */}
+            {profile && (
+              <CareerStageCard
+                profile={{ ...(profile as CareerStageInput), ...(form as CareerStageInput) }}
+                onChange={async (next: CareerStageChange) => {
+                  updateField(
+                    'experienceLevel',
+                    next.experienceLevel as UpdateCandidateRequest['experienceLevel'],
+                  );
+                  if (next.experienceYears !== undefined) {
+                    updateField('experienceYears', next.experienceYears);
+                  }
+                  if (next.workStatus) {
+                    updateField(
+                      'workStatus',
+                      next.workStatus as UpdateCandidateRequest['workStatus'],
+                    );
+                  }
+                  showToast.info('Career stage changed: save the profile to keep it.');
+                  return true;
+                }}
+              />
+            )}
+
             <div className="grid gap-6 lg:grid-cols-4">
               <div className="lg:col-span-1">
                 <Card padding="sm">
@@ -415,7 +448,19 @@ export default function SuperAdminCandidateProfileEditorPage() {
                   />
                 )}
                 {activeSection === 'experience' && (
-                  <ExperienceSection form={form} updateField={updateField} />
+                  <ExperienceSection
+                    form={form}
+                    updateField={updateField}
+                    fresher={
+                      careerStage(form as CareerStageInput).stage === 'FRESHER' &&
+                      careerStage(form as CareerStageInput).set
+                    }
+                    onSwitchStage={() =>
+                      document
+                        .getElementById('career-stage')
+                        ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                    }
+                  />
                 )}
                 {activeSection === 'education' && (
                   <EducationSection form={form} updateField={updateField} />

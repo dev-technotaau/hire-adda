@@ -51,7 +51,7 @@ export default function AssistedHiringDashboardCard() {
           {active.status === 'DELIVERED'
             ? 'Review profiles'
             : active.status === 'PENDING' && !active.briefSubmitted
-              ? 'Tell us about the role'
+              ? 'Fill in the brief'
               : 'Open'}
         </Button>
       </Link>

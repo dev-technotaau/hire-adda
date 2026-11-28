@@ -218,8 +218,30 @@ export const getList = async (req: Request, res: Response, next: NextFunction): 
     } catch {
       /* fail closed: no emails */
     }
+    // Anonymous candidates the employer may not see: the stand-in
+    // (anonymous-profile.service.ts; STAGE-FEATURES §9.4)
+    const { hiddenCandidates, maskIdentity } =
+      await import('../services/anonymous-profile.service');
+    const hidden = await hiddenCandidates(
+      req.user.id,
+      shownMembers.map((m) => m.candidateId)
+    );
     const members = shownMembers.map((m) => {
       const unlocked = allVisible || visible.has(m.candidateId);
+      const h = hidden.get(m.candidateId);
+      if (h && m.candidate) {
+        const profile = m.candidate.candidateProfile as Record<string, unknown> | null;
+        return {
+          ...m,
+          contactUnlocked: false,
+          connect: h.connect,
+          anonymous: { label: h.label },
+          candidate: {
+            ...maskIdentity(m.candidate as unknown as Record<string, unknown>, h.label),
+            candidateProfile: profile ? maskIdentity(profile, h.label) : profile,
+          } as unknown as typeof m.candidate,
+        };
+      }
       return {
         ...m,
         contactUnlocked: unlocked,

@@ -5,6 +5,8 @@ import { restrictTo } from '../middleware/rbac';
 import * as employerController from '../controllers/employer.controller';
 import * as jobTemplateController from '../controllers/job-template.controller';
 import * as jobController from '../controllers/job.controller';
+import * as anonymousController from '../controllers/anonymous-profile.controller';
+import { z } from 'zod';
 import { Role } from '@prisma/client';
 import { validate } from '../validators/validate';
 import {
@@ -211,6 +213,34 @@ router.post(
   requireTeamPermission('applications.manage'),
   audit('APPLICATION_SELECT', 'JobApplication'),
   jobController.selectCandidateForJob
+);
+// An anonymous candidate (STAGE-FEATURES EP4): ask to connect instead of
+// unlocking; no credit is spent until they accept (anonymous-profile.service.ts)
+router.post(
+  '/candidates/:candidateId/connect',
+  requireTeamPermission('candidates.unlock'),
+  // A plan that unlocks contacts, as the Unlock button needs (cv-unlock.routes):
+  // an acceptance unlocks. Asking itself spends nothing.
+  planGate({
+    require: ['feature.cv_db_access', 'feature.contact_details'],
+    requireAll: false,
+  }),
+  validate({
+    body: z
+      .object({
+        message: z.string().trim().max(500).optional(),
+        jobId: z.string().uuid().optional(),
+      })
+      .strict(),
+  }),
+  audit('CONNECT_REQUEST_CREATE', 'CandidateConnectRequest'),
+  anonymousController.askToConnect
+);
+router.delete(
+  '/candidates/:candidateId/connect',
+  requireTeamPermission('candidates.unlock'),
+  audit('CONNECT_REQUEST_WITHDRAW', 'CandidateConnectRequest'),
+  anonymousController.withdrawConnectRequest
 );
 router.get(
   '/candidates/:candidateId/match/:jobId',

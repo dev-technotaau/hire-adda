@@ -42,7 +42,13 @@ function since(value: string, what: string): string {
 }
 
 /** Filters read with the one before them, or not on their own */
-const READ_WITH_OTHERS = new Set(['experienceMax', 'salaryMax', 'radiusKm', 'role']);
+const READ_WITH_OTHERS = new Set([
+  'experienceMax',
+  'salaryMax',
+  'radiusKm',
+  'role',
+  'graduationYearMax',
+]);
 
 /**
  * A search's filters in words, as search insights show them: a landing
@@ -136,6 +142,20 @@ export function searchFiltersLabel(
       case 'cities':
         parts.push(`${nameInWords(name)}: ${list(value)}`);
         break;
+      // The candidate search's career stage (27 Nov 2026)
+      case 'careerStage':
+        parts.push(
+          value === 'FRESHER' ? 'Freshers' : value === 'EXPERIENCED' ? 'Experienced' : value,
+        );
+        break;
+      case 'studying':
+        parts.push('Still studying');
+        break;
+      case 'graduationYearMin': {
+        const max = filters.graduationYearMax;
+        parts.push(max ? `Graduating ${value}–${max}` : `Graduating ${value} or later`);
+        break;
+      }
       default:
         parts.push(
           value === 'true' ? nameInWords(name) : `${nameInWords(name)}: ${value.slice(0, 60)}`,
@@ -148,6 +168,9 @@ export function searchFiltersLabel(
   }
   if (filters.salaryMax && !filters.salaryMin) {
     parts.push(formatSalaryAsLPA(null, Number(filters.salaryMax)));
+  }
+  if (filters.graduationYearMax && !filters.graduationYearMin) {
+    parts.push(`Graduating by ${filters.graduationYearMax}`);
   }
   return parts.filter(Boolean);
 }

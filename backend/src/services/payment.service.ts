@@ -279,9 +279,10 @@ export async function recordPayment(
       void notifyPaymentCaptured(orderId).catch((err) =>
         logger.warn('Payment-captured notification failed', { err })
       );
-      // Auto-create AssistedHiringRequest when an ASSIST_HIRING order
-      // goes PAID. Idempotent — safe to call from both webhook + verify
-      // paths (the unique index on orderId stops duplicates).
+      // Auto-create AssistedHiringRequest when an Assisted Hiring order (an
+      // accepted offer's plan, or the old fixed plan) goes PAID. Idempotent —
+      // safe to call from both webhook + verify paths (the unique index on
+      // orderId stops duplicates).
       void (async () => {
         const { createRequestFromOrder } = await import('./assisted-hiring.service');
         await createRequestFromOrder(orderId);

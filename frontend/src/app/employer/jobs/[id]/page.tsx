@@ -1,5 +1,6 @@
 'use client';
 
+import { fresherShort } from '@/lib/career-stage';
 import { useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
@@ -1092,6 +1093,20 @@ export default function JobDetailPage() {
               </Card>
             )}
 
+            {/* Years of passing it's open to (STAGE-FEATURES H3) */}
+            {(job.eligibleBatches?.length ?? 0) > 0 && (
+              <Card>
+                <h2 className="mb-3 text-base font-semibold text-[var(--text)]">
+                  Eligible Batches
+                </h2>
+                <div className="flex flex-wrap gap-1.5">
+                  {job.eligibleBatches!.map((y) => (
+                    <Tag key={y} label={String(y)} size="sm" />
+                  ))}
+                </div>
+              </Card>
+            )}
+
             {/* Degree Specializations */}
             {(job.degreeSpecializations?.length ?? 0) > 0 && (
               <Card>
@@ -1243,7 +1258,9 @@ export default function JobDetailPage() {
                         )}
                         <div className="mt-1 flex items-center gap-3 text-xs text-[var(--text-muted)]">
                           {candidate?.experienceYears !== undefined && (
-                            <span>{candidate.experienceYears} yrs exp</span>
+                            <span>
+                              {fresherShort(candidate) ?? `${candidate.experienceYears} yrs exp`}
+                            </span>
                           )}
                           <span>Applied {formatRelativeDate(app.appliedAt)}</span>
                         </div>

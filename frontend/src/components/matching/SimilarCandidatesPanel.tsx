@@ -1,5 +1,6 @@
 'use client';
 
+import { fresherLine } from '@/lib/career-stage';
 import { useState } from 'react';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
@@ -8,6 +9,7 @@ import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Skeleton from '@/components/ui/Skeleton';
 import MatchBadge from '@/components/matching/MatchBadge';
+import AnonymousBadge from '@/components/candidate-search/AnonymousBadge';
 import { useEntitlements } from '@/hooks/use-entitlements';
 import { useTeamContext } from '@/hooks/use-team-context';
 import { employerService } from '@/services/employer.service';
@@ -83,12 +85,15 @@ export default function SimilarCandidatesPanel({ profileId }: { profileId: strin
                     className="flex min-w-0 flex-col gap-1 rounded-lg border border-[var(--border)] p-3"
                   >
                     <div className="flex items-start justify-between gap-2">
-                      <Link
-                        href={ROUTES.EMPLOYER.CANDIDATE_DETAIL(c.userId)}
-                        className="hover:text-primary min-w-0 truncate font-medium text-[var(--text)] hover:underline"
-                      >
-                        {name}
-                      </Link>
+                      <span className="flex min-w-0 items-center gap-1.5">
+                        <Link
+                          href={ROUTES.EMPLOYER.CANDIDATE_DETAIL(c.userId)}
+                          className="hover:text-primary min-w-0 truncate font-medium text-[var(--text)] hover:underline"
+                        >
+                          {name}
+                        </Link>
+                        {c.anonymous && <AnonymousBadge />}
+                      </span>
                       {c.match && (
                         <MatchBadge
                           size="xs"
@@ -106,7 +111,9 @@ export default function SimilarCandidatesPanel({ profileId }: { profileId: strin
                       <p className="truncate text-sm text-[var(--text-muted)]">{role}</p>
                     ) : null}
                     <p className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-[var(--text-muted)]">
-                      {c.experienceYears != null && <span>{c.experienceYears} yrs experience</span>}
+                      {c.experienceYears != null && (
+                        <span>{fresherLine(c) ?? `${c.experienceYears} yrs experience`}</span>
+                      )}
                       {c.currentLocation && (
                         <span className="inline-flex items-center gap-1">
                           <MapPin className="h-3 w-3" />

@@ -336,3 +336,18 @@ export const bulkDownloadOffPlatform = async (req: Request, res: Response, next:
     next(err);
   }
 };
+
+/**
+ * GET /super-admin/resume-watermark/trace/:reference: the download behind a
+ * CV's footer ("Ref HA-7F3K-2Q9M"): the company, who downloaded it, when,
+ * through which channel, the candidate and the application.
+ */
+export const traceCv = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { traceReference } = await import('../services/cv-trace.service');
+    const data = await traceReference(String(req.params.reference ?? ''));
+    res.status(200).json({ status: 'success', data });
+  } catch (err) {
+    next(err);
+  }
+};

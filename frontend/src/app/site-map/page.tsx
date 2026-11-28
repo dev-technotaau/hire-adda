@@ -280,6 +280,12 @@ const SECTIONS: Section[] = [
         description:
           'Custom CV access plans for 1000+ unlocks, multi-user seats and dedicated support — 24h response',
       },
+      {
+        label: 'Assisted Hiring Quote',
+        href: '/billing/quote/assisted-hiring',
+        description:
+          'Tell us your roles, vacancies and levels: matched candidates for each, priced to your need — 24h response',
+      },
     ],
   },
   {
@@ -336,6 +342,12 @@ const SECTIONS: Section[] = [
         label: 'Profile',
         href: '/candidate/profile',
         description: 'Edit your professional profile and resume',
+        badge: 'private',
+      },
+      {
+        label: 'Resume Builder',
+        href: '/candidate/resume-builder',
+        description: 'Design your resume from your profile: 15 templates, live preview, PDF',
         badge: 'private',
       },
       {

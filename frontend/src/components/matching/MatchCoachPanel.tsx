@@ -48,7 +48,7 @@ function StepRow({ step, score }: { step: CoachStep; score: number }) {
       )}
       {step.kind === 'profile' ? (
         <Link
-          href={profileHref(step.section)}
+          href={profileHref(step.section, step.focus)}
           className="text-primary shrink-0 self-center text-xs font-medium hover:underline"
         >
           Update profile

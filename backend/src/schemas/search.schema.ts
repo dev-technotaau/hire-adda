@@ -57,6 +57,20 @@ export const searchJobsSchema = z.object({
     urgencyLevel: z.nativeEnum(UrgencyLevel, { error: 'Invalid urgency level' }).optional(),
     isFeatured: z.string().optional(), // "true"/"false"
     isWalkIn: z.string().optional(), // "true"/"false"
+    // Career-stage lists (STAGE-FEATURES.md, 27 Nov 2026; services/stage-job-filters.ts)
+    fresherFriendly: z.enum(['true', 'false']).optional(),
+    atLevel: z
+      .string()
+      .regex(/^\d{1,2}$/, { error: 'Invalid level' })
+      .optional(),
+    atMyLevel: z.enum(['true', 'false']).optional(),
+    returners: z.enum(['true', 'false']).optional(),
+    walkInUpcoming: z.enum(['true', 'false']).optional(),
+    noticeWithin: z
+      .enum(['IMMEDIATE', 'FIFTEEN_DAYS', 'ONE_MONTH', 'TWO_MONTHS', 'THREE_MONTHS', 'NEGOTIABLE'])
+      .optional(),
+    noticeMine: z.enum(['true', 'false']).optional(),
+    openToMe: z.enum(['true', 'false']).optional(),
     easyApply: z.string().optional(), // "true": jobs that take applications on Hire Adda
     origin: z.enum(['NATIVE', 'EXTERNAL']).optional(),
     // The Company filter: a company's id (one that isn't shown finds nothing)
@@ -105,6 +119,17 @@ export const searchCandidatesSchema = z.object({
     // Experience
     experienceMin: z.string().optional(),
     experienceMax: z.string().optional(),
+    // Career stage (27 Nov 2026)
+    careerStage: z.enum(['FRESHER', 'EXPERIENCED']).optional(),
+    studying: z.enum(['true', 'false']).optional(),
+    graduationYearMin: z
+      .string()
+      .regex(/^\d{4}$/)
+      .optional(),
+    graduationYearMax: z
+      .string()
+      .regex(/^\d{4}$/)
+      .optional(),
 
     // Salary
     salaryMin: z.string().optional(),

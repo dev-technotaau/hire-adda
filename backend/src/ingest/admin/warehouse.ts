@@ -4,7 +4,15 @@ import { ExternalJobState, IngestBulkJobStatus } from '@prisma/client';
 import { prisma } from '../../config/prisma';
 import { AppError } from '../../middleware/error';
 import { getSignedDownloadUrl } from '../../services/storage.service';
-import { EDITABLE_FIELDS, applyEdits, contentFor, parseOverrides } from '../persist/job-data';
+import {
+  EDITABLE_FIELDS,
+  READING_COLUMNS,
+  applyEdits,
+  contentFor,
+  parseOverrides,
+  readingOf,
+} from '../persist/job-data';
+import { REQUIREMENTS_RULES_VERSION } from '../pipeline/requirements';
 import { ExternalCloseReason, closeRecord, purgeRecords } from '../persist/lifecycle';
 import { fieldPolicyPatchSchema } from '../policy/field-policy';
 import { queueLivenessCheck } from '../reconcile/liveness';
@@ -181,6 +189,8 @@ export async function recordDetail(id: string) {
           closedReason: true,
           externalApplyUrl: true,
           companyId: true,
+          // What its description's reading wrote (pipeline/requirements.ts)
+          ...Object.fromEntries(READING_COLUMNS.map((c) => [c, true])),
           // Links people shared (job-share.service), beside its views
           _count: {
             select: { outboundClicks: true, savedBy: true, reports: true, shares: SHARED_COUNT },
@@ -196,6 +206,8 @@ export async function recordDetail(id: string) {
   const effectiveFields = { ...fields, ...(overrides.fields ?? {}) };
   const job = normalisedOf(link);
   const preview = job ? applyEdits(contentFor(job, effectiveFields), overrides) : null;
+  // What its description says now, with the words each value came from
+  const reading = job ? { rulesVersion: REQUIREMENTS_RULES_VERSION, ...readingOf(job) } : null;
   const [clusterMembers, duplicateOf] = await Promise.all([
     link.clusterId
       ? prisma.externalJobLink.findMany({
@@ -229,6 +241,7 @@ export async function recordDetail(id: string) {
     effectiveFields,
     overrides,
     preview,
+    reading,
     clusterMembers: clusterMembers.map(withShownTitle),
     duplicateOf,
     editableFields: EDITABLE_FIELDS,
@@ -250,6 +263,8 @@ export const recordActionSchema = z.object({
     'lock',
     'unlock',
     'move-company',
+    // Read its description again now (pipeline/requirements-walk.ts)
+    'reread',
   ]),
   note: z.string().trim().max(1000).optional(),
   fields: z.array(z.string().max(40)).max(40).optional(),
@@ -322,6 +337,10 @@ export async function recordAction(
       if (!input.companyId) throw new AppError('Choose the company', 400);
       await moveCompany(id, input.companyId, actorId);
       return { ok: true };
+    case 'reread': {
+      const { rereadRecord } = await import('../pipeline/requirements-walk');
+      return { written: Object.keys(await rereadRecord(id)) };
+    }
   }
 }
 

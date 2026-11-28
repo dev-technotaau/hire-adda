@@ -408,6 +408,24 @@ export const supportPublicLinkLimiter = rateLimit({
   message: { status: 'fail', message: 'Too many requests, please try again later.' },
 });
 
+/**
+ * Quote requests (CV Enterprise and Assisted Hiring, 27 Nov 2026): 6 per IP
+ * (or account) per hour. Each one emails every super-admin and the address
+ * typed on the form, so a script behind a solved CAPTCHA stops here.
+ */
+export const quoteSubmitLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 6,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => req.user?.id ?? ipKeyGenerator(req.ip ?? ''),
+  store: createRedisStore('quote-submit'),
+  message: {
+    status: 'fail',
+    message: 'Too many quote requests in a short time. Please try again later, or call us.',
+  },
+});
+
 /** Hiring enquiries from the public forms: 5 per IP (or account) per hour. */
 export const hiringEnquiryLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
@@ -599,6 +617,24 @@ export const assistedHiringCvLimiter = rateLimit({
   },
 });
 
+/**
+ * The delivered CVs as a ZIP (27 Nov 2026): 10 an hour per account. One ZIP
+ * reads and stamps up to 100 CVs (a Word one through the shared Chromium),
+ * so it counts for more than one CV download.
+ */
+export const assistedHiringZipLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => req.user?.id ?? ipKeyGenerator(req.ip ?? ''),
+  store: createRedisStore('assisted-hiring-zip'),
+  message: {
+    status: 'fail',
+    message: 'That is a lot of CV downloads in an hour. Please try again a little later.',
+  },
+});
+
 /** Opening or answering an invitation link: 60 per connection per 15 minutes. */
 export const teamInvitationLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
@@ -645,5 +681,79 @@ export const candidateDataCvLimiter = rateLimit({
   message: {
     status: 'fail',
     message: 'Too many CV bundles in an hour. Please wait a little and try again.',
+  },
+});
+
+/**
+ * The resume builder's live preview and gallery (25 Nov 2026): each change
+ * in the design panel renders the resume as HTML (no browser, a template
+ * filled in). The panel waits for a pause in typing before it asks, so a
+ * candidate stays well under 120 a minute; a script doesn't.
+ */
+export const resumePreviewLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 120,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: accountOrIp,
+  store: createRedisStore('resume-preview'),
+  message: {
+    status: 'fail',
+    message: 'The preview is updating too often. Pause for a moment and it will catch up.',
+  },
+});
+
+/**
+ * Saving resume designs: the builder saves each change a moment after it
+ * is made (and creating, renaming or deleting a version), well under 90 a
+ * minute for a person.
+ */
+export const resumeDesignWriteLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 90,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: accountOrIp,
+  store: createRedisStore('resume-design-write'),
+  message: {
+    status: 'fail',
+    message: 'Your design is being saved too often. Wait a moment and try again.',
+  },
+});
+
+/**
+ * Making the resume PDF: each one runs a Chromium page on the server, so
+ * 20 per candidate in 10 minutes (plenty to try designs) keeps a script
+ * from loading the server.
+ */
+export const resumeGenerateLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: accountOrIp,
+  store: createRedisStore('resume-generate'),
+  message: {
+    status: 'fail',
+    message: 'You have made a lot of resumes in the last few minutes. Please try again shortly.',
+  },
+});
+
+/**
+ * The resume builder's gallery: each request renders the candidate's
+ * resume in all 15 templates, many times a preview's work. The builder asks
+ * only when the Template tab is open and the design has paused changing, so
+ * 20 a minute is plenty for a person.
+ */
+export const resumeGalleryLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: accountOrIp,
+  store: createRedisStore('resume-gallery'),
+  message: {
+    status: 'fail',
+    message: 'The gallery is refreshing too often. Pause for a moment and it will catch up.',
   },
 });

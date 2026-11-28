@@ -255,6 +255,7 @@ export default function EducationSection({ form, updateField }: ProfileSectionPr
                   mode="month"
                   value={edu.endDate || ''}
                   onChange={(val) => updateEducation(i, { endDate: val })}
+                  helperText="Still studying? Use the date you expect to finish."
                 />
               </div>
               {edu.educationLevel !== 'TENTH' && edu.educationLevel !== 'TWELFTH' && (

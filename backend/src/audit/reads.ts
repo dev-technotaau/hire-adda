@@ -88,7 +88,7 @@ const PERSONAL: Array<[RegExp, string, ReadRule?]> = [
   [/^\/super-admin\/teams(?:\/|$)/, 'EmployerTeamMember'],
   [/^\/super-admin\/vendors(?:\/|$)/, 'VendorProfile'],
   [/^\/super-admin\/(?:billing|invoices|entitlements|quotes)(?:\/|$)/, 'Order'],
-  [/^\/super-admin\/resume-watermark\/(?:on|off)-platform/, 'CandidateProfile'],
+  [/^\/super-admin\/resume-watermark\/(?:(?:on|off)-platform|trace)/, 'CandidateProfile'],
   // The candidate data desk's search (its exports are logged by their routes)
   [/^\/super-admin\/candidate-data\/?$/, 'CandidateProfile'],
   // Which candidate did what with the resume builder and the parser

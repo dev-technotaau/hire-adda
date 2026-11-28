@@ -76,6 +76,10 @@ export default function ProjectsSection({ form, updateField }: ProfileSectionPro
               </div>
               <Textarea
                 label="Description"
+                // A line recruiters read: what you did, with what, for whom, the result
+                // in numbers (STAGE-FEATURES F4; the builder's "Your first resume" guide)
+                placeholder="e.g. Built a library-management web app in React and Node.js, used by 300 students; cut book-issue time from 10 minutes to 2."
+                helperText="What you did, with what, for whom or how big, and the result in numbers."
                 value={proj.description || ''}
                 onChange={(e) => updateProject(i, 'description', e.target.value)}
                 rows={2}

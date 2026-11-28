@@ -733,7 +733,7 @@ export default function RecommendationsPage() {
 
 /**
  * Inline upsell banner — only renders if the candidate is NOT on a Premium plan.
- * Premium grants priority placement, AI Resume Premium, verified badge, etc.
+ * Premium grants priority placement, the Premium Resume Builder, verified badge, etc.
  */
 function CandidatePremiumBanner() {
   const { hasFeature } = useEntitlements();
@@ -754,8 +754,8 @@ function CandidatePremiumBanner() {
               <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
                 Boosted profiles get 4× more recruiter views. Includes the Match Coach on every job,
                 instant alerts for strong matches, your own priorities in every list, Verified
-                badge, AI Resume Premium, top search visibility, recruiter contact when shortlisted,
-                Call or WhatsApp HR and priority WhatsApp support — ₹199/month.
+                badge, the Premium Resume Builder, top search visibility, recruiter contact when
+                shortlisted, Call or WhatsApp HR and priority WhatsApp support — ₹199/month.
               </p>
             </div>
           </div>

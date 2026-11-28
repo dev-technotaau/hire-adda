@@ -54,8 +54,9 @@ const SECTION_LABEL: Record<string, string> = {
 };
 
 const PROBLEM_LABEL: Record<string, string> = {
-  PAYMENT_REQUIRED: 'Premium template without Candidate Premium',
+  PAYMENT_REQUIRED: 'Premium template or options without Candidate Premium',
   RESUME_NOT_READY: 'Profile missing what a resume needs',
+  RESUME_BUSY: 'Server busy: asked to try again in a minute',
   GENERATION_FAILED: 'The PDF could not be made',
 };
 
@@ -132,6 +133,88 @@ function DaysTable({ rows }: { rows: Array<{ label: string; values: Array<[strin
   );
 }
 
+const FONT_LABEL: Record<string, string> = {
+  inter: 'Inter',
+  sans: 'Source Sans',
+  source: 'Source (serif + sans)',
+  serif: 'Source Serif',
+  garamond: 'Garamond',
+  manrope: 'Manrope',
+  poppins: 'Poppins',
+  playfair: 'Playfair',
+  plex: 'IBM Plex',
+};
+
+const DENSITY_LABEL: Record<string, string> = {
+  compact: 'Compact',
+  balanced: 'Balanced',
+  airy: 'Roomy',
+};
+
+const LENGTH_LABEL: Record<string, string> = {
+  full: 'Full',
+  focused: 'Focused',
+  brief: 'Brief',
+  onepage: 'One page',
+};
+
+const PREMIUM_FEATURE_LABEL: Record<string, string> = {
+  template: 'Premium template',
+  colour: 'Premium colour',
+  font: 'Premium font pairing',
+  fineTune: 'Fine-tuned spacing',
+  sidebar: 'Sidebar side',
+  placement: 'Sections moved between columns',
+  skillStyle: 'Skill bars or dots',
+  hiddenItems: 'Hidden entries',
+  headline: 'Title line for one resume',
+  summary: 'Summary for one resume',
+};
+
+/** A ranked list of choices with their share of the resumes made */
+function ChoiceList({
+  rows,
+  total,
+  label,
+  swatch,
+}: {
+  rows: Array<{ value: string; count: number }>;
+  total: number;
+  label?: (value: string) => string;
+  swatch?: boolean;
+}) {
+  if (!rows.length) return <p className="text-sm text-[var(--text-muted)]">Nothing yet.</p>;
+  return (
+    <table className="w-full table-fixed">
+      <tbody>
+        {rows.map((r) => (
+          <tr key={r.value} className="border-t border-[var(--border)] first:border-0">
+            <td className={td}>
+              <span className="inline-flex items-center gap-2">
+                {swatch && (
+                  <span
+                    className="h-3 w-3 flex-none rounded-full ring-1 ring-black/10"
+                    style={{ backgroundColor: r.value }}
+                    aria-hidden="true"
+                  />
+                )}
+                {label ? label(r.value) : r.value}
+              </span>
+            </td>
+            <td className={`${td} w-20 sm:w-28`}>
+              <InlineBar value={r.count} max={total} />
+            </td>
+            <td className={`${td} w-24 text-right whitespace-nowrap tabular-nums sm:w-28`}>
+              {fmtPct(total ? r.count / total : 0)}{' '}
+              <span className="text-xs text-[var(--text-muted)]">({fmtNum(r.count)})</span>
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
 export default function Overview({ data }: { data: ResumeInsightsSummary }) {
   const b = data.builder;
   const p = data.parsing;
@@ -161,7 +244,7 @@ export default function Overview({ data }: { data: ResumeInsightsSummary }) {
             sub={`by ${fmtNum(b.generators)} candidate${b.generators === 1 ? '' : 's'}`}
           />
           <Stat
-            label="Template previews opened"
+            label="Templates tried"
             value={fmtNum(b.previews)}
             sub={`by ${fmtNum(b.previewers)} candidate${b.previewers === 1 ? '' : 's'}`}
           />
@@ -200,7 +283,7 @@ export default function Overview({ data }: { data: ResumeInsightsSummary }) {
 
       <Panel
         title="Builder activity by day"
-        note="Previews opened and resumes generated, each day (India time)."
+        note="Templates tried in the builder (or opened as a sample) and resumes generated, each day (India time)."
       >
         {builderDays.some((d) => d.previews || d.generated) ? (
           <BarChart
@@ -208,7 +291,7 @@ export default function Overview({ data }: { data: ResumeInsightsSummary }) {
             xKey="label"
             height={260}
             bars={[
-              { key: 'previews', color: SERIES_PREVIEWS, name: 'Previews opened' },
+              { key: 'previews', color: SERIES_PREVIEWS, name: 'Templates tried' },
               { key: 'generated', color: SERIES_GENERATED, name: 'Resumes generated' },
             ]}
           />
@@ -232,14 +315,14 @@ export default function Overview({ data }: { data: ResumeInsightsSummary }) {
 
       <Panel
         title="Templates"
-        note="Which template candidates looked at and which they used. Conversion: of the candidates who previewed a template, how many generated a resume in it."
+        note="Which templates candidates tried (in the builder, or as a sample) and which they used. Conversion: of the candidates who tried a template, how many generated a resume in it."
       >
         <div className="overflow-x-auto rounded-lg border border-[var(--border)]">
           <table className="w-full min-w-[760px]">
             <thead className="bg-[var(--bg-secondary)]">
               <tr>
                 <th className={th}>Template</th>
-                <th className={th}>Previews (people)</th>
+                <th className={th}>Tried (people)</th>
                 <th className={th} />
                 <th className={th}>Generated (people)</th>
                 <th className={th} />
@@ -338,6 +421,70 @@ export default function Overview({ data }: { data: ResumeInsightsSummary }) {
           )}
         </Panel>
       </div>
+
+      {/* ── The design choices (the builder, from 25 Nov 2026) ── */}
+      {data.design && data.design.total > 0 && (
+        <div>
+          <h2 className="mb-3 text-base font-semibold text-[var(--text)]">Design choices</h2>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <Stat label="Resumes with a design" value={fmtNum(data.design.total)} />
+            <Stat
+              label="With a photo"
+              value={fmtPct(data.design.withPhoto / data.design.total)}
+              sub={`${fmtNum(data.design.withPhoto)} resumes`}
+            />
+            <Stat
+              label="US Letter pages"
+              value={fmtPct(
+                (data.design.pageSizes.find((r) => r.value === 'LETTER')?.count ?? 0) /
+                  data.design.total,
+              )}
+              sub="the rest A4"
+            />
+            <Stat
+              label="Used Premium options"
+              value={fmtPct(
+                (data.design.premiumFeatures.find((r) => r.value === 'template')?.count ?? 0) /
+                  data.design.total,
+              )}
+              sub="share in a Premium template"
+            />
+          </div>
+          <div className="mt-6 grid gap-6 lg:grid-cols-2">
+            <Panel title="Fonts" note="The font pairing of each resume made.">
+              <ChoiceList
+                rows={data.design.fonts}
+                total={data.design.total}
+                label={(v) => FONT_LABEL[v] ?? v}
+              />
+            </Panel>
+            <Panel title="Colours" note="The eight colours used most.">
+              <ChoiceList rows={data.design.accents} total={data.design.total} swatch />
+            </Panel>
+            <Panel title="Spacing">
+              <ChoiceList
+                rows={data.design.densities}
+                total={data.design.total}
+                label={(v) => DENSITY_LABEL[v] ?? v}
+              />
+            </Panel>
+            <Panel title="Length" note="How much of the profile each resume printed.">
+              <ChoiceList
+                rows={data.design.lengths ?? []}
+                total={data.design.total}
+                label={(v) => LENGTH_LABEL[v] ?? v}
+              />
+            </Panel>
+            <Panel title="Premium options in resumes made" note="Each resume can use several.">
+              <ChoiceList
+                rows={data.design.premiumFeatures}
+                total={data.design.total}
+                label={(v) => PREMIUM_FEATURE_LABEL[v] ?? v}
+              />
+            </Panel>
+          </div>
+        </div>
+      )}
 
       {/* ── The resume parser ── */}
       <div>

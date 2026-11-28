@@ -1,5 +1,6 @@
 'use client';
 
+import PayHint from '@/components/candidate/career/PayHint';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'next/navigation';
@@ -21,7 +22,6 @@ import {
   Loader2,
   FolderKanban,
   Brain,
-  CheckCircle2,
   Award,
   BookOpen,
   Trophy,
@@ -30,13 +30,11 @@ import {
   Palette,
   XCircle,
   AlertTriangle,
-  Lightbulb,
-  ChevronRight,
-  Check,
-  X,
   ScanText,
   CircleCheckBig,
   FileUser,
+  RefreshCw,
+  CircleAlert,
 } from 'lucide-react';
 import Link from 'next/link';
 import DashboardLayout from '@/components/layout/DashboardLayout';
@@ -55,14 +53,24 @@ import { formatFileSize } from '@/lib/utils';
 import { getFileTypeBadge } from '@/utils/format';
 import { QUERY_KEYS, FILE_LIMITS } from '@/constants/config';
 import { ROUTES } from '@/constants/routes';
-import { useAuth } from '@/hooks/use-auth';
 import { useAuthStore } from '@/store/auth.store';
-import type { UpdateCandidateRequest, ResumeReadinessItem } from '@/types/candidate';
+import type { UpdateCandidateRequest } from '@/types/candidate';
+import type { ResumeCheck } from '@/types/resume-checkup';
 import { candidateProfilePayload, candidateProfileToForm } from '@/lib/candidate-profile-form';
 import type { ApiError } from '@/types/api';
 import type { ParsedResumeData, ApplyableResumeFields } from '@/types/resume-parse';
 import ResumeParseReview from '@/components/common/ResumeParseReview';
-import ResumeTemplatePicker from '@/components/candidate/ResumeTemplatePicker';
+import ResumeDesignCard from '@/components/candidate/resume-builder/ResumeDesignCard';
+import ResumeCheckup from '@/components/candidate/resume-builder/ResumeCheckup';
+import { confirmBeforeGenerate } from '@/components/candidate/resume-builder/confirm-generate';
+import {
+  RESUME_PDFS_KEY,
+  ResumePdfNotice,
+  ResumePdfsCard,
+  madeOn,
+  useUpdatePdf,
+} from '@/components/candidate/resume-builder/ResumePdfs';
+import { resumeBuilderService } from '@/services/resume-builder.service';
 import ResumeParseQuotaNote from '@/components/candidate/ResumeParseQuotaNote';
 import { updateResumeParseQuota, useResumeParseQuota } from '@/hooks/use-resume-parse-quota';
 import { isParseResultFresh, isResumeParseRefusal } from '@/lib/resume-parse';
@@ -86,6 +94,11 @@ import CoursesSection from '@/components/profile/CoursesSection';
 import MembershipsSection from '@/components/profile/MembershipsSection';
 import VolunteeringSection from '@/components/profile/VolunteeringSection';
 import InterestsSection from '@/components/profile/InterestsSection';
+import CareerStageCard, {
+  type CareerStageChange,
+} from '@/components/candidate/career/CareerStageCard';
+import ProfileStrength from '@/components/candidate/career/ProfileStrength';
+import { careerStage, type CareerStageInput } from '@/lib/career-stage';
 
 type Section =
   | 'personal'
@@ -124,11 +137,45 @@ const sections: { key: Section; label: string; icon: React.ElementType }[] = [
   { key: 'social', label: 'Social Links', icon: Globe },
 ];
 
+/**
+ * Scrolls to an element by id: a field is centred and gets the cursor, a card
+ * comes to the top. False when it isn't on the page.
+ */
+/**
+ * The sections in the order a candidate's stage needs them (27 Nov 2026): a
+ * fresher's education, projects and internships first, their work history
+ * named for what it holds; experienced candidates keep the order they had.
+ */
+const FRESHER_ORDER: Section[] = [
+  'personal',
+  'education',
+  'projects',
+  'experience',
+  'skills',
+  'certifications',
+];
+
+function sectionsFor(fresher: boolean): typeof sections {
+  if (!fresher) return sections;
+  const lead = FRESHER_ORDER.map((key) => sections.find((s) => s.key === key)!).map((s) =>
+    s.key === 'experience' ? { ...s, label: 'Internships & experience' } : s,
+  );
+  return [...lead, ...sections.filter((s) => !FRESHER_ORDER.includes(s.key))];
+}
+
+function revealField(id: string): boolean {
+  const el = document.getElementById(id);
+  if (!el) return false;
+  const field = el.matches('input, textarea, select, [contenteditable="true"]');
+  el.scrollIntoView({ behavior: 'smooth', block: field ? 'center' : 'start' });
+  if (field) el.focus({ preventScroll: true });
+  return true;
+}
+
 /** What deleting a resume leaves alone (the backend keeps a file an application was sent with). */
 const SENT_RESUMES_STAY = 'Applications you’ve already sent keep the resume they were sent with.';
 
 export default function CandidateProfilePage() {
-  const { user } = useAuth();
   const queryClient = useQueryClient();
   const searchParams = useSearchParams();
   // A verified ID proves the account's name: renaming withdraws it (the API)
@@ -139,7 +186,21 @@ export default function CandidateProfilePage() {
     setActiveSection(section);
     const url = new URL(window.location.href);
     url.searchParams.set('section', section);
+    // A field asked for on arrival (?focus=) isn't asked for again on another section
+    url.searchParams.delete('focus');
     window.history.replaceState({}, '', url.toString());
+  };
+
+  // A resume check: its section, then its field (the cursor in it), or the
+  // top of the section when it has no one field
+  const goToCheck = (check: ResumeCheck) => {
+    handleSectionChange(check.section as Section);
+    window.setTimeout(() => {
+      if (check.focus && revealField(check.focus)) return;
+      document
+        .getElementById('profile-section')
+        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 120);
   };
 
   const [form, setForm] = useState<UpdateCandidateRequest>({});
@@ -159,12 +220,9 @@ export default function CandidateProfilePage() {
   const { quota: parseQuota } = useResumeParseQuota();
   const parseLimitReached = parseQuota?.remaining === 0;
   const [showUploadedResumePreview, setShowUploadedResumePreview] = useState(false);
-  const [showResumePreview, setShowResumePreview] = useState(false);
+  // The resume PDF shown opened in "Your resume PDFs" (a new one opens)
+  const [previewPdf, setPreviewPdf] = useState<string | null>(null);
   const [showActiveResumePreview, setShowActiveResumePreview] = useState(false);
-  const [resumeTemplateId, setResumeTemplateId] = useState<string>('classic');
-  // What goes on the resume besides the profile: availability (on), personal details (off)
-  const [resumePreferences, setResumePreferences] = useState(true);
-  const [resumePersonal, setResumePersonal] = useState(false);
 
   const { data: profileData, isLoading } = useQuery({
     queryKey: QUERY_KEYS.CANDIDATES.PROFILE,
@@ -182,10 +240,25 @@ export default function CandidateProfilePage() {
     enabled: activeSection === 'resume',
   });
 
+  // Each version's PDF, and which one employers get (and whether it is out of date)
+  const { data: pdfsData } = useQuery({
+    queryKey: RESUME_PDFS_KEY,
+    queryFn: () => resumeBuilderService.listPdfs(),
+  });
+  const pdfList = pdfsData?.data;
+  const profileSource = pdfList?.profileResume ?? null;
+  const generatedSource = profileSource?.kind === 'generated' ? profileSource : null;
+  const updatePdf = useUpdatePdf();
+
   const profile = profileData?.data;
   const completeness = completenessData?.data;
-  const isFresher = profile?.experienceLevel === 'FRESHER';
-  const visibleSections = isFresher ? sections.filter((s) => s.key !== 'experience') : sections;
+  // The career stage (27 Nov 2026; lib/career-stage.ts). Every section shows
+  // for everyone: a fresher's work history holds their internships (it was
+  // hidden from them, with the only control that changed the stage)
+  const stage = careerStage((profile ?? {}) as CareerStageInput);
+  const isFresher = stage.stage === 'FRESHER';
+  // The order and names a chosen stage needs (an unchosen one keeps the usual)
+  const visibleSections = sectionsFor(isFresher && stage.set);
 
   useEffect(() => {
     if (profile) {
@@ -209,10 +282,7 @@ export default function CandidateProfilePage() {
   useEffect(() => {
     const focus = searchParams.get('focus');
     if (focus) {
-      const timer = setTimeout(() => {
-        const el = document.getElementById(focus);
-        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }, 150);
+      const timer = setTimeout(() => revealField(focus), 150);
       return () => clearTimeout(timer);
     }
   }, [searchParams, activeSection]);
@@ -244,32 +314,22 @@ export default function CandidateProfilePage() {
     },
   });
 
+  // The PDF in the candidate's default resume design (the Resume Builder's)
   const generateResumeMutation = useMutation({
-    mutationFn: () =>
-      candidateService.generateResume(resumeTemplateId, {
-        preferences: resumePreferences,
-        personal: resumePersonal,
-      }),
-    onSuccess: () => {
+    mutationFn: () => resumeBuilderService.generate(),
+    onSuccess: (res) => {
       queryClient.invalidateQueries({ queryKey: QUERY_KEYS.CANDIDATES.PROFILE });
-      setShowResumePreview(true);
+      queryClient.invalidateQueries({ queryKey: ['candidate', 'resume-designs'] });
+      setPreviewPdf(res.data?.url ?? null);
       showToast.success('Resume generated and saved!');
     },
     onError: (err) => {
       const error = err as unknown as ApiError;
-      showToast.error(error.message || 'Failed to generate resume');
-    },
-  });
-
-  const useGeneratedResumeMutation = useMutation({
-    mutationFn: () => candidateService.useGeneratedResume(),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: QUERY_KEYS.CANDIDATES.PROFILE });
-      showToast.success('Generated resume set as your profile resume!');
-    },
-    onError: (err) => {
-      const error = err as unknown as ApiError;
-      showToast.error(error.message || 'Failed to set resume');
+      showToast.error(
+        error.code === 'PAYMENT_REQUIRED'
+          ? 'Your resume design uses Premium options. Open the Resume Builder to switch them to free ones, or upgrade.'
+          : error.message || 'Failed to generate resume',
+      );
     },
   });
 
@@ -279,7 +339,7 @@ export default function CandidateProfilePage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: QUERY_KEYS.CANDIDATES.PROFILE });
       setShowUploadedResumePreview(false);
-      setShowResumePreview(false);
+      setPreviewPdf(null);
       setShowActiveResumePreview(false);
       showToast.success('Resume deleted successfully!');
     },
@@ -532,8 +592,23 @@ export default function CandidateProfilePage() {
           </div>
         </div>
 
-        {/* Completeness */}
-        {completeness && completeness.score < 100 && (
+        {/* Completeness: version 2 (essentials for the career stage, extras apart) */}
+        {completeness?.version === 2 &&
+          (completeness.score < 100 ||
+            (completeness.extras?.done ?? 0) < (completeness.extras?.total ?? 0)) && (
+            <Card padding="sm">
+              <ProfileStrength
+                completeness={completeness}
+                onGo={(section, focus) => {
+                  handleSectionChange(section as Section);
+                  if (focus) window.setTimeout(() => revealField(focus), 150);
+                }}
+              />
+            </Card>
+          )}
+
+        {/* Completeness (an older API) */}
+        {completeness && completeness.version !== 2 && completeness.score < 100 && (
           <Card padding="sm">
             <div className="flex items-center gap-4">
               <div className="flex-1">
@@ -569,6 +644,31 @@ export default function CandidateProfilePage() {
           </Card>
         )}
 
+        {/* Employers get an out-of-date PDF: said right after a change */}
+        {generatedSource?.upToDate === false && activeSection !== 'resume' && (
+          <ResumePdfNotice
+            source={generatedSource}
+            onUpdate={(designId) => updatePdf.mutate(designId)}
+            updating={updatePdf.isPending}
+          />
+        )}
+
+        {/* The career stage: shown and changed here, always (27 Nov 2026) */}
+        {profile && (
+          <CareerStageCard
+            profile={profile as CareerStageInput}
+            saving={updateMutation.isPending}
+            onChange={(next: CareerStageChange) =>
+              saveProfile(
+                { ...form, ...next } as UpdateCandidateRequest,
+                next.experienceLevel === 'FRESHER'
+                  ? 'You’re set up as a student or fresher'
+                  : 'You’re set up as experienced',
+              )
+            }
+          />
+        )}
+
         <div className="grid gap-6 lg:grid-cols-4">
           {/* Sidebar Nav */}
           <div className="lg:col-span-1">
@@ -595,13 +695,20 @@ export default function CandidateProfilePage() {
           </div>
 
           {/* Content */}
-          <div className="space-y-6 lg:col-span-3">
+          <div id="profile-section" className="scroll-mt-20 space-y-6 lg:col-span-3">
             {activeSection === 'personal' && (
               <PersonalSection form={form} updateField={updateField} profile={profile} />
             )}
 
-            {activeSection === 'experience' && !isFresher && (
-              <ExperienceSection form={form} updateField={updateField} />
+            {activeSection === 'experience' && (
+              <ExperienceSection
+                form={form}
+                updateField={updateField}
+                // The fresher view once they chose it; until then the level is offered
+                fresher={isFresher && stage.set}
+                onSwitchStage={() => revealField('career-stage')}
+                payHint={<PayHint />}
+              />
             )}
 
             {activeSection === 'education' && (
@@ -656,7 +763,9 @@ export default function CandidateProfilePage() {
                 >
                   {profile?.resume ? (
                     (() => {
-                      const isGenerated = profile.resume === profile.generatedResumeUrl;
+                      const isGenerated = profileSource
+                        ? profileSource.kind === 'generated'
+                        : profile.resume === profile.generatedResumeUrl;
                       const isPdf =
                         profile.resume.toLowerCase().endsWith('.pdf') ||
                         profile.resumeOriginalName?.toLowerCase().endsWith('.pdf');
@@ -709,10 +818,10 @@ export default function CandidateProfilePage() {
                                 <div className="flex items-center gap-1">
                                   <Calendar className="h-3.5 w-3.5" />
                                   <span>
-                                    {isGenerated ? 'Generated' : 'Uploaded'}{' '}
+                                    {isGenerated ? 'Made' : 'Uploaded'}{' '}
                                     {(() => {
                                       const dateStr = isGenerated
-                                        ? profile.generatedResumeAt
+                                        ? (generatedSource?.at ?? profile.generatedResumeAt)
                                         : profile.resumeUploadedAt || profile.updatedAt;
                                       return dateStr
                                         ? new Date(dateStr).toLocaleDateString('en-IN', {
@@ -724,6 +833,12 @@ export default function CandidateProfilePage() {
                                     })()}
                                   </span>
                                 </div>
+                                {generatedSource && (
+                                  <span>
+                                    From your “{generatedSource.name}” resume
+                                    {generatedSource.designId ? ' version' : ''}
+                                  </span>
+                                )}
                               </div>
                             </div>
                             <div className="flex shrink-0 flex-wrap gap-2">
@@ -771,28 +886,60 @@ export default function CandidateProfilePage() {
                                 size="sm"
                                 variant="ghost"
                                 onClick={async () => {
+                                  // A generated PDF comes off the profile and stays in
+                                  // the list; an uploaded file is deleted
                                   const confirmed = await confirmDialog({
-                                    title: 'Delete resume',
+                                    title: isGenerated
+                                      ? 'Remove from your profile'
+                                      : 'Delete resume',
                                     message: isGenerated
-                                      ? `Are you sure you want to delete your generated resume? This action cannot be undone. ${SENT_RESUMES_STAY}`
+                                      ? `Your profile won’t have a resume until you choose one. The PDF stays in “Your resume PDFs” below. ${SENT_RESUMES_STAY}`
                                       : `Are you sure you want to delete your resume? This action cannot be undone. ${SENT_RESUMES_STAY}`,
-                                    confirmLabel: 'Delete',
+                                    confirmLabel: isGenerated ? 'Remove' : 'Delete',
                                     variant: 'danger',
                                   });
-                                  if (confirmed) {
-                                    deleteResumeMutation.mutate(
-                                      isGenerated ? 'generated' : 'uploaded',
-                                    );
-                                  }
+                                  if (confirmed) deleteResumeMutation.mutate('uploaded');
                                 }}
                                 disabled={deleteResumeMutation.isPending}
-                                className="text-[var(--error)] hover:bg-red-50 hover:text-[var(--error)]"
-                                tooltip="Delete this resume"
+                                className="text-red-700 hover:bg-red-50 hover:text-red-800"
+                                tooltip={
+                                  isGenerated
+                                    ? 'Take this PDF off your profile (it stays in your PDFs)'
+                                    : 'Delete this resume'
+                                }
                               >
-                                <XCircle className="mr-1.5 h-4 w-4" /> Delete
+                                <XCircle className="mr-1.5 h-4 w-4" />{' '}
+                                {isGenerated ? 'Remove' : 'Delete'}
                               </Button>
                             </div>
                           </div>
+
+                          {/* Employers get it, and it's out of date: made again here */}
+                          {generatedSource?.upToDate === false && (
+                            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm text-amber-900">
+                              <span className="flex min-w-0 items-start gap-2">
+                                <CircleAlert
+                                  className="mt-0.5 h-4 w-4 flex-none text-amber-700"
+                                  aria-hidden="true"
+                                />
+                                <span className="min-w-0">
+                                  Out of date: made on {madeOn(generatedSource.at)}, before your
+                                  latest changes. Employers get this one until you update it.
+                                </span>
+                              </span>
+                              {generatedSource.designId && (
+                                <Button
+                                  size="sm"
+                                  onClick={() => updatePdf.mutate(generatedSource.designId!)}
+                                  isLoading={updatePdf.isPending}
+                                  leftIcon={<RefreshCw className="h-4 w-4" />}
+                                  tooltip="Make the PDF again from your profile as it is now"
+                                >
+                                  Update PDF
+                                </Button>
+                              )}
+                            </div>
+                          )}
 
                           {/* Inline PDF Preview */}
                           {isPdf && showActiveResumePreview && (
@@ -1069,6 +1216,7 @@ export default function CandidateProfilePage() {
                                 parsedData={parsedResumeData}
                                 onApplyFields={handleApplyParsedFields}
                                 onCancel={() => setParsedResumeData(null)}
+                                currentLevel={profile?.experienceLevel ?? null}
                               />
                             )}
 
@@ -1118,151 +1266,24 @@ export default function CandidateProfilePage() {
                 {/* AI Resume Parser — for parsing existing (already uploaded) resume */}
                 {profile?.resume && !resumeUploaded && (
                   <div id="parse-resume">
-                    <ResumeParserSection onApplyFields={applyParsedAndSave} />
+                    <ResumeParserSection
+                      onApplyFields={applyParsedAndSave}
+                      currentLevel={profile?.experienceLevel ?? null}
+                    />
                   </div>
                 )}
 
-                {/* Last Generated Resume */}
-                {profile?.generatedResumeUrl &&
-                  (() => {
-                    const isAlreadyActive = profile.resume === profile.generatedResumeUrl;
-                    const hasUploadedResume = profile.resume && !isAlreadyActive;
-
-                    return (
-                      <Card
-                        header={
-                          <h2 className="text-lg font-semibold text-[var(--text)]">
-                            Generated Resume
-                          </h2>
-                        }
-                      >
-                        <div className="space-y-4">
-                          <div className="flex flex-wrap items-start gap-4 rounded-lg border border-[var(--border)] bg-[var(--bg-secondary)] p-4">
-                            <div className="bg-primary/10 flex h-12 w-12 shrink-0 items-center justify-center rounded-lg">
-                              <FileUser className="text-primary h-6 w-6" />
-                            </div>
-                            <div className="min-w-0 flex-1">
-                              <div className="flex items-center gap-2">
-                                <p className="text-sm font-semibold text-[var(--text)]">
-                                  Generated Resume
-                                </p>
-                                {isAlreadyActive && (
-                                  <span className="inline-flex items-center gap-1 rounded-full border border-green-200 bg-green-50 px-2 py-0.5 text-[10px] font-medium text-green-700">
-                                    <Check className="h-3 w-3" /> Active
-                                  </span>
-                                )}
-                              </div>
-                              <div className="mt-1 flex items-center gap-1.5 text-xs text-[var(--text-muted)]">
-                                <Calendar className="h-3.5 w-3.5" />
-                                <span>
-                                  Generated{' '}
-                                  {profile.generatedResumeAt
-                                    ? new Date(profile.generatedResumeAt).toLocaleDateString(
-                                        'en-IN',
-                                        {
-                                          day: 'numeric',
-                                          month: 'short',
-                                          year: 'numeric',
-                                          hour: '2-digit',
-                                          minute: '2-digit',
-                                        },
-                                      )
-                                    : 'N/A'}
-                                </span>
-                              </div>
-                            </div>
-                            <div className="flex shrink-0 flex-wrap gap-2">
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                onClick={() => setShowResumePreview((prev) => !prev)}
-                                tooltip={
-                                  showResumePreview
-                                    ? 'Hide generated resume preview'
-                                    : 'Preview generated resume'
-                                }
-                              >
-                                <Eye className="mr-1.5 h-4 w-4" />{' '}
-                                {showResumePreview ? 'Hide Preview' : 'Preview'}
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                onClick={() => {
-                                  const link = document.createElement('a');
-                                  link.href = profile.generatedResumeUrl!;
-                                  link.download = `${user?.firstName || 'candidate'}_resume.pdf`;
-                                  link.target = '_blank';
-                                  link.rel = 'noopener noreferrer';
-                                  link.click();
-                                }}
-                                tooltip="Download generated resume as PDF"
-                              >
-                                <Download className="mr-1.5 h-4 w-4" /> Download
-                              </Button>
-                              {!isAlreadyActive && (
-                                <Button
-                                  size="sm"
-                                  onClick={async () => {
-                                    if (hasUploadedResume) {
-                                      const confirmed = await confirmDialog({
-                                        title: 'Use as profile resume',
-                                        message:
-                                          "This will replace your currently uploaded resume as the active profile resume. The uploaded file will still exist but won't be your active resume. Continue?",
-                                        confirmLabel: 'Continue',
-                                        variant: 'warning',
-                                      });
-                                      if (!confirmed) return;
-                                    }
-                                    useGeneratedResumeMutation.mutate();
-                                  }}
-                                  isLoading={useGeneratedResumeMutation.isPending}
-                                  tooltip="Set this as your active profile resume"
-                                >
-                                  <Upload className="mr-1.5 h-4 w-4" /> Use as Profile Resume
-                                </Button>
-                              )}
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                onClick={async () => {
-                                  const message = isAlreadyActive
-                                    ? `This is your active profile resume. Deleting it will remove it from your profile. ${SENT_RESUMES_STAY} Continue?`
-                                    : `Are you sure you want to delete this generated resume? This action cannot be undone. ${SENT_RESUMES_STAY}`;
-                                  const confirmed = await confirmDialog({
-                                    title: 'Delete resume',
-                                    message,
-                                    confirmLabel: 'Delete',
-                                    variant: 'danger',
-                                  });
-                                  if (confirmed) {
-                                    deleteResumeMutation.mutate('generated');
-                                  }
-                                }}
-                                disabled={deleteResumeMutation.isPending}
-                                className="text-[var(--error)] hover:bg-red-50 hover:text-[var(--error)]"
-                                tooltip="Delete this generated resume"
-                              >
-                                <X className="mr-1.5 h-4 w-4" /> Delete
-                              </Button>
-                            </div>
-                          </div>
-
-                          {/* Inline PDF Preview */}
-                          {showResumePreview && (
-                            <div className="overflow-hidden rounded-lg border border-[var(--border)]">
-                              <iframe
-                                src={profile.generatedResumeUrl}
-                                title="Generated Resume Preview"
-                                className="w-full border-0"
-                                style={{ height: '600px' }}
-                              />
-                            </div>
-                          )}
-                        </div>
-                      </Card>
-                    );
-                  })()}
+                {/* Each resume version's PDF, and which one employers get */}
+                {pdfList && (
+                  <ResumePdfsCard
+                    list={pdfList}
+                    hasUploadedResume={
+                      Boolean(profile?.resume) && profileSource?.kind === 'uploaded'
+                    }
+                    previewing={previewPdf}
+                    onPreview={setPreviewPdf}
+                  />
+                )}
 
                 {/* Generate Resume from Profile */}
                 <Card
@@ -1273,148 +1294,33 @@ export default function CandidateProfilePage() {
                 >
                   <div className="space-y-4">
                     <p className="text-sm text-[var(--text-secondary)]">
-                      Generate a professionally formatted PDF resume from your profile information.
+                      Generate a professionally formatted PDF resume from your profile, in your
+                      resume design. Choose the template, colours, sections and details in the
+                      Resume Builder.
                     </p>
 
-                    {/* Readiness Status */}
-                    {readinessData?.data &&
-                      (() => {
-                        const r = readinessData.data;
-                        const sectionMap = Object.fromEntries(sections.map((s) => [s.key, s]));
+                    {/* What the resume has, and what would make it stronger */}
+                    {readinessData?.data && (
+                      <ResumeCheckup checkup={readinessData.data} onGo={goToCheck} />
+                    )}
 
-                        const renderChips = (
-                          items: ResumeReadinessItem[],
-                          color: 'red' | 'amber' | 'blue',
-                        ) => {
-                          const colorClasses = {
-                            red: 'bg-red-50 text-red-700 border-red-200 hover:bg-red-100',
-                            amber: 'bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-100',
-                            blue: 'bg-blue-50 text-blue-700 border-blue-200 hover:bg-blue-100',
-                          }[color];
-                          return (
-                            <div className="flex flex-wrap gap-2">
-                              {items.map((item) => {
-                                const sec = sectionMap[item.section];
-                                const Icon = sec?.icon || FileText;
-                                return (
-                                  <Tooltip
-                                    key={item.field}
-                                    content={`Go to ${item.section} section`}
-                                  >
-                                    <button
-                                      onClick={() => handleSectionChange(item.section as Section)}
-                                      className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${colorClasses}`}
-                                    >
-                                      <Icon className="h-3.5 w-3.5" />
-                                      {item.message}
-                                      <ChevronRight className="h-3 w-3 opacity-50" />
-                                    </button>
-                                  </Tooltip>
-                                );
-                              })}
-                            </div>
-                          );
-                        };
-
-                        return (
-                          <div className="space-y-3">
-                            {/* Status Banner */}
-                            {r.canGenerate &&
-                            r.warnings.length === 0 &&
-                            r.suggestions.length === 0 ? (
-                              <div className="flex items-center gap-2 rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm font-medium text-green-700">
-                                <CheckCircle2 className="h-4 w-4" /> Your profile is ready for
-                                resume generation!
-                              </div>
-                            ) : r.canGenerate ? (
-                              <div className="flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-stone-900">
-                                <AlertTriangle className="h-4 w-4" /> Resume can be generated, but
-                                could be improved
-                              </div>
-                            ) : (
-                              <div className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700">
-                                <XCircle className="h-4 w-4" /> Complete required fields before
-                                generating
-                              </div>
-                            )}
-
-                            {/* Errors */}
-                            {r.errors.length > 0 && (
-                              <div className="space-y-2 border-l-2 border-red-300 pl-4">
-                                <p className="text-xs font-semibold tracking-wide text-red-600 uppercase">
-                                  Required Information Missing
-                                </p>
-                                {renderChips(r.errors, 'red')}
-                              </div>
-                            )}
-
-                            {/* Warnings */}
-                            {r.warnings.length > 0 && (
-                              <div className="space-y-2 border-l-2 border-amber-300 pl-4">
-                                <p className="text-xs font-semibold tracking-wide text-amber-600 uppercase">
-                                  Recommended for Better Resume
-                                </p>
-                                {renderChips(r.warnings, 'amber')}
-                              </div>
-                            )}
-
-                            {/* Suggestions */}
-                            {r.suggestions.length > 0 && (
-                              <div className="space-y-2 border-l-2 border-blue-300 pl-4">
-                                <p className="text-xs font-semibold tracking-wide text-blue-600 uppercase">
-                                  Suggestions to Stand Out
-                                </p>
-                                {renderChips(r.suggestions, 'blue')}
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })()}
-
-                    <ResumeTemplatePicker value={resumeTemplateId} onChange={setResumeTemplateId} />
-
-                    {/* Optional parts: everything else on the profile always goes in */}
-                    <div className="space-y-2 rounded-lg border border-[var(--border)] bg-[var(--bg-secondary)] p-3">
-                      <p className="text-xs font-semibold tracking-wide text-[var(--text-secondary)] uppercase">
-                        Also include
-                      </p>
-                      <label className="flex cursor-pointer items-start gap-2 text-sm text-[var(--text)]">
-                        <input
-                          type="checkbox"
-                          className="mt-0.5 h-4 w-4 accent-[var(--primary)]"
-                          checked={resumePreferences}
-                          onChange={(e) => setResumePreferences(e.target.checked)}
-                        />
-                        <span>
-                          Availability and job preferences
-                          <span className="block text-xs text-[var(--text-muted)]">
-                            Notice period, preferred locations, relocation, job types and work modes
-                          </span>
-                        </span>
-                      </label>
-                      <label className="flex cursor-pointer items-start gap-2 text-sm text-[var(--text)]">
-                        <input
-                          type="checkbox"
-                          className="mt-0.5 h-4 w-4 accent-[var(--primary)]"
-                          checked={resumePersonal}
-                          onChange={(e) => setResumePersonal(e.target.checked)}
-                        />
-                        <span>
-                          Personal details
-                          <span className="block text-xs text-[var(--text-muted)]">
-                            Date of birth, gender, marital status, nationality and hometown. Salary,
-                            category and disability are never printed.
-                          </span>
-                        </span>
-                      </label>
-                    </div>
+                    <ResumeDesignCard />
 
                     <Button
                       variant="outline"
-                      onClick={() => generateResumeMutation.mutate()}
+                      onClick={async () => {
+                        // Experienced, and no job on it: asked first, never blocked
+                        if (await confirmBeforeGenerate(readinessData?.data?.checks)) {
+                          generateResumeMutation.mutate();
+                        }
+                      }}
                       isLoading={generateResumeMutation.isPending}
                       disabled={readinessData?.data && !readinessData.data.canGenerate}
-                      tooltip="Generate a PDF resume from your profile"
+                      tooltip={
+                        readinessData?.data && !readinessData.data.canGenerate
+                          ? 'Add what the checkup marks as needed for your PDF first'
+                          : 'Generate a PDF resume from your profile in your resume design'
+                      }
                       // Button already renders the loading spinner when
                       // isLoading is true (and swaps it for leftIcon when
                       // idle). Don't render a manual Loader2 in children —
@@ -1425,9 +1331,9 @@ export default function CandidateProfilePage() {
                         ? 'Generating...'
                         : 'Generate Resume from Profile'}
                     </Button>
-                    {readinessData?.data && !readinessData.data.canGenerate && (
-                      <p className="text-xs text-red-500">
-                        Add the required fields above to enable resume generation.
+                    {readinessData?.data?.needs && (
+                      <p className="text-xs text-[var(--text-secondary)]">
+                        {readinessData.data.needs}
                       </p>
                     )}
                   </div>
@@ -1436,7 +1342,7 @@ export default function CandidateProfilePage() {
             )}
 
             {activeSection === 'preferences' && (
-              <PreferencesSection form={form} updateField={updateField} />
+              <PreferencesSection form={form} updateField={updateField} fresher={isFresher} />
             )}
 
             {activeSection === 'social' && <SocialSection form={form} updateField={updateField} />}
@@ -1461,9 +1367,12 @@ export default function CandidateProfilePage() {
 
 function ResumeParserSection({
   onApplyFields,
+  currentLevel,
 }: {
   /** Puts parsed resume data on the profile and saves it (the page's applyParsedAndSave) */
   onApplyFields: (fields: Partial<ApplyableResumeFields>) => Promise<boolean>;
+  /** The profile's level: the review asks before a parse changes the career stage */
+  currentLevel?: string | null;
 }) {
   const queryClient = useQueryClient();
   const [polling, setPolling] = useState(false);
@@ -1601,6 +1510,7 @@ function ResumeParserSection({
             parsedData={parsedData}
             onApplyFields={handleApplyFields}
             onCancel={() => setShowReview(false)}
+            currentLevel={currentLevel}
           />
         )}
       </div>
@@ -1633,10 +1543,10 @@ function CandidateProfilePremiumBanner() {
             <div>
               <h3 className="font-semibold text-white">Stand out with Candidate Premium</h3>
               <p className="mt-0.5 text-xs text-white/90">
-                Match Coach on every job · Instant alerts for strong matches · AI Resume Premium ·
-                Verified Badge (with a verified ID) · 7-day Profile Boost · Priority WhatsApp
-                Support · Top Visibility · Recruiter contact when shortlisted · Call or WhatsApp HR
-                — just ₹199/month.
+                Match Coach on every job · Instant alerts for strong matches · Premium Resume
+                Builder · Verified Badge (with a verified ID) · 7-day Profile Boost · Priority
+                WhatsApp Support · Top Visibility · Recruiter contact when shortlisted · Call or
+                WhatsApp HR — just ₹199/month.
               </p>
             </div>
           </div>

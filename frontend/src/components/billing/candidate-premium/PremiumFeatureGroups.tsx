@@ -7,7 +7,8 @@ import { PREMIUM_FEATURE_GROUPS } from './catalog';
 /**
  * Candidate Premium's features, from the plan itself, in groups (20 Nov 2026;
  * catalog.ts PREMIUM_FEATURE_GROUPS): the checkout and the plan page read
- * fifteen features as four things Premium does. A feature the groups don't
+ * the plan's features as the things Premium does (five groups since the
+ * career-stage features, 27 Nov 2026). A feature the groups don't
  * name yet lands under "More", so a feature added to the plan always shows.
  */
 export default function PremiumFeatureGroups({

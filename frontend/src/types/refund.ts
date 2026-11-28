@@ -51,6 +51,8 @@ export interface RefundRequestWithContext extends RefundRequest {
       deliveredAt: string | null;
       deliveryCount: number;
       _count: { matchedProfiles: number };
+      /** What the offer promised, role by role (27 Nov 2026) */
+      roles?: Array<{ profilesCommitted: number }>;
     } | null;
   };
   refund: {

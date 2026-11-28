@@ -11,7 +11,9 @@ import type { Response } from 'express';
  */
 export function sendDocument(
   res: Response,
-  file: { buffer: Buffer; fileName: string; mimeType: string }
+  file: { buffer: Buffer; fileName: string; mimeType: string },
+  /** inline: shown in the browser's viewer; attachment: saved (an API client's download) */
+  disposition: 'inline' | 'attachment' = 'inline'
 ): void {
   // Header values must be ASCII; the real name rides in filename* (RFC 5987)
   const ascii = file.fileName.replace(/[^\x20-\x7E]/g, '_').replace(/["\\]/g, '');
@@ -19,7 +21,7 @@ export function sendDocument(
   res.setHeader('Content-Length', String(file.buffer.length));
   res.setHeader(
     'Content-Disposition',
-    `inline; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(file.fileName)}`
+    `${disposition}; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(file.fileName)}`
   );
   res.setHeader('Cache-Control', 'private, no-store');
   res.setHeader('X-Content-Type-Options', 'nosniff');

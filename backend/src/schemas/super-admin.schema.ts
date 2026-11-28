@@ -192,6 +192,9 @@ export const updateCandidateProfileSchema = z.object({
       noticePeriod: z.number().int().min(0).max(365).optional(),
       workStatus: z.string().max(100).optional(),
       availabilityDate: z.string().optional(),
+      // Serving notice, and its last working day (STAGE-FEATURES E4, 27 Nov 2026)
+      servingNoticePeriod: z.boolean().optional(),
+      lastWorkingDay: z.string().nullable().optional(),
       openToWork: z.boolean().optional(),
       phoneNumber: z.string().max(20).optional(),
       alternatePhone: z.string().max(20).optional(),

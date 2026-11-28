@@ -70,6 +70,8 @@ export interface CandidateFilters {
   expMin?: number;
   expMax?: number;
   experienceLevels?: string[];
+  /** Freshers, experienced (any level) or not chosen yet (27 Nov 2026) */
+  careerStage?: 'FRESHER' | 'EXPERIENCED' | 'UNSET';
   noticePeriods?: string[];
   workStatuses?: string[];
   openToWork?: string[];
@@ -82,6 +84,8 @@ export interface CandidateFilters {
   salaryUpTo?: number;
   relocate?: boolean;
   servingNotice?: boolean;
+  /** Anonymous to employers (STAGE-FEATURES EP4) */
+  anonymous?: boolean;
   hasCv?: boolean;
   emailVerified?: boolean;
   mobileVerified?: boolean;

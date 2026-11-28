@@ -1,0 +1,9 @@
+<section class="rs-section rs-s-experience">
+<h2 class="rs-h"><span class="rs-h-text">{{title}}</span></h2>
+<div class="rs-body">
+{{#each groups}}{{#if multi}}<div class="rs-group">
+<div class="rs-group-head"><h3 class="rs-group-org">{{company}}</h3>{{#if (or location dates)}}<p class="rs-group-meta">{{#if location}}<span class="rs-group-loc">{{location}}</span>{{/if}}{{#if dates}}<span class="rs-group-dates">{{dates}}</span>{{/if}}</p>{{/if}}</div>
+<div class="rs-group-roles">{{#each roles}}{{> rs-role inGroup=true}}{{/each}}</div>
+</div>{{else}}{{#each roles}}{{> rs-role}}{{/each}}{{/if}}{{/each}}
+</div>
+</section>

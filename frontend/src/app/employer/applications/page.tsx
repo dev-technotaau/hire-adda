@@ -1,5 +1,6 @@
 'use client';
 
+import { fresherShort } from '@/lib/career-stage';
 import { useState } from 'react';
 import Link from 'next/link';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -289,7 +290,9 @@ export default function EmployerApplicationsDashboard() {
                             </Tooltip>
                           </span>
                           {candidate?.experienceYears !== undefined && (
-                            <span>{candidate.experienceYears} yrs exp</span>
+                            <span>
+                              {fresherShort(candidate) ?? `${candidate.experienceYears} yrs exp`}
+                            </span>
                           )}
                           <span className="flex items-center gap-1">
                             <Clock className="h-3.5 w-3.5" /> Applied{' '}

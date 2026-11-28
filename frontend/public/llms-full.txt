@@ -27,6 +27,7 @@
 - [Pricing — Candidates](https://hireadda.in/pricing/candidate)
 - [Plan detail](https://hireadda.in/pricing/{slug})
 - [Enterprise quote](https://hireadda.in/billing/quote)
+- [Assisted Hiring quote](https://hireadda.in/billing/quote/assisted-hiring) — roles, vacancies and levels; a custom offer within 24 hours
 - [Job feeds and the push API for employers](https://hireadda.in/employers/feeds)
 - [HireAddaBot, our job crawler](https://hireadda.in/bot)
 - [Site Map](https://hireadda.in/site-map)

@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+{{> rs-head}}
+<style>
+  /* Duo (premium): two-tone. A deep colour rail down every page carries the
+     portrait, skills (dots), languages and personal details; the main
+     column, in a warm serif, keeps the name and contact. Main text first
+     in the PDF. Tier C. */
+  .t-duo { --side-w: 64mm; }
+  .t-duo .rs-rail { position: fixed; top: 0; bottom: 0; right: 0; width: var(--side-w); background: var(--dark); z-index: -1; }
+  .rs-side-left.t-duo .rs-rail { right: auto; left: 0; }
+  @media screen {
+    .t-duo .rs-page { position: relative; isolation: isolate; }
+    .t-duo .rs-rail { position: absolute; z-index: -1; }
+  }
+  .t-duo .rs-grid { display: grid; grid-template-columns: 1fr var(--side-w); grid-template-areas: "main side"; }
+  .rs-side-left.t-duo .rs-grid { grid-template-columns: var(--side-w) 1fr; grid-template-areas: "side main"; }
+  .t-duo .rs-main { grid-area: main; min-width: 0; padding: var(--mt) 8mm var(--mb) var(--mx); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+  .rs-side-left.t-duo .rs-main { padding: var(--mt) var(--mx) var(--mb) 8mm; }
+  .t-duo .rs-side { grid-area: side; min-width: 0; padding: var(--mt) 7mm var(--mb); color: #fff; font-size: 0.94rem; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+
+  .t-duo .rs-name { font-family: var(--font-head); font-weight: 600; font-size: calc(2.3rem * var(--hk)); line-height: 1.08; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text); }
+  .t-duo .rs-headline { margin-top: 0.35em; font-family: var(--font-head); font-style: italic; font-size: 1.15rem; color: var(--ink); }
+  .t-duo .rs-header .rs-contact { margin-top: 0.8em; font-size: 0.88rem; color: var(--muted); gap: 0.3em 1.15em; }
+  .t-duo .rs-header { padding-bottom: 4mm; border-bottom: 0.6pt solid var(--tint); }
+
+  .t-duo .rs-h { font-family: var(--font-head); font-weight: 700; font-size: 0.9rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink); }
+  .t-duo .rs-main .rs-h::after { content: ""; display: block; width: 9mm; height: 1.2pt; background: var(--accent); margin-top: 0.38em; }
+  .t-duo .rs-main > .rs-section:first-of-type { margin-top: calc(var(--sp-section) * 0.9); }
+  .t-duo .rs-entry-title, .t-duo .rs-group-org { font-family: var(--font-head); font-weight: 600; font-size: calc(1.08rem * var(--hk)); }
+  .t-duo .rs-entry-head .rs-entry-dates, .t-duo .rs-group-meta { font-style: italic; color: var(--muted); }
+  .t-duo .rs-entry-org { font-weight: 600; color: var(--ink); }
+  .t-duo .rs-bullets li::before { width: 0.5em; height: 0.6pt; border-radius: 0; vertical-align: 0.32em; }
+
+  .t-duo .rs-photo { margin: 0 auto 7mm; width: 38mm; height: 38mm; border: 1.4pt solid rgba(255, 255, 255, 0.9); }
+  .t-duo .rs-photo-rounded, .t-duo .rs-photo-square { height: 47mm; }
+  .t-duo .rs-side > .rs-section:first-of-type { margin-top: 0; }
+  .t-duo .rs-side .rs-h { color: #fff; font-size: 0.8rem; padding-bottom: 0.35em; border-bottom: 0.5pt solid rgba(255, 255, 255, 0.35); }
+  .t-duo .rs-side .rs-entry-sub, .t-duo .rs-side .rs-item-sub, .t-duo .rs-side .rs-item-meta, .t-duo .rs-side .rs-entry-meta,
+  .t-duo .rs-side .rs-meter-level, .t-duo .rs-side .rs-lang-level, .t-duo .rs-side .rs-lang-abilities, .t-duo .rs-side .rs-tool-meta,
+  .t-duo .rs-side .rs-tool-level, .t-duo .rs-side .rs-entry-dates { color: rgba(255, 255, 255, 0.76); }
+  .t-duo .rs-side .rs-entry-org, .t-duo .rs-side .rs-entry-title { color: #fff; }
+  .t-duo .rs-side .rs-bar { background: rgba(255, 255, 255, 0.22); }
+  .t-duo .rs-side .rs-bar i { background: #fff; }
+  .t-duo .rs-side .rs-dots i { background: rgba(255, 255, 255, 0.24); }
+  .t-duo .rs-side .rs-dots i.on { background: #fff; }
+  .t-duo .rs-side .rs-tags .rs-tag { background: rgba(255, 255, 255, 0.14); color: #fff; }
+  .t-duo .rs-side .rs-bullets li::before { background: #fff; }
+  .t-duo .rs-side .rs-lang { display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: 0.5em; }
+  .t-duo .rs-side .rs-lang-level { grid-column: 1; grid-row: 2; font-size: 0.86rem; }
+  .t-duo .rs-side .rs-lang-level::before, .t-duo .rs-side .rs-lang-abilities::before { content: none; }
+  .t-duo .rs-side .rs-lang .rs-dots { display: inline-flex; grid-column: 2; grid-row: 1; }
+  .t-duo .rs-side .rs-lang .rs-bar { display: block; grid-column: 1 / -1; }
+  .t-duo .rs-side .rs-lang-abilities { grid-column: 1 / -1; font-size: 0.84rem; }
+  .t-duo .rs-side .rs-tool-name { display: block; font-weight: 600; }
+  .t-duo .rs-side .rs-tool > .rs-tool-name + span::before { content: none; }
+  .t-duo .rs-side .rs-fact dt { display: block; font-size: 0.76rem; letter-spacing: 0.05em; text-transform: uppercase; color: rgba(255, 255, 255, 0.7); font-weight: 600; }
+  .t-duo .rs-side .rs-fact dt::after { content: ""; }
+  .t-duo .rs-side .rs-fact dd { display: block; }
+  .t-duo .rs-side .rs-item-link, .t-duo .rs-side .rs-entry-link { color: #fff; }
+</style>
+</head>
+<body class="{{rs.bodyClass}}">
+<div class="rs-page">
+  <div class="rs-rail" aria-hidden="true"></div>
+  <div class="rs-grid">
+    <main class="rs-main">
+      <header class="rs-header">
+        <h1 class="rs-name">{{person.name}}</h1>
+        {{#if person.headline}}<p class="rs-headline">{{person.headline}}</p>{{/if}}
+        {{#if hasContact}}{{> rs-contact}}{{/if}}
+      </header>
+      {{> rs-sections list=sections.main}}
+    </main>
+    <aside class="rs-side">
+      {{> rs-photo}}
+      {{> rs-sections list=sections.side}}
+    </aside>
+  </div>
+</div>
+{{> rs-locked}}
+</body>
+</html>

@@ -1,0 +1,294 @@
+[
+  {
+    "name": "a fresher still studying: the course ends after today",
+    "now": "2026-11-27T00:00:00.000Z",
+    "input": {
+      "experienceLevel": "FRESHER",
+      "workStatus": "UNEMPLOYED",
+      "education": [{ "degree": "B.Tech", "endDate": "2027-05" }]
+    },
+    "expect": {
+      "stage": "FRESHER",
+      "detail": "STUDENT",
+      "set": true,
+      "conflicts": [],
+      "graduationYear": 2027,
+      "studying": true,
+      "internships": 0,
+      "jobs": 0
+    }
+  },
+  {
+    "name": "a fresher whose work status says student",
+    "now": "2026-11-27T00:00:00.000Z",
+    "input": {
+      "experienceLevel": "FRESHER",
+      "workStatus": "STUDENT",
+      "education": [{ "degree": "B.Com", "endDate": "2025-05" }]
+    },
+    "expect": {
+      "stage": "FRESHER",
+      "detail": "STUDENT",
+      "set": true,
+      "conflicts": [],
+      "graduationYear": 2025,
+      "studying": false,
+      "internships": 0,
+      "jobs": 0
+    }
+  },
+  {
+    "name": "a graduate fresher looking for work",
+    "now": "2026-11-27T00:00:00.000Z",
+    "input": {
+      "experienceLevel": "FRESHER",
+      "workStatus": "UNEMPLOYED",
+      "education": [
+        { "degree": "12th", "endDate": "2020-03" },
+        { "degree": "BBA", "endDate": "2024-06-30" }
+      ]
+    },
+    "expect": {
+      "stage": "FRESHER",
+      "detail": "GRADUATE",
+      "set": true,
+      "conflicts": [],
+      "graduationYear": 2024,
+      "studying": false,
+      "internships": 0,
+      "jobs": 0
+    }
+  },
+  {
+    "name": "a fresher with internships, by type or by title",
+    "now": "2026-11-27T00:00:00.000Z",
+    "input": {
+      "experienceLevel": "FRESHER",
+      "experience": [
+        { "company": "Acme", "role": "Marketing Intern" },
+        { "company": "Beta", "role": "Analyst", "employmentType": "INTERNSHIP" }
+      ]
+    },
+    "expect": {
+      "stage": "FRESHER",
+      "detail": "GRADUATE",
+      "set": true,
+      "conflicts": [],
+      "graduationYear": null,
+      "studying": false,
+      "internships": 2,
+      "jobs": 0
+    }
+  },
+  {
+    "name": "a fresher marked employed",
+    "now": "2026-11-27T00:00:00.000Z",
+    "input": { "experienceLevel": "FRESHER", "workStatus": "EMPLOYED" },
+    "expect": {
+      "stage": "FRESHER",
+      "detail": "GRADUATE",
+      "set": true,
+      "conflicts": ["FRESHER_EMPLOYED"],
+      "graduationYear": null,
+      "studying": false,
+      "internships": 0,
+      "jobs": 0
+    }
+  },
+  {
+    "name": "a fresher with a full-time job",
+    "now": "2026-11-27T00:00:00.000Z",
+    "input": {
+      "experienceLevel": "FRESHER",
+      "workStatus": "EMPLOYED",
+      "experience": [{ "company": "Gamma", "role": "Clerk", "employmentType": "FULL_TIME" }]
+    },
+    "expect": {
+      "stage": "FRESHER",
+      "detail": "GRADUATE",
+      "set": true,
+      "conflicts": ["FRESHER_EMPLOYED", "FRESHER_WITH_JOB"],
+      "graduationYear": null,
+      "studying": false,
+      "internships": 0,
+      "jobs": 1
+    }
+  },
+  {
+    "name": "experienced, with jobs",
+    "now": "2026-11-27T00:00:00.000Z",
+    "input": {
+      "experienceLevel": "MID",
+      "experienceYears": 4,
+      "workStatus": "EMPLOYED",
+      "experience": [{ "company": "Delta", "role": "Analyst", "employmentType": "Full time" }]
+    },
+    "expect": {
+      "stage": "EXPERIENCED",
+      "detail": "EXPERIENCED",
+      "set": true,
+      "conflicts": [],
+      "graduationYear": null,
+      "studying": false,
+      "internships": 0,
+      "jobs": 1
+    }
+  },
+  {
+    "name": "experienced, with years but no jobs listed (not a contradiction: an essential asks)",
+    "now": "2026-11-27T00:00:00.000Z",
+    "input": { "experienceLevel": "ENTRY", "experienceYears": 2, "experience": [] },
+    "expect": {
+      "stage": "EXPERIENCED",
+      "detail": "EXPERIENCED",
+      "set": true,
+      "conflicts": [],
+      "graduationYear": null,
+      "studying": false,
+      "internships": 0,
+      "jobs": 0
+    }
+  },
+  {
+    "name": "experienced, back after a career break",
+    "now": "2026-11-27T00:00:00.000Z",
+    "input": { "experienceLevel": "SENIOR", "experienceYears": 9, "hasCareerBreak": true },
+    "expect": {
+      "stage": "EXPERIENCED",
+      "detail": "RETURNING",
+      "set": true,
+      "conflicts": [],
+      "graduationYear": null,
+      "studying": false,
+      "internships": 0,
+      "jobs": 0
+    }
+  },
+  {
+    "name": "experienced, with only internships and under a year",
+    "now": "2026-11-27T00:00:00.000Z",
+    "input": {
+      "experienceLevel": "ENTRY",
+      "experienceYears": 0.5,
+      "experience": [{ "company": "Eta", "role": "Developer", "employmentType": "Internship" }]
+    },
+    "expect": {
+      "stage": "EXPERIENCED",
+      "detail": "EXPERIENCED",
+      "set": true,
+      "conflicts": ["EXPERIENCED_INTERNSHIPS_ONLY"],
+      "graduationYear": null,
+      "studying": false,
+      "internships": 1,
+      "jobs": 0
+    }
+  },
+  {
+    "name": "no stage chosen, no jobs: read as a fresher",
+    "now": "2026-11-27T00:00:00.000Z",
+    "input": { "experienceLevel": null, "experienceYears": 0 },
+    "expect": {
+      "stage": "FRESHER",
+      "detail": "GRADUATE",
+      "set": false,
+      "conflicts": [],
+      "graduationYear": null,
+      "studying": false,
+      "internships": 0,
+      "jobs": 0
+    }
+  },
+  {
+    "name": "no stage chosen, with a job: read as experienced",
+    "now": "2026-11-27T00:00:00.000Z",
+    "input": {
+      "experience": [{ "company": "Theta", "role": "Sales Executive" }]
+    },
+    "expect": {
+      "stage": "EXPERIENCED",
+      "detail": "EXPERIENCED",
+      "set": false,
+      "conflicts": [],
+      "graduationYear": null,
+      "studying": false,
+      "internships": 0,
+      "jobs": 1
+    }
+  },
+  {
+    "name": "no stage chosen, internships only and under a year: a fresher",
+    "now": "2026-11-27T00:00:00.000Z",
+    "input": {
+      "experienceYears": 0,
+      "experience": [{ "company": "Iota", "role": "Design Intern" }]
+    },
+    "expect": {
+      "stage": "FRESHER",
+      "detail": "GRADUATE",
+      "set": false,
+      "conflicts": [],
+      "graduationYear": null,
+      "studying": false,
+      "internships": 1,
+      "jobs": 0
+    }
+  },
+  {
+    "name": "no stage chosen, internships only but 18 months: experienced",
+    "now": "2026-11-27T00:00:00.000Z",
+    "input": {
+      "totalExperienceMonths": 18,
+      "experience": [{ "company": "Kappa", "role": "Intern" }]
+    },
+    "expect": {
+      "stage": "EXPERIENCED",
+      "detail": "EXPERIENCED",
+      "set": false,
+      "conflicts": [],
+      "graduationYear": null,
+      "studying": false,
+      "internships": 1,
+      "jobs": 0
+    }
+  },
+  {
+    "name": "a year alone ends in June; an ISO time reads its month",
+    "now": "2026-11-27T00:00:00.000Z",
+    "input": {
+      "experienceLevel": "FRESHER",
+      "education": [
+        { "degree": "Diploma", "endDate": "2026" },
+        { "degree": "B.Sc", "endDate": "2027-04-30T00:00:00.000Z" }
+      ]
+    },
+    "expect": {
+      "stage": "FRESHER",
+      "detail": "STUDENT",
+      "set": true,
+      "conflicts": [],
+      "graduationYear": 2027,
+      "studying": true,
+      "internships": 0,
+      "jobs": 0
+    }
+  },
+  {
+    "name": "dates that aren't dates, and entries that aren't entries, are left out",
+    "now": "2026-11-27T00:00:00.000Z",
+    "input": {
+      "experienceLevel": "FRESHER",
+      "education": [{ "endDate": "Present" }, null, "B.Com", { "endDate": "" }],
+      "experience": [null, 7]
+    },
+    "expect": {
+      "stage": "FRESHER",
+      "detail": "GRADUATE",
+      "set": true,
+      "conflicts": [],
+      "graduationYear": null,
+      "studying": false,
+      "internships": 0,
+      "jobs": 0
+    }
+  }
+]

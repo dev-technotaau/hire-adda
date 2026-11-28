@@ -94,17 +94,30 @@ export default function CheckoutPage() {
         // An accepted enterprise offer's plan is hidden from the public lookup:
         // its own route reads it for the quote's company (23 Nov 2026; checkout
         // showed "Plan not found" before)
+        // An offer past its date says so (27 Nov 2026), not "Plan not found"
+        let offerEnded: string | null = null;
         const p =
           (await planService.getByCode(code).catch(() => null)) ??
-          (await quoteService.getOfferPlan(code).catch(() => null));
+          (await quoteService.getOfferPlan(code).catch((err: unknown) => {
+            const e = err as Partial<ApiError> | undefined;
+            if (e?.code === 'OFFER_EXPIRED' || e?.statusCode === 410) {
+              offerEnded = e.message ?? 'This offer has ended.';
+            }
+            return null;
+          }));
         if (!active) return;
         if (!p) {
-          setError('Plan not found');
+          setError(offerEnded ?? 'Plan not found');
           setPhase('error');
           return;
         }
         if (p.requiresQuote) {
-          router.replace('/billing/quote');
+          // Assisted Hiring has its own quote form (27 Nov 2026)
+          router.replace(
+            p.category === 'EMPLOYER_ASSISTED_HIRING'
+              ? '/billing/quote/assisted-hiring'
+              : '/billing/quote',
+          );
           return;
         }
         setPlan(p);

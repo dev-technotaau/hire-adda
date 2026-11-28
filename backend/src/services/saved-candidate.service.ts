@@ -188,9 +188,38 @@ class SavedCandidateService {
       };
     });
 
+    // Anonymous candidates saved after they turned it on: the stand-in on the
+    // candidate and their card (anonymous-profile.service.ts). Saved before:
+    // seen as before.
+    const { hiddenCandidates, maskIdentity } = await import('./anonymous-profile.service');
+    const hidden = await hiddenCandidates(
+      employerId,
+      sanitized.map((s) => s.candidateId)
+    );
+    const shownRows = hidden.size
+      ? sanitized.map((s) => {
+          const h = hidden.get(s.candidateId);
+          if (!h || !s.candidate) return s;
+          const profile = s.candidate.candidateProfile as
+            | Record<string, unknown>
+            | null
+            | undefined;
+          return {
+            ...s,
+            contactUnlocked: false,
+            connect: h.connect,
+            anonymous: { label: h.label },
+            candidate: {
+              ...maskIdentity(s.candidate as unknown as Record<string, unknown>, h.label),
+              candidateProfile: profile ? maskIdentity(profile, h.label) : profile,
+            } as unknown as typeof s.candidate,
+          };
+        })
+      : sanitized;
+
     const totalPages = Math.ceil(total / limit) || 1;
     return {
-      savedCandidates: sanitized,
+      savedCandidates: shownRows,
       total,
       page,
       limit,

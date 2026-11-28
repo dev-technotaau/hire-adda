@@ -62,7 +62,9 @@ export async function generateMetadata({
     title: `${plan.name} — Plan Details`,
     description:
       plan.shortDescription ||
-      `Get the ${plan.name} plan from Hire Adda. ${formatPaise(plan.basePricePaise)}${plan.validityDays ? ` for ${plan.validityDays} days` : ''}.`,
+      (plan.requiresQuote
+        ? `Get the ${plan.name} plan from Hire Adda, priced to your requirement.`
+        : `Get the ${plan.name} plan from Hire Adda. ${formatPaise(plan.basePricePaise)}${plan.validityDays ? ` for ${plan.validityDays} days` : ''}.`),
     url: `/pricing/${slug}`,
   });
 }
@@ -99,7 +101,9 @@ export default async function PlanDetailPage({ params }: { params: Promise<{ slu
       name: `${plan.name} — Hire Adda`,
       description:
         plan.shortDescription ??
-        `${plan.name} plan from Hire Adda — ${formatPaise(plan.basePricePaise)}${plan.validityDays ? ` for ${plan.validityDays} days` : ''}.`,
+        (plan.requiresQuote
+          ? `${plan.name} plan from Hire Adda, priced to your requirement.`
+          : `${plan.name} plan from Hire Adda — ${formatPaise(plan.basePricePaise)}${plan.validityDays ? ` for ${plan.validityDays} days` : ''}.`),
       speakableCssSelectors: ['h1', '[data-speakable]'],
     }),
     breadcrumbSchema([
@@ -107,21 +111,27 @@ export default async function PlanDetailPage({ params }: { params: Promise<{ slu
       { name: 'Pricing', url: '/pricing' },
       { name: plan.name, url: planUrl },
     ]),
-    productSchema({
-      url: planUrl,
-      name: plan.name,
-      description:
-        plan.shortDescription ??
-        `${plan.name} — ${categoryLabel} subscription plan from Hire Adda.`,
-      category: plan.category,
-      sku: plan.code,
-      offers: {
-        pricePaise: plan.basePricePaise,
-        currency: plan.currency,
-        availability: 'https://schema.org/InStock',
-        url: planUrl,
-      },
-    }),
+    // A quote-priced plan has no price to offer (27 Nov 2026: its list price
+    // went out as the Offer, a price nobody pays)
+    ...(plan.requiresQuote
+      ? []
+      : [
+          productSchema({
+            url: planUrl,
+            name: plan.name,
+            description:
+              plan.shortDescription ??
+              `${plan.name} — ${categoryLabel} subscription plan from Hire Adda.`,
+            category: plan.category,
+            sku: plan.code,
+            offers: {
+              pricePaise: plan.basePricePaise,
+              currency: plan.currency,
+              availability: 'https://schema.org/InStock',
+              url: planUrl,
+            },
+          }),
+        ]),
   );
 
   return (
@@ -161,9 +171,9 @@ export default async function PlanDetailPage({ params }: { params: Promise<{ slu
 
             <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:items-baseline sm:gap-4">
               <span className="text-4xl font-extrabold text-[var(--text)] sm:text-5xl">
-                {formatPaise(plan.basePricePaise)}
+                {plan.requiresQuote ? 'Custom pricing' : formatPaise(plan.basePricePaise)}
               </span>
-              {plan.validityDays ? (
+              {plan.validityDays && !plan.requiresQuote ? (
                 <span className="text-base text-[var(--text-secondary)]">
                   / {plan.validityDays} days
                 </span>
@@ -177,10 +187,16 @@ export default async function PlanDetailPage({ params }: { params: Promise<{ slu
 
             {plan.requiresQuote ? (
               <Link
-                href="/billing/quote"
+                href={
+                  plan.category === 'EMPLOYER_ASSISTED_HIRING'
+                    ? '/billing/quote/assisted-hiring'
+                    : '/billing/quote'
+                }
                 className="mt-8 inline-flex items-center gap-2 rounded-lg bg-blue-600 px-6 py-3 text-base font-semibold text-white transition hover:bg-blue-700"
               >
-                Request a Custom Quote
+                {plan.category === 'EMPLOYER_ASSISTED_HIRING'
+                  ? 'Get an Assisted Hiring Quote'
+                  : 'Request a Custom Quote'}
                 <ArrowRight size={18} />
               </Link>
             ) : (

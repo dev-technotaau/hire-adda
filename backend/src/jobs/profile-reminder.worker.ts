@@ -5,6 +5,7 @@ import prisma from '../config/prisma';
 import { notificationService } from '../services/notification.service';
 import { profileCompletionReminder } from '../templates/email/onboarding';
 import { profileCompletionWhatsapp } from '../templates/whatsapp';
+import { getProfileCompleteness } from '../services/profile-completeness';
 
 export async function handleProfileReminder(job: Job) {
   logger.info(`Processing profile completion reminders ${job.id}`);
@@ -50,9 +51,18 @@ export async function handleProfileReminder(job: Job) {
   let sentCount = 0;
   for (const candidate of candidates) {
     try {
-      const progress = candidate.profileCompleteness || 0;
+      // The score as it stands, for their career stage, with the one thing to
+      // do next (27 Nov 2026; services/profile-completeness.ts). A profile the
+      // version-2 score puts at 80% or more isn't reminded.
+      const now = await getProfileCompleteness(candidate.userId);
+      const progress = now.percentage;
+      if (progress >= 80) continue;
+      const nextStep = now.nextSteps[0]?.action ?? null;
       const name = candidate.user.firstName || 'Candidate';
-      const emailTmpl = profileCompletionReminder(name, progress);
+      const emailTmpl = profileCompletionReminder(name, progress, {
+        stage: now.essentials.length ? now.stage.stage : undefined,
+        nextStep,
+      });
 
       const channels: ('in_app' | 'email' | 'whatsapp')[] = ['in_app', 'email'];
       let whatsappOptions;
@@ -73,7 +83,7 @@ export async function handleProfileReminder(job: Job) {
         title: progress > 0 ? 'Complete Your Profile' : 'Set Up Your Profile',
         message:
           progress > 0
-            ? `Your profile is ${progress}% complete. Complete it to get more job matches.`
+            ? `Your profile is ${progress}% complete.${nextStep ? ` Next: ${nextStep}.` : ' Complete it to get more job matches.'}`
             : "You haven't set up your profile yet. Add your skills and experience so employers can find you.",
         type: 'INFO',
         category: 'onboarding',

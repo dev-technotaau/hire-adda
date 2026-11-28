@@ -44,6 +44,7 @@ import type {
   HealthReadyResponse,
 } from '@/types/admin';
 import type { Job } from '@/types/job';
+import type { AnonymousState } from '@/types/anonymous-profile';
 import type { JobReviewQueuePage } from '@/types/job-review';
 import type { FeatureFlags } from '@/types/feature-flag';
 
@@ -772,6 +773,17 @@ export const adminService = {
   ): Promise<ApiResponse<CandidateProfile>> {
     const res = await api.put(`/super-admin/users/${userId}/candidate-profile/full`, data);
     return res.data;
+  },
+
+  /** A candidate's anonymous profile (EP4), as staff set it: no plan needed */
+  async getCandidateAnonymous(userId: string): Promise<AnonymousState> {
+    const res = await api.get(`/super-admin/users/${userId}/candidate-anonymous`);
+    return res.data.data as AnonymousState;
+  },
+
+  async setCandidateAnonymous(userId: string, on: boolean): Promise<AnonymousState> {
+    const res = await api.put(`/super-admin/users/${userId}/candidate-anonymous`, { on });
+    return res.data.data as AnonymousState;
   },
 
   async uploadCandidateResume(

@@ -11,6 +11,8 @@ import {
   ChevronDown,
   Download,
   Eye,
+  EyeOff,
+  Handshake,
   Lock,
   Phone,
   Star,
@@ -52,6 +54,14 @@ import { cn } from '@/lib/utils';
 
 type ContactMode = 'locked' | 'visible';
 
+/** Anonymous (Candidate Premium, EP4): the two views read differently */
+const ANONYMOUS_HINTS: Record<ContactMode, string> = {
+  locked:
+    'You’re anonymous: an employer in the CV database sees your experience, skills, education and city, never your name, photo, current company, contact details or resume. They can ask to connect.',
+  visible:
+    'An employer whose job you applied to, or whose request to connect you accepted: they see you as usual, and your contact once they unlock it.',
+};
+
 const MODES: Array<{ key: ContactMode; label: string; hint: string }> = [
   {
     key: 'locked',
@@ -85,6 +95,9 @@ export default function ProfilePreviewPage() {
   const activeTab: CandidateTabKey = availableTabs.has(requested) ? requested : 'overview';
   const contactLocked = profile?.contactUnlocked === false;
   const activeMode = MODES.find((m) => m.key === mode) ?? MODES[0];
+  const anonymousOn = Boolean(data?.data.preview.anonymousToEmployers);
+  // The stand-in this view shows (locked view while anonymous)
+  const masked = Boolean(profile?.anonymous);
 
   return (
     <DashboardLayout requiredRole={['CANDIDATE']}>
@@ -133,8 +146,30 @@ export default function ProfilePreviewPage() {
               ))}
             </div>
           </div>
-          <p className="text-xs text-[var(--text-muted)] sm:text-sm">{activeMode.hint}</p>
+          <p className="text-xs text-[var(--text-muted)] sm:text-sm">
+            {anonymousOn ? ANONYMOUS_HINTS[mode] : activeMode.hint}
+          </p>
         </div>
+
+        {/* Their anonymous profile (Settings → Privacy) */}
+        {anonymousOn && (
+          <div
+            role="note"
+            className="flex items-start gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm text-[var(--text)] sm:p-4"
+          >
+            <EyeOff className="mt-0.5 h-5 w-5 shrink-0 text-slate-600" aria-hidden="true" />
+            <p className="min-w-0 flex-1">
+              Your anonymous profile is on. Change it in{' '}
+              <Link
+                href={`${ROUTES.CANDIDATE.SETTINGS}?tab=privacy`}
+                className="text-primary font-medium hover:underline"
+              >
+                Settings → Privacy
+              </Link>
+              .
+            </p>
+          </div>
+        )}
 
         {/* Who can open the profile at all */}
         {data?.data.preview.profileVisibility === 'PRIVATE' && (
@@ -212,13 +247,27 @@ export default function ProfilePreviewPage() {
                   <ArrowLeft className="mr-1.5 h-4 w-4" /> Back
                 </Button>
                 <div className="relative flex flex-wrap items-center gap-2">
-                  <Button size="sm" variant="primary" tooltip="Shortlist for a job">
-                    <Star className="mr-1.5 h-4 w-4" /> Shortlist
-                  </Button>
-                  <Button size="sm" variant="outline" tooltip="Select for a job">
-                    <UserCheck className="mr-1.5 h-4 w-4" /> Select
-                  </Button>
-                  {contactLocked && (
+                  {/* Anonymous: employers ask to connect; no shortlist or unlock before */}
+                  {masked ? (
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      className="whitespace-nowrap"
+                      tooltip="Free to ask; you decide"
+                    >
+                      <Handshake className="mr-1.5 h-3.5 w-3.5 flex-none" /> Ask to connect
+                    </Button>
+                  ) : (
+                    <>
+                      <Button size="sm" variant="primary" tooltip="Shortlist for a job">
+                        <Star className="mr-1.5 h-4 w-4" /> Shortlist
+                      </Button>
+                      <Button size="sm" variant="outline" tooltip="Select for a job">
+                        <UserCheck className="mr-1.5 h-4 w-4" /> Select
+                      </Button>
+                    </>
+                  )}
+                  {contactLocked && !masked && (
                     <span>
                       <Button
                         variant="primary"

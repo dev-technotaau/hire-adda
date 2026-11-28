@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+{{> rs-head}}
+<style>
+  /* Metro (premium): a resume made of cards, the way product teams build
+     interfaces. A tinted profile card with the contact details as chips,
+     at-a-glance tiles, pill headings, each role and project a card with an
+     accent edge, and the short lists as tiles two to a row. One column with
+     tiles (tier B: two tiles share a line). */
+  .t-metro .rs-profile { display: flex; align-items: center; gap: 6mm; padding: 6mm 7mm; border-radius: 7pt; background: var(--soft); }
+  .t-metro .rs-profile-text { min-width: 0; flex: 1; }
+  .t-metro .rs-name { font-family: var(--font-head); font-weight: 700; font-size: calc(2.35rem * var(--hk)); line-height: 1.04; letter-spacing: -0.015em; color: var(--text); }
+  .t-metro .rs-headline { margin-top: 0.3em; font-family: var(--font-head); font-weight: 500; font-size: 1.06rem; color: var(--ink); }
+  .t-metro .rs-profile .rs-contact { margin-top: 0.85em; gap: 0.35em 0.4em; font-size: 0.83rem; }
+  .t-metro .rs-profile .rs-contact-item { background: #fff; border-radius: 1em; padding: 0.2em 0.8em; color: var(--text); }
+  .t-metro .rs-photo { width: 27mm; height: 27mm; flex: none; border: 2.4pt solid #fff; }
+
+  .t-metro .rs-glance { display: flex; gap: 2.5mm; margin-top: 3mm; }
+  .t-metro .rs-glance li { flex: 1 1 0; min-width: 0; padding: 0.55em 0.85em; border: 0.8pt solid var(--rule); border-radius: 5pt; }
+  .t-metro .rs-glance-label { display: block; font-size: 0.7rem; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); }
+  .t-metro .rs-glance-value { display: block; margin-top: 0.1em; font-family: var(--font-head); font-weight: 600; color: var(--text); }
+
+  .t-metro .rs-main > .rs-section:first-child { margin-top: calc(var(--sp-section) * 0.9); }
+  .t-metro .rs-h { display: flex; width: max-content; max-width: 100%; padding: 0.32em 0.95em; border-radius: 1em; background: var(--accent); color: var(--on-accent); font-family: var(--font-head); font-weight: 600; font-size: 0.78rem; letter-spacing: 0.05em; text-transform: uppercase; line-height: 1.3; }
+
+  /* Cards: roles, projects, education and volunteering */
+  .t-metro .rs-s-experience .rs-body > .rs-entry,
+  .t-metro .rs-s-experience .rs-group,
+  .t-metro .rs-s-projects .rs-entry,
+  .t-metro .rs-s-education .rs-entry,
+  .t-metro .rs-s-volunteering .rs-item { padding: 0.75em 0.95em; border: 0.8pt solid var(--rule); border-left: 3pt solid var(--accent); border-radius: 4pt; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+  .t-metro .rs-body > * + * { margin-top: calc(var(--sp-entry) * 0.75); }
+  .t-metro .rs-s-volunteering .rs-items > .rs-item + .rs-item { margin-top: calc(var(--sp-entry) * 0.75); }
+  .t-metro .rs-condensed { padding-top: 0.5em !important; padding-bottom: 0.5em !important; border-left-color: var(--tint) !important; }
+  .t-metro .rs-group-roles { padding-left: 0; border-left: 0; }
+  .t-metro .rs-entry-role { padding-top: 0.55em; border-top: 0.6pt dashed var(--rule); }
+  .t-metro .rs-entry-role:first-child { border-top: 0; padding-top: 0.2em; }
+
+  .t-metro .rs-entry-title, .t-metro .rs-group-org { font-family: var(--font-head); font-weight: 600; font-size: calc(1.04rem * var(--hk)); }
+  .t-metro .rs-entry-head .rs-entry-dates, .t-metro .rs-group-meta { font-weight: 600; color: var(--ink); font-size: 0.8rem; }
+  .t-metro .rs-entry-org { font-weight: 600; color: var(--text); }
+  .t-metro .rs-bullets li::before { border-radius: 1.2pt; width: 0.36em; height: 0.36em; }
+
+  /* The short lists: tiles, two to a row */
+  .t-metro .rs-s-certifications .rs-items,
+  .t-metro .rs-s-awards .rs-items,
+  .t-metro .rs-s-courses .rs-items,
+  .t-metro .rs-s-testScores .rs-items,
+  .t-metro .rs-s-memberships .rs-items { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2.4mm; }
+  .t-metro .rs-s-certifications .rs-item,
+  .t-metro .rs-s-awards .rs-item,
+  .t-metro .rs-s-courses .rs-item,
+  .t-metro .rs-s-testScores .rs-item,
+  .t-metro .rs-s-memberships .rs-item { margin-top: 0 !important; padding: 0.55em 0.8em; background: var(--soft); border-radius: 4pt; }
+  .t-metro .rs-item-title { font-family: var(--font-head); font-weight: 600; }
+  .t-metro .rs-score { font-weight: 700; color: var(--ink); }
+
+  /* Facts as label-over-value tiles */
+  .t-metro .rs-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2mm 3mm; }
+  .t-metro .rs-fact + .rs-fact { margin-top: 0; }
+  .t-metro .rs-fact dt { display: block; font-size: 0.7rem; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); }
+  .t-metro .rs-fact dt::after { content: ""; }
+  .t-metro .rs-fact dd { display: block; }
+
+  .t-metro .rs-tags .rs-tag { border-radius: 1em; padding: 0 0.75em; }
+  .t-metro .rs-tool { padding: 0.3em 0; border-bottom: 0.6pt solid var(--rule-soft); }
+  .t-metro .rs-tool + .rs-tool { margin-top: 0; }
+  .t-metro .rs-tool-name { font-weight: 600; }
+  .t-metro .rs-summary { font-size: 1.02rem; }
+</style>
+</head>
+<body class="{{rs.bodyClass}}">
+<div class="rs-page">
+  <header class="rs-profile rs-header">
+    {{> rs-photo}}
+    <div class="rs-profile-text">
+      <h1 class="rs-name">{{person.name}}</h1>
+      {{#if person.headline}}<p class="rs-headline">{{person.headline}}</p>{{/if}}
+      {{#if hasContact}}{{> rs-contact}}{{/if}}
+    </div>
+  </header>
+  {{#if glance.length}}<ul class="rs-glance">{{#each glance}}<li><span class="rs-glance-label">{{label}}</span> <span class="rs-glance-value">{{value}}</span></li>{{/each}}</ul>{{/if}}
+  <main class="rs-main">{{> rs-sections list=sections.main}}</main>
+</div>
+{{> rs-locked}}
+</body>
+</html>

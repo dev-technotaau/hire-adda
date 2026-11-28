@@ -181,6 +181,12 @@ export default function SuperAdminAssistedHiringPage() {
           <div className="max-w-xs text-sm text-[var(--text)]">
             {r.roleTitle ?? <span className="text-[var(--text-muted)]">Role not given yet</span>}
           </div>
+          {(r.rolesCount ?? 1) > 1 && (
+            <div className="max-w-xs text-xs text-[var(--text-secondary)]">
+              {r.rolesCount} roles · {r.vacancies} vacancies
+              {r.roleTitles?.length ? `: ${r.roleTitles.join(', ')}` : ''}
+            </div>
+          )}
           <div className="text-xs text-[var(--text-muted)]">
             {fmtAgo(r.createdAt)}
             {r.source === 'MANUAL' && ' · opened by hand'}
@@ -279,14 +285,22 @@ export default function SuperAdminAssistedHiringPage() {
       header: 'Profiles',
       type: 'number',
       value: (r) => r.matchedCount,
-      exportValue: (r) => `${r.deliveredCount} sent / ${r.matchedCount}`,
+      exportValue: (r) =>
+        `${r.deliveredCount} sent / ${r.matchedCount}${r.profilesCommitted ? ` (${r.profilesCommitted} promised)` : ''}`,
       headerClassName: T.th,
       cellClassName: `${T.td} text-xs whitespace-nowrap`,
       cell: (r) =>
         r.matchedCount === 0 ? (
-          <span className="text-[var(--text-muted)]">—</span>
+          <span className="text-[var(--text-muted)]">
+            {r.profilesCommitted ? `0 / ${r.profilesCommitted} promised` : '—'}
+          </span>
         ) : (
-          `${r.deliveredCount} sent / ${r.matchedCount}`
+          <>
+            {r.deliveredCount} sent / {r.matchedCount}
+            {r.profilesCommitted ? (
+              <span className="block text-[var(--text-muted)]">{r.profilesCommitted} promised</span>
+            ) : null}
+          </>
         ),
     },
     {

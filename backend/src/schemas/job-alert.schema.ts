@@ -18,3 +18,12 @@ export const updateJobAlertSchema = z.object({
     isActive: z.boolean().optional(),
   }),
 });
+
+/** Candidate Premium's stage alerts on (the rest off): services/stage-alerts.service.ts */
+export const setStageAlertsSchema = z.object({
+  body: z
+    .object({
+      on: z.array(z.enum(['WALK_IN', 'NOTICE', 'ELIGIBLE'])).max(3),
+    })
+    .strict(),
+});

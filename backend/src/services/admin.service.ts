@@ -393,6 +393,18 @@ export class AdminService {
         'FILES_NOT_DELETED'
       );
     }
+    // Its resume files too (26 Nov 2026): the profile's, its versions' PDFs and
+    // the ones its applications were sent with, whose links cascade away with
+    // it (resume-file-retention.ts). Same rule: a file left refuses the deletion.
+    const { deleteResumeFilesOf } = await import('./resume-file-retention');
+    const resumes = await deleteResumeFilesOf(userId);
+    if (resumes.failed > 0) {
+      throw new AppError(
+        "Some of this account's resume files couldn't be deleted from storage, so the account was not deleted. Try again in a minute.",
+        503,
+        'FILES_NOT_DELETED'
+      );
+    }
     // Signed out everywhere first, so open tabs are told before the account goes.
     await sessionService.endAllForAccount(userId, 'account_deleted');
     await prisma.user.delete({ where: { id: userId } });
@@ -1663,6 +1675,9 @@ export class AdminService {
         }),
       }),
     ]);
+    // The stored score follows a staff edit too (27 Nov 2026)
+    const { refreshProfileCompletenessLater } = await import('./profile-completeness');
+    refreshProfileCompletenessLater(userId);
 
     return { success: true };
   }

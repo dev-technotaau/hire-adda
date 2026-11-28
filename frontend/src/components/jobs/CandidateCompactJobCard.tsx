@@ -11,6 +11,8 @@
  * is a regression.
  */
 
+import JobEligibilityMarks from '@/components/jobs/JobEligibilityMarks';
+import StageFitNote, { type StageCandidate } from '@/components/jobs/StageFitNote';
 import Link from 'next/link';
 import Image from 'next/image';
 import {
@@ -68,6 +70,8 @@ export interface CandidateCompactJobCardProps {
   onSave: () => void;
   isSaving: boolean;
   candidateSkills?: Set<string>;
+  /** The candidate's years and stage: a note when the job is far above or below them */
+  stageCandidate?: StageCandidate | null;
   userLat?: number;
   userLng?: number;
   isComparing?: boolean;
@@ -90,6 +94,7 @@ export default function CandidateCompactJobCard({
   onSave,
   isSaving,
   candidateSkills,
+  stageCandidate,
   userLat,
   userLng,
   isComparing,
@@ -252,6 +257,10 @@ export default function CandidateCompactJobCard({
             </>
           )}
         </div>
+        {/* The job's level against theirs (STAGE-FEATURES E1, F1) */}
+        <StageFitNote job={job} candidate={stageCandidate} />
+        {/* What it states about who may apply (STAGE-FEATURES H2, H3) */}
+        <JobEligibilityMarks job={job} />
         {/* Skills row */}
         {(job.skillsRequired?.length ?? 0) > 0 && (
           <div className="mt-1 flex flex-wrap items-center gap-1">

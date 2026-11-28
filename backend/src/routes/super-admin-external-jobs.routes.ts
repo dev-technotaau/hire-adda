@@ -559,6 +559,8 @@ router.post(
   ctrl.bulk
 );
 router.get('/warehouse/:id', P('warehouse.view'), validate(idParams), ctrl.getRecord);
+// What live jobs' descriptions said (degrees, batches, notice, walk-ins, pay) and the night walk
+router.get('/requirements', P('warehouse.view'), ctrl.requirementsCoverage);
 router.get(
   '/warehouse/:id/versions',
   P('warehouse.view'),

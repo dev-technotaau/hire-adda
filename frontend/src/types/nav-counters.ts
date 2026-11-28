@@ -40,6 +40,7 @@ export type NavCounterKey =
   // Candidates
   | 'applicationUpdates'
   | 'savedJobsClosingSoon'
+  | 'connectRequestsPending'
   // Employers
   | 'newApplications'
   | 'jobsExpiringSoon'
@@ -172,6 +173,10 @@ export const NAV_COUNTER_META: Record<
   },
   savedJobsClosingSoon: {
     label: (c) => `${n(c, 'saved job', 'saved jobs')} closing within 3 days`,
+    tone: 'attention',
+  },
+  connectRequestsPending: {
+    label: (c) => `${n(c, 'employer', 'employers')} asking to connect`,
     tone: 'attention',
   },
   newApplications: { label: (c) => n(c, 'new application', 'new applications'), tone: 'info' },

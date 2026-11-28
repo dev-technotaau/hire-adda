@@ -24,6 +24,7 @@ import Select from '@/components/ui/Select';
 import Spinner from '@/components/ui/Spinner';
 import BillingNav from '@/components/super-admin/billing/BillingNav';
 import CustomOfferModal from '@/components/super-admin/billing/CustomOfferModal';
+import AssistedHiringOfferModal from '@/components/super-admin/billing/AssistedHiringOfferModal';
 import {
   superAdminBillingService,
   type AdminQuoteOffer,
@@ -38,16 +39,25 @@ import { usePermissions } from '@/hooks/use-permissions';
 import {
   OFFER_STATE_LABELS,
   OFFER_STATE_VARIANTS,
+  QUOTE_KIND_LABELS,
   QUOTE_STATUS_LABELS,
   offerPriceText,
   offerState,
 } from '@/constants/quotes';
+import {
+  EMPLOYMENT_TYPE_LABEL,
+  HIRING_TIMELINE_LABEL,
+  plural,
+  roleDetail,
+  type EmploymentType,
+} from '@/constants/assisted-hiring-roles';
 
 /**
- * A CV Enterprise quote for staff (rebuilt 23 Nov 2026): everything the
- * customer sent, who on the team has it and when it's due, the account behind
- * it, and every offer with what it includes and where it stands. The custom
- * offer opens in a modal (it used to open unseen at the foot of the page).
+ * A quote for staff (rebuilt 23 Nov 2026; Assisted Hiring quotes since 27 Nov
+ * 2026): everything the customer sent (an Assisted Hiring quote: its roles),
+ * who on the team has it and when it's due, the account behind it, and every
+ * offer with what it includes and where it stands. The custom offer opens in
+ * a modal, the kind's own.
  */
 
 // Admins reach this page when granted 'billing.quotes.view'. The role gate must admit
@@ -233,6 +243,9 @@ export default function QuoteDetailPage() {
   const slaBreached = early && Boolean(quote.slaDueAt) && new Date(quote.slaDueAt!) < new Date();
   const staffNotes = quote.metadata?.staffNotes ?? [];
   const offers = quote.offers ?? [];
+  const kind = quote.kind ?? 'CV_ENTERPRISE';
+  const assisted = kind === 'ASSISTED_HIRING';
+  const req = quote.requirements;
 
   return (
     <DashboardLayout requiredRole={ROLE} requiredPermission="billing.quotes.view">
@@ -245,7 +258,7 @@ export default function QuoteDetailPage() {
           <div>
             <h1 className="text-3xl font-bold text-[var(--text)]">{quote.companyName}</h1>
             <p className="mt-1 text-sm text-[var(--text-muted)]">
-              Submitted {when(quote.createdAt)}
+              {QUOTE_KIND_LABELS[kind]} · Submitted {when(quote.createdAt)}
               {quote.userId ? '' : ' · as a guest'}
             </p>
           </div>
@@ -299,24 +312,106 @@ export default function QuoteDetailPage() {
               </div>
             </Card>
 
-            <Card padding="lg">
-              <h2 className="mb-3 text-lg font-semibold text-[var(--text)]">What they need</h2>
-              <div className="space-y-1.5 text-sm">
-                {quote.requiredCvCount != null && (
-                  <Row k="CV access" v={`${quote.requiredCvCount.toLocaleString('en-IN')} CVs`} />
+            {assisted ? (
+              <Card padding="lg">
+                <h2 className="mb-3 text-lg font-semibold text-[var(--text)]">
+                  The roles they are hiring for
+                </h2>
+                <div className="space-y-1.5 text-sm">
+                  <Row
+                    k="In all"
+                    v={`${plural(quote.rolesCount ?? req?.roles.length ?? 0, 'role')}, ${plural(quote.totalVacancies ?? 0, 'vacancy', 'vacancies')}`}
+                  />
+                  {req && <Row k="Hiring" v={HIRING_TIMELINE_LABEL[req.hiringTimeline]} />}
+                  {req?.industry && <Row k="Industry" v={req.industry} />}
+                  {req?.companyCity && <Row k="City" v={req.companyCity} />}
+                  {req?.companyWebsite && <Row k="Website" v={req.companyWebsite} />}
+                  {quote.budgetRange && <Row k="Budget" v={quote.budgetRange} />}
+                </div>
+                {req && req.roles.length > 0 && (
+                  <ul className="mt-4 divide-y divide-[var(--border)] rounded-lg border border-[var(--border)]">
+                    {req.roles.map((r, i) => (
+                      <li key={`${r.title}-${i}`} className="p-3 text-sm">
+                        <div className="flex flex-wrap items-baseline justify-between gap-2">
+                          <span className="font-semibold text-[var(--text)]">{r.title}</span>
+                          <span className="text-[var(--text-secondary)]">
+                            {plural(r.vacancies, 'vacancy', 'vacancies')}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 text-xs text-[var(--text-muted)]">
+                          {[
+                            roleDetail(r, { allLocations: true }),
+                            r.employmentType
+                              ? EMPLOYMENT_TYPE_LABEL[r.employmentType as EmploymentType]
+                              : null,
+                            r.experienceMin !== undefined || r.experienceMax !== undefined
+                              ? `${r.experienceMin ?? 0}–${r.experienceMax ?? '…'} years`
+                              : null,
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </p>
+                        {r.skills.length > 0 && (
+                          <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                            {r.skills.join(', ')}
+                          </p>
+                        )}
+                        {r.notes && (
+                          <p className="mt-1 text-xs whitespace-pre-line text-[var(--text-secondary)] italic">
+                            {r.notes}
+                          </p>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
                 )}
-                {quote.validityDays != null && (
-                  <Row k="Validity" v={`${quote.validityDays} days`} />
-                )}
-                {quote.expectedSeats != null && (
-                  <Row k="Recruiter seats" v={String(quote.expectedSeats)} />
-                )}
-                {quote.budgetRange && <Row k="Budget" v={quote.budgetRange} />}
-              </div>
-              <TextBlock label="Roles they're hiring for" text={quote.hiringNeed} />
-              <TextBlock label="Current ATS / tools" text={quote.currentToolStack} />
-              <TextBlock label="Anything else" text={quote.additionalNotes} />
-            </Card>
+                <TextBlock label="Anything else" text={quote.additionalNotes} />
+              </Card>
+            ) : (
+              <Card padding="lg">
+                <h2 className="mb-3 text-lg font-semibold text-[var(--text)]">What they need</h2>
+                <div className="space-y-1.5 text-sm">
+                  {quote.requiredCvCount != null && (
+                    <Row k="CV access" v={`${quote.requiredCvCount.toLocaleString('en-IN')} CVs`} />
+                  )}
+                  {quote.validityDays != null && (
+                    <Row k="Validity" v={`${quote.validityDays} days`} />
+                  )}
+                  {quote.expectedSeats != null && (
+                    <Row k="Recruiter seats" v={String(quote.expectedSeats)} />
+                  )}
+                  {quote.budgetRange && <Row k="Budget" v={quote.budgetRange} />}
+                </div>
+                <TextBlock label="Roles they're hiring for" text={quote.hiringNeed} />
+                <TextBlock label="Current ATS / tools" text={quote.currentToolStack} />
+                <TextBlock label="Anything else" text={quote.additionalNotes} />
+              </Card>
+            )}
+
+            {/* The Assisted Hiring requests its paid offers opened */}
+            {assisted && (quote.assistedHiringRequests?.length ?? 0) > 0 && (
+              <Card padding="lg">
+                <h2 className="mb-3 text-lg font-semibold text-[var(--text)]">
+                  Assisted Hiring request
+                </h2>
+                <ul className="space-y-2 text-sm">
+                  {quote.assistedHiringRequests!.map((r) => (
+                    <li key={r.id} className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[var(--text-secondary)]">
+                        Opened {day(r.createdAt)} · {r.status.replace(/_/g, ' ').toLowerCase()}
+                        {r.expiresAt ? ` · runs until ${day(r.expiresAt)}` : ''}
+                      </span>
+                      <Link
+                        href={`/super-admin/assisted-hiring/${r.id}`}
+                        className="text-primary inline-flex items-center gap-1 hover:underline"
+                      >
+                        Open the workspace <ExternalLink className="h-3.5 w-3.5" />
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </Card>
+            )}
 
             {offers.length > 0 && (
               <Card padding="lg">
@@ -469,16 +564,26 @@ export default function QuoteDetailPage() {
         </div>
       </div>
 
-      {showOffer && (
-        <CustomOfferModal
-          quote={quote}
-          onClose={() => setShowOffer(false)}
-          onSent={() => {
-            setShowOffer(false);
-            void load();
-          }}
-        />
-      )}
+      {showOffer &&
+        (assisted ? (
+          <AssistedHiringOfferModal
+            quote={quote}
+            onClose={() => setShowOffer(false)}
+            onSent={() => {
+              setShowOffer(false);
+              void load();
+            }}
+          />
+        ) : (
+          <CustomOfferModal
+            quote={quote}
+            onClose={() => setShowOffer(false)}
+            onSent={() => {
+              setShowOffer(false);
+              void load();
+            }}
+          />
+        ))}
     </DashboardLayout>
   );
 }
@@ -514,14 +619,42 @@ function OfferItem({
           <p className="font-semibold text-[var(--text)]">
             {offerPriceText(offer, (p) => formatPaise(p))}
           </p>
-          <p className="mt-0.5 text-sm text-[var(--text-secondary)]">
-            {offer.cvUnlocksUnlimited
-              ? 'Unlimited CV unlocks'
-              : `${offer.cvUnlocks.toLocaleString('en-IN')} CV unlocks`}
-            {' · '}
-            {searchQuotaText(offer.searchResults)} · {offer.validityDays} days · {offer.seats}{' '}
-            {offer.seats === 1 ? 'seat' : 'seats'}
-          </p>
+          {offer.hiringRoles && offer.hiringRoles.length > 0 ? (
+            <>
+              <p className="mt-0.5 text-sm text-[var(--text-secondary)]">
+                {plural(offer.hiringRoles.length, 'role')} ·{' '}
+                {plural(
+                  offer.hiringRoles.reduce((n, r) => n + r.vacancies, 0),
+                  'vacancy',
+                  'vacancies',
+                )}{' '}
+                ·{' '}
+                {plural(
+                  offer.hiringRoles.reduce((n, r) => n + r.profilesCommitted, 0),
+                  'candidate',
+                )}{' '}
+                · {offer.validityDays} days
+              </p>
+              <ul className="mt-1 space-y-0.5 text-xs text-[var(--text-muted)]">
+                {offer.hiringRoles.map((r, i) => (
+                  <li key={`${r.title}-${i}`}>
+                    {r.title}: {plural(r.vacancies, 'vacancy', 'vacancies')},{' '}
+                    {plural(r.profilesCommitted, 'candidate')}
+                    {roleDetail(r) ? ` (${roleDetail(r)})` : ''}
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : (
+            <p className="mt-0.5 text-sm text-[var(--text-secondary)]">
+              {offer.cvUnlocksUnlimited
+                ? 'Unlimited CV unlocks'
+                : `${offer.cvUnlocks.toLocaleString('en-IN')} CV unlocks`}
+              {' · '}
+              {searchQuotaText(offer.searchResults)} · {offer.validityDays} days · {offer.seats}{' '}
+              {offer.seats === 1 ? 'seat' : 'seats'}
+            </p>
+          )}
           {left.length > 0 && (
             <p className="mt-0.5 text-xs text-[var(--text-muted)]">Without {left.join(', ')}</p>
           )}
@@ -531,6 +664,11 @@ function OfferItem({
             {offer.expiresAt && ` · offer valid until ${day(offer.expiresAt)}`}
             {offer.plan?.code && ` · plan ${offer.plan.code}`}
           </p>
+          {state === 'expired' && meta.expiredAt && (
+            <p className="mt-1 text-xs text-[var(--text-muted)]">
+              Ended unpaid at its expiry, {day(meta.expiredAt)}
+            </p>
+          )}
           {state === 'withdrawn' && (
             <p className="mt-1 text-xs text-[var(--text-muted)]">
               Withdrawn {meta.withdrawnAt ? day(meta.withdrawnAt) : ''}
@@ -643,11 +781,12 @@ function AccountCard({
         <div className="space-y-2 text-sm">
           <p className="text-[var(--text-secondary)]">
             Sent as a guest: no account yet. It links on its own when they sign up with{' '}
-            <strong>{quote.email}</strong>.
+            <strong>{quote.email}</strong>, or verify the phone on it. Offers are emailed to them.
           </p>
           {quote.matchingAccount && (
             <p className="text-xs text-[var(--text-muted)]">
-              An employer account already uses this email: {personName(quote.matchingAccount)}.
+              An employer account matches its email or verified phone:{' '}
+              {personName(quote.matchingAccount)} ({quote.matchingAccount.email}).
             </p>
           )}
           {canLink && (

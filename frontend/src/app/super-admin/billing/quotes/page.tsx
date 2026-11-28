@@ -2,14 +2,25 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { ChevronRight, Building2, Clock, AlertCircle, CheckCircle2 } from 'lucide-react';
+import {
+  ChevronRight,
+  Building2,
+  Clock,
+  AlertCircle,
+  CheckCircle2,
+  Handshake,
+  Search,
+} from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import Card from '@/components/ui/Card';
 import Select from '@/components/ui/Select';
+import Input from '@/components/ui/Input';
+import { useDebounced } from '@/components/super-admin/external-jobs/ui';
 import Spinner from '@/components/ui/Spinner';
 import Pagination from '@/components/ui/Pagination';
 import BillingNav from '@/components/super-admin/billing/BillingNav';
-import { QUOTE_STATUS_LABELS } from '@/constants/quotes';
+import { QUOTE_KIND_LABELS, QUOTE_STATUS_LABELS } from '@/constants/quotes';
+import { plural } from '@/constants/assisted-hiring-roles';
 import { useUrlNumber, useUrlPageSize, useUrlParam } from '@/hooks/use-url-state';
 import {
   superAdminBillingService,
@@ -33,6 +44,8 @@ const TONE: Record<Status, string> = {
   WITHDRAWN: 'bg-[var(--bg-secondary)] text-[var(--text-muted)]',
 };
 const STATUS_VALUES = ['', ...Object.keys(TONE)] as Array<Status | ''>;
+type Kind = NonNullable<AdminQuoteRow['kind']>;
+const KIND_VALUES: Array<Kind | ''> = ['', 'CV_ENTERPRISE', 'ASSISTED_HIRING'];
 
 export default function SuperAdminQuotes() {
   const [items, setItems] = useState<AdminQuoteRow[]>([]);
@@ -41,6 +54,11 @@ export default function SuperAdminQuotes() {
   // The filter and page live in the address, so a reload or coming back from
   // a quote keeps them
   const [status, setStatus] = useUrlParam<Status | ''>('status', '', STATUS_VALUES);
+  // CV Enterprise or Assisted Hiring (27 Nov 2026)
+  const [kind, setKind] = useUrlParam<Kind | ''>('kind', '', KIND_VALUES);
+  // Company, contact, email, or what they hire for (27 Nov 2026)
+  const [typed, setTyped] = useState('');
+  const q = useDebounced(typed.trim());
   const [page, setPage] = useUrlNumber('page', 1);
   const [limit, setLimit] = useUrlPageSize('size', 20);
   const [total, setTotal] = useState(0);
@@ -53,6 +71,8 @@ export default function SuperAdminQuotes() {
     try {
       const res = await superAdminBillingService.listQuotesAdmin({
         status: (status || undefined) as Status | undefined,
+        kind: (kind || undefined) as Kind | undefined,
+        search: q || undefined,
         page,
         limit,
       });
@@ -66,16 +86,55 @@ export default function SuperAdminQuotes() {
   }
   useEffect(() => {
     void load();
-  }, [status, page, limit]);
+  }, [status, kind, q, page, limit]);
 
   return (
     <DashboardLayout requiredRole={ROLE} requiredPermission="billing.quotes.view">
       <div className="mx-auto max-w-7xl px-6 py-8">
         <BillingNav active="quotes" />
-        <h1 className="mt-6 mb-4 text-3xl font-bold text-[var(--text)]">CV Enterprise quotes</h1>
+        <h1 className="mt-6 mb-4 text-3xl font-bold text-[var(--text)]">
+          {kind ? `${QUOTE_KIND_LABELS[kind]} quotes` : 'Quotes'}
+        </h1>
 
         <Card padding="md" className="mb-4">
-          <div className="flex gap-3">
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="w-full sm:w-72">
+              <label htmlFor="quote-search" className="text-xs text-[var(--text-muted)]">
+                Search
+              </label>
+              <Input
+                id="quote-search"
+                type="search"
+                className="mt-1"
+                value={typed}
+                onChange={(e) => {
+                  setTyped(e.target.value);
+                  setPage(1);
+                }}
+                placeholder="Company, contact, email or role"
+                leftIcon={<Search className="h-4 w-4" />}
+              />
+            </div>
+            <div>
+              <label htmlFor="quote-kind" className="text-xs text-[var(--text-muted)]">
+                For
+              </label>
+              <Select
+                id="quote-kind"
+                value={kind}
+                onChange={(val) => {
+                  setKind(val as Kind | '');
+                  setPage(1);
+                }}
+                options={[
+                  { value: '', label: 'Both' },
+                  { value: 'CV_ENTERPRISE', label: 'CV Enterprise' },
+                  { value: 'ASSISTED_HIRING', label: 'Assisted Hiring' },
+                ]}
+                clearable={false}
+                className="mt-1 w-44"
+              />
+            </div>
             <div>
               <label htmlFor="quote-status" className="text-xs text-[var(--text-muted)]">
                 Status
@@ -131,15 +190,24 @@ export default function SuperAdminQuotes() {
                             slaBreached ? 'bg-red-100 text-red-700' : 'bg-primary/10 text-primary'
                           }`}
                         >
-                          <Building2 className="h-5 w-5" />
+                          {q.kind === 'ASSISTED_HIRING' ? (
+                            <Handshake className="h-5 w-5" />
+                          ) : (
+                            <Building2 className="h-5 w-5" />
+                          )}
                         </div>
                         <div className="min-w-0">
                           <p className="truncate font-semibold text-[var(--text)]">
                             {q.companyName}
                           </p>
                           <p className="text-xs text-[var(--text-muted)]">
-                            {q.contactPerson} · {q.email}
-                            {q.requiredCvCount && ` · ${q.requiredCvCount} CVs`}
+                            {QUOTE_KIND_LABELS[q.kind ?? 'CV_ENTERPRISE']} · {q.contactPerson} ·{' '}
+                            {q.email}
+                            {q.kind === 'ASSISTED_HIRING' && q.rolesCount
+                              ? ` · ${plural(q.rolesCount, 'role')}, ${plural(q.totalVacancies ?? 0, 'vacancy', 'vacancies')}`
+                              : q.requiredCvCount
+                                ? ` · ${q.requiredCvCount} CVs`
+                                : ''}
                             {q.budgetRange && ` · ${q.budgetRange}`}
                           </p>
                           {q.slaDueAt && q.status === 'NEW' && (
@@ -184,7 +252,7 @@ export default function SuperAdminQuotes() {
             })}
             {items.length === 0 && (
               <Card padding="lg" className="text-center text-sm text-[var(--text-muted)]">
-                No quote requests yet.
+                {q || status || kind ? 'No quote matches.' : 'No quote requests yet.'}
               </Card>
             )}
             {total > 0 && (

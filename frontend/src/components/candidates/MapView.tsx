@@ -1,5 +1,6 @@
 'use client';
 
+import { fresherShort } from '@/lib/career-stage';
 import { useMemo, useState, useCallback, useEffect, useRef } from 'react';
 import { MapContainer, TileLayer, Marker, Popup, useMap, useMapEvents } from 'react-leaflet';
 import L from 'leaflet';
@@ -215,7 +216,7 @@ export default function CandidateMapView({
                 )}
                 {candidate.experienceYears !== undefined && (
                   <p className="text-xs text-[var(--text-muted)]">
-                    {candidate.experienceYears} years exp
+                    {fresherShort(candidate) ?? `${candidate.experienceYears} years exp`}
                   </p>
                 )}
                 <div className="flex items-center justify-between gap-2 pt-1">

@@ -1,5 +1,6 @@
 'use client';
 
+import { fresherLine } from '@/lib/career-stage';
 import { useState } from 'react';
 import Link from 'next/link';
 import { useParams, notFound } from 'next/navigation';
@@ -259,10 +260,11 @@ export default function EmployerApplicationDetailPage() {
                             )}
                           </>
                         )}
-                        {candidate.experienceYears > 0 && (
+                        {(fresherLine(candidate) || candidate.experienceYears > 0) && (
                           <span className="flex items-center gap-1">
                             <Briefcase className="h-3.5 w-3.5" />
-                            {candidate.experienceYears} years experience
+                            {fresherLine(candidate) ??
+                              `${candidate.experienceYears} years experience`}
                           </span>
                         )}
                         {candidate.currentRole && candidate.currentCompany && (

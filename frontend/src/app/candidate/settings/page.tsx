@@ -3,6 +3,7 @@
 import OtpInput from '@/components/auth/OtpInput';
 import BackupCodes from '@/components/auth/BackupCodes';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import AnonymousProfileCard from '@/components/candidate/AnonymousProfileCard';
 import BrandIcon from '@/components/common/BrandIcon';
 import WhatsappOptInToggle from '@/components/common/WhatsappOptInToggle';
 import Button from '@/components/ui/Button';
@@ -2335,6 +2336,9 @@ function PrivacyTab() {
           ))}
         </div>
       </Card>
+
+      {/* Anonymous profile (Candidate Premium; STAGE-FEATURES EP4): saves on its own */}
+      <AnonymousProfileCard />
 
       {/* Resume Visibility */}
       <Card variant="bordered">

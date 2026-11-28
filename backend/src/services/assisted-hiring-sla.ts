@@ -22,7 +22,12 @@
  * clears its due-soon and overdue markers; moving the call clears the
  * reminder.
  */
-import { AssistedHiringActor, AssistedHiringStatus, OrderStatus } from '@prisma/client';
+import {
+  AssistedHiringActor,
+  AssistedHiringStatus,
+  OrderStatus,
+  PlanCategory,
+} from '@prisma/client';
 import { prisma } from '../config/prisma';
 import logger from '../config/logger';
 import { getAssistedHiringSettings } from './assisted-hiring-settings.service';
@@ -140,7 +145,9 @@ export async function runAssistedHiringSweep(): Promise<Record<string, number>> 
   const orphans = await prisma.order.findMany({
     where: {
       status: { in: [OrderStatus.PAID, OrderStatus.PARTIALLY_REFUNDED] },
-      plan: { code: 'ASSIST_HIRING' },
+      // Any Assisted Hiring plan (27 Nov 2026): the fixed one, and each
+      // accepted offer's own plan
+      plan: { category: PlanCategory.EMPLOYER_ASSISTED_HIRING },
       assistedHiringRequest: { is: null },
       // Older than the payment hook's own attempt, within a month of payment
       paidAt: { gte: hoursAgo(30 * 24), lte: new Date(Date.now() - 5 * 60_000) },
@@ -233,7 +240,7 @@ export async function runAssistedHiringSweep(): Promise<Record<string, number>> 
       req,
       'Due soon',
       req.deliveryCount > 0
-        ? `The engagement ends ${shortDate(req.expiresAt!)} IST and the extra profiles the company asked for aren't delivered yet.`
+        ? `The engagement ends ${shortDate(req.expiresAt!)} IST and not every role has its candidates yet (or the extra ones asked for).`
         : `The engagement ends ${shortDate(req.expiresAt!)} IST and nothing has been delivered yet.`,
       'warning'
     );
@@ -253,7 +260,7 @@ export async function runAssistedHiringSweep(): Promise<Record<string, number>> 
       req,
       'Overdue',
       req.deliveryCount > 0
-        ? `The engagement ended ${shortDate(req.expiresAt!)} IST before the extra profiles the company asked for were delivered. Deliver them, extend it with a reason, or mark it completed.`
+        ? `The engagement ended ${shortDate(req.expiresAt!)} IST before every role had its candidates (or the extra ones asked for). Deliver the rest, extend it with a reason, or mark it completed.`
         : `The engagement ended ${shortDate(req.expiresAt!)} IST without a delivery. Deliver, extend it with a reason, or cancel it.`,
       'danger'
     );
@@ -337,6 +344,8 @@ export async function runAssistedHiringSweep(): Promise<Record<string, number>> 
       briefNudgeSentAt: null,
       createdAt: { lt: hoursAgo(settings.automation.briefNudgeHours) },
     },
+    // Roles still without a brief, for the wording (27 Nov 2026)
+    include: { _count: { select: { roles: { where: { briefSubmittedAt: null } } } } },
     take: BATCH,
   });
   if (briefs.length) {
@@ -344,15 +353,21 @@ export async function runAssistedHiringSweep(): Promise<Record<string, number>> 
     for (const req of briefs) {
       if (!(await mark(req.id, 'briefNudgeSentAt'))) continue;
       const reference = req.reference ?? req.id.slice(0, 8);
+      const rolesMissing = req._count.roles;
       await tellEmployerTeam(req, {
-        title: 'Tell us about the role',
-        message: `${reference}: a few lines on the role gets your specialist going.`,
+        title:
+          rolesMissing > 1 ? `Tell us about your ${rolesMissing} roles` : 'Tell us about the role',
+        message:
+          rolesMissing > 1
+            ? `${reference}: a few lines on each role gets your specialist going.`
+            : `${reference}: a few lines on the role gets your specialist going.`,
         email: (p) =>
           assistedHiringBriefNudgeEmail({
             name: p.firstName ?? 'there',
             reference,
             expiresAt: req.expiresAt,
             requestUrl: requestUrl(req.id),
+            rolesMissing,
           }),
         // The paid service waits on this: WhatsApp too (11 Nov 2026)
         whatsapp: async () => {

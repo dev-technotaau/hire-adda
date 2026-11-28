@@ -47,7 +47,7 @@ const ENDPOINTS: Array<[string, string]> = [
   ['GET /applications/{id}', 'One application. Scope applications:read.'],
   [
     'GET /applications/{id}/cv',
-    'A download link for the application’s CV, valid 5 minutes. Scope applications:read.',
+    'A download link for the application’s CV, valid 5 minutes. The CV carries your company’s name and a reference at the foot of its pages. Scope applications:read.',
   ],
 ];
 
@@ -237,6 +237,12 @@ export default function IntegrationsApiDocsPage() {
               minutes: fetch the file right away. The CV links inside webhook messages (
               <code>cv.url</code>) work for 7 days without a key, and lead to the same download.
               Either way we check, at that moment, that your company may still see the CV.
+            </p>
+            <p>
+              Every CV your company downloads, here or in the dashboard, carries a line at the foot
+              of its pages: “Downloaded via Hire Adda by your company · the date · Ref
+              HA-XXXX-XXXX”. The reference is that download, so a CV passed on outside your company
+              can be traced back to it.
             </p>
             <Code>{`{ "success": true, "data": { "url": "https://…", "expiresAt": "2026-11-11T06:07:12.000Z" } }`}</Code>
           </Section>

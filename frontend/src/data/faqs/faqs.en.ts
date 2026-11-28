@@ -294,7 +294,7 @@ export const FAQS_EN: FaqEntry[] = [
     ],
     question: 'What does Candidate Premium (₹199) include?',
     answer:
-      "Candidate Premium is ₹199 (one-time) for 30 days. It adds matching that understands you: a Match Coach on every job (each requirement checked against your profile, what holds your match down, the steps that would raise it with the score each reaches, whether to apply, and a ready application note), jobs one step from a good match, skill gaps for your target role, your priorities in every list, search by match and by the jobs you qualify for, and how your match compares among a job's applicants. You hear first: jobs that fit you 70% or more reach you instantly in the app, by push, email and WhatsApp (up to 3 a day, quiet hours respected). You're seen first: top visibility in recruiter searches, ahead of equal fits on employers' lists, a 7-day Profile Boost and the Verified Badge (once your ID is verified). You stand out with AI Resume Premium (4 premium templates) and 5 AI resume parses a month, and you can talk to the people hiring: the recruiter's contact once you're shortlisted, Call or WhatsApp HR on jobs that offer it, and priority WhatsApp support (chat at +91 80540 50551).",
+      "Candidate Premium is ₹199 (one-time) for 30 days. It adds matching that understands you: a Match Coach on every job (each requirement checked against your profile, what holds your match down, the steps that would raise it with the score each reaches, whether to apply, and a ready application note), jobs one step from a good match, skill gaps for your target role, your priorities in every list, search by match and by the jobs you qualify for, and how your match compares among a job's applicants. You hear first: jobs that fit you 70% or more reach you instantly in the app, by push, email and WhatsApp (up to 3 a day, quiet hours respected). You're seen first: top visibility in recruiter searches, ahead of equal fits on employers' lists, a 7-day Profile Boost and the Verified Badge (once your ID is verified). You stand out with the Premium Resume Builder (all 15 templates and full design control) and 5 AI resume parses a month, and you can talk to the people hiring: the recruiter's contact once you're shortlisted, Call or WhatsApp HR on jobs that offer it, and priority WhatsApp support (chat at +91 80540 50551).",
   },
   {
     id: 'whatsapp-support-channel',
@@ -318,7 +318,7 @@ export const FAQS_EN: FaqEntry[] = [
     ],
     question: 'How do I contact WhatsApp support?',
     answer:
-      'Plans that include WhatsApp Support — Candidate Premium (₹199), Employer Standard (₹499), Employer Premium (₹999), CV Pro (₹3999), Assisted Hiring (₹1499), and Vendor Connect (₹499 every 15 days) — get access to our dedicated WhatsApp support number: +91 80540 50551 (https://wa.me/918054050551). Available Mon-Sat, 9 AM – 9 PM IST. Premium / Priority tiers receive faster responses (typically within 30 minutes); standard tier replies within a few hours. The number is surfaced on your dashboard once you subscribe.',
+      'Plans that include WhatsApp Support — Candidate Premium (₹199), Employer Standard (₹499), Employer Premium (₹999), CV Pro (₹3999), Assisted Hiring (priced per quote), and Vendor Connect (₹499 every 15 days) — get access to our dedicated WhatsApp support number: +91 80540 50551 (https://wa.me/918054050551). Available Mon-Sat, 9 AM – 9 PM IST. Premium / Priority tiers receive faster responses (typically within 30 minutes); standard tier replies within a few hours. The number is surfaced on your dashboard once you subscribe.',
   },
   {
     id: 'candidate-applications-track',
@@ -378,7 +378,7 @@ export const FAQS_EN: FaqEntry[] = [
     keywords: ['resume template', 'cv template', 'paid template', 'design', 'format'],
     question: 'What resume templates does Candidate Premium include?',
     answer:
-      "Premium unlocks 4 premium templates beyond the free Classic one: Modern, Executive, Minimal and Tech. Each template lays out your existing profile data automatically, so there's no retyping. You can preview all 5 (1 free + 4 premium) before buying; non-premium users see a watermark on premium previews.",
+      "The Resume Builder has 15 templates: Classic and Slate are free, and Premium unlocks the other 13: Executive, Modern, Minimal, Tech, Horizon, Duo, Campus, Studio, Chronicle, Scholar, Metro, Vertex and Prestige. Every template lays out your existing profile automatically, so there's no retyping, and you see your own resume in a live preview. Free gives you 8 colours, 3 font pairings and control over spacing, page size, how much of a long profile prints (down to one page), page numbers, your photo, contact details and sections; Premium adds any colour, every font pairing, fine-tuned spacing, sidebar layouts, skill bars, hiding single entries, a title and summary for each resume, and up to 5 saved versions. You can try every Premium template and option in the preview first; downloading a PDF that uses them needs Premium.",
   },
   {
     id: 'candidate-saved-jobs',
@@ -523,9 +523,9 @@ export const FAQS_EN: FaqEntry[] = [
     audiences: ['employer'],
     pageContexts: ['pricing-employer', 'dashboard-employer'],
     keywords: ['assisted hiring', 'sourcing', 'fully managed', 'do it for me'],
-    question: 'How does Assisted Hiring (₹1499) work?',
+    question: 'How does Assisted Hiring work, and what does it cost?',
     answer:
-      'Pay ₹1499 → our specialist calls you within one business day to scope the role → we source 4–5 matching CVs and email them to you within 7 days. You contact and interview the candidates yourself; we do the matching legwork. Each plan covers one job role. Track progress on Dashboard → Assisted Hiring with status updates from Pending → Call Scheduled → Sourcing → Delivered.',
+      'Assisted Hiring is priced to your requirement. Tell us the roles you are hiring for on the quote form (Pricing → Assisted Hiring → Get a quote): for each role, its vacancies, level and salary band, where and how the person works, and when you need people. A specialist sends you a custom offer, usually within 24 hours, with the price and the matched candidates promised for each role (typically 3 per vacancy, at least 5 a role). Accept it and pay before the date on the offer, then brief each role and pick times for a call. We source and screen candidates from Hire Adda and beyond, and deliver them on Hire Adda in batches: view and download each CV, give feedback, export them all as a spreadsheet or the CVs as one ZIP, and ask once per role for more. No job post is needed. The service runs 5 days from payment by default, and your specialist can extend it. Track everything on Dashboard → Assisted Hiring.',
   },
   {
     id: 'employer-urgent-badge',

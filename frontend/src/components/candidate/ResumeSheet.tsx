@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
+import type { ResumeShot } from '@/types/resume-builder';
 
 /** A4 at 96 dpi, the size the resume templates are designed for */
 const PAGE_WIDTH = 794;
@@ -9,7 +10,12 @@ const PAGE_HEIGHT = 1123;
 
 interface Props {
   /** The resume as HTML (a template rendered by the server) */
-  html: string;
+  html?: string | null;
+  /**
+   * Or a picture of it: how a Premium design reaches a candidate without
+   * Premium (the server draws it, with the "Premium preview" mark)
+   */
+  image?: ResumeShot | null;
   /** Read by screen readers */
   title: string;
   /**
@@ -27,10 +33,11 @@ interface Props {
  *
  * The HTML goes in a sandboxed frame with scripts off (the templates have
  * none), so nothing in it can run or reach the page. Same-origin only so the
- * frame's height can be read for the full view.
+ * frame's height can be read for the full view. A picture is shown as it is.
  */
 export default function ResumeSheet({
   html,
+  image,
   title,
   mode = 'page',
   cropHeight = PAGE_HEIGHT,
@@ -56,8 +63,10 @@ export default function ResumeSheet({
     if (h > 0) setContentHeight(Math.max(PAGE_HEIGHT, h));
   };
 
-  const scale = width > 0 ? width / PAGE_WIDTH : 0;
-  const frameHeight = mode === 'full' ? contentHeight : cropHeight;
+  const pageWidth = image?.width ?? PAGE_WIDTH;
+  const scale = width > 0 ? width / pageWidth : 0;
+  const fullHeight = image ? Math.max(PAGE_HEIGHT, image.height) : contentHeight;
+  const frameHeight = mode === 'full' ? fullHeight : cropHeight;
 
   return (
     <div
@@ -65,10 +74,21 @@ export default function ResumeSheet({
       className={cn('relative w-full overflow-hidden bg-white', className)}
       style={{
         height: scale ? frameHeight * scale : undefined,
-        aspectRatio: scale ? undefined : `${PAGE_WIDTH} / ${frameHeight}`,
+        aspectRatio: scale ? undefined : `${pageWidth} / ${frameHeight}`,
       }}
     >
-      {scale > 0 && (
+      {scale > 0 && image ? (
+        // A data: URI drawn by the server (next/image adds nothing here)
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={image.src}
+          alt={mode === 'page' ? '' : title}
+          aria-hidden={mode === 'page' ? true : undefined}
+          draggable={false}
+          className="pointer-events-none absolute top-0 left-0 max-w-none select-none"
+          style={{ width: image.width * scale, height: image.height * scale }}
+        />
+      ) : scale > 0 && html ? (
         <iframe
           ref={frameRef}
           title={title}
@@ -85,7 +105,7 @@ export default function ResumeSheet({
             transform: `scale(${scale})`,
           }}
         />
-      )}
+      ) : null}
     </div>
   );
 }

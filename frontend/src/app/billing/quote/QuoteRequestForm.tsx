@@ -75,6 +75,8 @@ export default function QuoteRequestForm() {
   // widget completes / expires. Required server-side for all callers
   // (guest + authed) on POST /billing/quotes.
   const [turnstileToken, setTurnstileToken] = useState('');
+  // A new widget after a failed send: its solved token was used up
+  const [turnstileKey, setTurnstileKey] = useState(0);
 
   const {
     register,
@@ -142,7 +144,8 @@ export default function QuoteRequestForm() {
     setLoadingExisting(true);
     let active = true;
     quoteService
-      .list()
+      // CV Enterprise's own (Assisted Hiring quotes have their form, 27 Nov 2026)
+      .list('CV_ENTERPRISE')
       .then((res) => {
         if (active) setExisting(res);
       })
@@ -189,8 +192,10 @@ export default function QuoteRequestForm() {
       setError((err as unknown as ApiError)?.message ?? 'Submission failed');
       // Tokens are single-use — clear so the widget re-challenges before
       // the user retries. Without this they'd send the consumed token
-      // again and the backend would reject with "Invalid CAPTCHA".
+      // again and the backend would reject with "Invalid CAPTCHA". The widget
+      // itself is made anew, or it stays solved with a used token.
       setTurnstileToken('');
+      setTurnstileKey((k) => k + 1);
     } finally {
       setSubmitting(false);
     }
@@ -225,6 +230,7 @@ export default function QuoteRequestForm() {
       isAuthenticated={isAuthenticated}
       employeeRanges={EMPLOYEE_RANGES}
       turnstileToken={turnstileToken}
+      turnstileKey={turnstileKey}
       onTurnstileSuccess={setTurnstileToken}
       onTurnstileExpire={() => setTurnstileToken('')}
     />
@@ -279,6 +285,8 @@ interface QuoteFormBodyProps {
   employeeRanges: string[];
   /** Current Turnstile challenge token — empty until the widget completes. */
   turnstileToken: string;
+  /** Changes after a failed send, so the widget is made anew */
+  turnstileKey: number;
   onTurnstileSuccess: (token: string) => void;
   onTurnstileExpire: () => void;
 }
@@ -298,6 +306,7 @@ function QuoteFormBody({
   isAuthenticated,
   employeeRanges,
   turnstileToken,
+  turnstileKey,
   onTurnstileSuccess,
   onTurnstileExpire,
 }: QuoteFormBodyProps) {
@@ -456,7 +465,11 @@ function QuoteFormBody({
               token is sent to the backend in the `cf-turnstile-response`
               header. Component returns null when the site key isn't set
               (local dev), so it disappears cleanly in that environment. */}
-          <Turnstile onSuccess={onTurnstileSuccess} onExpire={onTurnstileExpire} />
+          <Turnstile
+            key={turnstileKey}
+            onSuccess={onTurnstileSuccess}
+            onExpire={onTurnstileExpire}
+          />
 
           <div className="flex items-center justify-between border-t border-[var(--border)] pt-4">
             <p className="inline-flex items-center gap-1 text-xs text-[var(--text-muted)]">

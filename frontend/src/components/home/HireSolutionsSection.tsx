@@ -280,7 +280,7 @@ const CARDS = [
   {
     title: 'Assisted Hiring',
     href: '/pricing/employer#employer_assisted_hiring',
-    desc: 'Our team finds 4-5 matching CVs for your role in 7 days.',
+    desc: 'Tell us your roles: our team finds matched candidates for each, priced to your need.',
     Art: AssistedArt,
     wash: 'bg-gradient-to-br from-amber-50 to-white',
     glow: 'bg-amber-400/40',

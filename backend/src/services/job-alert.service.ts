@@ -93,6 +93,9 @@ const MAX_ALERTS_PER_USER = 10;
 
 export const jobAlertService = {
   async createAlert(userId: string, data: CreateAlertData) {
+    // Walk-ins near them, their notice period, their degree or batch: Premium's stage alerts
+    const { assertAlertFiltersAllowed } = await import('./stage-alerts.service');
+    await assertAlertFiltersAllowed(userId, data.filters);
     const count = await prisma.jobAlert.count({ where: { userId } });
     if (count >= MAX_ALERTS_PER_USER) {
       throw new AppError(
@@ -127,6 +130,10 @@ export const jobAlertService = {
     if (!alert) {
       throw new AppError('Job alert not found', 404, 'ALERT_NOT_FOUND');
     }
+    if (data.filters !== undefined) {
+      const { assertAlertFiltersAllowed } = await import('./stage-alerts.service');
+      await assertAlertFiltersAllowed(userId, data.filters);
+    }
 
     return prisma.jobAlert.update({
       where: { id: alertId },
@@ -160,7 +167,16 @@ export const jobAlertService = {
       throw new AppError('Job alert not found', 404, 'ALERT_NOT_FOUND');
     }
 
-    const filters = alert.filters as Record<string, unknown>;
+    // The career-stage filters and "mine" markers, read from their profile
+    // (services/stage-alerts.service.ts); a stage alert off the plan shows nothing
+    const { alertSearchFilters } = await import('./stage-alerts.service');
+    const filters = await alertSearchFilters(alert);
+    if (!filters) {
+      return {
+        jobs: [],
+        pagination: { page, limit, total: 0, totalPages: 0 },
+      } as unknown as Awaited<ReturnType<typeof jobService.searchJobs>>;
+    }
     const result = await jobService.searchJobs({
       ...filters,
       page,
@@ -281,11 +297,18 @@ async function runAlert(alert: DueAlert, run: AlertRun): Promise<AlertOutcome> {
     now.getTime() - MAX_LOOKBACK[alert.frequency as ActiveFrequency]
   );
 
+  // The career-stage filters and "mine" markers, read from the owner's profile
+  // (services/stage-alerts.service.ts). A stage alert whose owner no longer
+  // holds the plan, or lacks what it reads, waits: its window is skipped.
+  const { alertSearchFilters } = await import('./stage-alerts.service');
+  const alertFilters = await alertSearchFilters(alert).catch(() => null);
+  if (!alertFilters) return 'skipped';
+
   let result: Awaited<ReturnType<typeof jobService.searchJobs>>;
   try {
     result = await jobService.searchJobs(
       {
-        ...(alert.filters as Record<string, unknown>),
+        ...alertFilters,
         // Listed since the last run (publishedAt): an external job posted at its
         // source earlier is still new here.
         listedAfter: new Date(since).toISOString(),

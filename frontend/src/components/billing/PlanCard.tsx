@@ -16,8 +16,15 @@ import { useEntitlements } from '@/hooks/use-entitlements';
 import { billingCycleLabel, formatPaise, renewalLabel, type Plan } from '@/types/billing';
 import { isMultiQuantityPlan } from '@/constants/billing';
 import BadgeFeatureNote from '@/components/billing/BadgeFeatureNote';
+import {
+  CONSOLIDATED_CATEGORIES,
+  MAX_CARD_LINES,
+  cardLines,
+  lineText,
+} from '@/components/billing/plan-card-lines';
 import PlanVisualBand, { PlanParticles } from '@/components/billing/plan-visuals';
 import { getPlanTier, getPlanTierVisual } from '@/components/billing/plan-theme';
+import { quoteCtaFor, quoteHrefFor } from '@/constants/quotes';
 
 interface PlanCardProps {
   plan: Plan;
@@ -135,7 +142,7 @@ export default function PlanCard({
       ? `/billing/checkout/${encodeURIComponent(plan.code)}`
       : '/billing/credits'
     : requiresQuote
-      ? '/billing/quote'
+      ? quoteHrefFor(plan)
       : isFree
         ? onboardingMode
           ? '/employer'
@@ -151,7 +158,7 @@ export default function PlanCard({
         ? 'Buy again — add credits'
         : 'Manage plan'
       : requiresQuote
-        ? 'Contact Sales'
+        ? quoteCtaFor(plan)
         : isFree
           ? onboardingMode
             ? 'Continue with Free Plan'
@@ -179,9 +186,14 @@ export default function PlanCard({
     renewalLabel(plan) ??
     (plan.validityDays ? `${plan.validityDays} days validity` : 'Custom validity');
 
-  const includedFeatures = plan.features
-    .filter((f) => f.included)
-    .sort((a, b) => a.displayOrder - b.displayOrder);
+  // A vertical employer job or CV Database card keeps to 10 lines, related
+  // features sharing one, none left out (plan-card-lines.ts; 28 Nov 2026)
+  const featureLines = cardLines(
+    plan.features,
+    layout === 'stacked' && CONSOLIDATED_CATEGORIES.has(plan.category)
+      ? MAX_CARD_LINES
+      : Number.POSITIVE_INFINITY,
+  );
 
   /* Category owns the illustration + hue family; TIER owns how rich the
      treatment is, so Free / Standard / Premium in one category no longer
@@ -289,7 +301,7 @@ export default function PlanCard({
         <span className="inline-flex items-center rounded-full bg-[var(--bg-secondary)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-secondary)]">
           {validityLine}
         </span>
-        {plan.basePricePaise > 0 && (
+        {plan.basePricePaise > 0 && !requiresQuote && (
           <span className="inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 ring-1 ring-emerald-200 ring-inset">
             GST inclusive
           </span>
@@ -347,8 +359,8 @@ export default function PlanCard({
         What&apos;s included
       </p>
       <ul className={listClassName}>
-        {includedFeatures.map((f) => (
-          <li key={f.key} className="flex items-start gap-2.5 text-sm leading-snug">
+        {featureLines.map((line) => (
+          <li key={line.key} className="flex items-start gap-2.5 text-sm leading-snug">
             <span
               aria-hidden="true"
               className={cn(
@@ -362,8 +374,10 @@ export default function PlanCard({
               <Check className="h-3 w-3" strokeWidth={3} />
             </span>
             <span className="text-[var(--text)]">
-              {f.label}
-              <BadgeFeatureNote featureKey={f.key} />
+              {lineText(line)}
+              {line.keys.map((key) => (
+                <BadgeFeatureNote key={key} featureKey={key} />
+              ))}
             </span>
           </li>
         ))}
@@ -371,10 +385,12 @@ export default function PlanCard({
     </div>
   );
 
-  /* Quote-based plans (CV Enterprise) are made to each company's needs: the
-     price, CV unlocks, search results and seats are agreed per offer. A pill
-     at the foot of the card says so (22 Nov 2026), in the card's own colours
-     (brand primary when it is the selected card, like its ticks). */
+  /* Quote-based plans (CV Enterprise; Assisted Hiring since 27 Nov 2026) are
+     made to each company's needs: the price and what it includes (CV
+     unlocks, search and seats; or the roles and candidates) are agreed per
+     offer. A pill at the foot of the card says so (22 Nov 2026), in the
+     card's own colours (brand primary when it is the selected card, like its
+     ticks). */
   const requirementBlock = requiresQuote && (
     <div className="flex justify-center">
       <span

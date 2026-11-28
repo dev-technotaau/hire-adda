@@ -5,15 +5,18 @@ import {
   type ExperienceLevel,
   type FunctionalArea,
   type JobSeoMode,
+  NoticePeriodPreference,
   type JobType,
   type Prisma,
   type SalaryType,
+  SpecificDegree,
   type WorkMode,
 } from '@prisma/client';
 import type { NormalisedJob } from '../types';
 import { SNIPPET_CHARS, type FieldPolicy } from '../policy/field-policy';
-import { escapeHtml, truncateWords } from '../pipeline/text';
+import { escapeHtml, htmlToText, truncateWords } from '../pipeline/text';
 import { levelForYears } from '../pipeline/experience';
+import { readRequirements, type RequirementsReading } from '../pipeline/requirements';
 import {
   readTitle,
   type TitleContext,
@@ -57,6 +60,16 @@ export const EDITABLE_FIELDS = [
   'skillsRequired',
   'expiresAt',
   'numberOfOpenings',
+  // Read from the description (pipeline/requirements.ts), correctable by hand
+  'specificDegrees',
+  'degreeSpecializations',
+  'eligibleBatches',
+  'noticePeriodPreference',
+  'isWalkIn',
+  'walkInStartDate',
+  'walkInEndDate',
+  'walkInTime',
+  'walkInVenue',
 ] as const;
 export type EditableField = (typeof EDITABLE_FIELDS)[number];
 
@@ -122,6 +135,14 @@ export interface JobContent {
   walkInEndDate: Date | null;
   walkInTime: string | null;
   externalApplyUrl: string;
+  /** Read from the description (pipeline/requirements.ts); a source never sends these */
+  specificDegrees: SpecificDegree[];
+  degreeSpecializations: string[];
+  eligibleBatches: number[];
+  noticePeriodPreference: NoticePeriodPreference[];
+  /** Rupees a year, read from the description where the source gave no salary; never shown as its salary */
+  descriptionPayMin: number | null;
+  descriptionPayMax: number | null;
 }
 
 /**
@@ -299,9 +320,142 @@ export function withTitleReading(
   return { ...shown, ...titleFills(reading, shown, { experience: fields.experience }) };
 }
 
+/** The JobPost columns a description's reading can fill. */
+export type RequirementFillable = Pick<
+  JobContent,
+  | 'specificDegrees'
+  | 'degreeSpecializations'
+  | 'eligibleBatches'
+  | 'noticePeriodPreference'
+  | 'isWalkIn'
+  | 'walkInStartDate'
+  | 'walkInEndDate'
+  | 'walkInTime'
+  | 'walkInVenue'
+  | 'salaryDisclosed'
+  | 'descriptionPayMin'
+  | 'descriptionPayMax'
+>;
+
+/** The columns only the description's reading fills (a source never sends them). */
+export const READ_ONLY_FROM_DESCRIPTION = [
+  'specificDegrees',
+  'degreeSpecializations',
+  'eligibleBatches',
+  'noticePeriodPreference',
+  'descriptionPayMin',
+  'descriptionPayMax',
+] as const;
+
+/**
+ * What a job's description says, read with fixed patterns (pipeline/requirements.ts).
+ * `now` only for tests: a walk-in date without a year is read against the posting date.
+ */
+export function readingOf(
+  job: Pick<NormalisedJob, 'title' | 'descriptionText' | 'requirements' | 'sourcePostedAt'>,
+  now?: Date
+): RequirementsReading {
+  return readRequirements({
+    title: job.title,
+    description: job.descriptionText,
+    requirements: job.requirements ? htmlToText(job.requirements) : null,
+    postedAt: dateOrNull(job.sourcePostedAt),
+    now,
+  });
+}
+
+/**
+ * What a description's reading fills: each field only while the source left
+ * it empty and no person locked it, and only where the field policy shows
+ * that kind of fact (degrees, branches and batches with education, notice
+ * periods with requirements, a walk-in only with the full description shown,
+ * pay with salary and only where the source gave none).
+ */
+export function requirementFills(
+  reading: RequirementsReading,
+  current: RequirementFillable,
+  opts: { fields: FieldPolicy; locked?: ReadonlySet<string> }
+): Partial<RequirementFillable> {
+  const free = (field: string) => !opts.locked?.has(field);
+  const { fields } = opts;
+  const out: Partial<RequirementFillable> = {};
+
+  if (fields.education) {
+    if (reading.degrees.length && !current.specificDegrees.length && free('specificDegrees')) {
+      out.specificDegrees = reading.degrees;
+    }
+    if (
+      reading.branches.length &&
+      !current.degreeSpecializations.length &&
+      free('degreeSpecializations')
+    ) {
+      out.degreeSpecializations = reading.branches;
+    }
+    if (reading.batches.length && !current.eligibleBatches.length && free('eligibleBatches')) {
+      out.eligibleBatches = reading.batches;
+    }
+  }
+
+  if (
+    fields.requirements &&
+    reading.notice.length &&
+    !current.noticePeriodPreference.length &&
+    free('noticePeriodPreference')
+  ) {
+    out.noticePeriodPreference = reading.notice;
+  }
+
+  const walkIn = reading.walkIn;
+  if (walkIn && fields.description === 'FULL') {
+    if (!current.isWalkIn && free('isWalkIn')) out.isWalkIn = true;
+    if (current.isWalkIn || out.isWalkIn) {
+      if (walkIn.startDate && !current.walkInStartDate && free('walkInStartDate')) {
+        out.walkInStartDate = walkIn.startDate;
+      }
+      if (walkIn.endDate && !current.walkInEndDate && free('walkInEndDate')) {
+        out.walkInEndDate = walkIn.endDate;
+      }
+      if (walkIn.time && !current.walkInTime && free('walkInTime')) out.walkInTime = walkIn.time;
+      if (walkIn.venue && !current.walkInVenue && free('walkInVenue')) {
+        out.walkInVenue = walkIn.venue;
+      }
+    }
+  }
+
+  if (
+    reading.pay &&
+    fields.salary &&
+    !current.salaryDisclosed &&
+    current.descriptionPayMin === null &&
+    current.descriptionPayMax === null
+  ) {
+    out.descriptionPayMin = reading.pay.min;
+    out.descriptionPayMax = reading.pay.max;
+  }
+  return out;
+}
+
+/**
+ * What the description says, filled in where the source said nothing. Read
+ * from the source's text every time, so the content hash and the derived ids
+ * never change with these rules (the walk in pipeline/requirements-walk.ts
+ * brings stored jobs in line when they change).
+ */
+export function withRequirementsReading(
+  content: JobContent,
+  job: NormalisedJob,
+  fields: FieldPolicy
+): JobContent {
+  return { ...content, ...requirementFills(readingOf(job), content, { fields }) };
+}
+
 /** The job's content under the field policy (before locked fields and edits). */
 export function contentFor(job: NormalisedJob, fields: FieldPolicy): JobContent {
-  return withTitleReading(contentFromSource(job, fields), job, fields);
+  return withRequirementsReading(
+    withTitleReading(contentFromSource(job, fields), job, fields),
+    job,
+    fields
+  );
 }
 
 /** The job's content as the source sent it, under the field policy. */
@@ -347,8 +501,17 @@ function contentFromSource(job: NormalisedJob, fields: FieldPolicy): JobContent 
     walkInEndDate: dateOrNull(job.walkInEndDate),
     walkInTime: job.walkInTime,
     externalApplyUrl: job.applyUrl,
+    specificDegrees: [],
+    degreeSpecializations: [],
+    eligibleBatches: [],
+    noticePeriodPreference: [],
+    descriptionPayMin: null,
+    descriptionPayMax: null,
   };
 }
+
+const DEGREE_VALUES = new Set<string>(Object.values(SpecificDegree));
+const NOTICE_VALUES = new Set<string>(Object.values(NoticePeriodPreference));
 
 /** Edited values win, then the content; values come back typed for the columns. */
 export function applyEdits(content: JobContent, overrides: RecordOverrides): JobContent {
@@ -359,6 +522,33 @@ export function applyEdits(content: JobContent, overrides: RecordOverrides): Job
     switch (key) {
       case 'expiresAt':
         out.expiresAt = raw ? new Date(String(raw)) : null;
+        break;
+      case 'walkInStartDate':
+      case 'walkInEndDate':
+        out[key] = raw ? new Date(String(raw)) : null;
+        break;
+      case 'specificDegrees':
+        out.specificDegrees = (Array.isArray(raw) ? raw.map(String) : []).filter((v) =>
+          DEGREE_VALUES.has(v)
+        ) as SpecificDegree[];
+        break;
+      case 'noticePeriodPreference':
+        out.noticePeriodPreference = (Array.isArray(raw) ? raw.map(String) : []).filter((v) =>
+          NOTICE_VALUES.has(v)
+        ) as NoticePeriodPreference[];
+        break;
+      case 'eligibleBatches':
+        out.eligibleBatches = (Array.isArray(raw) ? raw.map(Number) : []).filter(
+          (y) => Number.isInteger(y) && y >= 1990 && y <= 2100
+        );
+        break;
+      case 'degreeSpecializations':
+        out.degreeSpecializations = Array.isArray(raw)
+          ? raw.map((v) => String(v).trim()).filter(Boolean)
+          : [];
+        break;
+      case 'isWalkIn':
+        out.isWalkIn = Boolean(raw);
         break;
       case 'skillsRequired':
       case 'additionalLocations':
@@ -446,6 +636,12 @@ export function jobCreateData(args: {
     walkInStartDate: c.walkInStartDate,
     walkInEndDate: c.walkInEndDate,
     walkInTime: c.walkInTime,
+    specificDegrees: c.specificDegrees,
+    degreeSpecializations: c.degreeSpecializations,
+    eligibleBatches: c.eligibleBatches,
+    noticePeriodPreference: c.noticePeriodPreference,
+    descriptionPayMin: c.descriptionPayMin,
+    descriptionPayMax: c.descriptionPayMax,
     // Contact fields stay empty: candidates apply through the source.
     contactPerson: null,
     contactEmail: null,
@@ -501,6 +697,12 @@ const CONTENT_COLUMNS: Array<keyof JobContent> = [
   'walkInEndDate',
   'walkInTime',
   'externalApplyUrl',
+  'specificDegrees',
+  'degreeSpecializations',
+  'eligibleBatches',
+  'noticePeriodPreference',
+  'descriptionPayMin',
+  'descriptionPayMax',
 ];
 
 function comparable(value: unknown): unknown {
@@ -514,6 +716,37 @@ function comparable(value: unknown): unknown {
 }
 
 export type FieldDiff = Record<string, { before: unknown; after: unknown }>;
+
+/** The columns a description's reading writes (pipeline/requirements-walk.ts compares them). */
+export const READING_COLUMNS = [
+  'specificDegrees',
+  'degreeSpecializations',
+  'eligibleBatches',
+  'noticePeriodPreference',
+  'descriptionPayMin',
+  'descriptionPayMax',
+  'isWalkIn',
+  'walkInStartDate',
+  'walkInEndDate',
+  'walkInTime',
+  'walkInVenue',
+] as const satisfies ReadonlyArray<keyof JobContent>;
+
+/** What differs in the reading's columns between a live job and its content, skipping locked fields. */
+export function readingChanges(
+  current: Record<string, unknown>,
+  next: JobContent,
+  lockedFields: string[]
+): Record<string, unknown> {
+  const locked = new Set(lockedFields);
+  const data: Record<string, unknown> = {};
+  for (const column of READING_COLUMNS) {
+    if (locked.has(column)) continue;
+    if (comparable(current[column]) === comparable(next[column])) continue;
+    data[column] = next[column];
+  }
+  return data;
+}
 
 /**
  * What changes between the live job and the new content, skipping locked
@@ -574,7 +807,9 @@ export function changeKinds(diff: FieldDiff): string[] {
     } else if (['description', 'requirements', 'benefits'].includes(field)) {
       kinds.add('DESCRIPTION');
     } else if (field === 'expiresAt') kinds.add('EXPIRY');
-    else if (field === 'companyId') kinds.add('COMPANY');
+    else if ((READ_ONLY_FROM_DESCRIPTION as readonly string[]).includes(field)) {
+      kinds.add('REQUIREMENTS');
+    } else if (field === 'companyId') kinds.add('COMPANY');
     else kinds.add('OTHER');
   }
   return [...kinds];

@@ -164,6 +164,79 @@ export const deleteResume = async (req: Request, res: Response, next: NextFuncti
 /**
  * Get Profile Completeness (Candidate)
  */
+/** The cards for the candidate's career stage (services/stage-insights.service.ts). */
+export const getStageInsights = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    if (!req.user) throw new AppError('Not authorized', 401);
+    const { stageInsights } = await import('../services/stage-insights.service');
+    const data = await stageInsights(req.user.id);
+    if (!data) throw new AppError('Candidate profile not found', 404);
+    res.status(200).json({ status: 'success', data });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/** First-job interview prep (FP4): their family's and the HR round's questions, and an intro draft. */
+export const getInterviewPrep = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    if (!req.user) throw new AppError('Not authorized', 401);
+    const { interviewPrep } = await import('../services/career-content.service');
+    const family = typeof req.query.family === 'string' ? req.query.family.slice(0, 40) : null;
+    res.status(200).json({ status: 'success', data: await interviewPrep(req.user.id, family) });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/** A project brief for each skill asked (FP2): ?skills=SQL,Excel; null without the toolkit. */
+export const getProjectBriefs = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    if (!req.user) throw new AppError('Not authorized', 401);
+    const { projectBriefsFor } = await import('../services/career-content.service');
+    const skills =
+      typeof req.query.skills === 'string'
+        ? req.query.skills
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean)
+            .slice(0, 20)
+        : [];
+    res.status(200).json({ status: 'success', data: await projectBriefsFor(req.user.id, skills) });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/** Pay for the candidate's role and level (services/pay-insights.service.ts). */
+export const getPayInsights = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    if (!req.user) throw new AppError('Not authorized', 401);
+    const { payInsights } = await import('../services/pay-insights.service');
+    const data = await payInsights(req.user.id);
+    if (!data) throw new AppError('Candidate profile not found', 404);
+    res.status(200).json({ status: 'success', data });
+  } catch (error) {
+    next(error);
+  }
+};
+
 export const getProfileCompleteness = async (
   req: Request,
   res: Response,
@@ -171,7 +244,10 @@ export const getProfileCompleteness = async (
 ): Promise<void> => {
   try {
     if (!req.user) throw new AppError('Not authorized', 401);
-    const completeness = await candidateService.getProfileCompleteness(req.user.id);
+    // Version 2 (27 Nov 2026): read, and the stored copy put right if it
+    // drifted (it never touches the profile's updatedAt)
+    const { refreshProfileCompleteness } = await import('../services/profile-completeness');
+    const completeness = await refreshProfileCompleteness(req.user.id);
     res.status(200).json({ status: 'success', data: completeness });
   } catch (error) {
     next(error);
@@ -214,22 +290,11 @@ export const listResumeTemplates = async (
   }
 };
 
-/** The account's mobile number: a resume can use it when the profile has no phone. */
-async function accountMobile(userId: string): Promise<string | null> {
-  const user = await prisma.user.findUnique({
-    where: { id: userId },
-    select: { mobileNumber: true },
-  });
-  return user?.mobileNumber ?? null;
-}
-
-/** "true" or "false" in a query string; anything else means the default. */
-function queryFlag(value: unknown): boolean | undefined {
-  return value === 'true' ? true : value === 'false' ? false : undefined;
-}
-
 /**
- * Get resume generation readiness status
+ * GET /candidates/me/resume/readiness: the resume checkup (resume-checkup.ts)
+ * in the candidate's default design, the one the profile page's Generate
+ * uses: what the resume has, what it can't be made without, and what would
+ * make it stronger.
  */
 export const getResumeReadiness = async (
   req: Request,
@@ -238,13 +303,23 @@ export const getResumeReadiness = async (
 ): Promise<void> => {
   try {
     if (!req.user) throw new AppError('Not authorized', 401);
-    const [profile, mobileNumber] = await Promise.all([
-      candidateService.getProfile(req.user.id),
-      accountMobile(req.user.id),
+    const userId = req.user.id;
+    const [{ loadInputs }, { resumeCheckup }, { normalizeDesign }] = await Promise.all([
+      import('../services/resume-builder.service'),
+      import('../services/resume-checkup'),
+      import('../services/resume-design'),
     ]);
-    const { resumeGenerator } = await import('../services/resume-generator.service');
-    const readiness = resumeGenerator.validateResumeReadiness({ ...profile, mobileNumber });
-    res.status(200).json({ status: 'success', data: readiness });
+    const [inputs, saved] = await Promise.all([
+      loadInputs(userId),
+      // Read only: a candidate who never opened the builder has no design yet
+      // (the template's defaults: nothing hidden)
+      prisma.resumeDesign.findFirst({
+        where: { userId, isDefault: true },
+        select: { settings: true },
+      }),
+    ]);
+    const design = saved ? normalizeDesign(saved.settings) : null;
+    res.status(200).json({ status: 'success', data: resumeCheckup(inputs, design) });
   } catch (error) {
     next(error);
   }
@@ -252,19 +327,24 @@ export const getResumeReadiness = async (
 
 /**
  * GET /candidates/me/resume/templates/previews
- * Every template with the made-up candidate, for the picker's thumbnails.
- * Not counted as a preview opened (the thumbnails load with the page).
+ * Every template with the made-up candidate, for the gallery's cards: the
+ * HTML, or for a candidate without Premium a small picture of each Premium
+ * template (its HTML is the template itself: services/resume-raster.ts).
+ * Not counted as a preview opened (the cards load with the page).
  */
 export const getResumeTemplatePreviews = async (
-  _req: Request,
+  req: Request,
   res: Response,
   next: NextFunction
 ): Promise<void> => {
   try {
+    if (!req.user) throw new AppError('Not authorized', 401);
     const { resumeGenerator } = await import('../services/resume-generator.service');
-    const previews = Object.fromEntries(
-      resumeGenerator.listTemplates().map((t) => [t.id, resumeGenerator.previewHtml(t.id)])
-    );
+    const premium = await resumeGenerator.hasPremium(req.user.id);
+    const previews: Record<string, unknown> = {};
+    for (const t of resumeGenerator.listTemplates()) {
+      previews[t.id] = await resumeGenerator.sample(t.id, { premium, size: 'card' });
+    }
     res.setHeader('Cache-Control', 'private, max-age=600');
     res.status(200).json({ status: 'success', data: previews });
   } catch (error) {
@@ -290,133 +370,22 @@ export const getResumeTemplatePreview = async (
     const asked = String(req.params.templateId ?? '').toLowerCase();
     const template = getResumeTemplate(asked);
     if (template.id !== asked) throw new AppError('No such resume template', 404, 'NOT_FOUND');
-    const html = resumeGenerator.previewHtml(template.id);
+    const premium = await resumeGenerator.hasPremium(userId);
+    // A picture of a Premium template for a candidate without Premium
+    const sample = await resumeGenerator.sample(template.id, { premium, size: 'full' });
     const { recordPreviewOpened } = await import('../services/resume-insights.service');
-    void resumeGenerator
-      .hasPremium(userId)
-      .then((premium) => recordPreviewOpened(userId, template.id, premium))
-      .catch(() => undefined);
-    res.status(200).json({ status: 'success', data: { template, html } });
+    void recordPreviewOpened(userId, template.id, premium).catch(() => undefined);
+    res.status(200).json({ status: 'success', data: { template, ...sample } });
   } catch (error) {
     next(error);
   }
 };
 
 /**
- * Generate Resume PDF from profile
- *
- * Query: `template` (the template id), and the candidate's choices
- * `preferences` (availability and job preferences, on unless "false") and
- * `personal` (date of birth, gender and such, off unless "true"). Every
- * attempt is counted for the resume insights page: made, refused (a premium
- * template without the plan, a profile not ready) or failed.
- */
-export const generateResumePdf = async (
-  req: Request,
-  res: Response,
-  next: NextFunction
-): Promise<void> => {
-  const started = Date.now();
-  const userId = req.user?.id;
-  const options = {
-    personal: queryFlag(req.query.personal) ?? false,
-    preferences: queryFlag(req.query.preferences) ?? true,
-  };
-  let templateId: string | undefined;
-  let premium = false;
-  try {
-    if (!req.user || !userId) throw new AppError('Not authorized', 401);
-    const { resumeGenerator } = await import('../services/resume-generator.service');
-    const { getResumeTemplate } = await import('../config/resume-templates');
-    const template = getResumeTemplate(
-      typeof req.query.template === 'string' ? req.query.template : undefined
-    );
-    templateId = template.id;
-    const [profile, mobileNumber, hasPremium] = await Promise.all([
-      candidateService.getProfile(userId),
-      accountMobile(userId),
-      resumeGenerator.hasPremium(userId),
-    ]);
-    premium = hasPremium;
-
-    // Validate readiness
-    const readiness = resumeGenerator.validateResumeReadiness({ ...profile, mobileNumber });
-    if (!readiness.canGenerate) {
-      throw new AppError(
-        'Profile incomplete — add required fields before generating resume',
-        400,
-        'RESUME_NOT_READY'
-      );
-    }
-
-    // Everything the profile holds (resume-document.ts)
-    const { resumeDataFromProfile, resumeSections } = await import('../services/resume-document');
-    const resumeData = resumeDataFromProfile({ ...profile, mobileNumber }, options);
-    const pdfBuffer = await resumeGenerator.generateResume(resumeData, {
-      templateId: template.id,
-      userId,
-    });
-
-    // Save to R2 first: should the upload fail, the old resume is still there
-    const { uploadFileToR2 } = await import('../services/storage.service');
-    const filename = `resume-${profile.user.firstName || 'candidate'}-${Date.now()}.pdf`;
-    const { url } = await uploadFileToR2(
-      pdfBuffer,
-      filename,
-      'generated-resumes',
-      'application/pdf'
-    );
-
-    // Persist URL in profile. A profile resume that is the generated one moves
-    // to the new file with it; it used to keep pointing at the old file, which
-    // was deleted (18 Nov 2026)
-    const { deleteResumeFileUnlessSent, regeneratedProfileData } =
-      await import('../services/resume-file-retention');
-    await prisma.candidateProfile.update({
-      where: { userId },
-      data: regeneratedProfileData(profile, url, new Date()),
-    });
-    // The old generated file goes, unless an application was sent with it
-    void deleteResumeFileUnlessSent(profile.id, profile.generatedResumeUrl);
-
-    const { recordResumeEvent } = await import('../services/resume-insights.service');
-    await recordResumeEvent({
-      userId,
-      action: 'GENERATE',
-      templateId: template.id,
-      premium,
-      durationMs: Date.now() - started,
-      bytes: pdfBuffer.length,
-      sections: resumeSections(resumeData),
-      options,
-    });
-
-    res.status(200).json({
-      status: 'success',
-      data: { url, generatedAt: new Date().toISOString(), template: template.id },
-    });
-  } catch (error) {
-    if (userId) {
-      const code = (error as { code?: unknown }).code;
-      const refused = code === 'PAYMENT_REQUIRED' || code === 'RESUME_NOT_READY';
-      const { recordResumeEvent } = await import('../services/resume-insights.service');
-      await recordResumeEvent({
-        userId,
-        action: 'GENERATE',
-        templateId: templateId ?? null,
-        outcome: refused ? 'BLOCKED' : 'FAILED',
-        premium,
-        durationMs: Date.now() - started,
-        options,
-        errorCode: typeof code === 'string' ? code : 'GENERATION_FAILED',
-      });
-    }
-    next(error);
-  }
-};
-
-/**
- * Set generated resume as the active profile resume
+ * POST /candidates/me/resume/use-generated { designId? }: a generated PDF as
+ * the profile resume, the one employers and new applications get: the PDF of
+ * the version named (each version keeps its own since 26 Nov 2026), else the
+ * latest generated one.
  */
 export const useGeneratedResume = async (
   req: Request,
@@ -425,29 +394,39 @@ export const useGeneratedResume = async (
 ): Promise<void> => {
   try {
     if (!req.user) throw new AppError('Not authorized', 401);
+    const asked = (req.body as { designId?: unknown } | undefined)?.designId;
+    const designId = typeof asked === 'string' && asked ? asked : null;
 
     const profile = await prisma.candidateProfile.findUnique({ where: { userId: req.user.id } });
-    if (!profile?.generatedResumeUrl) {
-      throw new AppError(
-        'No generated resume found — generate one first',
-        400,
-        'NO_GENERATED_RESUME'
-      );
+    let url = profile?.generatedResumeUrl ?? null;
+    if (designId) {
+      const version = await prisma.resumeDesign.findFirst({
+        where: { id: designId, userId: req.user.id },
+        select: { generatedUrl: true },
+      });
+      if (!version) throw new AppError('Resume design not found', 404, 'NOT_FOUND');
+      url = version.generatedUrl;
+    }
+    if (!profile || !url) {
+      throw new AppError('No generated resume found: make a PDF first', 400, 'NO_GENERATED_RESUME');
     }
 
     await prisma.candidateProfile.update({
       where: { userId: req.user.id },
       data: {
-        resume: profile.generatedResumeUrl,
+        resume: url,
         resumeOriginalName: 'Generated Resume.pdf',
         resumeSize: null,
         resumeMimeType: 'application/pdf',
         resumeUploadedAt: new Date(),
       },
     });
+    const { refreshProfileCompletenessLater } = await import('../services/profile-completeness');
+    refreshProfileCompletenessLater(req.user.id);
 
-    // The uploaded resume it replaces goes, unless an application was sent with it
-    if (profile.resume && profile.resume !== profile.generatedResumeUrl) {
+    // The resume it replaces goes, unless something still holds it: an
+    // application sent with it, or a version (its PDF stays in the list)
+    if (profile.resume && profile.resume !== url) {
       const { deleteResumeFileUnlessSent } = await import('../services/resume-file-retention');
       void deleteResumeFileUnlessSent(profile.id, profile.resume);
     }
@@ -463,7 +442,7 @@ export const useGeneratedResume = async (
     res.status(200).json({
       status: 'success',
       message: 'Generated resume set as profile resume',
-      data: { resume: profile.generatedResumeUrl },
+      data: { resume: url },
     });
   } catch (error) {
     next(error);
@@ -678,6 +657,17 @@ export const searchCandidates = async (req: Request, res: Response, next: NextFu
       isVeteran: q.isVeteran === 'true' ? 'true' : undefined,
       careerBreakType:
         typeof q.careerBreakType === 'string' ? (q.careerBreakType as any) : undefined,
+      // Career stage (27 Nov 2026): freshers or experienced, final-year students,
+      // the year they graduate
+      careerStage:
+        q.careerStage === 'FRESHER' || q.careerStage === 'EXPERIENCED' ? q.careerStage : undefined,
+      studying: q.studying === 'true' ? true : undefined,
+      graduationYearFrom: /^\d{4}$/.test(String(q.graduationYearMin ?? ''))
+        ? Number(q.graduationYearMin)
+        : undefined,
+      graduationYearTo: /^\d{4}$/.test(String(q.graduationYearMax ?? ''))
+        ? Number(q.graduationYearMax)
+        : undefined,
       latitude: q.latitude ? Number(q.latitude) : undefined,
       longitude: q.longitude ? Number(q.longitude) : undefined,
       radiusKm: q.radiusKm ? Number(q.radiusKm) : undefined,
@@ -867,9 +857,126 @@ export const getParsedResumeData = async (
 };
 
 /**
- * GET /api/v1/candidates/:id/resume
- * Secure resume download — returns a short-lived signed URL.
- * Candidates can download their own; employers/admins who have a relationship can download others'.
+ * The resume a caller may have of a candidate (`:id`, a user or profile id),
+ * and the application it came with (`?applicationId=`): the checks shared by
+ * the link and the file below.
+ */
+async function resumeFor(req: Request): Promise<{
+  candidateUserId: string;
+  isSelf: boolean;
+  applicationId: string | undefined;
+  resumeUrl: string;
+}> {
+  if (!req.user) throw new AppError('Not authorized', 401);
+
+  // Accept either User.id or CandidateProfile.id — pages link with both
+  // forms, and a strict user-id comparison made valid downloads 403.
+  const rawCandidateId = req.params.id as string;
+  let candidateUserId = rawCandidateId;
+  const candidateUser = await prisma.user.findFirst({
+    where: { id: rawCandidateId, role: Role.CANDIDATE },
+    select: { id: true },
+  });
+  if (!candidateUser) {
+    const prof = await prisma.candidateProfile.findUnique({
+      where: { id: rawCandidateId },
+      select: { userId: true },
+    });
+    if (prof) candidateUserId = prof.userId;
+  }
+  const isSelf = req.user.id === candidateUserId;
+
+  // If not self, must be EMPLOYER or ADMIN
+  if (
+    !isSelf &&
+    req.user.role !== Role.EMPLOYER &&
+    req.user.role !== Role.ADMIN &&
+    req.user.role !== Role.SUPER_ADMIN
+  ) {
+    throw new AppError('Not authorized to access this resume', 403);
+  }
+
+  // For ADMINS, resume access is a granted permission rather than a
+  // property of the role. A resume embeds the candidate's phone, email and
+  // address, so `users.candidates.profile.resume` is marked `sensitive` in
+  // the registry — it should not come free with any help-desk grant.
+  // SUPER_ADMIN short-circuits inside `assertPermission`.
+  if (!isSelf && req.user.role === Role.ADMIN) {
+    await assertPermission(req, 'users.candidates.profile.resume');
+  }
+
+  // For employers, resume access follows the CONTACT PAYWALL — resumes
+  // embed the candidate's phone/email, so the same visibility rule
+  // applies: the candidate applied to one of your jobs, you spent a CV
+  // unlock on them, or your plan has unlimited unlocks. Saving a
+  // candidate is free and deliberately does NOT grant resume access.
+  if (!isSelf && req.user.role === Role.EMPLOYER) {
+    // Never a candidate kept away from this employer (deactivated,
+    // suspended or hiding from its company), unless they applied to one
+    // of its jobs (candidate-visibility.ts)
+    const { assertCandidateOpenTo } = await import('../services/candidate-visibility');
+    await assertCandidateOpenTo(req.user.id, candidateUserId);
+    // An anonymous candidate's CV names them: only once they accept a
+    // request to connect, or for an employer that could see them before
+    // (anonymous-profile.service.ts; STAGE-FEATURES §9.4)
+    const { assertIdentityOpen } = await import('../services/anonymous-profile.service');
+    await assertIdentityOpen(req.user.id, candidateUserId);
+    const { canViewContact } = await import('../services/cv-unlock.service');
+    const allowed = await canViewContact(req.user.id, candidateUserId);
+    if (!allowed) {
+      throw new AppError(
+        'Unlock this candidate (1 CV unlock) to download their resume.',
+        403,
+        'RESUME_LOCKED'
+      );
+    }
+  }
+
+  // Determine which resume URL to use — query param `snapshot` for application resume
+  const applicationId = req.query.applicationId as string | undefined;
+  let resumeUrl: string | null = null;
+
+  if (applicationId) {
+    // The resume sent with an application: one of this candidate's, and
+    // for an employer one to its own company's job. (Before 9 Nov 2026 any
+    // application id was taken, so someone else's resume could be fetched
+    // through a candidate the caller could open.)
+    const { companyAccessWhere } = await import('../services/employer-context.service');
+    const application = await prisma.jobApplication.findFirst({
+      where: {
+        id: applicationId,
+        candidate: { userId: candidateUserId },
+        ...(req.user.role === Role.EMPLOYER
+          ? { job: { company: companyAccessWhere(req.user.id) } }
+          : {}),
+      },
+      select: { resumeSnapshot: true, candidate: { select: { resume: true } } },
+    });
+    if (!application) {
+      throw new AppError('Application not found', 404, 'APPLICATION_NOT_FOUND');
+    }
+    resumeUrl = application.resumeSnapshot || application.candidate?.resume || null;
+  } else {
+    const profile = await prisma.candidateProfile.findFirst({
+      where: { userId: candidateUserId },
+      select: { resume: true },
+    });
+    resumeUrl = profile?.resume || null;
+  }
+
+  if (!resumeUrl) {
+    throw new AppError('No resume found', 404);
+  }
+  return { candidateUserId, isSelf, applicationId, resumeUrl };
+}
+
+/**
+ * GET /candidates/:id/resume: a link to the resume. The candidate and staff
+ * get a 5-minute storage link. An employer gets the link to the file route
+ * below (through the site's proxy), because every CV an employer takes out
+ * carries their company's footer (cv-trace.service); the employer pages
+ * fetch that route directly since 26 Nov 2026, so this answer only serves
+ * a page still open from before.
  */
 export const getResumeDownloadUrl = async (
   req: Request,
@@ -877,100 +984,17 @@ export const getResumeDownloadUrl = async (
   next: NextFunction
 ): Promise<void> => {
   try {
-    if (!req.user) throw new AppError('Not authorized', 401);
+    const { resumeUrl, applicationId } = await resumeFor(req);
 
-    // Accept either User.id or CandidateProfile.id — pages link with both
-    // forms, and a strict user-id comparison made valid downloads 403.
-    const rawCandidateId = req.params.id as string;
-    let candidateUserId = rawCandidateId;
-    const candidateUser = await prisma.user.findFirst({
-      where: { id: rawCandidateId, role: Role.CANDIDATE },
-      select: { id: true },
-    });
-    if (!candidateUser) {
-      const prof = await prisma.candidateProfile.findUnique({
-        where: { id: rawCandidateId },
-        select: { userId: true },
-      });
-      if (prof) candidateUserId = prof.userId;
-    }
-    const isSelf = req.user.id === candidateUserId;
-
-    // If not self, must be EMPLOYER or ADMIN
-    if (
-      !isSelf &&
-      req.user.role !== Role.EMPLOYER &&
-      req.user.role !== Role.ADMIN &&
-      req.user.role !== Role.SUPER_ADMIN
-    ) {
-      throw new AppError('Not authorized to access this resume', 403);
-    }
-
-    // For ADMINS, resume access is a granted permission rather than a
-    // property of the role. A resume embeds the candidate's phone, email and
-    // address, so `users.candidates.profile.resume` is marked `sensitive` in
-    // the registry — it should not come free with any help-desk grant.
-    // SUPER_ADMIN short-circuits inside `assertPermission`.
-    if (!isSelf && req.user.role === Role.ADMIN) {
-      await assertPermission(req, 'users.candidates.profile.resume');
-    }
-
-    // For employers, resume access follows the CONTACT PAYWALL — resumes
-    // embed the candidate's phone/email, so the same visibility rule
-    // applies: the candidate applied to one of your jobs, you spent a CV
-    // unlock on them, or your plan has unlimited unlocks. Saving a
-    // candidate is free and deliberately does NOT grant resume access.
-    if (!isSelf && req.user.role === Role.EMPLOYER) {
-      // Never a candidate kept away from this employer (deactivated,
-      // suspended or hiding from its company), unless they applied to one
-      // of its jobs (candidate-visibility.ts)
-      const { assertCandidateOpenTo } = await import('../services/candidate-visibility');
-      await assertCandidateOpenTo(req.user.id, candidateUserId);
-      const { canViewContact } = await import('../services/cv-unlock.service');
-      const allowed = await canViewContact(req.user.id, candidateUserId);
-      if (!allowed) {
-        throw new AppError(
-          'Unlock this candidate (1 CV unlock) to download their resume.',
-          403,
-          'RESUME_LOCKED'
-        );
-      }
-    }
-
-    // Determine which resume URL to use — query param `snapshot` for application resume
-    const applicationId = req.query.applicationId as string | undefined;
-    let resumeUrl: string | null = null;
-
-    if (applicationId) {
-      // The resume sent with an application: one of this candidate's, and
-      // for an employer one to its own company's job. (Before 9 Nov 2026 any
-      // application id was taken, so someone else's resume could be fetched
-      // through a candidate the caller could open.)
-      const { companyAccessWhere } = await import('../services/employer-context.service');
-      const application = await prisma.jobApplication.findFirst({
-        where: {
-          id: applicationId,
-          candidate: { userId: candidateUserId },
-          ...(req.user.role === Role.EMPLOYER
-            ? { job: { company: companyAccessWhere(req.user.id) } }
-            : {}),
+    if (req.user!.role === Role.EMPLOYER) {
+      const qs = applicationId ? `?applicationId=${encodeURIComponent(applicationId)}` : '';
+      res.status(200).json({
+        status: 'success',
+        data: {
+          url: `/api/proxy/candidates/${encodeURIComponent(String(req.params.id))}/resume/file${qs}`,
         },
-        select: { resumeSnapshot: true, candidate: { select: { resume: true } } },
       });
-      if (!application) {
-        throw new AppError('Application not found', 404, 'APPLICATION_NOT_FOUND');
-      }
-      resumeUrl = application.resumeSnapshot || application.candidate?.resume || null;
-    } else {
-      const profile = await prisma.candidateProfile.findFirst({
-        where: { userId: candidateUserId },
-        select: { resume: true },
-      });
-      resumeUrl = profile?.resume || null;
-    }
-
-    if (!resumeUrl) {
-      throw new AppError('No resume found', 404);
+      return;
     }
 
     // Extract R2 key and generate signed URL
@@ -998,6 +1022,53 @@ export const getResumeDownloadUrl = async (
 
     const signedUrl = await getSignedDownloadUrl(key, 300); // 5 minutes
     res.status(200).json({ status: 'success', data: { url: signedUrl } });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * GET /candidates/:id/resume/file (employers): the CV itself, with "Downloaded
+ * via Hire Adda by <company> · <date> · Ref <reference>" at the foot of its
+ * pages, recorded under that reference (cv-trace.service). Same checks as
+ * the link above.
+ */
+export const getResumeFile = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    if (!req.user) throw new AppError('Not authorized', 401);
+    if (req.user.role !== Role.EMPLOYER) {
+      throw new AppError('This download is for employers', 403, 'FORBIDDEN');
+    }
+    const { candidateUserId, applicationId, resumeUrl } = await resumeFor(req);
+    const [{ handOutCv, companyOf }, candidate] = await Promise.all([
+      import('../services/cv-trace.service'),
+      prisma.user.findUnique({
+        where: { id: candidateUserId },
+        select: {
+          firstName: true,
+          lastName: true,
+          candidateProfile: { select: { resumeOriginalName: true } },
+        },
+      }),
+    ]);
+    const file = await handOutCv({
+      url: resumeUrl,
+      company: await companyOf(req.user.id),
+      userId: req.user.id,
+      candidateUserId,
+      candidateName:
+        [candidate?.firstName, candidate?.lastName].filter(Boolean).join(' ') || 'Candidate',
+      originalName: candidate?.candidateProfile?.resumeOriginalName ?? null,
+      applicationId: applicationId ?? null,
+      channel: 'dashboard',
+    });
+    res.setHeader('X-CV-Reference', file.reference);
+    const { sendDocument } = await import('../utils/send-document');
+    sendDocument(res, file);
   } catch (error) {
     next(error);
   }

@@ -140,6 +140,12 @@ export async function handleBillingReminder(job: Job): Promise<{ sent: number }>
       // One-time plans that don't renew: "it ends in N days" (7/3/1 ahead)
       const { remindOneTimePlansEnding } = await import('../services/plan-expiry-notices');
       sent += await remindOneTimePlansEnding(now);
+
+      // Custom offers (27 Nov 2026, both kinds): reminded a day or so before
+      // they end, and ended unpaid at their expiry
+      const { sweepCustomOffers } = await import('../services/quote.service');
+      const offers = await sweepCustomOffers(now);
+      sent += offers.reminded + offers.expired;
     })(),
     new Promise<never>((_resolve, reject) =>
       setTimeout(() => reject(new Error('Billing reminder worker timeout after 120s')), TIMEOUT_MS)

@@ -74,6 +74,7 @@ import type {
   RecordActionInput,
   RecordCounts,
   RecordDetail,
+  RequirementsCoverage,
   RecordRow,
   RecordVersion,
   RegistrationMatchRow,
@@ -414,6 +415,9 @@ export const xjService = {
   ) => patch<RecordRow>(`/warehouse/${id}`, body),
   recordAction: (id: string, body: RecordActionInput) =>
     post<Record<string, unknown>>(`/warehouse/${id}/actions`, body),
+  /** What live jobs' descriptions said, and the night walk's progress */
+  requirements: (fresh = false) =>
+    get<RequirementsCoverage>('/requirements', fresh ? { fresh: '1' } : {}),
   bulk: (body: BulkRequest) => post<BulkStart>('/warehouse/bulk', body),
   bulkJobs: () => get<BulkJob[]>('/bulk-jobs'),
   bulkJob: (id: string) => get<BulkJob>(`/bulk-jobs/${id}`),
