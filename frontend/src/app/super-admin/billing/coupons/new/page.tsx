@@ -3,8 +3,9 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { ArrowLeft } from 'lucide-react';
+import { TicketPercent } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import PageHeader from '@/components/layout/PageHeader';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Select from '@/components/ui/Select';
@@ -140,12 +141,15 @@ export default function NewCouponPage() {
 
   return (
     <DashboardLayout requiredRole={ROLE} requiredPermission="billing.coupons.create">
-      <div className="mx-auto max-w-3xl px-6 py-8">
+      <div className="space-y-6">
         <BillingNav active="coupons" />
-        <Link href={listHref} className="text-primary mt-6 inline-flex items-center gap-2 text-sm">
-          <ArrowLeft className="h-4 w-4" /> Back to coupons
-        </Link>
-        <h1 className="mt-4 mb-6 text-3xl font-bold text-[var(--text)]">Create coupon</h1>
+        <PageHeader
+          variant="admin"
+          icon={TicketPercent}
+          back={{ href: '/super-admin/billing/coupons', label: 'Back to coupons' }}
+          title="Create coupon"
+          description="A discount code customers enter at checkout: its value, scope, usage limits and the dates it runs."
+        />
 
         <Card padding="lg">
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -433,7 +437,7 @@ export default function NewCouponPage() {
           </div>
 
           {error && (
-            <p className="mt-3 text-sm text-[var(--error)]" role="alert">
+            <p className="text-error mt-3 text-sm" role="alert">
               {error}
             </p>
           )}
@@ -468,7 +472,7 @@ function Field({
   return (
     <div>
       <label className="text-xs font-medium text-[var(--text-muted)]">
-        {label} {required && <span className="text-[var(--error)]">*</span>}
+        {label} {required && <span className="text-error">*</span>}
       </label>
       <div className="mt-1">{children}</div>
     </div>

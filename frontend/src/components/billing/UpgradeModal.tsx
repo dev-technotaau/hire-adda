@@ -266,7 +266,7 @@ const UPGRADE_PRESETS: Record<string, UpgradeMeta> = {
     priceLabel: '₹199 / month',
     title: 'Search without being seen',
     subtitle:
-      'Employers see your experience and skills, not your name, photo or current company, until you accept their request to connect.',
+      'For experienced candidates: employers see your experience and skills, not your name, photo or current company, until you accept their request to connect.',
     bullets: [
       'Name, photo, current company and contact details hidden from employers',
       'Employers ask to connect; you choose who sees you',
@@ -670,7 +670,7 @@ const UPGRADE_PRESETS: Record<string, UpgradeMeta> = {
       'Tell us the roles you are hiring for, how many people and at what level. We price it to your need and deliver screened, matched candidates for every role on Hire Adda.',
     bullets: [
       'Requirement discussion call with a specialist',
-      'Matched candidates for every role, by vacancy',
+      'Matched candidates for every role, by its level and vacancies',
       'Candidates from Hire Adda and beyond, with their CVs',
       'Export every candidate, or all CVs as one ZIP',
       'WhatsApp support throughout',
@@ -893,7 +893,7 @@ function UpgradeModalContent({
                   combo washed both the icon stroke and the chip
                   background into a single hue, so the check read as
                   a vague green smudge instead of a tick. */}
-              <span className="mt-0.5 flex h-5 w-5 flex-none items-center justify-center rounded-full bg-emerald-500 text-white shadow-sm dark:bg-emerald-600">
+              <span className="mt-0.5 flex h-5 w-5 flex-none items-center justify-center rounded-full bg-emerald-600 text-white shadow-sm dark:bg-emerald-600">
                 <Check className="h-3 w-3" strokeWidth={3} />
               </span>
               <span>{bullet}</span>

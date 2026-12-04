@@ -684,7 +684,7 @@ function AutomationEditor({
                   .filter((c) => c.type === 'SEQUENCE')
                   .map((c) => ({ value: c.id, label: `${c.name} (${c.status.toLowerCase()})` }))}
               />
-              {stepErrors[i] && <p className="text-xs text-[var(--error)]">{stepErrors[i]}</p>}
+              {stepErrors[i] && <p className="text-error text-xs">{stepErrors[i]}</p>}
             </div>
           ))}
           {steps.length < 20 && (
@@ -1007,13 +1007,13 @@ function RunsModal({
                       </Button>
                     )}
                   </div>
-                  {r.error && <p className="mt-1 text-xs text-[var(--error)]">{r.error}</p>}
+                  {r.error && <p className="text-error mt-1 text-xs">{r.error}</p>}
                   {open === r.id && r.log && (
                     <ol className="mt-1 space-y-0.5 text-xs">
                       {r.log.map((l, i) => (
                         <li
                           key={i}
-                          className={l.ok ? 'text-[var(--text-secondary)]' : 'text-[var(--error)]'}
+                          className={l.ok ? 'text-[var(--text-secondary)]' : 'text-error'}
                         >
                           {l.step + 1}. {actionLabel(l.type)}
                           {l.note ? `: ${l.note}` : ''}

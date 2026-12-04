@@ -217,7 +217,7 @@ export default function MailThreadReader({
             tooltip={flagged ? 'Unflag' : 'Flag'}
             aria-label={flagged ? 'Remove flag' : 'Add flag'}
           >
-            <Star className={cn('h-4 w-4', flagged && 'fill-current text-[var(--warning-dark)]')} />
+            <Star className={cn('h-4 w-4', flagged && 'fill-current text-yellow-600')} />
           </Button>
 
           <div className="w-40">

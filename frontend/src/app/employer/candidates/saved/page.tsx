@@ -925,7 +925,7 @@ function SavedCandidateCard({
                     onClick={onShortlist}
                     className={`flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
                       actionedStatus === 'shortlisted'
-                        ? 'border-[var(--success)] bg-[var(--success)]/10 text-[var(--success)]'
+                        ? 'text-success border-[var(--success)] bg-[var(--success)]/10'
                         : 'hover:border-primary hover:text-primary hover:bg-primary-light border-[var(--border)] text-[var(--text-secondary)]'
                     }`}
                   >
@@ -938,7 +938,7 @@ function SavedCandidateCard({
                     onClick={onSelect}
                     className={`flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
                       actionedStatus === 'selected'
-                        ? 'border-[var(--success)] bg-[var(--success)]/10 text-[var(--success)]'
+                        ? 'text-success border-[var(--success)] bg-[var(--success)]/10'
                         : 'hover:border-primary hover:text-primary hover:bg-primary-light border-[var(--border)] text-[var(--text-secondary)]'
                     }`}
                   >
@@ -1075,7 +1075,7 @@ function SavedCandidateCard({
                 onClick={onRemove}
                 disabled={isRemoving}
                 aria-label="Remove from saved"
-                className="flex items-center gap-1.5 rounded-lg border border-[var(--border)] px-3 py-1.5 text-sm font-medium text-[var(--text-muted)] transition-colors hover:border-[var(--error)] hover:bg-red-50 hover:text-[var(--error)] disabled:opacity-50"
+                className="hover:text-error flex items-center gap-1.5 rounded-lg border border-[var(--border)] px-3 py-1.5 text-sm font-medium text-[var(--text-muted)] transition-colors hover:border-[var(--error)] hover:bg-red-50 disabled:opacity-50"
               >
                 <BookmarkX className="h-4 w-4" />
               </button>
@@ -1114,7 +1114,7 @@ function SavedCandidateCard({
               >
                 <Mail className="h-3 w-3 text-[var(--text-muted)]" />
                 {candidate.user?.isEmailVerified ? (
-                  <CheckCircle className="h-3 w-3 text-[var(--success)]" />
+                  <CheckCircle className="text-success h-3 w-3" />
                 ) : (
                   <XCircle className="h-3 w-3 text-[var(--text-muted)]" />
                 )}
@@ -1131,7 +1131,7 @@ function SavedCandidateCard({
               >
                 <Phone className="h-3 w-3 text-[var(--text-muted)]" />
                 {candidate.user?.isMobileVerified ? (
-                  <CheckCircle className="h-3 w-3 text-[var(--success)]" />
+                  <CheckCircle className="text-success h-3 w-3" />
                 ) : (
                   <XCircle className="h-3 w-3 text-[var(--text-muted)]" />
                 )}
@@ -1150,7 +1150,7 @@ function SavedCandidateCard({
               >
                 <BrandIcon name="whatsapp" className="h-3 w-3 text-[var(--text-muted)]" />
                 {candidate.user?.isWhatsappVerified ? (
-                  <CheckCircle className="h-3 w-3 text-[var(--success)]" />
+                  <CheckCircle className="text-success h-3 w-3" />
                 ) : (
                   <XCircle className="h-3 w-3 text-[var(--text-muted)]" />
                 )}

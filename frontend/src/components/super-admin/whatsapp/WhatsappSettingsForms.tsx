@@ -806,7 +806,7 @@ function BusinessHoursSection({
                               )
                             }
                             aria-label={`Remove window ${i + 1} on ${label}`}
-                            className="rounded p-1 text-[var(--text-muted)] hover:text-[var(--error)]"
+                            className="hover:text-error rounded p-1 text-[var(--text-muted)]"
                           >
                             <X className="h-3.5 w-3.5" />
                           </button>
@@ -912,7 +912,7 @@ function BusinessHoursSection({
                 type="button"
                 onClick={() => setExceptions((prev) => prev.filter((_, j) => j !== i))}
                 aria-label={`Remove exception ${ex.date}`}
-                className="ml-auto rounded p-1 text-[var(--text-muted)] hover:text-[var(--error)]"
+                className="hover:text-error ml-auto rounded p-1 text-[var(--text-muted)]"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -1087,7 +1087,7 @@ function KeywordsSection({
               type="button"
               onClick={() => removeKeyword(kw)}
               aria-label={`Remove ${kw}`}
-              className="rounded-full p-0.5 text-[var(--text-muted)] hover:bg-[var(--border)] hover:text-[var(--text)]"
+              className="tap-area rounded-full p-0.5 text-[var(--text-muted)] hover:bg-[var(--border)] hover:text-[var(--text)]"
             >
               <X className="h-3 w-3" />
             </button>

@@ -537,6 +537,10 @@ export async function listCompanyLandings(): Promise<{
  * Nulls are expected for empty datasets — the caller decides the fallback.
  */
 export async function getSitemapLastmods(): Promise<Record<string, string | null>> {
+  // Null while the community feed is off, or if it can't be read
+  const communityPosts = import('../community/listed')
+    .then(({ listedChangedAt }) => listedChangedAt())
+    .catch(() => null);
   const [jobs, companies, curated, reviews, vendors, aggregates] = await prisma.$transaction([
     prisma.jobPost.aggregate({
       where: { status: JobStatus.OPEN, publicSearchable: true, ...INDEXABLE_JOB_WHERE },
@@ -582,5 +586,6 @@ export async function getSitemapLastmods(): Promise<Record<string, string | null
     searchAggregates: iso(aggregates._max.updatedAt),
     // The landing catalogue's build: what its sitemap files list.
     jobLandings: await landingsBuiltAt(),
+    community: iso(await communityPosts),
   };
 }

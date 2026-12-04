@@ -44,13 +44,13 @@ const contactInfo: ContactMethod[] = [
     icon: MapPin,
     title: 'Visit Us',
     detail: 'Chandigarh, India',
-    description: 'Tricity Plaza, Peer Muchalla, Chandigarh, India 160104',
+    description: '16 FF, Blue Ridge-2, Peer Muchalla, Chandigarh, Punjab 140603',
     // A plain maps SEARCH url — no API key, no embed, and it resolves the same
     // way whether the visitor lands on Google Maps in a browser or gets handed
     // off to the native app.
-    href: 'https://www.google.com/maps/search/?api=1&query=Tricity+Plaza%2C+Peer+Muchalla%2C+Chandigarh%2C+India+160104',
-    copyValue: 'Tricity Plaza, Peer Muchalla, Chandigarh, India 160104',
-    actionLabel: 'Get directions to Tricity Plaza, Peer Muchalla, Chandigarh',
+    href: 'https://www.google.com/maps/search/?api=1&query=16+FF%2C+Blue+Ridge-2%2C+Peer+Muchalla%2C+Chandigarh%2C+Punjab+140603',
+    copyValue: '16 FF, Blue Ridge-2, Peer Muchalla, Chandigarh, Punjab 140603',
+    actionLabel: 'Get directions to Blue Ridge-2, Peer Muchalla, Chandigarh',
   },
   {
     icon: Clock,

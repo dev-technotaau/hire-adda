@@ -127,7 +127,7 @@ export default function JobMatchCard({
                   aria-valuemax={100}
                 >
                   <span
-                    className={`block h-full rounded-full ${pct >= 70 ? 'bg-[var(--success-dark)]' : pct >= 45 ? 'bg-[var(--warning-dark)]' : 'bg-[var(--error)]'}`}
+                    className={`block h-full rounded-full ${pct >= 70 ? 'bg-green-600' : pct >= 45 ? 'bg-yellow-600' : 'bg-error'}`}
                     style={{ width: `${Math.max(4, pct)}%` }}
                   />
                 </span>

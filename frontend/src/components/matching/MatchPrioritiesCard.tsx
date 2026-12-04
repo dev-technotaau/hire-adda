@@ -15,6 +15,9 @@ import { FEATURE_KEYS } from '@/types/entitlement';
 import { cn } from '@/lib/utils';
 import type { ApiError } from '@/types/api';
 import type { MatchPrioritiesData, MatchPriority } from '@/types/match';
+import Link from 'next/link';
+import { usePreferredBenefits } from '@/components/benefits/use-preferred-benefits';
+import { ROUTES } from '@/constants/routes';
 
 /**
  * "What matters most to you" (Candidate Premium, 20 Nov 2026; backend
@@ -27,6 +30,8 @@ export default function MatchPrioritiesCard() {
   const queryClient = useQueryClient();
   const upgrade = useUpgradeModal();
   const { hasFeature } = useEntitlements();
+  // The benefits they marked (D12): one more priority in a Premium list
+  const preferredBenefits = usePreferredBenefits();
   const premium = hasFeature(FEATURE_KEYS.CANDIDATE_SMART_RANKING);
   const { data } = useQuery({
     queryKey: QUERY_KEYS.RECOMMENDATIONS.PRIORITIES,
@@ -91,6 +96,18 @@ export default function MatchPrioritiesCard() {
       <p className="mt-1 text-xs text-[var(--text-muted)]">
         Pick up to {max}, most important first. Your recommendations and search lean toward jobs
         that do well on them; your match scores stay the same.
+      </p>
+      {/* The benefits they marked count as one more priority (28 Nov 2026, D12) */}
+      <p className="mt-1 text-xs text-[var(--text-muted)]">
+        {preferredBenefits.length > 0
+          ? `The ${preferredBenefits.length} benefit${preferredBenefits.length === 1 ? '' : 's'} you marked count too: jobs offering them come a little higher.`
+          : 'Mark the benefits that matter to you in your profile’s Preferences, and jobs offering them come a little higher too.'}{' '}
+        <Link
+          href={`${ROUTES.CANDIDATE.PROFILE}?section=preferences`}
+          className="text-primary hover:underline"
+        >
+          {preferredBenefits.length > 0 ? 'Change them' : 'Mark them'}
+        </Link>
       </p>
       <ul className="mt-3 flex flex-wrap gap-2">
         {data.options.map((option) => {

@@ -260,7 +260,7 @@ export default function OnboardingShell({
                           'flex h-4 w-4 items-center justify-center rounded-full text-[10px] font-bold',
                           isCurrent
                             ? 'bg-white/20 text-white'
-                            : 'bg-[var(--border)] text-[var(--text-muted)]',
+                            : 'bg-[var(--border)] text-[var(--text-secondary)]',
                         )}
                       >
                         {i + 1}

@@ -46,6 +46,11 @@ import { relevanceOf } from './vendor-matching';
 import { MAX_FOLLOW_UPS } from './vendor-follow-up';
 import { resolveIndiaPlace } from '../ingest/geo/india-places';
 import { districtOf, placeLevelOf, placeNamesWithin } from '../ingest/geo/india-districts';
+import { placeNamesOf, placeStatesOf } from './places/db';
+import { placeListDecisions } from './places/list-decisions';
+import { INDIA_ID, namesWithin } from './places/model';
+import { resolvePlaceRequest, resolvePlaceText } from './places/resolve';
+import { placeSummaryOf, type PlaceSearchSummary } from './places/summary';
 import logger from '../config/logger';
 
 const DAY_MS = 86_400_000;
@@ -281,20 +286,51 @@ export async function setPublicFlag(
 
 // --- Public directory ---
 
+/** A location box's entries as typed ("Pune|Wakad") */
+const locationEntries = (location: string): string[] =>
+  location
+    .split('|')
+    .map((e) => e.trim())
+    .filter(Boolean);
+
 /**
- * Vendors covering a place, by the places they name: a city by its name; a
- * district or a state by any of its towns (a state by its own name too).
- * "Pan India" isn't any one place: those vendors are on the directory itself.
+ * Vendors covering a place, by the places they name: a city by any of its
+ * names and neighbourhoods; a district, a state or a region by any of its
+ * towns (services/places namesWithin), as typed too. India, or a location
+ * box's several places ("Pune|Mumbai"): any of them; India itself narrows
+ * nothing ("Pan India" vendors are on the directory itself).
  */
-function vendorPlaceCondition(place: string): { has: string } | { hasSome: string[] } {
-  const level = placeLevelOf(place);
-  if (level.level === 'district') {
-    return { hasSome: [...placeNamesWithin({ district: level.district })] };
+function vendorPlaceCondition(location: string): { has: string } | { hasSome: string[] } | null {
+  const names = new Set<string>();
+  for (const entry of locationEntries(location)) {
+    names.add(entry);
+    const level = placeLevelOf(entry);
+    if (level.level === 'district') {
+      for (const n of placeNamesWithin({ district: level.district })) names.add(n);
+    } else if (level.level === 'state') {
+      for (const n of placeNamesWithin({ state: level.state })) names.add(n);
+      names.add(level.state);
+    }
+    const read = resolvePlaceText(entry);
+    if (read.anywhere) return null;
+    for (const place of read.places) {
+      if (place.id === INDIA_ID) return null;
+      for (const n of namesWithin(place)) names.add(n);
+    }
   }
-  if (level.level === 'state') {
-    return { hasSome: [...placeNamesWithin({ state: level.state }), level.state] };
-  }
-  return { has: place };
+  if (names.size === 0) return null;
+  return names.size === 1 ? { has: [...names][0] } : { hasSome: [...names] };
+}
+
+/**
+ * What a list's location box was read as, for the page's "Vendors in
+ * Maharashtra" line (services/places): the same reading the list's filter
+ * makes, spellings as typed (no corrections). None without a location.
+ */
+function listPlaceSummary(location: string | undefined): PlaceSearchSummary | undefined {
+  const typed = location?.trim();
+  if (!typed) return undefined;
+  return placeSummaryOf(resolvePlaceRequest({ location: typed }));
 }
 
 /**
@@ -336,6 +372,8 @@ export interface ListPublicArgs {
 }
 
 export async function listPublicVendors(args: ListPublicArgs = {}) {
+  // Staff's merges in the Places list: other names for places (the place search)
+  if (args.location) await placeListDecisions();
   const page = Math.max(1, Math.floor(args.page ?? 1));
   const limit = Math.min(50, Math.max(1, Math.floor(args.limit ?? 20)));
   const skip = (page - 1) * limit;
@@ -344,9 +382,14 @@ export async function listPublicVendors(args: ListPublicArgs = {}) {
   //   1. The vendor has flipped their profile public, AND
   //   2. They have an active VENDOR_CONNECT entitlement (feature.vendor_listing).
   // Without both, lapsed subscribers would stay in the directory forever.
+  const places = listPlaceSummary(args.location);
   const eligibleUserIds = await getUsersWithActiveVendorListing();
   if (eligibleUserIds.length === 0) {
-    return { items: [], pagination: { total: 0, page, limit, pages: 1 } };
+    return {
+      items: [],
+      pagination: { total: 0, page, limit, pages: 1 },
+      ...(places ? { places } : {}),
+    };
   }
 
   const where: Record<string, unknown> = {
@@ -354,7 +397,10 @@ export async function listPublicVendors(args: ListPublicArgs = {}) {
     userId: { in: eligibleUserIds },
   };
   if (args.service) where.services = { has: args.service };
-  if (args.location) where.locations = vendorPlaceCondition(args.location);
+  if (args.location) {
+    const covers = vendorPlaceCondition(args.location);
+    if (covers) where.locations = covers;
+  }
   if (args.industry) where.industries = { has: args.industry };
   if (args.query) {
     where.OR = [
@@ -402,6 +448,8 @@ export async function listPublicVendors(args: ListPublicArgs = {}) {
   return {
     items: enriched,
     pagination: { total, page, limit, pages: Math.ceil(total / limit) || 1 },
+    // What the location box was read as (the page's "Vendors in …" line)
+    ...(places ? { places } : {}),
   };
 }
 
@@ -1612,12 +1660,23 @@ export async function listEmployerDirectory(args: EmployerDirectoryArgs) {
   if (industry) and.push({ industry: { contains: industry, mode: 'insensitive' } });
   const location = args.location?.trim();
   if (location) {
-    and.push({
-      OR: [
-        { city: { contains: location, mode: 'insensitive' } },
-        { state: { contains: location, mode: 'insensitive' } },
-      ],
-    });
+    await placeListDecisions();
+    // Each entry as typed, and any town of the places they name (services/places)
+    const names = placeNamesOf(location, 300);
+    if (names !== null) {
+      and.push({
+        OR: [
+          ...locationEntries(location).flatMap((typed) => [
+            { city: { contains: typed, mode: 'insensitive' as const } },
+            { state: { contains: typed, mode: 'insensitive' as const } },
+          ]),
+          ...(names.length > 0 ? [{ city: { in: names, mode: 'insensitive' as const } }] : []),
+          ...placeStatesOf(location).map((state) => ({
+            state: { equals: state, mode: 'insensitive' as const },
+          })),
+        ],
+      });
+    }
   }
   const companySize = args.companySize?.trim();
   if (companySize) and.push({ companySize });
@@ -1702,9 +1761,12 @@ export async function listEmployerDirectory(args: EmployerDirectoryArgs) {
     }
   );
 
+  const places = listPlaceSummary(location);
   return {
     items,
     pagination: { total, page, limit, pages: Math.ceil(total / limit) || 1 },
+    // What the location box was read as (the page's "Companies in …" line)
+    ...(places ? { places } : {}),
   };
 }
 
@@ -1949,7 +2011,21 @@ export async function listJobBoard(args: VendorJobBoardArgs) {
     ];
   }
   if (args.location?.trim()) {
-    where.location = { contains: args.location.trim(), mode: 'insensitive' };
+    await placeListDecisions();
+    // Each entry as typed, and any town of the places they name (services/places)
+    const typed = args.location.trim();
+    const names = placeNamesOf(typed, 40);
+    if (names !== null) {
+      const matched = new Set([...locationEntries(typed), ...names]);
+      where.AND = [
+        ...(Array.isArray(where.AND) ? where.AND : where.AND ? [where.AND] : []),
+        {
+          OR: [...matched].map((name) => ({
+            location: { contains: name, mode: 'insensitive' as const },
+          })),
+        },
+      ];
+    }
   }
   if (args.industry?.trim()) {
     where.industry = { contains: args.industry.trim(), mode: 'insensitive' };
@@ -2076,9 +2152,12 @@ export async function listJobBoard(args: VendorJobBoardArgs) {
     };
   });
 
+  const places = listPlaceSummary(args.location);
   return {
     items,
     pagination: { total, page, limit, pages: Math.ceil(total / limit) || 1 },
+    // What the location box was read as (the page's "Jobs in …" line)
+    ...(places ? { places } : {}),
   };
 }
 

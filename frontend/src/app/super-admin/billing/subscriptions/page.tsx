@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ExternalLink, Repeat } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import PageHeader from '@/components/layout/PageHeader';
 import Card from '@/components/ui/Card';
 import Spinner from '@/components/ui/Spinner';
 import BillingNav from '@/components/super-admin/billing/BillingNav';
@@ -283,15 +284,17 @@ export default function SuperAdminSubscriptionsPage() {
       requiredRole={['ADMIN', 'SUPER_ADMIN']}
       requiredPermission="billing.subscriptions.view"
     >
-      <div className="mx-auto max-w-7xl space-y-6 px-4 py-8 sm:px-6">
+      <div className="space-y-6">
         <BillingNav active="subscriptions" />
 
-        <header>
-          <h1 className="text-2xl font-bold text-[var(--text)] sm:text-3xl">Subscriptions</h1>
-          <p className="mt-1 text-sm text-[var(--text-secondary)]">
-            All recurring plans (Vendor Connect + auto-renew customers) with mandate health.
-          </p>
-        </header>
+        <PageHeader
+          variant="admin"
+          icon={Repeat}
+          title="Subscriptions"
+          description={
+            <>All recurring plans (Vendor Connect + auto-renew customers) with mandate health.</>
+          }
+        />
 
         <Card padding="md">
           <AdminFilterBar

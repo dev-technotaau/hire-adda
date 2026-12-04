@@ -90,10 +90,7 @@ export function UserFollowingPanel({ userId }: { userId: string }) {
                         {c.companyName}
                       </Link>
                       {c.isVerified && (
-                        <ShieldCheck
-                          className="h-3 w-3 text-[var(--success)]"
-                          aria-label="Verified"
-                        />
+                        <ShieldCheck className="text-success h-3 w-3" aria-label="Verified" />
                       )}
                     </div>
                     {c.industry && (
@@ -188,7 +185,7 @@ export function CompanyFollowersPanel({ companyId }: { companyId: string }) {
                     )}
                   </div>
                   {u.isSuspended && (
-                    <span className="shrink-0 rounded-full bg-[var(--error)]/10 px-2 py-0.5 text-[10px] font-bold text-[var(--error)]">
+                    <span className="text-error shrink-0 rounded-full bg-[var(--error)]/10 px-2 py-0.5 text-[10px] font-bold">
                       Suspended
                     </span>
                   )}

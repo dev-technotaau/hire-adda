@@ -47,7 +47,7 @@ export default function OfflineBanner() {
   if (!isOffline) return null;
 
   return (
-    <div className="fixed inset-x-0 top-0 z-[200] flex items-center justify-center gap-2 bg-[var(--warning)] px-4 py-2 text-sm font-medium text-white shadow-md">
+    <div className="fixed inset-x-0 top-0 z-[200] flex items-center justify-center gap-2 bg-[var(--warning)] px-4 py-2 text-sm font-medium text-yellow-950 shadow-md">
       <WifiOff className="h-4 w-4" />
       You are offline. Some features may be unavailable.
       {queued > 0 && (

@@ -18,7 +18,7 @@ const cookieJsonLd = graph(
     name: 'Cookie Policy',
     description:
       'How Hire Adda uses cookies — essential, functional, analytical, and marketing categories — and how you can manage them.',
-    dateModified: '2026-11-13',
+    dateModified: '2026-12-01',
     speakableCssSelectors: ['h1'],
   }),
   breadcrumbSchema([
@@ -64,6 +64,11 @@ const sections = [
       'In addition to cookies, we use similar technologies such as local storage, session storage, and IndexedDB to store data on your device. These technologies are used to save your authentication tokens, cache application data for faster loading, store your theme preferences, maintain your feature flag configurations and, if you allow analytics cookies, keep a random visitor identifier for our own measurement. Like cookies, you can clear this data through your browser settings, but doing so will require you to log in again and may reset your preferences.',
   },
   {
+    title: 'Community Feed',
+    content:
+      'You do not need an account to use our Community Feed, and it adds no analytics or marketing cookies. The cookie "ha_community_look" remembers the layout and number of posts per page you chose. It lasts for one year and is sent only to the Community Feed pages. Your browser also keeps the following in local storage: (a) a random code, created only when you first react to a post, vote in a poll or report a post, so that you have one choice on each post and can change it; (b) which posts you have seen today, so that each is counted once; this list never leaves your browser and is replaced the next day; and (c) the codes of links you have shared, so that opening your own is not counted. The random code is sent to us with what you do on a post. We do not store it or link it to an account: we store only a scrambled version, which is different for every post. Until you close the tab, session storage remembers the cards you have hidden and whether you have closed the job alerts bar. You can clear all of this through your browser settings. If you do, we will no longer recognise the choices you made earlier.',
+  },
+  {
     title: 'How We Measure Sign-ups and Other Conversions',
     content:
       'To understand which pages, campaigns and advertisements bring people who sign up, apply, post jobs, contact us or buy a plan, and where people give up along the way, we keep our own record of these steps. If you allow analytics or marketing cookies, our first-party cookie "ha_trk" keeps, for up to 30 minutes of inactivity, a random session identifier and where your visit came from (the campaign tags in the link you followed, the referring website, the type of advertising click, and the landing page), never your name, email address, phone number or what you type into forms. If you do not choose, or you decline, or your browser sends Do Not Track or Global Privacy Control and you have not allowed cookies yourself, we only count these steps without anything that identifies you or your visit beyond the page you are on. If you allow marketing cookies, when you sign up, apply for a job, post a job, send us a form or buy a plan we tell the advertising platforms that showed you our advertisement, so that they can measure it; for this we may share, directly from our servers as well as from your browser, an identifier of the event and a one-way hashed (SHA-256) form of your email address and phone number, which those platforms use only to match the event to their own users. You can change your choice at any time from Manage Cookies in the footer.',
@@ -81,7 +86,7 @@ const sections = [
   {
     title: 'Contact Us',
     content:
-      'If you have any questions about our use of cookies or this Cookie Policy, please contact us at privacy@hireadda.in. You may also write to our Data Protection Officer at Opportunity Makers Group, Tricity Plaza, Peer Muchalla, Chandigarh, India 160104. For general support, reach out to support@hireadda.in or call +91 1762469136.',
+      'If you have any questions about our use of cookies or this Cookie Policy, please contact us at privacy@hireadda.in. You may also write to our Data Protection Officer at Opportunity Makers Group, 16 FF, Blue Ridge-2, Peer Muchalla, Chandigarh, Punjab 140603. For general support, reach out to support@hireadda.in or call +91 1762469136.',
   },
 ];
 
@@ -98,8 +103,8 @@ export default function CookiePolicyPage() {
             </h1>
             <p className="mt-4 text-[var(--text-secondary)]">
               Last updated:{' '}
-              <time dateTime="2026-11-13" className="font-medium">
-                November 2026
+              <time dateTime="2026-12-01" className="font-medium">
+                December 2026
               </time>
             </p>
             <p className="mt-2 text-sm text-[var(--text-muted)]">

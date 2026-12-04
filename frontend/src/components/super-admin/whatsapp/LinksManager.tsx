@@ -219,9 +219,7 @@ export default function LinksManager() {
             <Loader2 className="h-4 w-4 animate-spin" /> Loading links…
           </p>
         ) : isError ? (
-          <p className="p-6 text-center text-sm text-[var(--error)]">
-            The links could not be loaded.
-          </p>
+          <p className="text-error p-6 text-center text-sm">The links could not be loaded.</p>
         ) : (
           <DataTable
             id="sa-wa-links"

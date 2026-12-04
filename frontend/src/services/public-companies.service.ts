@@ -2,7 +2,7 @@
  * Frontend client for /api/v1/public/companies.
  */
 import api from '@/lib/api';
-import type { SearchCorrection } from '@/types/search';
+import type { PlaceSearchSummary, SearchCorrection } from '@/types/search';
 import type { CompanyFit } from '@/types/match';
 import type { TopJobProfile } from '@/types/review';
 import type { IndustryOption } from './public-jobs.service';
@@ -51,6 +51,8 @@ export interface PublicCompanySearchResult {
   search?: SearchCorrection;
   /** Found nothing: how many companies the words find alone, with no filter (search insights) */
   wordsAlone?: number;
+  /** What the location box was read as (backend services/places) */
+  places?: PlaceSearchSummary;
 }
 
 export interface PublicCompanyDetailResult {
@@ -92,6 +94,8 @@ export interface PublicCompanyDetailResult {
     interviewProcess?: string | null;
     workplacePolicies?: unknown;
     structuredPerks?: unknown;
+    /** What the company offers, from the catalogue (28 Nov 2026, lib/benefits-catalog.ts) */
+    benefitItems?: unknown;
     fundingStage?: string | null;
     /** A display string, e.g. "₹200 Cr" */
     totalFundingRaised?: string | null;
@@ -229,8 +233,11 @@ export interface CompanyJobsParams {
 }
 
 export interface CompanyJobsFacetBucket {
+  /** What the pill sends: a code, a place's id (Location), or a name */
   value: string;
   count: number;
+  /** What the pill says, when not the value: a place's name ("Bengaluru") */
+  label?: string;
 }
 
 export interface CompanyJobsResult {

@@ -2,6 +2,7 @@
 
 import { forwardRef, type InputHTMLAttributes } from 'react';
 import { cn } from '@/lib/utils';
+import { useFieldId } from '@/hooks/use-field-id';
 
 interface SwitchProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'type'> {
   label?: string;
@@ -11,7 +12,7 @@ interface SwitchProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'type'
 
 const Switch = forwardRef<HTMLInputElement, SwitchProps>(
   ({ className, label, description, error, checked, disabled, id, ...props }, ref) => {
-    const switchId = id || label?.toLowerCase().replace(/\s+/g, '-');
+    const { fieldId: switchId, fieldName } = useFieldId(id, label);
 
     return (
       <div className={cn('w-full', className)}>
@@ -35,6 +36,7 @@ const Switch = forwardRef<HTMLInputElement, SwitchProps>(
             <input
               ref={ref}
               id={switchId}
+              data-field={fieldName}
               type="checkbox"
               role="switch"
               checked={checked}

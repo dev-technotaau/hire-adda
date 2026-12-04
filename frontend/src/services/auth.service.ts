@@ -14,6 +14,8 @@ import type {
   MfaSetupResponse,
   MfaVerifyRequest,
   User,
+  ReauthProof,
+  ContactReminders,
 } from '@/types/auth';
 
 /**
@@ -39,6 +41,12 @@ export function toBffError(err: unknown): never {
 
 /** Auth response with tokens stripped (BFF sets them as httpOnly cookies) */
 type BffAuthResponse = Omit<AuthResponse, 'accessToken' | 'refreshToken'>;
+
+/**
+ * A confirmed email. Only a new account is signed in as well; any other is
+ * confirmed (`signedIn: false`, no user) and signs in as usual.
+ */
+type VerifyEmailResponse = Partial<BffAuthResponse> & { signedIn?: boolean };
 
 export const authService = {
   // ─── Auth endpoints go through BFF routes (not the generic proxy) ───
@@ -142,7 +150,7 @@ export const authService = {
 
   // ─── Non-token endpoints go through the generic proxy ───
 
-  async verifyEmail(data: VerifyEmailRequest): Promise<ApiResponse<BffAuthResponse>> {
+  async verifyEmail(data: VerifyEmailRequest): Promise<ApiResponse<VerifyEmailResponse>> {
     try {
       const res = await axios.post('/api/auth/verify-email', data, { withCredentials: true });
       return res.data;
@@ -272,11 +280,26 @@ export const authService = {
     return res.data;
   },
 
-  async initiateChangeMobile(data: {
-    newMobileNumber: string;
-    password: string;
-  }): Promise<ApiResponse<null>> {
+  /**
+   * Add a mobile number (an account with none) or change it: the code goes to
+   * the new number. Takes proof it's the owner, as revoking other sessions does.
+   */
+  async initiateChangeMobile(
+    data: { newMobileNumber: string } & ReauthProof,
+  ): Promise<ApiResponse<null>> {
     const res = await api.post(API.AUTH.CHANGE_MOBILE_INITIATE, data);
+    return res.data;
+  },
+
+  /** Email the code an account with no password and no two-factor confirms it's them with. */
+  async sendChangeMobileEmailCode(): Promise<ApiResponse<null>> {
+    const res = await api.post(API.AUTH.CHANGE_MOBILE_EMAIL_CODE);
+    return res.data;
+  },
+
+  /** What the dashboard banner asks for. */
+  async getContactReminders(): Promise<ApiResponse<ContactReminders>> {
+    const res = await api.get(API.AUTH.CONTACT_REMINDERS);
     return res.data;
   },
 

@@ -14,5 +14,11 @@ export const jobSlugTag = (slug: string) => `job-slug:${slug}`;
 export const PLANS_TAG = 'plans';
 /** Curated listings: the mega-menu and footer */
 export const CURATED_TAG = 'curated';
+/** The community feed: every list of its posts */
+export const COMMUNITY_TAG = 'community';
+/** One community post's page */
+export const communityPostTag = (slug: string) => `community-post:${slug}`;
+/** Whether the community feed is on, and how it's set up */
+export const COMMUNITY_SETTINGS_TAG = 'community-settings';
 /** The companies directory: a company added or changed */
 export const EMPLOYERS_SEARCH_TAG = 'search:employers';

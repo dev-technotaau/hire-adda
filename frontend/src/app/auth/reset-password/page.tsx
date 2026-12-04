@@ -3,7 +3,7 @@
 import { useState, useMemo } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useForm } from 'react-hook-form';
+import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Lock, Eye, EyeOff, CheckCircle, AlertTriangle } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -37,7 +37,7 @@ export default function ResetPasswordPage() {
     register,
     handleSubmit,
     formState: { errors },
-    watch,
+    control,
   } = useForm<ResetPasswordFormData>({
     resolver: zodResolver(dynamicSchema),
     defaultValues: {
@@ -47,7 +47,9 @@ export default function ResetPasswordPage() {
     },
   });
 
-  const password = watch('password');
+  // A subscription, never `watch()` while drawing: React Compiler may keep a
+  // `watch()` result from the first draw (3 Dec 2026)
+  const password = useWatch({ control, name: 'password' });
 
   const onSubmit = async (data: ResetPasswordFormData) => {
     setIsLoading(true);

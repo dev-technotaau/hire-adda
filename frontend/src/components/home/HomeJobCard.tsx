@@ -39,6 +39,8 @@ import SourceLogo from '@/components/jobs/SourceLogo';
 import type { PublicJobCardData } from '@/components/job-search/PublicJobCard';
 import ExternalApplyLink from '@/components/jobs/ExternalApplyLink';
 import JobShareButton from '@/components/jobs/JobShareButton';
+import BenefitChips from '@/components/benefits/BenefitChips';
+import { jobCardBenefitItems } from '@/lib/benefits-catalog';
 
 interface Props {
   job: PublicJobCardData;
@@ -135,13 +137,13 @@ export default function HomeJobCard({ job, isGuest }: Props) {
               {job.title}
             </Link>
             {isNew && (
-              <span className="inline-flex flex-none items-center gap-0.5 rounded-full bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-600">
+              <span className="inline-flex flex-none items-center gap-0.5 rounded-full bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">
                 <Zap className="h-2.5 w-2.5" />
                 New
               </span>
             )}
             {isHot && (
-              <span className="bg-secondary-50 text-secondary inline-flex flex-none items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[10px] font-semibold">
+              <span className="bg-secondary-50 text-secondary-dark inline-flex flex-none items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[10px] font-semibold">
                 <Flame className="h-2.5 w-2.5" />
                 Hot
               </span>
@@ -187,7 +189,7 @@ export default function HomeJobCard({ job, isGuest }: Props) {
           {salaryLabel}
         </span>
         {job.salaryNegotiable && !job.salaryNotDisclosed && (
-          <span className="text-[11px] font-medium text-[var(--success)]">Negotiable</span>
+          <span className="text-success text-[11px] font-medium">Negotiable</span>
         )}
       </div>
 
@@ -207,10 +209,10 @@ export default function HomeJobCard({ job, isGuest }: Props) {
         </span>
       </div>
 
-      {/* Description */}
-      {job.description && (
+      {/* The job summary (28 Nov 2026), else the description's start */}
+      {(job.summary?.trim() || job.description) && (
         <p className="mt-3 line-clamp-2 text-xs leading-relaxed text-[var(--text-muted)]">
-          {truncate(htmlToText(job.description), 160)}
+          {truncate(job.summary?.trim() || htmlToText(job.description ?? ''), 160)}
         </p>
       )}
 
@@ -240,6 +242,9 @@ export default function HomeJobCard({ job, isGuest }: Props) {
           </span>
         )}
       </div>
+
+      {/* What it offers: up to 3 (D5) */}
+      <BenefitChips items={jobCardBenefitItems(job)} max={3} className="mt-2" />
 
       {/* Footer — apply / view (pinned to the bottom for equal-height cards),
           and share beside it (the header stays the title's) */}

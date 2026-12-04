@@ -125,7 +125,7 @@ export default function BillingAddressesSection() {
       )}
       {error && (
         <Card padding="lg">
-          <p className="text-sm text-[var(--error)]">{error}</p>
+          <p className="text-error text-sm">{error}</p>
         </Card>
       )}
       {!loading && !error && items.length === 0 && (
@@ -232,7 +232,7 @@ function AddressCard({
             disabled={busy}
             aria-label="Remove"
           >
-            <Trash2 className="h-4 w-4 text-[var(--error)]" />
+            <Trash2 className="text-error h-4 w-4" />
           </Button>
         </div>
       </div>

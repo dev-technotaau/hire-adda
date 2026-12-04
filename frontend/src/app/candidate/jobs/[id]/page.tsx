@@ -91,6 +91,10 @@ import type { ApiError } from '@/types/api';
 import type { Job, SalaryType, ScreeningAnswerInput } from '@/types/job';
 import ExternalApplyLink from '@/components/jobs/ExternalApplyLink';
 import { formFailed } from '@/lib/analytics/funnel';
+import JobBenefitsSection from '@/components/benefits/JobBenefitsSection';
+import { usePreferredBenefits } from '@/components/benefits/use-preferred-benefits';
+import { alsoAtCompany, benefitName, jobOwnBenefitItems } from '@/lib/benefits-catalog';
+import { htmlHasWords } from '@/lib/html-words';
 
 const APP_URL = process.env.NEXT_PUBLIC_APP_URL || 'https://hireadda.in';
 
@@ -169,6 +173,13 @@ function buildJobPostingJsonLd(job: Job) {
     jsonLd.industry = job.industry;
   }
 
+  // What it offers (28 Nov 2026): its own items and its company's it shows
+  const offered = [
+    ...jobOwnBenefitItems(job),
+    ...alsoAtCompany(job, jobOwnBenefitItems(job), job.companyBenefitItems ?? []),
+  ];
+  if (offered.length > 0) jsonLd.jobBenefits = offered.map(benefitName).join(', ');
+
   // Number of openings
   if (job.numberOfOpenings) {
     jsonLd.totalJobOpenings = job.numberOfOpenings;
@@ -199,6 +210,8 @@ export default function JobDetailPage() {
   const { applied: appliedJobIds, appliedElsewhere } = useAppliedJobIds();
   // Their years, stage and current pay, for the notes on the job's level and pay
   const stageCandidate = useStageCandidate();
+  // The benefits that matter to them (D12): marked on the job's offer
+  const preferredBenefits = usePreferredBenefits();
   // "Back to Jobs" returns to the search as it was left
   const jobsHref = useListHref(ROUTES.CANDIDATE.JOBS);
   // The phone's sticky Apply bar (either kind; only one shows): the corner's
@@ -495,7 +508,7 @@ export default function JobDetailPage() {
                     </>
                   )}
                   {!job.isConfidential && job.company?.isVerified && (
-                    <CheckCircle className="ml-1.5 inline h-4 w-4 text-[var(--success)]" />
+                    <CheckCircle className="text-success ml-1.5 inline h-4 w-4" />
                   )}
                 </p>
                 {external?.attribution && (
@@ -544,7 +557,7 @@ export default function JobDetailPage() {
                         ? formatSalaryAsLPA(job.salaryMin, job.salaryMax)
                         : formatSalaryRange(job.salaryMin, job.salaryMax, job.currency)}
                     {job.salaryNegotiable && !salaryHidden(job) && (
-                      <span className="ml-1 text-[var(--success)]">(Negotiable)</span>
+                      <span className="text-success ml-1">(Negotiable)</span>
                     )}
                   </span>
                   <span className="flex items-center gap-1">
@@ -639,7 +652,7 @@ export default function JobDetailPage() {
                       <Button
                         size="sm"
                         variant="outline"
-                        className="border-[var(--success)]/30 text-[var(--success)]"
+                        className="text-success border-[var(--success)]/30"
                       >
                         <CheckCircle className="mr-1.5 h-4 w-4" /> Applied on site
                       </Button>
@@ -661,7 +674,7 @@ export default function JobDetailPage() {
                     <Button
                       size="sm"
                       variant="outline"
-                      className="border-[var(--success)]/30 text-[var(--success)]"
+                      className="text-success border-[var(--success)]/30"
                     >
                       <CheckCircle className="mr-1.5 h-4 w-4" /> Applied
                     </Button>
@@ -775,31 +788,65 @@ export default function JobDetailPage() {
           }
         />
 
-        {/* Skills */}
-        {((job.skillsRequired?.length ?? 0) > 0 || (job.niceToHaveSkills?.length ?? 0) > 0) && (
+        {/* Skills: the chips, and under them the job's words on them (28 Nov 2026) */}
+        {((job.skillsRequired?.length ?? 0) > 0 ||
+          (job.niceToHaveSkills?.length ?? 0) > 0 ||
+          htmlHasWords(job.keyTechnicalSkills) ||
+          htmlHasWords(job.preferredSkillsText)) && (
           <Card>
-            {(job.skillsRequired?.length ?? 0) > 0 && (
+            {((job.skillsRequired?.length ?? 0) > 0 || htmlHasWords(job.keyTechnicalSkills)) && (
               <div>
                 <h3 className="mb-2 text-sm font-semibold text-[var(--text)]">Required Skills</h3>
-                <div className="flex flex-wrap gap-1.5">
-                  {job.skillsRequired.map((skill) => (
-                    <Tag key={skill} label={skill} variant="primary" />
-                  ))}
-                </div>
+                {(job.skillsRequired?.length ?? 0) > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {job.skillsRequired.map((skill) => (
+                      <Tag key={skill} label={skill} variant="primary" />
+                    ))}
+                  </div>
+                )}
+                {htmlHasWords(job.keyTechnicalSkills) && (
+                  <div className="mt-3">
+                    <h4 className="mb-1 text-sm font-medium text-[var(--text)]">
+                      Key Technical Skills
+                    </h4>
+                    <div
+                      className="prose prose-sm max-w-none text-[var(--text-secondary)]"
+                      dangerouslySetInnerHTML={{
+                        __html: DOMPurify.sanitize(job.keyTechnicalSkills ?? ''),
+                      }}
+                    />
+                  </div>
+                )}
               </div>
             )}
-            {(job.niceToHaveSkills?.length ?? 0) > 0 && (
-              <div className={(job.skillsRequired?.length ?? 0) > 0 ? 'mt-4' : ''}>
+            {((job.niceToHaveSkills?.length ?? 0) > 0 || htmlHasWords(job.preferredSkillsText)) && (
+              <div
+                className={
+                  (job.skillsRequired?.length ?? 0) > 0 || htmlHasWords(job.keyTechnicalSkills)
+                    ? 'mt-4'
+                    : ''
+                }
+              >
                 <h3 className="mb-2 flex items-center gap-1.5 text-sm font-semibold text-[var(--text)]">
                   <PreferredSkillsIcon />
                   Preferred Skills
                   <span className="font-normal text-[var(--text-muted)]">(nice to have)</span>
                 </h3>
-                <div className="flex flex-wrap gap-1.5">
-                  {job.niceToHaveSkills.map((skill) => (
-                    <PreferredSkillTag key={skill} skill={skill} />
-                  ))}
-                </div>
+                {(job.niceToHaveSkills?.length ?? 0) > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {job.niceToHaveSkills.map((skill) => (
+                      <PreferredSkillTag key={skill} skill={skill} />
+                    ))}
+                  </div>
+                )}
+                {htmlHasWords(job.preferredSkillsText) && (
+                  <div
+                    className="prose prose-sm mt-3 max-w-none text-[var(--text-secondary)]"
+                    dangerouslySetInnerHTML={{
+                      __html: DOMPurify.sanitize(job.preferredSkillsText ?? ''),
+                    }}
+                  />
+                )}
               </div>
             )}
           </Card>
@@ -809,16 +856,28 @@ export default function JobDetailPage() {
         <Card>
           <h3 className="mb-3 text-base font-semibold text-[var(--text)]">Job Details</h3>
           <div className="grid gap-x-8 gap-y-2 text-sm sm:grid-cols-2">
+            {job.role?.trim() && (
+              <div className="flex justify-between gap-3">
+                <span className="text-[var(--text-muted)]">Role</span>
+                <span className="text-right text-[var(--text)]">{job.role}</span>
+              </div>
+            )}
             {job.industry && (
-              <div className="flex justify-between">
-                <span className="text-[var(--text-muted)]">Industry</span>
-                <span className="text-[var(--text)]">{job.industry}</span>
+              <div className="flex justify-between gap-3">
+                <span className="text-[var(--text-muted)]">Industry Type</span>
+                <span className="text-right text-[var(--text)]">{job.industry}</span>
               </div>
             )}
             {job.department && (
               <div className="flex justify-between">
                 <span className="text-[var(--text-muted)]">Department</span>
                 <span className="text-[var(--text)]">{job.department}</span>
+              </div>
+            )}
+            {!(job.external && job.external.jobTypeKnown === false) && (
+              <div className="flex justify-between gap-3">
+                <span className="text-[var(--text-muted)]">Employment Type</span>
+                <span className="text-right text-[var(--text)]">{JOB_TYPE_LABELS[job.type]}</span>
               </div>
             )}
             {job.roleCategory && (
@@ -848,7 +907,7 @@ export default function JobDetailPage() {
             {job.isRemote && (
               <div className="flex justify-between">
                 <span className="text-[var(--text-muted)]">Remote</span>
-                <span className="text-[var(--success)]">Yes</span>
+                <span className="text-success">Yes</span>
               </div>
             )}
             {job.travelRequired && (
@@ -860,7 +919,7 @@ export default function JobDetailPage() {
             {job.accommodationProvided && (
               <div className="flex justify-between">
                 <span className="text-[var(--text-muted)]">Accommodation</span>
-                <span className="text-[var(--success)]">Provided</span>
+                <span className="text-success">Provided</span>
               </div>
             )}
             {job.genderPreference && job.genderPreference !== 'ANY' && (
@@ -1047,6 +1106,9 @@ export default function JobDetailPage() {
           <div className="mt-4">
             {activeTab === 'description' && (
               <div className="prose prose-sm max-w-none text-[var(--text-secondary)]">
+                {job.summary?.trim() && (
+                  <p className="text-base whitespace-pre-line text-[var(--text)]">{job.summary}</p>
+                )}
                 <div dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(job.description) }} />
                 {job.keyResponsibilities && (
                   <>
@@ -1092,31 +1154,25 @@ export default function JobDetailPage() {
               </div>
             )}
             {activeTab === 'benefits' && (
-              <div className="prose prose-sm max-w-none text-[var(--text-secondary)]">
-                {job.benefits ? (
-                  <div dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(job.benefits) }} />
-                ) : (
-                  (job.jobPerks?.length ?? 0) === 0 &&
-                  !job.relocationAssistance && (
-                    <p className="text-[var(--text-muted)]">No benefits information listed.</p>
-                  )
-                )}
-                {(job.jobPerks?.length ?? 0) > 0 && (
-                  <div className={job.benefits ? 'mt-4' : undefined}>
-                    <h3 className="text-base font-semibold text-[var(--text)]">Perks</h3>
-                    <div className="mt-2 flex flex-wrap gap-1.5">
-                      {job.jobPerks.map((perk) => (
-                        <Tag key={perk} label={perk} variant="primary" />
-                      ))}
-                    </div>
-                  </div>
-                )}
-                {job.relocationAssistance && (
-                  <p className="mt-3 flex items-center gap-1 text-sm text-[var(--success)]">
-                    <CheckCircle className="h-4 w-4" /> Relocation assistance available
+              // The job's own items, then "Also at {Company}", then its text
+              // (components/benefits/JobBenefitsSection.tsx, 28 Nov 2026)
+              <JobBenefitsSection
+                title={null}
+                job={job}
+                extraHtml={job.benefits ? DOMPurify.sanitize(job.benefits) : null}
+                companyName={job.company?.companyName}
+                companyHref={
+                  job.company?.slug && job.company.publicSearchable !== false
+                    ? `/companies/${job.company.slug}?tab=benefits`
+                    : null
+                }
+                preferred={preferredBenefits}
+                empty={
+                  <p className="text-sm text-[var(--text-muted)]">
+                    No benefits information listed.
                   </p>
-                )}
-              </div>
+                }
+              />
             )}
             {activeTab === 'company' && (
               <div>
@@ -1333,7 +1389,7 @@ export default function JobDetailPage() {
                 <Button
                   fullWidth
                   variant="outline"
-                  className="border-[var(--success)]/30 text-[var(--success)]"
+                  className="text-success border-[var(--success)]/30"
                   tooltip="View your applications"
                 >
                   <CheckCircle className="mr-1.5 h-4 w-4" /> Applied — View Applications

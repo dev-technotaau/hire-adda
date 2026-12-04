@@ -67,6 +67,11 @@ import SearchCorrectionNotice from '@/components/ui/SearchCorrectionNotice';
 import { useSearchReporting } from '@/hooks/use-search-reporting';
 import KeywordSyntaxHelp from '@/components/job-search/KeywordSyntaxHelp';
 import AutoSuggest from '@/components/ui/AutoSuggest';
+import PlacePicker from '@/components/search/PlacePicker';
+import PlaceSearchSummary from '@/components/search/PlaceSearchSummary';
+import { placeFacetBucket, placeFacetSection } from '@/components/search/PlaceFacetField';
+import { placeEntriesOf } from '@/lib/places';
+import { queryToReplace } from '@/lib/query-sync';
 import ServerAutoSuggest from '@/components/ui/ServerAutoSuggest';
 import AdvancedFilters, {
   ActiveFilterTags,
@@ -94,12 +99,7 @@ import { useEntitlements } from '@/hooks/use-entitlements';
 import { showToast } from '@/components/ui/Toast';
 import ExperienceSelect, { type ExperienceValue } from '@/components/ui/ExperienceSelect';
 import { QUERY_KEYS, PAGINATION } from '@/constants/config';
-import {
-  useSuggestLocations,
-  useSuggestSkills,
-  useSuggestCompanies,
-  useDidYouMean,
-} from '@/hooks/use-search';
+import { useSuggestSkills, useSuggestCompanies, useDidYouMean } from '@/hooks/use-search';
 import { useSuggest, useStaticSuggestions } from '@/hooks/use-suggestions';
 import {
   useFieldHistory,
@@ -449,19 +449,24 @@ function buildCandidateFilterSections(facets: SearchFacets): FilterSection[] {
           },
         ]
       : []),
-    ...(facets.topLocations?.length
-      ? [
-          {
-            key: 'location',
-            label: 'Top Locations',
-            type: 'radio' as const,
-            options: Object.fromEntries(facets.topLocations.map((b) => [b.key, b.key])),
-            facets: facets.topLocations,
-            collapsible: true,
-            defaultOpen: false,
-          },
-        ]
-      : []),
+    // Where they live, one per city whatever its spellings (backend
+    // services/places), else the locations as written
+    // (states opening to their cities: components/search/PlaceFacetField)
+    ...(facets.topPlaces?.length
+      ? [placeFacetSection('placeFacet', 'Top Locations', facets.topPlaceStates, facets.topPlaces)]
+      : facets.topLocations?.length
+        ? [
+            {
+              key: 'location',
+              label: 'Top Locations',
+              type: 'radio' as const,
+              options: Object.fromEntries(facets.topLocations.map((b) => [b.key, b.key])),
+              facets: facets.topLocations,
+              collapsible: true,
+              defaultOpen: false,
+            },
+          ]
+        : []),
     ...(facets.topCompanies?.length
       ? [
           {
@@ -479,6 +484,9 @@ function buildCandidateFilterSections(facets: SearchFacets): FilterSection[] {
 }
 
 const DEFAULT_CANDIDATE_LIMIT = String(PAGINATION.CANDIDATES_PER_PAGE);
+
+/** Every parameter in this page's address is a filter of the search */
+const everyParam = () => true;
 
 /** URL query params → CandidateSearchFilters (round-trips every field so
  *  browser BACK restores the exact search). */
@@ -533,7 +541,6 @@ export default function CandidateSearchPage() {
     paramsToFilters(new URLSearchParams(searchParams?.toString() ?? '')),
   );
   const [keyword, setKeyword] = useState(() => filters.keyword ?? '');
-  const [locationQuery, setLocationQuery] = useState(() => filters.location ?? '');
   const [skillsQuery, setSkillsQuery] = useState('');
   const [companyQuery, setCompanyQuery] = useState('');
   const [showAdvanced, setShowAdvanced] = useState(false);
@@ -581,12 +588,11 @@ export default function CandidateSearchPage() {
   // Mirror filters → URL (replace — no history spam, no scroll jump) so that
   // browser BACK from a candidate detail page restores the full search
   // (query + every filter + page), instead of resetting to defaults.
+  // Every parameter here is a filter; the same ones in another order are the
+  // same search, and a replace loads the page again (lib/query-sync.ts)
   useEffect(() => {
-    const next = filtersToParams(filters).toString();
-    const current = new URLSearchParams(searchParams?.toString() ?? '').toString();
-    if (next !== current) {
-      router.replace(next ? `?${next}` : '?', { scroll: false });
-    }
+    const query = queryToReplace(filtersToParams(filters), searchParams, everyParam);
+    if (query !== null) router.replace(query ? `?${query}` : '?', { scroll: false });
   }, [filters, router, searchParams]);
 
   // Detect touch device
@@ -597,19 +603,11 @@ export default function CandidateSearchPage() {
   }, []);
 
   const { data: didYouMeanData } = useDidYouMean(keyword, 'candidates');
-  const { data: locationSuggestions, isLoading: isLoadingLocations } =
-    useSuggestLocations(locationQuery);
   const { data: skillSuggestions, isLoading: isLoadingSkills } = useSuggestSkills(skillsQuery);
   const { data: companySuggestions, isLoading: isLoadingCompanies } =
     useSuggestCompanies(companyQuery);
 
   // ES suggestions index — additive sections for search dropdowns
-  const { suggestions: esLocationSugs, isLoading: esLocLoading } = useSuggest({
-    category: 'location',
-    query: locationQuery,
-    limit: 10,
-    minChars: 2,
-  });
   const { suggestions: esSkillSugs, isLoading: esSkillLoading } = useSuggest({
     category: 'skill',
     query: skillsQuery,
@@ -960,24 +958,51 @@ export default function CandidateSearchPage() {
     }));
   }, []);
 
+  // The location box (backend services/places): its entries and the picked
+  // ones' place ids; a new place search starts without the anywhere-in-India ones
   const handleLocationChange = useCallback(
-    (value: string | string[]) => {
-      const loc = typeof value === 'string' ? value : value[0] || '';
+    (picked: { location?: string; place?: string }) => {
+      const before = new Set(placeEntriesOf(filters.location, filters.place).map((e) => e.label));
       setFilters((prev) => ({
         ...prev,
-        location: loc || undefined,
+        location: picked.location || undefined,
+        place: picked.place || undefined,
+        panIndia: undefined,
         page: '1',
       }));
-      if (loc) addLocationHistory.mutate(loc);
+      for (const entry of placeEntriesOf(picked.location, picked.place)) {
+        if (!before.has(entry.label)) addLocationHistory.mutate(entry.label);
+      }
     },
-    [addLocationHistory],
+    [filters.location, filters.place, addLocationHistory],
   );
+
+  // The results' place chips: those open to anywhere in India too, or a wider or narrower place
+  const handlePanIndia = useCallback((include: boolean) => {
+    setFilters((prev) => ({ ...prev, panIndia: include ? 'true' : undefined, page: '1' }));
+  }, []);
+  const handlePlaceChip = useCallback((chosen: { id: string; label: string }) => {
+    setFilters((prev) => ({
+      ...prev,
+      location: chosen.label,
+      place: chosen.id,
+      panIndia: undefined,
+      page: '1',
+    }));
+  }, []);
 
   // A place picked in the keyword box's suggestions ("pune"): where, not what
   const handleKeywordPlace = useCallback(
     (place: string) => {
       setKeyword('');
-      setFilters((prev) => ({ ...prev, keyword: undefined, location: place, page: '1' }));
+      setFilters((prev) => ({
+        ...prev,
+        keyword: undefined,
+        location: place,
+        place: undefined,
+        panIndia: undefined,
+        page: '1',
+      }));
       addLocationHistory.mutate(place);
     },
     [addLocationHistory],
@@ -1052,6 +1077,29 @@ export default function CandidateSearchPage() {
       });
       return;
     }
+    // The location as text (a preset, a nearby city): no picked places with it
+    if (key === 'location') {
+      setFilters((prev) => ({
+        ...prev,
+        location: value,
+        place: undefined,
+        panIndia: undefined,
+        page: '1',
+      }));
+      return;
+    }
+    // The Location facet's place (an id): shown by its label
+    if (key === 'placeFacet') {
+      const bucket = placeFacetBucket(value, facets.topPlaceStates, facets.topPlaces);
+      setFilters((prev) => ({
+        ...prev,
+        location: value ? ((bucket as { label?: string } | undefined)?.label ?? value) : undefined,
+        place: value || undefined,
+        panIndia: undefined,
+        page: '1',
+      }));
+      return;
+    }
     // "Best fit for <job>" orders the best-match order: picking a job switches to it
     if (key === 'rankForJob') {
       setFilters((prev) => ({
@@ -1118,7 +1166,6 @@ export default function CandidateSearchPage() {
   const clearFilters = () => {
     setFilters({ page: '1', limit: String(PAGINATION.CANDIDATES_PER_PAGE) });
     setKeyword('');
-    setLocationQuery('');
     setGeoLocationName('');
     setNearbyCities([]);
   };
@@ -1276,19 +1323,11 @@ export default function CandidateSearchPage() {
       functionalArea: filters.functionalArea,
       skills: filters.skills,
       location: filters.location,
+      // A place facet's pick is its id
+      placeFacet: filters.place && !filters.place.includes('|') ? filters.place : undefined,
       currentCompany: filters.currentCompany,
     }),
     [filters],
-  );
-
-  const locationOptions = useMemo(
-    () =>
-      (locationSuggestions?.data?.suggestions ?? []).map((s) => ({
-        label: s.text,
-        value: s.text,
-        count: s.count,
-      })),
-    [locationSuggestions],
   );
 
   const skillOptions = useMemo(
@@ -1309,21 +1348,6 @@ export default function CandidateSearchPage() {
         count: s.count,
       })),
     [companySuggestions],
-  );
-
-  // Additional suggestion sections from ES suggestions index
-  const locationAdditionalSections = useMemo(
-    () =>
-      locationQuery.length >= 2
-        ? [
-            {
-              label: 'Suggestions',
-              options: esLocationSugs.map((s) => ({ label: s, value: s })),
-              isLoading: esLocLoading,
-            },
-          ]
-        : [],
-    [locationQuery, esLocationSugs, esLocLoading],
   );
 
   // ── Focus sections: Recent Locations + Popular Locations ──
@@ -1483,19 +1507,13 @@ export default function CandidateSearchPage() {
                 className="w-full shrink-0 sm:w-40"
               />
               <div className="flex-1 sm:max-w-xs">
-                <AutoSuggest
-                  placeholder="City or location"
-                  value={filters.location || ''}
+                <PlacePicker
+                  scope="candidates"
+                  placeholder="City, state, pincode or remote"
+                  location={filters.location}
+                  place={filters.place}
                   onChange={handleLocationChange}
-                  suggestions={locationOptions}
-                  serverMatched
-                  isLoading={isLoadingLocations}
-                  onInputChange={setLocationQuery}
-                  allowCreate
-                  createLabel={(q) => `Search in "${q}"`}
-                  minChars={2}
                   inputSize="lg"
-                  additionalSections={locationAdditionalSections}
                   focusSections={locationFocusSections}
                 />
               </div>
@@ -1564,6 +1582,16 @@ export default function CandidateSearchPage() {
               query={filters.keyword ?? keyword}
               onSearch={handleKeywordSearch}
               noun="candidates"
+              className="mt-3"
+            />
+            {/* Where was searched, and the anywhere-in-India, wider and narrower place chips */}
+            <PlaceSearchSummary
+              summary={data?.data?.places}
+              total={data?.data?.total}
+              noun="candidates"
+              onPanIndia={handlePanIndia}
+              onWiden={handlePlaceChip}
+              onNarrow={handlePlaceChip}
               className="mt-3"
             />
           </Card>
@@ -1684,18 +1712,17 @@ export default function CandidateSearchPage() {
                     allowCreate
                     inputSize="sm"
                   />
-                  <ServerAutoSuggest
-                    category="location"
+                  {/* The place search's box (backend services/places): a state or
+                      district leaves out everyone living anywhere in it */}
+                  <PlacePicker
+                    scope="candidates"
+                    namesOnly
                     label="Exclude Location"
-                    placeholder="e.g. City to exclude"
-                    value={filters.excludeLocation || ''}
-                    onChange={(v) =>
-                      handleFilterChange(
-                        'excludeLocation',
-                        (typeof v === 'string' ? v : v[0]) || undefined,
-                      )
+                    placeholder="City, district or state to leave out"
+                    location={filters.excludeLocation || ''}
+                    onChange={(next) =>
+                      handleFilterChange('excludeLocation', next.location || undefined)
                     }
-                    allowCreate
                     inputSize="sm"
                   />
                 </div>
@@ -1816,7 +1843,7 @@ export default function CandidateSearchPage() {
                   />
                 </div>
                 {filters.latitude && filters.longitude && filters.radiusKm && (
-                  <p className="mt-2 text-xs text-[var(--success)]">
+                  <p className="text-success mt-2 text-xs">
                     Searching within {filters.radiusKm}km of ({filters.latitude},{' '}
                     {filters.longitude})
                   </p>
@@ -1833,7 +1860,9 @@ export default function CandidateSearchPage() {
                     const isActive =
                       preset.special === 'clear'
                         ? !filters.location
-                        : (preset.cities?.some((c) => filters.location === c) ?? false);
+                        : preset.special === 'international'
+                          ? filters.location === 'International'
+                          : Boolean(preset.cities) && filters.location === preset.cities?.join('|');
                     return (
                       <button
                         key={key}
@@ -1841,18 +1870,14 @@ export default function CandidateSearchPage() {
                         onClick={() => {
                           if (preset.special === 'clear') {
                             handleFilterChange('location', undefined);
-                            setLocationQuery('');
                           } else if (preset.special === 'international') {
                             handleFilterChange('location', 'International');
-                            setLocationQuery('International');
                           } else if (preset.cities) {
-                            if (isActive) {
-                              handleFilterChange('location', undefined);
-                              setLocationQuery('');
-                            } else {
-                              handleFilterChange('location', preset.cities[0]);
-                              setLocationQuery(preset.cities[0]);
-                            }
+                            // Every city of the region, any of them (the place search)
+                            handleFilterChange(
+                              'location',
+                              isActive ? undefined : preset.cities.join('|'),
+                            );
                           }
                         }}
                         className={`rounded-full px-3 py-1.5 text-xs font-medium transition-colors ${
@@ -1868,19 +1893,14 @@ export default function CandidateSearchPage() {
                 </div>
                 <div className="mt-2 flex flex-wrap gap-2">
                   {Object.entries(INDIAN_REGION_PRESETS).map(([region, cities]) => {
-                    const isActive = cities.some((c) => filters.location === c);
+                    const isActive = filters.location === cities.join('|');
                     return (
                       <button
                         key={region}
                         type="button"
                         onClick={() => {
-                          if (isActive) {
-                            handleFilterChange('location', undefined);
-                            setLocationQuery('');
-                          } else {
-                            handleFilterChange('location', cities[0]);
-                            setLocationQuery(cities[0]);
-                          }
+                          // Every place of the region, any of them (the place search)
+                          handleFilterChange('location', isActive ? undefined : cities.join('|'));
                         }}
                         className={`rounded-full px-3 py-1.5 text-xs font-medium transition-colors ${
                           isActive
@@ -2068,7 +2088,7 @@ export default function CandidateSearchPage() {
                           <button
                             type="button"
                             onClick={clearGeoLocation}
-                            className="cursor-pointer text-xs text-[var(--text-muted)] transition-colors hover:text-[var(--error)]"
+                            className="hover:text-error cursor-pointer text-xs text-[var(--text-muted)] transition-colors"
                           >
                             Clear
                           </button>
@@ -2113,7 +2133,6 @@ export default function CandidateSearchPage() {
                           type="button"
                           onClick={() => {
                             handleFilterChange('location', city);
-                            setLocationQuery(city);
                           }}
                           className={`rounded-full px-2.5 py-1 text-xs font-medium transition-colors ${
                             filters.location === city
@@ -2233,7 +2252,7 @@ export default function CandidateSearchPage() {
                           await searchService.clearSearchHistory();
                           queryClient.invalidateQueries({ queryKey: ['search-history'] });
                         }}
-                        className="cursor-pointer text-xs text-[var(--text-muted)] transition-colors hover:text-[var(--error)]"
+                        className="hover:text-error cursor-pointer text-xs text-[var(--text-muted)] transition-colors"
                       >
                         Clear all
                       </button>
@@ -3296,7 +3315,7 @@ function CandidateCard({
                     className={cn(
                       'flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors',
                       actionedStatus === 'shortlisted'
-                        ? 'border-[var(--success)]/30 bg-[var(--success)]/10 text-[var(--success)]'
+                        ? 'text-success border-[var(--success)]/30 bg-[var(--success)]/10'
                         : 'hover:border-primary hover:text-primary hover:bg-primary-light border-[var(--border)] text-[var(--text-secondary)]',
                     )}
                   >
@@ -3316,7 +3335,7 @@ function CandidateCard({
                     className={cn(
                       'flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors',
                       actionedStatus === 'selected'
-                        ? 'border-[var(--success)]/30 bg-[var(--success)]/10 text-[var(--success)]'
+                        ? 'text-success border-[var(--success)]/30 bg-[var(--success)]/10'
                         : 'hover:border-primary hover:text-primary hover:bg-primary-light border-[var(--border)] text-[var(--text-secondary)]',
                     )}
                   >
@@ -3486,7 +3505,7 @@ function CandidateCard({
               >
                 <Mail className="h-3 w-3 text-[var(--text-muted)]" />
                 {candidate.user?.isEmailVerified ? (
-                  <CheckCircle className="h-3 w-3 text-[var(--success)]" />
+                  <CheckCircle className="text-success h-3 w-3" />
                 ) : (
                   <XCircle className="h-3 w-3 text-[var(--text-muted)]" />
                 )}
@@ -3503,7 +3522,7 @@ function CandidateCard({
               >
                 <Phone className="h-3 w-3 text-[var(--text-muted)]" />
                 {candidate.user?.isMobileVerified ? (
-                  <CheckCircle className="h-3 w-3 text-[var(--success)]" />
+                  <CheckCircle className="text-success h-3 w-3" />
                 ) : (
                   <XCircle className="h-3 w-3 text-[var(--text-muted)]" />
                 )}
@@ -3522,7 +3541,7 @@ function CandidateCard({
               >
                 <BrandIcon name="whatsapp" className="h-3 w-3 text-[var(--text-muted)]" />
                 {candidate.user?.isWhatsappVerified ? (
-                  <CheckCircle className="h-3 w-3 text-[var(--success)]" />
+                  <CheckCircle className="text-success h-3 w-3" />
                 ) : (
                   <XCircle className="h-3 w-3 text-[var(--text-muted)]" />
                 )}

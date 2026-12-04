@@ -51,7 +51,8 @@ function permissionTitle(key: string): string {
   return labels.length ? labels.join(' › ') : key;
 }
 
-function denial(keys: string[]): AppError {
+/** The 403 for someone without the permissions in `keys`, naming them. */
+export function permissionDenied(keys: string[]): AppError {
   const labels = keys.map(permissionTitle);
   const what = labels.length === 1 ? labels[0] : labels.join(' or ');
   return new AppError(
@@ -80,13 +81,13 @@ export const requirePermission = (...keys: string[]) => {
       req.permissionKey = keys[0];
 
       if (req.user.role === 'SUPER_ADMIN') return next();
-      if (req.user.role !== 'ADMIN') return next(denial(keys));
+      if (req.user.role !== 'ADMIN') return next(permissionDenied(keys));
 
       const effective = await getEffectivePermissions(req.user.id, req.user.role);
       req.adminPermissions = effective;
 
       const ok = keys.every((k) => resolve(effective.grants, k));
-      if (!ok) return next(denial(keys));
+      if (!ok) return next(permissionDenied(keys));
 
       next();
     } catch (error) {
@@ -108,13 +109,13 @@ export const requireAnyPermission = (...keys: string[]) => {
       req.permissionKey = keys[0];
 
       if (req.user.role === 'SUPER_ADMIN') return next();
-      if (req.user.role !== 'ADMIN') return next(denial(keys));
+      if (req.user.role !== 'ADMIN') return next(permissionDenied(keys));
 
       const effective = await getEffectivePermissions(req.user.id, req.user.role);
       req.adminPermissions = effective;
 
       const ok = keys.some((k) => resolve(effective.grants, k));
-      if (!ok) return next(denial(keys));
+      if (!ok) return next(permissionDenied(keys));
 
       next();
     } catch (error) {
@@ -144,7 +145,7 @@ export async function hasPermission(req: Request, key: string): Promise<boolean>
 
 /** `hasPermission` that throws the standard 403 instead of returning false. */
 export async function assertPermission(req: Request, key: string): Promise<void> {
-  if (!(await hasPermission(req, key))) throw denial([key]);
+  if (!(await hasPermission(req, key))) throw permissionDenied([key]);
 }
 
 // ═══════════════════════════════════════════════════════════════════════
@@ -224,12 +225,12 @@ export function enforcePermissionMap(rules: PermissionRule[], fallback: string) 
       req.permissionKey = required;
 
       if (req.user.role === 'SUPER_ADMIN') return next();
-      if (req.user.role !== 'ADMIN') return next(denial([required]));
+      if (req.user.role !== 'ADMIN') return next(permissionDenied([required]));
 
       const effective = await getEffectivePermissions(req.user.id, req.user.role);
       req.adminPermissions = effective;
 
-      if (!resolve(effective.grants, required)) return next(denial([required]));
+      if (!resolve(effective.grants, required)) return next(permissionDenied([required]));
       next();
     } catch (error) {
       next(error);
@@ -336,7 +337,7 @@ export const requireSubjectPermission = (
     try {
       if (!req.user) return next(new AppError('Not authorized. Please log in.', 401));
       if (req.user.role !== 'SUPER_ADMIN' && req.user.role !== 'ADMIN') {
-        return next(denial([candidateKey, employerKey]));
+        return next(permissionDenied([candidateKey, employerKey]));
       }
 
       const targetId = req.params.id;
@@ -379,7 +380,7 @@ export const requireSubjectPermission = (
       const effective = await getEffectivePermissions(req.user.id, req.user.role);
       req.adminPermissions = effective;
 
-      if (!resolve(effective.grants, key)) return next(denial([key]));
+      if (!resolve(effective.grants, key)) return next(permissionDenied([key]));
       next();
     } catch (error) {
       next(error);

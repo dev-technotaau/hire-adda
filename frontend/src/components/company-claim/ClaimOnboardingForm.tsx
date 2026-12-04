@@ -12,7 +12,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
-import { useForm } from 'react-hook-form';
+import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { AnimatePresence, motion } from 'framer-motion';
@@ -131,7 +131,7 @@ function OnboardingForm({
   const schema = useMemo(() => makeSchema(passwordRules), [passwordRules]);
   const {
     register,
-    watch,
+    control,
     trigger,
     setValue,
     setError,
@@ -149,7 +149,9 @@ function OnboardingForm({
       acceptTerms: false,
     },
   });
-  const password = watch('password');
+  // Subscriptions, never `watch()` while drawing: React Compiler may keep a
+  // `watch()` result from the first draw (3 Dec 2026)
+  const [password, mobileNumber] = useWatch({ control, name: ['password', 'mobileNumber'] });
 
   useEffect(() => {
     if (resendTimer <= 0) return;
@@ -285,7 +287,7 @@ function OnboardingForm({
                       step === s
                         ? 'bg-primary text-white'
                         : current > i
-                          ? 'bg-success text-white'
+                          ? 'bg-success-dark text-white'
                           : 'bg-[var(--bg-tertiary)] text-[var(--text-muted)]',
                     )}
                   >
@@ -371,7 +373,7 @@ function OnboardingForm({
                   placeholder="9876xxxxxx"
                   error={errors.mobileNumber?.message}
                   helperText="Optional, for OTP verification"
-                  value={watch('mobileNumber')}
+                  value={mobileNumber}
                   onValueChange={(val) =>
                     setValue('mobileNumber', /^\+\d{1,4}$/.test(val) ? '' : val)
                   }

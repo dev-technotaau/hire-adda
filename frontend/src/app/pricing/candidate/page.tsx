@@ -17,6 +17,7 @@ import { GraduationCap } from 'lucide-react';
 import FunnelStepMarker from '@/components/analytics/FunnelStepMarker';
 import CandidatePremiumShowcase from '@/components/billing/candidate-premium/CandidatePremiumShowcase';
 import PremiumComparison from '@/components/billing/candidate-premium/PremiumComparison';
+import { PREMIUM_COMPARISON_ID } from '@/components/billing/candidate-premium/catalog';
 
 const PAGE_DESCRIPTION =
   'Hire Adda Candidate Premium: a Match Coach on every job, instant alerts for strong matches, top visibility, a Verified Badge, Profile Boost, the Premium Resume Builder and a direct line to recruiters.';
@@ -108,7 +109,7 @@ export default async function CandidatePricingPage({
           sections={CANDIDATE_PRICING_SECTIONS}
           upgradeMode={upgradeMode}
           // Free and Premium side by side, further down (PremiumComparison)
-          comparisonLinks={{ CANDIDATE_PREMIUM: '#premium-compare' }}
+          comparisonLinks={{ CANDIDATE_PREMIUM: `#${PREMIUM_COMPARISON_ID}` }}
         />
 
         {candidatePlans.length === 0 && (
@@ -120,7 +121,7 @@ export default async function CandidatePricingPage({
         )}
 
         {/* Everything Premium does, each a card to land on (#premium-coach …),
-            then the free plan beside it (#premium-compare) */}
+            then the free plan beside it (#free-vs-premium) */}
         <CandidatePremiumShowcase mode="buy" id="premium-features" />
         <PremiumComparison />
 

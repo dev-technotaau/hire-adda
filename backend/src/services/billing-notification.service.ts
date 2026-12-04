@@ -726,7 +726,7 @@ async function renderBillingTemplates(args: RenderArgs): Promise<RenderedTemplat
           out.emailOptions = { to: emailDest, subject: e.subject, html: e.html, text: e.text };
         }
         if (waDest) {
-          const w = billingWa.assistedHiringQuoteLeadWhatsapp(
+          const w = billingWa.assistedHiringQuoteSubmittedWhatsapp(
             String(meta.companyName ?? ''),
             String(meta.contactPerson ?? ''),
             roles.length,

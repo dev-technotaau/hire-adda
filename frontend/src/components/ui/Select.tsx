@@ -3,6 +3,7 @@
 import { useState, useRef, useEffect, useCallback, useLayoutEffect, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { cn } from '@/lib/utils';
+import { useFieldId } from '@/hooks/use-field-id';
 import { ChevronDown, Check, Search, X } from 'lucide-react';
 import { usePopoverPlacement } from '@/hooks/use-popover-placement';
 
@@ -82,7 +83,7 @@ function Select({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
-  const selectId = id || label?.toLowerCase().replace(/\s+/g, '-');
+  const { fieldId: selectId, fieldName } = useFieldId(id, label);
   // Search bar (~48px if searchable) + list (max-h-60 = 240px) + borders
   const dropdownPlacement = usePopoverPlacement(containerRef, isOpen, searchable ? 320 : 280);
 
@@ -237,6 +238,7 @@ function Select({
         <button
           ref={triggerRef}
           id={selectId}
+          data-field={fieldName}
           type="button"
           disabled={disabled}
           onClick={() => !disabled && setIsOpen(!isOpen)}

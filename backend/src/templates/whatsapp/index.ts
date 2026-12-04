@@ -838,15 +838,22 @@ export const quoteRequestReceivedWhatsapp = (
   text: `Your ${kindLabel} quote request for ${companyName} has been received. Our team will send the offer by ${byDate}. View: ${quoteUrl}`,
 });
 
-/** #72 (27 Nov 2026): a new Assisted Hiring quote, for Hire Adda's team (internal) */
-export const assistedHiringQuoteLeadWhatsapp = (
+/**
+ * #72 (27 Nov 2026): an Assisted Hiring quote request was submitted, for Hire
+ * Adda's team (internal). A record of the request, one detail a line, and its
+ * status. The first wording ("New Assisted Hiring quote from … Tap below to
+ * open", named `assisted_hiring_quote_lead`) was filed as MARKETING in
+ * WhatsApp Manager before it was submitted, so it was reworded and renamed
+ * on 28 Nov 2026 ("lead" is sales language). Same four variables.
+ */
+export const assistedHiringQuoteSubmittedWhatsapp = (
   companyName: string,
   contactPerson: string,
   roles: number,
   vacancies: number,
   reviewUrl: string
 ): WhatsappTemplate => ({
-  templateName: 'assisted_hiring_quote_lead',
+  templateName: 'assisted_hiring_quote_submitted',
   languageCode: 'en',
   components: [
     {
@@ -865,16 +872,23 @@ export const assistedHiringQuoteLeadWhatsapp = (
       parameters: [{ type: 'text', text: urlPath(reviewUrl) }],
     },
   ],
-  text: `New Assisted Hiring quote from ${companyName} (${contactPerson}). Roles: ${roles}, vacancies: ${vacancies}. Open: ${reviewUrl}`,
+  text: `An Assisted Hiring quote request was submitted on Hire Adda. Company: ${companyName}. Contact person: ${contactPerson}. Roles: ${roles}. Vacancies: ${vacancies}. Status: waiting for review. View: ${reviewUrl}`,
 });
 
-/** #73 (27 Nov 2026): a custom offer (either kind) ends within a day */
-export const offerExpiringWhatsapp = (
+/**
+ * #73 (27 Nov 2026): a custom offer (either kind) ends within a day. Worded
+ * as the quotation's validity, one detail a line. The first wording ("The
+ * custom offer for … ends on … Tap below to view it", named
+ * `billing_offer_expiring`) was shown as MARKETING in WhatsApp Manager before
+ * it was submitted ("offer … ends on" reads like a sale ending), so it was
+ * reworded and renamed on 28 Nov 2026. Same two variables.
+ */
+export const quoteValidUntilWhatsapp = (
   companyName: string,
   endsOn: string,
   quoteUrl: string
 ): WhatsappTemplate => ({
-  templateName: 'billing_offer_expiring',
+  templateName: 'billing_quote_valid_until',
   languageCode: 'en',
   components: [
     {
@@ -891,7 +905,7 @@ export const offerExpiringWhatsapp = (
       parameters: [{ type: 'text', text: urlPath(quoteUrl) }],
     },
   ],
-  text: `The custom offer for ${companyName} on your Hire Adda quote ends on ${endsOn}. View: ${quoteUrl}`,
+  text: `Your Hire Adda quotation is valid until the date below. Company: ${companyName}. Valid until: ${endsOn}. After this date it can no longer be accepted or paid. View: ${quoteUrl}`,
 });
 
 export const planUpgradedWhatsapp = (
@@ -1649,20 +1663,25 @@ export const profileLastUpdatedWhatsapp = (
 });
 
 /**
- * An employer's company registration is incomplete (UTILITY): the company (or
- * "your company"), the details still missing ("industry and PAN"), and a link
- * to it. With the first and the last of the employer set-up reminders.
+ * #70: an employer's company registration is incomplete (UTILITY): the company
+ * (or "not added yet"), the details still missing ("industry and PAN"), and a
+ * link to it. With the first and the last of the employer set-up reminders.
  *
- * An account status notice, the way a KYC-pending notice is. Meta filed the
- * first wording (`employer_setup_unfinished`: "is not finished yet. Tap below
- * to add…", button "Finish Set-up") as MARKETING.
+ * An account status record, the way a KYC-pending notice is: one detail a
+ * line and the status, nothing asked of them. Meta filed the first wording
+ * (`employer_setup_unfinished`: "is not finished yet. Tap below to add…",
+ * button "Finish Set-up") as MARKETING, and WhatsApp Manager showed the
+ * second (`company_registration_incomplete`: "… is incomplete. Details still
+ * missing: … They can be added from the registration page below.") as
+ * MARKETING before it was submitted, so it was reworded and renamed on 28 Nov
+ * 2026. Same two variables.
  */
-export const companyRegistrationIncompleteWhatsapp = (
+export const companyRegistrationStatusWhatsapp = (
   companyName: string,
   missing: string,
   registrationUrl: string
 ): WhatsappTemplate => ({
-  templateName: 'company_registration_incomplete',
+  templateName: 'company_registration_status',
   languageCode: 'en',
   components: [
     {
@@ -1679,5 +1698,66 @@ export const companyRegistrationIncompleteWhatsapp = (
       parameters: [{ type: 'text', text: urlPath(registrationUrl) }],
     },
   ],
-  text: `The registration of ${companyName} on Hire Adda is incomplete. Details still missing: ${missing}. They can be added here: ${registrationUrl}`,
+  text: `Company registration status of your Hire Adda employer account: Company: ${companyName}. Missing details: ${missing}. Status: incomplete. View: ${registrationUrl}`,
+});
+
+// ===============================
+// The anonymous profile's requests to connect (28 Nov 2026)
+// ===============================
+
+/**
+ * #74: an employer asked to connect with an anonymous candidate (UTILITY), to
+ * the candidate beside the email and push. The company's name only; the
+ * button opens their requests, where they accept or decline. Worded as a
+ * request on their account and its status, one detail a line: the first
+ * wording ("An employer, …, has asked to connect with you…", named
+ * `connect_request_received`) was shown as MARKETING in WhatsApp Manager
+ * before it was submitted, so it was reworded and renamed on 28 Nov 2026.
+ */
+export const profileAccessRequestWhatsapp = (
+  companyName: string,
+  requestsUrl: string
+): WhatsappTemplate => ({
+  templateName: 'profile_access_request',
+  languageCode: 'en',
+  components: [
+    {
+      type: 'body',
+      parameters: [{ type: 'text', text: oneLine(companyName) }],
+    },
+    {
+      type: 'button',
+      sub_type: 'url',
+      index: '0',
+      parameters: [{ type: 'text', text: urlPath(requestsUrl) }],
+    },
+  ],
+  text: `A request to see your name and contact details was made on your Hire Adda account. Requested by: ${companyName}. Status: waiting for your answer. Until you accept, your profile stays anonymous to employers. View: ${requestsUrl}`,
+});
+
+/**
+ * #75: the candidate accepted the employer's request to connect (UTILITY), to
+ * the employer who asked (or the company's owner when they have left). Only
+ * on an accept, when the name is theirs to see; a decline names nobody and
+ * goes by email, in the app and by push.
+ */
+export const connectRequestAcceptedWhatsapp = (
+  candidateName: string,
+  profileUrl: string
+): WhatsappTemplate => ({
+  templateName: 'connect_request_accepted',
+  languageCode: 'en',
+  components: [
+    {
+      type: 'body',
+      parameters: [{ type: 'text', text: oneLine(candidateName) }],
+    },
+    {
+      type: 'button',
+      sub_type: 'url',
+      index: '0',
+      parameters: [{ type: 'text', text: urlPath(profileUrl) }],
+    },
+  ],
+  text: `Your request to connect on Hire Adda was accepted by ${candidateName}. Their profile is open to you now. View: ${profileUrl}`,
 });

@@ -11,6 +11,7 @@ import {
   RefreshCw,
   Receipt,
   Activity,
+  DollarSign,
 } from 'lucide-react';
 import {
   LineChart,
@@ -22,6 +23,7 @@ import {
   CartesianGrid,
 } from 'recharts';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import PageHeader from '@/components/layout/PageHeader';
 import Card from '@/components/ui/Card';
 import Spinner from '@/components/ui/Spinner';
 import BillingNav from '@/components/super-admin/billing/BillingNav';
@@ -112,7 +114,7 @@ export default function SuperAdminBillingDashboard() {
       <DashboardLayout requiredRole={ROLE} requiredPermission="billing.dashboard">
         <div className="px-6 py-8">
           <Card padding="lg">
-            <p className="text-[var(--error)]">{error ?? 'Could not load dashboard.'}</p>
+            <p className="text-error">{error ?? 'Could not load dashboard.'}</p>
           </Card>
         </div>
       </DashboardLayout>
@@ -128,18 +130,20 @@ export default function SuperAdminBillingDashboard() {
 
   return (
     <DashboardLayout requiredRole={ROLE} requiredPermission="billing.dashboard">
-      <div className="mx-auto max-w-7xl px-6 py-8">
+      <div className="space-y-6">
         <BillingNav active="dashboard" />
 
-        <div className="mt-6 mb-8 flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h1 className="text-3xl font-bold text-[var(--text)]">Financial control center</h1>
-            <p className="text-sm text-[var(--text-muted)]">
+        <PageHeader
+          variant="admin"
+          icon={DollarSign}
+          title="Financial control center"
+          description={
+            <>
               KPIs computed live · refreshed{' '}
               {new Date(data.generatedAt).toLocaleTimeString('en-IN')}
-            </p>
-          </div>
-        </div>
+            </>
+          }
+        />
 
         {/* Action queue */}
         <ActionQueue queue={data.actionQueue} />

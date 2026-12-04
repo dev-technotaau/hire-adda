@@ -2,15 +2,18 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Plus, Archive } from 'lucide-react';
+import { Plus, Archive, TicketPercent, BarChart3, Edit3, ExternalLink } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import PageHeader from '@/components/layout/PageHeader';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
-import Select from '@/components/ui/Select';
 import Spinner from '@/components/ui/Spinner';
 import Tooltip from '@/components/ui/Tooltip';
 import BillingNav from '@/components/super-admin/billing/BillingNav';
-import Pagination from '@/components/ui/Pagination';
+import AdminFilterBar from '@/components/super-admin/billing/AdminFilterBar';
+import EmptyState from '@/components/super-admin/billing/EmptyState';
+import MetricCard from '@/components/super-admin/billing/MetricCard';
+import Pagination from '@/components/super-admin/billing/Pagination';
 import { DataTable, sortParams, type DataTableColumn } from '@/components/ui/data-table';
 import {
   useUrlNumber,
@@ -42,11 +45,10 @@ const TONE: Record<CouponStatus, string> = {
 
 export default function SuperAdminCoupons() {
   const [items, setItems] = useState<AdminCoupon[]>([]);
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  // Search, filter, sort and page live in the address, so a reload or coming
-  // back finds the list as it was left
-  const [search, setSearch] = useUrlSearch('q');
+  // Search, filter, sort and page live in the address (the search after a
+  // 350ms pause), so a reload or coming back finds the list as it was left
+  const [search, setSearch, debounced] = useUrlSearch('q', { delay: 350 });
   const [status, setStatus] = useUrlParam<CouponStatus | ''>('status', '', [
     '',
     'ACTIVE',
@@ -59,30 +61,54 @@ export default function SuperAdminCoupons() {
   const [total, setTotal] = useState(0);
   const [sort, setSort] = useUrlServerSort();
 
-  async function load() {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await superAdminBillingService.listCouponsAdmin({
+  // Bumped after an archive, so the list loads again
+  const [reload, setReload] = useState(0);
+  const q = debounced.trim();
+  // Loading until the list for THIS search, filter, sort and page arrives
+  const request = JSON.stringify([q, status, page, limit, sort, reload]);
+  const [loaded, setLoaded] = useState<string | null>(null);
+  const loading = loaded !== request;
+  // One clock for the whole render: "ends this week" is decided against it
+  const [now] = useState(() => Date.now());
+
+  useEffect(() => {
+    let active = true;
+    superAdminBillingService
+      .listCouponsAdmin({
         status: (status || undefined) as CouponStatus | undefined,
-        search: search.trim() || undefined,
+        search: q || undefined,
         page,
         limit,
         ...sortParams(sort),
+      })
+      .then((res) => {
+        if (!active) return;
+        setItems(res.items);
+        setTotal(res.total ?? 0);
+        setError(null);
+      })
+      .catch((err) => {
+        if (active) setError((err as Error).message ?? 'Failed to load coupons');
+      })
+      .finally(() => {
+        if (active) setLoaded(request);
       });
-      setItems(res.items);
-      setTotal(res.total ?? 0);
-    } catch (err) {
-      setError((err as Error).message ?? 'Failed to load coupons');
-    } finally {
-      setLoading(false);
-    }
-  }
-  useEffect(() => {
-    void load();
-  }, [search, status, page, limit, sort]);
+    return () => {
+      active = false;
+    };
+  }, [request, q, status, page, limit, sort]);
 
-  const totalPages = Math.ceil(total / limit);
+  const WEEK = 7 * 24 * 60 * 60 * 1000;
+  const activeCount = items.filter((c) => c.status === 'ACTIVE').length;
+  const redemptions = items.reduce((sum, c) => sum + c.redemptionsCount, 0);
+  const endingSoon = items.filter(
+    (c) =>
+      c.status === 'ACTIVE' &&
+      c.endsAt !== null &&
+      new Date(c.endsAt).getTime() >= now &&
+      new Date(c.endsAt).getTime() - now <= WEEK,
+  ).length;
+  const filtered = Boolean(q || status);
 
   async function archive(id: string) {
     if (
@@ -96,7 +122,7 @@ export default function SuperAdminCoupons() {
       return;
     try {
       await superAdminBillingService.archiveCouponAdmin(id);
-      await load();
+      setReload((n) => n + 1);
     } catch (err) {
       showToast.error((err as Error).message ?? 'Archive failed');
     }
@@ -112,7 +138,14 @@ export default function SuperAdminCoupons() {
       value: (c) => c.code,
       headerClassName: 'py-2',
       cellClassName: 'py-2.5 font-mono text-xs',
-      cell: (c) => c.code,
+      cell: (c) => (
+        <Link
+          href={`/super-admin/billing/coupons/${c.id}`}
+          className="text-[var(--text)] hover:text-blue-600 hover:underline"
+        >
+          {c.code}
+        </Link>
+      ),
     },
     {
       id: 'name',
@@ -242,86 +275,126 @@ export default function SuperAdminCoupons() {
       pin: 'end',
       headerClassName: 'py-2',
       cellClassName: 'py-2.5',
-      cell: (c) =>
-        c.status !== 'ARCHIVED' && (
-          <Tooltip content="Archive">
-            <button
-              type="button"
-              onClick={() => void archive(c.id)}
-              className="text-xs text-red-700 hover:underline"
-              aria-label="Archive"
+      cell: (c) => (
+        <div className="flex items-center gap-2">
+          <Tooltip content="Open">
+            <Link
+              href={`/super-admin/billing/coupons/${c.id}`}
+              className="text-xs text-blue-600 hover:underline"
+              aria-label="Open"
             >
-              <Archive className="h-4 w-4" />
-            </button>
+              <ExternalLink className="h-4 w-4" />
+            </Link>
           </Tooltip>
-        ),
+          <Tooltip content="Edit">
+            <Link
+              href={`/super-admin/billing/coupons/${c.id}/edit`}
+              className="text-primary text-xs hover:underline"
+              aria-label="Edit"
+            >
+              <Edit3 className="h-4 w-4" />
+            </Link>
+          </Tooltip>
+          {c.status !== 'ARCHIVED' && (
+            <Tooltip content="Archive">
+              <button
+                type="button"
+                onClick={() => void archive(c.id)}
+                className="text-xs text-red-700 hover:underline"
+                aria-label="Archive"
+              >
+                <Archive className="h-4 w-4" />
+              </button>
+            </Tooltip>
+          )}
+        </div>
+      ),
     },
   ];
 
   return (
     <DashboardLayout requiredRole={ROLE} requiredPermission="billing.coupons.view">
-      <div className="mx-auto max-w-7xl px-6 py-8">
+      <div className="space-y-6">
         <BillingNav active="coupons" />
-        <div className="mt-6 mb-4 flex flex-wrap items-center justify-between gap-3">
-          <h1 className="text-3xl font-bold text-[var(--text)]">Coupons</h1>
-          <Link href="/super-admin/billing/coupons/new">
-            <Button variant="primary">
-              <Plus className="mr-2 h-4 w-4" /> Create coupon
-            </Button>
-          </Link>
+        <PageHeader
+          variant="admin"
+          icon={TicketPercent}
+          title="Coupons"
+          description={
+            'Discount codes customers apply at checkout: their value, scope, window and how often each has been used.'
+          }
+          actions={
+            <>
+              <Link href="/super-admin/billing/coupons/analytics">
+                <Button variant="outline" leftIcon={<BarChart3 className="h-4 w-4" />}>
+                  Analytics
+                </Button>
+              </Link>
+              <Link href="/super-admin/billing/coupons/new">
+                <Button variant="primary">
+                  <Plus className="mr-2 h-4 w-4" /> Create coupon
+                </Button>
+              </Link>
+            </>
+          }
+        />
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <MetricCard
+            label="Coupons"
+            value={total.toLocaleString('en-IN')}
+            subtitle={filtered ? 'Matching the filters' : 'All coupons'}
+          />
+          <MetricCard
+            label="Active (this page)"
+            value={activeCount}
+            subtitle="Customers can use them now"
+            intent="positive"
+          />
+          <MetricCard
+            label="Redemptions (this page)"
+            value={redemptions.toLocaleString('en-IN')}
+            subtitle="Times these codes were used"
+          />
+          <MetricCard
+            label="Ending this week (this page)"
+            value={endingSoon}
+            subtitle="Active, and their window closes in 7 days"
+            intent={endingSoon > 0 ? 'warning' : 'default'}
+          />
         </div>
 
-        <Card padding="md" className="mb-4">
-          <div className="flex flex-wrap gap-3">
-            <div className="min-w-[180px] flex-1">
-              <label className="text-xs text-[var(--text-muted)]">Search code/name</label>
-              <input
-                type="text"
-                value={search}
-                onChange={(e) => {
-                  setSearch(e.target.value);
-                  setPage(1);
-                }}
-                className="mt-1 w-full rounded-lg border border-[var(--border)] px-3 py-2 text-sm"
-              />
-            </div>
-            <div>
-              <label htmlFor="coupon-status" className="text-xs text-[var(--text-muted)]">
-                Status
-              </label>
-              <Select
-                id="coupon-status"
-                value={status}
-                onChange={(val) => {
-                  setStatus(val as CouponStatus | '');
-                  setPage(1);
-                }}
-                options={[
+        <Card padding="md">
+          <AdminFilterBar
+            search={{
+              value: search,
+              onChange: (v) => {
+                setSearch(v);
+                setPage(1);
+              },
+              placeholder: 'Search code or name',
+            }}
+            filters={[
+              {
+                key: 'status',
+                label: 'Status',
+                value: status,
+                options: [
                   { value: '', label: 'All' },
                   { value: 'ACTIVE', label: 'Active' },
                   { value: 'PAUSED', label: 'Paused' },
                   { value: 'EXPIRED', label: 'Expired' },
                   { value: 'ARCHIVED', label: 'Archived' },
-                ]}
-                clearable={false}
-                className="mt-1 w-44"
-              />
-            </div>
-          </div>
-        </Card>
+                ],
+                onChange: (v) => {
+                  setStatus(v as CouponStatus | '');
+                  setPage(1);
+                },
+              },
+            ]}
+          />
 
-        {loading && (
-          <Card padding="lg" className="flex items-center justify-center">
-            <Spinner />
-          </Card>
-        )}
-        {error && (
-          <Card padding="lg">
-            <p className="text-sm text-[var(--error)]">{error}</p>
-          </Card>
-        )}
-        {!loading && !error && (
-          <Card padding="md">
+          <div className="mt-4">
             <DataTable
               id="sa-billing-coupons"
               mode="server"
@@ -337,26 +410,50 @@ export default function SuperAdminCoupons() {
               }}
               exportCsv="coupons"
               headClassName="border-b border-[var(--border)] text-left text-xs text-[var(--text-muted)] uppercase"
-              rowClassName="border-b border-[var(--border)] last:border-0"
-              emptyText="No coupons match these filters."
+              rowClassName="border-b border-[var(--border)] last:border-0 hover:bg-[var(--bg-secondary)]"
+              bodyState={
+                loading && loaded === null ? (
+                  <div className="py-12 text-center">
+                    <Spinner />
+                  </div>
+                ) : error ? (
+                  <div className="text-error py-8 text-center text-sm" role="alert">
+                    {error}
+                  </div>
+                ) : !loading && items.length === 0 ? (
+                  <div className="py-2">
+                    <EmptyState
+                      icon={TicketPercent}
+                      title={filtered ? 'No coupons match these filters.' : 'No coupons yet'}
+                      description={filtered ? 'Try clearing the search or the status.' : undefined}
+                    />
+                  </div>
+                ) : null
+              }
             />
-            {total > 0 && (
-              <div className="mt-4 border-t border-[var(--border)] pt-4">
-                <Pagination
-                  currentPage={page}
-                  totalPages={totalPages}
-                  onPageChange={setPage}
-                  totalItems={total}
-                  pageSize={limit}
-                  onPageSizeChange={(s) => {
-                    setLimit(s);
-                    setPage(1);
-                  }}
-                />
-              </div>
-            )}
-          </Card>
-        )}
+          </div>
+
+          {!error && total > 0 ? (
+            <div
+              className={
+                loading
+                  ? 'mt-4 border-t border-[var(--border)] pt-4 opacity-60'
+                  : 'mt-4 border-t border-[var(--border)] pt-4'
+              }
+            >
+              <Pagination
+                page={page}
+                pageSize={limit}
+                onPageSizeChange={(size) => {
+                  setLimit(size);
+                  setPage(1);
+                }}
+                total={total}
+                onChange={(next) => setPage(next)}
+              />
+            </div>
+          ) : null}
+        </Card>
       </div>
     </DashboardLayout>
   );

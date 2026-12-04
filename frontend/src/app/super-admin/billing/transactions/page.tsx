@@ -1,13 +1,17 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { CheckCircle2, XCircle, Clock, RefreshCw } from 'lucide-react';
+import Link from 'next/link';
+import { CheckCircle2, XCircle, Clock, RefreshCw, Receipt, ExternalLink } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import PageHeader from '@/components/layout/PageHeader';
 import Card from '@/components/ui/Card';
 import Spinner from '@/components/ui/Spinner';
-import Select from '@/components/ui/Select';
-import Pagination from '@/components/ui/Pagination';
 import BillingNav from '@/components/super-admin/billing/BillingNav';
+import AdminFilterBar from '@/components/super-admin/billing/AdminFilterBar';
+import EmptyState from '@/components/super-admin/billing/EmptyState';
+import MetricCard from '@/components/super-admin/billing/MetricCard';
+import Pagination from '@/components/super-admin/billing/Pagination';
 import { DataTable, sortParams, type DataTableColumn } from '@/components/ui/data-table';
 import {
   useUrlNumber,
@@ -65,16 +69,21 @@ export default function SuperAdminTransactions() {
     page: number;
     limit: number;
   } | null>(null);
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  // Search, filters, sort and page live in the address, so a reload or coming
-  // back finds the list as it was left
+  // Search, filters, sort and page live in the address (the search after a
+  // 350ms pause), so a reload or coming back finds the list as it was left
   const [page, setPage] = useUrlNumber('page', 1);
   const [limit, setLimit] = useUrlPageSize('size', 50);
   const [status, setStatus] = useUrlParam<PaymentStatus | ''>('status', '', ['', ...STATUSES]);
   const [method, setMethod] = useUrlParam<PaymentMethod | ''>('method', '', ['', ...METHODS]);
-  const [search, setSearch] = useUrlSearch('q');
+  const [search, setSearch, debounced] = useUrlSearch('q', { delay: 350 });
   const [sort, setSort] = useUrlServerSort();
+  const q = debounced.trim();
+  // Loading until the list for THIS search, filters, sort and page arrives;
+  // the last list stays on screen meanwhile
+  const request = JSON.stringify([page, limit, status, method, q, sort]);
+  const [loaded, setLoaded] = useState<string | null>(null);
+  const loading = loaded !== request;
 
   useEffect(() => {
     let active = true;
@@ -84,22 +93,37 @@ export default function SuperAdminTransactions() {
         limit,
         status: (status || undefined) as PaymentStatus | undefined,
         method: (method || undefined) as PaymentMethod | undefined,
-        search: search.trim() || undefined,
+        search: q || undefined,
         ...sortParams(sort),
       })
       .then((res) => {
-        if (active) setData(res);
+        if (!active) return;
+        setData(res);
+        setError(null);
       })
       .catch((err) => {
         if (active) setError(err?.message ?? 'Failed to load transactions');
       })
       .finally(() => {
-        if (active) setLoading(false);
+        if (active) setLoaded(request);
       });
     return () => {
       active = false;
     };
-  }, [page, limit, status, method, search, sort]);
+  }, [request, page, limit, status, method, q, sort]);
+
+  const items = data?.items ?? [];
+  const total = data?.total ?? 0;
+  const filtered = Boolean(q || status || method);
+  // Totals for the rows on screen (rupee rows; a payment in another currency
+  // is counted, not added)
+  const captured = items
+    .filter((p) => p.currency === 'INR')
+    .reduce((sum, p) => sum + (p.capturedPaise ?? 0), 0);
+  const failed = items.filter((p) => p.status === 'FAILED').length;
+  const refunded = items.filter(
+    (p) => p.status === 'REFUNDED' || p.status === 'PARTIALLY_REFUNDED',
+  ).length;
 
   const columns: DataTableColumn<AdminPaymentRow>[] = [
     {
@@ -109,7 +133,14 @@ export default function SuperAdminTransactions() {
       value: (p) => p.razorpayPaymentId,
       headerClassName: 'py-2',
       cellClassName: 'py-2.5 font-mono text-xs',
-      cell: (p) => p.razorpayPaymentId,
+      cell: (p) => (
+        <Link
+          href={`/super-admin/billing/transactions/${p.id}`}
+          className="text-[var(--text)] hover:text-blue-600 hover:underline"
+        >
+          {p.razorpayPaymentId}
+        </Link>
+      ),
     },
     {
       id: 'order',
@@ -221,82 +252,101 @@ export default function SuperAdminTransactions() {
       cellClassName: 'py-2.5 text-xs text-red-600',
       cell: (p) => p.errorDescription ?? p.errorCode ?? '—',
     },
+    {
+      id: 'view',
+      header: '',
+      label: 'View',
+      pin: 'end',
+      headerClassName: 'py-2',
+      cellClassName: 'py-2.5',
+      cell: (p) => (
+        <Link
+          href={`/super-admin/billing/transactions/${p.id}`}
+          className="inline-flex items-center gap-1 text-xs text-blue-600 hover:underline"
+        >
+          View <ExternalLink size={12} aria-hidden="true" />
+        </Link>
+      ),
+    },
   ];
 
   return (
     <DashboardLayout requiredRole={ROLE} requiredPermission="billing.transactions.view">
-      <div className="mx-auto max-w-7xl px-6 py-8">
+      <div className="space-y-6">
         <BillingNav active="transactions" />
-        <h1 className="mt-6 mb-4 text-3xl font-bold text-[var(--text)]">Transactions</h1>
+        <PageHeader
+          variant="admin"
+          icon={Receipt}
+          title="Transactions"
+          description="Every payment Razorpay recorded on Hire Adda: amount, method and status, the order it paid for, and why a failed one failed."
+        />
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <MetricCard
+            label="Payments"
+            value={total.toLocaleString('en-IN')}
+            subtitle={filtered ? 'Matching the filters' : 'All payments'}
+          />
+          <MetricCard
+            label="Captured (this page)"
+            value={formatPaise(captured)}
+            subtitle="Money taken, in rupees"
+            intent="positive"
+          />
+          <MetricCard
+            label="Failed (this page)"
+            value={failed}
+            subtitle="Open one to see why"
+            intent={failed > 0 ? 'negative' : 'default'}
+          />
+          <MetricCard label="Refunded (this page)" value={refunded} subtitle="In full or in part" />
+        </div>
 
         <Card padding="md">
-          <div className="flex flex-wrap items-end gap-3">
-            <div className="min-w-[180px] flex-1">
-              <label className="text-xs text-[var(--text-muted)]">Search</label>
-              <input
-                type="text"
-                value={search}
-                onChange={(e) => {
-                  setSearch(e.target.value);
-                  setPage(1);
-                }}
-                placeholder="Razorpay payment id or order receipt"
-                className="mt-1 w-full rounded-lg border border-[var(--border)] px-3 py-2 text-sm"
-              />
-            </div>
-            <div>
-              <label className="text-xs text-[var(--text-muted)]">Status</label>
-              <Select
-                value={status}
-                onChange={(val) => {
-                  setStatus(val as PaymentStatus | '');
-                  setPage(1);
-                }}
-                options={[
+          <AdminFilterBar
+            search={{
+              value: search,
+              onChange: (v) => {
+                setSearch(v);
+                setPage(1);
+              },
+              placeholder: 'Razorpay payment id or order receipt',
+            }}
+            filters={[
+              {
+                key: 'status',
+                label: 'Status',
+                value: status,
+                options: [
                   { value: '', label: 'All' },
                   ...STATUSES.map((s) => ({ value: s, label: s.toLowerCase() })),
-                ]}
-                clearable={false}
-                size="sm"
-                className="mt-1 w-44"
-              />
-            </div>
-            <div>
-              <label className="text-xs text-[var(--text-muted)]">Method</label>
-              <Select
-                value={method}
-                onChange={(val) => {
-                  setMethod(val as PaymentMethod | '');
+                ],
+                onChange: (v) => {
+                  setStatus(v as PaymentStatus | '');
                   setPage(1);
-                }}
-                options={[
+                },
+              },
+              {
+                key: 'method',
+                label: 'Method',
+                value: method,
+                options: [
                   { value: '', label: 'All' },
                   ...METHODS.map((m) => ({ value: m, label: m.toLowerCase() })),
-                ]}
-                clearable={false}
-                size="sm"
-                className="mt-1 w-44"
-              />
-            </div>
-          </div>
-        </Card>
+                ],
+                onChange: (v) => {
+                  setMethod(v as PaymentMethod | '');
+                  setPage(1);
+                },
+              },
+            ]}
+          />
 
-        {loading && (
-          <Card padding="lg" className="mt-4 flex items-center justify-center">
-            <Spinner />
-          </Card>
-        )}
-        {error && (
-          <Card padding="lg" className="mt-4">
-            <p className="text-sm text-[var(--error)]">{error}</p>
-          </Card>
-        )}
-        {!loading && !error && data && (
-          <Card padding="md" className="mt-4">
+          <div className="mt-4">
             <DataTable
               id="sa-billing-transactions"
               mode="server"
-              data={data.items}
+              data={items}
               columns={columns}
               rowKey={(p) => p.id}
               serverSort={{
@@ -307,24 +357,48 @@ export default function SuperAdminTransactions() {
                 },
               }}
               exportCsv="transactions"
+              tableClassName="w-full min-w-[960px] text-sm"
               headClassName="border-b border-[var(--border)] text-left text-xs text-[var(--text-muted)] uppercase"
-              rowClassName="border-b border-[var(--border)] last:border-0"
-              emptyText="No transactions match these filters."
+              rowClassName="border-b border-[var(--border)] last:border-0 hover:bg-[var(--bg-secondary)]"
+              bodyState={
+                loading && !data ? (
+                  <div className="py-12 text-center">
+                    <Spinner />
+                  </div>
+                ) : error ? (
+                  <div className="text-error py-8 text-center text-sm" role="alert">
+                    {error}
+                  </div>
+                ) : !loading && items.length === 0 ? (
+                  <div className="py-2">
+                    <EmptyState
+                      icon={Receipt}
+                      title={
+                        filtered ? 'No transactions match these filters.' : 'No transactions yet'
+                      }
+                      description={filtered ? 'Try clearing the search or a filter.' : undefined}
+                    />
+                  </div>
+                ) : null
+              }
             />
-            <Pagination
-              currentPage={page}
-              totalPages={Math.ceil(data.total / limit)}
-              onPageChange={setPage}
-              totalItems={data.total}
-              pageSize={limit}
-              onPageSizeChange={(s) => {
-                setLimit(s);
-                setPage(1);
-              }}
-              className="mt-4"
-            />
-          </Card>
-        )}
+          </div>
+
+          {!error && total > 0 ? (
+            <div className={loading ? 'mt-3 opacity-60' : 'mt-3'}>
+              <Pagination
+                page={page}
+                pageSize={limit}
+                onPageSizeChange={(size) => {
+                  setLimit(size);
+                  setPage(1);
+                }}
+                total={total}
+                onChange={(next) => setPage(next)}
+              />
+            </div>
+          ) : null}
+        </Card>
       </div>
     </DashboardLayout>
   );

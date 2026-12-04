@@ -1236,7 +1236,7 @@ export default function CandidateProfilePage() {
                                   <p className="text-sm font-medium text-green-800">
                                     Resume details saved to your profile!
                                   </p>
-                                  <p className="text-xs text-green-600">
+                                  <p className="text-xs text-green-700">
                                     Look through each section: anything you change is saved with
                                     Save Changes.
                                   </p>

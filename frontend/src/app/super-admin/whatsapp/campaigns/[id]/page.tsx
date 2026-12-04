@@ -163,7 +163,7 @@ const RECIP_STYLE: Record<WaCampaignRecipientStatus, string> = {
   DELIVERED: 'bg-indigo-100 text-indigo-700',
   READ: 'bg-emerald-100 text-emerald-700',
   FAILED: 'bg-red-100 text-red-700',
-  SKIPPED: 'bg-gray-100 text-gray-500',
+  SKIPPED: 'bg-gray-100 text-gray-600',
   HELD_OUT: 'bg-violet-50 text-violet-700',
 };
 
@@ -873,7 +873,7 @@ export default function CampaignDetailPage() {
             <p className="mt-1 text-sm text-[var(--text-muted)]">
               Template: {c.template?.name ?? '—'} ({c.template?.category}) ·{' '}
               {c.template?.status !== 'APPROVED' && (
-                <span className="text-[var(--error)]">template not approved</span>
+                <span className="text-error">template not approved</span>
               )}
               {isPreLaunch && preview && (
                 <>
@@ -1265,7 +1265,7 @@ export default function CampaignDetailPage() {
                       onClick={() => deleteConversionMut.mutate(conv.id)}
                       disabled={deleteConversionMut.isPending}
                       aria-label="Delete conversion"
-                      className="rounded p-1 text-[var(--text-muted)] hover:bg-[var(--bg-secondary)] hover:text-[var(--error)]"
+                      className="hover:text-error rounded p-1 text-[var(--text-muted)] hover:bg-[var(--bg-secondary)]"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
@@ -1387,7 +1387,7 @@ export default function CampaignDetailPage() {
                           type="button"
                           onClick={() => removeDraft(i)}
                           disabled={draftSteps.length === 1}
-                          className="rounded p-1 text-[var(--error)] hover:opacity-80 disabled:opacity-30"
+                          className="text-error rounded p-1 hover:opacity-80 disabled:opacity-30"
                           aria-label="Remove step"
                         >
                           <Trash2 className="h-4 w-4" />
@@ -1620,7 +1620,7 @@ export default function CampaignDetailPage() {
                     header: 'CTR',
                     value: (v) => variantCtr(v),
                     headerClassName: 'px-2 py-2 text-right',
-                    cellClassName: 'px-2 py-2 text-right font-semibold text-emerald-600',
+                    cellClassName: 'px-2 py-2 text-right font-semibold text-emerald-700',
                     cell: (v) => variantCtr(v),
                   },
                   {
@@ -1654,7 +1654,7 @@ export default function CampaignDetailPage() {
                         (abStat(v.id)?.liftPct ?? 0) > 0
                           ? 'text-emerald-600'
                           : (abStat(v.id)?.liftPct ?? 0) < 0
-                            ? 'text-[var(--error)]'
+                            ? 'text-error'
                             : 'text-[var(--text-secondary)]',
                       ),
                     cell: (v) => liftLabel(abStat(v.id)?.liftPct),
@@ -1762,9 +1762,7 @@ export default function CampaignDetailPage() {
                   <span className="ml-2 text-xs text-[var(--text-muted)]">{r.contact.phone}</span>
                 </span>
                 <div className="flex items-center gap-2">
-                  {r.errorCode && (
-                    <span className="text-[10px] text-[var(--error)]">{r.errorCode}</span>
-                  )}
+                  {r.errorCode && <span className="text-error text-[10px]">{r.errorCode}</span>}
                   {r.clickedAt && (
                     <UiTooltip
                       content={`Clicked ${new Date(r.clickedAt).toLocaleString('en-IN')}`}

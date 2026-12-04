@@ -356,7 +356,7 @@ export default function FlowsPage() {
                 className={cn(
                   'rounded-full px-3 py-1 text-xs font-medium transition-colors',
                   categories.includes(c)
-                    ? 'bg-emerald-600 text-white'
+                    ? 'bg-emerald-700 text-white'
                     : 'bg-[var(--bg-secondary)] text-[var(--text-secondary)]',
                 )}
               >

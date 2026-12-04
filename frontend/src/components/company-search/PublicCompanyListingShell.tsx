@@ -8,7 +8,8 @@
  *   - keyword       → <SearchBar> (Elasticsearch autosuggest dropdown,
  *                     search history when signed in, trending searches,
  *                     keyboard navigation, debounced)
- *   - location      → <AutoSuggest> (useSuggestLocations) + Popular
+ *   - location      → <PlacePicker> (the place search: every kind of place,
+ *                     several at once, companies counted) + Popular
  *                     Locations focus section + Recent Locations
  *                     focus section (auth-gated)
  *   - filters       → <AdvancedFilters> (left rail) + <ActiveFilterTags>
@@ -27,10 +28,11 @@ import Card from '@/components/ui/Card';
 import Skeleton from '@/components/ui/Skeleton';
 import EmptyState from '@/components/ui/EmptyState';
 import SearchBar from '@/components/ui/SearchBar';
-import AutoSuggest, {
-  type SuggestOption,
-  type AdditionalSuggestSection,
-} from '@/components/ui/AutoSuggest';
+import { type AdditionalSuggestSection } from '@/components/ui/AutoSuggest';
+import PlacePicker from '@/components/search/PlacePicker';
+import PlaceSearchSummary from '@/components/search/PlaceSearchSummary';
+import { placeEntriesOf } from '@/lib/places';
+import { queryToReplace } from '@/lib/query-sync';
 import AdvancedFilters, {
   ActiveFilterTags,
   withOptions,
@@ -51,7 +53,7 @@ import JobSearchHistoryChips from '@/components/job-search/JobSearchHistoryChips
 import { publicCompaniesService } from '@/services/public-companies.service';
 import { searchHistoryService } from '@/services/search-history.service';
 import { useAuthStore } from '@/store/auth.store';
-import { useDidYouMean, useSuggestLocations } from '@/hooks/use-search';
+import { useDidYouMean } from '@/hooks/use-search';
 import SearchCorrectionNotice from '@/components/ui/SearchCorrectionNotice';
 import KeywordSyntaxHelp from '@/components/job-search/KeywordSyntaxHelp';
 import { useSearchReporting } from '@/hooks/use-search-reporting';
@@ -65,6 +67,7 @@ import {
 import { COMPANY_TYPE_LABELS } from '@/constants/enums';
 import { cn } from '@/lib/utils';
 import type { AutocompleteResult } from '@/types/search';
+import { COMPANY_FILTER_BENEFIT_OPTIONS } from '@/lib/benefits-catalog';
 
 interface Props {
   initialFilters?: Record<string, string>;
@@ -93,6 +96,8 @@ const FILTER_KEYS = [
   'curated',
   'industry',
   'location',
+  // The location box's picked places, aligned with `location` (lib/places.ts)
+  'place',
   'city',
   'cities',
   'size',
@@ -100,9 +105,15 @@ const FILTER_KEYS = [
   'companyType',
   'isVerified',
   'hasOpenJobs',
+  // What companies offer (28 Nov 2026, D6)
+  'benefits',
   'featured',
   'sortBy',
 ] as const;
+
+/** The address's parameters this shell owns: the filters and the page */
+const SHELL_PARAMS: ReadonlySet<string> = new Set<string>([...FILTER_KEYS, 'page']);
+const isShellParam = (key: string) => SHELL_PARAMS.has(key);
 
 const FILTER_SECTIONS: FilterSection[] = [
   {
@@ -140,6 +151,14 @@ const FILTER_SECTIONS: FilterSection[] = [
     label: 'Currently Hiring',
     type: 'select',
     options: { true: 'Has open positions' },
+  },
+  // What companies offer (28 Nov 2026, D6): any of these
+  {
+    key: 'benefits',
+    label: 'Benefits',
+    type: 'multiselect',
+    options: COMPANY_FILTER_BENEFIT_OPTIONS,
+    anyOfOnly: true,
   },
 ];
 
@@ -187,15 +206,17 @@ export default function PublicCompanyListingShell({
   }));
   const [page, setPage] = useState<number>(() => Number(searchParams?.get('page') ?? '1') || 1);
   const [advancedOpen, setAdvancedOpen] = useState(false);
-  const [locationQuery, setLocationQuery] = useState<string>(filters.location ?? '');
 
+  // Filters → address. Not when it has them already in another order, and what
+  // isn't the shell's (utm_*, gclid, fbclid) stays: a replace loads the page
+  // again (lib/query-sync.ts)
   useEffect(() => {
-    const sp = filtersToParams(filters, page, initialFilters);
-    const next = sp.toString();
-    const current = searchParams?.toString() ?? '';
-    if (next !== current) {
-      router.replace(next ? `?${next}` : '?', { scroll: false });
-    }
+    const query = queryToReplace(
+      filtersToParams(filters, page, initialFilters),
+      searchParams,
+      isShellParam,
+    );
+    if (query !== null) router.replace(query ? `?${query}` : '?', { scroll: false });
   }, [filters, page, router, searchParams, initialFilters]);
 
   // The order: the visitor's pick, else a candidate's default, else relevance.
@@ -235,9 +256,7 @@ export default function PublicCompanyListingShell({
     [industries],
   );
 
-  // ── Location autosuggest (mirrors job shell) ──
-  const { data: locationSuggestions, isLoading: isLoadingLocations } =
-    useSuggestLocations(locationQuery);
+  // ── The location box's recent and popular places (its suggestions are its own) ──
   const { suggestions: popularLocations, isLoading: isLoadingPopular } = useStaticSuggestions(
     'location',
     8,
@@ -245,16 +264,6 @@ export default function PublicCompanyListingShell({
   const { data: locationHistory } = useFieldHistory('location');
   const addLocationHistory = useAddToFieldHistory('location');
   const clearLocationHistory = useClearFieldHistory('location');
-
-  const locationOptions: SuggestOption[] = useMemo(
-    () =>
-      (locationSuggestions?.data?.suggestions ?? []).map((s) => ({
-        label: s.text,
-        value: s.text,
-        count: s.count,
-      })),
-    [locationSuggestions],
-  );
 
   const locationFocusSections = useMemo(() => {
     const sections: AdditionalSuggestSection[] = [];
@@ -320,11 +329,23 @@ export default function PublicCompanyListingShell({
     });
     setPage(1);
   }
-  function handleLocationChange(v: string | string[]) {
-    const val = Array.isArray(v) ? (v[0] ?? '') : v;
-    setFilters((prev) => ({ ...prev, location: val }));
+  // The location box (backend services/places): its entries and the picked ones' place ids
+  function handleLocationChange(next: { location?: string; place?: string }) {
+    const before = new Set(placeEntriesOf(filters.location, filters.place).map((e) => e.label));
+    setFilters((prev) => {
+      const updated: Record<string, string> = { ...prev };
+      delete updated.location;
+      delete updated.place;
+      if (next.location) updated.location = next.location;
+      if (next.place) updated.place = next.place;
+      return updated;
+    });
     setPage(1);
-    if (val && isAuthenticated) addLocationHistory.mutate(val);
+    if (isAuthenticated) {
+      for (const entry of placeEntriesOf(next.location, next.place)) {
+        if (!before.has(entry.label)) addLocationHistory.mutate(entry.label);
+      }
+    }
   }
   function handleAdvancedChange(key: string, value: string | undefined) {
     setFilters((prev) => {
@@ -459,17 +480,12 @@ export default function PublicCompanyListingShell({
                 />
               </div>
               <div className="min-w-0 flex-1 sm:max-w-xs">
-                <AutoSuggest
-                  placeholder="City or remote"
-                  value={filters.location ?? ''}
+                <PlacePicker
+                  scope="companies"
+                  placeholder="City, state, pincode or remote"
+                  location={filters.location}
+                  place={filters.place}
                   onChange={handleLocationChange}
-                  suggestions={locationOptions}
-                  serverMatched
-                  isLoading={isLoadingLocations}
-                  onInputChange={setLocationQuery}
-                  allowCreate
-                  createLabel={(q) => `Companies in "${q}"`}
-                  minChars={2}
                   inputSize="lg"
                   focusSections={locationFocusSections}
                 />
@@ -541,14 +557,18 @@ export default function PublicCompanyListingShell({
             {showForYou && <CompaniesForYouRail className="mb-6" />}
             {/* "Showing results for…", loosened words, or "Did you mean" */}
             {!isPlaceholderData && (
-              <SearchCorrectionNotice
-                correction={data?.search}
-                didYouMean={didYouMeanData?.data?.suggestion}
-                query={filters.q}
-                onSearch={handleKeywordSearch}
-                noun="companies"
-                className="mb-3"
-              />
+              <>
+                <SearchCorrectionNotice
+                  correction={data?.search}
+                  didYouMean={didYouMeanData?.data?.suggestion}
+                  query={filters.q}
+                  onSearch={handleKeywordSearch}
+                  noun="companies"
+                  className="mb-3"
+                />
+                {/* Where was searched */}
+                <PlaceSearchSummary summary={data?.places} noun="companies" className="mb-3" />
+              </>
             )}
             <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
               <p className="text-sm text-[var(--text-secondary)]">

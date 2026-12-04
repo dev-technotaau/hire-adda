@@ -101,7 +101,7 @@ export default function ContactDpdpActions({ contact }: { contact: WaContact }) 
         }
       >
         <div className="flex gap-3">
-          <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-[var(--error)]" />
+          <ShieldAlert className="text-error mt-0.5 h-5 w-5 shrink-0" />
           <div className="space-y-2 text-sm text-[var(--text-secondary)]">
             <p>
               This will <strong>anonymize</strong>{' '}

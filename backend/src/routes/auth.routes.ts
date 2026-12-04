@@ -48,6 +48,9 @@ const router = Router();
 // ===============================
 
 router.get('/me', protect, authController.getMe);
+// What the dashboard banner asks for: a mobile number to add or verify, or
+// WhatsApp to switch on (services/contact-reminders.ts)
+router.get('/me/contact-reminders', protect, authController.getContactReminders);
 router.get('/me/ui-preferences', protect, authController.getUiPreferences);
 router.put(
   '/me/ui-preferences',
@@ -140,7 +143,11 @@ router.post(
  * /api/v1/auth/verify-email:
  *   post:
  *     tags: [Auth]
- *     summary: Verify email address with token
+ *     summary: Confirm a new account's email with its code, and sign it in
+ *     description: >
+ *       Send the code as `token`, with whose it is: their `email`, or the
+ *       `account` the email's button carries. Every refusal is the same 400
+ *       (CODE_REFUSED). A code stops working after 5 wrong tries.
  */
 router.post(
   '/verify-email',
@@ -173,7 +180,11 @@ router.post(
  * /api/v1/auth/reset-password:
  *   post:
  *     tags: [Auth]
- *     summary: Reset password with token
+ *     summary: Set a new password with a code or a link
+ *     description: >
+ *       Send a code as `token` with whose it is (`email` or `mobileNumber`), or
+ *       a link's token alone. Every refused code is the same 400
+ *       (CODE_REFUSED). A code stops working after 5 wrong tries.
  */
 router.post(
   '/reset-password',
@@ -403,6 +414,15 @@ router.post(
   validate(confirmChangeMobileSchema),
   audit('AUTH_MOBILE_CHANGE', 'User', { redact: ['code'] }),
   authController.confirmChangeMobile
+);
+// An account with no password and no two-factor confirms it's them with a code
+// sent to its email first (services/reauth.service.ts)
+router.post(
+  '/change-mobile/email-code',
+  protect,
+  mfaLimiter,
+  audit('AUTH_REAUTH_CODE_SEND', 'User'),
+  authController.sendChangeMobileReauthCode
 );
 router.post(
   '/change-mobile/resend-otp',

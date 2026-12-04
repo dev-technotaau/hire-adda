@@ -1,3 +1,5 @@
+import { companyBenefitItems } from '@/lib/benefits-catalog';
+
 /**
  * Server-safe helpers for the public + employer-preview company-tab UI.
  *
@@ -42,6 +44,8 @@ export function deriveAvailableCompanyTabs(c: {
   employeeResourceGroups?: string[] | null;
   benefits?: string[] | null;
   structuredPerks?: unknown;
+  /** What it offers, from the catalogue (28 Nov 2026) */
+  benefitItems?: unknown;
   workplacePolicies?: unknown;
   leadershipTeam?: unknown;
   employeeTestimonials?: unknown;
@@ -63,8 +67,8 @@ export function deriveAvailableCompanyTabs(c: {
     set.add('culture');
   }
   if (
-    (c.benefits?.length ?? 0) > 0 ||
-    (Array.isArray(c.structuredPerks) && c.structuredPerks.length > 0) ||
+    // Its list once it has one, else its old chips and perks (lib/benefits-catalog.ts)
+    companyBenefitItems(c).length > 0 ||
     (Array.isArray(c.workplacePolicies) && c.workplacePolicies.length > 0) ||
     (c.workplacePolicies &&
       typeof c.workplacePolicies === 'object' &&

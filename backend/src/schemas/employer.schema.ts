@@ -3,6 +3,7 @@ import { digestPrefsShape } from './digest-prefs.schema';
 import { CompanyType, AccountType, HiringType } from '@prisma/client';
 import { CURRENCY_CODES } from '../constants';
 import { POSTAL_CODE_PATTERN, isValidPincodeFor } from '../utils/country';
+import { companyBenefitItemsSchema } from './benefits.schema';
 
 export const updateCompanyProfileSchema = z.object({
   body: z
@@ -99,6 +100,10 @@ export const updateCompanyProfileSchema = z.object({
       employeeResourceGroups: z.array(z.string().max(200)).optional(),
       csrInitiatives: z.string().max(5000).optional(),
       interviewProcess: z.string().max(5000).optional(),
+      // What the company offers, from the catalogue (28 Nov 2026,
+      // benefits.schema.ts). The old chips and perks by category stay for
+      // older callers; the page shows the list once there is one.
+      benefitItems: companyBenefitItemsSchema.optional(),
       benefits: z.array(z.string()).optional(),
       structuredPerks: z
         .array(

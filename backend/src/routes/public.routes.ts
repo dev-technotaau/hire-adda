@@ -335,6 +335,7 @@ router.get('/sitemap/company-landings', publicLimiter, publicCtrl.sitemapCompany
 router.get('/sitemap/job-landings', publicLimiter, publicCtrl.sitemapJobLandings);
 router.get('/sitemap/job-landings/related', publicLimiter, publicCtrl.sitemapJobLandingsRelated);
 router.get('/sitemap/vendor-landings', publicLimiter, publicCtrl.sitemapVendorLandings);
+router.get('/sitemap/community', publicLimiter, publicCtrl.sitemapCommunity);
 
 // Per-dataset newest-updatedAt, consumed by the sitemap index to stamp each
 // child sitemap with a real <lastmod>. Cheap (indexed MAX per dataset) and

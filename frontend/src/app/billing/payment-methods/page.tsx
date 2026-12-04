@@ -2,20 +2,13 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import {
-  CreditCard,
-  Smartphone,
-  Building,
-  Check,
-  Trash2,
-  Star,
-  Plus,
-  ArrowLeft,
-} from 'lucide-react';
+import { CreditCard, Smartphone, Building, Check, Trash2, Star, Plus, Receipt } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import PageHeader from '@/components/layout/PageHeader';
+import BillingListSkeleton from '@/components/billing/BillingListSkeleton';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
-import Spinner from '@/components/ui/Spinner';
+import EmptyState from '@/components/ui/EmptyState';
 import BillingAddressesSection from '@/components/billing/BillingAddressesSection';
 import { paymentMethodService } from '@/services/payment-method.service';
 import { usePricingHref } from '@/lib/pricing-href';
@@ -81,50 +74,48 @@ export default function PaymentMethodsPage() {
 
   return (
     <DashboardLayout>
-      <div className="mx-auto max-w-3xl px-4 py-10">
-        <Link
-          href="/billing/orders"
-          className="text-primary mb-6 inline-flex items-center gap-2 text-sm"
-        >
-          <ArrowLeft className="h-4 w-4" /> Back to billing
-        </Link>
+      <div className="space-y-6">
+        <PageHeader
+          title="Payment methods"
+          description="Saved cards, UPI handles and net-banking mandates used for auto-renew."
+          actions={
+            <>
+              {/* Was the "Back to billing" link above the title */}
+              <Link href="/billing/orders">
+                <Button variant="ghost" leftIcon={<Receipt className="h-4 w-4" />}>
+                  Order history
+                </Button>
+              </Link>
+              <Link href={pricingHref}>
+                <Button variant="outline">
+                  <Plus className="mr-2 h-4 w-4" /> Add via new purchase
+                </Button>
+              </Link>
+            </>
+          }
+        />
 
-        <div className="mb-8 flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
-          <div>
-            <h1 className="text-3xl font-bold text-[var(--text)]">Payment methods</h1>
-            <p className="text-sm text-[var(--text-muted)]">
-              Saved cards, UPI handles and net-banking mandates used for auto-renew.
-            </p>
-          </div>
-          <Link href={pricingHref}>
-            <Button variant="outline">
-              <Plus className="mr-2 h-4 w-4" /> Add via new purchase
-            </Button>
-          </Link>
-        </div>
-
-        {loading && (
-          <Card padding="lg" className="flex items-center justify-center">
-            <Spinner />
-          </Card>
-        )}
+        {loading && <BillingListSkeleton rows={2} />}
         {error && (
           <Card padding="lg">
-            <p className="text-sm text-[var(--error)]">{error}</p>
+            <p className="text-error text-sm" role="alert">
+              {error}
+            </p>
           </Card>
         )}
 
         {!loading && !error && items.length === 0 && (
-          <Card padding="lg" className="text-center">
-            <CreditCard className="text-primary mx-auto h-10 w-10" />
-            <h2 className="mt-3 text-lg font-semibold text-[var(--text)]">No saved methods</h2>
-            <p className="mt-1 text-sm text-[var(--text-muted)]">
-              Saved methods are added automatically when you set up auto-renew on a subscription.
-              Subscribe to Vendor Connect to register your first eMandate or UPI AutoPay.
-            </p>
-            <Link href="/pricing#vendor_connect" className="mt-4 inline-block">
-              <Button variant="primary">View pricing</Button>
-            </Link>
+          <Card padding="sm">
+            <EmptyState
+              icon={CreditCard}
+              title="No saved methods"
+              description="Saved methods are added automatically when you set up auto-renew on a subscription. Subscribe to Vendor Connect to register your first eMandate or UPI AutoPay."
+              action={
+                <Link href="/pricing#vendor_connect">
+                  <Button variant="primary">View pricing</Button>
+                </Link>
+              }
+            />
           </Card>
         )}
 
@@ -178,16 +169,16 @@ function MethodRow({
       : null;
   return (
     <Card padding="md">
-      <div className="flex items-start justify-between gap-3">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="flex min-w-0 items-start gap-3">
           <div className="bg-primary/10 text-primary flex h-12 w-12 flex-none items-center justify-center rounded-xl">
             <Icon className="h-6 w-6" />
           </div>
           <div className="min-w-0">
-            <p className="truncate font-semibold text-[var(--text)]">
-              {label}
+            <p className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 font-semibold text-[var(--text)]">
+              <span className="min-w-0 break-all">{label}</span>
               {method.isDefault && (
-                <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-900">
+                <span className="inline-flex items-center gap-1 rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-900">
                   <Star className="h-3 w-3 fill-current" /> Default
                 </span>
               )}
@@ -200,7 +191,7 @@ function MethodRow({
             </p>
           </div>
         </div>
-        <div className="flex flex-none gap-2">
+        <div className="flex flex-none gap-2 pl-15 sm:pl-0">
           {!method.isDefault && (
             <Button
               variant="outline"
@@ -208,6 +199,8 @@ function MethodRow({
               onClick={onSetDefault}
               isLoading={busy}
               disabled={busy}
+              aria-label="Make default"
+              tooltip="Make default"
             >
               <Check className="h-4 w-4" />
             </Button>
@@ -219,8 +212,9 @@ function MethodRow({
             isLoading={busy}
             disabled={busy}
             aria-label="Remove"
+            tooltip="Remove"
           >
-            <Trash2 className="h-4 w-4 text-[var(--error)]" />
+            <Trash2 className="text-error h-4 w-4" />
           </Button>
         </div>
       </div>

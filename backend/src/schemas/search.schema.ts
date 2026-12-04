@@ -24,8 +24,11 @@ export const searchJobsSchema = z.object({
     // Text search
     keyword: z.string().optional(),
 
-    // Location & Work
-    location: z.string().optional(),
+    // Location & Work: the location box's entries, "|"-separated, and the
+    // picked ones' place ids aligned with them (services/places)
+    location: z.string().max(1000).optional(),
+    place: z.string().max(1000).optional(),
+    panIndia: z.enum(['true', 'false']).optional(),
     type: z.string().optional(), // JobType as string from query
     isRemote: z.string().optional(), // "true"/"false"
     workMode: enumPicks(WorkMode, 'Invalid work mode').optional(),
@@ -75,6 +78,10 @@ export const searchJobsSchema = z.object({
     origin: z.enum(['NATIVE', 'EXTERNAL']).optional(),
     // The Company filter: a company's id (one that isn't shown finds nothing)
     employer: z.string().max(64).optional(),
+    // Benefits (28 Nov 2026): catalogue keys, comma-separated (unknown ones
+    // are dropped); benefitsMine: the signed-in candidate's own list
+    benefits: z.string().max(2000).optional(),
+    benefitsMine: z.enum(['true', 'false']).optional(),
 
     // Geo-proximity
     latitude: z.string().optional(), // e.g. "28.6139"
@@ -109,8 +116,11 @@ export const searchCandidatesSchema = z.object({
     keywordScope: z.enum(['all', 'title', 'skills', 'designation', 'company']).optional(),
     excludeKeywords: z.string().optional(), // comma-separated keywords to exclude
 
-    // Location
-    location: z.string().optional(),
+    // Location: the location box's entries, "|"-separated, and the picked
+    // ones' place ids aligned with them (services/places)
+    location: z.string().max(1000).optional(),
+    place: z.string().max(1000).optional(),
+    panIndia: z.enum(['true', 'false']).optional(),
     excludeLocation: z.string().optional(), // comma-separated locations to exclude
 
     // Skills

@@ -254,3 +254,34 @@ export interface SearchPatterns {
   days: Array<{ day: string; searches: number; clicked: number; before: number }>;
   surfaces: Array<{ surface: string; dow: number; searches: number }>;
 }
+
+/* ─── Places (3 Dec 2026): how well the place search reads places ─── */
+
+export interface PlaceInsightCount {
+  text: string;
+  count: number;
+}
+
+/** Search insights → Places (backend services/place-insights.service.ts) */
+export interface PlaceInsights {
+  /** The indices file records under place ids yet (a deploy rebuilds them first) */
+  indexed: { jobs: boolean; candidates: boolean; companies: boolean };
+  /** Records by the most precise place they name: locality, city, district, state, country, none */
+  precision: {
+    jobs: Record<string, number>;
+    candidates: Record<string, number>;
+    companies: Record<string, number>;
+  };
+  /** Addresses no place answers, most common first */
+  unplaced: {
+    jobs: PlaceInsightCount[];
+    candidates: PlaceInsightCount[];
+    companies: PlaceInsightCount[];
+  };
+  /** Location box entries over the period: what each was read as, or searched as words */
+  typed: {
+    read: Array<PlaceInsightCount & { place: string; level: string }>;
+    unread: PlaceInsightCount[];
+  };
+  data: { places: number; byLevel: Record<string, number>; version: string; pincodes: string };
+}

@@ -77,6 +77,9 @@ import {
   jobCompanyRef,
 } from '@/components/jobs/CompanyFilterTrigger';
 import type { JobSearchCompanyRef } from '@/services/public-jobs.service';
+import BenefitChips from '@/components/benefits/BenefitChips';
+import { usePreferredBenefits } from '@/components/benefits/use-preferred-benefits';
+import { jobCardBenefitItems } from '@/lib/benefits-catalog';
 
 export interface CandidateJobCardProps {
   job: Job;
@@ -127,6 +130,9 @@ export default function CandidateJobCard({
   onToggleCompare,
   onCompanyFilter,
 }: CandidateJobCardProps) {
+  // Up to 3 of what it offers (D5), the candidate's own benefits first (D12)
+  const preferredBenefits = usePreferredBenefits();
+  const offerItems = jobCardBenefitItems(job);
   // The company its logo and name can filter the listing to
   const companyRef = onCompanyFilter ? jobCompanyRef(job) : null;
   const showLPA = (job.currency || 'INR').toUpperCase() === 'INR' && job.salaryType === 'ANNUAL';
@@ -212,13 +218,13 @@ export default function CandidateJobCard({
                 </Link>
               </Tooltip>
               {isNew && (
-                <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold whitespace-nowrap text-emerald-600">
+                <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold whitespace-nowrap text-emerald-700">
                   <Zap className="h-2.5 w-2.5" />
                   New
                 </span>
               )}
               {isHot && (
-                <span className="bg-secondary-50 text-secondary inline-flex shrink-0 items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[10px] font-semibold whitespace-nowrap">
+                <span className="bg-secondary-50 text-secondary-dark inline-flex shrink-0 items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[10px] font-semibold whitespace-nowrap">
                   <Flame className="h-2.5 w-2.5" />
                   Hot
                 </span>
@@ -357,9 +363,9 @@ export default function CandidateJobCard({
                     className={cn(
                       'flex items-center gap-1',
                       distanceKm < 10
-                        ? 'text-emerald-600'
+                        ? 'text-emerald-700'
                         : distanceKm < 30
-                          ? 'text-amber-600'
+                          ? 'text-amber-700'
                           : '',
                     )}
                   >
@@ -382,9 +388,9 @@ export default function CandidateJobCard({
                 <MarkedText parts={passage} />
               </p>
             ) : (
-              job.description && (
+              (job.summary?.trim() || job.description) && (
                 <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-[var(--text-muted)]">
-                  {truncate(htmlToText(job.description), 200)}
+                  {truncate(job.summary?.trim() || htmlToText(job.description), 200)}
                 </p>
               )
             )}
@@ -466,6 +472,14 @@ export default function CandidateJobCard({
                 {shownSkills.length > 6 && <Tag label={`+${shownSkills.length - 6}`} size="sm" />}
               </div>
             )}
+
+            {/* What it offers: up to 3 (D5), their own first (D12) */}
+            <BenefitChips
+              items={offerItems}
+              max={3}
+              preferred={preferredBenefits}
+              className="mt-2"
+            />
           </div>
         </div>
 
@@ -485,7 +499,7 @@ export default function CandidateJobCard({
               </span>
             )}
             {job.salaryNegotiable && (
-              <span className="block text-[10px] text-[var(--success)]">Negotiable</span>
+              <span className="text-success block text-[10px]">Negotiable</span>
             )}
           </div>
 
@@ -495,7 +509,7 @@ export default function CandidateJobCard({
               <Tooltip content="View your application">
                 <Link
                   href={ROUTES.CANDIDATE.APPLICATIONS}
-                  className="flex items-center gap-1 rounded-lg bg-[var(--success)]/10 px-2.5 py-1.5 text-xs font-medium text-[var(--success)] transition-colors hover:bg-[var(--success)]/20"
+                  className="text-success flex items-center gap-1 rounded-lg bg-[var(--success)]/10 px-2.5 py-1.5 text-xs font-medium transition-colors hover:bg-[var(--success)]/20"
                 >
                   <CheckCircle className="h-3 w-3" />
                   Applied
@@ -521,7 +535,7 @@ export default function CandidateJobCard({
                 <Tooltip content="You told us you applied on the employer's site">
                   <Link
                     href={`${ROUTES.CANDIDATE.APPLICATIONS}?tab=elsewhere`}
-                    className="flex items-center gap-1 rounded-lg bg-[var(--success)]/10 px-2.5 py-1.5 text-xs font-medium text-[var(--success)] transition-colors hover:bg-[var(--success)]/20"
+                    className="text-success flex items-center gap-1 rounded-lg bg-[var(--success)]/10 px-2.5 py-1.5 text-xs font-medium transition-colors hover:bg-[var(--success)]/20"
                   >
                     <CheckCircle className="h-3 w-3" />
                     Applied on site

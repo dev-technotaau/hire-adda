@@ -1,11 +1,14 @@
 /**
- * Assisted Hiring — the done-for-you engagement (₹1,499 `ASSIST_HIRING`)
+ * Assisted Hiring — the done-for-you engagement, priced per quote (27 Nov 2026)
  * ═══════════════════════════════════════════════════════════════════════
  *
- * The plan promises a requirement call, one role, help setting the job post
- * up, 4–5 matched CVs by email, fast sourcing and WhatsApp support, inside
- * a 7-day validity. A request carries the engagement from the purchase to
- * its close; this file holds what both sides share and the employer's side.
+ * An accepted offer promises a requirement call and, for each of its roles,
+ * a number of matched candidates delivered on Hire Adda (suggested from the
+ * role's level and vacancies: assisted-hiring-roles.ts), with fast sourcing
+ * and WhatsApp support, for 5 days unless the offer says otherwise. Requests
+ * bought on the old fixed plan carry on with one role. A request carries the
+ * engagement from the purchase to its close; this file holds what both sides
+ * share and the employer's side.
  * Hire Adda's team works through `assisted-hiring-staff.service.ts`; the
  * sweep (`assisted-hiring-sla.ts`) sends reminders and closes delivered
  * requests.
@@ -50,6 +53,7 @@ import {
   roleChanges,
   roleProgress,
   roleRowsFromOffer,
+  salaryOutsideBand,
   screeningLabels,
   totalProfiles,
   totalVacancies,
@@ -329,8 +333,10 @@ export async function announceNewRequest(requestId: string): Promise<void> {
  * goes PAID (the webhook and the browser's verify both call it: the unique
  * `orderId` makes the second a no-op). Since 27 Nov 2026 that is an accepted
  * offer's own plan: the request gets the offer's roles (vacancies, level,
- * band, the candidates promised), each brief started from the quote's role,
- * and keeps the quote and offer it came from. An order for the old fixed
+ * band, the candidates promised), each brief started from the quote's role
+ * and the salary from the band, and keeps the quote and offer it came from.
+ * A guest's quote works the same: the brief comes from the quote, whoever
+ * sent it, not from the account that paid. An order for the old fixed
  * plan opens a one-role request (`ensureRoles` makes the role on first
  * read). It can be listed and claimed before the employer types anything.
  */
@@ -355,7 +361,7 @@ export async function createRequestFromOrder(orderId: string): Promise<void> {
           id: true,
           hiringRoles: true,
           quoteRequestId: true,
-          quoteRequest: { select: { requirements: true } },
+          quoteRequest: { select: { requirements: true, phone: true } },
         },
       })
     : null;
@@ -385,7 +391,9 @@ export async function createRequestFromOrder(orderId: string): Promise<void> {
           requirementText: PLACEHOLDER_REQUIREMENT,
           // Whoever paid (a member can buy on the company's account)
           contactEmail: order.buyerEmail || order.user.email,
-          contactPhone: order.buyerPhone || order.user.mobileNumber || null,
+          // …or the quote's phone when neither has one (30 Nov 2026)
+          contactPhone:
+            order.buyerPhone || order.user.mobileNumber || offer?.quoteRequest.phone || null,
           startedAt: new Date(),
           expiresAt: new Date(Date.now() + validityDays * 86_400_000),
           status: S.PENDING,
@@ -747,6 +755,23 @@ function roleCanAskMore(
   );
 }
 
+/**
+ * What the company told us on the quote besides its roles, which their
+ * briefs start from (30 Nov 2026): when it needs people, and its note to us.
+ * The note shows only to whoever on the team could open the quote itself.
+ */
+function saidOnQuote(
+  quote: { requirements: Prisma.JsonValue | null; additionalNotes: string | null } | null,
+  ctx: EmployerContext | null
+) {
+  if (!quote) return null;
+  const seesQuote = !ctx || ctx.permissions.includes('billing.view');
+  return {
+    hiringTimeline: readRequirements(quote.requirements)?.hiringTimeline ?? null,
+    note: seesQuote ? quote.additionalNotes : null,
+  };
+}
+
 /** The request as the employer sees it. */
 export async function getEmployerRequest(userId: string, ctx: EmployerContext | null, id: string) {
   const base = await findEmployerRequest(userId, ctx, id);
@@ -758,6 +783,7 @@ export async function getEmployerRequest(userId: string, ctx: EmployerContext | 
       assignedAdmin: { select: { firstName: true, lastName: true, email: true } },
       order: { select: { id: true, receiptNumber: true, paidAt: true } },
       jobPost: { select: { id: true, title: true, status: true, slug: true } },
+      quoteRequest: { select: { requirements: true, additionalNotes: true } },
       matchedProfiles: {
         where: { deliveredAt: { not: null } },
         orderBy: [{ deliveryBatch: 'asc' }, { position: 'asc' }, { createdAt: 'asc' }],
@@ -892,6 +918,7 @@ export async function getEmployerRequest(userId: string, ctx: EmployerContext | 
     jobPost: row.jobPost,
     // The quote it was bought on (27 Nov 2026), for "View your offer"
     quoteRequestId: row.quoteRequestId,
+    fromQuote: saidOnQuote(row.quoteRequest, ctx),
     roles,
     totals: {
       roles: roles.length,
@@ -1148,6 +1175,19 @@ export async function updateRoleBrief(args: {
         : (data.requirementText as string | null),
   };
   const firstTime = !role.briefSubmittedAt && roleBriefFilled(next);
+  // A salary outside the range it was sold on is theirs to set, but the
+  // specialist hears of it (30 Nov 2026)
+  const salaryAfter = (key: 'ctcMin' | 'ctcMax') => {
+    const value = data[key] === undefined ? role[key] : data[key];
+    return value === null ? null : Number(value);
+  };
+  const outsideBand =
+    (firstTime || changed.includes('ctcMin') || changed.includes('ctcMax')) &&
+    salaryOutsideBand({
+      ctcBand: role.ctcBand,
+      ctcMin: salaryAfter('ctcMin'),
+      ctcMax: salaryAfter('ctcMax'),
+    });
   await prisma.$transaction(async (tx) => {
     // The request must still be live: a cancelled one takes no more briefs
     const [locked] = await tx.$queryRaw<Array<{ status: AssistedHiringStatus }>>`
@@ -1170,7 +1210,11 @@ export async function updateRoleBrief(args: {
   });
   await tellSpecialist(row, {
     headline: firstTime ? `Brief submitted: ${next.title}` : `Brief updated: ${next.title}`,
-    detail: `Changed: ${changed.join(', ')}.`,
+    detail: `Changed: ${changed.join(', ')}.${
+      outsideBand
+        ? ` The salary is outside the role's range (${ctcBandLabel(role.ctcBand)} a year).`
+        : ''
+    }`,
     email: firstTime,
   });
   return getEmployerRequest(args.userId, args.ctx, row.id);

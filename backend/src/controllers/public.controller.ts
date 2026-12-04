@@ -40,6 +40,7 @@ import { BadRequestError } from '../exceptions';
 import { isServerRender } from '../utils/server-render';
 import { bucketIdRange, parseBucket } from '../utils/sitemap-buckets';
 import { SEARCH_SURFACES, type SearchSurface } from '../ingest/search-profile';
+import { benefitKeysFromQuery } from '../services/job-benefit-filter';
 
 function isAuthenticated(req: Request): boolean {
   return Boolean((req as any).user?.id);
@@ -108,7 +109,11 @@ function publicSearchInput(q: Record<string, unknown>): PublicJobSearchInput {
     skills: typeof q.skills === 'string' ? q.skills : undefined,
     designation: typeof q.designation === 'string' ? q.designation : undefined,
     cities: typeof q.cities === 'string' ? q.cities : undefined,
-    location: typeof q.location === 'string' ? q.location : undefined,
+    location: typeof q.location === 'string' ? q.location.slice(0, 1000) : undefined,
+    // The picked places' ids, aligned with location's entries (services/places)
+    place: typeof q.place === 'string' ? q.place.slice(0, 1000) : undefined,
+    // A city's or state's search with the India-wide jobs too
+    panIndia: q.panIndia === 'true' ? true : undefined,
     company: typeof q.company === 'string' ? q.company : undefined,
     // The Company filter: a company's id (the service checks its shape)
     employer: typeof q.employer === 'string' ? q.employer.slice(0, 64) : undefined,
@@ -139,6 +144,8 @@ function publicSearchInput(q: Record<string, unknown>): PublicJobSearchInput {
         : undefined,
     origin: q.origin === 'NATIVE' || q.origin === 'EXTERNAL' ? q.origin : undefined,
     easyApply: q.easyApply === 'true' ? true : undefined,
+    // Benefits (28 Nov 2026): catalogue keys, comma-separated, unknown ones dropped
+    benefits: benefitKeysFromQuery(q.benefits, { forJobs: true }),
   };
 }
 
@@ -345,6 +352,28 @@ export const sitemapVendorLandings = async (req: Request, res: Response, next: N
   }
 };
 
+/**
+ * GET /public/sitemap/community: the community posts search engines may list,
+ * a page at a time after the last page's `cursor`. None while the feed is off.
+ */
+export const sitemapCommunity = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    if (!isServerRender(req)) {
+      res.status(403).json({ status: 'error', message: 'Server renders only' });
+      return;
+    }
+    const { LISTED_PAGE, listedPosts } = await import('../community/listed');
+    const limit = Math.min(
+      Math.max(Math.floor(toInt(req.query.limit) ?? LISTED_PAGE), 1),
+      LISTED_PAGE
+    );
+    const after = sitemapCursor(req.query.after);
+    res.status(200).json({ status: 'success', data: await listedPosts({ after, limit }) });
+  } catch (err) {
+    next(err);
+  }
+};
+
 /** Landings per request to the catalogue's feed, as the other sitemap feeds. */
 const LANDING_FEED_PAGE = 2_000;
 
@@ -484,7 +513,9 @@ export const searchCompanies = async (req: Request, res: Response, next: NextFun
       query: typeof q.q === 'string' ? q.q : undefined,
       curated: typeof q.curated === 'string' ? q.curated : undefined,
       industry: typeof q.industry === 'string' ? q.industry : undefined,
-      location: typeof q.location === 'string' ? q.location : undefined,
+      location: typeof q.location === 'string' ? q.location.slice(0, 1000) : undefined,
+      // The picked places' ids, aligned with location's entries (services/places)
+      place: typeof q.place === 'string' ? q.place.slice(0, 1000) : undefined,
       city: typeof q.city === 'string' ? q.city : undefined,
       cities: typeof q.cities === 'string' ? q.cities : undefined,
       size: typeof q.size === 'string' ? q.size : undefined,
@@ -492,6 +523,8 @@ export const searchCompanies = async (req: Request, res: Response, next: NextFun
       category: typeof q.category === 'string' ? q.category : undefined,
       isVerified: q.isVerified === 'true',
       hasOpenJobs: q.hasOpenJobs === 'true',
+      // Benefits (28 Nov 2026, D6): companies offering any of these
+      benefits: benefitKeysFromQuery(q.benefits, { forJobs: false }),
       featured: q.featured === 'true',
       sortBy: typeof q.sortBy === 'string' ? (q.sortBy as any) : undefined,
       page: toInt(q.page),

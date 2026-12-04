@@ -149,7 +149,7 @@ export default function MessageAttachment({
               gone, and a download button that simply 404s later tells the
               operator nothing about why. */}
           {message.mediaArchiveStatus === 'FAILED' && (
-            <p className="text-xs text-amber-600">Not archived — may no longer be available</p>
+            <p className="text-xs text-amber-700">Not archived — may no longer be available</p>
           )}
         </div>
         <Tooltip content="Download" inline className="shrink-0">

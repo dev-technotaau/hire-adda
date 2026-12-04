@@ -76,7 +76,7 @@ const sections = [
   {
     title: 'Contact Us',
     content:
-      'If you have any questions about this Disclaimer, please contact us at legal@hireadda.in. For general inquiries, reach out to support@hireadda.in or call +91 1762469136 (Mon-Fri, 9 AM - 6 PM IST). You may also write to us at Opportunity Makers Group, Tricity Plaza, Peer Muchalla, Chandigarh, India 160104.',
+      'If you have any questions about this Disclaimer, please contact us at legal@hireadda.in. For general inquiries, reach out to support@hireadda.in or call +91 1762469136 (Mon-Fri, 9 AM - 6 PM IST). You may also write to us at Opportunity Makers Group, 16 FF, Blue Ridge-2, Peer Muchalla, Chandigarh, Punjab 140603.',
   },
 ];
 

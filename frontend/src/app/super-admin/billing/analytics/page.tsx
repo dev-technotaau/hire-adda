@@ -1,17 +1,9 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import {
-  TrendingUp,
-  TrendingDown,
-  Users,
-  Repeat,
-  RotateCw,
-  Banknote,
-  CreditCard,
-  AlertTriangle,
-} from 'lucide-react';
+import { TrendingUp, RotateCw, Banknote, CreditCard, AlertTriangle, BarChart3 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import PageHeader from '@/components/layout/PageHeader';
 import Card from '@/components/ui/Card';
 import Spinner from '@/components/ui/Spinner';
 import BillingNav from '@/components/super-admin/billing/BillingNav';
@@ -143,7 +135,7 @@ export default function SuperAdminBillingAnalyticsPage() {
         requiredRole={['ADMIN', 'SUPER_ADMIN']}
         requiredPermission="billing.dashboard"
       >
-        <div className="mx-auto max-w-5xl px-4 py-8">
+        <div className="space-y-6">
           <Card padding="lg">
             <p className="text-sm text-red-600">{error ?? 'Failed to load analytics.'}</p>
           </Card>
@@ -162,16 +154,20 @@ export default function SuperAdminBillingAnalyticsPage() {
 
   return (
     <DashboardLayout requiredRole={['ADMIN', 'SUPER_ADMIN']} requiredPermission="billing.dashboard">
-      <div className="mx-auto max-w-7xl space-y-6 px-4 py-8 sm:px-6">
+      <div className="space-y-6">
         <BillingNav active="analytics" />
 
-        <header>
-          <h1 className="text-2xl font-bold text-[var(--text)] sm:text-3xl">Billing analytics</h1>
-          <p className="mt-1 text-sm text-[var(--text-secondary)]">
-            Revenue trends, recurring metrics (MRR/ARR/churn/LTV), unit economics, settlement
-            balance, action queue.
-          </p>
-        </header>
+        <PageHeader
+          variant="admin"
+          icon={BarChart3}
+          title="Billing analytics"
+          description={
+            <>
+              Revenue trends, recurring metrics (MRR/ARR/churn/LTV), unit economics, settlement
+              balance, action queue.
+            </>
+          }
+        />
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <MetricCard

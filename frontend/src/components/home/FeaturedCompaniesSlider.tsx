@@ -162,7 +162,7 @@ export default function FeaturedCompaniesSlider({ className }: Props) {
                   </span>
                   {entry.isVerified && (
                     <ShieldCheck
-                      className="h-3.5 w-3.5 shrink-0 text-[var(--success)]"
+                      className="text-success h-3.5 w-3.5 shrink-0"
                       aria-label="GST verified"
                     />
                   )}

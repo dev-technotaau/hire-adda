@@ -38,7 +38,7 @@ export function InsightStat({
 }) {
   return (
     <div className="rounded-lg bg-[var(--bg-secondary)] px-3 py-2">
-      <p className={cn('text-lg font-bold', warn ? 'text-[var(--warning)]' : 'text-[var(--text)]')}>
+      <p className={cn('text-lg font-bold', warn ? 'text-warning' : 'text-[var(--text)]')}>
         {value}
       </p>
       <p className="text-xs text-[var(--text-muted)]">{label}</p>

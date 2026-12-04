@@ -1,0 +1,167 @@
+{
+  "fold": [
+    {
+      "name": "the old quick adds, for a company",
+      "chips": [
+        "Health Insurance",
+        "Work From Home",
+        "Flexible Hours",
+        "Stock Options (ESOPs)",
+        "Free Meals",
+        "Paid Vacation"
+      ],
+      "structured": null,
+      "forJob": false,
+      "expect": [
+        { "key": "health_insurance" },
+        { "key": "wfh_days" },
+        { "key": "flexible_hours" },
+        { "key": "esops" },
+        { "key": "free_meals" },
+        { "key": "paid_leave" }
+      ]
+    },
+    {
+      "name": "the old quick adds, for a job: no work mode",
+      "chips": ["Health Insurance", "Work From Home", "Remote Work", "Hybrid", "Free Meals"],
+      "structured": null,
+      "forJob": true,
+      "expect": [{ "key": "health_insurance" }, { "key": "free_meals" }]
+    },
+    {
+      "name": "chips and perks by category: matched, else the employer's own in the heading's group",
+      "chips": ["ESOPs", "esops", "Cab Facility"],
+      "structured": [
+        { "category": "Health & Wellness", "perks": ["Mediclaim", "Yoga classes"] },
+        { "category": "Financial", "perks": ["Patent Bonus"] },
+        { "category": "Office & Facilities", "perks": ["Foosball table", ""] },
+        { "category": "Misc", "perks": ["Diwali hamper", "Crèche/Daycare"] }
+      ],
+      "forJob": false,
+      "expect": [
+        { "key": "esops" },
+        { "key": "cab_pickup_drop" },
+        { "key": "health_insurance" },
+        { "key": "custom", "label": "Yoga classes", "group": "health" },
+        { "key": "custom", "label": "Patent Bonus", "group": "pay" },
+        { "key": "custom", "label": "Foosball table", "group": "amenities" },
+        { "key": "custom", "label": "Diwali hamper", "group": "culture" },
+        { "key": "creche" }
+      ]
+    },
+    {
+      "name": "nothing typed",
+      "chips": [],
+      "structured": [],
+      "forJob": false,
+      "expect": []
+    }
+  ],
+  "clean": [
+    {
+      "name": "known keys kept with notes, repeats and unknown keys dropped, own items checked",
+      "input": [
+        { "key": "pf", "note": "  12% of   basic  " },
+        { "key": "pf" },
+        { "key": "nope" },
+        { "key": "custom", "label": "Cab Facility", "group": "culture", "note": "Both ways" },
+        { "key": "custom", "label": "Onsite creche", "group": "bogus" },
+        { "key": "custom", "label": "Diwali hamper", "group": "culture" },
+        { "key": "custom", "label": "diwali   hamper", "group": "culture" },
+        { "key": "custom", "label": "Diwali hamper", "group": "pay" },
+        { "key": "custom", "label": "   ", "group": "pay" },
+        { "key": "hybrid_work" },
+        { "key": "esi", "note": "   " },
+        "junk",
+        null
+      ],
+      "forJob": true,
+      "expect": [
+        { "key": "pf", "note": "12% of basic" },
+        { "key": "cab_pickup_drop", "note": "Both ways" },
+        { "key": "custom", "label": "Diwali hamper", "group": "culture" },
+        { "key": "custom", "label": "Diwali hamper", "group": "pay" },
+        { "key": "esi" }
+      ]
+    },
+    {
+      "name": "a company keeps its work-mode items",
+      "input": [{ "key": "hybrid_work", "note": "3 days in office" }, { "key": "wfh_days" }],
+      "forJob": false,
+      "expect": [{ "key": "hybrid_work", "note": "3 days in office" }, { "key": "wfh_days" }]
+    },
+    {
+      "name": "not a list",
+      "input": { "key": "pf" },
+      "forJob": false,
+      "expect": []
+    }
+  ],
+  "guess": [
+    { "text": "Patent Bonus", "expect": "pay" },
+    { "text": "No Notice Period", "expect": "work_style" },
+    { "text": "Car Lease Program", "expect": "loans" },
+    { "text": "Free gym", "expect": "amenities" },
+    { "text": "Dental for parents", "expect": "health" },
+    { "text": "Something else entirely", "expect": "culture" }
+  ],
+  "match": [
+    { "text": "Crèche/Daycare", "expect": "creche" },
+    { "text": "  SNACKS & beverages ", "expect": "snacks_beverages" },
+    { "text": "Parents' health cover", "expect": "parents_health_cover" },
+    { "text": "Parents’ Health Cover", "expect": "parents_health_cover" },
+    { "text": "LGBTQ+ inclusive", "expect": "lgbtq_inclusive" },
+    { "text": "Free coffee machine", "expect": null }
+  ],
+  "priority": [
+    {
+      "keys": ["music_room", "library", "laptop_provided", "pf", "health_insurance"],
+      "expect": ["health_insurance", "pf", "laptop_provided", "library", "music_room"]
+    }
+  ],
+  "preferred": [
+    {
+      "input": [
+        "pf",
+        "pf",
+        "wfh_days",
+        "nope",
+        "esi",
+        "cab_pickup_drop",
+        "free_meals",
+        "accommodation",
+        "joining_bonus",
+        "health_insurance",
+        "creche",
+        "paid_leave",
+        "sick_leave",
+        "casual_leave"
+      ],
+      "expect": [
+        "pf",
+        "esi",
+        "cab_pickup_drop",
+        "free_meals",
+        "accommodation",
+        "joining_bonus",
+        "health_insurance",
+        "creche",
+        "paid_leave",
+        "sick_leave"
+      ]
+    },
+    { "input": "pf", "expect": [] }
+  ],
+  "company": [
+    {
+      "name": "a saved list wins, even empty",
+      "company": { "benefitItems": [], "benefits": ["PF"], "structuredPerks": null },
+      "expect": []
+    },
+    {
+      "name": "no list yet: the old chips, folded in",
+      "company": { "benefitItems": null, "benefits": ["PF", "Gratuity"], "structuredPerks": null },
+      "expect": [{ "key": "pf" }, { "key": "gratuity" }]
+    }
+  ]
+}

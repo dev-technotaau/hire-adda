@@ -777,7 +777,7 @@ function Workspace({ initial }: { initial: ResumeBuilderData }) {
           <span
             className={cn(
               'hidden text-xs sm:inline',
-              saveState === 'error' ? 'text-[var(--error)]' : 'text-[var(--text-muted)]',
+              saveState === 'error' ? 'text-error' : 'text-[var(--text-muted)]',
             )}
             aria-live="polite"
           >

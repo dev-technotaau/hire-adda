@@ -269,7 +269,7 @@ export default function JobModerationPage() {
                             {job.company?.isVerified ? (
                               <Tooltip content="GST Verified" inline>
                                 <span className="ml-1 inline-block">
-                                  <CheckCircle className="h-3.5 w-3.5 text-[var(--success)]" />
+                                  <CheckCircle className="text-success h-3.5 w-3.5" />
                                 </span>
                               </Tooltip>
                             ) : (
@@ -327,7 +327,7 @@ export default function JobModerationPage() {
                             tooltip="Flag this job for review"
                             leftIcon={<Flag className="h-3.5 w-3.5" />}
                             onClick={() => setFlagTarget(job)}
-                            className="text-[var(--warning)]"
+                            className="text-warning"
                           >
                             Flag
                           </Button>
@@ -406,7 +406,7 @@ export default function JobModerationPage() {
         >
           <div className="space-y-4">
             <div className="flex items-start gap-3">
-              <Flag className="h-5 w-5 shrink-0 text-[var(--warning)]" />
+              <Flag className="text-warning h-5 w-5 shrink-0" />
               <p className="text-sm text-[var(--text-secondary)]">
                 Flag <span className="font-medium text-[var(--text)]">{flagTarget?.title}</span> for
                 review. Provide a reason below.

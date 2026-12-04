@@ -53,7 +53,7 @@ import LlpinInput from '@/components/ui/LlpinInput';
 import TanInput from '@/components/ui/TanInput';
 import CurrencyAmountInput from '@/components/ui/CurrencyAmountInput';
 import { formatCompactCurrency } from '@/lib/currency';
-import { listEntryProps, splitListEntry, withListItems } from '@/lib/list-entry';
+import { splitListEntry, withListItems } from '@/lib/list-entry';
 import {
   isValidGstin,
   isValidCin,
@@ -126,6 +126,8 @@ import type {
   EmployeeTestimonialEntry,
 } from '@/types/employer';
 import type { ApiError } from '@/types/api';
+import BenefitPicker from '@/components/benefits/BenefitPicker';
+import { companyBenefitItems, foldLegacyBenefits, type BenefitItem } from '@/lib/benefits-catalog';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -176,7 +178,10 @@ interface EmployerOnboardingData {
   diversityStatement: string;
   coreValues: string[];
   employeeResourceGroups: string[];
-  // Step: Benefits & Perks
+  // Step: Benefits & Perks. benefitItems: from the catalogue (28 Nov 2026,
+  // lib/benefits-catalog.ts); `benefits` and `structuredPerks` are what a
+  // draft from before kept, folded into it when the step opens
+  benefitItems: BenefitItem[];
   benefits: string[];
   structuredPerks: Array<{ category: string; perks: string[] }>;
   // Step: Tech Stack & Policies
@@ -312,6 +317,7 @@ const INITIAL_DATA: EmployerOnboardingData = {
   diversityStatement: '',
   coreValues: [],
   employeeResourceGroups: [],
+  benefitItems: [],
   benefits: [],
   structuredPerks: [],
   techStack: [],
@@ -367,15 +373,6 @@ const companySizeOptions: SelectOption[] = [
   { value: '1001-5000', label: '1001-5000 employees' },
   { value: '5001-10000', label: '5001-10000 employees' },
   { value: '10000+', label: '10000+ employees' },
-];
-
-const QUICK_BENEFITS = [
-  'Health Insurance',
-  'Work From Home',
-  'Flexible Hours',
-  'Stock Options (ESOPs)',
-  'Free Meals',
-  'Paid Vacation',
 ];
 
 const WORKPLACE_POLICY_KEYS = ['Remote Work Policy', 'Leave Policy', 'Work Hours', 'Dress Code'];
@@ -527,6 +524,15 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
       updates.specialties = c.specialties;
     }
     if (c.locations?.length && data.locations.length === 0) updates.locations = c.locations;
+    // What the company offers, saved before (its list, or its old chips and perks)
+    if (
+      !(data.benefitItems ?? []).length &&
+      !data.benefits.length &&
+      !data.structuredPerks.length
+    ) {
+      const offer = companyBenefitItems(c);
+      if (offer.length > 0) updates.benefitItems = offer;
+    }
     const links = (c.socialLinks ?? {}) as Record<string, string | undefined>;
     const socialLinks = { ...data.socialLinks };
     let linksAdded = false;
@@ -601,7 +607,6 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
   };
 
   // --- Local input states for tag-based fields ---------------------------
-  const [benefitInput, setBenefitInput] = useState('');
   const [techInput, setTechInput] = useState('');
   const [locationInput, setLocationInput] = useState('');
   const [specialtyInput, setSpecialtyInput] = useState('');
@@ -609,7 +614,12 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
   const [investorInput, setInvestorInput] = useState('');
   const [productInput, setProductInput] = useState('');
   const [ergInput, setErgInput] = useState('');
-  const [perkInputs, setPerkInputs] = useState<Record<number, string>>({});
+
+  // What the company offers: the picker's list, else an older draft's chips
+  // and perks by category, folded in by their spelling (lib/benefits-catalog.ts)
+  const offerItems: BenefitItem[] = data.benefitItems?.length
+    ? data.benefitItems
+    : foldLegacyBenefits(data.benefits, data.structuredPerks);
 
   // Logo cropper state
   const [logoFile, setLogoFile] = useState<File | null>(null);
@@ -924,6 +934,14 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
       diversityStatement: cleanText(data.diversityStatement, 2000),
       coreValues: cleanStrings(data.coreValues, 100),
       employeeResourceGroups: cleanStrings(data.employeeResourceGroups, 200),
+      // What the company offers, from the catalogue (an old draft's chips
+      // and perks folded in); the old fields as the draft kept them
+      benefitItems: (() => {
+        const items = data.benefitItems?.length
+          ? data.benefitItems
+          : foldLegacyBenefits(data.benefits, data.structuredPerks);
+        return items.length > 0 ? items : undefined;
+      })(),
       benefits: data.benefits.length > 0 ? data.benefits : undefined,
       structuredPerks:
         data.structuredPerks.length > 0
@@ -1171,22 +1189,6 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
   };
 
   // --- Tag helpers --------------------------------------------------------
-  const addBenefit = useCallback(
-    (value: string | string[]) => {
-      const items = typeof value === 'string' ? splitListEntry(value) : value;
-      if (items.length > 0) updateData({ benefits: withListItems(data.benefits, items) });
-      setBenefitInput('');
-    },
-    [data.benefits, updateData],
-  );
-
-  const removeBenefit = useCallback(
-    (value: string) => {
-      updateData({ benefits: data.benefits.filter((b) => b !== value) });
-    },
-    [data.benefits, updateData],
-  );
-
   const addTech = useCallback(
     (value: string | string[]) => {
       const items = typeof value === 'string' ? splitListEntry(value) : value;
@@ -1243,21 +1245,6 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
     },
     [data.coreValues, updateData],
   );
-
-  // A perk category's box adds what's typed (Enter, a comma) or pasted as a list
-  const perkEntry = (catIndex: number) =>
-    listEntryProps({
-      value: perkInputs[catIndex] || '',
-      setValue: (v) => setPerkInputs((prev) => ({ ...prev, [catIndex]: v })),
-      add: (items) => {
-        const updated = [...data.structuredPerks];
-        updated[catIndex] = {
-          ...updated[catIndex],
-          perks: withListItems(updated[catIndex].perks, items),
-        };
-        updateData({ structuredPerks: updated });
-      },
-    });
 
   const removeCoreValue = useCallback(
     (value: string) => {
@@ -1572,8 +1559,7 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
       {/* Account Type */}
       <div>
         <label className="mb-1 block text-sm font-semibold text-[var(--text)]">
-          Are you hiring as a company or an individual?{' '}
-          <span className="text-[var(--error)]">*</span>
+          Are you hiring as a company or an individual? <span className="text-error">*</span>
         </label>
         <p className="mb-4 text-xs text-[var(--text-muted)]">
           This helps us tailor the experience for you
@@ -1951,7 +1937,7 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
                     setLogoFile(null);
                     setLogoPreview(null);
                   }}
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-sm font-medium text-[var(--error)] transition-colors hover:bg-[var(--bg-secondary)]"
+                  className="text-error inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-sm font-medium transition-colors hover:bg-[var(--bg-secondary)]"
                 >
                   <Trash2 className="h-4 w-4" />
                   Remove
@@ -2014,7 +2000,7 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
                     setCoverImageFile(null);
                     setCoverImagePreview(null);
                   }}
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-sm font-medium text-[var(--error)] transition-colors hover:bg-[var(--bg-secondary)]"
+                  className="text-error inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-sm font-medium transition-colors hover:bg-[var(--bg-secondary)]"
                 >
                   <Trash2 className="h-4 w-4" />
                   Remove
@@ -2170,224 +2156,24 @@ function EmployerOnboardingWizard({ userId }: { userId: string }) {
   );
 
   const renderBenefits = () => (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <div>
         <label className="mb-1.5 block text-sm font-medium text-[var(--text)]">
           Benefits & Perks
         </label>
-        <p className="mb-3 text-xs text-[var(--text-muted)]">
-          Add the benefits you offer to employees. Type to search or click the popular ones below.
+        <p className="text-xs text-[var(--text-muted)]">
+          Tick what your company gives all its people: health, care, time off, pay, legal and more.
+          They show on your company page and on each of your jobs. Add a note to any item, or your
+          own in any group.
         </p>
-
-        <div className="flex gap-2">
-          <div className="flex-1">
-            <ServerSuggestionInput
-              placeholder="e.g. Health Insurance"
-              value={benefitInput}
-              onChange={setBenefitInput}
-              category="benefit"
-              onSelect={addBenefit}
-              onList={addBenefit}
-            />
-          </div>
-          <Button
-            variant="secondary"
-            onClick={() => addBenefit(benefitInput)}
-            disabled={!benefitInput.trim()}
-            className="shrink-0"
-            tooltip="Add benefit"
-          >
-            <Plus className="h-4 w-4" />
-            Add
-          </Button>
-        </div>
       </div>
-
-      {/* Quick-add chips */}
-      <div>
-        <p className="mb-2 text-xs font-medium text-[var(--text-secondary)]">Popular benefits</p>
-        <div className="flex flex-wrap gap-2">
-          {QUICK_BENEFITS.map((benefit) => {
-            const isAdded = data.benefits.includes(benefit);
-            return (
-              <Tooltip key={benefit} content={isAdded ? 'Already added' : `Add ${benefit}`}>
-                <button
-                  type="button"
-                  onClick={() => !isAdded && addBenefit(benefit)}
-                  disabled={isAdded}
-                  className={`rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
-                    isAdded
-                      ? 'border-primary/30 bg-primary-light text-primary cursor-default'
-                      : 'hover:border-primary hover:text-primary cursor-pointer border-[var(--border)] bg-white text-[var(--text-secondary)]'
-                  }`}
-                >
-                  {isAdded ? '+ ' : '+ '}
-                  {benefit}
-                </button>
-              </Tooltip>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Selected benefits */}
-      {data.benefits.length > 0 && (
-        <div>
-          <p className="mb-2 text-xs font-medium text-[var(--text-secondary)]">
-            Added benefits ({data.benefits.length})
-          </p>
-          <div className="flex flex-wrap gap-2">
-            {data.benefits.map((benefit) => (
-              <Tag
-                key={benefit}
-                label={benefit}
-                variant="primary"
-                onRemove={() => removeBenefit(benefit)}
-              />
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* ---- Structured Perks by Category ---- */}
-      <div className="border-t border-[var(--border)] pt-6">
-        <div className="mb-4 flex items-center gap-3">
-          <div className="bg-primary-light flex h-10 w-10 items-center justify-center rounded-xl">
-            <Layers className="text-primary h-5 w-5" />
-          </div>
-          <div>
-            <h3 className="text-sm font-semibold text-[var(--text)]">Structured Perks</h3>
-            <p className="text-xs text-[var(--text-muted)]">
-              Organize perks by category for a clearer presentation
-            </p>
-          </div>
-        </div>
-
-        {data.structuredPerks.length === 0 && (
-          <div className="mb-4">
-            <p className="mb-2 text-xs font-medium text-[var(--text-secondary)]">
-              Quick-add categories
-            </p>
-            <div className="flex flex-wrap gap-2">
-              {[
-                'Health & Wellness',
-                'Financial',
-                'Work-Life Balance',
-                'Learning & Development',
-              ].map((cat) => (
-                <Tooltip key={cat} content={`Add ${cat} category`}>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      updateData({
-                        structuredPerks: [...data.structuredPerks, { category: cat, perks: [] }],
-                      })
-                    }
-                    className="hover:border-primary hover:text-primary cursor-pointer rounded-full border border-[var(--border)] bg-white px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] transition-colors"
-                  >
-                    + {cat}
-                  </button>
-                </Tooltip>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {data.structuredPerks.length === 0 && (
-          <div className="rounded-lg border-2 border-dashed border-[var(--border)] bg-[var(--bg-secondary)] px-6 py-8 text-center">
-            <Layers className="mx-auto mb-2 h-7 w-7 text-[var(--text-muted)]" />
-            <p className="text-sm text-[var(--text-muted)]">No perk categories added yet</p>
-          </div>
-        )}
-
-        {data.structuredPerks.map((cat, catIndex) => (
-          <div
-            key={catIndex}
-            className="mb-4 rounded-lg border border-[var(--border)] bg-[var(--bg-secondary)] p-4"
-          >
-            <div className="mb-3 flex items-center justify-between gap-3">
-              <div className="flex-1">
-                <Input
-                  label="Category"
-                  placeholder="e.g. Health & Wellness"
-                  value={cat.category}
-                  onChange={(e) => {
-                    const updated = [...data.structuredPerks];
-                    updated[catIndex] = { ...updated[catIndex], category: e.target.value };
-                    updateData({ structuredPerks: updated });
-                  }}
-                />
-              </div>
-              <Tooltip content="Remove category">
-                <button
-                  type="button"
-                  onClick={() =>
-                    updateData({
-                      structuredPerks: data.structuredPerks.filter((_, i) => i !== catIndex),
-                    })
-                  }
-                  className="mt-5 cursor-pointer rounded-md p-1 text-[var(--text-muted)] transition-colors hover:bg-white hover:text-[var(--error)]"
-                  aria-label="Remove category"
-                >
-                  <Trash2 className="h-4 w-4" />
-                </button>
-              </Tooltip>
-            </div>
-
-            <div className="flex gap-2">
-              <Input
-                placeholder="Add a perk"
-                value={perkInputs[catIndex] || ''}
-                onChange={(e) => perkEntry(catIndex).onChange(e)}
-                onPaste={(e) => perkEntry(catIndex).onPaste(e)}
-                onKeyDown={(e) => perkEntry(catIndex).onKeyDown(e)}
-                className="flex-1"
-              />
-              <Button
-                variant="secondary"
-                className="shrink-0"
-                onClick={() => perkEntry(catIndex).commit()}
-                disabled={!(perkInputs[catIndex] || '').trim()}
-                tooltip="Add perk"
-              >
-                <Plus className="h-4 w-4" />
-              </Button>
-            </div>
-
-            {cat.perks.length > 0 && (
-              <div className="mt-3 flex flex-wrap gap-2">
-                {cat.perks.map((perk) => (
-                  <Tag
-                    key={perk}
-                    label={perk}
-                    variant="primary"
-                    onRemove={() => {
-                      const updated = [...data.structuredPerks];
-                      updated[catIndex] = {
-                        ...updated[catIndex],
-                        perks: updated[catIndex].perks.filter((p) => p !== perk),
-                      };
-                      updateData({ structuredPerks: updated });
-                    }}
-                  />
-                ))}
-              </div>
-            )}
-          </div>
-        ))}
-
-        <Button
-          variant="outline"
-          onClick={() =>
-            updateData({
-              structuredPerks: [...data.structuredPerks, { category: '', perks: [] }],
-            })
-          }
-          tooltip="Add perk category"
-        >
-          <Plus className="mr-1 h-4 w-4" /> Add Category
-        </Button>
-      </div>
+      <BenefitPicker
+        value={offerItems}
+        onChange={(items) =>
+          // The old draft fields are in the list now
+          updateData({ benefitItems: items, benefits: [], structuredPerks: [] })
+        }
+      />
     </div>
   );
 

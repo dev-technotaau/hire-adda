@@ -152,7 +152,7 @@ function ProfileImageSection({
               <button
                 onClick={() => setShowRemoveConfirm(true)}
                 disabled={isUploading}
-                className="inline-flex w-fit cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-sm font-medium text-[var(--error)] transition-colors hover:bg-[var(--bg-secondary)] disabled:opacity-50"
+                className="text-error inline-flex w-fit cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-sm font-medium transition-colors hover:bg-[var(--bg-secondary)] disabled:opacity-50"
               >
                 <X className="h-4 w-4" />
                 Remove Photo
@@ -227,7 +227,10 @@ export default function PersonalSection({
       >
         <div className="space-y-4">
           <div className="grid gap-4 sm:grid-cols-2">
+            {/* The fields with an id are the ones the API sends people to
+                (?focus=): profile-completeness.ts and resume-checkup.ts */}
             <Input
+              id="first-name"
               label="First Name"
               placeholder="Enter your first name"
               value={form.firstName ?? user?.firstName ?? ''}
@@ -243,6 +246,7 @@ export default function PersonalSection({
             />
           </div>
           <Input
+            id="headline"
             label="Headline"
             placeholder="e.g. Senior React Developer with 5+ years"
             value={form.headline || ''}
@@ -250,6 +254,7 @@ export default function PersonalSection({
             helperText="A short professional headline"
           />
           <Textarea
+            id="bio"
             label="Bio"
             placeholder="Tell employers about yourself..."
             value={form.bio || ''}
@@ -260,6 +265,7 @@ export default function PersonalSection({
           />
           <div className="grid gap-4 sm:grid-cols-2">
             <PhoneInput
+              id="phone"
               label="Phone"
               placeholder="9876xxxxxx"
               value={form.phone || ''}
@@ -299,6 +305,7 @@ export default function PersonalSection({
               onChange={(val) => updateField('nationality', val)}
             />
             <ServerSuggestionInput
+              id="current-location"
               category="location"
               label="Current Location"
               placeholder="e.g. Bangalore, Karnataka"

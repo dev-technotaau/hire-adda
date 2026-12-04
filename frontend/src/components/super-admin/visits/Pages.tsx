@@ -397,7 +397,7 @@ function PageReport({
           <Loader2 className="h-5 w-5 animate-spin" /> Counting…
         </div>
       ) : report.isError || !report.data ? (
-        <p className="py-6 text-sm text-[var(--error)]">This page’s report couldn’t be loaded.</p>
+        <p className="text-error py-6 text-sm">This page’s report couldn’t be loaded.</p>
       ) : (
         <PageReportBody d={report.data} />
       )}

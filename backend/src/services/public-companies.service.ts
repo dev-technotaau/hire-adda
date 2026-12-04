@@ -23,6 +23,14 @@ import { EXTERNAL_JOB_INCLUDE, externalJobBlock } from '../ingest/job-page';
 import { getBySlug } from './curated.service';
 import { isCompanyListing } from './curated-filters';
 import { placeLevelOf, placeNamesWithin } from '../ingest/geo/india-districts';
+import { placeNamesOf, placeStatesOf } from './places/db';
+import {
+  locationPillFacet,
+  locationPillIndex,
+  locationPillMatch,
+  type LocationPillIndex,
+} from './places/location-pills';
+import type { PlaceSearchSummary } from './places/summary';
 import {
   LISTED_COMPANY_WHERE,
   companyIdsForPreset,
@@ -45,6 +53,12 @@ export const COMPANY_JOB_CARD_SELECT = {
   experienceKnown: true,
   jobTypeKnown: true,
   externalApplyUrl: true,
+  // The card's snippet and up to 3 of what the job offers (28 Nov 2026)
+  summary: true,
+  benefitItems: true,
+  jobPerks: true,
+  accommodationProvided: true,
+  relocationAssistance: true,
   ...EXTERNAL_JOB_INCLUDE,
 } as const;
 
@@ -84,7 +98,10 @@ export interface PublicCompanySearchInput {
   /** A curated page's slug: its saved filter, beneath the visitor's own choices. */
   curated?: string;
   industry?: string;
+  /** The location box's entries, "|"-separated (services/places) */
   location?: string;
+  /** The picked entries' place ids, aligned with `location`'s */
+  place?: string;
   city?: string;
   cities?: string;
   size?: string;
@@ -93,6 +110,8 @@ export interface PublicCompanySearchInput {
   category?: string;
   isVerified?: boolean;
   hasOpenJobs?: boolean;
+  /** Benefits (28 Nov 2026, D6): companies offering any of these catalogue keys */
+  benefits?: string[];
   /**
    * "Featured" mode — when true, returns companies ranked by recent
    * posting activity (last 60 days). Drives /companies?featured=true
@@ -165,12 +184,14 @@ export async function searchPublicCompanies(input: PublicCompanySearchInput) {
   };
   if (input.industry) filters.industry = input.industry;
   if (input.location) filters.location = input.location;
+  if (input.place) filters.place = input.place;
   if (input.city) filters.city = input.city;
   if (input.cities) filters.cities = input.cities;
   if (input.size) filters.companySize = input.size;
   const companyType = input.companyType ?? input.category;
   if (companyType) filters.companyType = companyType;
   if (input.isVerified) filters.isVerified = input.isVerified;
+  if (input.benefits?.length) filters.benefits = input.benefits;
   // The directory's index doesn't hold who is hiring: ask for them by id.
   if (input.hasOpenJobs) filters.ids = await companyIdsWithOpenJobs(1);
   // Given companies only; with "who is hiring" too, the ones in both
@@ -183,6 +204,8 @@ export async function searchPublicCompanies(input: PublicCompanySearchInput) {
   // back to a Prisma query so the public surface still works on day 1.
   // Phase 4 swaps the body of this branch for the ES path.
   let result: { items: any[]; total: number };
+  // What the location box was read as (services/places)
+  let places: PlaceSearchSummary | undefined;
   // The words found nothing as typed: what was searched instead
   let search: { correctedQuery?: string; originalQuery?: string; relaxed: boolean } | null = null;
   try {
@@ -191,6 +214,7 @@ export async function searchPublicCompanies(input: PublicCompanySearchInput) {
       track: input.track,
     });
     result = { items: es.hits, total: es.total };
+    places = es.places;
     if (es.correctedQuery || es.relaxed) {
       search = {
         correctedQuery: es.correctedQuery,
@@ -251,6 +275,8 @@ export async function searchPublicCompanies(input: PublicCompanySearchInput) {
     ...list,
     ...(search ? { search } : {}),
     ...(wordsAlone !== undefined ? { wordsAlone } : {}),
+    // What the location box was read as
+    ...(places ? { places } : {}),
   };
 }
 
@@ -303,6 +329,12 @@ function pickedCompanyConditions(input: PublicCompanySearchInput) {
     });
   }
   if (input.isVerified) conditions.push({ isVerified: true });
+  // Benefits: any of the picks in the company's list
+  if (input.benefits?.length) {
+    conditions.push({
+      OR: input.benefits.map((key) => ({ benefitItems: { array_contains: [{ key }] } })),
+    });
+  }
   if (input.hasOpenJobs) {
     conditions.push({ jobs: { some: { status: 'OPEN', publicSearchable: true } } });
   }
@@ -338,6 +370,26 @@ const COMPANY_CARD_SELECT = {
  * search reads them (search.service companyLocationNames).
  */
 function companyPlaceConditions(place: string): Prisma.CompanyProfileWhereInput[] {
+  // Any town within the place it names (services/places): the more names
+  // the place search knows (every district, India Post's towns), and a
+  // location box's several entries ("Pune|Mumbai")
+  const within = placeNamesOf(place, 300);
+  if (within === null) return [{}];
+  const extra: Prisma.CompanyProfileWhereInput[] =
+    within.length > 0
+      ? [
+          { city: { in: within, mode: 'insensitive' } },
+          { locations: { hasSome: within } },
+          ...placeStatesOf(place).map((state) => ({
+            state: { equals: state, mode: 'insensitive' as const },
+          })),
+        ]
+      : [];
+  return [...companyNameConditions(place), ...extra];
+}
+
+/** Companies in a place by its name as typed (and a district's or state's towns) */
+function companyNameConditions(place: string): Prisma.CompanyProfileWhereInput[] {
   const level = placeLevelOf(place);
   if (level.level === 'district' || level.level === 'state') {
     const names = [
@@ -681,6 +733,38 @@ export interface CompanyJobsFilterInput {
 interface FacetBucket {
   value: string;
   count: number;
+  /** What its pill says, when not the value (a place's name) */
+  label?: string;
+}
+
+/** Most of a company's jobs with other locations read for its Location pills */
+const MULTI_LOCATION_JOBS_READ = 5000;
+
+/**
+ * A company's Location pills by place (services/places/location-pills):
+ * its open jobs' distinct locations, counted in one grouped query, and its
+ * jobs with other locations besides their own.
+ */
+async function companyLocationPills(
+  baseWhere: Prisma.JobPostWhereInput
+): Promise<LocationPillIndex> {
+  const [groups, multi] = await Promise.all([
+    prisma.jobPost.groupBy({
+      by: ['location'],
+      where: baseWhere,
+      _count: { _all: true },
+    }),
+    prisma.jobPost.findMany({
+      where: { AND: [baseWhere, { additionalLocations: { isEmpty: false } }] },
+      select: { id: true, location: true, additionalLocations: true },
+      orderBy: { publishedAt: 'desc' },
+      take: MULTI_LOCATION_JOBS_READ,
+    }),
+  ]);
+  return locationPillIndex(
+    groups.map((g) => ({ location: g.location, count: g._count._all })),
+    multi
+  );
 }
 
 export async function getCompanyJobs(input: CompanyJobsFilterInput) {
@@ -709,6 +793,8 @@ export async function getCompanyJobs(input: CompanyJobsFilterInput) {
   // Rajasthan", "Sales, Marketing"): each is one value, exactly as its pill
   // sends it (the facet below). Until 11 Nov 2026 they were split too, so the
   // "Jaipur, Rajasthan" pill asked for "Jaipur" or "Rajasthan" and found none.
+  // A Location pill sends its place's id since 3 Dec 2026; a link with a
+  // location's text still finds it (locationPillMatch).
   const wholeValues = (v: string | string[] | undefined): string[] | undefined => {
     const arr = (Array.isArray(v) ? v : v ? [v] : []).filter((s) => s.trim() !== '');
     return arr.length > 0 ? arr : undefined;
@@ -729,13 +815,29 @@ export async function getCompanyJobs(input: CompanyJobsFilterInput) {
     AND: [await jobSurfaceWhere('companyPages')],
   };
 
+  // The Location pills by place, one per city whatever its spellings
+  // (services/places/location-pills). Read first when one is picked: its
+  // jobs are the ones it counts. Awaited below either way.
+  const locationPills = companyLocationPills(baseWhere);
+  locationPills.catch(() => undefined);
+  let locationWhere: Prisma.JobPostWhereInput | null = null;
+  if (locations) {
+    const match = locationPillMatch(await locationPills, locations);
+    locationWhere = {
+      OR: [
+        { location: { in: match.locations } },
+        ...(match.ids.length > 0 ? [{ id: { in: match.ids } }] : []),
+      ],
+    };
+  }
+
   // Filtered where — the actual results query.
   const filteredWhere = {
     ...baseWhere,
     // A job whose source states no job type isn't counted as one.
     ...(jobTypes ? { type: { in: jobTypes as any }, jobTypeKnown: true } : {}),
     ...(workModes ? { workMode: { in: workModes as any } } : {}),
-    ...(locations ? { location: { in: locations } } : {}),
+    ...(locationWhere ? { AND: [...baseWhere.AND, locationWhere] } : {}),
     ...(expLevels ? { experienceLevel: { in: expLevels as any } } : {}),
     ...(departments ? { department: { in: departments } } : {}),
   } as Record<string, unknown>;
@@ -776,10 +878,10 @@ export async function getCompanyJobs(input: CompanyJobsFilterInput) {
   // Facet buckets — distinct values + counts across THIS company's
   // OPEN public jobs (NOT the filtered subset, so pills always show
   // every option the company has, even when the visitor has narrowed
-  // results). One groupBy per facet — five queries, each on the same
-  // small base set so latency stays low.
+  // results). One groupBy per facet, each on the same small base set so
+  // latency stays low; the Location pills by place (above).
   const facetGroup = async (
-    field: 'type' | 'workMode' | 'location' | 'experienceLevel' | 'department'
+    field: 'type' | 'workMode' | 'experienceLevel' | 'department'
   ): Promise<FacetBucket[]> => {
     const groups = await prisma.jobPost.groupBy({
       by: [field],
@@ -796,7 +898,7 @@ export async function getCompanyJobs(input: CompanyJobsFilterInput) {
     await Promise.all([
       facetGroup('type'),
       facetGroup('workMode'),
-      facetGroup('location'),
+      locationPills.then((index): FacetBucket[] => locationPillFacet(index)),
       facetGroup('experienceLevel'),
       facetGroup('department'),
     ]);

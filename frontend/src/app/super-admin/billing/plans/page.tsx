@@ -2,13 +2,15 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Plus, Eye, Archive, CheckCircle2 } from 'lucide-react';
+import { Plus, Eye, Archive, CheckCircle2, Tag } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import PageHeader from '@/components/layout/PageHeader';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Spinner from '@/components/ui/Spinner';
 import Tooltip from '@/components/ui/Tooltip';
 import BillingNav from '@/components/super-admin/billing/BillingNav';
+import MetricCard from '@/components/super-admin/billing/MetricCard';
 import { superAdminBillingService } from '@/services/super-admin-billing.service';
 import { confirmDialog } from '@/components/ui/dialog-service';
 import { showToast } from '@/components/ui/Toast';
@@ -100,7 +102,14 @@ export default function SuperAdminPlans() {
       value: (p) => p.name,
       headerClassName: 'py-2',
       cellClassName: 'py-2.5 font-medium',
-      cell: (p) => p.name,
+      cell: (p) => (
+        <Link
+          href={`/super-admin/billing/plans/${p.id}`}
+          className="text-[var(--text)] hover:text-blue-600 hover:underline"
+        >
+          {p.name}
+        </Link>
+      ),
     },
     {
       id: 'category',
@@ -222,46 +231,78 @@ export default function SuperAdminPlans() {
 
   return (
     <DashboardLayout requiredRole={ROLE} requiredPermission="billing.plans.view">
-      <div className="mx-auto max-w-7xl px-6 py-8">
+      <div className="space-y-6">
         <BillingNav active="plans" />
-        <div className="mt-6 mb-4 flex flex-wrap items-center justify-between gap-3">
-          <h1 className="text-3xl font-bold text-[var(--text)]">Plans</h1>
-          <Link href="/super-admin/billing/plans/new">
-            <Button variant="primary">
-              <Plus className="mr-2 h-4 w-4" /> Create plan
-            </Button>
-          </Link>
+        <PageHeader
+          variant="admin"
+          icon={Tag}
+          title="Plans"
+          description={
+            "The plan catalogue: each plan's category, price, billing cycle and validity, and whether it's public."
+          }
+          actions={
+            <Link href="/super-admin/billing/plans/new">
+              <Button variant="primary">
+                <Plus className="mr-2 h-4 w-4" /> Create plan
+              </Button>
+            </Link>
+          }
+        />
+
+        {/* Counted from every plan (archived ones too), not one page */}
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <MetricCard
+            label="Plans"
+            value={items.length}
+            subtitle={`${items.filter((p) => p.isPublic).length} public`}
+          />
+          <MetricCard
+            label="Active"
+            value={items.filter((p) => p.status === 'ACTIVE').length}
+            subtitle="On sale"
+            intent="positive"
+          />
+          <MetricCard
+            label="Drafts"
+            value={items.filter((p) => p.status === 'DRAFT').length}
+            subtitle="Not published yet"
+            intent={items.some((p) => p.status === 'DRAFT') ? 'warning' : 'default'}
+          />
+          <MetricCard
+            label="Archived"
+            value={items.filter((p) => p.status === 'ARCHIVED').length}
+            subtitle="Off the catalogue"
+          />
         </div>
 
-        {loading && (
-          <Card padding="lg" className="flex items-center justify-center">
-            <Spinner />
-          </Card>
-        )}
-        {error && (
-          <Card padding="lg">
-            <p className="text-sm text-[var(--error)]">{error}</p>
-          </Card>
-        )}
-        {!loading && !error && (
-          <Card padding="md">
-            <DataTable
-              id="sa-billing-plans"
-              data={items}
-              columns={columns}
-              rowKey={(p) => p.id}
-              exportCsv="plans"
-              searchPlaceholder="Search code or name…"
-              headClassName="border-b border-[var(--border)] text-left text-xs text-[var(--text-muted)] uppercase"
-              rowClassName="border-b border-[var(--border)] last:border-0"
-              emptyText={
-                <>
-                  No plans yet. Run <code>npm run db:seed:plans</code> or click Create plan.
-                </>
-              }
-            />
-          </Card>
-        )}
+        <Card padding="md">
+          <DataTable
+            id="sa-billing-plans"
+            data={items}
+            columns={columns}
+            rowKey={(p) => p.id}
+            exportCsv="plans"
+            searchPlaceholder="Search code or name…"
+            headClassName="border-b border-[var(--border)] text-left text-xs text-[var(--text-muted)] uppercase"
+            rowClassName="border-b border-[var(--border)] last:border-0 hover:bg-[var(--bg-secondary)]"
+            bodyState={
+              loading ? (
+                <div className="py-12 text-center">
+                  <Spinner />
+                </div>
+              ) : error ? (
+                <div className="text-error py-8 text-center text-sm" role="alert">
+                  {error}
+                </div>
+              ) : null
+            }
+            emptyText={
+              <>
+                No plans yet. Run <code>npm run db:seed:plans</code> or click Create plan.
+              </>
+            }
+          />
+        </Card>
       </div>
     </DashboardLayout>
   );

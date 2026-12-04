@@ -180,7 +180,7 @@ export default function SystemStatusPanel() {
                 <p
                   className={cn(
                     'font-semibold',
-                    status.webhook.unprocessed > 0 ? 'text-amber-600' : 'text-[var(--text)]',
+                    status.webhook.unprocessed > 0 ? 'text-amber-700' : 'text-[var(--text)]',
                   )}
                 >
                   {status.webhook.unprocessed}
@@ -214,7 +214,7 @@ export default function SystemStatusPanel() {
                         className={cn(
                           'px-2 py-2 text-right tabular-nums',
                           q.waiting > BACKLOG_WARN
-                            ? 'font-semibold text-amber-600'
+                            ? 'font-semibold text-amber-700'
                             : 'text-[var(--text)]',
                         )}
                       >

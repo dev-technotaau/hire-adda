@@ -23,6 +23,8 @@ export const PAGE_TYPE_LABEL: Record<string, string> = {
   enquiry: 'Hiring enquiry',
   contact: 'Contact',
   vendors: 'Vendors',
+  community: 'Community feed',
+  community_post: 'Community posts',
   help: 'Help and support',
   legal: 'Policies',
   candidate_dashboard: 'Candidate dashboard',

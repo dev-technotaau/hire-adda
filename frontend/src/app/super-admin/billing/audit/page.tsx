@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { History, FileText, ShieldCheck, ChevronRight } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import PageHeader from '@/components/layout/PageHeader';
 import Card from '@/components/ui/Card';
 import Spinner from '@/components/ui/Spinner';
 import BillingNav from '@/components/super-admin/billing/BillingNav';
@@ -252,20 +253,21 @@ export default function SuperAdminBillingAuditPage() {
 
   return (
     <DashboardLayout requiredRole={['ADMIN', 'SUPER_ADMIN']} requiredPermission="billing.audit">
-      <div className="mx-auto max-w-7xl space-y-6 px-4 py-8 sm:px-6">
+      <div className="space-y-6">
         <BillingNav active="audit" />
 
-        <header className="flex items-center gap-3">
-          <ShieldCheck className="text-blue-600" size={28} />
-          <div>
-            <h1 className="text-2xl font-bold text-[var(--text)] sm:text-3xl">Audit log</h1>
-            <p className="mt-1 text-sm text-[var(--text-secondary)]">
+        <PageHeader
+          variant="admin"
+          icon={ShieldCheck}
+          title="Audit log"
+          description={
+            <>
               Every billing action — order creation, payment capture, refund, subscription change,
               fraud flag, plan/coupon edits, and god-mode operations — with SHA-256 integrity
               checksums.
-            </p>
-          </div>
-        </header>
+            </>
+          }
+        />
 
         <Card padding="md">
           <AdminFilterBar

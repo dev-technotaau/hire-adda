@@ -494,7 +494,7 @@ export default function SuperAdminVendorDetailPage() {
                                 }
                               }}
                             >
-                              <Ban className="mr-1 h-3.5 w-3.5 text-[var(--error)]" /> Remove
+                              <Ban className="text-error mr-1 h-3.5 w-3.5" /> Remove
                             </Button>
                           ))}
                       </div>
@@ -666,7 +666,7 @@ export default function SuperAdminVendorDetailPage() {
                         deleteReview.isPending && deleteReview.variables?.reviewId === r.id
                       }
                     >
-                      <Trash2 className="h-4 w-4 text-[var(--error)]" />
+                      <Trash2 className="text-error h-4 w-4" />
                     </Button>
                   </div>
                 </li>

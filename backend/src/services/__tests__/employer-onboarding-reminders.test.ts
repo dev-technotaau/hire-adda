@@ -11,7 +11,7 @@ jest.mock('../../config/logger', () => ({
 
 import { missingInShort } from '../employer-onboarding-reminders';
 import {
-  companyRegistrationIncompleteWhatsapp,
+  companyRegistrationStatusWhatsapp,
   profileLastUpdatedWhatsapp,
 } from '../../templates/whatsapp';
 
@@ -36,12 +36,12 @@ describe('missingInShort', () => {
 
 describe('the WhatsApp notices', () => {
   it('sends the registration notice with the company, what is missing and the link', () => {
-    const t = companyRegistrationIncompleteWhatsapp(
+    const t = companyRegistrationStatusWhatsapp(
       'Acme Corp',
       'industry and PAN',
       '/employer/onboarding'
     );
-    expect(t.templateName).toBe('company_registration_incomplete');
+    expect(t.templateName).toBe('company_registration_status');
     expect(t.components?.[0]).toEqual({
       type: 'body',
       parameters: [

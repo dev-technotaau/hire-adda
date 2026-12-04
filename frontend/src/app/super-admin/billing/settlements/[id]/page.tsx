@@ -3,8 +3,9 @@
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
-import { ArrowLeft, Banknote, Receipt, RotateCw } from 'lucide-react';
+import { Banknote, Receipt, RotateCw, Wallet } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import PageHeader from '@/components/layout/PageHeader';
 import Card from '@/components/ui/Card';
 import Spinner from '@/components/ui/Spinner';
 import BillingNav from '@/components/super-admin/billing/BillingNav';
@@ -140,7 +141,7 @@ export default function SuperAdminSettlementDetailPage() {
         requiredRole={['ADMIN', 'SUPER_ADMIN']}
         requiredPermission="billing.settlements.view"
       >
-        <div className="mx-auto max-w-5xl space-y-4 px-4 py-8">
+        <div className="space-y-6">
           <BillingNav active="settlements" />
           <Card padding="lg">
             <p className="text-sm text-red-600">{error ?? 'Settlement not found.'}</p>
@@ -161,28 +162,26 @@ export default function SuperAdminSettlementDetailPage() {
       requiredRole={['ADMIN', 'SUPER_ADMIN']}
       requiredPermission="billing.settlements.view"
     >
-      <div className="mx-auto max-w-5xl space-y-6 px-4 py-8 sm:px-6">
+      <div className="space-y-6">
         <BillingNav active="settlements" />
 
-        <Link
-          href={listHref}
-          className="inline-flex items-center gap-1.5 text-sm text-[var(--text-secondary)] hover:text-[var(--text)]"
-        >
-          <ArrowLeft size={14} /> All settlements
-        </Link>
-
-        <header>
-          <div className="flex items-center gap-3">
-            <h1 className="text-2xl font-bold text-[var(--text)] sm:text-3xl">
-              Settlement {data.razorpaySettlementId.slice(-10)}
-            </h1>
-            <StatusBadge status={data.status} pretty />
-          </div>
-          <p className="mt-1 text-sm text-[var(--text-secondary)]">
-            Settled on{' '}
-            {new Date(data.settledOnDate).toLocaleDateString('en-IN', { dateStyle: 'long' })}
-          </p>
-        </header>
+        <PageHeader
+          variant="admin"
+          icon={Wallet}
+          back={{ href: '/super-admin/billing/settlements', label: 'All settlements' }}
+          title={<>Settlement {data.razorpaySettlementId.slice(-10)}</>}
+          badge={
+            <>
+              <StatusBadge status={data.status} pretty />
+            </>
+          }
+          description={
+            <>
+              Settled on{' '}
+              {new Date(data.settledOnDate).toLocaleDateString('en-IN', { dateStyle: 'long' })}
+            </>
+          }
+        />
 
         <Card padding="lg">
           <h2 className="flex items-center gap-2 text-base font-semibold text-[var(--text)]">

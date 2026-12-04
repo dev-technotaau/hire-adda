@@ -61,7 +61,7 @@ export default function GstInvoiceDetails({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on open
   }, []);
 
-  if (error) return <p className="text-sm text-[var(--error)]">{error}</p>;
+  if (error) return <p className="text-error text-sm">{error}</p>;
   if (!addresses) {
     return (
       <div className="flex justify-center py-3">

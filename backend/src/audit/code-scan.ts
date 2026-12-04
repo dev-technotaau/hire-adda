@@ -79,6 +79,8 @@ const POSITIONAL: Record<string, number> = {
   logRead: 1,
   // What a scheduled job changed, record by record (audit/system-changes.ts)
   recordSystemChanges: 0,
+  // The community feed's staff actions (community/audit.ts)
+  communityAudit: 0,
 };
 
 /**
@@ -100,6 +102,7 @@ export const COMPUTED_WRITERS: Record<string, string> = {
   'controllers/audit.controller.ts': 'logRead(req, action) calls',
   'audit/mirror.ts': 'the <MODULE>_HISTORY actions of its sources',
   'audit/reads.ts': 'the actions personalRead() picks',
+  'community/audit.ts': 'communityAudit(action) calls',
 };
 
 /** The text of the argument list's `n`th argument (`open` at its `(`). */

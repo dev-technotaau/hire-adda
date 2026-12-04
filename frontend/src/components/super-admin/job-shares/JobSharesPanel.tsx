@@ -47,7 +47,7 @@ export default function JobSharesPanel({ jobId }: { jobId: string }) {
       {shares.isLoading ? (
         <p className="py-6 text-sm text-[var(--text-muted)]">Counting…</p>
       ) : shares.isError || !d ? (
-        <p className="py-6 text-sm text-[var(--error)]">The shares couldn’t be loaded.</p>
+        <p className="text-error py-6 text-sm">The shares couldn’t be loaded.</p>
       ) : d.shares === 0 ? (
         <p className="py-6 text-sm text-[var(--text-muted)]">
           Nobody has shared this job yet

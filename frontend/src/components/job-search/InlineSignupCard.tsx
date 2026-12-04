@@ -75,10 +75,7 @@ export default function InlineSignupCard({
                 key={perk}
                 className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--text-secondary)]"
               >
-                <CheckCircle2
-                  className="h-3.5 w-3.5 shrink-0 text-[var(--success)]"
-                  aria-hidden="true"
-                />
+                <CheckCircle2 className="text-success h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 {perk}
               </li>
             ))}

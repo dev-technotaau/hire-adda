@@ -46,6 +46,8 @@ import { QUERY_KEYS } from '@/constants/config';
 import { FUNDING_STAGE_LABELS } from '@/constants/enums';
 import { policyTitle, workplacePolicyList } from '@/lib/company-profile';
 import type { CompanyProfile } from '@/types/employer';
+import BenefitSections from '@/components/benefits/BenefitSections';
+import { companyBenefitItems } from '@/lib/benefits-catalog';
 
 function PublicPageShell({ children }: { children: React.ReactNode }) {
   return (
@@ -98,6 +100,8 @@ export default function PublicCompanyProfilePage() {
   });
 
   const company = companyData?.data as CompanyProfile | undefined;
+  // What it offers: its catalogue list, else its old chips and perks folded in
+  const offer = company ? companyBenefitItems(company) : [];
 
   if (isLoading) {
     return (
@@ -283,7 +287,7 @@ export default function PublicCompanyProfilePage() {
           <Card
             header={
               <div className="flex items-center gap-2">
-                <Play className="h-5 w-5 text-[var(--error)]" />
+                <Play className="text-error h-5 w-5" />
                 <h2 className="text-lg font-semibold text-[var(--text)]">Company Video</h2>
               </div>
             }
@@ -343,7 +347,7 @@ export default function PublicCompanyProfilePage() {
           <Card
             header={
               <div className="flex items-center gap-2">
-                <Heart className="h-5 w-5 text-[var(--error)]" />
+                <Heart className="text-error h-5 w-5" />
                 <h2 className="text-lg font-semibold text-[var(--text)]">Culture & Values</h2>
               </div>
             }
@@ -397,89 +401,20 @@ export default function PublicCompanyProfilePage() {
           </Card>
         )}
 
-        {/* Benefits & Perks */}
-        {company.benefits && company.benefits.length > 0 && (
+        {/* Benefits & Perks: the catalogue's groups with their icons (28 Nov
+            2026), the company's old chips and perks folded in until it saves a list */}
+        {offer.length > 0 && (
           <Card
             header={
               <div className="flex items-center gap-2">
-                <Handshake className="h-5 w-5 text-[var(--success)]" />
+                <Handshake className="text-success h-5 w-5" />
                 <h2 className="text-lg font-semibold text-[var(--text)]">Benefits & Perks</h2>
               </div>
             }
           >
-            <div className="space-y-6">
-              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                {company.benefits.map((benefit) => (
-                  <div
-                    key={benefit}
-                    className="flex items-center gap-2 rounded-lg border border-[var(--border)] px-3 py-2 text-sm text-[var(--text-secondary)]"
-                  >
-                    <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--success)]" />
-                    {benefit}
-                  </div>
-                ))}
-              </div>
-
-              {company.structuredPerks && company.structuredPerks.length > 0 && (
-                <div className="space-y-4">
-                  {company.structuredPerks.map((cat) => (
-                    <div key={cat.category}>
-                      <h3 className="mb-2 text-sm font-semibold text-[var(--text)]">
-                        {cat.category}
-                      </h3>
-                      <div className="flex flex-wrap gap-2">
-                        {cat.perks.map((perk) => (
-                          <span
-                            key={perk}
-                            className="flex items-center gap-2 rounded-lg border border-[var(--border)] px-3 py-1.5 text-sm text-[var(--text-secondary)]"
-                          >
-                            <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--success)]" />
-                            {perk}
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
+            <BenefitSections items={offer} columns={3} />
           </Card>
         )}
-
-        {/* Structured Perks standalone */}
-        {(!company.benefits || company.benefits.length === 0) &&
-          company.structuredPerks &&
-          company.structuredPerks.length > 0 && (
-            <Card
-              header={
-                <div className="flex items-center gap-2">
-                  <Handshake className="h-5 w-5 text-[var(--success)]" />
-                  <h2 className="text-lg font-semibold text-[var(--text)]">Perks</h2>
-                </div>
-              }
-            >
-              <div className="space-y-4">
-                {company.structuredPerks.map((cat) => (
-                  <div key={cat.category}>
-                    <h3 className="mb-2 text-sm font-semibold text-[var(--text)]">
-                      {cat.category}
-                    </h3>
-                    <div className="flex flex-wrap gap-2">
-                      {cat.perks.map((perk) => (
-                        <span
-                          key={perk}
-                          className="flex items-center gap-2 rounded-lg border border-[var(--border)] px-3 py-1.5 text-sm text-[var(--text-secondary)]"
-                        >
-                          <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--success)]" />
-                          {perk}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </Card>
-          )}
 
         {/* Products & Services */}
         {company.productsServices && company.productsServices.length > 0 && (
@@ -662,7 +597,7 @@ export default function PublicCompanyProfilePage() {
             <Card
               header={
                 <div className="flex items-center gap-2">
-                  <DollarSign className="h-5 w-5 text-[var(--success)]" />
+                  <DollarSign className="text-success h-5 w-5" />
                   <h2 className="text-lg font-semibold text-[var(--text)]">Funding & Investors</h2>
                 </div>
               }
@@ -770,7 +705,7 @@ export default function PublicCompanyProfilePage() {
           <Card
             header={
               <div className="flex items-center gap-2">
-                <MapPin className="h-5 w-5 text-[var(--error)]" />
+                <MapPin className="text-error h-5 w-5" />
                 <h2 className="text-lg font-semibold text-[var(--text)]">Office Locations</h2>
               </div>
             }

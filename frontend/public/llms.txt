@@ -84,6 +84,8 @@
 - [Companies by collection](https://hireadda.in/companies/collection/{kebab}) — Curated company sets
 - [Vendors directory](https://hireadda.in/vendors)                    — Public recruitment-agency index
 - [Vendor profile](https://hireadda.in/vendors/{slug})                — Per-agency profile with industries + leads
+- [Community Feed](https://hireadda.in/community)                     — Hiring requirements, walk-ins and hiring news shared by the Hire Adda team; no sign-up needed (when it is open). Many are passed on from recruiters, so they are not confirmed job postings
+- [Community post](https://hireadda.in/community/{headline}-{id})     — One post. Contact details are never in these pages; people tap to see them
 
 ### Legal + accessibility
 - [Legal & Docs](https://hireadda.in/legal)         — Every policy and docs page in one place (legal, security, developer docs, feeds)
@@ -94,6 +96,7 @@
 - [Disclaimer](https://hireadda.in/disclaimer)
 - [Accessibility](https://hireadda.in/accessibility)  — WCAG 2.1 AA commitment
 - [Security](https://hireadda.in/security)            — How we protect accounts and data; vulnerability disclosure policy
+- [Community Guidelines](https://hireadda.in/community-guidelines) — Spotting a fake job, reporting, getting personal details removed, rules for company reviews
 
 ## Pages off-limits to AI retrieval
 
@@ -173,3 +176,4 @@ extractive summaries.
 - [security.txt](https://hireadda.in/.well-known/security.txt)
 - [Accessibility statement](https://hireadda.in/accessibility)
 - [Public RSS / Atom of new jobs](https://hireadda.in/feed.xml) (when published)
+- [RSS of the Community Feed](https://hireadda.in/community/feed.xml) (when it is open)

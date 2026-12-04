@@ -80,7 +80,7 @@ export default function HiringEnquiryPage() {
                 ))}
               </ul>
               <p className="mt-8 flex items-start gap-2 text-sm text-[var(--text-muted)]">
-                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[var(--success)]" />
+                <CheckCircle2 className="text-success mt-0.5 h-4 w-4 shrink-0" />
                 Looking for a job? This form is for employers. Candidates can reach us from the
                 contact page.
               </p>

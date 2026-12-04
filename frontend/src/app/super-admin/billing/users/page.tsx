@@ -1,9 +1,10 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Search, Users, ArrowRight } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import PageHeader from '@/components/layout/PageHeader';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import BillingNav from '@/components/super-admin/billing/BillingNav';
@@ -37,18 +38,20 @@ export default function SuperAdminUsersBillingPage() {
       requiredRole={['ADMIN', 'SUPER_ADMIN']}
       requiredPermission="billing.orders.view"
     >
-      <div className="mx-auto max-w-3xl space-y-6 px-4 py-8 sm:px-6">
+      <div className="space-y-6">
         <BillingNav active="users" />
 
-        <header>
-          <h1 className="text-2xl font-bold text-[var(--text)] sm:text-3xl">
-            <Users className="mr-2 inline" size={24} /> Per-user billing
-          </h1>
-          <p className="mt-1 text-sm text-[var(--text-secondary)]">
-            Look up a user&apos;s entitlements, orders, subscriptions, refunds, ledger, and fraud
-            history — plus god-mode actions like granting a plan manually.
-          </p>
-        </header>
+        <PageHeader
+          variant="admin"
+          icon={Users}
+          title="Per-user billing"
+          description={
+            <>
+              Look up a user&apos;s entitlements, orders, subscriptions, refunds, ledger, and fraud
+              history — plus god-mode actions like granting a plan manually.
+            </>
+          }
+        />
 
         <Card padding="lg">
           <form onSubmit={submit} className="space-y-4">

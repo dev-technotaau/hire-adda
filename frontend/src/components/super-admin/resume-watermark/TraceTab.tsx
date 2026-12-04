@@ -82,7 +82,7 @@ export default function TraceTab() {
           </Button>
         </form>
         {error && (
-          <p className="mt-3 text-sm text-[var(--error)]" role="alert">
+          <p className="text-error mt-3 text-sm" role="alert">
             {error}
           </p>
         )}

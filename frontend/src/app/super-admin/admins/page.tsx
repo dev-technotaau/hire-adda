@@ -254,7 +254,7 @@ export default function ManageAdminsPage() {
                       variant="ghost"
                       size="sm"
                       onClick={() => setRemoveTarget({ id: admin.id, email: admin.email })}
-                      className="text-[var(--error)] hover:bg-[var(--error-light)] hover:text-[var(--error)]"
+                      className="text-error hover:text-error hover:bg-[var(--error-light)]"
                       tooltip="Remove admin"
                     >
                       <Trash2 className="h-4 w-4" />
@@ -311,7 +311,7 @@ export default function ManageAdminsPage() {
           }
         >
           <div className="flex items-start gap-3">
-            <AlertTriangle className="h-5 w-5 shrink-0 text-[var(--error)]" />
+            <AlertTriangle className="text-error h-5 w-5 shrink-0" />
             <p className="text-sm text-[var(--text-secondary)]">
               Are you sure you want to remove <strong>{removeTarget?.email}</strong> as admin? This
               will revoke their admin privileges immediately.
@@ -462,7 +462,7 @@ function AdminAccessSummary({
 
   if (row.roles.length === 0 && row.allowed.length === 0) {
     return (
-      <p className="mt-1 text-xs text-amber-600">
+      <p className="mt-1 text-xs text-amber-700">
         No permissions granted yet — this admin sees an empty console.
       </p>
     );

@@ -164,7 +164,7 @@ export default function CompanyFilterField({ value, company, onChange }: Props) 
               type="button"
               onClick={() => onChange(undefined)}
               aria-label={`Remove the company filter: ${name}`}
-              className="text-primary/70 hover:bg-primary/10 hover:text-primary rounded-full p-1 transition-colors"
+              className="tap-area text-primary/70 hover:bg-primary/10 hover:text-primary rounded-full p-1 transition-colors"
             >
               <X className="h-3.5 w-3.5" />
             </button>

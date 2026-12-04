@@ -340,3 +340,28 @@ export const jobPostBodySchema = z.object({
 });
 
 export const settingsBodySchema = z.record(z.string(), z.unknown());
+
+/** The most an Assisted Hiring budget can be: ₹100 crore */
+export const MAX_BUDGET_RUPEES = 1_000_000_000;
+
+/**
+ * The Assisted Hiring quote's budget for the service (3 Dec 2026): an amount
+ * in whole rupees as typed ("25000", "25,000", "₹25,000"), kept as "₹25,000".
+ * Words aren't an amount. The CV Enterprise quote's budget stays a range in
+ * words ("₹50k - ₹2 lakh"), as routes/quote.routes.ts contactSchema takes it.
+ */
+export const rupeeBudgetSchema = z
+  .string()
+  .trim()
+  .max(40)
+  .refine(
+    (v) => v === '' || /^₹?\s*\d[\d,\s]*$/.test(v),
+    'Enter the budget as an amount in rupees, like 25,000'
+  )
+  .transform((v) => v.replace(/\D/g, ''))
+  .refine(
+    (digits) => digits === '' || (Number(digits) >= 1 && Number(digits) <= MAX_BUDGET_RUPEES),
+    'Enter a budget up to ₹100 crore'
+  )
+  .transform((digits) => (digits === '' ? undefined : `₹${Number(digits).toLocaleString('en-IN')}`))
+  .optional();

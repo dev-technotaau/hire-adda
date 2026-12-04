@@ -42,7 +42,7 @@ import AuthRoleTabs from '@/components/auth/AuthRoleTabs';
 import type { Role } from '@/types/auth';
 import type { ApiError } from '@/types/api';
 import type { FaqAudience, FaqPageContext } from '@/data/faqs';
-import { safeRedirectPath } from '@/lib/safe-redirect';
+import { safeRedirectPath, withRedirect } from '@/lib/safe-redirect';
 import { handOffAuthEmail } from '@/lib/auth-email-handoff';
 import { analytics } from '@/lib/analytics/track';
 import {
@@ -778,7 +778,7 @@ export default function RoleLoginForm({
               Don&apos;t have an account?{' '}
               <Tooltip content="Create a new account" inline>
                 <Link
-                  href={REGISTER_HREF[role]}
+                  href={withRedirect(REGISTER_HREF[role], redirect)}
                   className="text-primary hover:text-primary-hover font-medium"
                 >
                   Sign Up

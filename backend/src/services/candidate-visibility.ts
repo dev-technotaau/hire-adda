@@ -344,6 +344,55 @@ export const CANDIDATE_CARD_SELECT = {
 
 type AnyRow = Record<string, unknown>;
 
+/** Each entry of a JSON list without the given keys (anything that isn't an object stays as it is). */
+function withoutEntryKeys(list: unknown, keys: string[]): unknown {
+  if (!Array.isArray(list)) return list;
+  return list.map((entry) => {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return entry;
+    const copy = { ...(entry as Record<string, unknown>) };
+    for (const key of keys) delete copy[key];
+    return copy;
+  });
+}
+
+const EMPLOYER_HIDDEN_NULL = [
+  'passportNumber',
+  'passportExpiryDate',
+  'addressLine1',
+  'addressLine2',
+  'pincode',
+  'latitude',
+  'longitude',
+  'parsedResumeData',
+  'notificationPreferences',
+  'dob',
+  'maritalStatus',
+  'category',
+] as const;
+const EMPLOYER_HIDDEN_EMPTY = ['blockedCompanies', 'preferredBenefits'] as const;
+
+/**
+ * What an employer never gets of a candidate, unlocked or not: the rule of
+ * the profile page's employer view (candidate.service, 9 and 12 Nov 2026),
+ * the passport, the home address and exact point, the companies they hide
+ * from, the raw parsed resume, their notification settings, date of birth,
+ * marital status, reservation category, what each past job paid and extra
+ * resumes' file links; and since 28 Nov 2026 the benefits that matter to
+ * them, which can tell what an employer must not weigh (maternity, fertility
+ * support). Applicants' profiles came with the whole row; only the fields a
+ * row holds are touched.
+ */
+export function withoutEmployerHiddenFields<T extends AnyRow>(candidate: T): T {
+  const out: AnyRow = { ...candidate };
+  for (const field of EMPLOYER_HIDDEN_NULL) if (field in out) out[field] = null;
+  for (const field of EMPLOYER_HIDDEN_EMPTY) if (field in out) out[field] = [];
+  if ('experience' in out) out.experience = withoutEntryKeys(out.experience, ['annualCtc']);
+  if ('additionalResumes' in out) {
+    out.additionalResumes = withoutEntryKeys(out.additionalResumes, ['url']);
+  }
+  return out as T;
+}
+
 /**
  * A row (database or search index) as a card: only the card's fields.
  * `resume` says whether there is one; the file comes through the resume
@@ -406,6 +455,11 @@ export async function withContactPaywall<T extends AnyRow>(
       email: null,
       mobileNumber: null,
       whatsappNumber: null,
+      // A referee's email and phone unlock with the candidate's own, as on
+      // the profile page (candidate.service); a card has no referees
+      ...('references' in row
+        ? { references: withoutEntryKeys(row.references, ['email', 'phone']) }
+        : {}),
       user: user ? { ...user, email: null, mobileNumber: null, whatsappNumber: null } : user,
       contactUnlocked: false,
     };
@@ -430,7 +484,7 @@ export async function withApplicantContactPaywall<T extends { candidate: AnyRow 
   if (applications.length === 0) return applications;
   const candidates = await withContactPaywall(
     employerUserId,
-    applications.map((application) => application.candidate)
+    applications.map((application) => withoutEmployerHiddenFields(application.candidate))
   );
   return applications.map((application, i) => ({
     ...application,

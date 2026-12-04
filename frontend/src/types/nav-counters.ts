@@ -33,6 +33,8 @@ export type NavCounterKey =
   | 'xjOptOutRequests'
   | 'xjGovFlags'
   | 'xjReports'
+  | 'communityReports'
+  | 'communityScheduleProblems'
   // Candidates and employers
   | 'myTicketsAwaitingReply'
   | 'myVerificationChanges'
@@ -155,6 +157,17 @@ export const NAV_COUNTER_META: Record<
     tone: 'attention',
   },
   xjReports: { label: (c) => n(c, 'open report', 'open reports'), tone: 'attention' },
+  communityReports: {
+    label: (c) => n(c, 'open report', 'open reports'),
+    tone: 'attention',
+  },
+  communityScheduleProblems: {
+    label: (c) =>
+      `${n(c, 'scheduled post', 'scheduled posts')} that couldn’t be published or missed ${
+        c === 1 ? 'its' : 'their'
+      } time`,
+    tone: 'attention',
+  },
   myTicketsAwaitingReply: {
     label: (c) => `${n(c, 'ticket', 'tickets')} waiting for your reply`,
     tone: 'attention',

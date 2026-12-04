@@ -22,6 +22,8 @@ interface ServerSuggestionInputProps {
    */
   contextual?: readonly string[];
   // All SuggestionInput props except `suggestions`
+  /** When something has to find the field (useFieldId) */
+  id?: string;
   label?: string;
   placeholder?: string;
   value: string;

@@ -1690,6 +1690,103 @@ export const PERMISSION_TREE: PermissionNode[] = [
     ],
   },
 
+  // ── Community feed (30 Nov 2026; docs/community-feed/PLAN.md 6.10) ──
+  {
+    segment: 'community',
+    label: 'Community feed',
+    description:
+      'The public feed of hiring requirements and posts that staff write. It has no link to the companies, candidates or jobs on Hire Adda.',
+    children: [
+      {
+        segment: 'posts',
+        label: 'Posts',
+        description: 'Posts in every list: Feed, Drafts, Scheduled, Archive and Trash.',
+        children: [
+          view('every list, post and count, with the posts’ contact details'),
+          {
+            segment: 'create',
+            label: 'Write',
+            description:
+              'Write drafts and change their own posts, upload photos and files, use smart fill, and copy posts.',
+          },
+          {
+            segment: 'edit',
+            label: 'Edit anyone’s',
+            description:
+              'Edit anyone’s posts, including their publisher, labels and contact details, and restore earlier versions.',
+          },
+          {
+            segment: 'publish',
+            label: 'Publish',
+            description:
+              'Post, schedule, change times, archive, unarchive, close, reopen, pin and move to top. Also needed to save changes to a live or scheduled post.',
+          },
+          {
+            segment: 'delete',
+            label: 'Delete',
+            description: 'Move posts to Trash, restore them, and delete them for good.',
+            sensitive: true,
+          },
+          {
+            segment: 'export',
+            label: 'Export',
+            description:
+              'Download lists as CSV. Contact details are included only if they’re chosen.',
+            sensitive: true,
+          },
+        ],
+      },
+      {
+        segment: 'bulk',
+        label: 'Bulk Post',
+        description:
+          'Make many posts from files or pasted text. Publishing or scheduling them also needs Posts › Publish.',
+      },
+      {
+        segment: 'publishers',
+        label: 'Publishers',
+        children: [
+          {
+            segment: 'manage',
+            label: 'Manage',
+            description:
+              'Add, edit and remove saved publishers. The default one is changed in Settings.',
+          },
+        ],
+      },
+      {
+        segment: 'reports',
+        label: 'Reports',
+        description: 'Posts visitors reported, and requests to remove details.',
+        children: [
+          {
+            segment: 'view',
+            label: 'View',
+            description: 'Read reports. Reporters’ email addresses also need Resolve.',
+          },
+          {
+            segment: 'resolve',
+            label: 'Resolve',
+            description:
+              'Handle reports and removal requests, and the list of contact details not to post again. Changing the post also needs its own permission.',
+          },
+        ],
+      },
+      {
+        segment: 'insights',
+        label: 'Insights',
+        children: [view('the feed’s results over time')],
+      },
+      {
+        segment: 'settings',
+        label: 'Settings',
+        description:
+          'The page’s on/off switch, the default publisher, limits, end dates, safety and search engines.',
+        children: [view('the feed’s settings'), edit('the feed’s settings')],
+      },
+    ],
+  },
+
   // ── Resume watermark ─────────────────────────────────────────────────
   {
     segment: 'resume_watermark',

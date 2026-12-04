@@ -8,6 +8,7 @@ import {
   Cookie,
   FileCode2,
   FileText,
+  HeartHandshake,
   Info,
   KeyRound,
   LifeBuoy,
@@ -29,6 +30,8 @@ import ManageCookiesButton from '@/components/common/ManageCookiesButton';
 import JsonLd from '@/components/seo/JsonLd';
 import { generateMetadata as buildMetadata } from '@/components/common/SEO';
 import { ROUTES } from '@/constants/routes';
+import { COMMUNITY_FEEDS } from '@/lib/community/feed-files';
+import { communityOn } from '@/lib/community/switch';
 import { breadcrumbSchema, collectionPageSchema, graph, itemListSchema } from '@/lib/json-ld';
 
 /**
@@ -122,6 +125,14 @@ const GROUPS: DocGroup[] = [
         audience: 'Everyone',
         description:
           'Our commitment to WCAG 2.1 AA, the features we provide, known limitations, and how to get help.',
+      },
+      {
+        title: 'Community Guidelines',
+        href: ROUTES.PUBLIC.COMMUNITY_GUIDELINES,
+        icon: HeartHandshake,
+        audience: 'Everyone',
+        description:
+          'How to spot a fake job, report something, get your details removed, and write a fair company review.',
       },
     ],
   },
@@ -236,6 +247,13 @@ const FILES: { name: string; href: string; description: string }[] = [
   { name: 'feed.atom', href: '/feed.atom', description: 'The same jobs as an Atom feed' },
   { name: 'feed.json', href: '/feed.json', description: 'The same jobs as a JSON Feed' },
 ];
+
+/** The community feed's, only while it's on (docs/community-feed/PLAN.md D17) */
+const COMMUNITY_FILES: typeof FILES = Object.values(COMMUNITY_FEEDS).map(({ path, name }) => ({
+  name: path.slice(1),
+  href: path,
+  description: `The newest posts on the Community Feed, as ${name}`,
+}));
 
 const FILES_ID = 'files';
 const PAGES = GROUPS.flatMap((group) => group.docs.filter((doc) => !doc.file));
@@ -361,20 +379,22 @@ function GroupHeading({
   );
 }
 
-const JUMP_LINKS = [
-  ...GROUPS.map((group) => ({
-    href: `#${group.id}`,
-    label: group.label,
-    icon: group.icon,
-    count: group.docs.length,
-  })),
-  { href: `#${FILES_ID}`, label: 'Machine-readable files', icon: FileCode2, count: FILES.length },
-];
+const GROUP_LINKS = GROUPS.map((group) => ({
+  href: `#${group.id}`,
+  label: group.label,
+  icon: group.icon,
+  count: group.docs.length,
+}));
 
 const OUTLINE_BUTTON =
   'inline-flex w-full items-center justify-center gap-2 rounded-lg border border-[var(--border)] bg-white px-4 py-2.5 text-sm font-semibold text-[var(--text)] transition-colors hover:bg-[var(--bg-secondary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] sm:w-auto';
 
-export default function LegalAndDocsPage() {
+export default async function LegalAndDocsPage() {
+  const files = (await communityOn()) ? [...FILES, ...COMMUNITY_FILES] : FILES;
+  const jumpLinks = [
+    ...GROUP_LINKS,
+    { href: `#${FILES_ID}`, label: 'Machine-readable files', icon: FileCode2, count: files.length },
+  ];
   return (
     <PublicLayout>
       <JsonLd id="jsonld-legal" data={jsonLd} />
@@ -400,7 +420,7 @@ export default function LegalAndDocsPage() {
           {/* Jump to a section */}
           <nav aria-label="Sections on this page" className="mx-auto mt-8 max-w-4xl">
             <ul className="flex flex-wrap justify-center gap-2">
-              {JUMP_LINKS.map(({ href, label, icon: Icon, count }) => (
+              {jumpLinks.map(({ href, label, icon: Icon, count }) => (
                 <li key={href}>
                   <a
                     href={href}
@@ -453,10 +473,10 @@ export default function LegalAndDocsPage() {
               icon={FileCode2}
               title="Machine-readable files"
               description="For search engines, AI tools and feed readers. The site map lists every other file we publish."
-              count={FILES.length}
+              count={files.length}
             />
             <ul className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              {FILES.map((file) => (
+              {files.map((file) => (
                 <li key={file.href}>
                   <a
                     href={file.href}

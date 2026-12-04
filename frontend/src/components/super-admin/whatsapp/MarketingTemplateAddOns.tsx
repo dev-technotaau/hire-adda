@@ -346,7 +346,7 @@ export default function MarketingTemplateAddOns({ state }: { state: MarketingAdd
       </Toggle>
 
       {state.catalogEnabled ? (
-        <p className="text-[11px] text-amber-600">
+        <p className="text-[11px] text-amber-700">
           Catalog templates can only carry the catalog button, so the coupon button is off. Turn the
           catalog message off to author a coupon button.
         </p>

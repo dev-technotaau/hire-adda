@@ -17,14 +17,10 @@ import {
 } from '@prisma/client';
 import { prisma } from '../config/prisma';
 import logger from '../config/logger';
-import {
-  getOtpExpiryMinutes,
-  getOtpLength,
-  getOtpMaxResendAttempts,
-  getOtpResendCooldown,
-} from '../config/env';
+import { getOtpExpiryMinutes, getOtpMaxResendAttempts, getOtpResendCooldown } from '../config/env';
 import { AppError } from '../middleware/error';
-import { compareTokens, generateOtp, generateSecureToken, hashToken } from '../utils/crypto';
+import { generateSecureToken, hashToken } from '../utils/crypto';
+import { codeMatches, issueCode, subjectOf } from '../utils/one-time-code';
 import { checkOtpAttempts, resetOtpAttempts } from '../utils/otp-rate-limit';
 import { checkPasswordBreach, validatePasswordStrength } from '../utils/breach-detection';
 import { deleteFileFromR2, uploadFileToR2 } from './storage.service';
@@ -948,13 +944,13 @@ async function sendOtp(
   companyName: string,
   resend: boolean
 ): Promise<{ resendCooldown: number }> {
-  const otp = generateOtp(getOtpLength());
+  const { code: otp, hash } = await issueCode('company-claim', subjectOf(claimId, email));
   const minutes = getOtpExpiryMinutes();
   const now = new Date();
   await prisma.companyClaim.update({
     where: { id: claimId },
     data: {
-      otpHash: hashToken(otp),
+      otpHash: hash,
       otpExpiresAt: new Date(now.getTime() + minutes * 60_000),
       otpSentAt: now,
       otpResendCount: resend ? { increment: 1 } : 0,
@@ -1086,7 +1082,10 @@ export async function completeOnboarding(args: {
   if (claim.otpExpiresAt.getTime() < Date.now()) {
     throw new AppError('This code has expired. Send a new one.', 400, 'CLAIM_OTP_EXPIRED');
   }
-  if (!compareTokens(args.otp, claim.otpHash)) {
+  // checkOtpAttempts (above) counts the tries here, right or wrong
+  if (
+    !codeMatches('company-claim', subjectOf(claim.id, claim.pendingEmail), args.otp, claim.otpHash)
+  ) {
     throw new AppError(
       'That code is not right. Check the email and try again.',
       400,

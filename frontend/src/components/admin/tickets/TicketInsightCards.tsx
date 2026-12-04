@@ -115,7 +115,7 @@ export function RequesterCard({
       )}
 
       {r?.matchedByEmail && (
-        <p className="mt-3 rounded-md bg-[var(--info-light)] px-2.5 py-1.5 text-xs text-[var(--info)]">
+        <p className="text-info mt-3 rounded-md bg-[var(--info-light)] px-2.5 py-1.5 text-xs">
           Wrote in signed out, but this email has a Hire Adda account.
         </p>
       )}
@@ -135,7 +135,7 @@ export function RequesterCard({
             </span>
           )}
           {r?.isMobileVerified && !ticket.requesterPhone && (
-            <BadgeCheck className="h-3.5 w-3.5 text-[var(--success)]" />
+            <BadgeCheck className="text-success h-3.5 w-3.5" />
           )}
         </p>
       )}
@@ -259,10 +259,7 @@ export function CompanyCard({
             <p className="flex items-center gap-1 truncate text-sm font-medium text-[var(--text)]">
               {c.companyName}
               {c.isVerified && (
-                <BadgeCheck
-                  className="h-4 w-4 shrink-0 text-[var(--success)]"
-                  aria-label="Verified"
-                />
+                <BadgeCheck className="text-success h-4 w-4 shrink-0" aria-label="Verified" />
               )}
             </p>
             <p className="truncate text-xs text-[var(--text-muted)]">
@@ -393,7 +390,7 @@ export function HistoryCard({ insights }: { insights: TicketInsights | undefined
                 {formatRelativeDate(h.createdAt)}
                 {h.satisfaction === 'NOT_SATISFIED' && (
                   <ShieldAlert
-                    className="ml-1 inline h-3 w-3 text-[var(--error)]"
+                    className="text-error ml-1 inline h-3 w-3"
                     aria-label="Rated not satisfied"
                   />
                 )}

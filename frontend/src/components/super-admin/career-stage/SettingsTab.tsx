@@ -61,7 +61,7 @@ const SWITCH_TEXT: Record<StageFeatureSwitch, { label: string; hint: string }> =
   },
   anonymousProfile: {
     label: 'Anonymous profile (Premium)',
-    hint: 'Off: no one new can turn it on. Those who have it keep it.',
+    hint: 'For experienced candidates, never freshers. Off: no one new can turn it on. Those who have it keep it.',
   },
 };
 

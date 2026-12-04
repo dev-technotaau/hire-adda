@@ -1,10 +1,11 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ChangeEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useFieldArray, useForm } from 'react-hook-form';
+import { useFieldArray, useForm, useFormState, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
+import { useQuery } from '@tanstack/react-query';
 import { z } from 'zod';
 import {
   ArrowLeft,
@@ -18,6 +19,7 @@ import {
   Users,
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import PageHeader from '@/components/layout/PageHeader';
 import PublicLayout from '@/components/layout/PublicLayout';
 import Breadcrumbs from '@/components/common/Breadcrumbs';
 import Card from '@/components/ui/Card';
@@ -30,6 +32,7 @@ import Spinner from '@/components/ui/Spinner';
 import ServerAutoSuggest from '@/components/ui/ServerAutoSuggest';
 import ServerSuggestionInput from '@/components/ui/ServerSuggestionInput';
 import Turnstile from '@/components/auth/Turnstile';
+import LevelCheck from '@/components/assisted-hiring/LevelCheck';
 import { quoteService, type MyQuoteRequest } from '@/services/quote.service';
 import { QUOTE_STATUS_LABELS_FOR_CUSTOMER } from '@/constants/quotes';
 import { employerService } from '@/services/employer.service';
@@ -52,13 +55,14 @@ import {
   MAX_VACANCIES,
   WORK_MODES,
   WORK_MODE_LABEL,
-  levelForBand,
+  levelAfterBand,
   plural,
   suggestedProfiles,
   type AssistedHiringLevel,
   type CtcBandKey,
   type EmploymentType,
   type HiringTimeline,
+  type ProfileRule,
   type WorkMode,
 } from '@/constants/assisted-hiring-roles';
 
@@ -67,11 +71,29 @@ import {
  *
  * Instead of one fixed plan, the employer says what they are hiring for:
  * their company and contact details (pre-filled when signed in), each role
- * with its vacancies, level and CTC band (the band suggests the level),
- * where and how, experience and skills, and when they need people. Hire
- * Adda prices it as an offer. Guests and signed-in employers alike, behind
+ * with its vacancies, level and CTC band (the band suggests the level, and a
+ * pair that rarely goes together asks for a second look), where and how,
+ * experience and skills, and when they need people. Each role says how many
+ * candidates we usually put forward, from the settings (30 Nov 2026). Hire
+ * Adda prices it as an offer, and once paid each role's brief starts from
+ * what was given here. Guests and signed-in employers alike, behind
  * Turnstile as the CV Enterprise form (QuoteRequestForm).
  */
+
+/** The most a budget for the service can be: ₹100 crore (the server's limit too) */
+const MAX_BUDGET_RUPEES = 1_000_000_000;
+
+/** A budget field's amount in rupees: its digits */
+const rupeesOf = (text: string) => Number(text.replace(/\D/g, '') || '0');
+
+/** What the budget field shows for what's typed: its digits, grouped as in India ("2,50,000") */
+const groupedRupees = (text: string): string => {
+  const digits = text
+    .replace(/\D/g, '')
+    .replace(/^0+(?=\d)/, '')
+    .slice(0, 10);
+  return digits ? Number(digits).toLocaleString('en-IN') : '';
+};
 
 /** An optional whole number from a number field ('' is none) */
 const optionalInt = (min: number, max: number) =>
@@ -125,7 +147,15 @@ const schema = z.object({
   hiringTimeline: z.enum(HIRING_TIMELINES as [HiringTimeline, ...HiringTimeline[]], {
     error: 'When do you need them?',
   }),
-  budgetRange: z.string().trim().max(120).optional(),
+  // An amount in whole rupees (3 Dec 2026): the field takes digits only and
+  // shows them grouped as in India ("2,50,000"); the server keeps "₹2,50,000"
+  budgetRange: z
+    .string()
+    .trim()
+    .optional()
+    .refine((v) => !v || /^\d[\d,]*$/.test(v), 'Enter the budget in rupees, digits only')
+    .refine((v) => !v || rupeesOf(v) >= 1, 'Enter a budget of at least ₹1')
+    .refine((v) => !v || rupeesOf(v) <= MAX_BUDGET_RUPEES, 'Enter a budget up to ₹100 crore'),
   additionalNotes: z.string().trim().max(2000).optional(),
 });
 
@@ -163,9 +193,13 @@ const NEW_ROLE = {
 /** Optional text sent only when there is some */
 const text = (v: string | undefined) => (v && v.trim() ? v.trim() : undefined);
 
+const ASSISTED_QUOTE_INTRO =
+  'Tell us the roles you are hiring for. A Hire Adda specialist prices it to your need, usually within 24 hours, then sources and screens matched candidates for every role and delivers them on Hire Adda. No job post needed.';
+
 export default function AssistedHiringQuoteForm() {
   const router = useRouter();
   const { user, isAuthenticated, isLoading: isAuthLoading } = useAuth();
+  const pricingHref = usePricingHref();
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [existing, setExisting] = useState<MyQuoteRequest[] | null>(null);
@@ -183,9 +217,39 @@ export default function AssistedHiringQuoteForm() {
     resolver: zodResolver(schema),
     defaultValues: { email: user?.email ?? '', roles: [NEW_ROLE] },
   });
-  const { register, handleSubmit, setValue, getValues, watch, control, formState } = form;
+  const { register, handleSubmit, setValue, getValues, control, formState } = form;
   const { errors } = formState;
   const roles = useFieldArray({ control, name: 'roles' });
+  // What the fields hold, as subscriptions (`useWatch`), never `watch()` while
+  // drawing: React Compiler may keep a `watch()` result from the first draw.
+  // It did in the roles (3 Dec 2026): opened from Pricing, the first role was
+  // drawn before the form had mounted and kept its first, empty values for
+  // good, so nothing typed or chosen in it showed (RoleCard).
+  const watchedRoles = useWatch({ control, name: 'roles' });
+  const [phone, employeeRange, industry, companyCity, hiringTimeline, budget] = useWatch({
+    control,
+    name: ['phone', 'employeeRange', 'industry', 'companyCity', 'hiringTimeline', 'budgetRange'],
+  });
+
+  // The budget takes digits only, shown grouped as in India ("2,50,000"); the
+  // caret stays after the digit it followed as the commas come and go
+  const onBudgetChange = (e: ChangeEvent<HTMLInputElement>) => {
+    const el = e.target;
+    const caret = el.selectionStart ?? el.value.length;
+    const digitsBefore = el.value.slice(0, caret).replace(/\D/g, '').length;
+    setValue('budgetRange', groupedRupees(el.value), {
+      shouldValidate: formState.isSubmitted,
+      shouldDirty: true,
+    });
+    requestAnimationFrame(() => {
+      if (document.activeElement !== el) return;
+      let pos = 0;
+      for (let seen = 0; pos < el.value.length && seen < digitsBefore; pos++) {
+        if (/\d/.test(el.value[pos])) seen++;
+      }
+      el.setSelectionRange(pos, pos);
+    });
+  };
 
   // A signed-in employer's company and contact details, filling only what is
   // still empty (as QuoteRequestForm)
@@ -229,6 +293,13 @@ export default function AssistedHiringQuoteForm() {
     };
   }, [isAuthLoading, isAuthenticated, user, getValues, setValue]);
 
+  // How many candidates a role gets, as Settings say (30 Nov 2026: the form
+  // had its own figures). Until they arrive, or if they can't, it gives none
+  const { data: profileRule } = useQuery({
+    queryKey: ['assisted-hiring-quote', 'candidates'],
+    queryFn: () => quoteService.assistedHiringCandidates(),
+  });
+
   // Their Assisted Hiring quotes so far (signed in only)
   useEffect(() => {
     if (isAuthLoading) return;
@@ -262,7 +333,7 @@ export default function AssistedHiringQuoteForm() {
           companyCity: text(values.companyCity),
           companyWebsite: text(values.companyWebsite),
           hiringTimeline: values.hiringTimeline,
-          budgetRange: text(values.budgetRange),
+          budgetRange: values.budgetRange ? `₹${values.budgetRange}` : undefined,
           additionalNotes: text(values.additionalNotes),
           roles: values.roles.map((r) => ({
             title: r.title,
@@ -316,31 +387,38 @@ export default function AssistedHiringQuoteForm() {
     );
   }
 
-  const watched = watch('roles') ?? [];
-  const totalVacancies = watched.reduce((n, r) => n + (Number(r?.vacancies) || 0), 0);
+  const totalVacancies = (watchedRoles ?? []).reduce((n, r) => n + (Number(r?.vacancies) || 0), 0);
   const turnstileConfigured = Boolean(process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY);
   const canSubmit = !turnstileConfigured || Boolean(turnstileToken);
 
   const content = guestEmail ? (
     <ThankYou email={guestEmail} signedIn={sentForTeam} />
   ) : (
-    <div className="mx-auto max-w-4xl px-4 py-10">
-      <BackToPricing />
-      <div className="mt-6 flex items-start gap-3">
-        <div className="bg-primary/10 text-primary flex h-12 w-12 shrink-0 items-center justify-center rounded-xl">
-          <Handshake className="h-6 w-6" />
-        </div>
-        <div>
-          <h1 className="text-2xl font-bold text-[var(--text)] sm:text-3xl">
-            Assisted Hiring: get a quote
-          </h1>
-          <p className="mt-1 text-sm text-[var(--text-muted)]">
-            Tell us the roles you are hiring for. A Hire Adda specialist prices it to your need,
-            usually within 24 hours, then sources and screens matched candidates for every role and
-            delivers them on Hire Adda. No job post needed.
-          </p>
-        </div>
-      </div>
+    // Signed in, it's a dashboard page like the others (full width, the
+    // dashboard's header and trail); a guest keeps the marketing page
+    <div className={isAuthenticated ? 'space-y-6' : 'mx-auto max-w-4xl px-4 py-10'}>
+      {isAuthenticated ? (
+        <PageHeader
+          back={{ href: pricingHref, label: 'Back to pricing' }}
+          title="Assisted Hiring: get a quote"
+          description={ASSISTED_QUOTE_INTRO}
+        />
+      ) : (
+        <>
+          <BackToPricing />
+          <div className="mt-6 flex items-start gap-3">
+            <div className="bg-primary/10 text-primary flex h-12 w-12 shrink-0 items-center justify-center rounded-xl">
+              <Handshake className="h-6 w-6" />
+            </div>
+            <div>
+              <h1 className="text-2xl font-bold text-[var(--text)] sm:text-3xl">
+                Assisted Hiring: get a quote
+              </h1>
+              <p className="mt-1 text-sm text-[var(--text-muted)]">{ASSISTED_QUOTE_INTRO}</p>
+            </div>
+          </div>
+        </>
+      )}
 
       {isAuthenticated && existing && existing.length > 0 && (
         <Card padding="md" className="mt-6 border-blue-300 bg-blue-50">
@@ -405,7 +483,7 @@ export default function AssistedHiringQuoteForm() {
               label="Phone"
               required
               placeholder="9876xxxxxx"
-              value={watch('phone') || ''}
+              value={phone || ''}
               onValueChange={(val) => setValue('phone', val, { shouldValidate: true })}
               error={errors.phone?.message}
             />
@@ -413,21 +491,21 @@ export default function AssistedHiringQuoteForm() {
               label="Company size"
               placeholder="Select…"
               options={EMPLOYEE_RANGES.map((r) => ({ value: r, label: `${r} employees` }))}
-              value={watch('employeeRange') || ''}
+              value={employeeRange || ''}
               onChange={(val) => setValue('employeeRange', val, { shouldValidate: true })}
             />
             <ServerAutoSuggest
               label="Industry"
               category="industry"
               allowCreate
-              value={watch('industry') || ''}
+              value={industry || ''}
               onChange={(v) => setValue('industry', v as string)}
             />
             <ServerAutoSuggest
               label="City"
               category="location"
               allowCreate
-              value={watch('companyCity') || ''}
+              value={companyCity || ''}
               onChange={(v) => setValue('companyCity', v as string)}
             />
             <Input
@@ -453,7 +531,7 @@ export default function AssistedHiringQuoteForm() {
             </div>
           </div>
           {errors.roles?.root?.message && (
-            <p className="mt-2 text-sm text-[var(--error)]">{errors.roles.root.message}</p>
+            <p className="text-error mt-2 text-sm">{errors.roles.root.message}</p>
           )}
           <div className="mt-4 space-y-4">
             {roles.fields.map((field, i) => (
@@ -461,6 +539,7 @@ export default function AssistedHiringQuoteForm() {
                 key={field.id}
                 index={i}
                 form={form}
+                profileRule={profileRule}
                 canRemove={roles.fields.length > 1}
                 onRemove={() => roles.remove(i)}
               />
@@ -487,31 +566,42 @@ export default function AssistedHiringQuoteForm() {
               required
               placeholder="Select…"
               options={HIRING_TIMELINES.map((t) => ({ value: t, label: HIRING_TIMELINE_LABEL[t] }))}
-              value={watch('hiringTimeline') || ''}
+              value={hiringTimeline || ''}
               onChange={(val) =>
                 setValue('hiringTimeline', val as HiringTimeline, { shouldValidate: true })
               }
               error={errors.hiringTimeline?.message}
             />
+            {/* An amount in whole rupees: digits only, grouped as in India */}
             <Input
               label="Budget for the service (optional)"
-              placeholder="e.g. ₹25,000"
-              {...register('budgetRange')}
+              placeholder="e.g. 25,000"
+              inputMode="numeric"
+              autoComplete="off"
+              leftIcon={
+                <span aria-hidden="true" className="text-sm">
+                  ₹
+                </span>
+              }
+              value={budget || ''}
+              onChange={onBudgetChange}
               error={errors.budgetRange?.message}
             />
           </div>
-          <Textarea
-            className="mt-4"
-            label="Anything else we should know? (optional)"
-            rows={3}
-            maxLength={2000}
-            {...register('additionalNotes')}
-            error={errors.additionalNotes?.message}
-          />
+          {/* The space above goes outside the field: a Textarea's className is its box's */}
+          <div className="mt-4">
+            <Textarea
+              label="Anything else we should know? (optional)"
+              rows={3}
+              maxLength={2000}
+              {...register('additionalNotes')}
+              error={errors.additionalNotes?.message}
+            />
+          </div>
         </Card>
 
         {error && (
-          <p className="text-sm text-[var(--error)]" role="alert">
+          <p className="text-error text-sm" role="alert">
             {error}
           </p>
         )}
@@ -574,21 +664,43 @@ function BackToPricing() {
 function RoleCard({
   index,
   form,
+  profileRule,
   canRemove,
   onRemove,
 }: {
   index: number;
   form: ReturnType<typeof useForm<FormInput, unknown, FormValues>>;
+  /** How many candidates a role gets (nothing until it arrives) */
+  profileRule: ProfileRule | undefined;
   canRemove: boolean;
   onRemove: () => void;
 }) {
-  const { register, setValue, watch, formState, getValues } = form;
+  const { register, setValue, getValues, control } = form;
+  // Its own subscriptions, never `watch()` while drawing (React Compiler may
+  // keep that from the first draw: see the form's useWatch above), so the
+  // card shows each change itself, whenever it was first drawn
+  const role = useWatch({ control, name: `roles.${index}` as const });
+  const formState = useFormState({ control, name: `roles.${index}` as const });
   const err = formState.errors.roles?.[index];
   const key = <K extends keyof FormInput['roles'][number]>(k: K) => `roles.${index}.${k}` as const;
-  const role = watch(`roles.${index}`);
   const vacancies = Number(role?.vacancies) || 0;
+  const level = (role?.level || '') as AssistedHiringLevel | '';
+  const ctcBand = (role?.ctcBand || '') as CtcBandKey | '';
   // The level the band suggests, until the employer picks one themselves
   const [levelTouched, setLevelTouched] = useState(false);
+  const chooseLevel = (next: AssistedHiringLevel | '') => {
+    setLevelTouched(true);
+    setValue(key('level'), next as AssistedHiringLevel, {
+      shouldValidate: formState.isSubmitted,
+    });
+  };
+  // How many candidates we usually put forward: it depends on the level too
+  const candidatesHint =
+    !profileRule || vacancies < 1
+      ? undefined
+      : level
+        ? `We usually put forward about ${suggestedProfiles({ vacancies, level, ctcBand }, profileRule)} screened candidates for this`
+        : 'Choose the level to see how many candidates we usually put forward';
 
   return (
     <div className="rounded-xl border border-[var(--border)] p-4 sm:p-5">
@@ -620,23 +732,22 @@ function RoleCard({
           max={MAX_VACANCIES}
           {...register(key('vacancies'))}
           error={err?.vacancies?.message}
-          helperText={
-            vacancies > 0
-              ? `We usually put forward about ${suggestedProfiles(vacancies)} screened candidates for this`
-              : undefined
-          }
+          helperText={candidatesHint}
         />
         <Select
           label="Salary range (CTC a year)"
           required
           placeholder="Select…"
           options={CTC_BANDS.map((b) => ({ value: b.key, label: b.label }))}
-          value={(role?.ctcBand as string) || ''}
+          value={ctcBand}
           onChange={(val) => {
             setValue(key('ctcBand'), val as CtcBandKey, { shouldValidate: formState.isSubmitted });
-            const suggested = levelForBand(val);
-            if (suggested && (!levelTouched || !getValues(key('level')))) {
-              setValue(key('level'), suggested, { shouldValidate: formState.isSubmitted });
+            const now = getValues(key('level'));
+            const next = levelAfterBand(now, levelTouched, val as CtcBandKey | '');
+            if (next !== now) {
+              setValue(key('level'), next as AssistedHiringLevel, {
+                shouldValidate: formState.isSubmitted,
+              });
             }
           }}
           error={err?.ctcBand?.message}
@@ -646,15 +757,11 @@ function RoleCard({
           required
           placeholder="Select…"
           options={LEVELS.map((l) => ({ value: l, label: `${LEVEL_LABEL[l]} · ${LEVEL_HINT[l]}` }))}
-          value={(role?.level as string) || ''}
-          onChange={(val) => {
-            setLevelTouched(true);
-            setValue(key('level'), val as AssistedHiringLevel, {
-              shouldValidate: formState.isSubmitted,
-            });
-          }}
+          value={level}
+          onChange={(val) => chooseLevel(val as AssistedHiringLevel | '')}
           error={err?.level?.message}
         />
+        <LevelCheck level={level} ctcBand={ctcBand} onUse={chooseLevel} className="md:col-span-2" />
         <ServerAutoSuggest
           label="Locations"
           category="location"
@@ -710,15 +817,17 @@ function RoleCard({
           onChange={(v) => setValue(key('skills'), v as string[])}
         />
       </div>
-      <Textarea
-        className="mt-4"
-        label="Anything specific about this role? (optional)"
-        rows={2}
-        maxLength={1000}
-        placeholder="Industry background, languages, shift timings, anything that rules a candidate out…"
-        {...register(key('notes'))}
-        error={err?.notes?.message}
-      />
+      {/* The space above goes outside the field: a Textarea's className is its box's */}
+      <div className="mt-4">
+        <Textarea
+          label="Anything specific about this role? (optional)"
+          rows={2}
+          maxLength={1000}
+          placeholder="Industry background, languages, shift timings, anything that rules a candidate out…"
+          {...register(key('notes'))}
+          error={err?.notes?.message}
+        />
+      </div>
     </div>
   );
 }

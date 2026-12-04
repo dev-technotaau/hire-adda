@@ -4,19 +4,18 @@ import { useCallback, useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import {
-  ArrowLeft,
   CreditCard,
   Globe,
   RotateCw,
   AlertTriangle,
   CheckCircle2,
   ShieldAlert,
-  ExternalLink,
   Copy,
   Receipt,
   RefreshCw,
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import PageHeader from '@/components/layout/PageHeader';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Spinner from '@/components/ui/Spinner';
@@ -191,7 +190,7 @@ export default function SuperAdminTransactionDetailPage() {
         requiredRole={['ADMIN', 'SUPER_ADMIN']}
         requiredPermission="billing.transactions.view"
       >
-        <div className="mx-auto max-w-5xl space-y-4 px-4 py-8">
+        <div className="space-y-6">
           <BillingNav active="transactions" />
           <Card padding="lg">
             <p className="text-sm text-red-600">{error ?? 'Payment not found.'}</p>
@@ -222,52 +221,51 @@ export default function SuperAdminTransactionDetailPage() {
       requiredRole={['ADMIN', 'SUPER_ADMIN']}
       requiredPermission="billing.transactions.view"
     >
-      <div className="mx-auto max-w-6xl space-y-6 px-4 py-8 sm:px-6">
+      <div className="space-y-6">
         <BillingNav active="transactions" />
 
-        <Link
-          href={listHref}
-          className="inline-flex items-center gap-1.5 text-sm text-[var(--text-secondary)] hover:text-[var(--text)]"
-        >
-          <ArrowLeft size={14} /> All transactions
-        </Link>
-
-        <header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-          <div className="min-w-0">
-            <div className="flex items-center gap-3">
-              <h1 className="truncate text-2xl font-bold text-[var(--text)] sm:text-3xl">
-                Payment {payment.razorpayPaymentId.slice(-12)}
-              </h1>
+        <PageHeader
+          variant="admin"
+          icon={Receipt}
+          back={{ href: '/super-admin/billing/transactions', label: 'All transactions' }}
+          title={<>Payment {payment.razorpayPaymentId.slice(-12)}</>}
+          badge={
+            <>
               <StatusBadge status={payment.status} pretty />
-            </div>
-            <p className="mt-1 text-sm text-[var(--text-secondary)]">
+            </>
+          }
+          description={
+            <>
               {new Date(payment.createdAt).toLocaleString('en-IN')}
               {payment.capturedAt
                 ? ` · Captured ${new Date(payment.capturedAt).toLocaleString('en-IN')}`
                 : ''}
-            </p>
-          </div>
-
-          <div className="flex flex-wrap gap-2">
-            {canRetryCapture ? (
-              <Button variant="primary" onClick={() => setDialog('retry-capture')}>
-                <RefreshCw size={14} /> Retry Capture
-              </Button>
-            ) : null}
-            {canRefund ? (
-              <Can permission={PERM.BILLING_REFUNDS_PROCESS}>
-                <Button variant="destructive" onClick={openRefund}>
-                  <RotateCw size={14} /> Issue Refund
-                </Button>
-              </Can>
-            ) : null}
-            {payment.order?.id ? (
-              <Link href={`/super-admin/billing/orders/${payment.order.id}`}>
-                <Button variant="outline">View order</Button>
-              </Link>
-            ) : null}
-          </div>
-        </header>
+            </>
+          }
+          actions={
+            <>
+              <div className="flex flex-wrap gap-2">
+                {canRetryCapture ? (
+                  <Button variant="primary" onClick={() => setDialog('retry-capture')}>
+                    <RefreshCw size={14} /> Retry Capture
+                  </Button>
+                ) : null}
+                {canRefund ? (
+                  <Can permission={PERM.BILLING_REFUNDS_PROCESS}>
+                    <Button variant="destructive" onClick={openRefund}>
+                      <RotateCw size={14} /> Issue Refund
+                    </Button>
+                  </Can>
+                ) : null}
+                {payment.order?.id ? (
+                  <Link href={`/super-admin/billing/orders/${payment.order.id}`}>
+                    <Button variant="outline">View order</Button>
+                  </Link>
+                ) : null}
+              </div>
+            </>
+          }
+        />
 
         {actionMsg ? (
           <div className="rounded-lg border-l-4 border-blue-500 bg-blue-50 p-3 text-sm text-blue-900 dark:bg-blue-900/20 dark:text-blue-200">
@@ -487,7 +485,7 @@ export default function SuperAdminTransactionDetailPage() {
                   htmlFor="refund-amount"
                   className="block text-xs font-medium tracking-wide text-[var(--text-secondary)] uppercase"
                 >
-                  Amount (₹) <span className="text-red-500">*</span>
+                  Amount (₹) <span className="text-error">*</span>
                 </label>
                 <input
                   id="refund-amount"

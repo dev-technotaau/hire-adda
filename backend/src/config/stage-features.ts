@@ -13,7 +13,11 @@ export const STAGE_FEATURES = {
   fresherToolkit: 'feature.candidate_fresher_toolkit',
   /** EP1–EP3: pay against current CTC, next-level roles, standing at their level */
   careerToolkit: 'feature.candidate_career_toolkit',
-  /** EP4: name and current company hidden from employers until they accept */
+  /**
+   * EP4: name and current company hidden from employers until they accept.
+   * Experienced candidates only: holding the plan isn't enough
+   * (anonymous-profile.service.ts)
+   */
   anonymousProfile: 'feature.candidate_anonymous_profile',
   /** H1–H3 Premium: alerts for walk-ins near them, their notice period, their degree and batch */
   stageAlerts: 'feature.candidate_stage_alerts',

@@ -24,6 +24,25 @@ describe('parseSalaryText', () => {
     expect(parseSalaryText(text)).toEqual({ salary, flags: [] });
   });
 
+  // A unit is only one when it's a whole word (1 Dec 2026)
+  it.each([
+    ['12000 Monthly', 12_000, 12_000, SalaryType.MONTHLY],
+    ['Salary: ₹12,000 monthly', 12_000, 12_000, SalaryType.MONTHLY],
+    ['15000 - 20000 Monthly', 15_000, 20_000, SalaryType.MONTHLY],
+    ['12000 min', 12_000, null, SalaryType.MONTHLY],
+    ['15000 max', null, 15_000, SalaryType.MONTHLY],
+    ['20000 Krishna Nagar', 20_000, 20_000, SalaryType.MONTHLY],
+    ['25000 Lucknow', 25_000, 25_000, SalaryType.MONTHLY],
+    ['15kpm', 15_000, 15_000, null],
+    ['15k - 20kpm', 15_000, 20_000, null],
+    ['15 thousands', 15_000, 15_000, SalaryType.MONTHLY],
+    ['1.2 Crs per annum', 12_000_000, 12_000_000, SalaryType.ANNUAL],
+    ['5 Lakhs', 500_000, 500_000, SalaryType.ANNUAL],
+    ['2M per year', 2_000_000, 2_000_000, SalaryType.ANNUAL],
+  ])('reads %s', (text, min, max, type) => {
+    expect(parseSalaryText(text).salary).toMatchObject({ min, max, ...(type ? { type } : {}) });
+  });
+
   it('never stores day or week rates, and flags them', () => {
     expect(parseSalaryText('Rs. 500 per day')).toEqual({
       salary: null,

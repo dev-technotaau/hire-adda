@@ -21,7 +21,6 @@ import { useParams } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowDownCircle,
-  ArrowLeft,
   ArrowUpCircle,
   Coins,
   FileText,
@@ -30,6 +29,7 @@ import {
   Repeat,
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import BackLink from '@/components/layout/BackLink';
 import { useBillingAccess } from '@/hooks/use-billing-access';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
@@ -219,7 +219,7 @@ export default function PlanDetailPage() {
   if (!category) {
     return (
       <DashboardLayout>
-        <div className="mx-auto max-w-3xl px-4 py-10">
+        <div className="space-y-6">
           <Card padding="lg" className="text-center">
             <h1 className="text-lg font-semibold text-[var(--text)]">Unknown plan category</h1>
             <p className="mt-1 text-sm text-[var(--text-muted)]">
@@ -247,11 +247,9 @@ export default function PlanDetailPage() {
   if (isError) {
     return (
       <DashboardLayout>
-        <div className="mx-auto max-w-3xl px-4 py-10">
+        <div className="space-y-6">
           <Card padding="lg">
-            <p className="text-[var(--error)]">
-              {(error as Error)?.message ?? 'Failed to load this plan.'}
-            </p>
+            <p className="text-error">{(error as Error)?.message ?? 'Failed to load this plan.'}</p>
             <Button variant="outline" className="mt-3" onClick={() => void refetch()}>
               Retry
             </Button>
@@ -277,13 +275,11 @@ export default function PlanDetailPage() {
 
   return (
     <DashboardLayout>
-      <div className="mx-auto max-w-5xl space-y-6 px-4 py-10">
-        <Link
+      <div className="space-y-6">
+        <BackLink
           href={ROUTES.BILLING.PLAN_CATEGORY(category)}
-          className="text-primary inline-flex items-center gap-2 text-sm"
-        >
-          <ArrowLeft className="h-4 w-4" /> Back to {categoryLabel(category)}
-        </Link>
+          label={`Back to ${categoryLabel(category)}`}
+        />
 
         <PlanBreadcrumb
           trail={[
@@ -309,7 +305,7 @@ export default function PlanDetailPage() {
               className={`absolute inset-x-0 top-0 h-1 ${anyActive ? 'bg-primary' : theme.bar}`}
             />
           </div>
-          <div className="space-y-5 p-6">
+          <div className="space-y-5 p-5 sm:p-6">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0">
                 <p className="text-xs font-semibold tracking-wider text-[var(--text-muted)] uppercase">

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { ExternalJobChangeType, ExternalJobState, type Prisma } from '@prisma/client';
+import { cityNamesCondition } from '../../services/places/db';
 
 /**
  * Warehouse filters (free-routes §3.14): by route, source, board, company,
@@ -56,7 +57,12 @@ export function warehouseWhere(f: WarehouseFilter): Prisma.ExternalJobLinkWhereI
   if (f.sourceId) where.sourceId = f.sourceId;
   if (f.boardId) where.boardId = f.boardId;
   if (f.companyId) where.companyId = f.companyId;
-  if (f.city) where.city = { equals: f.city, mode: 'insensitive' };
+  if (f.city) {
+    // As typed, and any town within the place it names (services/places):
+    // "Bangalore" finds Bengaluru's records, "Maharashtra" every town's
+    const city = cityNamesCondition(f.city);
+    if (city) where.city = city;
+  }
   if (f.functionalArea) where.functionalArea = f.functionalArea;
   if (f.state?.length) where.state = { in: f.state };
   if (f.changeType?.length) where.changeType = { in: f.changeType };

@@ -821,7 +821,7 @@ export default function TemplateComposeModal({
             }}
           />
           {sendLater && spec?.needsOtpCode && (
-            <p className="text-xs text-[var(--error)]">
+            <p className="text-error text-xs">
               A one-time code cannot be sent later: it would expire before it arrived. Send it now,
               or pick another template.
             </p>
@@ -922,7 +922,7 @@ export default function TemplateComposeModal({
                         <p className="truncate text-sm font-medium text-[var(--text)]">
                           {headerFileName}
                         </p>
-                        <p className="text-[11px] text-emerald-600">
+                        <p className="text-[11px] text-emerald-700">
                           {sendLater
                             ? 'Kept until the message goes out, then uploaded to WhatsApp'
                             : 'Uploaded — sent by media id, no public hosting needed'}

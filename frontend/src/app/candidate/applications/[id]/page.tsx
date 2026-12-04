@@ -211,7 +211,7 @@ export default function CandidateApplicationDetailPage() {
                 {isTerminal ? (
                   <div className="flex items-center gap-3 rounded-lg bg-[var(--bg-secondary)] p-4">
                     {app.status === 'REJECTED' ? (
-                      <XCircle className="h-5 w-5 text-[var(--error)]" />
+                      <XCircle className="text-error h-5 w-5" />
                     ) : (
                       <AlertCircle className="h-5 w-5 text-[var(--text-muted)]" />
                     )}
@@ -396,7 +396,7 @@ export default function CandidateApplicationDetailPage() {
             {app.status === 'REJECTED' && app.rejectionReason && (
               <Card>
                 <div className="p-6">
-                  <h3 className="mb-2 flex items-center gap-2 text-sm font-semibold text-[var(--error)]">
+                  <h3 className="text-error mb-2 flex items-center gap-2 text-sm font-semibold">
                     <XCircle className="h-4 w-4" />
                     Rejection Reason
                   </h3>

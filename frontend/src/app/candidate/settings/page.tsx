@@ -3,6 +3,9 @@
 import OtpInput from '@/components/auth/OtpInput';
 import BackupCodes from '@/components/auth/BackupCodes';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import MobileNumberSection from '@/components/settings/MobileNumberSection';
+import { CONTACT_SECTION_IDS } from '@/lib/contact-verification';
+import { useScrollIntoViewIfTargeted } from '@/hooks/use-scroll-into-view-if-targeted';
 import AnonymousProfileCard from '@/components/candidate/AnonymousProfileCard';
 import BrandIcon from '@/components/common/BrandIcon';
 import WhatsappOptInToggle from '@/components/common/WhatsappOptInToggle';
@@ -118,7 +121,7 @@ function AccountTab() {
   return (
     <div className="space-y-6">
       <ChangeEmailSection />
-      <MobileVerificationSection />
+      <MobileNumberSection />
       <WhatsAppVerificationSection />
       <ChangePasswordSection />
       <DangerZoneSection />
@@ -315,301 +318,10 @@ function ChangeEmailSection() {
   );
 }
 
-function MobileVerificationSection() {
-  const { user } = useAuth();
-  const otpConfig = useOtpConfig();
-  const [step, setStep] = useState<'idle' | 'change' | 'otp'>('idle');
-  const [mode, setMode] = useState<'verify' | 'change'>('verify');
-  const [mobileNumber, setMobileNumber] = useState('');
-  const [password, setPassword] = useState('');
-  const [otp, setOtp] = useState('');
-  const [isLoading, setIsLoading] = useState(false);
-  const [resendTimer, setResendTimer] = useState(0);
-  const [isResending, setIsResending] = useState(false);
-  const [errors, setErrors] = useState<Record<string, string>>({});
-
-  useEffect(() => {
-    if (resendTimer <= 0) return;
-    const interval = setInterval(() => setResendTimer((p) => p - 1), 1000);
-    return () => clearInterval(interval);
-  }, [resendTimer]);
-
-  // Verify existing unverified number
-  const handleSendOtp = async () => {
-    const number = mobileNumber || user?.mobileNumber;
-    if (!number) {
-      showToast.error('Please enter a mobile number');
-      return;
-    }
-    setIsLoading(true);
-    try {
-      await authService.resendMobileOtp({ mobileNumber: number });
-      showToast.success('OTP sent to your mobile number');
-      setMode('verify');
-      setStep('otp');
-      setResendTimer(otpConfig.RESEND_COOLDOWN);
-    } catch (err) {
-      const error = err as ApiError;
-      showToast.error(error.message || 'Failed to send OTP');
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  // Initiate mobile number change (with password)
-  const handleInitiateChange = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const newErrors: Record<string, string> = {};
-    if (!mobileNumber) newErrors.mobileNumber = 'New mobile number is required';
-    else if (mobileNumber === user?.mobileNumber)
-      newErrors.mobileNumber = 'New number must be different from current number';
-    if (!password) newErrors.password = 'Password is required';
-    setErrors(newErrors);
-    if (Object.keys(newErrors).length > 0) return;
-
-    setIsLoading(true);
-    try {
-      await authService.initiateChangeMobile({ newMobileNumber: mobileNumber, password });
-      showToast.success('Verification code sent to your new number');
-      setMode('change');
-      setStep('otp');
-      setResendTimer(otpConfig.RESEND_COOLDOWN);
-      setErrors({});
-    } catch (err) {
-      const error = err as ApiError;
-      showToast.error(error.message || 'Failed to initiate mobile change');
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const handleResend = async () => {
-    setIsResending(true);
-    try {
-      if (mode === 'change') {
-        await authService.resendChangeMobileOtp();
-      } else {
-        const number = mobileNumber || user?.mobileNumber;
-        if (!number) return;
-        await authService.resendMobileOtp({ mobileNumber: number });
-      }
-      showToast.success('New OTP sent!');
-      setResendTimer(otpConfig.RESEND_COOLDOWN);
-      setOtp('');
-    } catch (err) {
-      const error = err as ApiError;
-      showToast.error(error.message || 'Failed to resend OTP');
-    } finally {
-      setIsResending(false);
-    }
-  };
-
-  const handleVerify = async () => {
-    if (otp.length !== otpConfig.LENGTH) return;
-    setIsLoading(true);
-    try {
-      if (mode === 'change') {
-        await authService.confirmChangeMobile({ otp });
-        showToast.success('Mobile number changed successfully!');
-      } else {
-        await authService.verifyMobile({
-          mobileNumber: mobileNumber || user?.mobileNumber || '',
-          otp,
-        });
-        showToast.success('Mobile number verified successfully!');
-      }
-      setStep('idle');
-      setOtp('');
-      setMobileNumber('');
-      setPassword('');
-      window.location.reload();
-    } catch (err) {
-      const error = err as ApiError;
-      showToast.error(error.message || 'Invalid or expired OTP');
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const handleCancel = () => {
-    setStep('idle');
-    setOtp('');
-    setMobileNumber('');
-    setPassword('');
-    setErrors({});
-  };
-
-  const hasMobile = user?.mobileNumber;
-  const isVerified = user?.isMobileVerified;
-
-  return (
-    <Card variant="bordered">
-      <div className="mb-6 flex items-center gap-3">
-        <div className="bg-primary-light flex h-10 w-10 items-center justify-center rounded-lg">
-          <Phone className="text-primary h-5 w-5" />
-        </div>
-        <div>
-          <h2 className="text-lg font-semibold text-[var(--text)]">Phone Number</h2>
-          <p className="text-sm text-[var(--text-secondary)]">
-            Verify your phone number for SMS notifications and account recovery
-          </p>
-        </div>
-      </div>
-
-      {hasMobile && step !== 'change' && (
-        <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg bg-[var(--bg-secondary)] px-4 py-3">
-          <div className="flex-1">
-            <p className="text-sm text-[var(--text-muted)]">Current number</p>
-            <p className="text-sm font-medium text-[var(--text)]">{user.mobileNumber}</p>
-          </div>
-          {isVerified ? (
-            <span className="inline-flex items-center gap-1 rounded-full bg-[var(--success)]/10 px-3 py-1 text-xs font-medium text-[var(--success)]">
-              <CheckCircle className="h-3.5 w-3.5" /> Verified
-            </span>
-          ) : (
-            <span className="inline-flex items-center gap-1 rounded-full bg-[var(--warning)]/10 px-3 py-1 text-xs font-medium text-[var(--warning)]">
-              Not verified
-            </span>
-          )}
-        </div>
-      )}
-
-      {step === 'idle' && (
-        <div className="max-w-md space-y-4">
-          {!hasMobile && (
-            <PhoneInput
-              label="Mobile Number"
-              placeholder="9876xxxxxx"
-              value={mobileNumber}
-              onValueChange={setMobileNumber}
-            />
-          )}
-          <div className="flex gap-3 pt-1">
-            {!isVerified && (
-              <Button
-                isLoading={isLoading}
-                onClick={handleSendOtp}
-                disabled={!hasMobile && !mobileNumber}
-                tooltip="Send verification code to your phone"
-              >
-                {hasMobile ? 'Verify Phone Number' : 'Add & Verify'}
-              </Button>
-            )}
-            {hasMobile && (
-              <Button
-                variant={isVerified ? 'primary' : 'outline'}
-                onClick={() => {
-                  setStep('change');
-                  setMobileNumber('');
-                  setPassword('');
-                  setErrors({});
-                }}
-                tooltip="Change your phone number"
-              >
-                Change Number
-              </Button>
-            )}
-          </div>
-        </div>
-      )}
-
-      {step === 'change' && (
-        <form onSubmit={handleInitiateChange} className="max-w-md space-y-4">
-          <PhoneInput
-            label="New Mobile Number"
-            placeholder="9876xxxxxx"
-            value={mobileNumber}
-            onValueChange={setMobileNumber}
-            error={errors.mobileNumber}
-            required
-          />
-          <Input
-            label="Current Password"
-            type="password"
-            placeholder="Enter your password to confirm"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            error={errors.password}
-            leftIcon={<Lock className="h-4 w-4" />}
-            required
-          />
-          <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3">
-            <p className="text-sm text-amber-800">
-              {user?.whatsappNumber
-                ? "Your separate WhatsApp number won't be affected by this change."
-                : 'WhatsApp verification will be reset when you change your mobile number.'}
-            </p>
-          </div>
-          <div className="flex gap-3 pt-2">
-            <Button type="submit" isLoading={isLoading} tooltip="Submit number change request">
-              Change Number
-            </Button>
-            <Button variant="outline" onClick={handleCancel} tooltip="Cancel number change">
-              Cancel
-            </Button>
-          </div>
-        </form>
-      )}
-
-      {step === 'otp' && (
-        <div className="max-w-md space-y-4">
-          <div className="rounded-lg bg-[var(--bg-secondary)] px-4 py-3">
-            <p className="text-sm text-[var(--text-secondary)]">
-              Enter the verification code sent to{' '}
-              {mode === 'change' ? (
-                <span className="font-medium text-[var(--text)]">{mobileNumber}</span>
-              ) : (
-                'your phone'
-              )}
-              .
-            </p>
-          </div>
-          <OtpInput
-            value={otp}
-            onChange={setOtp}
-            length={otpConfig.LENGTH}
-            onComplete={handleVerify}
-          />
-          <div className="text-center">
-            <p className="text-sm text-[var(--text-muted)]">
-              Didn&apos;t receive the code?{' '}
-              {resendTimer > 0 ? (
-                <span className="text-[var(--text-secondary)]">Resend in {resendTimer}s</span>
-              ) : (
-                <Tooltip content="Resend verification code to your phone">
-                  <button
-                    type="button"
-                    onClick={handleResend}
-                    disabled={isResending}
-                    className="text-primary cursor-pointer font-medium hover:underline disabled:opacity-50"
-                  >
-                    {isResending ? 'Sending...' : 'Resend Code'}
-                  </button>
-                </Tooltip>
-              )}
-            </p>
-          </div>
-          <div className="flex gap-3 pt-1">
-            <Button
-              isLoading={isLoading}
-              onClick={handleVerify}
-              disabled={otp.length !== otpConfig.LENGTH}
-              tooltip="Verify your phone number"
-            >
-              Verify
-            </Button>
-            <Button variant="outline" onClick={handleCancel} tooltip="Cancel verification">
-              Cancel
-            </Button>
-          </div>
-        </div>
-      )}
-    </Card>
-  );
-}
-
 function WhatsAppVerificationSection() {
   const { user } = useAuth();
+  // The dashboard banner and the day-after-sign-up notice link here
+  useScrollIntoViewIfTargeted(CONTACT_SECTION_IDS.whatsapp);
   const otpConfig = useOtpConfig();
   const [step, setStep] = useState<'idle' | 'otp' | 'change'>('idle');
   const [otp, setOtp] = useState('');
@@ -751,7 +463,7 @@ function WhatsAppVerificationSection() {
   };
 
   return (
-    <Card variant="bordered">
+    <Card variant="bordered" id={CONTACT_SECTION_IDS.whatsapp} className="scroll-mt-24">
       <div className="mb-6 flex items-center gap-3">
         <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-green-100">
           <BrandIcon name="whatsapp" className="h-5 w-5 text-green-600" />
@@ -778,7 +490,7 @@ function WhatsAppVerificationSection() {
                 )}
               </p>
             </div>
-            <span className="inline-flex items-center gap-1 rounded-full bg-[var(--success)]/10 px-3 py-1 text-xs font-medium text-[var(--success)]">
+            <span className="text-success inline-flex items-center gap-1 rounded-full bg-[var(--success)]/10 px-3 py-1 text-xs font-medium">
               <CheckCircle className="h-3.5 w-3.5" /> Verified
             </span>
           </div>
@@ -817,7 +529,7 @@ function WhatsAppVerificationSection() {
                 type="button"
                 onClick={() => setShowRemoveWhatsappConfirm(true)}
                 disabled={isLoading}
-                className="cursor-pointer text-sm font-medium text-[var(--error)] hover:underline disabled:opacity-50"
+                className="text-error cursor-pointer text-sm font-medium hover:underline disabled:opacity-50"
               >
                 Remove WhatsApp verification
               </button>
@@ -1179,10 +891,10 @@ function DangerZoneSection() {
       <Card variant="bordered" className="border-opacity-30 border-[var(--error)]">
         <div className="mb-4 flex items-center gap-3">
           <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-[var(--error-light)]">
-            <Trash2 className="h-5 w-5 text-[var(--error)]" />
+            <Trash2 className="text-error h-5 w-5" />
           </div>
           <div>
-            <h2 className="text-lg font-semibold text-[var(--error)]">Danger Zone</h2>
+            <h2 className="text-error text-lg font-semibold">Danger Zone</h2>
             <p className="text-sm text-[var(--text-secondary)]">
               Irreversible and destructive actions
             </p>
@@ -1245,9 +957,9 @@ function DangerZoneSection() {
       >
         <div className="space-y-4">
           <p className="text-sm text-[var(--text-secondary)]">
-            This action is <strong className="text-[var(--error)]">permanent</strong> and cannot be
-            undone. All your data, including your profile, applications, and saved jobs will be
-            permanently deleted.
+            This action is <strong className="text-error">permanent</strong> and cannot be undone.
+            All your data, including your profile, applications, and saved jobs will be permanently
+            deleted.
           </p>
           <Input
             label='Type "DELETE" to confirm'
@@ -1464,8 +1176,8 @@ function MfaSection({ mfaEnabled }: { mfaEnabled: boolean }) {
         {mfaEnabled && (
           <>
             <div className="mt-3 flex items-center gap-2 rounded-lg bg-[var(--success)]/10 px-4 py-2">
-              <Shield className="h-4 w-4 text-[var(--success)]" />
-              <span className="text-sm text-[var(--success)]">
+              <Shield className="text-success h-4 w-4" />
+              <span className="text-success text-sm">
                 Your account is protected with two-factor authentication
               </span>
             </div>
@@ -2009,7 +1721,7 @@ function ActiveSessionsSection() {
                         {session.deviceInfo || 'Unknown Device'}
                       </p>
                       {session.isCurrent && (
-                        <span className="rounded-full bg-[var(--success)]/10 px-2 py-0.5 text-xs font-medium text-[var(--success)]">
+                        <span className="text-success rounded-full bg-[var(--success)]/10 px-2 py-0.5 text-xs font-medium">
                           Current
                         </span>
                       )}
@@ -2026,7 +1738,7 @@ function ActiveSessionsSection() {
                     size="sm"
                     isLoading={revokingId === session.id}
                     onClick={() => setConfirmRevokeId(session.id)}
-                    className="text-[var(--error)] hover:bg-[var(--error-light)] hover:text-[var(--error)]"
+                    className="text-error hover:text-error hover:bg-[var(--error-light)]"
                     tooltip="Sign out this device"
                   >
                     Revoke
@@ -2140,7 +1852,8 @@ function NotificationsTab() {
     {
       key: 'whatsappNotifications' as const,
       label: 'WhatsApp Notifications',
-      description: 'Receive notifications through WhatsApp messaging',
+      description:
+        'Your job alerts and application updates on WhatsApp too. Off: only messages about your account and its security come by WhatsApp. Needs "WhatsApp messages from Hire Adda" below to be on',
       icon: <BrandIcon name="whatsapp" className="h-5 w-5" />,
     },
     {

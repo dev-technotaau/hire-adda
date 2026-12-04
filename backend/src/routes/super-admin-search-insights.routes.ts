@@ -51,6 +51,13 @@ router.get(
   cache({ ttl: 120 }),
   ctrl.patterns
 );
+// How well the place search reads places (3 Dec 2026, services/places)
+router.get(
+  '/places',
+  validate({ query: searchInsightsQuerySchema }),
+  cache({ ttl: 300 }),
+  ctrl.places
+);
 router.get('/engine', cache({ ttl: 60 }), ctrl.engine);
 
 export default router;

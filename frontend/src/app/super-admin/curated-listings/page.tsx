@@ -748,7 +748,7 @@ function CuratedFormModal({ initial, isEdit, onClose, onSubmit, submitting }: Fo
             }}
             placeholder='{ "functionalArea": ["IT_SOFTWARE", "IT_HARDWARE"] }'
           />
-          {presetError && <p className="mt-1 text-xs text-[var(--error)]">{presetError}</p>}
+          {presetError && <p className="text-error mt-1 text-xs">{presetError}</p>}
           <p className="mt-1 text-xs text-[var(--text-muted)]">
             What the page shows, and what its count on any card says. Jobs: functionalArea, titles
             (whole words in a job title), anyOf, titlesNot, experienceLevel, workMode, jobType and

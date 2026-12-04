@@ -85,7 +85,7 @@ export default function BotOptOutForm() {
   if (sentTo) {
     return (
       <div className="flex items-start gap-3 rounded-xl border border-[var(--border)] bg-[var(--bg-secondary)] p-5">
-        <MailCheck className="mt-0.5 h-6 w-6 shrink-0 text-[var(--success)]" />
+        <MailCheck className="text-success mt-0.5 h-6 w-6 shrink-0" />
         <div className="space-y-1 text-sm text-[var(--text-secondary)]">
           <p className="font-semibold text-[var(--text)]">Check your inbox</p>
           <p>

@@ -255,3 +255,109 @@ describe('the reading', () => {
     expect(r.evidence.every((e) => e.text.length <= 162)).toBe(true);
   });
 });
+
+describe('labelled lines (D7, 28 Nov 2026)', () => {
+  it('reads the lines Indian job sites end with', () => {
+    const r = read(
+      [
+        'Build payment APIs.',
+        'Role: Back End Developer',
+        'Industry Type: IT Services & Consulting',
+        'Department: Engineering - Software & QA',
+        'Employment Type: Full Time, Permanent',
+        'Role Category: Software Development',
+      ].join('\n')
+    );
+    expect(r.labelled).toEqual({
+      role: 'Back End Developer',
+      industry: 'IT Services & Consulting',
+      department: 'Engineering - Software & QA',
+      roleCategory: 'Software Development',
+      employmentType: 'FULL_TIME',
+    });
+    expect(r.evidence.find((e) => e.field === 'role')?.text).toBe('Role: Back End Developer');
+    expect(readingIsEmpty(r)).toBe(false);
+  });
+
+  it('reads several on one line when the breaks were lost', () => {
+    const r = read('Role: Accountant Industry Type: Banking Department: Finance & Accounting');
+    expect(r.labelled.role).toBe('Accountant');
+    expect(r.labelled.industry).toBe('Banking');
+    expect(r.labelled.department).toBe('Finance & Accounting');
+  });
+
+  it('reads an employment type as a job type', () => {
+    expect(read('Employment Type: Full Time, Temporary/Contractual').labelled.employmentType).toBe(
+      'CONTRACT'
+    );
+    expect(read('Employment Type: Part Time').labelled.employmentType).toBe('PART_TIME');
+    expect(read('Job Type: Internship').labelled.employmentType).toBe('INTERNSHIP');
+    expect(read('Employment Type: Whatever').labelled.employmentType).toBeNull();
+  });
+
+  it('leaves sentences, labels mid-line and empty values alone', () => {
+    const r = read(
+      [
+        'Role: As a member of our team you will own the payments platform end to end and more',
+        'In this role: you will build things',
+        'Department: N/A',
+        'Industry:',
+      ].join('\n')
+    );
+    expect(r.labelled).toEqual({
+      role: null,
+      industry: null,
+      department: null,
+      roleCategory: null,
+      employmentType: null,
+    });
+  });
+});
+
+describe('what the job offers (D7, 28 Nov 2026)', () => {
+  it('reads a benefits part, under its heading or after its colon', () => {
+    expect(
+      read(
+        ['About us', 'We build things.', 'Benefits', 'Mediclaim', 'PF, ESI', 'Gratuity'].join('\n')
+      ).benefits
+    ).toEqual(['health_insurance', 'pf', 'esi', 'gratuity']);
+    expect(read('What we offer: Free meals, cab facility and a joining bonus').benefits).toEqual([
+      'free_meals',
+      'cab_pickup_drop',
+      'joining_bonus',
+    ]);
+  });
+
+  it('stops at the next heading or labelled line', () => {
+    const r = read(
+      ['Perks:', 'Free meals', 'Requirements:', 'Health insurance sales experience'].join('\n')
+    );
+    expect(r.benefits).toEqual(['free_meals']);
+    const labelled = read(['Benefits:', 'Paid leave', 'Role: Gratuity Officer'].join('\n'));
+    expect(labelled.benefits).toEqual(['paid_leave']);
+  });
+
+  it('never reads the rest of the description, or an HR job’s duties', () => {
+    expect(read('Sell health insurance, PF advisory and term life insurance.').benefits).toEqual(
+      []
+    );
+    expect(
+      read('Benefits administration: health insurance, PF and gratuity for 2,000 staff').benefits
+    ).toEqual([]);
+  });
+
+  it('reads the source’s own benefits text', () => {
+    const r = readRequirements({
+      title: 'Driver',
+      description: 'Drive the company van.',
+      benefits: 'Accommodation provided. Food allowance.',
+      now: NOW,
+    });
+    expect(r.benefits).toEqual(['accommodation', 'meal_allowance']);
+    expect(r.evidence.some((e) => e.field === 'benefits')).toBe(true);
+  });
+
+  it('never a work mode', () => {
+    expect(read('Benefits: Work from home, hybrid, PF').benefits).toEqual(['pf']);
+  });
+});

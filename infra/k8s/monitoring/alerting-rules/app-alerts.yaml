@@ -753,7 +753,7 @@ spec:
             team: backend
           annotations:
             summary: 'More than 20% of {{ $labels.kind }} jobs are failing'
-            description: '{{ $value | humanizePercentage }} of {{ $labels.kind }} jobs failed or timed out in the last 15 minutes: candidates may not get their resume PDF, or invoices are not being drawn.'
+            description: '{{ $value | humanizePercentage }} of {{ $labels.kind }} jobs failed or timed out in the last 15 minutes: candidates may not get their resume PDF, or invoices or community share pictures are not being drawn.'
             runbook_url: 'https://github.com/dev-technotaau/hire-adda/blob/main/infra/runbooks/alerts.md#pdfjobsfailing'
 
         # Refused before starting: the server's limit (2 PDFs at once, 20

@@ -20,8 +20,8 @@
  * rows already on the current key are skipped.
  *
  * Hire Adda: every column encrypted with the field key, not just the WhatsApp
- * ones — staff MFA secrets, mail account passwords, webhook signing secrets,
- * ingest and ATS credentials and the Meta Conversions API token included. A
+ * ones — MFA secrets and backup codes, mail account passwords, webhook signing
+ * secrets, ingest and ATS credentials and the Meta Conversions API token. A
  * column left out here becomes unreadable the day the old key is dropped. (The
  * refresh-token grace copies in Redis live for seconds and are not rewritten.)
  */
@@ -146,6 +146,64 @@ function walkColumn<Row extends { id: string }>(
   );
 }
 
+/**
+ * Two-factor backup codes: a list on each account, rewritten together, and
+ * only while it's as it was read, so a code used meanwhile stays used.
+ */
+async function walkBackupCodes(dryRun: boolean): Promise<Tally> {
+  const tally: Tally = { scanned: 0, rewritten: 0, alreadyCurrent: 0, adopted: 0, failures: [] };
+  let cursor: string | undefined;
+
+  for (;;) {
+    const rows = await prisma.user.findMany({
+      ...pageArgs(cursor),
+      where: { mfaBackupCodes: { isEmpty: false } },
+      select: { id: true, mfaBackupCodes: true },
+    });
+    if (rows.length === 0) break;
+    cursor = rows[rows.length - 1].id;
+
+    for (const row of rows) {
+      const next = [...row.mfaBackupCodes];
+      let changed = 0;
+      let adopted = 0;
+      row.mfaBackupCodes.forEach((stored, i) => {
+        tally.scanned++;
+        const action = plan(stored, false);
+        if (action.kind === 'skip') tally.alreadyCurrent++;
+        else if (action.kind === 'fail') {
+          tally.failures.push({ id: row.id, reason: action.reason });
+        } else {
+          next[i] = action.value;
+          changed++;
+          if (action.wasPlaintext) adopted++;
+        }
+      });
+      if (changed === 0) continue;
+
+      if (!dryRun) {
+        const { count } = await prisma.user.updateMany({
+          where: { id: row.id, mfaBackupCodes: { equals: row.mfaBackupCodes } },
+          data: { mfaBackupCodes: next },
+        });
+        if (count !== 1) {
+          tally.failures.push({
+            id: row.id,
+            reason: 'not an unreadable value: the codes changed meanwhile, so run this again',
+          });
+          continue;
+        }
+      }
+      tally.rewritten += changed;
+      tally.adopted += adopted;
+    }
+
+    if (rows.length < BATCH_SIZE) break;
+  }
+
+  return tally;
+}
+
 async function main(): Promise<number> {
   const dryRun = process.argv.includes('--dry-run');
 
@@ -178,6 +236,7 @@ async function main(): Promise<number> {
         o
       ),
     ],
+    ['User.mfaBackupCodes', await walkBackupCodes(dryRun)],
     [
       'EmailAccount.imapPassEnc',
       await walkColumn(

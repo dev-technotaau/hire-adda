@@ -21,6 +21,7 @@ import {
   EDUCATION_LEVEL_LABELS,
   EXPERIENCE_LEVEL_LABELS,
   GENDER_PREFERENCE_LABELS,
+  JOB_TYPE_LABELS,
   NOTICE_PERIOD_PREFERENCE_LABELS,
   SPECIFIC_DEGREE_LABELS,
 } from '@/constants/enums';
@@ -118,8 +119,16 @@ export function JobFactsCard({ job }: { job: Job }) {
     .join(', ');
   const rows: Array<[string, ReactNode]> = (
     [
-      ['Industry', job.industry],
+      // As the big Indian job sites name them (28 Nov 2026)
+      ['Role', job.role?.trim() || null],
+      ['Industry type', job.industry],
       ['Department', job.department],
+      [
+        'Employment type',
+        job.external && job.external.jobTypeKnown === false
+          ? null
+          : label(JOB_TYPE_LABELS, job.type),
+      ],
       ['Role category', job.roleCategory],
       ['Experience level', label(EXPERIENCE_LEVEL_LABELS, job.experienceLevel)],
       ['Education', label(EDUCATION_LEVEL_LABELS, job.educationRequired)],

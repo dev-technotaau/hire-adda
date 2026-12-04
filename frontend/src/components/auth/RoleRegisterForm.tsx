@@ -57,11 +57,11 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { safeRedirectPath } from '@/lib/safe-redirect';
+import { safeRedirectPath, withRedirect } from '@/lib/safe-redirect';
 import { analytics } from '@/lib/analytics/track';
 import { errorCodeOf, formFailed, formSucceeded, useFunnelStep } from '@/lib/analytics/funnel';
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useForm } from 'react-hook-form';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useForm, useWatch } from 'react-hook-form';
 import { useQuery } from '@tanstack/react-query';
 import { PRIVATE } from '@/lib/analytics/privacy';
 
@@ -163,8 +163,9 @@ export default function RoleRegisterForm({
 
   const {
     register,
+    control,
     formState: { errors },
-    watch,
+    getValues,
     trigger,
     setValue,
   } = useForm<RegisterFormData>({
@@ -194,7 +195,13 @@ export default function RoleRegisterForm({
     setValue('companyName', invitation.company.name, { shouldValidate: true });
   }, [inviteOpen, invitation, setValue]);
 
-  const password = watch('password');
+  // What the form shows of its fields, as subscriptions, never `watch()` while
+  // drawing: React Compiler may keep a `watch()` result from the first draw
+  // (3 Dec 2026). Handlers read the values as they are (getValues).
+  const [password, mobileNumber, companyName, email] = useWatch({
+    control,
+    name: ['password', 'mobileNumber', 'companyName', 'email'],
+  });
 
   // Resend cooldown timer
   useEffect(() => {
@@ -205,66 +212,89 @@ export default function RoleRegisterForm({
     return () => clearInterval(interval);
   }, [resendTimer]);
 
-  const handleOtpVerify = useCallback(async () => {
-    if (otp.length !== otpConfig.LENGTH) return;
-    setIsVerifying(true);
-    try {
-      const res = await authService.verifyEmail({ token: otp });
-      showToast.success('Email verified! Taking you to your dashboard...');
-      setStep('success');
+  // A code works once, and it's sent as its last digit is typed: never again by
+  // a click on the button at the same moment
+  const codeSent = useRef(false);
 
-      // Tokens are set as httpOnly cookies by the BFF — just store user
-      const verifiedUser = res.data.user;
-      // Conversion: the sign-up confirmed (the API records it too, same key)
-      formSucceeded(funnel);
-      analytics.track(
-        { name: 'email_verified', props: { role: verifiedUser.role } },
-        { dedupeKey: `email_verified:${verifiedUser.id}` },
-      );
-      storeLogin(verifiedUser);
-      broadcastLogin(verifiedUser);
-      const userRole = verifiedUser.role as Role;
-      // Honor `?redirect=...` so flows like team-invite acceptance
-      // (`/team/accept?token=`) auto-resume after signup. Default to the
-      // role's dashboard when no redirect is specified.
-      // A page on this site only ("//evil.com" also starts with "/").
-      // An employer who asked to join a company waits for its answer there.
-      // Joined by invitation: its page confirms the seat and opens the dashboard.
-      const target =
-        safeRedirectPath(searchParams.get('redirect')) ??
-        (inviteOpen
-          ? `/team/accept?token=${encodeURIComponent(inviteToken)}`
-          : intent === 'JOIN'
-            ? ROUTES.EMPLOYER.JOIN_REQUEST
-            : ROLE_DASHBOARDS[userRole]);
-      setTimeout(() => {
-        router.push(target);
-      }, 1500);
-    } catch (err) {
-      const error = err as ApiError;
-      formFailed(funnel, errorCodeOf(err), { step: 'verify' });
-      showToast.error(error.message || 'Invalid or expired verification code.');
-    } finally {
-      setIsVerifying(false);
-    }
-  }, [
-    otp,
-    otpConfig.LENGTH,
-    storeLogin,
-    router,
-    searchParams,
-    intent,
-    inviteOpen,
-    inviteToken,
-    funnel,
-  ]);
+  // The code box passes the code: this render's state lacks its last digit
+  const handleOtpVerify = useCallback(
+    async (typed?: string) => {
+      const code = typeof typed === 'string' ? typed : otp;
+      if (code.length !== otpConfig.LENGTH || codeSent.current) return;
+      codeSent.current = true;
+      setIsVerifying(true);
+      try {
+        // With whose code it is: a code alone doesn't say
+        const res = await authService.verifyEmail({
+          token: code,
+          email: getValues('email').trim(),
+        });
+        const verifiedUser = res.data.user;
+        // Confirmed, but not signed in (it isn't a new account): they sign in
+        if (!verifiedUser) {
+          formSucceeded(funnel);
+          showToast.success('Email verified! Please sign in.');
+          router.push(ROUTES.AUTH.LOGIN);
+          return;
+        }
+        showToast.success('Email verified! Taking you to your dashboard...');
+        setStep('success');
+
+        // Tokens are set as httpOnly cookies by the BFF — just store user
+        // Conversion: the sign-up confirmed (the API records it too, same key)
+        formSucceeded(funnel);
+        analytics.track(
+          { name: 'email_verified', props: { role: verifiedUser.role } },
+          { dedupeKey: `email_verified:${verifiedUser.id}` },
+        );
+        storeLogin(verifiedUser);
+        broadcastLogin(verifiedUser);
+        const userRole = verifiedUser.role as Role;
+        // Honor `?redirect=...` so flows like team-invite acceptance
+        // (`/team/accept?token=`) auto-resume after signup. Default to the
+        // role's dashboard when no redirect is specified.
+        // A page on this site only ("//evil.com" also starts with "/").
+        // An employer who asked to join a company waits for its answer there.
+        // Joined by invitation: its page confirms the seat and opens the dashboard.
+        const target =
+          safeRedirectPath(searchParams.get('redirect')) ??
+          (inviteOpen
+            ? `/team/accept?token=${encodeURIComponent(inviteToken)}`
+            : intent === 'JOIN'
+              ? ROUTES.EMPLOYER.JOIN_REQUEST
+              : ROLE_DASHBOARDS[userRole]);
+        setTimeout(() => {
+          router.push(target);
+        }, 1500);
+      } catch (err) {
+        const error = err as ApiError;
+        codeSent.current = false;
+        formFailed(funnel, errorCodeOf(err), { step: 'verify' });
+        showToast.error(error.message || 'Invalid or expired verification code.');
+      } finally {
+        setIsVerifying(false);
+      }
+    },
+    [
+      otp,
+      otpConfig.LENGTH,
+      getValues,
+      storeLogin,
+      router,
+      searchParams,
+      intent,
+      inviteOpen,
+      inviteToken,
+      funnel,
+    ],
+  );
 
   const handleResendOtp = async () => {
-    const email = watch('email');
-    if (!email) return;
+    const address = getValues('email');
+    if (!address) return;
     setIsResending(true);
     try {
-      await authService.resendEmailVerification(email);
+      await authService.resendEmailVerification(address);
       showToast.success('Verification code resent!');
       setResendTimer(otpConfig.RESEND_COOLDOWN);
       setOtp('');
@@ -292,8 +322,8 @@ export default function RoleRegisterForm({
     setCheckingCompany(true);
     try {
       const result = await companyIdentityService.check({
-        companyName: watch('companyName') ?? '',
-        email: watch('email'),
+        companyName: getValues('companyName') ?? '',
+        email: getValues('email'),
       });
       setIdentity(result);
       setJoinTarget(null);
@@ -345,7 +375,7 @@ export default function RoleRegisterForm({
   const handlePasswordNext = async () => {
     const valid = await trigger(['password', 'confirmPassword', 'acceptTerms']);
     if (valid) {
-      onSubmit(watch());
+      onSubmit(getValues());
     } else {
       formFailed(funnel, 'VALIDATION', { step: 'password' });
     }
@@ -488,7 +518,7 @@ export default function RoleRegisterForm({
                       shown === s
                         ? 'bg-primary text-white'
                         : currentIdx > i
-                          ? 'bg-success text-white'
+                          ? 'bg-success-dark text-white'
                           : 'bg-[var(--bg-tertiary)] text-[var(--text-muted)]',
                     )}
                   >
@@ -602,7 +632,7 @@ export default function RoleRegisterForm({
                   placeholder="9876xxxxxx"
                   error={errors.mobileNumber?.message}
                   helperText="Optional, for OTP verification"
-                  value={watch('mobileNumber')}
+                  value={mobileNumber}
                   onValueChange={(val) => setValue('mobileNumber', val)}
                 />
 
@@ -716,7 +746,7 @@ export default function RoleRegisterForm({
                       )}
                     </p>
                     <Button type="button" fullWidth onClick={continueAsNewCompany}>
-                      Register {watch('companyName') || 'my company'} and link the page
+                      Register {companyName || 'my company'} and link the page
                     </Button>
                   </div>
                 ) : (
@@ -752,7 +782,7 @@ export default function RoleRegisterForm({
                       disabled={identity.decision === 'CONFIRM' && !confirmCovered}
                       onClick={continueAsNewCompany}
                     >
-                      Register {watch('companyName') || 'my company'} as a new company
+                      Register {companyName || 'my company'} as a new company
                     </Button>
                   </div>
                 )}
@@ -892,7 +922,7 @@ export default function RoleRegisterForm({
                   <p className="mt-2 text-sm text-[var(--text-secondary)]">
                     Enter the 6-digit code we sent to{' '}
                     <span className="font-medium text-[var(--text)]" {...PRIVATE}>
-                      {watch('email')}
+                      {email}
                     </span>
                   </p>
                 </div>
@@ -980,7 +1010,7 @@ export default function RoleRegisterForm({
               Already have an account?{' '}
               <Tooltip content="Sign in to your existing account" inline>
                 <Link
-                  href={LOGIN_HREF[role]}
+                  href={withRedirect(LOGIN_HREF[role], searchParams.get('redirect'))}
                   className="text-primary hover:text-primary-hover font-medium"
                 >
                   Sign In

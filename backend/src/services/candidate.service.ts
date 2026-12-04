@@ -1,7 +1,7 @@
 import { prisma } from '../config/prisma';
 import logger from '../config/logger';
 import { AppError } from '../middleware/error';
-import { CandidateProfileVisibility, type CandidateProfile } from '@prisma/client';
+import { CandidateProfileVisibility, type CandidateProfile, type Prisma } from '@prisma/client';
 import { uploadImage, uploadOptions, deleteImage, extractPublicId } from '../config/cloudinary';
 import { searchService } from './search.service';
 import { PAGINATION } from '@/constants';
@@ -37,11 +37,28 @@ import {
   type CandidateMatchFilters,
 } from '../matching/engine';
 import type { HiringPriority } from '../matching/hiring-priorities';
+import { placeNamesOf, placeStatesOf } from './places/db';
 
 /** How many of a search's results are ordered by fit for a job (5 pages of 20). */
 const RANK_WINDOW = 100;
 /** The results the CV search's match filters read (20 Nov 2026). */
 const FILTER_WINDOW = 200;
+
+/**
+ * The account fields a candidate's profile comes with. Never `user: true`:
+ * until 30 Nov 2026 saving a profile answered with the whole account, its
+ * password hash, two-factor secret and code hashes included.
+ */
+const PROFILE_USER = {
+  select: {
+    id: true,
+    email: true,
+    firstName: true,
+    lastName: true,
+    role: true,
+    avatar: true,
+  },
+} satisfies Prisma.UserDefaultArgs;
 
 export class CandidateService {
   /**
@@ -50,18 +67,7 @@ export class CandidateService {
   async getProfile(userId: string) {
     const profile = await prisma.candidateProfile.findUnique({
       where: { userId },
-      include: {
-        user: {
-          select: {
-            id: true,
-            email: true,
-            firstName: true,
-            lastName: true,
-            role: true,
-            avatar: true,
-          },
-        },
-      },
+      include: { user: PROFILE_USER },
     });
 
     if (!profile) {
@@ -130,7 +136,7 @@ export class CandidateService {
         })(),
         ...onboardingStamp,
       },
-      include: { user: true },
+      include: { user: PROFILE_USER },
     });
 
     // The stored score, refreshed (services/profile-completeness.ts: version 2
@@ -215,7 +221,7 @@ export class CandidateService {
         resumeMimeType: file.mimetype,
         resumeUploadedAt: new Date(),
       },
-      include: { user: true },
+      include: { user: PROFILE_USER },
     });
 
     // The old file goes, unless an application was sent with it
@@ -267,7 +273,7 @@ export class CandidateService {
         update: {
           profileImage: uploadResult.secure_url,
         },
-        include: { user: true },
+        include: { user: PROFILE_USER },
       }),
       prisma.user.update({
         where: { id: userId },
@@ -404,7 +410,7 @@ export class CandidateService {
     const profile = await prisma.candidateProfile.update({
       where: { userId },
       data: updateData,
-      include: { user: true },
+      include: { user: PROFILE_USER },
     });
     if (releasedFromVersion && existing.generatedResumeUrl) {
       await prisma.resumeDesign.updateMany({
@@ -872,6 +878,8 @@ export class CandidateService {
               : undefined,
           // Found nothing: what the words find with none of the filters
           wordsAlone,
+          // What the location box was read as, and the anywhere-in-India count
+          ...(searched.places ? { places: searched.places } : {}),
         };
       } catch (error) {
         logger.warn('Elasticsearch candidate search failed, falling back to DB', error);
@@ -921,13 +929,54 @@ export class CandidateService {
           where.OR = scopeMap[scope] || scopeMap.all;
         }
       }
-      if (filters.location) {
-        where.currentLocation = { contains: filters.location, mode: 'insensitive' };
+      // While search is down: each place as typed, and any town within it,
+      // where they live or would work (services/places, as the search reads
+      // it); India or "Anywhere" narrows nothing
+      const placeEntries = (value: unknown): string[] =>
+        (Array.isArray(value) ? value : [value])
+          .flatMap((v) => String(v ?? '').split('|'))
+          .map((v) => v.trim())
+          .filter(Boolean);
+      const wanted = placeEntries(filters.location);
+      if (wanted.length > 0 && !wanted.some((entry) => placeNamesOf(entry, 1) === null)) {
+        where.AND = [
+          ...(Array.isArray(where.AND) ? where.AND : where.AND ? [where.AND] : []),
+          {
+            OR: wanted.flatMap((entry) => {
+              const names = placeNamesOf(entry, 300) ?? [];
+              return [
+                { currentLocation: { contains: entry, mode: 'insensitive' as const } },
+                { city: { contains: entry, mode: 'insensitive' as const } },
+                ...(names.length > 0
+                  ? [{ city: { in: names, mode: 'insensitive' as const } }]
+                  : []),
+                ...placeStatesOf(entry).map((state) => ({
+                  state: { equals: state, mode: 'insensitive' as const },
+                })),
+                ...names
+                  .slice(0, 30)
+                  .map((name) => ({
+                    currentLocation: { contains: name, mode: 'insensitive' as const },
+                  })),
+                { preferredLocations: { hasSome: [entry, ...names.slice(0, 300)] } },
+              ];
+            }),
+          },
+        ];
       }
-      if (filters.excludeLocation && filters.excludeLocation.length > 0) {
-        const locNots = filters.excludeLocation.map((loc: string) => ({
-          currentLocation: { contains: loc, mode: 'insensitive' as const },
-        }));
+      const excluded = placeEntries(filters.excludeLocation);
+      if (excluded.length > 0) {
+        // Everyone living anywhere in the place ("Maharashtra": every town in it)
+        const locNots = excluded.flatMap((entry) => {
+          const names = placeNamesOf(entry, 300) ?? [];
+          return [
+            { currentLocation: { contains: entry, mode: 'insensitive' as const } },
+            ...(names.length > 0 ? [{ city: { in: names, mode: 'insensitive' as const } }] : []),
+            ...placeStatesOf(entry).map((state) => ({
+              state: { equals: state, mode: 'insensitive' as const },
+            })),
+          ];
+        });
         where.NOT = [...(where.NOT || []), ...locNots];
       }
       if (filters.experienceMin) {
@@ -1796,6 +1845,9 @@ async function shapeProfileForViewer(
           dob: null,
           maritalStatus: null,
           category: null,
+          // The benefits that matter to them (28 Nov 2026): they can tell
+          // what an employer must not weigh (maternity, fertility support)
+          preferredBenefits: [],
           experience: withoutPastPay(profile.experience),
           additionalResumes: withoutFileLinks(profile.additionalResumes),
         }

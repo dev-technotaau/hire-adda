@@ -24,6 +24,7 @@ import type {
   UnopenedQuery,
 } from '@/types/search-insights';
 import { searchFiltersLabel } from '@/lib/search-filters-label';
+import { placesText } from '@/lib/places';
 import { Panel, SURFACE_LABEL } from './Overview';
 
 const fmtWhen = (iso: string) =>
@@ -78,7 +79,9 @@ function searchAsRun(row: SearchFiltersShown & { query: string; location: string
   return (
     <div>
       {queryCell(row.query)}
-      {row.location && <p className="text-xs text-[var(--text-muted)]">in {row.location}</p>}
+      {row.location && (
+        <p className="text-xs text-[var(--text-muted)]">in {whereText(row.location)}</p>
+      )}
       {filters ? (
         <p className="text-xs break-words text-[var(--text-secondary)]">with {filters}</p>
       ) : (
@@ -91,9 +94,12 @@ function searchAsRun(row: SearchFiltersShown & { query: string; location: string
   );
 }
 
+/** A search's places as words: "Pune or Mumbai", never the "|" of the address */
+const whereText = (location: string) => placesText(location, null, ' or ');
+
 /** A row's search for sorting and the CSV: words, place and filters in one line. */
 const searchText = (row: SearchFiltersShown & { query: string; location: string | null }) =>
-  [row.query, row.location ? `in ${row.location}` : '', filtersText(row)]
+  [row.query, row.location ? `in ${whereText(row.location)}` : '', filtersText(row)]
     .filter(Boolean)
     .join(' · ');
 
@@ -245,11 +251,7 @@ const notFoundColumns: DataTableColumn<NotFoundQuery>[] = [
     header: 'Still nothing',
     type: 'number',
     cell: (r) =>
-      r.nothing ? (
-        <span className="font-medium text-[var(--error)]">{fmtNum(r.nothing)}</span>
-      ) : (
-        '0'
-      ),
+      r.nothing ? <span className="text-error font-medium">{fmtNum(r.nothing)}</span> : '0',
     value: (r) => r.nothing,
   },
   {
@@ -348,7 +350,9 @@ function emptyPageCell(row: EmptyPageVisit) {
       ) : (
         <span className="text-[var(--text-muted)] italic">Page not recorded</span>
       )}
-      {row.location && <p className="text-xs text-[var(--text-muted)]">in {row.location}</p>}
+      {row.location && (
+        <p className="text-xs text-[var(--text-muted)]">in {whereText(row.location)}</p>
+      )}
       {filters ? (
         <p className="text-xs break-words text-[var(--text-secondary)]">with {filters}</p>
       ) : (
@@ -366,7 +370,11 @@ const emptyPageColumns: DataTableColumn<EmptyPageVisit>[] = [
     header: 'Page',
     cell: (r) => emptyPageCell(r),
     value: (r) =>
-      [r.path ?? 'Page not recorded', r.location ? `in ${r.location}` : '', filtersText(r)]
+      [
+        r.path ?? 'Page not recorded',
+        r.location ? `in ${whereText(r.location)}` : '',
+        filtersText(r),
+      ]
         .filter(Boolean)
         .join(' · '),
   },

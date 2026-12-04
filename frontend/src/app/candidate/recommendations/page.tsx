@@ -581,7 +581,7 @@ export default function RecommendationsPage() {
                                   ? `${job.salaryMin ? formatSalary(job.salaryMin) : ''}${job.salaryMin && job.salaryMax ? ' - ' : ''}${job.salaryMax ? formatSalary(job.salaryMax) : ''} LPA`
                                   : `${job.salaryMin ? formatSalary(job.salaryMin) : ''}${job.salaryMin && job.salaryMax ? ' - ' : ''}${job.salaryMax ? formatSalary(job.salaryMax) : ''}`}
                                 {job.salaryNegotiable && (
-                                  <span className="text-[var(--success)]">(Negotiable)</span>
+                                  <span className="text-success">(Negotiable)</span>
                                 )}
                               </span>
                             )}
@@ -657,7 +657,7 @@ export default function RecommendationsPage() {
                                 <Tooltip content="You told us you applied on the employer's site">
                                   <Link
                                     href={`${ROUTES.CANDIDATE.APPLICATIONS}?tab=elsewhere`}
-                                    className="flex items-center gap-1 rounded-lg bg-[var(--success)]/10 px-3 py-1.5 text-xs font-medium text-[var(--success)] transition-colors hover:bg-[var(--success)]/20"
+                                    className="text-success flex items-center gap-1 rounded-lg bg-[var(--success)]/10 px-3 py-1.5 text-xs font-medium transition-colors hover:bg-[var(--success)]/20"
                                   >
                                     <CheckCircle className="h-3.5 w-3.5" /> Applied on site
                                   </Link>
@@ -677,7 +677,7 @@ export default function RecommendationsPage() {
                               <Tooltip content="View your application">
                                 <Link
                                   href={ROUTES.CANDIDATE.APPLICATIONS}
-                                  className="flex items-center gap-1 rounded-lg bg-[var(--success)]/10 px-3 py-1.5 text-xs font-medium text-[var(--success)] transition-colors hover:bg-[var(--success)]/20"
+                                  className="text-success flex items-center gap-1 rounded-lg bg-[var(--success)]/10 px-3 py-1.5 text-xs font-medium transition-colors hover:bg-[var(--success)]/20"
                                 >
                                   <CheckCircle className="h-3.5 w-3.5" /> Applied
                                 </Link>

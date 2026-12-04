@@ -62,7 +62,7 @@ export default function CompanySelector({
   return (
     <div ref={ref} className="relative">
       <label className="mb-1.5 block text-sm font-medium text-[var(--text)]">
-        Company <span className="text-[var(--error)]">*</span>
+        Company <span className="text-error">*</span>
       </label>
 
       {value ? (
@@ -110,7 +110,7 @@ export default function CompanySelector({
         </div>
       )}
 
-      {error && !value && <p className="mt-1 text-xs text-[var(--error)]">{error}</p>}
+      {error && !value && <p className="text-error mt-1 text-xs">{error}</p>}
 
       {open && !value && (
         <div

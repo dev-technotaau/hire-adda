@@ -190,7 +190,7 @@ export default function SuperAdminEmailCampaignNewPage() {
               onChange={(v) => setTemplateId(v)}
             />
             {templates.length === 0 && (
-              <span className="text-xs text-amber-600">
+              <span className="text-xs text-amber-700">
                 No ACTIVE templates — activate one first.
               </span>
             )}
@@ -314,7 +314,7 @@ export default function SuperAdminEmailCampaignNewPage() {
                 onChange={(v) => setSetId(v)}
               />
               {sets.length === 0 && (
-                <span className="text-xs text-amber-600">
+                <span className="text-xs text-amber-700">
                   No sets yet — create one from the Sets page first.
                 </span>
               )}

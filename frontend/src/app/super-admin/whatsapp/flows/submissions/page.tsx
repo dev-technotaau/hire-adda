@@ -162,7 +162,7 @@ export default function FlowSubmissionsPage() {
 
           {!isLoading && isError && (
             <div className="p-8 text-center">
-              <p className="text-sm text-[var(--error)]">Could not load the submissions.</p>
+              <p className="text-error text-sm">Could not load the submissions.</p>
               <Button variant="outline" size="sm" className="mt-3" onClick={() => void refetch()}>
                 Retry
               </Button>

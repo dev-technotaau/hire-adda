@@ -15,6 +15,7 @@ import {
 } from 'react';
 import { X, Check, ChevronDown, Trash2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { useFieldId } from '@/hooks/use-field-id';
 import {
   hasListSeparator,
   pastedText,
@@ -54,6 +55,8 @@ export interface AdditionalSuggestSection {
 }
 
 interface AutoSuggestProps {
+  /** The input's id, when something has to find it (useFieldId); its own otherwise */
+  id?: string;
   /** Label above the input */
   label?: string;
   /** Placeholder text */
@@ -129,6 +132,7 @@ const SIZE_STYLES = {
 const AutoSuggest = forwardRef<AutoSuggestRef, AutoSuggestProps>(
   (
     {
+      id,
       label,
       placeholder = 'Type to search...',
       error,
@@ -184,6 +188,7 @@ const AutoSuggest = forwardRef<AutoSuggestRef, AutoSuggestProps>(
        targets ("[aria-*] attributes do not have valid values"). */
     const reactId = useId();
     const idBase = `autosuggest-${reactId.replace(/[:]/g, '')}`;
+    const { fieldId: inputId, fieldName } = useFieldId(id, label);
     const listboxId = `${idBase}-listbox`;
     const optionId = (i: number | string) => `${idBase}-option-${i}`;
     // Suppresses the next onFocus-opens-dropdown behavior when we programmatically
@@ -542,7 +547,6 @@ const AutoSuggest = forwardRef<AutoSuggestRef, AutoSuggestProps>(
       itemRefs.current = itemRefs.current.slice(0, totalItems);
     }, [totalItems]);
 
-    const inputId = label?.toLowerCase().replace(/\s+/g, '-');
     const anyAdditionalContent =
       additionalItemCount > 0 || filteredAdditionalSections.some((s) => s.isLoading);
     const showDropdown =
@@ -596,6 +600,7 @@ const AutoSuggest = forwardRef<AutoSuggestRef, AutoSuggestProps>(
           <input
             ref={inputRef}
             id={inputId}
+            data-field={fieldName}
             type="text"
             value={inputValue}
             onChange={handleInputValueChange}

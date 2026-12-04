@@ -45,7 +45,7 @@ export default function NotificationBell() {
             <span
               role="status"
               aria-label={`${count} unread notification${count === 1 ? '' : 's'}`}
-              className="absolute -top-0.5 -right-0.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--error)] px-1 text-xs font-medium text-white"
+              className="bg-error-dark absolute -top-0.5 -right-0.5 flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-xs font-medium text-white"
             >
               {count > 99 ? '99+' : count}
             </span>

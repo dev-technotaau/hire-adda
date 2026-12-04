@@ -19,7 +19,7 @@ export default function BrowserPushStatus() {
   let action: ReactNode = null;
   switch (state) {
     case 'granted':
-      icon = <CheckCircle2 className="h-5 w-5 text-[var(--success)]" />;
+      icon = <CheckCircle2 className="text-success h-5 w-5" />;
       text = 'Browser notifications are on for this browser.';
       break;
     case 'denied':

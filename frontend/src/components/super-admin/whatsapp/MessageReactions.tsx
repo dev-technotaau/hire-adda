@@ -151,7 +151,7 @@ export default function MessageReactions({
                   type="button"
                   onClick={() => reactMut.mutate('')}
                   disabled={reactMut.isPending || disabled}
-                  className="mt-1.5 flex w-full items-center justify-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-[var(--error)] hover:bg-[var(--bg-secondary)] disabled:opacity-50"
+                  className="text-error mt-1.5 flex w-full items-center justify-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium hover:bg-[var(--bg-secondary)] disabled:opacity-50"
                 >
                   {reactMut.isPending ? (
                     <Loader2 className="h-3 w-3 animate-spin" />

@@ -104,6 +104,8 @@ export type OtpConfig = {
 export const QUERY_KEYS = {
   AUTH: {
     ME: ['auth', 'me'],
+    CONTACT_REMINDERS: ['auth', 'contact-reminders'],
+    WHATSAPP_OPT_IN: ['auth', 'whatsapp-opt-in'],
   },
   JOBS: {
     LIST: ['jobs', 'list'],
@@ -119,12 +121,16 @@ export const QUERY_KEYS = {
     PROFILE: ['candidates', 'profile'],
     DASHBOARD: ['candidates', 'dashboard'],
     COMPLETENESS: ['candidates', 'completeness'],
-    STAGE_INSIGHTS: ['candidates', 'stage-insights'],
-    STAGE_ALERTS: ['candidates', 'stage-alerts'],
-    PAY_INSIGHTS: ['candidates', 'pay-insights'],
-    INTERVIEW_PREP: (family: string | null) => ['candidates', 'interview-prep', family],
     PROJECT_BRIEFS: (skills: string[]) => ['candidates', 'project-briefs', skills],
-    ANONYMOUS: ['candidates', 'anonymous'],
+    // What depends on the career stage goes under PROFILE (as does
+    // RECOMMENDATIONS.STAGE_COACH), so saving the profile refreshes it. Until
+    // 30 Nov 2026 most didn't, and kept the old stage's for minutes
+    STAGE_INSIGHTS: ['candidates', 'profile', 'stage-insights'],
+    STAGE_ALERTS: ['candidates', 'profile', 'stage-alerts'],
+    PAY_INSIGHTS: ['candidates', 'profile', 'pay-insights'],
+    INTERVIEW_PREP: (family: string | null) => ['candidates', 'profile', 'interview-prep', family],
+    ANONYMOUS: ['candidates', 'profile', 'anonymous'],
+    MENU: ['candidates', 'profile', 'menu'],
     CONNECT_REQUESTS: ['candidates', 'connect-requests'],
     PROFILE_VIEWS: ['candidates', 'profile-views'],
     SEARCH: (filters: Record<string, unknown>) => ['candidates', 'search', filters],
@@ -210,7 +216,8 @@ export const QUERY_KEYS = {
     ONE_STEP: (page: number, limit: number) => ['recommendations', 'one-step', page, limit],
     /** Skill gaps for the target role */
     SKILL_GAPS: ['recommendations', 'skill-gaps'],
-    STAGE_COACH: ['recommendations', 'stage-coach'],
+    /** Under the profile, as the other cards for their stage are (CANDIDATES) */
+    STAGE_COACH: ['candidates', 'profile', 'stage-coach'],
     /** What matters most to the candidate */
     PRIORITIES: ['recommendations', 'priorities'],
     /** Where they stand among a few jobs' applicants */

@@ -18,6 +18,8 @@ import type { IdentityInput } from './company-identity.service';
 import { canWorkIn, companyAccessWhere, findAccessibleCompany } from './employer-context.service';
 import { SHARED_COUNT } from './job-share.service';
 import { canonicalizeForSave } from './suggestions/catalog';
+import { companyBenefitItems } from './benefits-catalog';
+import { assertBenefitItemsClean } from './job-moderation';
 import { uploadImage, uploadOptions, deleteImage, extractPublicId } from '../config/cloudinary';
 import {} from '../kafka/producer';
 import { publishEvent } from '../kafka/producer';
@@ -272,6 +274,7 @@ export class EmployerService {
         csrInitiatives: true,
         benefits: true,
         structuredPerks: true,
+        benefitItems: true,
         workplacePolicies: true,
         interviewProcess: true,
         awardsRecognitions: true,
@@ -319,6 +322,7 @@ export class EmployerService {
       updatedAt: _ua,
       socialLinks,
       structuredPerks,
+      benefitItems,
       workplacePolicies,
       awardsRecognitions,
       leadershipTeam,
@@ -335,12 +339,18 @@ export class EmployerService {
       onboarding,
       ...rest
     } = data as any;
+    // The company's own benefit names and notes show on its job pages: screened
+    // as a job's words are (job-moderation.ts)
+    if (benefitItems !== undefined) assertBenefitItemsClean(benefitItems);
     const safeData = {
       // Typed values in their lists' spelling (tech stack "reactjs" → "React",
       // a merged spelling → its entry); never the company's own name
       ...(await canonicalizeForSave('COMPANY', rest)),
       ...(socialLinks !== undefined ? { socialLinks: socialLinks ?? undefined } : {}),
       ...(structuredPerks !== undefined ? { structuredPerks: structuredPerks ?? undefined } : {}),
+      // What the company offers (benefits.schema.ts has cleaned it): an
+      // empty list is kept, so a company that cleared it shows none
+      ...(benefitItems !== undefined ? { benefitItems: benefitItems ?? [] } : {}),
       ...(workplacePolicies !== undefined
         ? { workplacePolicies: workplacePolicies ?? undefined }
         : {}),
@@ -1169,6 +1179,8 @@ export class EmployerService {
         cinNumber: true,
         llpinNumber: true,
         benefits: true,
+        structuredPerks: true,
+        benefitItems: true,
         techStack: true,
         productsServices: true,
         specialties: true,
@@ -1239,7 +1251,8 @@ export class EmployerService {
       {
         field: 'Benefits & Perks',
         weight: isIndividual ? 0 : 7,
-        check: profile.benefits.length > 0,
+        // The catalogue list once it has one, else the old chips and perks
+        check: companyBenefitItems(profile).length > 0,
       },
       {
         field: 'Culture & Values',

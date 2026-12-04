@@ -132,7 +132,7 @@ export default function SavedJobsPage() {
                               ? formatSalaryAsLPA(job.salaryMin, job.salaryMax)
                               : formatSalaryRange(job.salaryMin, job.salaryMax, job.currency)}
                             {job.salaryNegotiable && (
-                              <span className="ml-1 text-[var(--success)]">(Negotiable)</span>
+                              <span className="text-success ml-1">(Negotiable)</span>
                             )}
                           </span>
                           <span className="flex items-center gap-1">
@@ -198,7 +198,7 @@ export default function SavedJobsPage() {
                         <Tooltip content="You told us you applied on the employer's site">
                           <Link
                             href={`${ROUTES.CANDIDATE.APPLICATIONS}?tab=elsewhere`}
-                            className="flex items-center gap-1 rounded-lg bg-[var(--success)]/10 px-2.5 py-1.5 text-xs font-medium text-[var(--success)] transition-colors hover:bg-[var(--success)]/20"
+                            className="text-success flex items-center gap-1 rounded-lg bg-[var(--success)]/10 px-2.5 py-1.5 text-xs font-medium transition-colors hover:bg-[var(--success)]/20"
                           >
                             <CheckCircle className="h-3 w-3" /> Applied on site
                           </Link>
@@ -230,7 +230,7 @@ export default function SavedJobsPage() {
                         <Tooltip content="View your application">
                           <Link
                             href={ROUTES.CANDIDATE.APPLICATIONS}
-                            className="flex items-center gap-1 rounded-lg bg-[var(--success)]/10 px-2.5 py-1.5 text-xs font-medium text-[var(--success)] transition-colors hover:bg-[var(--success)]/20"
+                            className="text-success flex items-center gap-1 rounded-lg bg-[var(--success)]/10 px-2.5 py-1.5 text-xs font-medium transition-colors hover:bg-[var(--success)]/20"
                           >
                             <CheckCircle className="h-3 w-3" /> Applied
                           </Link>
@@ -248,7 +248,7 @@ export default function SavedJobsPage() {
                         size="sm"
                         onClick={() => handleUnsave(job.id)}
                         disabled={toggleSave.isPending}
-                        className="text-[var(--error)]"
+                        className="text-error"
                         tooltip="Remove from saved jobs"
                       >
                         <BookmarkX className="h-4 w-4" />

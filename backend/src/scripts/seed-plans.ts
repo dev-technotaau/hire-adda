@@ -226,10 +226,12 @@ const PLANS: CreatePlanInput[] = [
         displayOrder: 12,
       },
       {
+        // Says who it's for (30 Nov 2026): a fresher can't turn it on. Live
+        // databases got this wording from migration 20261130130000.
         key: 'feature.candidate_anonymous_profile',
-        label: 'Anonymous profile',
+        label: 'Anonymous profile for experienced candidates',
         description:
-          'Employers see your experience and skills but not your name, photo, current company or contact details until you accept their request to connect. Employers you applied to see you as before.',
+          'For experienced candidates: employers see your experience and skills but not your name, photo, current company or contact details until you accept their request to connect. Employers you applied to see you as before.',
         kind: PlanFeatureKind.BOOLEAN,
         included: true,
         displayOrder: 13,
@@ -927,7 +929,8 @@ const PLANS: CreatePlanInput[] = [
       },
       {
         key: 'feature.matched_profiles',
-        label: 'Matched candidates for every role: 3 per vacancy, at least 5 a role',
+        // No numbers: they follow Settings, and the quote form shows them
+        label: 'Matched candidates for every role, by its level and vacancies',
         kind: PlanFeatureKind.BOOLEAN,
         included: true,
         displayOrder: 40,

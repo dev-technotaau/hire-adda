@@ -663,6 +663,7 @@ visibility, and the engineering standards behind the build.
 - [24.17 The follow graph for operators](#2417-the-follow-graph-for-operators)
 - [24.18 Reviews of recruitment partners](#2418-reviews-of-recruitment-partners)
 - [24.19 The engineering behind the community layer](#2419-the-engineering-behind-the-community-layer)
+- [24.20 The Community Feed (added 30 November 2026)](#2420-the-community-feed-added-30-november-2026)
 
 **[25. Reporting and Business Intelligence](#25-reporting-and-business-intelligence)**
 
@@ -3402,6 +3403,106 @@ it.
 
 ### 5.6 Location, distance and remote work
 
+#### Searching by place
+
+Since 3 December 2026 every location box on the platform understands places, not only the
+letters typed. They all use the same place search:
+
+- the job search, and the home page and dashboard search bars;
+- the candidate's job search, job alerts and recommendations;
+- the employer's CV search, including Exclude Location;
+- the company directory and a company page's Jobs tab;
+- the vendor directory and the vendor's pages;
+- the Community Feed;
+- the staff data desk and External Jobs' City filters.
+
+- **Every level of place.** "India", "Pan India" or "All India" finds every job in India. A
+  state ("Maharashtra", or "MH") finds every job in any of its cities and towns. A district
+  ("Raigad", "Pune District") finds every job in any of its towns, and all 789 districts of
+  India are known. A city finds its own jobs and its neighbourhoods' ("Andheri" is in
+  Mumbai). Regions people search as one place work too: Delhi NCR, the Mumbai Metropolitan
+  Region and the Chandigarh Tricity. Their suggestions say which cities they cover, for
+  example "Delhi NCR · Delhi, Gurugram, Noida, Ghaziabad, Faridabad".
+- **Old names, spellings and typos.** "Bombay", "Gurgaon", "Allahabad", "Orissa",
+  "Gulbarga", "Poona", "Benares", "Gauhati", "Panjim" and "Simla" find today's places. A
+  misspelt place ("maharastra", "Banglore", "Pnue") is read as the place meant, and the
+  results say so. When two places are equally close, the bigger one is meant: "Puen" is
+  Pune, not the small town of Pen.
+- **Written the way people write.** "Pune Maharashtra", "Noida UP", "Hinjewadi Pune",
+  "Pune 411057", "near Pune", "Pune area" and "Andheri East" all find their place. "Pune or
+  Mumbai", "Pune & Mumbai" and "Pune - Mumbai" find both cities. "Remote Bangalore" finds
+  remote jobs and Bengaluru's, "Hybrid - Pune" Pune's jobs with the Hybrid filter on, and
+  "Anywhere" or "Any location" asks for no place at all. A state's code works in capitals or
+  not ("MH", "mh"), except the codes that are words ("as", "or").
+- **Pincodes and areas.** A six-digit pincode, or a post-office area such as "Kothrud",
+  searches its district. The data is India Post's directory of about 19,000 pincodes.
+- **Several places at once.** People can pick several places as chips (Pune, Mumbai,
+  Remote) and see jobs in any of them.
+- **Suggestions that say what each place is.** As people type, the box suggests places of
+  every kind, each with what it is and how many jobs (or candidates, or companies) it holds:
+  "Maharashtra · State", "Pune District", "Pune, Maharashtra", "Delhi NCR". Typing a state's
+  code ("mh") or a whole "Pune, Maharashtra" still shows the place. Below the places, as
+  before, are the jobs' places as written ("As written") and the Places list staff approve
+  ("Suggestions").
+- **Staff decisions in the Places list count.** The Places suggestion list and its approval
+  by staff are unchanged, and the place search never writes to it. It reads two of the
+  list's decisions, at most ten minutes old. A spelling staff merged into another entry
+  ("Banglore" into "Bengaluru, Karnataka") finds that entry's place. A place whose entry
+  staff rejected is no longer suggested.
+- **Remote and hybrid.** "Remote" or "Work from home" finds remote jobs, whatever city
+  they are filed under. "Hybrid" typed in the location box switches on the Hybrid work mode
+  filter.
+- **Nothing found before is lost.** Text that names no known place is searched as words in
+  the address, as before. A typed place also still matches the way it did before, so a
+  search never finds fewer jobs than it used to.
+
+Above the results a short line says where was searched: "Jobs in Maharashtra: every city
+and town in it". Two chips may follow:
+
+- **Pan-India jobs.** Jobs that say only "India" or "Pan India" appear on India-wide searches
+  and not on a city's or state's (the rule decided on 3 November 2026). A city's or state's
+  search offers them as a chip, for example "+ 120 pan-India jobs"; one click adds them. The
+  employer CV search offers candidates open to anywhere in India the same way.
+- **A wider place.** When a place has few jobs, a chip offers the wider one: "Only 3 here ·
+  2,100 in Pune".
+- **A narrower place.** A search for a state, a district, a region or all of India offers
+  the places in it with the most results, for example "Narrow to: Mumbai 1,800 · Pune 1,200".
+  One click searches that place instead. A place that holds every result is not offered.
+
+The line also appears in the vendor directory, the vendor's job board and the vendor's
+employer list, for example "Vendors in Maharashtra: every city and town in it".
+
+The candidate's job search and the CV search have a Location filter in the sidebar. It lists
+the states the results are in, each with its count. Each state opens to its cities, one
+"Bengaluru" for every way it is written. Picking a state searches every town in it.
+
+On a company's page, the Jobs tab's Location pills are places too. "Bangalore", "Bengaluru"
+and "Bengaluru, Karnataka" make one "Bengaluru" pill. A job in a neighbourhood counts in its
+city, and a job with several locations counts in each. Each pill's count is exactly what
+picking it shows. A link saved with a location as written still finds those jobs.
+
+Elsewhere:
+
+- **Job alerts.** The alert form's Location box is the same place box, so an alert for
+  "Maharashtra" sends jobs from every town in it. Editing an alert made from a search keeps
+  that search's other filters and its pan-India choice.
+- **Recommendations.** The Location filter reads places the same way: "Anywhere in India"
+  is all of India.
+- **Community Feed.** Its place box is the same place box. "Pune District" finds posts from
+  every town in the district, and "Delhi NCR" posts from Gurugram and Noida. A post in a
+  neighbourhood also counts under its city, so "Pune" finds a post in Hinjewadi.
+- **When search is down.** The job search and the CV search fall back to the database and
+  still read places the same way.
+- **Several places in words.** Wherever a search is shown back (the results line, recent
+  searches, an alert's tags), several places read "Pune, Maharashtra · Mumbai, Maharashtra",
+  never with the address's separator.
+
+Staff can see how well this works in **Search insights → Places**:
+
+- how precisely jobs, candidates and companies are placed;
+- the addresses no place answers, most common first;
+- what people typed in location boxes, and what each was read as.
+
 #### Remote
 
 Remote work is expressed twice, deliberately. Work mode is the modern field — on-site,
@@ -4914,10 +5015,23 @@ Three gates run before any WhatsApp message leaves:
    proceeds — a lookup blip must not swallow an interview invitation — and every path is logged.
 3. **The platform switch.** WhatsApp can be disabled globally at runtime.
 
-Candidates control WhatsApp from their settings in two places: a WhatsApp notifications switch
-that governs transactional messages, and a separate self-serve marketing opt-in toggle. Removing
-WhatsApp verification, or removing a separate WhatsApp number, are both available behind
-confirmation dialogs.
+Candidates and employers control WhatsApp from Settings → Notifications in two places:
+
+- **"WhatsApp Notifications"** (in the notification preferences) chooses whether their
+  notifications — job alerts and application updates, or for employers new applications, job
+  posting and billing updates — also come by WhatsApp. Off, only messages about the account and
+  its security still use WhatsApp.
+- **"WhatsApp messages from Hire Adda"** is over it: whether Hire Adda may message them on
+  WhatsApp at all (the consent recorded on their number's contact). Off stops every WhatsApp
+  update; messages about the account's security — codes they ask for, password and sign-in
+  changes — still arrive. It is on by default, also before a number is added or WhatsApp is
+  verified, so updates start as soon as WhatsApp is verified. Campaigns are stricter: they go only
+  to people who switched it on themselves.
+
+Until 2 December 2026 the second switch could not read the stored choice, so it opened switched off
+for everyone — including people who were receiving WhatsApp messages. It now shows the real
+choice. Removing WhatsApp verification, or removing a separate WhatsApp number, are both available
+behind confirmation dialogs.
 
 ---
 
@@ -7418,6 +7532,12 @@ Distance ranking is smooth rather than a hard cut-off. Everyone inside 10 kilome
 strength, and relevance halves at roughly 50 kilometres beyond that, so a strong candidate slightly
 outside the circle is not thrown away.
 
+The location box is the platform's place search (section 5.6, "Searching by place"). A state,
+district, region or pincode finds everyone who lives in any town in it or would like to work
+there. Several places can be picked at once. A city's or state's search offers, as a chip, the
+candidates open to anywhere in India. The region presets search every city of their region, not
+only the first one.
+
 ### 12.4 How contact details are protected
 
 Contact protection is the commercial foundation of the whole product, and the platform enforces it
@@ -7781,6 +7901,14 @@ see who is on the team, but not what anyone is spending.
 ---
 
 ## 13. Assisted Hiring
+
+> **Priced per quote since 27 November 2026.** The rest of this chapter describes the earlier ₹1,499 plan, and requests bought on it carry on with one role. New requests work like this:
+>
+> - **The quote:** the employer lists the roles they're hiring for, each with its vacancies, level and salary range. No account is needed to ask. Hire Adda sends an offer with a price and the number of candidates promised for each role. Once the employer accepts and pays, the work begins.
+> - **How many candidates (since 30 November 2026):** the number depends on the role's level as well as its vacancies. Entry and mid-level roles usually get 3 candidates per vacancy, and at least 5. Senior, executive and specialized roles usually get 2 per vacancy, and at least 3. These numbers can be changed for each level in Settings, and the quote form shows employers the current one. Staff can change the number on any offer. Offers already sent keep theirs.
+> - **Level and salary:** choosing a salary range suggests a level. If the two rarely go together, such as an entry-level role at ₹70 lakh a year, employers and staff see "Please check the level and salary". It's only a reminder, and the employer can still send the quote.
+> - **The brief:** after payment, each role's brief already has the details from the quote: skills, locations, work mode, employment type, experience, note and salary range. This also works when the quote was sent without an account. The employer checks the details and describes the role. If they choose a salary outside the agreed range, they can still send the brief, and the specialist is told.
+> - **What the specialist sees:** the request also shows when the employer needs people, who asked and how to contact them, details about the company, and the employer's note.
 
 Assisted Hiring is the done-for-you product. Every other employer feature on Hire Adda hands the employer a tool. This one hands them a person. The employer pays ₹1,499, describes the role they need to fill, and the Hire Adda team runs a requirement call, helps set the job post up, sources candidates, and emails four to five matched CVs — all inside a seven-day window.
 
@@ -8530,15 +8658,15 @@ This chapter covers the seven employer offerings, exactly what each one grants, 
 
 Seven plans face employers. Five are self-serve one-time purchases, one is a monthly subscription, and one is sales-led.
 
-| Plan                    | Family          | Price          | Validity          | Billing                          |
-| ----------------------- | --------------- | -------------- | ----------------- | -------------------------------- |
-| Free Job Post           | Job Posting     | ₹0             | 7 days            | One-time, auto-granted at signup |
-| Standard                | Job Posting     | ₹499           | 15 days           | One-time                         |
-| Premium                 | Job Posting     | ₹999           | 30 days           | One-time                         |
-| CV Lite                 | CV Database     | ₹1,999         | 15 days           | One-time                         |
-| CV Pro                  | CV Database     | ₹3,999         | 30 days           | One-time                         |
-| CV Enterprise           | CV Database     | On quotation   | Negotiated        | Sales-led, quote required        |
-| Assisted Hiring         | Assisted Hiring | ₹1,499         | 7 days            | One-time                         |
+| Plan                     | Family          | Price          | Validity          | Billing                          |
+| ------------------------ | --------------- | -------------- | ----------------- | -------------------------------- |
+| Free Job Post            | Job Posting     | ₹0             | 7 days            | One-time, auto-granted at signup |
+| Standard                 | Job Posting     | ₹499           | 15 days           | One-time                         |
+| Premium                  | Job Posting     | ₹999           | 30 days           | One-time                         |
+| CV Lite                  | CV Database     | ₹1,999         | 15 days           | One-time                         |
+| CV Pro                   | CV Database     | ₹3,999         | 30 days           | One-time                         |
+| CV Enterprise            | CV Database     | On quotation   | Negotiated        | Sales-led, quote required        |
+| Assisted Hiring          | Assisted Hiring | ₹1,499         | 7 days            | One-time                         |
 | Hire Adda Vendor Connect | Vendor Connect  | ₹199 per month | 30 days per cycle | Monthly, auto-renewing           |
 
 Every price shown is what the employer pays. All paid plans are priced **inclusive of 18% GST** on service code 998314, so ₹999 advertised is ₹999 charged, with the tax base reverse-computed onto the invoice. The free plan carries no tax line at all.
@@ -11071,7 +11199,7 @@ than buried on one page. Exactly one WhatsApp control renders at any screen widt
 disc on desktop, and on mobile a combined button that also carries the WhatsApp channel link,
 because at phone widths two separate floating widgets would fight over the same corner.
 
-The postal address is published too — Tricity Plaza, Peer Muchalla, Chandigarh, India 160104 —
+The postal address is published too — 16 FF, Blue Ridge-2, Peer Muchalla, Chandigarh, Punjab 140603 —
 with a map link that opens in a browser or hands off to the phone's native maps app, and needs
 no mapping API key to do so.
 
@@ -14131,7 +14259,7 @@ sends again and again are uploaded once, named, captioned and tagged, and sent f
 
 **Meta setup.** Groups need the app subscribed to `group_lifecycle_update`,
 `group_participants_update`, `group_settings_update` and `group_status_update`. The two reminder
-templates (`profile_last_updated`, `company_registration_incomplete`) must be created and approved in
+templates (`profile_last_updated`, `company_registration_status`) must be created and approved in
 WhatsApp Manager.
 
 ---
@@ -15005,6 +15133,7 @@ its own search-engine landing page, refreshed the moment a new review is publish
 | Follower notifications        | Candidates                            | Alerts when a followed company posts a job or updates its profile                                                                                                  |
 | Follower list                 | Employers                             | Who is following them, searchable, updating live                                                                                                                   |
 | Follow-graph oversight        | Super-admins                          | Read-only totals, leaderboards and per-company drill-downs                                                                                                         |
+| Community Feed                | Anyone, with no account               | Hiring posts published by the Hire Adda team, with the recruiter's contact details in one tap (24.20)                                                              |
 | Recruitment-partner reviews   | Employers                             | A separate one-to-five rating that employers leave on the staffing agencies they have worked with                                                                  |
 | Search-engine publication     | The business                          | Structured rating data, a dedicated reviews sitemap, and instant-indexing pings on every new review                                                                |
 
@@ -15645,6 +15774,93 @@ makes it possible to answer an employer who asks why a review about them was, or
 
 ---
 
+### 24.20 The Community Feed (added 30 November 2026)
+
+The Hire Adda team already receives hiring requirements every day, through WhatsApp groups, channels
+and other places. The Community Feed lets the team publish them on one public page,
+**hireadda.in/community**. Anyone can read a post and contact the recruiter, without an account.
+
+**It's separate from the rest of Hire Adda.** It has no link to the companies, candidates or jobs on
+the platform, even if a recruiter named in a post is also registered. Nothing a visitor does here is
+saved against an account.
+
+**It starts switched off.** The team can prepare posts first. When you're ready, switch the page on in
+**Community → Settings**. Its menu item, footer link, sitemap entries and feeds go live at the same
+moment. Showing recruiters' contact details was approved on 1 December 2026.
+
+#### What visitors can do
+
+| Feature               | How it works                                                                                                                                                                                                                                                                  |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Find posts            | Search in any language. Filter by place, role, experience, pay, walk-ins, date posted and more. Six ways to sort, three layouts, and numbered pages                                                                                                                           |
+| Contact the recruiter | One tap on **Show contact** shows the details, with no login. Until then, they're kept out of the page and Google, so bots can't easily collect them. That includes details typed in the text, however they're written. Then there are Call, WhatsApp, Email and Copy buttons |
+| Walk-ins              | Dates, times, the venue, directions, and a button to add it to their calendar                                                                                                                                                                                                 |
+| React and share       | **Useful** or **Not useful** (with a reason if they like), polls, and sharing to WhatsApp, LinkedIn, X, Facebook, Telegram or email                                                                                                                                           |
+| See new posts         | A new post shows as soon as the page is opened. Pages that are already open check every 20 seconds                                                                                                                                                                            |
+| Report a post         | They can report a post that asks for money, looks fake, or has wrong details, for example. They can also ask for their own details to be removed                                                                                                                              |
+
+Job seekers also see cards for job alerts, the resume builder and Candidate Premium, beside the posts
+and between them. Recruiters see a card inviting them to post jobs. Staff see none of these cards.
+
+#### What the team can do
+
+The panel's **Community** menu has ten pages. Each person sees only the ones they have permission for.
+
+| Page        | What it's for                                                                                                                                                                                                                                  |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Create Post | A social post (text, photos, videos, polls, files, links and more) or a requirement form with fixed fields. **Smart fill** reads a pasted WhatsApp message and fills in the form for staff to check. It uses fixed rules, not AI, so it's free |
+| Bulk Post   | Up to 500 posts at once, from Excel, CSV, Word, PDF, text files, WhatsApp chats, pasted messages or pictures. Staff check every post before it goes out, and can undo a whole batch                                                            |
+| Feed        | Every published post, with its views, contact taps, reactions, shares and reports                                                                                                                                                              |
+| Scheduled   | Posts waiting for their time, as a list or a calendar. If one can't go out, it's held with the reason, and whoever scheduled it is told                                                                                                        |
+| Drafts      | Unfinished posts. They save themselves as staff type, and unsaved work is also kept on that computer if the connection drops                                                                                                                   |
+| Archive     | Posts taken off the page. Unarchiving puts them back where they were                                                                                                                                                                           |
+| Trash       | Deleted posts, which can be restored for 30 days                                                                                                                                                                                               |
+| Reports     | Visitors' reports, and requests to remove their details. Removing someone's details takes them out of the post, its older versions and everywhere else at once. Staff can also block a number or email from being posted again                 |
+| Insights    | Results for any dates, compared with the period before: the best posts, the best times to post, and results by place, role, publisher and more. Can be downloaded as CSV                                                                       |
+| Settings    | Switching the page on or off, its wording, who posts are from, what visitors see, how long posts stay open, and the safety rules. It also shows how much storage the feed uses                                                                 |
+
+Every page has search, filters, sorting, bulk actions and export. Each post keeps its last 50 versions.
+Staff always see which post someone is calling about, because each has a number, such as **CF-1042**.
+For each post, a **share kit** has text ready for WhatsApp, two pictures (the square one suits WhatsApp
+Status) and a QR code.
+
+#### Rules that protect job seekers and the business
+
+- **Posts asking for money, or for ID or bank details up front, can't be published.** The check reads
+  every part of a post that people can see. Only a super admin can override it, and must record a reason,
+  which covers only the exact sentences it was given for.
+- **Permission for contact details:** staff confirm that the recruiter has made their details public, or
+  agreed to us showing them.
+- **Nobody can pretend to be Hire Adda.** Posts are from Hire Adda by default, or from a named publisher
+  with a letter instead of a logo. Names that look like ours are refused.
+- **Posts close by themselves.** A requirement closes after 30 days unless staff choose another date.
+  Closed posts never show contact details, and move to Archive 15 days later.
+- **Limits** slow down fake votes and stop anyone collecting contact details in bulk. After unusual
+  activity, visitors have to pass a quick Cloudflare check. Limits are high enough for the many phones
+  that can share one mobile network address.
+- **Everything staff do is recorded** in the audit log, including each time they open posts, reports or
+  what Bulk Post read. It never keeps a post's words, anyone's details or what staff searched for.
+- **Reports and posts that couldn't go out** show in the sidebar and on the dashboard's **Needs
+  Attention** card, so requests to remove details aren't missed.
+- **Two people editing the same post can't replace each other's work.** If someone else saves first,
+  the second person can keep their own version as a new draft.
+
+#### Who can use it
+
+The **Community Manager** role covers everything in Community except changing Settings. That includes
+switching the page on or off. A super admin can give that permission separately, or give someone only
+some of the Community permissions. Someone who can only write posts sees just their own drafts. The
+**Read Only Auditor** role can see the pages but change nothing.
+
+#### The Community Guidelines page
+
+**hireadda.in/community-guidelines** explains what we post, how to spot a fake job, how to report a post
+or have details removed, and the rules for company reviews. It also fixes a link on the review form that
+used to lead nowhere. This page goes live as soon as the update is deployed. Its parts about the feed
+appear once the feed is switched on.
+
+---
+
 ## 25. Reporting and Business Intelligence
 
 Hire Adda answers three different kinds of question, and it uses three different tools to do it.
@@ -16135,7 +16351,7 @@ Every one of those five operations is recorded in the audit trail, and every one
 
 When a staff member without two-factor signs in, they are not shown a broken console or a confusing permission error. An Admin sees a full-page notice explaining that two-factor must be arranged by a Super Admin, with a sign-out button. A Super Admin sees a three-step enrolment panel that lets them switch it on without leaving the page. The two-factor check deliberately runs before the permission check, so nobody is ever told "you lack permission" when the real problem is that they have not enrolled.
 
-Supporting protections carried over from the wider authentication system apply to staff exactly as they do to customers: ten backup codes issued once and stored only as hashes, a used backup code removed permanently the moment it is spent, five failed sign-in attempts locking the account for fifteen minutes, a limit of ten two-factor attempts per fifteen minutes, and a cap of five concurrent sessions per account.
+Supporting protections carried over from the wider authentication system apply to staff exactly as they do to customers: ten backup codes issued once and stored only as encrypted fingerprints, a used backup code removed permanently the moment it is spent, five failed sign-in attempts locking the account for fifteen minutes, a limit of ten two-factor attempts per fifteen minutes, and a cap of five concurrent sessions per account.
 
 ### 26.4 The permission catalogue
 
@@ -16401,6 +16617,8 @@ Five roles ship with the platform so that a fresh installation is usable on day 
 | Growth / Marketing | Violet  | The whole WhatsApp operation — inbox, contacts, templates, campaigns, segments, automation, analytics — and the whole email operation — inbox, contacts, contact sets, segments, templates, campaigns, automation, analytics, bulk jobs — plus the overview dashboard                                                   |
 | Billing Operations | Emerald | Financial dashboard, orders, transactions, subscription viewing, invoices, refunds, settlements, disputes, quote requests, coupon viewing, plan viewing, ledger viewing and the billing audit trail                                                                                                                     |
 | Read Only Auditor  | Slate   | View-only across the platform: accounts, job listings, applications and statistics, verifications, keyword lists, reviews, tickets and support analytics, WhatsApp and email inbox and analytics, the billing dashboard and billing audit, vendors, teams, the follow graph, all analytics, and the platform audit logs |
+
+> **More roles since:** fifteen roles ship today. Nine came in October and November 2026, for Assisted Hiring, company trust, hiring enquiries, external jobs, resume watermarks, employer teams, reports and candidate data. **Community Manager** (30 November 2026) runs the Community Feed (24.20), except for its Settings.
 
 Note what is deliberately absent from all five: no refund processing, no system-configuration editing, nothing that moves money or changes how the platform behaves. Those are grants a human being should make consciously, for a named person, with a reason.
 
@@ -16712,16 +16930,16 @@ The whole catalogue is re-seedable on every deployment. Seeding matches on the p
 
 ### 27.2 The nine published plans
 
-| Plan                    | Audience                | Cycle    | Price          | Validity          | Merchandising                       |
-| ----------------------- | ----------------------- | -------- | -------------- | ----------------- | ----------------------------------- |
-| Candidate Premium       | Job seekers             | One-time | ₹199           | 30 days           | Highlighted, "Most Popular"         |
-| Free Job Post           | Employers, first-time   | One-time | ₹0             | 7 days            | Auto-granted at signup              |
-| Standard                | Employers               | One-time | ₹499           | 15 days           | —                                   |
-| Premium                 | Employers               | One-time | ₹999           | 30 days           | Highlighted, "Best Value"           |
-| CV Lite                 | Employers, Talent Vault | One-time | ₹1,999         | 15 days           | —                                   |
-| CV Pro                  | Employers, Talent Vault | One-time | ₹3,999         | 30 days           | Highlighted, "Recommended"          |
-| CV Enterprise           | Employers, sales-led    | Custom   | Quote-driven   | Negotiated        | "Custom", cannot be bought directly |
-| Assisted Hiring         | Employers, done-for-you | One-time | ₹1,499         | 7 days            | —                                   |
+| Plan                     | Audience                | Cycle    | Price          | Validity          | Merchandising                       |
+| ------------------------ | ----------------------- | -------- | -------------- | ----------------- | ----------------------------------- |
+| Candidate Premium        | Job seekers             | One-time | ₹199           | 30 days           | Highlighted, "Most Popular"         |
+| Free Job Post            | Employers, first-time   | One-time | ₹0             | 7 days            | Auto-granted at signup              |
+| Standard                 | Employers               | One-time | ₹499           | 15 days           | —                                   |
+| Premium                  | Employers               | One-time | ₹999           | 30 days           | Highlighted, "Best Value"           |
+| CV Lite                  | Employers, Talent Vault | One-time | ₹1,999         | 15 days           | —                                   |
+| CV Pro                   | Employers, Talent Vault | One-time | ₹3,999         | 30 days           | Highlighted, "Recommended"          |
+| CV Enterprise            | Employers, sales-led    | Custom   | Quote-driven   | Negotiated        | "Custom", cannot be bought directly |
+| Assisted Hiring          | Employers, done-for-you | One-time | ₹1,499         | 7 days            | —                                   |
 | Hire Adda Vendor Connect | Recruitment vendors     | Monthly  | ₹199 per month | 30 days per cycle | Auto-renewing subscription          |
 
 Every paid plan carries 18% GST inclusive in the advertised price. The free plan carries a zero rate, because there is nothing to tax.
@@ -18090,7 +18308,7 @@ Accounts created through Google or LinkedIn have no password at all. When such a
 
 #### Forgotten password
 
-A user who cannot sign in enters either their email address or their mobile number. The platform sends a numeric one-time code — by SMS if they identified themselves by mobile number, by email otherwise, and additionally over WhatsApp when their WhatsApp number is verified. That code is valid for one hour.
+A user who cannot sign in enters either their email address or their mobile number. The platform sends a numeric one-time code — by SMS if they identified themselves by a mobile number they have confirmed, by email otherwise, and additionally over WhatsApp when their WhatsApp number is verified. An SMS code never goes to an unconfirmed number, because it could be someone else's. The code is valid for one hour. It works only for the account it was sent for, so the page sends it together with the email address, and it stops working after five wrong tries.
 
 The response to a forgotten-password request is always the same: "If an account exists, we have sent a password reset OTP." It says the same thing whether the address is registered or not. This is deliberate. A page that answered "no such account" would be a free tool for confirming which email addresses hold Hire Adda accounts, which is the first step of a targeted attack.
 
@@ -18108,7 +18326,7 @@ As with a reset, a confirmed password change signs out every device on the accou
 
 Registration collects a name, an email address, a password, an optional mobile number, an agreement to the terms, and — for employers — a company name. Before any of it is processed, the visitor must clear a Cloudflare Turnstile challenge, the bot check that runs in place of the old distorted-text CAPTCHA.
 
-No sign-in is issued at registration. The account is created in an unverified state and a numeric code, six digits by default, is emailed. Entering that code both verifies the address and signs the user in for the first time — one step for the user instead of two. The code is valid for ten minutes.
+No sign-in is issued at registration. The account is created in an unverified state and a numeric code, six digits by default, is emailed. Entering that code, or pressing the button in the email, both verifies the address and signs the user in for the first time — one step for the user instead of two. The code is valid for ten minutes. Only a brand-new account is signed in this way. If the account has signed in before, for example because support changed its address, it confirms the address and then signs in as usual. Confirming an email is never a way around a password or two-factor authentication.
 
 Two things about registration are worth stating to a business reader. First, employers are granted a free starter plan automatically at the moment they register, valid for the plan's normal validity period, so a new employer sees a working dashboard rather than a paywall on their first visit. If that grant fails for any reason it is logged and the registration still succeeds — a billing hiccup never blocks a sign-up. Second, mobile verification deliberately does not happen during registration. It is a separate, later step from profile settings, so the sign-up form stays short.
 
@@ -18116,12 +18334,12 @@ Two things about registration are worth stating to a business reader. First, emp
 
 Verification codes get lost, filtered and deleted. The resend path is open to anyone, which means it needs its own controls.
 
-| Control                     | Value                        | Purpose                                                      |
-| --------------------------- | ---------------------------- | ------------------------------------------------------------ |
-| Minimum gap between resends | 60 seconds                   | Stops rapid-fire resends flooding an inbox                   |
-| Maximum resends             | 5                            | Caps the total email a single address can be made to receive |
-| Code validity               | 10 minutes                   | Limits how long a stolen code is useful                      |
-| Code entry attempts         | 5 per 15 minutes per account | Makes guessing a six-digit code impractical                  |
+| Control                     | Value                                | Purpose                                                      |
+| --------------------------- | ------------------------------------ | ------------------------------------------------------------ |
+| Minimum gap between resends | 60 seconds                           | Stops rapid-fire resends flooding an inbox                   |
+| Maximum resends             | 5, then an hour’s wait               | Caps the total email a single address can be made to receive |
+| Code validity               | 10 minutes                           | Limits how long a stolen code is useful                      |
+| Wrong codes                 | 5 per code, then a new one is needed | Makes guessing a six-digit code impractical                  |
 
 The resend request always answers with the same message — "If an account exists, a verification email has been sent" — for unknown addresses and already-verified accounts alike, for the same anti-enumeration reason as the forgotten-password flow.
 
@@ -18231,9 +18449,9 @@ The secret that generates those codes is encrypted at rest with AES-256-GCM usin
 
 #### Backup codes
 
-Enrolment produces **ten single-use backup codes**, displayed once, formatted as two blocks of four characters for readability. Only one-way fingerprints of those codes are stored — the platform cannot show them again, which is precisely why the user is told to save them at that moment.
+Enrolment produces **ten single-use backup codes**, displayed once, formatted as two blocks of four characters for readability. Only a one-way fingerprint of each code is stored, and that fingerprint is encrypted with the same key as the authenticator secret — the platform cannot show the codes again, which is precisely why the user is told to save them at that moment. Codes can be typed with or without the dash, in capitals or not. Codes issued before 30 November 2026 work too: a fault had stopped them from being accepted, and it is now fixed.
 
-A backup code can be used anywhere an authenticator code is accepted. Using one removes it permanently from the account's list; the same code can never be replayed. The remaining count is available to the user, so the interface can prompt them to generate a fresh set before they run out. Regenerating the set requires both the password and a current authenticator code, replaces all ten, and sends a notification email confirming it happened.
+A backup code can be used anywhere an authenticator code is accepted. Using one removes it permanently from the account's list; the same code can never be replayed, even if it is sent twice at the same moment. The remaining count is available to the user, so the interface can prompt them to generate a fresh set before they run out. Regenerating the set requires both the password and a current authenticator code, replaces all ten, and sends a notification email confirming it happened.
 
 #### Turning it off
 
@@ -18250,7 +18468,7 @@ Five protections keep that from becoming a back door:
 - No code is sent without the account password, checked exactly as at sign-in: the same bot check, and wrong passwords count towards the same lockout. An inbox alone cannot start a recovery.
 - A password reset holds recovery for twenty-four hours and cancels any code already sent. Someone holding only the inbox could otherwise set a new password and pass the check above; the hold gives the real owner time to see the alert that a reset sends.
 - An unknown address and a wrong password get the same answer, and an account without two-factor is simply sent nothing — no enumeration.
-- A wrong recovery code counts against the same five-attempt lockout as a wrong password, so recovery codes cannot be guessed.
+- A recovery code stops working after five wrong tries, and each one also counts against the same five-attempt lockout as a wrong password, so recovery codes cannot be guessed.
 - Recovery is **refused outright for administrators**. An administrator who has lost their device must go to a super-administrator. Self-service recovery would let anyone holding a hijacked administrator inbox strip the second factor from a staff account.
 
 Successful recovery clears the trusted devices too, for the same reason as a deliberate disable.
@@ -18363,11 +18581,11 @@ The platform can deliver a one-time code over three channels, and the channel fo
 | SMS      | Twilio                                                    | Mobile verification, mobile change, password reset when requested by mobile number     |
 | WhatsApp | Meta WhatsApp Cloud API, using approved message templates | Password reset, two-factor recovery, and as a second copy of security notices          |
 
-Every code is generated with a cryptographic random source, and only a one-way fingerprint of it is stored. A code read out of the database is useless.
+Every code is generated with a cryptographic random source. It is never stored: only a fingerprint made with a secret key that is kept outside the database, so a fingerprint read out of the database is useless. Each code works for one purpose and one account, and for the one address or number it was sent to when it proves that one. A code to change an email address can never sign anyone in, and a code for one account never works for another.
 
 Hire Adda additionally supports **Twilio Verify** as an optional managed alternative for SMS codes. It is switched on simply by configuring it, and it brings Twilio's India DLT-registered sender identities and Twilio's own protection against SMS-pumping fraud. The integration has one design property worth stating: when Twilio Verify cannot answer at all — an outage rather than a wrong code — the platform falls back to its own comparison instead of treating the silence as a failed code. A Twilio outage does not lock users out of their own accounts.
 
-Every code path shares the same limits: five entry attempts per fifteen minutes per account, a sixty-second minimum gap between resends, and a maximum of five resends. When the limit counter itself cannot be reached, the check logs the problem and allows the attempt through — an infrastructure blip must not lock the entire user base out of verification.
+The limits work the same way throughout. A code stops working after five wrong tries, counted per account and per purpose, and even the right code is then refused until a new one is sent. Codes sent by email, SMS or WhatsApp also have a sixty-second minimum gap between resends, and a maximum of five resends that starts again an hour after the last one. When the counter itself cannot be reached, the platform logs the problem and still checks the code — an infrastructure blip must not lock the entire user base out of verification.
 
 ---
 
@@ -18375,12 +18593,12 @@ Every code path shares the same limits: five entry attempts per fifteen minutes 
 
 Each of the identifiers attached to an account can be changed, and each change is a two-step, password-proved operation. The pattern is the same throughout: prove you are the account holder, prove you control the new destination, then commit.
 
-| Change          | Proof required                                              | Code sent where | Notification                                                                  |
-| --------------- | ----------------------------------------------------------- | --------------- | ----------------------------------------------------------------------------- |
-| Email address   | Current password, then a code sent to the **new** address   | New address     | The **old** address is notified after the change, plus WhatsApp when verified |
-| Mobile number   | Current password, then a code sent by SMS to the new number | New number      | —                                                                             |
-| WhatsApp number | Current password, then a code over WhatsApp                 | New number      | Old number keeps receiving notifications throughout the change window         |
-| Password        | Current password, then a code to the account email          | Account email   | Notification sent; all sessions revoked                                       |
+| Change          | Proof required                                              | Code sent where | Notification                                                                                                                                                                        |
+| --------------- | ----------------------------------------------------------- | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Email address   | Current password, then a code sent to the **new** address   | New address     | The **old** address is notified after the change, plus WhatsApp when verified. The email to the new address has the code and no button, so it is no use to anyone else who opens it |
+| Mobile number   | Current password, then a code sent by SMS to the new number | New number      | —                                                                                                                                                                                   |
+| WhatsApp number | Current password, then a code over WhatsApp                 | New number      | Old number keeps receiving notifications throughout the change window                                                                                                               |
+| Password        | Current password, then a code to the account email          | Account email   | Notification sent; all sessions revoked                                                                                                                                             |
 
 Three details matter commercially:
 
@@ -18390,7 +18608,7 @@ Three details matter commercially:
 
 A user may verify WhatsApp on their existing mobile number or on a separate one, and may remove the separate number later to revert to their mobile. Changing the mobile number resets WhatsApp verification only when WhatsApp was relying on that same number; an account with a distinct WhatsApp number keeps its verification untouched.
 
-Support staff holding the right grant can drive any of these changes on a user's behalf from the administrative console. Every step of every one of them — including the resends — is written to the audit record, and none of them can be pointed at another staff member's account. Changing a staff account's password is restricted to super-administrators, requires the super-administrator to re-authenticate with their own password and a code sent to their own inbox, and revokes every session on the target account when it completes.
+Support staff holding the right grant can drive any of these changes on a user's behalf from the administrative console. Every step of every one of them — including the resends — is written to the audit record, and none of them can be pointed at another staff member's account. Changing a staff account's password is restricted to super-administrators, requires the super-administrator's own password and a code sent to that staff member's inbox, and revokes every session on the target account when it completes.
 
 ---
 
@@ -19136,26 +19354,30 @@ What the live feed does keep is the shape of the work: which staff member, which
 
 Every period below is enforced by a scheduled job that runs on its own, reports what it removed, and is bounded so it cannot overrun.
 
-| Data                                             | Kept for                                                                 | How it is enforced                                                                                                                           |
-| ------------------------------------------------ | ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| Personal data export file                        | Not stored at all; emailed as an attachment                              | By design                                                                                                                                    |
-| Employer candidate export and resume archive     | 8 days in storage; the download link expires at 7 days                   | Cleanup job every night at 5am                                                                                                               |
-| Account after a deletion request                 | 30 days, then deleted or anonymised                                      | Soft-delete grace period, cancellable by signing in                                                                                          |
-| Expired and revoked sign-in tokens               | Removed nightly                                                          | Cleanup job every night at 3am; both naturally expired and explicitly revoked tokens are physically deleted                                  |
-| Staff activity feed                              | 90 days                                                                  | Hourly sweep                                                                                                                                 |
-| Candidate search history                         | 90 days                                                                  | Scheduled prune                                                                                                                              |
-| Raw WhatsApp webhook payloads                    | **14 days, always**                                                      | Hourly prune, independent of message retention, because the raw payload holds a second plaintext copy of inbound content                     |
-| WhatsApp messages, their media and form answers  | A configurable window, or unlimited if none is set                       | Hourly prune; media files in storage are removed alongside the message, each pass working to a time limit that the next pass carries on from |
-| Raw inbound email                                | 14 days                                                                  | Nightly prune at 3:45am                                                                                                                      |
-| Email analytics events, send logs and click logs | A configurable window                                                    | The same nightly prune                                                                                                                       |
-| Email unsubscribes and suppression entries       | **Never pruned**                                                         | Deliberate: proof of opt-out must outlive the analytics                                                                                      |
-| Database backups                                 | 30 days                                                                  | Backup cleanup job                                                                                                                           |
-| Tax invoice documents                            | Approximately 7 years                                                    | Statutory retention setting                                                                                                                  |
-| Compliance audit entries                         | Archived rather than deleted                                             | Archival flag against a cutoff date                                                                                                          |
-| Job application records                          | Up to 2 years after the job closes, unless earlier deletion is requested | Published policy                                                                                                                             |
-| Anonymised, aggregated statistics                | Indefinitely                                                             | Cannot identify anyone                                                                                                                       |
-| Cookie preference                                | 1 year, then the visitor is asked again                                  | Browser cookie expiry                                                                                                                        |
-| Consent records                                  | Retained permanently, including revoked entries                          | Append-only by design                                                                                                                        |
+| Data                                               | Kept for                                                                 | How it is enforced                                                                                                                           |
+| -------------------------------------------------- | ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Personal data export file                          | Not stored at all; emailed as an attachment                              | By design                                                                                                                                    |
+| Employer candidate export and resume archive       | 8 days in storage; the download link expires at 7 days                   | Cleanup job every night at 5am                                                                                                               |
+| Account after a deletion request                   | 30 days, then deleted or anonymised                                      | Soft-delete grace period, cancellable by signing in                                                                                          |
+| Expired and revoked sign-in tokens                 | Removed nightly                                                          | Cleanup job every night at 3am; both naturally expired and explicitly revoked tokens are physically deleted                                  |
+| Staff activity feed                                | 90 days                                                                  | Hourly sweep                                                                                                                                 |
+| Candidate search history                           | 90 days                                                                  | Scheduled prune                                                                                                                              |
+| Raw WhatsApp webhook payloads                      | **14 days, always**                                                      | Hourly prune, independent of message retention, because the raw payload holds a second plaintext copy of inbound content                     |
+| WhatsApp messages, their media and form answers    | A configurable window, or unlimited if none is set                       | Hourly prune; media files in storage are removed alongside the message, each pass working to a time limit that the next pass carries on from |
+| Raw inbound email                                  | 14 days                                                                  | Nightly prune at 3:45am                                                                                                                      |
+| Email analytics events, send logs and click logs   | A configurable window                                                    | The same nightly prune                                                                                                                       |
+| Email unsubscribes and suppression entries         | **Never pruned**                                                         | Deliberate: proof of opt-out must outlive the analytics                                                                                      |
+| Database backups                                   | 30 days                                                                  | Backup cleanup job                                                                                                                           |
+| Tax invoice documents                              | Approximately 7 years                                                    | Statutory retention setting                                                                                                                  |
+| Compliance audit entries                           | Archived rather than deleted                                             | Archival flag against a cutoff date                                                                                                          |
+| Job application records                            | Up to 2 years after the job closes, unless earlier deletion is requested | Published policy                                                                                                                             |
+| Anonymised, aggregated statistics                  | Indefinitely                                                             | Cannot identify anyone                                                                                                                       |
+| Cookie preference                                  | 1 year, then the visitor is asked again                                  | Browser cookie expiry                                                                                                                        |
+| Community Feed: codes made from internet addresses | 90 days                                                                  | Nightly, at 2:20am India time                                                                                                                |
+| Community Feed: emails of people who report posts  | 180 days after the report is handled                                     | The same nightly job                                                                                                                         |
+| Community Feed: what Bulk Post read from files     | 30 days. The files themselves are never kept                             | The same nightly job                                                                                                                         |
+| Community Feed: deleted posts                      | 30 days in Trash, unless Settings says otherwise                         | The same nightly job                                                                                                                         |
+| Consent records                                    | Retained permanently, including revoked entries                          | Append-only by design                                                                                                                        |
 
 Session-level limits complement these: a signed-in session expires after 24 hours of inactivity, a cross-site request token is valid for 24 hours, a payment idempotency key is remembered for 24 hours, and a temporary block on an abusive address lasts 60 seconds.
 
@@ -19194,7 +19416,7 @@ Three policies are published, linked from the footer of every page, and included
 
 The privacy policy sets out the rights explicitly: access, correction and deletion through account settings; a copy of all personal data held, on request; withdrawal of consent where consent is the basis for processing; objection to processing for direct marketing; portability, in a structured and commonly used format; for EEA visitors, the additional GDPR rights including a complaint to a supervisory authority; and for Indian residents, the rights conferred by the Digital Personal Data Protection Act, 2023.
 
-Privacy enquiries go to the Data Protection Officer at Opportunity Makers Group, Tricity Plaza, Peer Muchalla, Chandigarh, India 160104, by post or at the published privacy email address. General support has its own address and phone line. The stated commitment is a response to every privacy enquiry within seven business days.
+Privacy enquiries go to the Data Protection Officer at Opportunity Makers Group, 16 FF, Blue Ridge-2, Peer Muchalla, Chandigarh, Punjab 140603, by post or at the published privacy email address. General support has its own address and phone line. The stated commitment is a response to every privacy enquiry within seven business days.
 
 Hire Adda is not intended for anyone under 18 and does not knowingly collect their information. If such data is discovered it is deleted, and parents or guardians are given a direct address to report it.
 
@@ -19228,7 +19450,7 @@ Each layer is independent. A verified email does not imply a verified phone, and
 
 A new candidate or employer fills in the registration form, solves a Cloudflare Turnstile challenge, and submits. The account is created but is not yet usable — no sign-in tokens are issued at that moment. Instead a six-digit numeric code is emailed to the address supplied, and the visitor is told to check their inbox.
 
-Entering that code does two things at once: it marks the email verified, and it signs the user in. Verification and first sign-in are the same step, so there is no dead end where someone has verified an address but still has to go and find the login page.
+Entering that code, or pressing the button in the email, does two things at once for a new account: it marks the email verified, and it signs the user in. Verification and first sign-in are the same step, so there is no dead end where someone has verified an address but still has to go and find the login page. An account that has signed in before is not signed in this way: its address is marked verified, and it signs in as usual.
 
 On success the platform also sends the welcome email, refreshes the candidate's entry in the search index so the profile becomes discoverable, and records the sign-in time and address.
 
@@ -19239,10 +19461,10 @@ On success the platform also sends the welcome email, refreshes the candidate's 
 | Code length         | Six digits, generated with a cryptographic random source | Long enough to resist guessing, short enough to type from a phone |
 | Validity            | Ten minutes                                              | A stale code is worthless to an attacker                          |
 | Resend cooldown     | Sixty seconds between requests                           | Stops the email channel being used as a spam relay                |
-| Resend limit        | Five resends per account                                 | Beyond this the account must wait                                 |
-| Wrong-code attempts | Five attempts per fifteen minutes                        | Blocks brute-force guessing of the code                           |
+| Resend limit        | Five resends, then an hour’s wait                        | Caps how many emails one address can be sent                      |
+| Wrong-code attempts | Five per code; then a new one is needed                  | Blocks brute-force guessing of the code                           |
 
-The code itself is never stored. Only a one-way cryptographic fingerprint of it is kept, so even someone with database access cannot read a pending verification code. The same is true of every one-time code on the platform — SMS, WhatsApp, password reset and account-recovery codes are all stored as fingerprints only.
+The code itself is never stored. Only a cryptographic fingerprint of it is kept, made with a secret key that is not in the database, so even someone with database access cannot work out a pending verification code. The same is true of every one-time code on the platform — SMS, WhatsApp, password reset and account-recovery codes are all stored the same way. Each code works only for the account and purpose it was sent for.
 
 The countdown timer the user sees in the browser is not hard-coded. The page asks the platform for the live code length, cooldown, expiry and resend allowance, so if the business changes those settings the interface changes with them and never drifts out of step.
 
@@ -19268,13 +19490,15 @@ The same cooldown, resend cap and attempt limits described for email apply here.
 
 Outside the production environment the code is written to the application log, so the team can test the flow without a live SMS gateway. In production it is only ever delivered to the handset.
 
-#### Changing a verified number
+#### Adding or changing a number
 
-Changing a mobile number is a two-step, password-protected operation. The user proves their current password, the new number is checked for uniqueness across the platform, and a code is sent to the _new_ number. Only when that code comes back does the change commit — and the commit re-checks uniqueness inside a single database transaction, so two people cannot claim the same number in a race.
+Adding a mobile number (an account with none on file) and changing one are the same two-step operation. The user first proves it's them — with their password, a two-factor code, or, for an account that has neither, a code emailed to the account's address — then the new number is checked for uniqueness across the platform, and a code is sent to the _new_ number. Only when that code comes back does the change commit — and the commit re-checks uniqueness inside a single database transaction, so two people cannot claim the same number in a race.
 
 One nuance matters commercially: if the account was using its mobile number for WhatsApp, changing the mobile number resets WhatsApp verification too. If the account has a separate WhatsApp number on file, that verification is left intact.
 
-Accounts created purely through Google or LinkedIn have no password, so they are told to use the password-reset route first rather than being locked out of the change flow.
+Why the proof: a verified number can reset the password by text, so adding one is adding a way into the account. Someone who has taken over a signed-in session must not be able to add their own number. Accounts created purely through Google or LinkedIn have no password, so they confirm with the emailed code instead.
+
+Until 2 December 2026 only the password was accepted. Google and LinkedIn accounts could not add or change a number at all, and the settings page's "Add & Verify" for an account with no number was broken: it sent the code to whichever account already had the typed number — none — so nothing ever arrived, while the page said a code had been sent. Both settings pages now use this one flow.
 
 ---
 
@@ -19295,6 +19519,20 @@ Two behaviours are worth calling out for the business:
 Removing the WhatsApp number reverts the account to its mobile number and drops the verified state.
 
 The first successful WhatsApp verification — and only the first — triggers the welcome WhatsApp message.
+
+#### Reminders to verify the number and switch on WhatsApp
+
+The phone number is optional at sign-up and isn't verified there, and every WhatsApp message needs a verified WhatsApp number. Since 2 December 2026 candidates and employers are reminded, one step at a time:
+
+1. **Add or verify the mobile number** — while there is no number on the account, or it isn't verified.
+2. **Switch on WhatsApp** — once the mobile number is verified, unless WhatsApp is already verified or the person opted out of WhatsApp updates.
+
+The reminders come in two forms:
+
+- **A dashboard banner** on every dashboard page except Settings. It links to the matching section of Settings (Account tab), where both verifications live; there is no form in the banner. "Not now" hides it for seven days on that device, and it comes back until the step is done.
+- **One notification in the bell, the day after sign-up**, if either step is still undone, linking to the same section. Only accounts that signed up in the last week get it; older accounts see the banner. It goes to the bell only: no email (the owner's decision, so it doesn't feel like spam), no push (an onboarding nudge), and no WhatsApp (switching WhatsApp on is what it asks for).
+
+Staff accounts never see either.
 
 Verified WhatsApp status is load-bearing elsewhere on the platform. Security notices, ownership-transfer alerts, two-factor changes, session revocations, password resets and assisted-hiring delivery notices are all sent over WhatsApp _only_ when the account's WhatsApp is verified. The platform never messages an unverified number.
 
@@ -20256,6 +20494,11 @@ Aggregated search demand also feeds discovery: the role-and-city combinations re
 
 **When it runs.** A lookup is queued whenever a job is created, a job's location is edited, a scheduled job goes live, a candidate changes their location, or a company changes its address. Duplicate lookups for the same record collapse into one. Each lookup gets three attempts and a 30-second ceiling. On success the coordinates are written to the database and the record is immediately re-indexed so the new coordinates become searchable. If that re-index fails, the coordinates are still saved and the next reindex picks them up — geocoding never blocks or fails the user's action.
 
+**Places, not only points.** Searching by place is separate from searching by distance.
+Every job, candidate and company is filed under each place it names and every place those
+are in: town, district, state, region and India. So a search for any of them is one lookup,
+and it never depends on coordinates (section 5.6, "Searching by place").
+
 **What it unlocks.**
 
 | Capability                                                                                                      | Who it serves            |
@@ -21118,7 +21361,7 @@ Both consoles sit behind the same five-layer gate: the person must be signed in,
 | Inbound mail check                           | Every 60 seconds, plus a live push connection; up to 200 messages per mailbox per cycle |
 | Undo window on destructive bulk actions      | 15 minutes                                                                              |
 | Template versions retained                   | 20 per template                                                                         |
-| Approved WhatsApp templates                  | 45 — 5 marketing, 3 authentication, 37 utility                                          |
+| WhatsApp templates the platform sends        | 73 — 5 marketing, 3 authentication, 65 utility (each needs Meta's approval)             |
 | WhatsApp free-reply window                   | 24 hours from the customer's last message                                               |
 | WhatsApp marketing frequency cap             | 1 per contact per 24 hours                                                              |
 | WhatsApp campaign pacing                     | 15 per second by default, configurable to 80                                            |
@@ -22508,6 +22751,7 @@ This is everything the platform does on a fixed daily or weekly rhythm, in the o
 | India time                       | What runs                                                                     | Who it serves                   |
 | -------------------------------- | ----------------------------------------------------------------------------- | ------------------------------- |
 | 2:00am                           | Razorpay settlement sync — pulls in the previous day's settled money          | Finance                         |
+| 2:20am                           | Community Feed: empties Trash, cleans up uploads, clears old personal details | Data protection, storage cost   |
 | 3:00am                           | Payment dispute reconciliation — refreshes open, won and lost disputes        | Finance, risk                   |
 | 5:30am, 11:30am, 5:30pm, 11:30pm | Expired job sweep; industry rating averages; WhatsApp template status refresh | Employers, candidates, admins   |
 | 5:30am and 5:30pm                | Company rating aggregate drift check                                          | Anyone reading a company rating |
@@ -22537,16 +22781,17 @@ This is everything the platform does on a fixed daily or weekly rhythm, in the o
 
 Alongside the daily rhythm, a second set of tasks runs continuously through the day and night.
 
-| How often                   | What runs                                                                                                                                                                                                                                                             |
-| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Every minute                | Launch WhatsApp campaigns whose scheduled time has arrived; launch email campaigns whose scheduled time has arrived; send due WhatsApp send-later messages; send due email send-later replies                                                                         |
-| Every 5 minutes             | Publish scheduled job postings; flush accumulated job view counts into the database; recover stuck inbound WhatsApp webhook events; advance WhatsApp drip sequences; advance email drip sequences; sweep unfinished payment orders; resurrect failed payment webhooks |
-| Every 10 minutes            | Process due payment retries; recover stalled WhatsApp campaigns; recover stalled email campaigns; clean up completed bulk-action records and expired undo snapshots; sweep expired admin editing locks                                                                |
-| Every 15 minutes            | Check verification service-level breaches and escalate; refresh WhatsApp channel quality rating and messaging tier                                                                                                                                                    |
-| Every 30 minutes            | Subscription renewal pre-check; search history pruning                                                                                                                                                                                                                |
-| Hourly, on the hour         | Run saved job alerts; relaunch recurring WhatsApp campaigns; relaunch recurring email campaigns; expire unanswered vendor leads                                                                                                                                       |
-| Hourly, at quarter past     | Expire lapsed plan entitlements and mature scheduled downgrades; expire pending orders past their time limit                                                                                                                                                          |
-| Hourly, at twenty-five past | Sweep expired admin permission grants and prune the admin activity log                                                                                                                                                                                                |
+| How often                   | What runs                                                                                                                                                                                                                                                               |
+| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Every minute                | Launch WhatsApp campaigns whose scheduled time has arrived; launch email campaigns whose scheduled time has arrived; send due WhatsApp send-later messages; send due email send-later replies; publish scheduled Community Feed posts; save the feed's views and clicks |
+| Every 5 minutes             | Publish scheduled job postings; flush accumulated job view counts into the database; recover stuck inbound WhatsApp webhook events; advance WhatsApp drip sequences; advance email drip sequences; sweep unfinished payment orders; resurrect failed payment webhooks   |
+| Every 10 minutes            | Process due payment retries; recover stalled WhatsApp campaigns; recover stalled email campaigns; clean up completed bulk-action records and expired undo snapshots; sweep expired admin editing locks                                                                  |
+| Every 15 minutes            | Check verification service-level breaches and escalate; refresh WhatsApp channel quality rating and messaging tier                                                                                                                                                      |
+| Every 30 minutes            | Subscription renewal pre-check; search history pruning                                                                                                                                                                                                                  |
+| Hourly, on the hour         | Run saved job alerts; relaunch recurring WhatsApp campaigns; relaunch recurring email campaigns; expire unanswered vendor leads                                                                                                                                         |
+| Hourly, at eleven past      | Community Feed: close and archive ended posts, update Trending, and restart any Bulk Post batch that stopped                                                                                                                                                            |
+| Hourly, at quarter past     | Expire lapsed plan entitlements and mature scheduled downgrades; expire pending orders past their time limit                                                                                                                                                            |
+| Hourly, at twenty-five past | Sweep expired admin permission grants and prune the admin activity log                                                                                                                                                                                                  |
 
 The odd-looking offsets are deliberate. Tasks are spread across the hour rather than all firing on the hour, so a single minute of every hour is not carrying the entire platform's housekeeping load.
 
@@ -26789,9 +27034,10 @@ The sitemap specification caps a single file at 50,000 addresses. The platform a
 | Recruitment partners | Every public partner profile                                                                                                                           |
 | Help articles        | Every published help centre article                                                                                                                    |
 | News articles        | Every published news article                                                                                                                           |
+| Community posts      | Posts search engines may list (24.20), only while the Community Feed is on and has some                                                                |
 | News (standalone)    | A separate Google News file in its own format                                                                                                          |
 
-Eleven files ship today. One module owns the file map, so the index and the individual generators cannot disagree about what exists, and that map is held in memory for ten minutes so parallel requests share one computation rather than recomputing it each time.
+Twelve files ship today (eleven while there are no community posts to list). One module owns the file map, so the index and the individual generators cannot disagree about what exists, and that map is held in memory for ten minutes so parallel requests share one computation rather than recomputing it each time.
 
 **Priorities and change frequencies** tell crawlers where to spend budget:
 

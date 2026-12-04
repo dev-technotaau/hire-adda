@@ -79,7 +79,7 @@ export default function SharePage() {
 
           {status === 'success' && (
             <>
-              <CheckCircle className="h-12 w-12 text-[var(--success)]" />
+              <CheckCircle className="text-success h-12 w-12" />
               <h1 className="text-xl font-semibold text-[var(--text)]">Content Received!</h1>
               <p className="text-sm text-[var(--text-secondary)]">Redirecting you now...</p>
             </>
@@ -87,7 +87,7 @@ export default function SharePage() {
 
           {status === 'error' && (
             <>
-              <Share2 className="h-12 w-12 text-[var(--error)]" />
+              <Share2 className="text-error h-12 w-12" />
               <h1 className="text-xl font-semibold text-[var(--text)]">Unable to Process Share</h1>
               <p className="text-sm text-[var(--text-secondary)]">
                 We encountered an issue processing the shared content.

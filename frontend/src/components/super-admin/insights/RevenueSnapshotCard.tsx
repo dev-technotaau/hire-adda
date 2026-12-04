@@ -33,7 +33,7 @@ export default function RevenueSnapshotCard() {
       header={
         <InsightHeader
           icon={IndianRupee}
-          iconClassName="text-[var(--success)]"
+          iconClassName="text-success"
           title="Revenue Snapshot"
           aside={
             <Link href="/super-admin/billing" className="text-primary hover:underline">

@@ -2,6 +2,7 @@
 
 import { forwardRef, type TextareaHTMLAttributes } from 'react';
 import { cn } from '@/lib/utils';
+import { useFieldId } from '@/hooks/use-field-id';
 
 interface TextareaProps extends TextareaHTMLAttributes<HTMLTextAreaElement> {
   label?: string;
@@ -12,7 +13,7 @@ interface TextareaProps extends TextareaHTMLAttributes<HTMLTextAreaElement> {
 
 const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(
   ({ className, label, error, helperText, showCount, maxLength, id, value, ...props }, ref) => {
-    const textareaId = id || label?.toLowerCase().replace(/\s+/g, '-');
+    const { fieldId: textareaId, fieldName } = useFieldId(id, label);
     const charCount = typeof value === 'string' ? value.length : 0;
 
     return (
@@ -29,6 +30,7 @@ const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(
         <textarea
           ref={ref}
           id={textareaId}
+          data-field={fieldName}
           value={value}
           maxLength={maxLength}
           className={cn(

@@ -28,7 +28,7 @@ import {
   type QuoteEmailRole,
   type QuoteKindName,
 } from '../templates/email/quotes';
-import { offerExpiringWhatsapp, quoteRequestReceivedWhatsapp } from '../templates/whatsapp';
+import { quoteRequestReceivedWhatsapp, quoteValidUntilWhatsapp } from '../templates/whatsapp';
 import {
   readOfferRoles,
   readRequirements,
@@ -383,7 +383,7 @@ export async function remindOfferExpiring(
     await notificationService
       .sendWhatsappTemplate(
         target.account.id,
-        offerExpiringWhatsapp(quote.companyName, ends, `${base()}${quotePagePath(quote.id)}`),
+        quoteValidUntilWhatsapp(quote.companyName, ends, `${base()}${quotePagePath(quote.id)}`),
         { category: BILLING_CATEGORY, method: 'offerExpiring' }
       )
       .catch(() => false);

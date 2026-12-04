@@ -19,6 +19,7 @@ import { prisma } from '../../config/prisma';
 import { AppError } from '../../middleware/error';
 import { formatCsv } from '../../utils/email-csv';
 import { countsBy, istDate, istDayStart } from './util';
+import { cityNamesCondition } from '../../services/places/db';
 
 /**
  * The Analytics page (free-routes §3.17, task 2.17)
@@ -107,10 +108,12 @@ async function sourcesInScope(f: AnalyticsFilter) {
 
 /** The per-record filter (warehouse sections). */
 function linkWhere(f: AnalyticsFilter, sourceIds: string[]): Prisma.ExternalJobLinkWhereInput {
+  // As typed, and any town within the place it names (services/places)
+  const city = f.city ? cityNamesCondition(f.city) : null;
   return {
     sourceId: { in: sourceIds },
     ...(f.boardId ? { boardId: f.boardId } : {}),
-    ...(f.city ? { city: { equals: f.city, mode: 'insensitive' } } : {}),
+    ...(city ? { city } : {}),
     ...(f.category ? { functionalArea: f.category } : {}),
   };
 }

@@ -115,10 +115,10 @@ export function organizationSchema(): JsonLd {
     },
     address: {
       '@type': 'PostalAddress',
-      streetAddress: 'Tricity Plaza, Peer Muchalla',
+      streetAddress: '16 FF, Blue Ridge-2, Peer Muchalla',
       addressLocality: 'Chandigarh',
-      addressRegion: 'Chandigarh',
-      postalCode: '160104',
+      addressRegion: 'Punjab',
+      postalCode: '140603',
       addressCountry: 'IN',
     },
     contactPoint: [
@@ -675,6 +675,8 @@ export interface JobPostingInput {
   workHours?: string;
   /** How many people the employer is hiring. */
   totalJobOpenings?: number;
+  /** What the job offers, by name (28 Nov 2026): its own items and its company's it shows */
+  jobBenefits?: string;
   datePostedToGoogleJobs?: string;
 }
 
@@ -779,6 +781,7 @@ export function jobPostingSchema(input: JobPostingInput): JsonLd {
     ...(input.industry ? { industry: input.industry } : {}),
     ...(input.occupationalCategory ? { occupationalCategory: input.occupationalCategory } : {}),
     ...(input.workHours ? { workHours: input.workHours } : {}),
+    ...(input.jobBenefits ? { jobBenefits: input.jobBenefits } : {}),
     ...(input.totalJobOpenings && input.totalJobOpenings > 0
       ? { totalJobOpenings: input.totalJobOpenings }
       : {}),

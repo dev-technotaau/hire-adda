@@ -13,6 +13,7 @@ import { ROLE_DASHBOARDS } from '@/constants/routes';
 import { ROLE_LABELS } from '@/constants/enums';
 import { QUERY_KEYS } from '@/constants/config';
 import { employerService } from '@/services/employer.service';
+import { useCandidateMenu } from '@/hooks/use-candidate-menu';
 import { useNavEntitlements } from '@/hooks/use-assisted-hiring';
 import Avatar from '@/components/ui/Avatar';
 import Badge from '@/components/ui/Badge';
@@ -60,6 +61,7 @@ export default function MobileSidebar() {
   const { hasFeature, isLoading: entitlementsLoading } = useNavEntitlements();
   const { can, canAny, isSuperAdmin, isLoading: permissionsLoading } = usePermissions();
   const team = useTeamContext();
+  const candidateMenu = useCandidateMenu();
   // Same predicate as the desktop sidebar so the two can never disagree
   // about what a given admin is allowed to see.
   const structure = filterStructureByFeature(
@@ -73,6 +75,7 @@ export default function MobileSidebar() {
       permissionsLoading,
       teamCan: team.can,
       inCompany: team.isLoading ? null : team.inCompany,
+      candidateMenu,
     }),
   );
 

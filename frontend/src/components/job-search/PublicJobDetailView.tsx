@@ -44,7 +44,6 @@ import {
 import Card from '@/components/ui/Card';
 import Button, { buttonVariants } from '@/components/ui/Button';
 import Badge from '@/components/ui/Badge';
-import Tag from '@/components/ui/Tag';
 import Tooltip from '@/components/ui/Tooltip';
 import Breadcrumbs from '@/components/common/Breadcrumbs';
 import PublicJobCard from './PublicJobCard';
@@ -69,6 +68,10 @@ import { applicantsLabel, openingsLabel, salaryHidden } from '@/lib/job-stats';
 import type { PublicJobDetailResult } from '@/services/public-jobs.service';
 import ExternalApplyLink from '@/components/jobs/ExternalApplyLink';
 import { JobFactsCard, JobSkillsCard, WalkInCard } from './PublicJobFacts';
+import JobBenefitsSection, { jobHasOffer } from '@/components/benefits/JobBenefitsSection';
+import { useAuth } from '@/hooks/use-auth';
+import { usePreferredBenefits } from '@/components/benefits/use-preferred-benefits';
+import { htmlHasWords } from '@/lib/html-words';
 
 interface Props {
   data: PublicJobDetailResult;
@@ -123,8 +126,10 @@ export default function PublicJobDetailView({ data }: Props) {
   const forClient = Boolean(job.clientCompanyName && !job.isConfidential);
   // The other cities the job is in (the header's location is the first)
   const otherLocations = (job.additionalLocations ?? []).filter((l) => l && l !== job.location);
-  const perks = job.jobPerks ?? [];
   const diversityTags = job.diversityTags ?? [];
+  // The benefits that matter to a signed-in candidate (D12): marked on the offer
+  const { user } = useAuth();
+  const preferredBenefits = usePreferredBenefits(isAuthenticated && user?.role === 'CANDIDATE');
 
   const onApply = () => {
     analytics.track({
@@ -350,9 +355,7 @@ export default function PublicJobDetailView({ data }: Props) {
                         ? formatSalaryAsLPA(salaryNumMin, salaryNumMax)
                         : formatSalaryRange(salaryNumMin, salaryNumMax, job.currency ?? 'INR')}
                     {job.salaryNegotiable && !salaryIsHidden && (
-                      <span className="block text-xs font-medium text-[var(--success)]">
-                        Negotiable
-                      </span>
+                      <span className="text-success block text-xs font-medium">Negotiable</span>
                     )}
                   </p>
                   {applyAction.kind === 'source' ? (
@@ -463,9 +466,14 @@ export default function PublicJobDetailView({ data }: Props) {
                 : '. Apply on Hire Adda — verified employer, fast hiring, no scams.'}
             </p>
 
-            {/* Job description */}
+            {/* Job description: the summary first (28 Nov 2026) */}
             <Card padding="lg">
               <h2 className="mb-3 text-lg font-bold text-[var(--text)]">Job description</h2>
+              {job.summary?.trim() && (
+                <p className="mb-4 text-base leading-relaxed whitespace-pre-line text-[var(--text)]">
+                  {job.summary}
+                </p>
+              )}
               {job.description && (
                 <div
                   className="prose prose-sm max-w-none text-[var(--text-secondary)]"
@@ -480,6 +488,28 @@ export default function PublicJobDetailView({ data }: Props) {
                   <div
                     className="prose prose-sm max-w-none text-[var(--text-secondary)]"
                     dangerouslySetInnerHTML={{ __html: job.keyResponsibilities }}
+                  />
+                </div>
+              )}
+              {htmlHasWords(job.keyTechnicalSkills) && (
+                <div className="mt-5">
+                  <h3 className="mb-2 text-sm font-bold tracking-wider text-[var(--text)] uppercase">
+                    Key technical skills
+                  </h3>
+                  <div
+                    className="prose prose-sm max-w-none text-[var(--text-secondary)]"
+                    dangerouslySetInnerHTML={{ __html: job.keyTechnicalSkills ?? '' }}
+                  />
+                </div>
+              )}
+              {htmlHasWords(job.preferredSkillsText) && (
+                <div className="mt-5">
+                  <h3 className="mb-2 text-sm font-bold tracking-wider text-[var(--text)] uppercase">
+                    Preferred skills
+                  </h3>
+                  <div
+                    className="prose prose-sm max-w-none text-[var(--text-secondary)]"
+                    dangerouslySetInnerHTML={{ __html: job.preferredSkillsText ?? '' }}
                   />
                 </div>
               )}
@@ -504,31 +534,27 @@ export default function PublicJobDetailView({ data }: Props) {
                   </p>
                 </div>
               )}
-              {(job.benefits || perks.length > 0) && (
-                <div className="mt-5">
-                  <h3 className="mb-2 text-sm font-bold tracking-wider text-[var(--text)] uppercase">
-                    {job.benefits ? 'Benefits' : 'Perks'}
-                  </h3>
-                  {job.benefits && (
-                    <div
-                      className="prose prose-sm max-w-none text-[var(--text-secondary)]"
-                      dangerouslySetInnerHTML={{ __html: job.benefits }}
-                    />
-                  )}
-                  {perks.length > 0 && (
-                    <div
-                      className={
-                        job.benefits ? 'mt-3 flex flex-wrap gap-1.5' : 'flex flex-wrap gap-1.5'
-                      }
-                    >
-                      {perks.map((perk) => (
-                        <Tag key={perk} label={perk} size="md" variant="success" />
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
             </Card>
+
+            {/* Benefits & perks: the job's own, then "Also at {Company}" (never on
+                a confidential or client job), then its text (28 Nov 2026) */}
+            {jobHasOffer(job, job.benefits) && (
+              <Card padding="lg">
+                <h2 className="mb-4 text-lg font-bold text-[var(--text)]">Benefits & perks</h2>
+                <JobBenefitsSection
+                  title={null}
+                  job={job}
+                  extraHtml={job.benefits}
+                  companyName={job.company?.companyName}
+                  companyHref={
+                    job.company?.slug && job.company.publicSearchable !== false
+                      ? `/companies/${job.company.slug}?tab=benefits`
+                      : null
+                  }
+                  preferred={preferredBenefits}
+                />
+              </Card>
+            )}
 
             {/* A walk-in's when and where ("Walk-in details" scrolls here) */}
             <WalkInCard job={job} />
@@ -579,10 +605,7 @@ export default function PublicJobDetailView({ data }: Props) {
                       key={benefit}
                       className="flex items-start gap-2 text-sm text-[var(--text-secondary)]"
                     >
-                      <Check
-                        className="mt-0.5 h-4 w-4 shrink-0 text-[var(--success)]"
-                        aria-hidden
-                      />
+                      <Check className="text-success mt-0.5 h-4 w-4 shrink-0" aria-hidden />
                       <span>{benefit}</span>
                     </li>
                   ))}

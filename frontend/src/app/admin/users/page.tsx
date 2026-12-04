@@ -590,7 +590,7 @@ export default function UsersPage() {
         >
           <div className="space-y-4">
             <div className="flex items-start gap-3">
-              <AlertCircle className="h-5 w-5 shrink-0 text-[var(--warning)]" />
+              <AlertCircle className="text-warning h-5 w-5 shrink-0" />
               <p className="text-sm text-[var(--text-secondary)]">
                 You are about to suspend{' '}
                 <span className="font-medium text-[var(--text)]">{suspendTarget?.email}</span>. They

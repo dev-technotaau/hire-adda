@@ -121,7 +121,7 @@ export default function JobReviewStatus({
   if (job.status === 'DRAFT' && review?.decision === 'REJECTED') {
     return (
       <div className="flex flex-col gap-3 rounded-xl border border-[var(--error)]/30 bg-[var(--error-light)] p-4 text-sm sm:flex-row sm:items-start">
-        <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-[var(--error)]" aria-hidden />
+        <AlertTriangle className="text-error mt-0.5 h-5 w-5 shrink-0" aria-hidden />
         <div className="min-w-0 flex-1 text-[var(--text)]">
           <p className="font-semibold">
             Not approved by our team
@@ -155,7 +155,7 @@ export default function JobReviewStatus({
   if (job.status === 'CLOSED' && job.closedReason === 'CLOSED_BY_ADMIN' && job.closedNote) {
     return (
       <div className="flex flex-col gap-3 rounded-xl border border-[var(--error)]/30 bg-[var(--error-light)] p-4 text-sm sm:flex-row sm:items-start">
-        <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-[var(--error)]" aria-hidden />
+        <AlertTriangle className="text-error mt-0.5 h-5 w-5 shrink-0" aria-hidden />
         <div className="min-w-0 flex-1 text-[var(--text)]">
           <p className="font-semibold">
             Taken down by our team{job.closedAt ? ` on ${formatDate(job.closedAt)}` : ''}

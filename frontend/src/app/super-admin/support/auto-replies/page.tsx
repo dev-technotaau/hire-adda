@@ -525,7 +525,7 @@ export default function AutoRepliesPage() {
                           <button
                             type="button"
                             aria-label="Delete"
-                            className="rounded p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-secondary)] hover:text-[var(--error)]"
+                            className="hover:text-error rounded p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-secondary)]"
                             onClick={async () => {
                               if (
                                 await confirmDialog({

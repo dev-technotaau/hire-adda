@@ -215,9 +215,9 @@ export default function HiringEnquiryForm({
         )}
       >
         <div className="flex items-start gap-3">
-          <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-[var(--success)]" />
+          <CheckCircle2 className="text-success mt-0.5 h-5 w-5 shrink-0" />
           <div className="space-y-2 text-sm">
-            <p className="font-semibold text-[var(--success)]">Thanks, our hiring team has it.</p>
+            <p className="text-success font-semibold">Thanks, our hiring team has it.</p>
             {done.number && (
               <p className="text-[var(--text-secondary)]">
                 Your reference is{' '}
@@ -467,7 +467,7 @@ export default function HiringEnquiryForm({
             onError={() => setTurnstileToken('')}
           />
           {errors.turnstile && (
-            <p className="mt-1 text-center text-xs text-[var(--error)]">{errors.turnstile}</p>
+            <p className="text-error mt-1 text-center text-xs">{errors.turnstile}</p>
           )}
         </div>
       )}

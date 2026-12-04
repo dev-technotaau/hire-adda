@@ -78,9 +78,7 @@ function UsageView() {
       )}
       {error && (
         <Card padding="lg">
-          <p className="text-sm text-[var(--error)]">
-            {(error as Error).message ?? 'Failed to load usage'}
-          </p>
+          <p className="text-error text-sm">{(error as Error).message ?? 'Failed to load usage'}</p>
         </Card>
       )}
 

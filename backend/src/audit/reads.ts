@@ -14,11 +14,11 @@ import logger from '../config/logger';
  *   verifications, claims, tickets, inboxes, billing, resumes...);
  * - `ADMIN_FILE_DOWNLOADED`: a document or resume downloaded;
  * - `DATA_EXPORTED`: an export of a list.
- * Each says what was looked at (the URL, with the search typed) and how many
- * rows came back. The same page again within a minute is the same view, and
- * counted once. Statistics, settings and live counters show no one's data,
- * and are not logged. The audit page's own reads are logged by its
- * controller (AUDIT_LOG_VIEWED).
+ * Each says what was looked at (the URL, with the search typed, unless its
+ * rule leaves it out) and how many rows came back. The same page again within
+ * a minute is the same view, and counted once. Statistics, settings and live
+ * counters show no one's data, and are not logged. The audit page's own reads
+ * are logged by its controller (AUDIT_LOG_VIEWED).
  */
 
 /**
@@ -29,6 +29,8 @@ import logger from '../config/logger';
 interface ReadRule {
   action?: string;
   always?: boolean;
+  /** Keep the URL without what was searched for or chosen: that can be someone's details */
+  pathOnly?: boolean;
 }
 
 /** Pages that show people's data (paths under /api/v1) and the record type they show. */
@@ -95,6 +97,19 @@ const PERSONAL: Array<[RegExp, string, ReadRule?]> = [
   [/^\/super-admin\/resume-insights\/(?:events|candidates)(?:\/|$)/, 'ResumeBuilderEvent'],
   [/^\/super-admin\/resume-insights\/parses(?:\/|$)/, 'ResumeParseUsage'],
   [/^\/super-admin\/follows(?:\/|$)/, 'User'],
+  // The community feed: recruiters' contact details and staff's own notes,
+  // reporters' emails, and what Bulk Post read
+  [
+    /^\/super-admin\/community\/(?:schedule|posts(?:\/[0-9a-f-]{36}(?:\/removal|\/versions\/\d+)?)?)\/?$/,
+    'CommunityPost',
+    { pathOnly: true },
+  ],
+  [/^\/super-admin\/community\/reports\/?$/, 'CommunityReport', { pathOnly: true }],
+  [
+    /^\/super-admin\/community\/batches\/[^/]+\/(?:items|sources)(?:\/|$)/,
+    'CommunityImport',
+    { pathOnly: true },
+  ],
   [/^\/reports\/[^/]+\/(?:download|rows)/, 'Report'],
   // The quick exports of users and jobs
   [/^\/reports\/(?:users|jobs)\/export/, 'Report'],
@@ -108,10 +123,15 @@ const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 const SECRET_QUERY = /([?&](?:token|secret|otp|password|signature|code)=)[^&#]*/gi;
 const REPEAT_SECONDS = 60;
 
+interface StaffRead {
+  action: string;
+  entity: string;
+  entityId: string | null;
+  pathOnly?: boolean;
+}
+
 /** What a staff GET of this path is, if it shows people's data. */
-export function personalRead(
-  path: string
-): { action: string; entity: string; entityId: string | null } | null {
+export function personalRead(path: string): StaffRead | null {
   const statistics = NOT_PERSONAL.test(path);
   const hit = PERSONAL.find(
     ([pattern, , rule]) => (!statistics || rule?.always) && pattern.test(path)
@@ -124,7 +144,12 @@ export function personalRead(
       : /\/download(?:\/|$)/.test(path)
         ? 'ADMIN_FILE_DOWNLOADED'
         : 'ADMIN_DATA_VIEWED');
-  return { action, entity: hit[1], entityId: UUID.exec(path)?.[0] ?? null };
+  return {
+    action,
+    entity: hit[1],
+    entityId: UUID.exec(path)?.[0] ?? null,
+    ...(hit[2]?.pathOnly ? { pathOnly: true } : {}),
+  };
 }
 
 /** How many rows a response returned: its list, wherever the controller put it. */
@@ -150,7 +175,8 @@ function rowsIn(sent: unknown): number | undefined {
 export function auditStaffReads() {
   return (req: Request, res: Response, next: NextFunction) => {
     if (req.method !== 'GET') return next();
-    const path = (req.originalUrl.split('?')[0] ?? '').replace(/^\/api\/v1/, '');
+    // Express finds a route in any case, so this does too
+    const path = (req.originalUrl.split('?')[0] ?? '').toLowerCase().replace(/^\/api\/v1/, '');
     const read = personalRead(path);
     if (!read) return next();
 
@@ -176,7 +202,7 @@ export function auditStaffReads() {
 async function record(
   req: Request,
   userId: string,
-  read: { action: string; entity: string; entityId: string | null },
+  read: StaffRead,
   rows: number | undefined
 ): Promise<void> {
   try {
@@ -194,7 +220,7 @@ async function record(
       performedBy: userId,
       details: {
         method: 'GET',
-        url,
+        url: read.pathOnly ? url.split('?')[0] : url,
         status: req.res?.statusCode,
         ...(rows !== undefined ? { rows } : {}),
       },

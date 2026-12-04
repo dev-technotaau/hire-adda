@@ -232,7 +232,7 @@ function SegmentForm({ segment, onClose }: { segment: WaSegment | null; onClose:
                   type="button"
                   onClick={() => removeTag(tag)}
                   aria-label={`Remove ${tag}`}
-                  className="rounded-full p-0.5 text-[var(--text-muted)] hover:bg-[var(--border)] hover:text-[var(--text)]"
+                  className="tap-area rounded-full p-0.5 text-[var(--text-muted)] hover:bg-[var(--border)] hover:text-[var(--text)]"
                 >
                   <X className="h-3 w-3" />
                 </button>

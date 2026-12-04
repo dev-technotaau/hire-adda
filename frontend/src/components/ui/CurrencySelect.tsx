@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { ChevronDown, Search } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { useFieldId } from '@/hooks/use-field-id';
 import { CURRENCIES, getCurrency, type Currency } from '@/constants/currencies';
 import { usePopoverPlacement } from '@/hooks/use-popover-placement';
 
@@ -65,7 +66,7 @@ export default function CurrencySelect({
   id,
   className,
 }: CurrencySelectProps) {
-  const inputId = id || label?.toLowerCase().replace(/\s+/g, '-');
+  const { fieldId: inputId, fieldName } = useFieldId(id, label);
   const selected = getCurrency(value);
 
   const [open, setOpen] = useState(false);
@@ -154,6 +155,7 @@ export default function CurrencySelect({
         <button
           type="button"
           id={inputId}
+          data-field={fieldName}
           onClick={() => {
             if (disabled) return;
             if (!open) {

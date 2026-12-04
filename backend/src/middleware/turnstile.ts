@@ -3,6 +3,40 @@ import { BadRequestError } from '../exceptions';
 import { env } from '../config/env';
 import logger from '../config/logger';
 
+/** Ask Cloudflare whether an answer is right. Throws if it can't be asked. */
+async function siteVerify(token: string, secretKey: string, ip?: string): Promise<boolean> {
+  const formData = new URLSearchParams();
+  formData.append('secret', secretKey);
+  formData.append('response', token);
+  if (ip) formData.append('remoteip', ip);
+
+  const result = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+    method: 'POST',
+    body: formData,
+  });
+
+  const outcome = (await result.json()) as { success: boolean };
+  return outcome.success;
+}
+
+/**
+ * Whether Cloudflare accepts a visitor's answer, for code that decides for
+ * itself when to ask (the community feed, community/guard.ts). One that
+ * can't be checked counts as wrong.
+ */
+export async function askTurnstile(token: string, ip?: string): Promise<boolean> {
+  if (!env.CF_TURNSTILE_SECRET_KEY) {
+    logger.error('Turnstile secret key is missing: an answer could not be checked');
+    return false;
+  }
+  try {
+    return await siteVerify(token, env.CF_TURNSTILE_SECRET_KEY, ip);
+  } catch (error) {
+    logger.error('Turnstile verification error:', error);
+    return false;
+  }
+}
+
 /**
  * Middleware to verify Cloudflare Turnstile token
  * Expects 'cf-turnstile-response' in request body or headers
@@ -32,19 +66,7 @@ export const verifyTurnstile = async (req: Request, _res: Response, next: NextFu
   }
 
   try {
-    const formData = new URLSearchParams();
-    formData.append('secret', secretKey);
-    formData.append('response', token as string);
-    if (ip) formData.append('remoteip', ip);
-
-    const result = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
-      method: 'POST',
-      body: formData,
-    });
-
-    const outcome = (await result.json()) as { success: boolean };
-
-    if (!outcome.success) {
+    if (!(await siteVerify(token as string, secretKey, ip))) {
       throw new BadRequestError('Invalid CAPTCHA challenge');
     }
 

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { cn } from '@/lib/utils';
 import { X } from 'lucide-react';
@@ -55,7 +55,10 @@ function Modal({
 }: ModalProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
-  const titleId = title ? 'modal-title' : undefined;
+  // Its own: with two dialogs open (a question over a form), the second was
+  // announced with the first one's title (30 Nov 2026)
+  const ownId = useId();
+  const titleId = title ? `modal-title-${ownId}` : undefined;
 
   // Store latest callbacks in refs so the keydown listener always calls the
   // current version without needing to re-attach (which would re-focus the

@@ -208,7 +208,7 @@ export default function AdminDetailPage() {
       <DashboardLayout requiredRole={['SUPER_ADMIN']}>
         <Card>
           <div className="py-12 text-center">
-            <AlertCircle className="mx-auto h-12 w-12 text-[var(--error)]" />
+            <AlertCircle className="text-error mx-auto h-12 w-12" />
             <h3 className="mt-4 text-lg font-semibold text-[var(--text)]">Admin Not Found</h3>
             <p className="mt-2 text-sm text-[var(--text-muted)]">
               The admin you&apos;re looking for doesn&apos;t exist or has been removed.
@@ -311,7 +311,7 @@ export default function AdminDetailPage() {
                   size="sm"
                   leftIcon={<Ban className="h-4 w-4" />}
                   onClick={() => setShowSuspendModal(true)}
-                  className="text-[var(--warning)]"
+                  className="text-warning"
                   tooltip="Suspend this admin"
                 >
                   Suspend
@@ -453,7 +453,7 @@ export default function AdminDetailPage() {
               {admin.isSuspended && (
                 <Card>
                   <div className="flex items-start gap-3">
-                    <Ban className="h-5 w-5 shrink-0 text-[var(--error)]" />
+                    <Ban className="text-error h-5 w-5 shrink-0" />
                     <div>
                       <h4 className="font-semibold text-[var(--text)]">Account Suspended</h4>
                       <p className="mt-1 text-sm text-[var(--text-secondary)]">
@@ -663,7 +663,7 @@ export default function AdminDetailPage() {
         >
           <div className="space-y-4">
             <div className="flex items-start gap-3">
-              <Ban className="h-5 w-5 shrink-0 text-[var(--warning)]" />
+              <Ban className="text-warning h-5 w-5 shrink-0" />
               <p className="text-sm text-[var(--text-secondary)]">
                 Suspending this admin will immediately revoke their access to the admin panel.
               </p>
@@ -705,7 +705,7 @@ export default function AdminDetailPage() {
           }
         >
           <div className="flex items-start gap-3">
-            <AlertCircle className="h-5 w-5 shrink-0 text-[var(--error)]" />
+            <AlertCircle className="text-error h-5 w-5 shrink-0" />
             <p className="text-sm text-[var(--text-secondary)]">
               Are you sure you want to permanently delete this admin account? This action cannot be
               undone.
@@ -740,7 +740,7 @@ export default function AdminDetailPage() {
           }
         >
           <div className="flex items-start gap-3">
-            <ShieldOff className="h-5 w-5 shrink-0 text-[var(--warning)]" />
+            <ShieldOff className="text-warning h-5 w-5 shrink-0" />
             <p className="text-sm text-[var(--text-secondary)]">
               This will disable MFA for this admin. They will need to set it up again on their next
               login.
@@ -790,10 +790,10 @@ function StatCard({
 }) {
   const colors = {
     primary: 'text-[var(--primary)] bg-[var(--primary-light)]',
-    success: 'text-[var(--success)] bg-[var(--success-light)]',
-    warning: 'text-[var(--warning)] bg-[var(--warning-light)]',
-    error: 'text-[var(--error)] bg-[var(--error-light)]',
-    info: 'text-[var(--info)] bg-[var(--info-light)]',
+    success: 'text-success bg-[var(--success-light)]',
+    warning: 'text-warning bg-[var(--warning-light)]',
+    error: 'text-error bg-[var(--error-light)]',
+    info: 'text-info bg-[var(--info-light)]',
   };
 
   return (

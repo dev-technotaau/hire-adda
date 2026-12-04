@@ -38,9 +38,22 @@ import {
 } from './curated-filters';
 import { LISTED_COMPANY_WHERE, companyIdsWithOpenJobs } from './curated-companies';
 import { districtKey, placeLevelOf } from '../ingest/geo/india-districts';
+import {
+  HYBRID_JOBS,
+  PAN_INDIA_JOBS,
+  panIndiaApplies,
+  placeClause,
+  placeShould,
+  type PlaceSearchFilter,
+} from './places/clauses';
+import { filterIdOf, INDIA_ID, placeById, widerPlace, type Place } from './places/model';
+import { resolvePlaceRequest, type PlaceResolution } from './places/resolve';
+import { narrowerPlaces, placeSummaryOf, type PlaceSearchSummary } from './places/summary';
+import { placeListDecisions } from './places/list-decisions';
 import { hasOperatorChars, parseMultiValue } from '../lib/operator-parser';
 import { isCompanyId, normaliseCompanyId } from '../utils/company-id';
 import { applicantBand, COUNTED_APPLICATION } from '../utils/applicant-band';
+import { COMPANY_OFFER_SELECT, withCompanyOffer } from './job-benefits';
 
 export interface PublicJobSearchInput {
   /** Free-text. */
@@ -59,10 +72,29 @@ export interface PublicJobSearchInput {
   designation?: string;
   cities?: string;
   /**
-   * A place: a city ("Pune"), a district ("Pune District") or a state
-   * ("Maharashtra"); a state or district means every job naming a place in it.
+   * The location box's entries, "|"-separated: places typed or picked. Read
+   * by the place search (services/places): "India" is every job in India, a
+   * state or district every job in any of its towns, "Remote" remote jobs,
+   * "Hybrid" the hybrid work mode; text no place answers matches the
+   * address's words, as it always did.
    */
   location?: string;
+  /**
+   * The picked entries' place ids, "|"-separated and aligned with
+   * `location`'s ("" for an entry typed rather than picked).
+   */
+  place?: string;
+  /**
+   * A city's, district's or state's search with the India-wide jobs too
+   * ("India", "Pan India"), which the 3 Nov 2026 rule otherwise leaves to
+   * India-wide searches: the "+ N pan-India jobs" chip.
+   */
+  panIndia?: boolean;
+  /**
+   * Internal, never from a request: this place filter instead of the places
+   * asked for (the summary's counts: pan-India jobs, a wider place).
+   */
+  placeFilter?: PlaceSearchFilter;
   /** One company's jobs, by the company page's slug */
   company?: string;
   /**
@@ -133,6 +165,8 @@ export interface PublicJobSearchInput {
   listedAfter?: string;
   /** "Easy apply on Hire Adda": only jobs that take applications here */
   easyApply?: boolean;
+  /** The Benefits filter (28 Nov 2026): jobs offering any of these catalogue keys */
+  benefits?: string[];
   /**
    * Count it as a person's search (Kafka `search.performed`). By default not
    * for a list our pages show (a `surface`), nor a listing or landing page our
@@ -219,9 +253,34 @@ export async function searchPublicJobs(input: PublicJobSearchInput) {
     track: countsAsSearch(input),
   });
   const finished = await finishPublicSearch(result, input, { page, limit, capExempt, maxPage });
-  const wordsAlone = await wordsAloneFor(input, result.total);
+  const [wordsAlone, places] = await Promise.all([
+    wordsAloneFor(input, result.total),
+    plan.places
+      ? placeSearchSummary(plan.places, result.total, {
+          // A person's search only: never a server render, a feed or a count
+          count:
+            input.serverRender || input.surface || input.placeFilter
+              ? undefined
+              : (placeFilter) =>
+                  countPublicJobsMatching({
+                    ...input,
+                    location: undefined,
+                    place: undefined,
+                    panIndia: undefined,
+                    cursor: undefined,
+                    placeFilter,
+                    track: false,
+                  }),
+          panIndiaIncluded: input.panIndia === true,
+          // The narrow chips: read from this search's own Location counts
+          facets: result.facets as Record<string, unknown> | undefined,
+        })
+      : undefined,
+  ]);
   return {
     ...finished,
+    // What the location box's entries were read as, and the chips' counts
+    ...(places ? { places } : {}),
     // What the words find with no filter, when the search found nothing
     ...(wordsAlone !== undefined ? { wordsAlone } : {}),
     // The Company filter's chip names the company, also on a link opened afresh
@@ -238,6 +297,7 @@ const NARROWING_INPUTS: ReadonlyArray<keyof PublicJobSearchInput> = [
   'designation',
   'cities',
   'location',
+  'place',
   'company',
   'employer',
   'experienceMin',
@@ -260,6 +320,7 @@ const NARROWING_INPUTS: ReadonlyArray<keyof PublicJobSearchInput> = [
   'origin',
   'listedAfter',
   'easyApply',
+  'benefits',
 ];
 
 /**
@@ -511,9 +572,12 @@ const definedFields = <T extends object>(value: T): Partial<T> =>
  * A public search: what the visitor asked for over any landing page's saved
  * filter, and only public, open jobs.
  */
-async function publicSearchPlan(
-  input: PublicJobSearchInput
-): Promise<{ filters: Record<string, unknown>; scope?: SearchScope }> {
+async function publicSearchPlan(input: PublicJobSearchInput): Promise<{
+  filters: Record<string, unknown>;
+  scope?: SearchScope;
+  /** What the location box's entries were read as (services/places) */
+  places?: PlacesAsked;
+}> {
   const filters: Record<string, unknown> = {};
   const clauses: Array<Record<string, unknown>> = [];
   const mustNot: Array<Record<string, unknown>> = [];
@@ -576,13 +640,26 @@ async function publicSearchPlan(
   }
   if (asked.designation) filters.designation = asked.designation;
   if (asked.cities) filters.cities = asked.cities;
-  if (asked.location) {
-    Object.assign(
-      filters,
-      asked.cities
-        ? { location: asked.location }
-        : locationFilters(asked.location, await searchService.jobPlacesIndexed())
+  let places: PlacesAsked | undefined;
+  if (input.placeFilter) {
+    filters.places = input.placeFilter;
+  } else if (asked.place || (asked.location && !asked.cities)) {
+    // The place search: every entry of the location box, picked or typed
+    const placed = await jobPlaceFilter(
+      { location: asked.location, place: asked.place, panIndia: asked.panIndia },
+      { correct: input.correct }
     );
+    if (placed.filter) filters.places = placed.filter;
+    if (placed.resolution) {
+      places = {
+        resolution: placed.resolution,
+        idsIndexed: placed.idsIndexed,
+        hybrid: placed.resolution.hybrid,
+      };
+    }
+  } else if (asked.location) {
+    // Beside the old multi-city filter, a place's words as before
+    filters.location = asked.location;
   }
   const experience = experienceClauses(asked.experienceMin, asked.experienceMax);
   if (experience.length > 0) {
@@ -605,6 +682,7 @@ async function publicSearchPlan(
   if (asked.surface) filters.surface = asked.surface;
   if (asked.listedAfter) filters.listedAfter = asked.listedAfter;
   if (asked.easyApply) filters.easyApply = true;
+  if (asked.benefits?.length) filters.benefits = asked.benefits;
   if (asked.origin) filters.origin = asked.origin;
   // Public-only filter — excludes private/confidential jobs from the board.
   filters.publicSearchable = true;
@@ -612,7 +690,130 @@ async function publicSearchPlan(
   return {
     filters,
     scope: clauses.length > 0 || mustNot.length > 0 ? { clauses, mustNot } : undefined,
+    ...(places ? { places } : {}),
   };
+}
+
+/** A search's location box as read (publicSearchPlan) */
+export interface PlacesAsked {
+  resolution: PlaceResolution;
+  /** The jobs index files place ids yet (else picked places search by name) */
+  idsIndexed: boolean;
+  hybrid: boolean;
+}
+
+/** A place picked before the jobs index has place ids: its name, as the old filter reads it */
+function legacyPlaceName(place: Place): string {
+  return (placeById(filterIdOf(place)) ?? place).name;
+}
+
+/**
+ * The place search's filter on the jobs index (services/places): any of the
+ * places asked for, each as every job filed under it, and each typed entry's
+ * old match (locationFilters) beside it, so a search never finds less than it
+ * did. Null when the box asked for nothing. The signed-in search uses it too.
+ */
+export async function jobPlaceFilter(
+  req: { location?: string | null; place?: string | null; panIndia?: boolean },
+  opts: { correct?: boolean } = {}
+): Promise<{
+  filter: PlaceSearchFilter | null;
+  resolution: PlaceResolution | null;
+  idsIndexed: boolean;
+}> {
+  if (!req.location?.trim() && !req.place?.trim()) {
+    return { filter: null, resolution: null, idsIndexed: false };
+  }
+  const [placesIndexed, idsIndexed] = await Promise.all([
+    searchService.jobPlacesIndexed(),
+    searchService.placeIdsIndexed('jobs'),
+    // Staff's merges in the Places list: other names for places
+    placeListDecisions(),
+  ]);
+  const resolution = resolvePlaceRequest(
+    { location: req.location, place: req.place },
+    { correct: opts.correct }
+  );
+  const should: Array<Record<string, unknown>> = [];
+  const legacy: Array<Record<string, unknown>> = [];
+  if (idsIndexed) {
+    should.push(...placeShould('jobs', resolution, { panIndia: req.panIndia }));
+  } else {
+    for (const { place, picked } of resolution.places) {
+      if (picked) legacy.push(locationFilters(legacyPlaceName(place), placesIndexed));
+    }
+  }
+  for (const text of resolution.typed) legacy.push(locationFilters(text, placesIndexed));
+  const and = resolution.hybrid ? [HYBRID_JOBS] : [];
+  const filter: PlaceSearchFilter = { should, legacy, and };
+  const empty = should.length === 0 && legacy.length === 0 && and.length === 0;
+  return { filter: empty ? null : filter, resolution, idsIndexed };
+}
+
+/** A search with fewer jobs than this offers the wider place's ("Only 3 in Wakad · 2,100 in Pune") */
+const WIDEN_BELOW = 10;
+
+export type { PlaceSearchSummary };
+
+/**
+ * The location box's entries as read, for the results' header and chips:
+ * how many pan-India jobs a narrower search could also show, and the wider
+ * place when this one finds few, counted by `count` (the same search with
+ * another place filter; none, no counts). The signed-in search uses it too.
+ */
+export async function placeSearchSummary(
+  asked: PlacesAsked,
+  total: number,
+  opts: {
+    count?: (filter: PlaceSearchFilter) => Promise<number>;
+    panIndiaIncluded?: boolean;
+    /** The search's facets: the places inside its one place (the narrow chips) */
+    facets?: Record<string, unknown>;
+  }
+): Promise<PlaceSearchSummary> {
+  const { resolution } = asked;
+  const summary = placeSummaryOf(resolution);
+  const narrow = asked.idsIndexed ? narrowerPlaces(resolution, opts.facets) : undefined;
+  if (narrow) summary.narrow = narrow;
+  const count = opts.count;
+  if (!asked.idsIndexed || !count) return summary;
+  const and = asked.hybrid ? [HYBRID_JOBS] : [];
+  const countWith = (should: Array<Record<string, unknown>>) => count({ should, and });
+  const counts: Array<Promise<void>> = [];
+  if (panIndiaApplies(resolution)) {
+    counts.push(
+      (async () => {
+        const n = await countWith([PAN_INDIA_JOBS]);
+        summary.panIndia = { count: n, included: opts.panIndiaIncluded === true };
+      })()
+    );
+  }
+  const only = resolution.places.length === 1 ? resolution.places[0].place : null;
+  const base = only ? (placeById(filterIdOf(only)) ?? only) : null;
+  const wider = base && base.country === 'IN' && base.id !== INDIA_ID ? widerPlace(base) : null;
+  if (wider && total < WIDEN_BELOW) {
+    counts.push(
+      (async () => {
+        const n = await countWith([placeClause('jobs', wider)]);
+        if (n > total) {
+          summary.widen = {
+            id: wider.id,
+            name: wider.name,
+            label: wider.label,
+            level: wider.level,
+            count: n,
+          };
+        }
+      })()
+    );
+  }
+  const settled = await Promise.allSettled(counts);
+  for (const r of settled) {
+    if (r.status === 'rejected') {
+      logger.debug(`Place search summary count failed: ${(r.reason as Error)?.message}`);
+    }
+  }
+  return summary;
 }
 
 /** Sanitise a public search's hits, attach ratings and apply the guest cap. */
@@ -734,6 +935,8 @@ export async function getPublicJobBySlug(slug: string, authenticated = false) {
           publicSearchable: true,
           // Read for the hiring team and Call-HR flag; the sanitiser strips them.
           ...RECRUITER_COMPANY_SELECT,
+          // What it offers: read for companyBenefitItems, then taken off
+          ...COMPANY_OFFER_SELECT,
         },
       },
       screeningQuestions: {
@@ -793,6 +996,12 @@ export async function getPublicJobBySlug(slug: string, authenticated = false) {
       experienceKnown: true,
       jobTypeKnown: true,
       isConfidential: true, // lets sanitiseJobForPublic mask the employer
+      // The card's snippet and up to 3 of what the job offers (28 Nov 2026)
+      summary: true,
+      benefitItems: true,
+      jobPerks: true,
+      accommodationProvided: true,
+      relocationAssistance: true,
       ...EXTERNAL_JOB_INCLUDE,
       company: {
         select: {
@@ -870,7 +1079,7 @@ export async function getPublicJobBySlug(slug: string, authenticated = false) {
       );
 
   const sanitisedJob = sanitiseJobForPublic(
-    {
+    withCompanyOffer({
       ...jobRow,
       applicantsBand,
       // An external job shows its attribution, not a hiring team.
@@ -881,7 +1090,7 @@ export async function getPublicJobBySlug(slug: string, authenticated = false) {
       region: resolveIndiaPlace(job.location)?.state ?? null,
       // Every city it names, a JobPosting address apiece.
       places: jobPlacesOf(job.location, job.additionalLocations),
-    },
+    }),
     { authenticated }
   );
   const sanitisedRelated = related.map((r) => sanitiseJobForPublic(r, { authenticated }));

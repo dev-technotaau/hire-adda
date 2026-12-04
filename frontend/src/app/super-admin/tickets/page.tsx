@@ -239,7 +239,7 @@ export default function SuperAdminTicketsPage() {
               <Card>
                 <div className="flex items-center gap-3">
                   <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[var(--info-light)]">
-                    <MessageSquareWarning className="h-5 w-5 text-[var(--info)]" />
+                    <MessageSquareWarning className="text-info h-5 w-5" />
                   </div>
                   <div>
                     <p className="text-xs text-[var(--text-muted)]">Open</p>
@@ -250,7 +250,7 @@ export default function SuperAdminTicketsPage() {
               <Card>
                 <div className="flex items-center gap-3">
                   <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[var(--success-light)]">
-                    <CheckCircle2 className="h-5 w-5 text-[var(--success)]" />
+                    <CheckCircle2 className="text-success h-5 w-5" />
                   </div>
                   <div>
                     <p className="text-xs text-[var(--text-muted)]">Resolved</p>
@@ -261,7 +261,7 @@ export default function SuperAdminTicketsPage() {
               <Card>
                 <div className="flex items-center gap-3">
                   <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[var(--warning-light)]">
-                    <Clock className="h-5 w-5 text-[var(--warning)]" />
+                    <Clock className="text-warning h-5 w-5" />
                   </div>
                   <div>
                     <p className="text-xs text-[var(--text-muted)]">Avg Response</p>
@@ -291,7 +291,7 @@ export default function SuperAdminTicketsPage() {
               <Card>
                 <div className="flex items-center gap-3">
                   <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[var(--error-light)]">
-                    <AlertTriangle className="h-5 w-5 text-[var(--error)]" />
+                    <AlertTriangle className="text-error h-5 w-5" />
                   </div>
                   <div>
                     <p className="text-xs text-[var(--text-muted)]">Escalated</p>
@@ -504,7 +504,7 @@ export default function SuperAdminTicketsPage() {
         {/* Recent Escalations Table */}
         <Card>
           <h3 className="mb-4 flex items-center gap-2 text-sm font-medium text-[var(--text)]">
-            <AlertTriangle className="h-4 w-4 text-[var(--error)]" />
+            <AlertTriangle className="text-error h-4 w-4" />
             Recent Escalations (Not Satisfied)
           </h3>
           {escalatedTickets.length > 0 ? (

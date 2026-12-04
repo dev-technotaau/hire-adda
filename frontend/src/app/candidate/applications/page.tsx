@@ -217,7 +217,7 @@ export default function ApplicationsPage() {
           }
         >
           <div className="flex items-start gap-3">
-            <AlertCircle className="h-5 w-5 shrink-0 text-[var(--warning)]" />
+            <AlertCircle className="text-warning h-5 w-5 shrink-0" />
             <p className="text-sm text-[var(--text-secondary)]">
               Are you sure you want to withdraw this application? This action cannot be undone and
               the employer will be notified.

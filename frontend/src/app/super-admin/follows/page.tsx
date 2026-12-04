@@ -126,10 +126,7 @@ export default function SuperAdminFollowsPage() {
                             {c.companyName ?? '—'}
                           </Link>
                           {c.isVerified && (
-                            <ShieldCheck
-                              className="h-3 w-3 text-[var(--success)]"
-                              aria-label="Verified"
-                            />
+                            <ShieldCheck className="text-success h-3 w-3" aria-label="Verified" />
                           )}
                         </div>
                         {c.industry && (
@@ -389,10 +386,7 @@ function UserFollowingDrillModal({ userId, onClose }: { userId: string; onClose:
                         {c.companyName}
                       </Link>
                       {c.isVerified && (
-                        <ShieldCheck
-                          className="h-3 w-3 text-[var(--success)]"
-                          aria-label="Verified"
-                        />
+                        <ShieldCheck className="text-success h-3 w-3" aria-label="Verified" />
                       )}
                     </div>
                     {c.industry && (

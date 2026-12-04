@@ -10,6 +10,7 @@ import { AppError, NotFoundError } from '../exceptions';
 import { holdsStageFeature } from '../config/stage-features';
 import { roleSearchText } from '../matching/vocabulary';
 import { CANDIDATE_MADE } from './application-origin';
+import { careerStage, type CareerStageInput } from './career-stage';
 import { companyAccessWhere, findAccessibleCompany } from './employer-context.service';
 import { stageFeatureOn } from './stage-settings.service';
 
@@ -24,6 +25,14 @@ import { stageFeatureOn } from './stage-settings.service';
  * request to connect.
  *
  * The rules:
+ *  - For experienced candidates (career-stage.ts, the stage the whole site
+ *    reads): a fresher isn't shown it and can't turn it on, plan or not, and
+ *    staff can't turn it on for one. It hides a search from a current
+ *    employer; a fresher it would only hide from the employers who'd hire
+ *    them. Someone who had it on before they became a fresher keeps it
+ *    (turning it off for them would show who they are): they can turn it off,
+ *    not on again, and answer their requests either way. Until 30 Nov 2026
+ *    only the plan and the site's switch were checked.
  *  - Employers only. Staff (super admin, admin, Assisted Hiring and CV
  *    specialists, any staff role) always see everything: every caller here
  *    is an employer path, and staff paths never call it.
@@ -758,6 +767,21 @@ async function companyActorFor(requestedById: string, companyId: string): Promis
 
 // ── The candidate's switch ────────────────────────────────────────────
 
+/** Turning it on for a fresher: refused, for the candidate and for staff */
+export const EXPERIENCED_ONLY_CODE = 'EXPERIENCED_ONLY';
+
+/** What their career stage is read from (career-stage.ts) */
+const STAGE_SELECT = {
+  experienceLevel: true,
+  experienceYears: true,
+  totalExperienceMonths: true,
+  experience: true,
+} satisfies Prisma.CandidateProfileSelect;
+
+/** It's for experienced candidates: chosen, or read from their jobs until they choose. */
+const isExperienced = (profile: CareerStageInput | null) =>
+  careerStage(profile ?? {}).stage === 'EXPERIENCED';
+
 export interface AnonymousState {
   on: boolean;
   since: Date | null;
@@ -765,68 +789,113 @@ export interface AnonymousState {
   entitled: boolean;
   /** Switched on for the site (Settings) */
   available: boolean;
+  /** Their career stage: a fresher can't turn it on, plan or not */
+  experienced: boolean;
+  /**
+   * Their Settings show the switch: it's on (so it can be turned off), or
+   * it's open to them (the site offers it, and they're experienced)
+   */
+  showSwitch: boolean;
+  /** Their requests page and its link show: as the switch does, or they have requests */
+  showRequests: boolean;
   /** What employers see in place of their name */
   label: string;
   pendingRequests: number;
 }
 
+/**
+ * The candidate's anonymous profile. Their menus are decided from it on every
+ * page (candidate-menu.service.ts), so a new account with no profile yet gets
+ * an answer too: off, and not for them.
+ */
 export async function anonymousState(candidateUserId: string): Promise<AnonymousState> {
-  const [profile, entitled, available, pending] = await Promise.all([
+  const [profile, entitled, available, pending, listed] = await Promise.all([
     prisma.candidateProfile.findUnique({
       where: { userId: candidateUserId },
-      select: { ...LABEL_SELECT, anonymousToEmployers: true, anonymousSince: true },
+      select: {
+        ...LABEL_SELECT,
+        ...STAGE_SELECT,
+        anonymousToEmployers: true,
+        anonymousSince: true,
+      },
     }),
     holdsStageFeature(candidateUserId, 'anonymousProfile'),
     stageFeatureOn('anonymousProfile'),
     prisma.candidateConnectRequest.count({
       where: { candidateUserId, status: ConnectRequestStatus.PENDING },
     }),
+    // Whether their page lists any (candidateConnectRequests): one is enough
+    prisma.candidateConnectRequest.count({
+      where: { candidateUserId, status: { not: ConnectRequestStatus.WITHDRAWN } },
+      take: 1,
+    }),
   ]);
-  if (!profile) throw new NotFoundError('Candidate profile not found');
+  const on = profile?.anonymousToEmployers ?? false;
+  const experienced = isExperienced(profile);
+  const showSwitch = on || (available && experienced);
   return {
-    on: profile.anonymousToEmployers,
-    since: profile.anonymousSince,
+    on,
+    since: profile?.anonymousSince ?? null,
     entitled,
     available,
-    label: standInLabel(profile),
+    experienced,
+    showSwitch,
+    showRequests: showSwitch || listed > 0,
+    label: standInLabel(profile ?? {}),
     pendingRequests: pending,
   };
 }
 
 /**
- * Turn it on (Candidate Premium, while the site offers it) or off (always).
- * `staff`: a staff member sets it for the candidate (the staff editor); the
- * plan isn't needed then.
+ * Turn it on (experienced candidates, on Candidate Premium, while the site
+ * offers it) or off (always). `staff`: a staff member sets it for the
+ * candidate (the staff editor). The plan and the site's switch aren't needed
+ * then; the career stage still is.
  */
 export async function setAnonymous(
   candidateUserId: string,
   on: boolean,
   opts: { staff?: boolean } = {}
 ): Promise<AnonymousState> {
-  if (on && !opts.staff) {
-    if (!(await stageFeatureOn('anonymousProfile'))) {
-      throw new AppError('The anonymous profile isn’t available right now', 409, 'FEATURE_OFF');
-    }
-    if (!(await holdsStageFeature(candidateUserId, 'anonymousProfile'))) {
-      throw new AppError(
-        'The anonymous profile comes with Candidate Premium',
-        403,
-        'PLAN_REQUIRED'
-      );
-    }
-  }
   const current = await prisma.candidateProfile.findUnique({
     where: { userId: candidateUserId },
-    select: { anonymousToEmployers: true },
+    select: { ...STAGE_SELECT, anonymousToEmployers: true },
   });
   if (!current) throw new NotFoundError('Candidate profile not found');
   if (current.anonymousToEmployers !== on) {
+    if (on) await assertMayTurnOn(candidateUserId, current, opts.staff === true);
     await prisma.candidateProfile.update({
       where: { userId: candidateUserId },
       data: { anonymousToEmployers: on, anonymousSince: on ? new Date() : null },
     });
   }
   return anonymousState(candidateUserId);
+}
+
+/**
+ * Refuse a candidate it isn't open to. The career stage comes before the
+ * plan, so a fresher is never told to buy Premium for it.
+ */
+async function assertMayTurnOn(
+  candidateUserId: string,
+  profile: CareerStageInput,
+  staff: boolean
+): Promise<void> {
+  if (!staff && !(await stageFeatureOn('anonymousProfile'))) {
+    throw new AppError('The anonymous profile isn’t available right now', 409, 'FEATURE_OFF');
+  }
+  if (!isExperienced(profile)) {
+    throw new AppError(
+      staff
+        ? 'The anonymous profile is for experienced candidates, and this candidate is a fresher. If that’s wrong, change their career stage first.'
+        : 'The anonymous profile is for experienced candidates. If you’ve worked before, update your career stage in your profile first.',
+      409,
+      EXPERIENCED_ONLY_CODE
+    );
+  }
+  if (!staff && !(await holdsStageFeature(candidateUserId, 'anonymousProfile'))) {
+    throw new AppError('The anonymous profile comes with Candidate Premium', 403, 'PLAN_REQUIRED');
+  }
 }
 
 // ── Notifications ─────────────────────────────────────────────────────
@@ -870,6 +939,17 @@ async function notifyCandidateOfRequest(
       emailOptions: { to: user.email, subject: tmpl.subject, html: tmpl.html, text: tmpl.text },
     }),
   });
+  // WhatsApp (#74, 28 Nov 2026): to their verified number, honouring their
+  // WhatsApp setting and the inbox's opt-outs, as every notice does
+  const { profileAccessRequestWhatsapp } = await import('../templates/whatsapp');
+  await notificationService.sendWhatsappTemplate(
+    candidateUserId,
+    profileAccessRequestWhatsapp(
+      companyName,
+      `${env.FRONTEND_URL ?? 'https://hireadda.in'}${link}`
+    ),
+    { category: 'connect_request', method: 'notifyCandidateOfRequest' }
+  );
 }
 
 async function notifyEmployerOfAnswer(
@@ -891,9 +971,9 @@ async function notifyEmployerOfAnswer(
       select: { email: true, firstName: true },
     }),
   ]);
+  const fullName = [profile?.user?.firstName, profile?.user?.lastName].filter(Boolean).join(' ');
   const name = accepted
-    ? [profile?.user?.firstName, profile?.user?.lastName].filter(Boolean).join(' ') ||
-      'The candidate'
+    ? fullName || 'The candidate'
     : profile
       ? standInLabel(profile)
       : 'The candidate';
@@ -924,4 +1004,17 @@ async function notifyEmployerOfAnswer(
       emailOptions: { to: employer.email, subject: tmpl.subject, html: tmpl.html, text: tmpl.text },
     }),
   });
+  // WhatsApp on an accept only (#75, 28 Nov 2026), when the name is theirs to
+  // see: a decline has nothing to act on and names nobody
+  if (accepted) {
+    const { connectRequestAcceptedWhatsapp } = await import('../templates/whatsapp');
+    await notificationService.sendWhatsappTemplate(
+      employerUserId,
+      connectRequestAcceptedWhatsapp(
+        fullName || 'the candidate',
+        `${env.FRONTEND_URL ?? 'https://hireadda.in'}${link}`
+      ),
+      { category: 'connect_request', method: 'notifyEmployerOfAnswer' }
+    );
+  }
 }

@@ -83,22 +83,22 @@ const PIPELINE_NAMES: Record<string, string> = {
 };
 
 function getEventColor(eventType: string): string {
-  if (eventType.includes('JOB')) return 'bg-[var(--warning-light)] text-[var(--warning)]';
-  if (eventType.includes('APPLICATION')) return 'bg-[var(--info-light)] text-[var(--info)]';
+  if (eventType.includes('JOB')) return 'bg-[var(--warning-light)] text-warning';
+  if (eventType.includes('APPLICATION')) return 'bg-[var(--info-light)] text-info';
   if (eventType.includes('USER')) return 'bg-primary-light text-primary';
-  if (eventType.includes('PROFILE')) return 'bg-[var(--success-light)] text-[var(--success)]';
+  if (eventType.includes('PROFILE')) return 'bg-[var(--success-light)] text-success';
   return 'bg-[var(--bg-secondary)] text-[var(--text-muted)]';
 }
 
 function getStatusColor(status: string): string {
   const m: Record<string, string> = {
-    PENDING: 'bg-[var(--warning-light)] text-[var(--warning)]',
-    REVIEWING: 'bg-[var(--info-light)] text-[var(--info)]',
+    PENDING: 'bg-[var(--warning-light)] text-warning',
+    REVIEWING: 'bg-[var(--info-light)] text-info',
     SHORTLISTED: 'bg-purple-100 text-purple-700',
     INTERVIEW: 'bg-cyan-100 text-cyan-700',
-    OFFERED: 'bg-[var(--success-light)] text-[var(--success)]',
+    OFFERED: 'bg-[var(--success-light)] text-success',
     HIRED: 'bg-emerald-100 text-emerald-700',
-    REJECTED: 'bg-[var(--error-light)] text-[var(--error)]',
+    REJECTED: 'bg-[var(--error-light)] text-error',
     WITHDRAWN: 'bg-gray-100 text-gray-600',
   };
   return m[status] || 'bg-[var(--bg-secondary)] text-[var(--text-muted)]';
@@ -403,7 +403,7 @@ export default function SuperAdminDashboard() {
       label: 'Active Employer Jobs',
       value: stats?.activeJobs ?? 0,
       icon: Briefcase,
-      color: 'text-[var(--success)] bg-[var(--success-light)]',
+      color: 'text-success bg-[var(--success-light)]',
       sparkData: appStats?.dailyTrend?.map((d) => ({ v: d.count })),
       sparkKey: 'v',
       sparkColor: '#10B981',
@@ -434,7 +434,7 @@ export default function SuperAdminDashboard() {
       label: 'New This Week',
       value: stats?.newUsersThisWeek ?? 0,
       icon: TrendingUp,
-      color: 'text-[var(--success)] bg-[var(--success-light)]',
+      color: 'text-success bg-[var(--success-light)]',
       sparkData: stats?.registrationTrends?.slice(-7).map((d) => ({ v: d.count })),
       sparkKey: 'v',
       sparkColor: '#10B981',
@@ -452,7 +452,7 @@ export default function SuperAdminDashboard() {
       label: 'Pending Verifications',
       value: stats?.pendingVerifications ?? 0,
       icon: ShieldCheck,
-      color: 'text-[var(--error)] bg-[var(--error-light)]',
+      color: 'text-error bg-[var(--error-light)]',
     },
   ];
 
@@ -486,7 +486,7 @@ export default function SuperAdminDashboard() {
       value: stats?.applicationConversionRate ?? 0,
       icon: Zap,
       desc: 'Applications per job posted',
-      color: 'text-[var(--success)]',
+      color: 'text-success',
     },
   ];
 
@@ -504,7 +504,7 @@ export default function SuperAdminDashboard() {
       desc: 'Full user control — create, edit, suspend',
       icon: Users,
       href: ROUTES.SUPER_ADMIN.USERS,
-      color: 'text-[var(--success)] bg-[var(--success-light)]',
+      color: 'text-success bg-[var(--success-light)]',
     },
     {
       label: 'Platform Analytics',
@@ -539,7 +539,7 @@ export default function SuperAdminDashboard() {
       desc: 'MFA and security management',
       icon: Shield,
       href: ROUTES.SUPER_ADMIN.SETTINGS,
-      color: 'text-[var(--error)] bg-[var(--error-light)]',
+      color: 'text-error bg-[var(--error-light)]',
     },
     {
       label: 'Email Templates',
@@ -553,7 +553,7 @@ export default function SuperAdminDashboard() {
       desc: 'Export users, jobs, analytics reports',
       icon: FileText,
       href: ROUTES.ADMIN.REPORTS,
-      color: 'text-[var(--success)] bg-[var(--success-light)]',
+      color: 'text-success bg-[var(--success-light)]',
     },
     {
       label: 'Queue Monitor',
@@ -599,8 +599,8 @@ export default function SuperAdminDashboard() {
           <div className="flex flex-wrap items-center gap-2">
             {onlineStats && (
               <div className="flex items-center gap-1.5 rounded-lg bg-[var(--success-light)] px-3 py-1.5">
-                <Wifi className="h-4 w-4 text-[var(--success)]" />
-                <span className="text-sm font-medium text-[var(--success)]">
+                <Wifi className="text-success h-4 w-4" />
+                <span className="text-success text-sm font-medium">
                   {onlineStats.onlineUsers} online
                 </span>
               </div>
@@ -609,7 +609,7 @@ export default function SuperAdminDashboard() {
               <Tooltip content="View pending verifications">
                 <Link
                   href={ROUTES.ADMIN.VERIFICATIONS}
-                  className="flex cursor-pointer items-center gap-1.5 rounded-lg bg-[var(--warning-light)] px-3 py-1.5 text-sm font-medium text-[var(--warning)] transition-colors hover:bg-[var(--warning)]/20"
+                  className="text-warning flex cursor-pointer items-center gap-1.5 rounded-lg bg-[var(--warning-light)] px-3 py-1.5 text-sm font-medium transition-colors hover:bg-[var(--warning)]/20"
                 >
                   <AlertTriangle className="h-4 w-4" />
                   {stats!.pendingVerifications} pending
@@ -619,12 +619,12 @@ export default function SuperAdminDashboard() {
             {regDelta !== null && (
               <div className="flex items-center gap-1 rounded-lg bg-[var(--bg-secondary)] px-3 py-1.5">
                 {regDelta >= 0 ? (
-                  <ArrowUpRight className="h-4 w-4 text-[var(--success)]" />
+                  <ArrowUpRight className="text-success h-4 w-4" />
                 ) : (
-                  <ArrowDownRight className="h-4 w-4 text-[var(--error)]" />
+                  <ArrowDownRight className="text-error h-4 w-4" />
                 )}
                 <span
-                  className={`text-sm font-medium ${regDelta >= 0 ? 'text-[var(--success)]' : 'text-[var(--error)]'}`}
+                  className={`text-sm font-medium ${regDelta >= 0 ? 'text-success' : 'text-error'}`}
                 >
                   {regDelta > 0 ? '+' : ''}
                   {regDelta}%
@@ -653,7 +653,7 @@ export default function SuperAdminDashboard() {
                     </p>
                     {'delta' in card && card.delta !== null && card.delta !== undefined && (
                       <span
-                        className={`flex items-center text-xs font-medium ${card.delta >= 0 ? 'text-[var(--success)]' : 'text-[var(--error)]'}`}
+                        className={`flex items-center text-xs font-medium ${card.delta >= 0 ? 'text-success' : 'text-error'}`}
                       >
                         {card.delta >= 0 ? (
                           <ArrowUpRight className="h-3 w-3" />
@@ -720,7 +720,7 @@ export default function SuperAdminDashboard() {
         {bottleneck && (
           <Card padding="sm">
             <div className="flex items-center gap-3 rounded-lg border border-[var(--warning)]/30 bg-[var(--warning-light)] p-4">
-              <AlertTriangle className="h-6 w-6 shrink-0 text-[var(--warning)]" />
+              <AlertTriangle className="text-warning h-6 w-6 shrink-0" />
               <div className="flex-1">
                 <p className="text-sm font-semibold text-[var(--text)]">
                   Pipeline Bottleneck Detected
@@ -750,9 +750,9 @@ export default function SuperAdminDashboard() {
                       {growthVelocity.wowGrowth}%
                     </p>
                     {growthVelocity.wowGrowth >= 0 ? (
-                      <ArrowUpRight className="h-4 w-4 text-[var(--success)]" />
+                      <ArrowUpRight className="text-success h-4 w-4" />
                     ) : (
-                      <ArrowDownRight className="h-4 w-4 text-[var(--error)]" />
+                      <ArrowDownRight className="text-error h-4 w-4" />
                     )}
                   </div>
                   <p className="text-xs text-[var(--text-muted)]">Week-over-Week Growth</p>
@@ -762,7 +762,7 @@ export default function SuperAdminDashboard() {
             <Card padding="sm">
               <div className="flex items-center gap-3">
                 <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--success-light)]">
-                  <Activity className="h-5 w-5 text-[var(--success)]" />
+                  <Activity className="text-success h-5 w-5" />
                 </div>
                 <div>
                   <p className="text-xl font-bold text-[var(--text)]">
@@ -781,7 +781,7 @@ export default function SuperAdminDashboard() {
             <Card padding="sm">
               <div className="flex items-center gap-3">
                 <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--info-light)]">
-                  <Briefcase className="h-5 w-5 text-[var(--info)]" />
+                  <Briefcase className="text-info h-5 w-5" />
                 </div>
                 <div>
                   <p className="text-xl font-bold text-[var(--text)]">
@@ -840,7 +840,7 @@ export default function SuperAdminDashboard() {
           <Card
             header={
               <div className="flex items-center gap-2">
-                <Radio className="h-5 w-5 text-[var(--success)]" />
+                <Radio className="text-success h-5 w-5" />
                 <h2 className="text-lg font-semibold text-[var(--text)]">Live Counters</h2>
                 <span className="relative ml-2 flex h-2 w-2">
                   <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[var(--success)] opacity-75" />
@@ -888,7 +888,7 @@ export default function SuperAdminDashboard() {
                 <Card
                   header={
                     <div className="flex items-center gap-2">
-                      <TrendingUp className="h-5 w-5 text-[var(--warning)]" />
+                      <TrendingUp className="text-warning h-5 w-5" />
                       <h2 className="text-lg font-semibold text-[var(--text)]">Trending Jobs</h2>
                       <span className="ml-auto text-xs text-[var(--text-muted)]">Last 24h</span>
                     </div>
@@ -936,7 +936,7 @@ export default function SuperAdminDashboard() {
                 <Card
                   header={
                     <div className="flex items-center gap-2">
-                      <Search className="h-5 w-5 text-[var(--info)]" />
+                      <Search className="text-info h-5 w-5" />
                       <h2 className="text-lg font-semibold text-[var(--text)]">
                         Trending Searches
                       </h2>
@@ -1095,7 +1095,7 @@ export default function SuperAdminDashboard() {
               <Card
                 header={
                   <div className="flex items-center gap-2">
-                    <MapPin className="h-5 w-5 text-[var(--success)]" />
+                    <MapPin className="text-success h-5 w-5" />
                     <h2 className="text-lg font-semibold text-[var(--text)]">
                       Top Candidate Locations
                     </h2>
@@ -1145,12 +1145,12 @@ export default function SuperAdminDashboard() {
             <Card
               header={
                 <div className="flex items-center gap-2">
-                  <ShieldCheck className="h-5 w-5 text-[var(--warning)]" />
+                  <ShieldCheck className="text-warning h-5 w-5" />
                   <h2 className="text-lg font-semibold text-[var(--text)]">
                     Verification Pipeline
                   </h2>
                   {(stats.pendingVerifications ?? 0) > 0 && (
-                    <span className="ml-2 flex items-center gap-1 text-xs text-[var(--warning)]">
+                    <span className="text-warning ml-2 flex items-center gap-1 text-xs">
                       <AlertTriangle className="h-3.5 w-3.5" />
                       {stats.pendingVerifications} pending
                     </span>
@@ -1297,7 +1297,7 @@ export default function SuperAdminDashboard() {
               {activity?.jobs?.map((j) => (
                 <div key={`j-${j.id}`} className="flex items-center gap-3">
                   <div className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--warning-light)]">
-                    <Briefcase className="h-4 w-4 text-[var(--warning)]" />
+                    <Briefcase className="text-warning h-4 w-4" />
                   </div>
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium text-[var(--text)]">{j.title}</p>
@@ -1313,7 +1313,7 @@ export default function SuperAdminDashboard() {
               {activity?.applications?.map((a) => (
                 <div key={`a-${a.id}`} className="flex items-center gap-3">
                   <div className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--info-light)]">
-                    <FileText className="h-4 w-4 text-[var(--info)]" />
+                    <FileText className="text-info h-4 w-4" />
                   </div>
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium text-[var(--text)]">
@@ -1433,14 +1433,14 @@ export default function SuperAdminDashboard() {
                 <span
                   className={`ml-2 rounded-full px-2 py-0.5 text-xs font-medium ${
                     kafkaLag.healthy
-                      ? 'bg-[var(--success-light)] text-[var(--success)]'
-                      : 'bg-[var(--error-light)] text-[var(--error)]'
+                      ? 'text-success bg-[var(--success-light)]'
+                      : 'text-error bg-[var(--error-light)]'
                   }`}
                 >
                   {kafkaLag.healthy ? 'Healthy' : 'Unhealthy'}
                 </span>
                 {!kafkaLag.connected && (
-                  <span className="rounded-full bg-[var(--error-light)] px-2 py-0.5 text-xs font-medium text-[var(--error)]">
+                  <span className="text-error rounded-full bg-[var(--error-light)] px-2 py-0.5 text-xs font-medium">
                     Disconnected
                   </span>
                 )}
@@ -1455,11 +1455,7 @@ export default function SuperAdminDashboard() {
                       <span className="truncate text-xs text-[var(--text-muted)]">{topic}</span>
                       <span
                         className={`ml-2 text-sm font-bold ${
-                          lag > 100
-                            ? 'text-[var(--error)]'
-                            : lag > 10
-                              ? 'text-[var(--warning)]'
-                              : 'text-[var(--success)]'
+                          lag > 100 ? 'text-error' : lag > 10 ? 'text-warning' : 'text-success'
                         }`}
                       >
                         {lag}
@@ -1471,10 +1467,10 @@ export default function SuperAdminDashboard() {
                     <span
                       className={`text-sm font-bold ${
                         kafkaLag.totalLag > 500
-                          ? 'text-[var(--error)]'
+                          ? 'text-error'
                           : kafkaLag.totalLag > 50
-                            ? 'text-[var(--warning)]'
-                            : 'text-[var(--success)]'
+                            ? 'text-warning'
+                            : 'text-success'
                       }`}
                     >
                       {kafkaLag.totalLag}
@@ -1494,10 +1490,10 @@ export default function SuperAdminDashboard() {
         <Card
           header={
             <div className="flex items-center gap-2">
-              <AlertTriangle className="h-5 w-5 text-[var(--error)]" />
+              <AlertTriangle className="text-error h-5 w-5" />
               <h2 className="text-lg font-semibold text-[var(--text)]">Dead Letter Queue</h2>
               {dlqTotal > 0 && (
-                <span className="ml-2 rounded-full bg-[var(--error-light)] px-2 py-0.5 text-xs font-medium text-[var(--error)]">
+                <span className="text-error ml-2 rounded-full bg-[var(--error-light)] px-2 py-0.5 text-xs font-medium">
                   {dlqTotal} messages
                 </span>
               )}
@@ -1537,19 +1533,19 @@ export default function SuperAdminDashboard() {
                 >
                   <div className="flex items-center justify-between">
                     <div className="flex min-w-0 items-center gap-3">
-                      <span className="rounded-md bg-[var(--error-light)] px-2 py-0.5 text-xs font-medium text-[var(--error)]">
+                      <span className="text-error rounded-md bg-[var(--error-light)] px-2 py-0.5 text-xs font-medium">
                         {msg.originalTopic}
                       </span>
                       <span className="text-xs text-[var(--text-muted)]">
                         P{msg.partition}:O{msg.offset}
                       </span>
                       {msg.replayed ? (
-                        <span className="flex items-center gap-1 text-xs text-[var(--success)]">
+                        <span className="text-success flex items-center gap-1 text-xs">
                           <CheckCircle2 className="h-3.5 w-3.5" />
                           Replayed
                         </span>
                       ) : (
-                        <span className="flex items-center gap-1 text-xs text-[var(--warning)]">
+                        <span className="text-warning flex items-center gap-1 text-xs">
                           <XCircle className="h-3.5 w-3.5" />
                           Pending
                         </span>
@@ -1571,9 +1567,7 @@ export default function SuperAdminDashboard() {
                       )}
                     </div>
                   </div>
-                  {msg.error && (
-                    <p className="mt-2 truncate text-xs text-[var(--error)]">{msg.error}</p>
-                  )}
+                  {msg.error && <p className="text-error mt-2 truncate text-xs">{msg.error}</p>}
                 </div>
               ))}
               {/* DLQ Pagination */}
@@ -1602,7 +1596,7 @@ export default function SuperAdminDashboard() {
         <Card
           header={
             <div className="flex items-center gap-2">
-              <RefreshCw className="h-5 w-5 text-[var(--info)]" />
+              <RefreshCw className="text-info h-5 w-5" />
               <h2 className="text-lg font-semibold text-[var(--text)]">Event Replay</h2>
               <span className="ml-auto text-xs text-[var(--text-muted)]">
                 Re-publish stored Kafka events by time range
@@ -1638,21 +1632,21 @@ export default function SuperAdminDashboard() {
             <button
               onClick={() => replayEventsMutation.mutate()}
               disabled={!replayStart || !replayEnd || replayEventsMutation.isPending}
-              className="flex items-center gap-2 rounded-lg bg-[var(--info)] px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-[var(--info)]/90 disabled:opacity-50"
+              className="bg-info-dark hover:bg-info-dark/90 flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium text-white transition-colors disabled:opacity-50"
             >
               <Play className="h-4 w-4" />
               {replayEventsMutation.isPending ? 'Replaying...' : 'Replay Events'}
             </button>
           </div>
           {replayEventsMutation.isSuccess && (
-            <div className="mt-3 rounded-lg bg-[var(--success-light)] p-3 text-sm text-[var(--success)]">
+            <div className="text-success mt-3 rounded-lg bg-[var(--success-light)] p-3 text-sm">
               Successfully replayed{' '}
               {(replayEventsMutation.data as { data?: { replayed?: number } })?.data?.replayed ?? 0}{' '}
               events
             </div>
           )}
           {replayEventsMutation.isError && (
-            <div className="mt-3 rounded-lg bg-[var(--error-light)] p-3 text-sm text-[var(--error)]">
+            <div className="text-error mt-3 rounded-lg bg-[var(--error-light)] p-3 text-sm">
               Replay failed. Please check the time range and try again.
             </div>
           )}

@@ -38,11 +38,11 @@ export function Change({ now, before }: { now: number; before: number }) {
     );
   }
   return change > 0 ? (
-    <span className="inline-flex items-center gap-0.5 text-[var(--success)]">
+    <span className="text-success inline-flex items-center gap-0.5">
       <ArrowUpRight className="h-3 w-3" aria-hidden="true" /> up {pct}
     </span>
   ) : (
-    <span className="inline-flex items-center gap-0.5 text-[var(--error)]">
+    <span className="text-error inline-flex items-center gap-0.5">
       <ArrowDownRight className="h-3 w-3" aria-hidden="true" /> down {pct}
     </span>
   );

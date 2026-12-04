@@ -42,7 +42,7 @@ export default function CompareBar({ jobs, onRemove, onClear, onCompare }: Compa
                 <button
                   type="button"
                   onClick={() => onRemove(job.id)}
-                  className="cursor-pointer rounded-full p-0.5 transition-colors hover:bg-[var(--bg-tertiary)]"
+                  className="tap-area cursor-pointer rounded-full p-0.5 transition-colors hover:bg-[var(--bg-tertiary)]"
                   aria-label={`Remove ${job.title} from comparison`}
                 >
                   <X className="h-3 w-3" />

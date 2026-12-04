@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { ChevronDown, Search } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { useFieldId } from '@/hooks/use-field-id';
 import { CURRENCIES, getCurrency, type Currency } from '@/constants/currencies';
 import { usePopoverPlacement } from '@/hooks/use-popover-placement';
 
@@ -68,7 +69,7 @@ export default function CurrencyAmountInput({
   id,
   className,
 }: CurrencyAmountInputProps) {
-  const inputId = id || label?.toLowerCase().replace(/\s+/g, '-');
+  const { fieldId: inputId, fieldName } = useFieldId(id, label);
   const selected = getCurrency(currency) ?? CURRENCIES[0];
 
   const [open, setOpen] = useState(false);
@@ -262,6 +263,7 @@ export default function CurrencyAmountInput({
         <input
           ref={amountInputRef}
           id={inputId}
+          data-field={fieldName}
           type="text"
           inputMode="numeric"
           value={amount ?? ''}

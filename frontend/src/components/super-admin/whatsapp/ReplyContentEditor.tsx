@@ -438,7 +438,7 @@ export default function ReplyContentEditor({
                     type="button"
                     onClick={() => update({ mediaFile: undefined })}
                     aria-label={`Remove ${s.mediaFile.filename}`}
-                    className="rounded p-1 text-[var(--text-muted)] hover:bg-[var(--bg-secondary)] hover:text-[var(--error)]"
+                    className="hover:text-error rounded p-1 text-[var(--text-muted)] hover:bg-[var(--bg-secondary)]"
                   >
                     <X className="h-4 w-4" />
                   </button>
@@ -547,7 +547,7 @@ export default function ReplyContentEditor({
                         type="button"
                         onClick={() => update({ contacts: s.contacts.filter((_, j) => j !== i) })}
                         aria-label={`Remove card ${i + 1}`}
-                        className="text-[var(--text-muted)] hover:text-[var(--error)]"
+                        className="hover:text-error text-[var(--text-muted)]"
                       >
                         <Trash2 className="h-4 w-4" />
                       </button>

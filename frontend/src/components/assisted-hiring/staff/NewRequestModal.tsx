@@ -9,6 +9,14 @@ import Modal from '@/components/ui/Modal';
 import Switch from '@/components/ui/Switch';
 import { showToast } from '@/components/ui/Toast';
 import CompanySelector from '@/components/super-admin/CompanySelector';
+import LevelCheck from '@/components/assisted-hiring/LevelCheck';
+import {
+  NEW_ROLE_TERMS,
+  SuggestedCandidates,
+  levelAfter,
+  shownProfiles,
+  type RoleTermsDraft,
+} from '@/components/assisted-hiring/staff/role-terms';
 import { Field, errMsg, inputCls, textareaCls } from '@/components/super-admin/external-jobs/ui';
 import { assistedHiringService, type NewRoleInput } from '@/services/assisted-hiring.service';
 import type { SuperAdminCompanyOption } from '@/services/super-admin-jobs.service';
@@ -16,35 +24,38 @@ import { SA_ASSISTED_KEY } from '@/hooks/use-assisted-hiring';
 import { ROUTES } from '@/constants/routes';
 import {
   CTC_BANDS,
+  DEFAULT_PROFILE_RULE,
   LEVELS,
   LEVEL_LABEL,
   MAX_ROLES,
   MAX_VACANCIES,
   UNNAMED_ROLE_TITLE,
-  levelForBand,
-  suggestedProfiles,
   type AssistedHiringLevel,
   type CtcBandKey,
+  type ProfileRule,
 } from '@/constants/assisted-hiring-roles';
 
 /**
  * Open a request for a company without an order: complimentary, part of an
  * enterprise deal, or a replacement. The reason goes to the audit log. It
  * hires for one or more roles (27 Nov 2026), each with its vacancies, level,
- * band and the candidates promised (suggested by the settings' rule); the
- * company fills in each role's brief, or the team does from the call.
+ * band and the candidates promised (suggested from its level and vacancies);
+ * the company fills in each role's brief, whose salary starts from the band,
+ * or the team does from the call.
  */
 
-interface RoleDraft {
+interface RoleDraft extends RoleTermsDraft {
   key: number;
   title: string;
-  vacancies: string;
-  level: AssistedHiringLevel | '';
-  ctcBand: CtcBandKey | '';
-  profiles: string;
-  profilesTouched: boolean;
   requirementText: string;
 }
+
+const newRole = (key: number): RoleDraft => ({
+  ...NEW_ROLE_TERMS,
+  key,
+  title: '',
+  requirementText: '',
+});
 
 const whole = (v: string) => (/^\d+$/.test(v.trim()) ? Number(v.trim()) : NaN);
 
@@ -58,27 +69,17 @@ export default function NewRequestModal({ open, onClose }: { open: boolean; onCl
     enabled: open,
     staleTime: 60_000,
   });
-  const rule = settings
+  const rule: ProfileRule = settings
     ? {
+        byLevel: settings.delivery.byLevel,
         perVacancy: settings.delivery.profilesPerVacancy,
         min: settings.delivery.minProfilesPerRole,
         max: settings.delivery.maxProfilesPerRole,
       }
-    : { perVacancy: 3, min: 5, max: 60 };
+    : DEFAULT_PROFILE_RULE;
   const [company, setCompany] = useState<SuperAdminCompanyOption | null>(null);
   const [reason, setReason] = useState('');
-  const [roles, setRoles] = useState<RoleDraft[]>([
-    {
-      key: 1,
-      title: '',
-      vacancies: '1',
-      level: '',
-      ctcBand: '',
-      profiles: '5',
-      profilesTouched: false,
-      requirementText: '',
-    },
-  ]);
+  const [roles, setRoles] = useState<RoleDraft[]>([newRole(1)]);
   const [days, setDays] = useState('');
   const [assignToMe, setAssignToMe] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -88,15 +89,7 @@ export default function NewRequestModal({ open, onClose }: { open: boolean; onCl
     setRoles((list) =>
       list.map((r) => {
         if (r.key !== key) return r;
-        const next = { ...r, ...patch };
-        if (patch.vacancies !== undefined && !r.profilesTouched) {
-          const v = whole(patch.vacancies);
-          if (v > 0) next.profiles = String(suggestedProfiles(v, rule));
-        }
-        if (patch.ctcBand !== undefined && !r.level) {
-          next.level = levelForBand(patch.ctcBand) ?? '';
-        }
-        return next;
+        return { ...r, ...patch, ...levelAfter(r, patch) };
       }),
     );
 
@@ -122,7 +115,7 @@ export default function NewRequestModal({ open, onClose }: { open: boolean; onCl
       if (!(v >= 1 && v <= MAX_VACANCIES)) {
         return showToast.error(`${label}: vacancies must be 1 to ${MAX_VACANCIES}`);
       }
-      const n = whole(r.profiles);
+      const n = whole(shownProfiles(r, rule));
       if (!(n >= 1 && n <= rule.max)) {
         return showToast.error(`${label}: candidates must be 1 to ${rule.max}`);
       }
@@ -132,7 +125,7 @@ export default function NewRequestModal({ open, onClose }: { open: boolean; onCl
       vacancies: whole(r.vacancies),
       level: r.level || null,
       ctcBand: r.ctcBand || null,
-      profilesCommitted: whole(r.profiles),
+      profilesCommitted: whole(shownProfiles(r, rule)),
       requirementText: r.requirementText.trim() || null,
     }));
     setBusy(true);
@@ -237,10 +230,8 @@ export default function NewRequestModal({ open, onClose }: { open: boolean; onCl
                     type="number"
                     min={1}
                     max={rule.max}
-                    value={r.profiles}
-                    onChange={(e) =>
-                      setRole(r.key, { profiles: e.target.value, profilesTouched: true })
-                    }
+                    value={shownProfiles(r, rule)}
+                    onChange={(e) => setRole(r.key, { profiles: e.target.value })}
                   />
                 </Field>
               </div>
@@ -286,6 +277,16 @@ export default function NewRequestModal({ open, onClose }: { open: boolean; onCl
                   </Button>
                 )}
               </div>
+              <LevelCheck
+                level={r.level}
+                ctcBand={r.ctcBand}
+                onUse={(level) => setRole(r.key, { level })}
+              />
+              <SuggestedCandidates
+                role={r}
+                rule={rule}
+                onUse={() => setRole(r.key, { profiles: null })}
+              />
               <Field label="What to look for (optional)">
                 <textarea
                   className={textareaCls}
@@ -303,19 +304,7 @@ export default function NewRequestModal({ open, onClose }: { open: boolean; onCl
               variant="outline"
               leftIcon={<Plus className="h-4 w-4" />}
               onClick={() =>
-                setRoles((list) => [
-                  ...list,
-                  {
-                    key: Math.max(0, ...list.map((x) => x.key)) + 1,
-                    title: '',
-                    vacancies: '1',
-                    level: '',
-                    ctcBand: '',
-                    profiles: String(suggestedProfiles(1, rule)),
-                    profilesTouched: false,
-                    requirementText: '',
-                  },
-                ])
+                setRoles((list) => [...list, newRole(Math.max(0, ...list.map((x) => x.key)) + 1)])
               }
             >
               Add a role

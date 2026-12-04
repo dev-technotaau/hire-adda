@@ -32,7 +32,7 @@ export default function VerifyEmploymentPage() {
       <div className="flex min-h-dvh items-center justify-center bg-[var(--bg-page)] p-4">
         <Card className="max-w-md text-center">
           <div className="p-8">
-            <CheckCircle className="mx-auto h-12 w-12 text-[var(--success)]" />
+            <CheckCircle className="text-success mx-auto h-12 w-12" />
             <h1 className="mt-4 text-xl font-bold text-[var(--text)]">Response Submitted</h1>
             <p className="mt-2 text-sm text-[var(--text-secondary)]">
               Thank you for your response. Our team will complete the verification with it.

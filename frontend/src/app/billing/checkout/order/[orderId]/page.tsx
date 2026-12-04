@@ -11,8 +11,11 @@ import {
   Lock,
   AlertTriangle,
   Clock,
+  ReceiptText,
+  FileText,
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import PageHeader from '@/components/layout/PageHeader';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Spinner from '@/components/ui/Spinner';
@@ -173,7 +176,8 @@ export default function ResumeCheckoutPage() {
   if (phase === 'error' || !order) {
     return (
       <DashboardLayout requiredRole={['EMPLOYER', 'CANDIDATE']}>
-        <div className="mx-auto max-w-2xl px-4 py-10">
+        <div className="space-y-6">
+          <PageHeader title="Resume payment" />
           <Card padding="lg">
             <p className="text-sm text-red-600">{error ?? 'Order not found.'}</p>
             <Link
@@ -192,92 +196,118 @@ export default function ResumeCheckoutPage() {
 
   return (
     <DashboardLayout requiredRole={['EMPLOYER', 'CANDIDATE']}>
-      <div className="mx-auto max-w-2xl space-y-6 px-4 py-8 sm:px-6">
-        <Link
-          href={ordersHref}
-          className="inline-flex items-center gap-1.5 text-sm text-[var(--text-secondary)] hover:text-[var(--text)]"
-        >
-          <ArrowLeft size={14} /> All orders
-        </Link>
+      <div className="space-y-6">
+        <PageHeader
+          back={{ href: '/billing/orders', label: 'All orders' }}
+          title="Resume payment"
+          description="Finish paying for an order you started."
+        />
 
-        <Card padding="lg">
-          <div className="flex items-start gap-3">
-            <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-blue-100 text-blue-600 dark:bg-blue-900/30">
-              <CreditCard size={22} />
+        <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
+          <Card padding="lg" className="min-w-0">
+            <div className="flex flex-wrap items-start gap-3">
+              <div className="flex h-12 w-12 flex-none items-center justify-center rounded-xl bg-blue-100 text-blue-600 dark:bg-blue-900/30">
+                <CreditCard size={22} />
+              </div>
+              <div className="min-w-0 flex-1">
+                <h2 className="text-xl font-bold break-words text-[var(--text)]">
+                  {planName}
+                  {(order.quantity ?? 1) > 1 ? ` × ${order.quantity}` : ''}
+                </h2>
+                <p className="mt-1 font-mono text-xs break-all text-[var(--text-secondary)]">
+                  Order {order.receiptNumber ?? order.id.slice(-8)}
+                </p>
+              </div>
+              <span className="ml-auto text-xl font-extrabold text-[var(--text)]">
+                {formatPaise(order.totalPaise, order.currency)}
+              </span>
             </div>
-            <div className="min-w-0 flex-1">
-              <h1 className="text-xl font-bold text-[var(--text)]">
-                {planName}
-                {(order.quantity ?? 1) > 1 ? ` × ${order.quantity}` : ''}
-              </h1>
-              <p className="mt-1 font-mono text-xs text-[var(--text-secondary)]">
-                Order {order.receiptNumber ?? order.id.slice(-8)}
-              </p>
+
+            <div className="mt-6 border-t border-[var(--border)] pt-4">
+              <StatusPanel
+                status={order.status}
+                expiresAt={order.expiresAt ?? null}
+                phase={phase}
+              />
             </div>
-            <span className="text-xl font-extrabold text-[var(--text)]">
-              {formatPaise(order.totalPaise, order.currency)}
-            </span>
-          </div>
 
-          <div className="mt-6 border-t border-[var(--border)] pt-4">
-            <StatusPanel status={order.status} expiresAt={order.expiresAt ?? null} phase={phase} />
-          </div>
+            {error ? (
+              <div className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-800 dark:bg-red-900/20 dark:text-red-200">
+                {error}
+              </div>
+            ) : null}
 
-          {error ? (
-            <div className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-800 dark:bg-red-900/20 dark:text-red-200">
-              {error}
-            </div>
-          ) : null}
-
-          <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-            {phase === 'paid' ? (
-              <Link href={`/billing/orders/${order.id}`}>
-                <Button variant="primary" fullWidth>
-                  View paid order →
-                </Button>
-              </Link>
-            ) : phase === 'expired' ||
-              order.status === 'CANCELLED' ||
-              order.status === 'EXPIRED' ? (
-              <Link href={pricingHref}>
-                <Button variant="primary">Start fresh checkout →</Button>
-              </Link>
-            ) : (
-              <>
-                <Link href="/billing/orders">
-                  <Button variant="ghost">Cancel</Button>
+            <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+              {phase === 'paid' ? (
+                <Link href={`/billing/orders/${order.id}`}>
+                  <Button variant="primary" fullWidth>
+                    View paid order →
+                  </Button>
                 </Link>
-                <Button
-                  variant="primary"
-                  onClick={launchCheckout}
-                  disabled={phase === 'opening' || phase === 'verifying'}
-                >
-                  {phase === 'opening' ? (
-                    <>
-                      <Spinner /> Opening checkout…
-                    </>
-                  ) : phase === 'verifying' ? (
-                    <>
-                      <Spinner /> Verifying…
-                    </>
-                  ) : phase === 'success' ? (
-                    <>
-                      <CheckCircle2 size={16} /> Done
-                    </>
-                  ) : (
-                    <>
-                      <RefreshCw size={16} /> Resume payment
-                    </>
-                  )}
-                </Button>
-              </>
-            )}
-          </div>
-        </Card>
+              ) : phase === 'expired' ||
+                order.status === 'CANCELLED' ||
+                order.status === 'EXPIRED' ? (
+                <Link href={pricingHref}>
+                  <Button variant="primary">Start fresh checkout →</Button>
+                </Link>
+              ) : (
+                <>
+                  <Link href="/billing/orders">
+                    <Button variant="ghost">Cancel</Button>
+                  </Link>
+                  <Button
+                    variant="primary"
+                    onClick={launchCheckout}
+                    disabled={phase === 'opening' || phase === 'verifying'}
+                  >
+                    {phase === 'opening' ? (
+                      <>
+                        <Spinner /> Opening checkout…
+                      </>
+                    ) : phase === 'verifying' ? (
+                      <>
+                        <Spinner /> Verifying…
+                      </>
+                    ) : phase === 'success' ? (
+                      <>
+                        <CheckCircle2 size={16} /> Done
+                      </>
+                    ) : (
+                      <>
+                        <RefreshCw size={16} /> Resume payment
+                      </>
+                    )}
+                  </Button>
+                </>
+              )}
+            </div>
+          </Card>
 
-        <p className="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
-          <Lock size={12} /> Secure 256-bit TLS · payments processed by Razorpay
-        </p>
+          {/* About the payment, beside the order (under it on a phone) */}
+          <Card padding="lg">
+            <h2 className="text-base font-semibold text-[var(--text)]">About this payment</h2>
+            <ul className="mt-4 space-y-3 text-sm text-[var(--text-secondary)]">
+              <li className="flex items-start gap-2">
+                <Lock className="mt-0.5 h-4 w-4 flex-none" aria-hidden="true" /> Secure 256-bit TLS
+                · payments processed by Razorpay
+              </li>
+              <li className="flex items-start gap-2">
+                <ReceiptText className="mt-0.5 h-4 w-4 flex-none" aria-hidden="true" /> GST tax
+                invoice generated automatically once it&apos;s paid
+              </li>
+            </ul>
+            <Link href={`/billing/orders/${order.id}`} className="mt-5 block">
+              <Button
+                variant="outline"
+                size="sm"
+                fullWidth
+                leftIcon={<FileText className="h-4 w-4" />}
+              >
+                Order details
+              </Button>
+            </Link>
+          </Card>
+        </div>
       </div>
     </DashboardLayout>
   );

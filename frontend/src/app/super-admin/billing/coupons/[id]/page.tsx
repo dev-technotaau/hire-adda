@@ -3,8 +3,9 @@
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
-import { ArrowLeft, Edit3, Archive, Tag, Users, Calendar, TrendingUp } from 'lucide-react';
+import { Edit3, Archive, Tag, Users, TrendingUp, TicketPercent } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import PageHeader from '@/components/layout/PageHeader';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Spinner from '@/components/ui/Spinner';
@@ -70,7 +71,7 @@ export default function SuperAdminCouponDetailPage() {
         requiredRole={['ADMIN', 'SUPER_ADMIN']}
         requiredPermission="billing.coupons.view"
       >
-        <div className="mx-auto max-w-5xl space-y-4 px-4 py-8">
+        <div className="space-y-6">
           <BillingNav active="coupons" />
           <Card padding="lg">
             <p className="text-sm text-red-600">{error ?? 'Coupon not found.'}</p>
@@ -106,39 +107,41 @@ export default function SuperAdminCouponDetailPage() {
       requiredRole={['ADMIN', 'SUPER_ADMIN']}
       requiredPermission="billing.coupons.view"
     >
-      <div className="mx-auto max-w-5xl space-y-6 px-4 py-8 sm:px-6">
+      <div className="space-y-6">
         <BillingNav active="coupons" />
 
-        <Link
-          href={listHref}
-          className="inline-flex items-center gap-1.5 text-sm text-[var(--text-secondary)] hover:text-[var(--text)]"
-        >
-          <ArrowLeft size={14} /> All coupons
-        </Link>
-
-        <header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-3">
-              <h1 className="font-mono text-2xl font-bold text-[var(--text)] sm:text-3xl">
-                {coupon.code}
-              </h1>
+        <PageHeader
+          variant="admin"
+          icon={TicketPercent}
+          back={{ href: '/super-admin/billing/coupons', label: 'All coupons' }}
+          title={
+            <>
+              <span className="font-mono">{coupon.code}</span>
+            </>
+          }
+          badge={
+            <>
               <StatusBadge status={coupon.status} pretty />
-            </div>
-            <p className="mt-1 text-sm text-[var(--text-secondary)]">{coupon.name}</p>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <Link href={`/super-admin/billing/coupons/${coupon.id}/edit`}>
-              <Button variant="outline">
-                <Edit3 size={14} /> Edit
-              </Button>
-            </Link>
-            {coupon.status !== 'ARCHIVED' ? (
-              <Button variant="destructive" onClick={() => setArchiveOpen(true)}>
-                <Archive size={14} /> Archive
-              </Button>
-            ) : null}
-          </div>
-        </header>
+            </>
+          }
+          description={<>{coupon.name}</>}
+          actions={
+            <>
+              <div className="flex flex-wrap gap-2">
+                <Link href={`/super-admin/billing/coupons/${coupon.id}/edit`}>
+                  <Button variant="outline">
+                    <Edit3 size={14} /> Edit
+                  </Button>
+                </Link>
+                {coupon.status !== 'ARCHIVED' ? (
+                  <Button variant="destructive" onClick={() => setArchiveOpen(true)}>
+                    <Archive size={14} /> Archive
+                  </Button>
+                ) : null}
+              </div>
+            </>
+          }
+        />
 
         {actionMsg ? (
           <div className="rounded-lg border-l-4 border-blue-500 bg-blue-50 p-3 text-sm text-blue-900 dark:bg-blue-900/20 dark:text-blue-200">

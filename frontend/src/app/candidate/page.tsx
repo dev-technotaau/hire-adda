@@ -184,13 +184,13 @@ const notificationTypeIcon = (type: string) => {
 const notificationTypeColor = (type: string) => {
   switch (type) {
     case 'SUCCESS':
-      return 'text-[var(--success)]';
+      return 'text-success';
     case 'WARNING':
-      return 'text-[var(--warning)]';
+      return 'text-warning';
     case 'ERROR':
-      return 'text-[var(--error)]';
+      return 'text-error';
     default:
-      return 'text-[var(--info)]';
+      return 'text-info';
   }
 };
 
@@ -317,7 +317,7 @@ export default function CandidateDashboard() {
       label: 'Profile Views',
       value: stats?.profileViews ?? 0,
       icon: Eye,
-      color: 'text-[var(--success)] bg-[var(--success-light)]',
+      color: 'text-success bg-[var(--success-light)]',
       href: ROUTES.CANDIDATE.PROFILE,
       deltaKey: 'profileViews' as const,
     },
@@ -509,8 +509,9 @@ export default function CandidateDashboard() {
                 &amp; skill gaps · Top visibility in recruiter searches · Verified Badge (with a
                 verified ID) · Premium Resume Builder (15 templates) · 7-day Profile Boost ·
                 Recruiter contact when shortlisted · Call or WhatsApp HR · Priority WhatsApp support
-                · Fresher and career-move toolkits · Stage alerts · Pay insights · Anonymous
-                profile.
+                · Fresher and career-move toolkits · Stage alerts · Pay insights
+                {/* Not for freshers (STAGE-FEATURES EP4) */}
+                {profile?.stage?.stage === 'EXPERIENCED' && ' · Anonymous profile'}.
               </p>
             </div>
             {/* Action button inverts to white-on-white-bg vs the amber
@@ -731,7 +732,7 @@ export default function CandidateDashboard() {
                               stat.deltaKey &&
                               weekDeltas[stat.deltaKey] !== undefined && (
                                 <span
-                                  className={`mt-0.5 inline-flex items-center gap-0.5 text-[10px] font-medium ${weekDeltas[stat.deltaKey] >= 0 ? 'text-[var(--success)]' : 'text-[var(--error)]'}`}
+                                  className={`mt-0.5 inline-flex items-center gap-0.5 text-[10px] font-medium ${weekDeltas[stat.deltaKey] >= 0 ? 'text-success' : 'text-error'}`}
                                 >
                                   {weekDeltas[stat.deltaKey] >= 0 ? (
                                     <ArrowUpRight className="h-3 w-3" />
@@ -835,7 +836,7 @@ export default function CandidateDashboard() {
                 <Card className="group hover:border-primary/30 cursor-pointer transition-all hover:shadow-md">
                   <div className="flex items-center gap-3">
                     <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-[var(--success-light)]">
-                      <UserCheck className="h-5 w-5 text-[var(--success)]" />
+                      <UserCheck className="text-success h-5 w-5" />
                     </div>
                     <div>
                       <p className="group-hover:text-primary font-medium text-[var(--text)] transition-colors">
@@ -1101,7 +1102,7 @@ export default function CandidateDashboard() {
               </div>
               <div className="rounded-xl bg-[var(--bg-secondary)] p-4 text-center">
                 <p className="mb-2 text-xs font-medium text-[var(--text-muted)]">Offered Avg</p>
-                <p className="text-lg font-bold text-[var(--success)]">
+                <p className="text-success text-lg font-bold">
                   {analytics?.salaryInsights?.offeredAvg != null
                     ? formatSalaryRange(
                         analytics?.salaryInsights?.offeredAvg,
@@ -1145,7 +1146,7 @@ export default function CandidateDashboard() {
               <Link href={ROUTES.CANDIDATE.RESUME_BUILDER}>
                 <div className="group hover:border-primary/30 flex cursor-pointer items-center gap-3 rounded-lg border border-[var(--border)] p-4 transition-all hover:shadow-sm">
                   <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[var(--success-light)]">
-                    <FileUser className="h-5 w-5 text-[var(--success)]" />
+                    <FileUser className="text-success h-5 w-5" />
                   </div>
                   <div className="min-w-0">
                     <p className="group-hover:text-primary text-sm font-medium text-[var(--text)] transition-colors">
@@ -1244,7 +1245,7 @@ export default function CandidateDashboard() {
                                 />
                               ) : null}
                               {(appliedJobIds.has(job.id) || appliedElsewhere.has(job.id)) && (
-                                <span className="flex items-center gap-1 rounded-full bg-[var(--success)]/10 px-2 py-0.5 text-xs font-medium text-[var(--success)]">
+                                <span className="text-success flex items-center gap-1 rounded-full bg-[var(--success)]/10 px-2 py-0.5 text-xs font-medium">
                                   <CheckCircle className="h-3 w-3" />{' '}
                                   {appliedJobIds.has(job.id) ? 'Applied' : 'Applied on site'}
                                 </span>
@@ -1350,7 +1351,7 @@ export default function CandidateDashboard() {
                               {job.location && <span>{job.location}</span>}
                               {job.workMode && <span>· {job.workMode}</span>}
                               {(appliedJobIds.has(job.id) || appliedElsewhere.has(job.id)) && (
-                                <span className="flex items-center gap-1 rounded-full bg-[var(--success)]/10 px-2 py-0.5 text-xs font-medium text-[var(--success)]">
+                                <span className="text-success flex items-center gap-1 rounded-full bg-[var(--success)]/10 px-2 py-0.5 text-xs font-medium">
                                   <CheckCircle className="h-3 w-3" />{' '}
                                   {appliedJobIds.has(job.id) ? 'Applied' : 'Applied on site'}
                                 </span>

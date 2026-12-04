@@ -259,15 +259,16 @@ export const listEmployers = async (
 ): Promise<void> => {
   try {
     if (!req.user) throw new AppError('Not authorized', 401);
-    const text = (key: string): string | undefined => {
+    const text = (key: string, max = 120): string | undefined => {
       const v = req.query[key];
-      return typeof v === 'string' && v.trim() ? v.trim().slice(0, 120) : undefined;
+      return typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : undefined;
     };
     const result = await vendorService.listEmployerDirectory({
       userId: actingId(req),
       q: text('q'),
       industry: text('industry'),
-      location: text('location'),
+      // Up to ten places, "|"-separated (the place search's box)
+      location: text('location', 1000),
       companySize: text('companySize'),
       verifiedOnly: req.query.verifiedOnly === 'true',
       hiringOnly: req.query.hiringOnly === 'true',

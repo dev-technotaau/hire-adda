@@ -10,12 +10,13 @@
  *                     search history when signed in, trending searches,
  *                     keyboard nav, debounced 250 ms — every feature the
  *                     candidate dashboard ships with)
- *   - location      → `<AutoSuggest>` driven by `useSuggestLocations`
- *                     with Popular Locations focus section + Recent
- *                     Locations focus section when signed in
+ *   - location      → `<PlacePicker>` (the place search: every kind of
+ *                     place, several at once) with Popular Locations
+ *                     focus section + Recent Locations focus section when
+ *                     signed in
  *   - experience    → `<ExperienceSelect>` with buckets + custom range
  *
- * Submitting navigates to `/jobs?q=&location=&experienceMin=&experienceMax=`
+ * Submitting navigates to `/jobs?q=&location=&place=&experienceMin=&experienceMax=`
  * so users land on the public listing page with their filters applied.
  */
 
@@ -23,13 +24,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Search } from 'lucide-react';
 import SearchBar, { type SearchBarCompany } from '@/components/ui/SearchBar';
-import AutoSuggest, {
-  type SuggestOption,
-  type AdditionalSuggestSection,
-} from '@/components/ui/AutoSuggest';
+import { type AdditionalSuggestSection } from '@/components/ui/AutoSuggest';
+import PlacePicker from '@/components/search/PlacePicker';
+import { placeEntriesOf } from '@/lib/places';
 import ExperienceSelect, { type ExperienceValue } from '@/components/ui/ExperienceSelect';
 import Button from '@/components/ui/Button';
-import { useSuggestLocations } from '@/hooks/use-search';
 import { useStaticSuggestions } from '@/hooks/use-suggestions';
 import {
   useFieldHistory,
@@ -52,16 +51,16 @@ export default function HeroJobSearchBar({ destination = '/jobs', className }: P
 
   /* ---- state ---- */
   const [keyword, setKeyword] = useState('');
-  const [location, setLocation] = useState('');
-  const [locationQuery, setLocationQuery] = useState('');
+  // The location box's entries and the picked ones' place ids (lib/places.ts)
+  const [where, setWhere] = useState<{ location?: string; place?: string }>({});
+  // "Hybrid" in the location box: the hybrid work mode
+  const [hybrid, setHybrid] = useState(false);
   const [experience, setExperience] = useState<ExperienceValue | null>(null);
   // "Jobs at …" picked: Search opens that company's jobs (its Company filter)
   // while the box still holds its name
   const [pickedCompany, setPickedCompany] = useState<SearchBarCompany | null>(null);
 
-  /* ---- location autosuggest (mirrors candidate/jobs/page.tsx) ---- */
-  const { data: locationSuggestions, isLoading: isLoadingLocations } =
-    useSuggestLocations(locationQuery);
+  /* ---- the location box's recent and popular places (its suggestions are its own) ---- */
   const { suggestions: popularLocations, isLoading: isLoadingPopular } = useStaticSuggestions(
     'location',
     8,
@@ -69,16 +68,6 @@ export default function HeroJobSearchBar({ destination = '/jobs', className }: P
   const { data: locationHistory } = useFieldHistory('location');
   const addLocationHistory = useAddToFieldHistory('location');
   const clearLocationHistory = useClearFieldHistory('location');
-
-  const locationOptions: SuggestOption[] = useMemo(
-    () =>
-      (locationSuggestions?.data?.suggestions ?? []).map((s) => ({
-        label: s.text,
-        value: s.text,
-        count: s.count,
-      })),
-    [locationSuggestions],
-  );
 
   const locationFocusSections = useMemo(() => {
     const sections: AdditionalSuggestSection[] = [];
@@ -170,9 +159,9 @@ export default function HeroJobSearchBar({ destination = '/jobs', className }: P
   }, []);
 
   /* ---- handlers ---- */
-  function submit(opts?: { keyword?: string; location?: string }) {
+  function submit(opts?: { keyword?: string }) {
     const kw = (opts?.keyword ?? keyword).trim();
-    const loc = (opts?.location ?? location).trim();
+    const loc = (where.location ?? '').trim();
     const sp = new URLSearchParams();
     // The company picked from "Jobs at …", while its name is still what's in the box
     const company = pickedCompany && kw === pickedCompany.name.trim() ? pickedCompany : null;
@@ -180,10 +169,16 @@ export default function HeroJobSearchBar({ destination = '/jobs', className }: P
     else if (kw) sp.set('q', kw);
     if (loc) {
       sp.set('location', loc);
-      // Track in recent-locations history (only fires when signed in;
-      // the mutation no-ops for guests).
-      if (isAuthenticated) addLocationHistory.mutate(loc);
+      if (where.place) sp.set('place', where.place);
+      // Track each place in recent-locations history (only fires when
+      // signed in; the mutation no-ops for guests).
+      if (isAuthenticated) {
+        for (const entry of placeEntriesOf(where.location, where.place)) {
+          addLocationHistory.mutate(entry.label);
+        }
+      }
     }
+    if (hybrid) sp.set('workMode', 'HYBRID');
     if (experience) {
       sp.set('experienceMin', String(experience.min));
       if (experience.max !== undefined) sp.set('experienceMax', String(experience.max));
@@ -280,18 +275,17 @@ export default function HeroJobSearchBar({ destination = '/jobs', className }: P
   function handleKeywordPlace(place: string) {
     setKeyword('');
     setPickedCompany(null);
-    setLocation(place);
+    setWhere({ location: place });
     focusNextHeroField(1);
   }
 
-  function handleLocationChange(v: string | string[]) {
-    const val = Array.isArray(v) ? (v[0] ?? '') : v;
-    setLocation(val);
-    // Only advance when a real value was committed — clearing via
-    // backspace / X-button shouldn't yank focus to the experience
-    // picker. AutoSuggest's onChange fires on selection or Enter-with-
-    // allowCreate, not on every keystroke, so this is safe.
-    if (val) focusNextHeroField(1);
+  function handleLocationChange(next: { location?: string; place?: string }) {
+    const hadPlaces = Boolean(where.location);
+    setWhere(next);
+    // Advance when the first place is committed — clearing via backspace /
+    // X shouldn't yank focus to the experience picker, and a place added to
+    // those already there keeps the box open for more
+    if (next.location && !hadPlaces) focusNextHeroField(1);
   }
 
   return (
@@ -321,17 +315,13 @@ export default function HeroJobSearchBar({ destination = '/jobs', className }: P
           Field 1 in the focus chain: receives focus after keyword commits;
           on its own commit, focus advances to field 2 (experience). */}
       <div className="min-w-0" data-hero-field>
-        <AutoSuggest
-          placeholder="City or remote"
-          value={location}
+        <PlacePicker
+          scope="jobs"
+          placeholder="City, state, pincode or remote"
+          location={where.location}
+          place={where.place}
           onChange={handleLocationChange}
-          suggestions={locationOptions}
-          serverMatched
-          isLoading={isLoadingLocations}
-          onInputChange={setLocationQuery}
-          allowCreate
-          createLabel={(q) => `Search in "${q}"`}
-          minChars={2}
+          onHybrid={() => setHybrid(true)}
           inputSize="lg"
           focusSections={locationFocusSections}
         />

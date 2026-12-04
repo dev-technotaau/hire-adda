@@ -2,8 +2,9 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { Download, ExternalLink, FileText, Receipt } from 'lucide-react';
+import { Download, ExternalLink, Receipt, ShoppingCart } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import PageHeader from '@/components/layout/PageHeader';
 import Card from '@/components/ui/Card';
 import Spinner from '@/components/ui/Spinner';
 import BillingNav from '@/components/super-admin/billing/BillingNav';
@@ -271,26 +272,30 @@ export default function SuperAdminOrdersPage() {
       requiredRole={['ADMIN', 'SUPER_ADMIN']}
       requiredPermission="billing.orders.view"
     >
-      <div className="mx-auto max-w-7xl space-y-6 px-4 py-8 sm:px-6">
+      <div className="space-y-6">
         <BillingNav active="orders" />
 
-        <header className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
-          <div>
-            <h1 className="text-2xl font-bold text-[var(--text)] sm:text-3xl">Orders</h1>
-            <p className="mt-1 text-sm text-[var(--text-secondary)]">
+        <PageHeader
+          variant="admin"
+          icon={ShoppingCart}
+          title="Orders"
+          description={
+            <>
               Every Razorpay order placed on Hire Adda — search by receipt, Razorpay ID, or user
               email.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={downloadCsv}
-            disabled={items.length === 0}
-            className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-sm font-medium text-[var(--text)] hover:bg-[var(--bg-secondary)] disabled:opacity-40"
-          >
-            <Download size={14} /> Export CSV (page)
-          </button>
-        </header>
+            </>
+          }
+          actions={
+            <button
+              type="button"
+              onClick={downloadCsv}
+              disabled={items.length === 0}
+              className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-sm font-medium text-[var(--text)] hover:bg-[var(--bg-secondary)] disabled:opacity-40"
+            >
+              <Download size={14} /> Export CSV (page)
+            </button>
+          }
+        />
 
         <Card padding="md">
           <AdminFilterBar

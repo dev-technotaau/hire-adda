@@ -6,7 +6,8 @@
 import api from '@/lib/api';
 import type { PublicJobCardData } from '@/components/job-search/PublicJobCard';
 import type { ExternalJobInfo, HiringTeamMember } from '@/types/job';
-import type { NamedCompany, SearchCorrection } from '@/types/search';
+import type { NamedCompany, PlaceSearchSummary, SearchCorrection } from '@/types/search';
+import type { BenefitItem } from '@/lib/benefits-catalog';
 
 interface BackendEnvelope<T> {
   status?: string;
@@ -40,6 +41,8 @@ export interface PublicJobSearchResult {
   namedCompany?: NamedCompany;
   /** Found nothing: how many jobs the words find alone, with no filter (search insights) */
   wordsAlone?: number;
+  /** What the location box was read as, and its chips' counts (backend services/places) */
+  places?: PlaceSearchSummary;
 }
 
 /** A company as the job search's Company filter names it */
@@ -60,6 +63,15 @@ export interface PublicJobDetailResult {
     keyResponsibilities?: string;
     requirements?: string;
     benefits?: string;
+    // The job fields of 28 Nov 2026 (docs/benefits-and-job-fields)
+    role?: string | null;
+    summary?: string | null;
+    keyTechnicalSkills?: string | null;
+    preferredSkillsText?: string | null;
+    /** What the job offers (lib/benefits-catalog.ts); null until it has a list */
+    benefitItems?: BenefitItem[] | null;
+    /** Its company's items it shows after its own (none: confidential or client job) */
+    companyBenefitItems?: BenefitItem[];
     /** "Hiring team" (name + designation); null when hidden or confidential. */
     hiringTeam?: HiringTeamMember | null;
     /** Whether "Call HR / WhatsApp HR" is offered; the number needs a reveal. */

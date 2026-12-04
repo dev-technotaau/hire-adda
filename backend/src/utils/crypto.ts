@@ -11,7 +11,9 @@ export const generateSecureToken = (length: number = 32): string => {
 };
 
 /**
- * Hash a token using SHA256 for secure storage
+ * Hash a token using SHA256 for secure storage. Only for a long random token
+ * (generateSecureToken, a refresh token): a short code is guessed back from a
+ * plain hash at once, so codes go through utils/one-time-code.
  * @param token - Plain token to hash
  * @returns Hashed token
  */
@@ -20,7 +22,8 @@ export const hashToken = (token: string): string => {
 };
 
 /**
- * Generate a random numeric OTP
+ * Generate a random numeric OTP. To send one, use `issueCode`
+ * (utils/one-time-code), which also makes what to store.
  * @param length - Length of the OTP (default from env)
  * @returns Numeric OTP string
  */
@@ -31,7 +34,8 @@ export const generateOtp = (length: number = parseInt(env.OTP_LENGTH, 10)): stri
 };
 
 /**
- * Generate backup codes for MFA recovery
+ * Generate backup codes for MFA recovery. Stored with `sealBackupCode`
+ * (utils/one-time-code), never as a plain hash.
  * @param count - Number of backup codes to generate
  * @returns Array of backup codes
  */
@@ -43,15 +47,4 @@ export const generateBackupCodes = (count: number = 10): string[] => {
     codes.push(`${code.slice(0, 4)}-${code.slice(4, 8)}`);
   }
   return codes;
-};
-
-/**
- * Compare a plain token with a hashed token
- * @param plainToken - Plain token to compare
- * @param hashedToken - Hashed token from storage
- * @returns Boolean indicating if tokens match
- */
-export const compareTokens = (plainToken: string, hashedToken: string): boolean => {
-  const hashedPlain = hashToken(plainToken);
-  return crypto.timingSafeEqual(Buffer.from(hashedPlain, 'hex'), Buffer.from(hashedToken, 'hex'));
 };

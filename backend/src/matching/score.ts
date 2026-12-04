@@ -188,6 +188,8 @@ export function placeCloseness(a: Place, b: Place): number {
     if (d <= 40) return 0.92;
     if (d <= 90) return 0.7;
   }
+  // Two towns of one district (services/places: every district of India)
+  if (a.district && b.district && a.district === b.district && a.state === b.state) return 0.8;
   if (a.state && b.state && a.state === b.state) return a.city && b.city ? 0.4 : 0.6;
   return 0;
 }
@@ -217,7 +219,10 @@ export function titleSimilarity(a: RoleWords, b: RoleWords): number {
 
 function roleFit(c: CandidateFeatures, j: JobFeatures, p: Perspective): Outcome {
   if (!c.roles.length) return { score: null };
-  const jobWords = [roleWords(j.title), ...j.titleExtras.map((t) => roleWords(t))];
+  // The title and the job's Role (another name for it, D9) count in full;
+  // the role category and department a little less
+  const named = [j.title, ...(j.titleAliases ?? [])];
+  const jobWords = [...named, ...j.titleExtras].map((t) => roleWords(t));
   // A title that names only the kind of post ("Executive") says nothing of the work
   if (!jobWords.some((jw) => jw.core.length)) return { score: null };
   let best = 0;
@@ -225,7 +230,7 @@ function roleFit(c: CandidateFeatures, j: JobFeatures, p: Perspective): Outcome 
   for (const role of c.roles) {
     const words = roleWords(role.text);
     jobWords.forEach((jw, i) => {
-      const sim = titleSimilarity(words, jw) * role.weight * (i === 0 ? 1 : 0.85);
+      const sim = titleSimilarity(words, jw) * role.weight * (i < named.length ? 1 : 0.85);
       if (sim > best) {
         best = sim;
         bestRole = role;

@@ -338,7 +338,7 @@ export default function SuperAdminEmailSettingsPage() {
                   ['TLS-RPT', senders[0]?.tlsRptVerified],
                 ] as Array<[string, boolean | undefined]>
               ).map(([label, ok]) => (
-                <li key={label} className={ok ? 'text-emerald-600' : ''}>
+                <li key={label} className={ok ? 'text-emerald-700' : ''}>
                   {ok ? '✓' : '✗'} {label} DNS record
                 </li>
               ))}

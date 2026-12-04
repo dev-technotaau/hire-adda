@@ -187,7 +187,7 @@ export default function BrowserMock() {
         </span>
         <span className="leading-tight">
           <span className="block text-[11px] font-bold text-[var(--text)]">Application sent</span>
-          <span className="block text-[10px] font-semibold text-emerald-600">
+          <span className="block text-[10px] font-semibold text-emerald-700">
             Shortlisted · 2 days
           </span>
         </span>

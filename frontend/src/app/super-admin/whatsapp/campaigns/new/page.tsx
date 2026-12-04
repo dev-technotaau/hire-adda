@@ -1329,7 +1329,7 @@ function CampaignForm({
                                 <p className="truncate text-sm font-medium text-[var(--text)]">
                                   {headerFileName || 'Uploaded'}
                                 </p>
-                                <p className="text-[11px] text-emerald-600">
+                                <p className="text-[11px] text-emerald-700">
                                   Uploaded — WhatsApp keeps it about 30 days, so use a URL for a
                                   campaign scheduled further out.
                                 </p>
@@ -1814,7 +1814,7 @@ function CampaignForm({
                         type="button"
                         onClick={() => removeStep(i)}
                         disabled={steps.length === 1}
-                        className="rounded p-1 text-[var(--error)] hover:opacity-80 disabled:opacity-30"
+                        className="text-error rounded p-1 hover:opacity-80 disabled:opacity-30"
                         aria-label="Remove step"
                       >
                         <Trash2 className="h-4 w-4" />
@@ -2005,9 +2005,7 @@ function CampaignForm({
               <p
                 className={cn(
                   'mt-1.5 text-xs',
-                  overPhoneCap || overPayloadCap
-                    ? 'text-[var(--error)]'
-                    : 'text-[var(--text-muted)]',
+                  overPhoneCap || overPayloadCap ? 'text-error' : 'text-[var(--text-muted)]',
                 )}
               >
                 {pastedPhoneCount.toLocaleString('en-IN')}{' '}
@@ -2040,7 +2038,7 @@ function CampaignForm({
             ) : previewQuery.isPending ? (
               <p className="text-xs text-[var(--text-muted)]">Counting the audience…</p>
             ) : previewQuery.isError ? (
-              <p className="text-xs text-[var(--error)]">
+              <p className="text-error text-xs">
                 Could not size this audience —{' '}
                 {(previewQuery.error as unknown as ApiError)?.message ?? 'try again'}.
               </p>

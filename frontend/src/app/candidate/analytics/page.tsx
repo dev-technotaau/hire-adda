@@ -218,13 +218,13 @@ export default function CandidateAnalyticsPage() {
           label: 'Active Applications',
           value: analytics.summary.activeApplications,
           icon: Briefcase,
-          color: 'text-[var(--info)] bg-[var(--info-light)]',
+          color: 'text-info bg-[var(--info-light)]',
         },
         {
           label: 'Offer Rate',
           value: `${analytics.summary.offerRate}%`,
           icon: Award,
-          color: 'text-[var(--warning)] bg-[var(--warning-light)]',
+          color: 'text-warning bg-[var(--warning-light)]',
         },
         {
           label: 'Profile Views',
@@ -237,13 +237,13 @@ export default function CandidateAnalyticsPage() {
           label: 'Profile Score',
           value: `${analytics.summary.profileScore}%`,
           icon: CheckCircle,
-          color: 'text-[var(--success)] bg-[var(--success-light)]',
+          color: 'text-success bg-[var(--success-light)]',
         },
         {
           label: 'Saved Jobs',
           value: analytics.summary.savedJobs,
           icon: Bookmark,
-          color: 'text-[var(--warning)] bg-[var(--warning-light)]',
+          color: 'text-warning bg-[var(--warning-light)]',
         },
         {
           label: 'Avg Response',
@@ -252,7 +252,7 @@ export default function CandidateAnalyticsPage() {
               ? `${analytics.summary.avgResponseDays}d`
               : 'N/A',
           icon: Clock,
-          color: 'text-[var(--info)] bg-[var(--info-light)]',
+          color: 'text-info bg-[var(--info-light)]',
         },
       ]
     : [];
@@ -415,7 +415,7 @@ export default function CandidateAnalyticsPage() {
                       <p className="text-sm text-[var(--text-muted)]">{card.label}</p>
                       {deltaVal !== null && deltaVal !== undefined && (
                         <span
-                          className={`inline-flex items-center gap-0.5 text-[10px] font-medium ${deltaVal >= 0 ? 'text-[var(--success)]' : 'text-[var(--error)]'}`}
+                          className={`inline-flex items-center gap-0.5 text-[10px] font-medium ${deltaVal >= 0 ? 'text-success' : 'text-error'}`}
                         >
                           {deltaVal >= 0 ? (
                             <ArrowUpRight className="h-3 w-3" />
@@ -487,7 +487,7 @@ export default function CandidateAnalyticsPage() {
               {/* Rejected & Withdrawn summary */}
               <div className="mt-2 flex gap-4 border-t border-[var(--border)] pt-3">
                 <div className="flex items-center gap-2 text-sm text-[var(--text-secondary)]">
-                  <XCircle className="h-4 w-4 text-[var(--error)]" />
+                  <XCircle className="text-error h-4 w-4" />
                   Rejected: {analytics.funnel.rejected || 0}
                 </div>
                 <div className="flex items-center gap-2 text-sm text-[var(--text-secondary)]">
@@ -542,7 +542,7 @@ export default function CandidateAnalyticsPage() {
             <Card
               header={
                 <div className="flex items-center gap-2">
-                  <BarChart3 className="h-5 w-5 text-[var(--info)]" />
+                  <BarChart3 className="text-info h-5 w-5" />
                   <h2 className="text-lg font-semibold text-[var(--text)]">Status Distribution</h2>
                 </div>
               }
@@ -562,7 +562,7 @@ export default function CandidateAnalyticsPage() {
             <Card
               header={
                 <div className="flex items-center gap-2">
-                  <Briefcase className="h-5 w-5 text-[var(--success)]" />
+                  <Briefcase className="text-success h-5 w-5" />
                   <h2 className="text-lg font-semibold text-[var(--text)]">
                     Applications by Source
                   </h2>
@@ -589,7 +589,7 @@ export default function CandidateAnalyticsPage() {
             <Card
               header={
                 <div className="flex items-center gap-2">
-                  <Target className="h-5 w-5 text-[var(--warning)]" />
+                  <Target className="text-warning h-5 w-5" />
                   <h2 className="text-lg font-semibold text-[var(--text)]">Skills in Demand</h2>
                 </div>
               }
@@ -625,7 +625,7 @@ export default function CandidateAnalyticsPage() {
           <Card
             header={
               <div className="flex items-center gap-2">
-                <DollarSign className="h-5 w-5 text-[var(--warning)]" />
+                <DollarSign className="text-warning h-5 w-5" />
                 <h2 className="text-lg font-semibold text-[var(--text)]">Salary Insights</h2>
               </div>
             }
@@ -649,7 +649,7 @@ export default function CandidateAnalyticsPage() {
               </div>
               <div className="rounded-xl bg-[var(--bg-secondary)] p-4 text-center">
                 <p className="text-sm text-[var(--text-muted)]">Offered Avg</p>
-                <p className="mt-1 text-xl font-bold text-[var(--success)]">
+                <p className="text-success mt-1 text-xl font-bold">
                   {analytics.salaryInsights.offeredAvg !== null
                     ? formatSalary(analytics.salaryInsights.offeredAvg)
                     : 'No offers yet'}
@@ -675,7 +675,7 @@ export default function CandidateAnalyticsPage() {
               <Card
                 header={
                   <div className="flex items-center gap-2">
-                    <CalendarDays className="h-5 w-5 text-[var(--info)]" />
+                    <CalendarDays className="text-info h-5 w-5" />
                     <h2 className="text-lg font-semibold text-[var(--text)]">
                       Applications by Day of Week
                     </h2>
@@ -697,7 +697,7 @@ export default function CandidateAnalyticsPage() {
                 <Card
                   header={
                     <div className="flex items-center gap-2">
-                      <Timer className="h-5 w-5 text-[var(--warning)]" />
+                      <Timer className="text-warning h-5 w-5" />
                       <h2 className="text-lg font-semibold text-[var(--text)]">
                         Employer Response Time
                       </h2>
@@ -723,7 +723,7 @@ export default function CandidateAnalyticsPage() {
               <Card
                 header={
                   <div className="flex items-center gap-2">
-                    <Layers className="h-5 w-5 text-[var(--success)]" />
+                    <Layers className="text-success h-5 w-5" />
                     <h2 className="text-lg font-semibold text-[var(--text)]">
                       Source Effectiveness
                     </h2>
@@ -756,7 +756,7 @@ export default function CandidateAnalyticsPage() {
               <Card
                 header={
                   <div className="flex items-center gap-2">
-                    <MapPin className="h-5 w-5 text-[var(--error)]" />
+                    <MapPin className="text-error h-5 w-5" />
                     <h2 className="text-lg font-semibold text-[var(--text)]">
                       Applications by Location
                     </h2>

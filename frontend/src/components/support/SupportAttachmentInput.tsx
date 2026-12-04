@@ -370,7 +370,7 @@ export default function SupportAttachmentInput({
                   onClick={() => remove(a.id)}
                   disabled={disabled}
                   aria-label={`Remove ${a.file.name}`}
-                  className="absolute top-1 right-1 rounded p-0.5 text-[var(--text-muted)] hover:bg-[var(--bg-secondary)] hover:text-[var(--error)]"
+                  className="hover:text-error absolute top-1 right-1 rounded p-0.5 text-[var(--text-muted)] hover:bg-[var(--bg-secondary)]"
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
@@ -379,7 +379,7 @@ export default function SupportAttachmentInput({
           </ul>
         )}
       </div>
-      {error && <p className="text-xs text-[var(--error)]">{error}</p>}
+      {error && <p className="text-error text-xs">{error}</p>}
       {used > 0 && !error && (
         <p className="text-[11px] text-[var(--text-muted)]">
           {formatBytes(used)} of {mb(limits.maxTotalBytes)}

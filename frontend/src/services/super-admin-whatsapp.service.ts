@@ -3548,6 +3548,22 @@ export async function selfServeWhatsappOptIn(optIn: boolean): Promise<ApiRespons
   return res.data;
 }
 
+/**
+ * The signed-in user's own WhatsApp choice, for the number messages would go
+ * to. NOT_SET sends like OPTED_IN once WhatsApp is verified; only OPTED_OUT
+ * stops it (backend services/whatsapp-optin.service.ts).
+ */
+export interface SelfServeWhatsappOptIn {
+  status: 'OPTED_IN' | 'OPTED_OUT' | 'NOT_SET';
+  /** The WhatsApp number, else the mobile number; null with neither */
+  number: string | null;
+}
+
+export async function getSelfServeWhatsappOptIn(): Promise<ApiResponse<SelfServeWhatsappOptIn>> {
+  const res = await api.get(API.WHATSAPP.OPTIN);
+  return res.data;
+}
+
 function downloadBlob(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');

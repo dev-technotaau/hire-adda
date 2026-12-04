@@ -19,6 +19,14 @@ import {
   textareaCls,
 } from '@/components/super-admin/external-jobs/ui';
 import { dayInIndia, fmtDate, fmtDateTime } from '@/components/assisted-hiring/shared';
+import LevelCheck from '@/components/assisted-hiring/LevelCheck';
+import {
+  NEW_ROLE_TERMS,
+  SuggestedCandidates,
+  levelAfter,
+  shownProfiles,
+  type RoleTermsDraft,
+} from '@/components/assisted-hiring/staff/role-terms';
 import {
   assistedHiringService,
   type AssistedRole,
@@ -29,6 +37,7 @@ import {
 } from '@/services/assisted-hiring.service';
 import {
   CTC_BANDS,
+  DEFAULT_PROFILE_RULE,
   EMPLOYMENT_TYPES,
   EMPLOYMENT_TYPE_LABEL,
   LEVELS,
@@ -37,9 +46,11 @@ import {
   MAX_VACANCIES,
   WORK_MODES,
   WORK_MODE_LABEL,
-  levelForBand,
+  bandSalary,
+  ctcBandLabel,
+  levelWasChosen,
   plural,
-  suggestedProfiles,
+  salaryOutsideBand,
   type AssistedHiringLevel,
   type CtcBandKey,
   type EmploymentType,
@@ -54,6 +65,9 @@ import { cn } from '@/lib/utils';
  * shortlist, its cap), its brief, an open ask for more, and its job post.
  * The team edits a role (its terms and brief), adds roles and removes one
  * that holds no candidates; candidates are added for a role from here.
+ *
+ * A brief's salary starts from the role's band, and one outside it is
+ * flagged (30 Nov 2026): the role was sold on that band.
  */
 
 const range = (min: number | null, max: number | null, unit: string) =>
@@ -201,6 +215,11 @@ export function RolesSection({
                 {!role.brief.submittedAt && (
                   <span className="font-medium text-amber-700">Brief not in yet</span>
                 )}
+                {salaryOutsideBand({ ctcBand: role.ctcBand, ...role.brief }) && (
+                  <span className="font-medium text-amber-700">
+                    Salary in the brief is outside {role.ctcBandLabel}
+                  </span>
+                )}
               </div>
               {p.moreOpen && (
                 <div className="mt-2">
@@ -291,6 +310,15 @@ const num = (v: string): number | null => {
   return Number.isFinite(n) ? n : null;
 };
 
+/** A band's salary as the form's two fields ('' for no end) */
+const salaryFields = (ctcBand: CtcBandKey | '') => {
+  const { ctcMin, ctcMax } = bandSalary(ctcBand);
+  return {
+    ctcMin: ctcMin === null ? '' : String(ctcMin),
+    ctcMax: ctcMax === null ? '' : String(ctcMax),
+  };
+};
+
 function RoleModal({
   req,
   role,
@@ -303,19 +331,22 @@ function RoleModal({
   onClose: () => void;
   onDone: (next: AssistedStaffRequest) => void;
 }) {
-  const rule = {
-    perVacancy: req.limits.profilesPerVacancy,
-    min: req.limits.minProfilesPerRole,
-    max: req.limits.maxProfilesPerRole,
-  };
+  const rule = req.limits.profileRule ?? DEFAULT_PROFILE_RULE;
   const b = role?.brief;
+  // What an existing role was sold for stays until someone changes it: a
+  // suggestion never replaces the candidates it promised
+  const terms: RoleTermsDraft = role
+    ? {
+        vacancies: String(role.vacancies),
+        level: role.level ?? '',
+        levelChosen: levelWasChosen(role.level, role.ctcBand),
+        ctcBand: role.ctcBand ?? '',
+        profiles: String(role.profilesCommitted),
+      }
+    : NEW_ROLE_TERMS;
   const [f, setF] = useState({
     title: role?.title ?? '',
-    vacancies: String(role?.vacancies ?? 1),
-    level: (role?.level ?? '') as AssistedHiringLevel | '',
-    ctcBand: (role?.ctcBand ?? '') as CtcBandKey | '',
-    profiles: String(role?.profilesCommitted ?? suggestedProfiles(1, rule)),
-    profilesTouched: Boolean(role),
+    ...terms,
     requirementText: b?.requirementText ?? '',
     mustHaveSkills: b?.mustHaveSkills ?? [],
     niceToHaveSkills: b?.niceToHaveSkills ?? [],
@@ -335,18 +366,34 @@ function RoleModal({
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) =>
     setF((prev) => {
       const next = { ...prev, [k]: v };
-      if (k === 'vacancies' && !prev.profilesTouched) {
-        const n = Number(v);
-        if (Number.isInteger(n) && n > 0) next.profiles = String(suggestedProfiles(n, rule));
+      if (k === 'level') Object.assign(next, levelAfter(prev, { level: next.level }));
+      if (k === 'ctcBand') {
+        Object.assign(next, levelAfter(prev, { ctcBand: next.ctcBand }));
+        // The salary follows the band while it is still the old band's, or
+        // empty in a brief nobody has sent yet
+        const before = salaryFields(prev.ctcBand);
+        const asBefore =
+          Boolean(prev.ctcBand) &&
+          num(prev.ctcMin) === num(before.ctcMin) &&
+          num(prev.ctcMax) === num(before.ctcMax);
+        const empty = num(prev.ctcMin) === null && num(prev.ctcMax) === null;
+        if (next.ctcBand && (asBefore || (empty && !b?.submittedAt))) {
+          Object.assign(next, salaryFields(next.ctcBand));
+        }
       }
-      if (k === 'ctcBand' && !prev.level) next.level = levelForBand(v as string) ?? '';
       return next;
     });
   const delivered = role?.progress.delivered ?? 0;
+  const profilesShown = shownProfiles(f, rule);
+  const salaryOutside = salaryOutsideBand({
+    ctcBand: f.ctcBand,
+    ctcMin: num(f.ctcMin),
+    ctcMax: num(f.ctcMax),
+  });
 
   const save = async () => {
     const vacancies = Number(f.vacancies);
-    const profiles = Number(f.profiles);
+    const profiles = Number(profilesShown);
     if (f.title.trim().length < 2) return showToast.error('Name the role');
     if (!(Number.isInteger(vacancies) && vacancies >= 1 && vacancies <= MAX_VACANCIES)) {
       return showToast.error(`Vacancies: 1 to ${MAX_VACANCIES}`);
@@ -376,7 +423,7 @@ function RoleModal({
       joinBy: f.joinBy || null,
       notes: f.notes.trim() || null,
     };
-    const terms: RoleTermsInput = {
+    const sold: RoleTermsInput = {
       vacancies,
       level: f.level || null,
       ctcBand: f.ctcBand || null,
@@ -385,10 +432,10 @@ function RoleModal({
     setSaving(true);
     try {
       const next = role
-        ? await assistedHiringService.superAdmin.updateRole(req.id, role.id, { ...brief, ...terms })
+        ? await assistedHiringService.superAdmin.updateRole(req.id, role.id, { ...brief, ...sold })
         : await assistedHiringService.superAdmin.addRole(req.id, {
             ...brief,
-            ...terms,
+            ...sold,
             title: f.title.trim(),
             vacancies,
           } as NewRoleInput);
@@ -449,13 +496,13 @@ function RoleModal({
               type="number"
               min={Math.max(1, delivered)}
               max={rule.max}
-              value={f.profiles}
-              onChange={(e) =>
-                setF((prev) => ({ ...prev, profiles: e.target.value, profilesTouched: true }))
-              }
+              value={profilesShown}
+              onChange={(e) => set('profiles', e.target.value)}
             />
           </Field>
         </div>
+        {/* What an existing role promised was sold: no other number is suggested */}
+        {!role && <SuggestedCandidates role={f} rule={rule} onUse={() => set('profiles', null)} />}
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="CTC band">
             <select
@@ -486,6 +533,7 @@ function RoleModal({
             </select>
           </Field>
         </div>
+        <LevelCheck level={f.level} ctcBand={f.ctcBand} onUse={(level) => set('level', level)} />
         <Field label="What to look for">
           <textarea
             className={textareaCls}
@@ -607,6 +655,11 @@ function RoleModal({
                 onChange={(e) => set('ctcMax', e.target.value)}
               />
             </Field>
+            {salaryOutside && (
+              <p className="col-span-2 text-xs font-medium text-amber-700">
+                Outside the CTC band above ({ctcBandLabel(f.ctcBand)}).
+              </p>
+            )}
           </div>
           <Field label="Notice period">
             <input

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { AssistedHiringLevel } from '@prisma/client';
 import { prisma } from '../config/prisma';
 
 /**
@@ -13,6 +14,12 @@ import { prisma } from '../config/prisma';
  */
 
 export const ASSISTED_HIRING_SETTINGS_KEY = 'assisted_hiring.settings';
+
+/** One level's candidates: so many per vacancy of a role, never fewer than `min` for it */
+const levelRuleSchema = z.object({
+  perVacancy: z.number().int().min(1).max(10),
+  min: z.number().int().min(1).max(20),
+});
 
 export const assistedHiringSettingsSchema = z.object({
   sla: z.object({
@@ -42,11 +49,23 @@ export const assistedHiringSettingsSchema = z.object({
      * role promised 5. A role now holds up to twice the profiles it promised
      */
     maxProfiles: z.number().int().min(1).max(20),
-    /** The profiles an offer suggests per vacancy of a role (assisted-hiring-roles.ts) */
+    /**
+     * The profiles an offer suggests for a role, by its level
+     * (assisted-hiring-roles.ts suggestedProfiles; 30 Nov 2026: one rule for
+     * every level before)
+     */
+    byLevel: z.object({
+      ENTRY: levelRuleSchema,
+      MID: levelRuleSchema,
+      SENIOR: levelRuleSchema,
+      EXECUTIVE: levelRuleSchema,
+      SPECIALIZED: levelRuleSchema,
+    } satisfies Record<AssistedHiringLevel, typeof levelRuleSchema>),
+    /** …for a role with no level, nor a CTC band that suggests one: per vacancy */
     profilesPerVacancy: z.number().int().min(1).max(10),
-    /** …never fewer than this for a role */
+    /** …and never fewer than this */
     minProfilesPerRole: z.number().int().min(1).max(20),
-    /** …nor more than this (staff may set any number on an offer, up to it) */
+    /** Never more than this for any role (staff may set any number on an offer, up to it) */
     maxProfilesPerRole: z.number().int().min(1).max(200),
     /** Stamp delivered CVs (PDF; Word is converted) with the Hire Adda mark and the company's name */
     watermarkCvs: z.boolean(),
@@ -75,6 +94,15 @@ export const DEFAULT_ASSISTED_HIRING_SETTINGS: AssistedHiringSettings = {
   },
   delivery: {
     maxProfiles: 10,
+    // Fewer for the levels with fewer people to choose from, but always
+    // enough for a real choice if one drops out (the owner, 30 Nov 2026)
+    byLevel: {
+      ENTRY: { perVacancy: 3, min: 5 },
+      MID: { perVacancy: 3, min: 5 },
+      SENIOR: { perVacancy: 2, min: 3 },
+      EXECUTIVE: { perVacancy: 2, min: 3 },
+      SPECIALIZED: { perVacancy: 2, min: 3 },
+    },
     profilesPerVacancy: 3,
     minProfilesPerRole: 5,
     maxProfilesPerRole: 60,

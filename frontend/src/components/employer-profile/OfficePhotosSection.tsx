@@ -407,7 +407,7 @@ function PhotoCard({
                 tooltip="Remove this photo"
                 disabled={busy}
                 onClick={onRemove}
-                className="text-[var(--error)]"
+                className="text-error"
               >
                 <Trash2 className="h-4 w-4" />
               </Button>

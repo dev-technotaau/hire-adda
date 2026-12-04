@@ -51,6 +51,14 @@ export const CURATED_TAG = 'curated';
  * (an admin's approval, rejection, merge or edit; a recount).
  */
 export const SUGGESTIONS_TAG = 'suggestions';
+/**
+ * The community feed (src/community/fresh.ts): every list of its posts, and
+ * each post's page. Bumped by every change visitors can see.
+ */
+export const COMMUNITY_TAG = 'community';
+export const communityPostTag = (slug: string) => `community-post:${slug}`;
+/** The community feed's settings (src/community/settings.ts) */
+export const COMMUNITY_SETTINGS_TAG = 'community-settings';
 
 /**
  * The current versions of `tags`, as one key fragment ("v3.0.12"), or null

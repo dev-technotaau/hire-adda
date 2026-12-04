@@ -19,6 +19,8 @@
  *   candidate, a vendor) is counted but never sent to an ad platform. A link
  *   or its section can say who it reaches with `data-track-target`.
  * - Buttons and links marked `data-track-cta="<name>"`, and links to other sites.
+ * - Nothing clicked inside `data-track-off`: community posts count their own
+ *   taps, which are never kept against an account (30 Nov 2026).
  *
  * Renders nothing. Off on the staff consoles and the staff sign-in.
  */
@@ -28,6 +30,7 @@ import { usePathname } from 'next/navigation';
 import { analytics } from '@/lib/analytics/track';
 import { allFormStates, clearFormStates, formState } from '@/lib/analytics/form-state';
 import { flushFirstParty } from '@/lib/analytics/first-party';
+import { stableIdOf } from '@/lib/analytics/stable-id';
 import { EMPLOYER_HELPLINE, GENERIC_HELPLINE, WHATSAPP_SUPPORT } from '@/constants/support';
 
 const STAFF_PREFIXES = ['/super-admin', '/admin', '/portal'];
@@ -156,8 +159,7 @@ function formIdOf(
 }
 
 function fieldName(el: Element): string | null {
-  const name =
-    el.getAttribute('name') || el.getAttribute('id') || el.getAttribute('type') || el.tagName;
+  const name = el.getAttribute('name') || stableIdOf(el) || el.getAttribute('type') || el.tagName;
   return name ? name.replace(/[^\w.-]/g, '').slice(0, 40) || null : null;
 }
 
@@ -246,7 +248,7 @@ export default function AutoTracker() {
     const onClick = (e: MouseEvent) => {
       if (isStaffPath(path())) return;
       const target = e.target as Element | null;
-      if (!target?.closest) return;
+      if (!target?.closest || target.closest('[data-track-off]')) return;
 
       const cta = target.closest('[data-track-cta]');
       if (cta) {

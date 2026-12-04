@@ -170,7 +170,7 @@ export default function VendorDetailPage() {
                 )}
                 <div className="mt-3 flex flex-wrap gap-3 text-sm text-[var(--text-muted)]">
                   {reviews && reviews.reviewCount > 0 && reviews.avgRating != null && (
-                    <span className="inline-flex items-center gap-1 text-amber-600">
+                    <span className="inline-flex items-center gap-1 text-amber-700">
                       <Star className="h-4 w-4 fill-current" />
                       <strong>{reviews.avgRating.toFixed(1)}</strong>
                       <span className="text-[var(--text-muted)]">

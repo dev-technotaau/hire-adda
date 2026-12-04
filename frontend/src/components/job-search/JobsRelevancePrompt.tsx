@@ -121,7 +121,7 @@ export default function JobsRelevancePrompt({
         </div>
       ) : (
         <div role="status" className="animate-scale-in relative flex items-center gap-3">
-          <CheckCircle2 className="h-6 w-6 shrink-0 text-[var(--success)]" aria-hidden="true" />
+          <CheckCircle2 className="text-success h-6 w-6 shrink-0" aria-hidden="true" />
           <div className="min-w-0">
             <p className="text-sm font-bold text-[var(--text)]">Thanks for telling us!</p>
             <p className="text-xs text-[var(--text-secondary)]">

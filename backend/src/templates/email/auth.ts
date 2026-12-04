@@ -1,4 +1,5 @@
 import type { EmailTemplate } from '../../types/notification-templates';
+import { minutesText } from '../../utils/minutes-text';
 import {
   emailLayout,
   heading,
@@ -18,16 +19,6 @@ import {
 } from './_layout';
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-
-/** "35 minutes", "3 hours 5 minutes" */
-const minutesText = (minutes: number): string => {
-  const unit = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
-  if (minutes < 1) return 'less than a minute';
-  if (minutes < 60) return unit(minutes, 'minute');
-  const rest = minutes % 60;
-  const hours = unit(Math.floor(minutes / 60), 'hour');
-  return rest ? `${hours} ${unit(rest, 'minute')}` : hours;
-};
 
 export const welcomeEmail = (name: string): EmailTemplate => ({
   subject: "Welcome to Hire Adda — Let's Get Started",
@@ -59,24 +50,56 @@ export const welcomeEmail = (name: string): EmailTemplate => ({
   text: `Welcome to Hire Adda, ${name}! Thank you for joining. Complete your profile to get started: ${BRAND.url}/profile`,
 });
 
-export const verifyEmail = (otp: string): EmailTemplate => ({
-  subject: 'Verify Your Email Address — Hire Adda',
-  html: emailLayout(
-    `
+/**
+ * A new account's code, with a button that uses it. The link names the
+ * account, since a code alone doesn't say whose it is. Only for a new account:
+ * using this code signs it in (changing an email has `changeEmailOtp`).
+ */
+export const verifyEmail = (otp: string, accountId: string): EmailTemplate => {
+  const link = `${BRAND.url}/auth/verify-email?token=${otp}&account=${accountId}`;
+  return {
+    subject: 'Verify Your Email Address — Hire Adda',
+    html: emailLayout(
+      `
         ${iconCircle('&#9993;', '#eef2ff')}
         ${heading('Verify Your Email')}
         ${subtitle('Enter the code below or click the button to verify your email.')}
         ${paragraph('Your 6-digit verification code:')}
         ${otpBlock(otp)}
         ${smallText('Tap the code to select it, then copy.')}
-        ${button('Verify My Email', `${BRAND.url}/auth/verify-email?token=${otp}`)}
+        ${button('Verify My Email', link)}
         ${warningBox('This code expires in <strong>10 minutes</strong>. Do not share this code with anyone.')}
         ${paragraph('If you did not create an account on Hire Adda, you can safely ignore this email.')}
         ${signature()}
     `,
-    `Your Hire Adda verification code is ${otp}`
+      `Your Hire Adda verification code is ${otp}`
+    ),
+    text: `Your Hire Adda email verification code is: ${otp}. Or verify directly: ${link}. This code is valid for 10 minutes. Do not share this code with anyone.`,
+  };
+};
+
+/**
+ * Sent to an account's new email address before it changes: the code alone,
+ * with no link. Whoever reads it at a mistyped address must not be able to do
+ * anything with it.
+ */
+export const changeEmailOtp = (otp: string): EmailTemplate => ({
+  subject: 'Confirm Your New Email Address — Hire Adda',
+  html: emailLayout(
+    `
+        ${iconCircle('&#9993;', '#eef2ff')}
+        ${heading('Confirm Your New Email')}
+        ${subtitle('Enter this code to start using this email address.')}
+        ${paragraph('Someone asked to use this email address for their Hire Adda account. If it was you, enter this code on the page where you started the change:')}
+        ${otpBlock(otp)}
+        ${smallText('Tap the code to select it, then copy.')}
+        ${warningBox('This code expires in <strong>10 minutes</strong>. Do not share this code with anyone.')}
+        ${paragraph('If it wasn’t you, you can safely ignore this email. Without the code, nothing changes.')}
+        ${signature()}
+    `,
+    `Your Hire Adda code for this email address is ${otp}`
   ),
-  text: `Your Hire Adda email verification code is: ${otp}. Or verify directly: ${BRAND.url}/auth/verify-email?token=${otp}. This code is valid for 10 minutes. Do not share this code with anyone.`,
+  text: `Someone asked to use this email address for their Hire Adda account. If it was you, enter this code on the page where you started the change: ${otp}. It is valid for 10 minutes. If it wasn't you, ignore this email: without the code, nothing changes.`,
 });
 
 export const passwordReset = (resetLink: string): EmailTemplate => ({
@@ -216,7 +239,8 @@ export const accountReactivated = (name: string): EmailTemplate => ({
   text: `Hi ${name}, your Hire Adda account has been reactivated. You can now sign in at ${BRAND.url}/auth/login.`,
 });
 
-export const passwordResetOtp = (otp: string): EmailTemplate => ({
+/** `minutes`: how long this code lasts. Codes staff send don't last as long as one people ask for. */
+export const passwordResetOtp = (otp: string, minutes: number): EmailTemplate => ({
   subject: 'Password Reset Code — Hire Adda',
   html: emailLayout(
     `
@@ -225,13 +249,13 @@ export const passwordResetOtp = (otp: string): EmailTemplate => ({
         ${subtitle('Use this code to reset your password.')}
         ${paragraph('You requested a password reset. Enter the code below to set a new password:')}
         ${otpBlock(otp)}
-        ${warningBox('This code expires in <strong>15 minutes</strong>. Do not share this code with anyone.')}
+        ${warningBox(`This code expires in <strong>${minutesText(minutes)}</strong>. Do not share this code with anyone.`)}
         ${paragraph('If you did not request a password reset, you can safely ignore this email. Your password will not be changed.')}
         ${signature()}
     `,
     `Your Hire Adda password reset code is ${otp}`
   ),
-  text: `Your Hire Adda password reset code is: ${otp}. This code is valid for 15 minutes. If you didn't request this, ignore this email.`,
+  text: `Your Hire Adda password reset code is: ${otp}. This code is valid for ${minutesText(minutes)}. If you didn't request this, ignore this email.`,
 });
 
 export const changePasswordOtp = (otp: string): EmailTemplate => ({

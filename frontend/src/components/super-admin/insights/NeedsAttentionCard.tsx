@@ -20,6 +20,8 @@ const QUEUE_HREF: Record<NeedsAttentionKey, string> = {
   assistedHiring: '/super-admin/assisted-hiring',
   reviews: '/super-admin/reviews',
   reviewReports: '/super-admin/reviews',
+  communityReports: ROUTES.SUPER_ADMIN.COMMUNITY.REPORTS,
+  communitySchedule: `${ROUTES.SUPER_ADMIN.COMMUNITY.SCHEDULED}?problem=yes`,
   disputes: '/super-admin/billing/disputes',
   fraudFlags: '/super-admin/billing/fraud',
   failedWebhooks: '/super-admin/billing/webhooks',
@@ -49,7 +51,7 @@ export default function NeedsAttentionCard() {
       header={
         <InsightHeader
           icon={BellRing}
-          iconClassName="text-[var(--warning)]"
+          iconClassName="text-warning"
           title="Needs Attention"
           aside={items ? (total > 0 ? `${total} waiting` : 'All clear') : undefined}
         />
@@ -80,7 +82,7 @@ export default function NeedsAttentionCard() {
                     className={cn(
                       'min-w-6 rounded-full px-2 py-0.5 text-center text-xs font-semibold',
                       item.count > 0
-                        ? 'bg-[var(--warning-light)] text-[var(--warning)]'
+                        ? 'text-warning bg-[var(--warning-light)]'
                         : 'text-[var(--text-muted)]',
                     )}
                   >

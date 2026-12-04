@@ -13,6 +13,8 @@ export type NeedsAttentionKey =
   | 'assistedHiring'
   | 'reviews'
   | 'reviewReports'
+  | 'communityReports'
+  | 'communitySchedule'
   | 'disputes'
   | 'fraudFlags'
   | 'failedWebhooks';

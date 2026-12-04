@@ -1,4 +1,5 @@
-import { NoticePeriodPreference, SalaryType, SpecificDegree } from '@prisma/client';
+import { JobType, NoticePeriodPreference, SalaryType, SpecificDegree } from '@prisma/client';
+import { findBenefitKeysInText } from '../../services/benefits-catalog';
 import { PII_REPLACEMENT } from './pii';
 import { parseSalaryText } from './salary';
 
@@ -21,15 +22,37 @@ import { parseSalaryText } from './salary';
  * pay figures, a year "onwards", a degree on a course being sold) is left out.
  * Each value keeps the words it came from (`evidence`), so staff can check it.
  *
+ * Since 28 Nov 2026 (docs/benefits-and-job-fields/PLAN.md, D7) it also reads
+ * the labelled lines Indian job sites end a description with ("Role:",
+ * "Industry Type:", "Department:", "Employment Type:", "Role Category:"),
+ * and what the job offers, from a "Benefits", "Perks" or "What we offer" part
+ * only (and the source's own benefits text), never the rest: an insurance
+ * sales job says "insurance" everywhere.
+ *
  * Pure: the persist step fills the job's empty fields with it (job-data.ts
  * `requirementFills`), and the walk in requirements-walk.ts reads stored jobs
  * again when REQUIREMENTS_RULES_VERSION moves.
  */
 
-/** Bump when these rules change: stored jobs are read again (requirements-walk.ts). */
-export const REQUIREMENTS_RULES_VERSION = 1;
+/**
+ * Bump when these rules change: stored jobs are read again (requirements-walk.ts).
+ * 2 (28 Nov 2026): labelled lines and benefits parts.
+ */
+export const REQUIREMENTS_RULES_VERSION = 2;
 
-export type ReadingField = 'degrees' | 'branches' | 'batches' | 'notice' | 'walkIn' | 'pay';
+export type ReadingField =
+  | 'degrees'
+  | 'branches'
+  | 'batches'
+  | 'notice'
+  | 'walkIn'
+  | 'pay'
+  | 'role'
+  | 'industry'
+  | 'department'
+  | 'roleCategory'
+  | 'employmentType'
+  | 'benefits';
 
 export interface ReadingEvidence {
   field: ReadingField;
@@ -45,6 +68,16 @@ export interface WalkInReading {
   venue: string | null;
 }
 
+/** What a description's labelled lines say ("Role: Back End Developer") */
+export interface LabelledReading {
+  role: string | null;
+  industry: string | null;
+  department: string | null;
+  roleCategory: string | null;
+  /** "Full Time, Permanent", as a job type */
+  employmentType: JobType | null;
+}
+
 export interface RequirementsReading {
   /** In the enum's order */
   degrees: SpecificDegree[];
@@ -57,6 +90,9 @@ export interface RequirementsReading {
   walkIn: WalkInReading | null;
   /** Rupees a year */
   pay: { min: number | null; max: number | null } | null;
+  labelled: LabelledReading;
+  /** Benefits catalogue keys (services/benefits-catalog.ts), from a benefits part only */
+  benefits: string[];
   evidence: ReadingEvidence[];
 }
 
@@ -65,10 +101,20 @@ export interface RequirementsInput {
   /** Plain text, lines kept */
   description: string;
   requirements?: string | null;
+  /** The source's own benefits text, plain: read as a benefits part */
+  benefits?: string | null;
   /** The posting date: a walk-in date written without a year is read against it */
   postedAt?: Date | null;
   now?: Date;
 }
+
+const NO_LABELS: LabelledReading = {
+  role: null,
+  industry: null,
+  department: null,
+  roleCategory: null,
+  employmentType: null,
+};
 
 export const EMPTY_READING: RequirementsReading = {
   degrees: [],
@@ -77,6 +123,8 @@ export const EMPTY_READING: RequirementsReading = {
   notice: [],
   walkIn: null,
   pay: null,
+  labelled: NO_LABELS,
+  benefits: [],
   evidence: [],
 };
 
@@ -870,13 +918,128 @@ function readPay(
   return found[0].pay;
 }
 
+// ── Labelled lines (D7, 28 Nov 2026) ──────────────────────────────────
+
+/**
+ * "Role: …", "Industry Type: …", "Department: …", "Employment Type: …" and
+ * "Role Category: …" at the start of a line, as Indian job sites end a
+ * description; several on one line when the line breaks were lost.
+ */
+const LABEL =
+  /(?:^|\s)(role\s+category|role|industry\s+type|industry|department|employment\s+type|job\s+type)\s*:\s*/gi;
+/** A line that starts with one of the labels */
+const LABEL_START =
+  /^(?:role\s+category|role|industry\s+type|industry|department|employment\s+type|job\s+type)\s*:/i;
+const LABEL_FIELD: Record<string, keyof LabelledReading> = {
+  'role category': 'roleCategory',
+  role: 'role',
+  'industry type': 'industry',
+  industry: 'industry',
+  department: 'department',
+  'employment type': 'employmentType',
+  'job type': 'employmentType',
+};
+const NOT_A_VALUE = /^(?:n\/?a|nil|none|-+|not\s+(?:disclosed|mentioned|specified)|others?)$/i;
+
+/** A label's value: a short name, not a sentence, nothing hidden in it */
+function labelValue(raw: string): string | null {
+  const value = raw.replace(/[\s.,;:|–-]+$/, '').trim();
+  if (!value || value.length > 100 || NOT_A_VALUE.test(value)) return null;
+  if (value.split(/\s+/).length > 12 || value.includes(PII_REPLACEMENT)) return null;
+  return value;
+}
+
+/** "Full Time, Permanent" → FULL_TIME; "Full Time, Temporary/Contractual" → CONTRACT */
+function employmentTypeOf(value: string): JobType | null {
+  const v = value.toLowerCase();
+  if (/\bintern(?:ship)?s?\b/.test(v)) return JobType.INTERNSHIP;
+  if (/\bfreelanc\w*/.test(v)) return JobType.FREELANCE;
+  if (/\bpart[\s-]?time\b/.test(v)) return JobType.PART_TIME;
+  if (/\b(?:contract\w*|temporary)\b/.test(v)) return JobType.CONTRACT;
+  if (/\b(?:full[\s-]?time|permanent|regular)\b/.test(v)) return JobType.FULL_TIME;
+  return null;
+}
+
+function readLabelled(lines: string[], evidence: ReadingEvidence[]): LabelledReading {
+  const out: LabelledReading = { ...NO_LABELS };
+  for (const line of lines) {
+    if (line.length > 400) continue;
+    const found = [...line.matchAll(LABEL)];
+    // A label starts the line: "The role: …" mid-sentence is no label
+    if (found.length === 0 || (found[0].index ?? 0) > 0) continue;
+    for (let i = 0; i < found.length; i += 1) {
+      const m = found[i];
+      const start = (m.index ?? 0) + m[0].length;
+      const end = i + 1 < found.length ? (found[i + 1].index ?? line.length) : line.length;
+      const field = LABEL_FIELD[m[1].toLowerCase().replace(/\s+/g, ' ')];
+      if (!field || out[field] !== null) continue;
+      const value = labelValue(line.slice(start, end));
+      if (!value) continue;
+      if (field === 'employmentType') {
+        const type = employmentTypeOf(value);
+        if (!type) continue;
+        out.employmentType = type;
+      } else {
+        out[field] = value;
+      }
+      evidence.push({ field, text: excerpt(line, m.index ?? 0) });
+    }
+  }
+  return out;
+}
+
+// ── What the job offers (D7) ──────────────────────────────────────────
+
+/**
+ * A benefits part's heading: the line alone ("Benefits", "Perks & Benefits:",
+ * "What we offer") or with its list after a colon ("Benefits: PF, ESI, cab").
+ * Never "Benefits administration: …" (an HR job's duties).
+ */
+const BENEFITS_HEADING =
+  /^(?:(?:employee\s+)?benefits?|perks|perks\s*(?:and|&)\s*benefits|benefits\s*(?:and|&)\s*perks|what\s+we\s+offer|what\s+(?:we|you)(?:'|’)?ll\s+(?:offer|get)|what\s+you\s+get|we\s+offer)\s*(?:[:\-–]\s*(.*))?$/i;
+/** How far a benefits part runs without a heading ending it */
+const SECTION_LINES = 20;
+
+function readBenefits(
+  lines: string[],
+  sourceBenefits: string | null | undefined,
+  evidence: ReadingEvidence[]
+): string[] {
+  const parts: string[] = [];
+  if (sourceBenefits?.trim()) parts.push(sourceBenefits);
+  for (let i = 0; i < lines.length; i += 1) {
+    const heading = BENEFITS_HEADING.exec(lines[i]);
+    if (!heading) continue;
+    const section: string[] = heading[1]?.trim() ? [heading[1].trim()] : [];
+    for (let j = i + 1; j < lines.length && j <= i + SECTION_LINES; j += 1) {
+      // Another heading or a labelled line ends it
+      const line = lines[j];
+      if (ANY_HEADING.test(line) || BENEFITS_HEADING.test(line)) break;
+      if (QUALIFICATION_HEADING.test(line) || LABEL_START.test(line)) break;
+      section.push(line);
+    }
+    if (section.length) parts.push(section.join('\n'));
+  }
+  const keys: string[] = [];
+  for (const part of parts) {
+    const found = findBenefitKeysInText(part);
+    if (found.length && !keys.length) {
+      evidence.push({ field: 'benefits', text: excerpt(part.replace(/\s+/g, ' ').trim()) });
+    }
+    for (const key of found) if (!keys.includes(key)) keys.push(key);
+  }
+  return keys;
+}
+
 // ── The reading ───────────────────────────────────────────────────────
 
 export function readRequirements(input: RequirementsInput): RequirementsReading {
   const now = input.now ?? new Date();
   const title = (input.title ?? '').replace(/\s+/g, ' ').trim();
   const lines = linesOf([input.description ?? '', input.requirements ?? ''].join('\n'));
-  if (!title && lines.length === 0) return { ...EMPTY_READING, evidence: [] };
+  if (!title && lines.length === 0 && !input.benefits?.trim()) {
+    return { ...EMPTY_READING, evidence: [] };
+  }
   const evidence: ReadingEvidence[] = [];
 
   const { degrees, branches } = readDegrees(qualifyingLines(title, lines), evidence);
@@ -884,8 +1047,10 @@ export function readRequirements(input: RequirementsInput): RequirementsReading 
   const notice = readNotice(lines, evidence);
   const walkIn = readWalkIn(title, lines, input.postedAt ?? now, evidence);
   const pay = readPay(lines, evidence);
+  const labelled = readLabelled(lines, evidence);
+  const benefits = readBenefits(lines, input.benefits, evidence);
 
-  return { degrees, branches, batches, notice, walkIn, pay, evidence };
+  return { degrees, branches, batches, notice, walkIn, pay, labelled, benefits, evidence };
 }
 
 /** Whether a reading found anything. */
@@ -896,7 +1061,9 @@ export function readingIsEmpty(r: RequirementsReading): boolean {
     r.batches.length === 0 &&
     r.notice.length === 0 &&
     !r.walkIn &&
-    !r.pay
+    !r.pay &&
+    Object.values(r.labelled ?? NO_LABELS).every((v) => v === null) &&
+    (r.benefits ?? []).length === 0
   );
 }
 

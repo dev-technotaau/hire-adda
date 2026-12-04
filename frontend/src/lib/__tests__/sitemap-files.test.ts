@@ -8,9 +8,12 @@
  * jobs, the companies and the combination pages are one file each up to
  * 10,000, then 16 or 256 files split by key (a job's id, a page's address),
  * each read a page at a time after the last page's key, so no page can fall
- * between two files.
+ * between two files. Since 1 Dec 2026 the community posts are file 11, which
+ * is only there while there are some.
  */
 jest.mock('next/navigation', () => ({ unstable_rethrow: jest.fn() }));
+// The main file asks git when each page last changed
+jest.mock('node:child_process', () => ({ execSync: () => '2026-11-01T00:00:00+05:30' }));
 jest.mock('@/services/curated.service', () => ({
   fetchCuratedCounts: jest.fn(async () => ({ counts: {}, allCompanies: null })),
 }));
@@ -300,6 +303,126 @@ describe('the sitemap file map', () => {
     routes = [() => ({ status: 503 })];
     const { fetchPublicCount } = await loadShards();
     await expect(fetchPublicCount('/public/sitemap/jobs')).resolves.toBe(0);
+  });
+});
+
+describe('the community feed (1 Dec 2026)', () => {
+  interface Post {
+    slug: string;
+    updatedAt: string | null;
+    images: string[];
+  }
+  const post = (n: number): Post => ({
+    slug: `post-${n}`,
+    updatedAt: '2026-12-01T08:00:00.000Z',
+    images: n === 1 ? ['https://assets.hireadda.in/community/a.webp'] : [],
+  });
+  /** Pages of community posts, each with where the next one starts */
+  const postPages =
+    (pages: Post[][]): Route =>
+    (url) => {
+      if (!url.pathname.endsWith('/public/sitemap/community')) return undefined;
+      const at = Number(url.searchParams.get('after') ?? 0);
+      return {
+        status: 200,
+        body: {
+          data: {
+            items: pages[at] ?? [],
+            cursor: at + 1 < pages.length ? String(at + 1) : null,
+            pagination: { total: pages.flat().length },
+          },
+        },
+      };
+    };
+  const settings =
+    (on: boolean): Route =>
+    (url) =>
+      url.pathname.endsWith('/public/community/settings')
+        ? { status: 200, body: { data: { on } } }
+        : undefined;
+  const plans: Route = (url) =>
+    url.pathname.endsWith('/plans') ? { status: 200, body: { data: [] } } : undefined;
+  const paths = (entries: Array<{ url: string }>) =>
+    entries.map((e) => e.url.replace(/^https?:\/\/[^/]+/, ''));
+
+  it('has a file of its own while there are posts to list, for every reader at once', async () => {
+    routes.push(postPages([[post(1)]]));
+    const { getServableIds, getShardIds } = await loadShards();
+    expect((await getShardIds()).at(-1)).toBe(11);
+    expect(await getServableIds()).toContain(11);
+
+    // Its count isn't kept for 10 minutes like the others
+    routes = [counts, postPages([[]])];
+    expect(await getShardIds()).not.toContain(11);
+    expect(await getServableIds()).not.toContain(11);
+  });
+
+  it('has no file while the feed is off, or with an API from before it was built', async () => {
+    routes.push(postPages([[]]));
+    const { getShardIds } = await loadShards();
+    expect(await getShardIds()).not.toContain(11);
+    jest.resetModules();
+    routes = [counts];
+    const { getShardIds: again } = await loadShards();
+    expect(await again()).not.toContain(11);
+  });
+
+  it('keeps its file while the count can’t be read, and never stops the others', async () => {
+    routes.push(postPages([[post(1)]]));
+    const { getShardIds } = await loadShards();
+    await getShardIds();
+    routes = [
+      counts,
+      (url) => (url.pathname.endsWith('/sitemap/community') ? { status: 503 } : undefined),
+    ];
+    expect(await getShardIds()).toContain(11);
+    expect(await getShardIds()).toContain(0);
+  });
+
+  it('lists every post, a page after another, with its date and photos', async () => {
+    routes.push(postPages([[post(1), post(2)], [post(3)]]));
+    const { default: sitemap } = await loadSitemap();
+    const entries = await sitemap({ id: 11 });
+    expect(paths(entries)).toEqual(['/community/post-1', '/community/post-2', '/community/post-3']);
+    expect(entries[0]).toMatchObject({
+      lastModified: new Date('2026-12-01T08:00:00.000Z'),
+      images: ['https://assets.hireadda.in/community/a.webp'],
+    });
+    expect(entries[1]).not.toHaveProperty('images');
+    const [first] = fetchMock.mock.calls.filter(([input]) =>
+      String(input).includes('/public/sitemap/community'),
+    );
+    const init = first[1] as RequestInit & { next?: { tags?: string[] } };
+    expect(init.next?.tags).toEqual(['community', 'community-settings']);
+  });
+
+  it('never comes out empty', async () => {
+    routes.push(postPages([[]]));
+    const { default: sitemap } = await loadSitemap();
+    await expect(sitemap({ id: 11 })).rejects.toMatchObject({ name: 'SitemapFeedError' });
+  });
+
+  it('is in the main file only while it’s on, and the guidelines always are', async () => {
+    routes.push(plans, settings(true));
+    const { default: sitemap } = await loadSitemap();
+    const on = paths(await sitemap({ id: 0 }));
+    expect(on).toContain('/community');
+    expect(on).toContain('/community-guidelines');
+
+    for (const off of [settings(false), () => undefined]) {
+      routes = [counts, plans, off];
+      const listed = paths(await sitemap({ id: 0 }));
+      expect(listed).not.toContain('/community');
+      expect(listed).toContain('/community-guidelines');
+    }
+  });
+
+  it('keeps the main file’s last good copy when the switch can’t be read', async () => {
+    routes.push(plans, (url) =>
+      url.pathname.endsWith('/public/community/settings') ? { status: 503 } : undefined,
+    );
+    const { default: sitemap } = await loadSitemap();
+    await expect(sitemap({ id: 0 })).rejects.toMatchObject({ name: 'SitemapFeedError' });
   });
 });
 

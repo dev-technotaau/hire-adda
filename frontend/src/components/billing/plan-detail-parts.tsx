@@ -11,7 +11,7 @@
  * pages add the plan context around it.
  */
 
-import Link from 'next/link';
+import Breadcrumb from '@/components/ui/Breadcrumb';
 import { CheckCircle2, Minus } from 'lucide-react';
 import Badge from '@/components/ui/Badge';
 import BadgeFeatureNote from '@/components/billing/BadgeFeatureNote';
@@ -291,28 +291,10 @@ export function Stat({ label, children }: { label: string; children: React.React
   );
 }
 
-/** Breadcrumb trail: My Plans › Category › Plan. */
+/**
+ * Breadcrumb trail: My Plans › Category › Plan. The dashboard's own
+ * breadcrumb (2 Dec 2026), so these pages' trail matches every other page's.
+ */
 export function PlanBreadcrumb({ trail }: { trail: { label: string; href?: string }[] }) {
-  return (
-    <nav aria-label="Breadcrumb" className="text-sm text-[var(--text-muted)]">
-      <ol className="flex flex-wrap items-center gap-1.5">
-        {trail.map((item, i) => (
-          <li key={`${item.label}-${i}`} className="flex items-center gap-1.5">
-            {i > 0 && (
-              <span aria-hidden="true" className="text-[var(--text-muted)]">
-                /
-              </span>
-            )}
-            {item.href ? (
-              <Link href={item.href} className="hover:text-primary transition-colors">
-                {item.label}
-              </Link>
-            ) : (
-              <span className="font-medium text-[var(--text)]">{item.label}</span>
-            )}
-          </li>
-        ))}
-      </ol>
-    </nav>
-  );
+  return <Breadcrumb items={trail} />;
 }

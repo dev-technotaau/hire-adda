@@ -9,6 +9,7 @@ import {
 } from '@/constants/enums';
 import { displayName, roleLabel } from '@/lib/job-slug-resolver';
 import { formatSalaryAsLPA } from '@/utils/format';
+import { benefitPicksLabel } from '@/lib/benefits-catalog';
 
 /** Codes in words, each of a comma-separated list: "FULL_TIME,PART_TIME" → "Full Time, Part Time". */
 const codes = (labels: Record<string, string>, value: string) =>
@@ -123,6 +124,12 @@ export function searchFiltersLabel(
         break;
       case 'easyApply':
         parts.push(yesNo(value, 'Easy apply', 'Not easy apply'));
+        break;
+      case 'benefits':
+        parts.push(`Offers ${benefitPicksLabel(value) || 'some benefits'}`);
+        break;
+      case 'benefitsMine':
+        parts.push('Offers their benefits');
         break;
       case 'isRemote':
         parts.push(yesNo(value, 'Remote', 'Not remote'));

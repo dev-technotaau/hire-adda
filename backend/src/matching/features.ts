@@ -5,7 +5,15 @@
  */
 import type { Prisma } from '@prisma/client';
 import { hubCoordinates, jobPlacesOf, resolveIndiaPlace } from '../ingest/geo/india-places';
+import { placeModel } from '../services/places/model';
+import { compactKey } from '../services/places/normalize';
 import { FAMILY_AREA, familiesOf, fold, functionalAreaCode, skillKey } from './vocabulary';
+import {
+  benefitKeysOf,
+  cleanPreferredBenefits,
+  jobCompanyBenefitItems,
+  jobOwnBenefitItems,
+} from '../services/benefits-catalog';
 
 export interface Place {
   city: string | null;
@@ -14,6 +22,22 @@ export interface Place {
   lon: number | null;
   /** As written, for reasons ("Pune") */
   label: string;
+  /**
+   * Its district (services/places, 3 Dec 2026): two towns of one district
+   * are close enough to commute between ("Chakan" and "Pune")
+   */
+  district?: string | null;
+}
+
+/** A town's district in the place search's model (services/places), or null */
+function districtOfTown(city: string | null, state: string | null): string | null {
+  if (!city || !state) return null;
+  try {
+    const m = placeModel();
+    return m.cityIn.get(`${state}|${compactKey(city)}`)?.district ?? null;
+  } catch {
+    return null;
+  }
 }
 
 export interface SkillHeld {
@@ -56,13 +80,28 @@ export interface CandidateFeatures {
   languages: string[];
   drivingLicense: string | null;
   blockedCompanies: string[];
+  /**
+   * The benefits that matter to them (28 Nov 2026, D12): catalogue keys. A
+   * Premium list leans toward jobs offering them (priorities.ts); never the score.
+   */
+  preferredBenefits?: string[];
 }
 
 export interface JobFeatures {
   id: string;
   title: string;
+  /**
+   * The job's Role (28 Nov 2026, D9): another name the employer gave it, read
+   * as the title is ("Backend Developer" for "Senior Engineer - Payments")
+   */
+  titleAliases?: string[];
   /** Role category and department, read as more title */
   titleExtras: string[];
+  /**
+   * What the job offers (benefits catalogue keys): its own items and its
+   * company's where it shows them (services/benefits-catalog.ts)
+   */
+  benefitKeys?: string[];
   skills: SkillAsked[];
   niceSkills: SkillAsked[];
   places: Place[];
@@ -196,13 +235,17 @@ function placeOf(
   if (!resolved || (!resolved.city && !resolved.state)) {
     return lat != null && lon != null ? { city: null, state: null, lat, lon, label } : null;
   }
-  const hub = resolved.city ? hubCoordinates(resolved.city) : null;
+  // A neighbourhood ("Andheri") sits at its city's centre
+  const hub = resolved.city
+    ? (hubCoordinates(resolved.city) ?? hubCoordinates(resolved.within ?? null))
+    : null;
   return {
     city: resolved.city,
     state: resolved.state,
     lat: lat ?? resolved.latitude ?? hub?.[0] ?? null,
     lon: lon ?? resolved.longitude ?? hub?.[1] ?? null,
     label: resolved.city ?? resolved.state ?? label,
+    district: districtOfTown(resolved.within ?? resolved.city, resolved.state),
   };
 }
 
@@ -260,6 +303,8 @@ export const CANDIDATE_MATCH_SELECT = {
   blockedCompanies: true,
   // What matters most to them (priorities.ts): orders a Premium list, never scores
   matchPriorities: true,
+  // The benefits that matter to them (D12): a Premium list leans toward them too
+  preferredBenefits: true,
   updatedAt: true,
 } satisfies Prisma.CandidateProfileSelect;
 
@@ -390,6 +435,7 @@ export function candidateFeatures(row: CandidateMatchRow): CandidateFeatures {
         ? row.drivingLicenseType
         : null,
     blockedCompanies: [...(row.blockedCompanies ?? [])],
+    preferredBenefits: cleanPreferredBenefits(row.preferredBenefits),
   };
 }
 
@@ -399,6 +445,7 @@ export function candidateFeatures(row: CandidateMatchRow): CandidateFeatures {
 export const JOB_MATCH_SELECT = {
   id: true,
   title: true,
+  role: true,
   roleCategory: true,
   department: true,
   skillsRequired: true,
@@ -437,7 +484,15 @@ export const JOB_MATCH_SELECT = {
   // The plan it was posted on (paidTier): "matched first" among equal fits
   isFeatured: true,
   isPremium: true,
-  company: { select: { companyName: true } },
+  // What it offers (benefitKeys): its own items, and its company's where it shows them
+  benefitItems: true,
+  jobPerks: true,
+  accommodationProvided: true,
+  relocationAssistance: true,
+  clientCompanyName: true,
+  company: {
+    select: { companyName: true, benefitItems: true, benefits: true, structuredPerks: true },
+  },
 } satisfies Prisma.JobPostSelect;
 
 export type JobMatchRow = Prisma.JobPostGetPayload<{ select: typeof JOB_MATCH_SELECT }>;
@@ -446,6 +501,7 @@ export type JobMatchRow = Prisma.JobPostGetPayload<{ select: typeof JOB_MATCH_SE
 export const JOB_DOC_FIELDS = [
   'id',
   'title',
+  'role',
   'roleCategory',
   'department',
   'skills',
@@ -486,11 +542,15 @@ export const JOB_DOC_FIELDS = [
   'isConfidential',
   'isFeatured',
   'isPremium',
+  'benefitKeys',
 ];
 
 interface JobFields {
   id: string;
   title: string;
+  role?: string | null;
+  /** Benefits catalogue keys, as the index or the row gives them */
+  benefitKeys?: unknown;
   roleCategory?: string | null;
   department?: string | null;
   skills: unknown;
@@ -581,11 +641,13 @@ function buildJob(f: JobFields): JobFeatures {
         lat: point?.lat ?? hub?.[0] ?? null,
         lon: point?.lon ?? hub?.[1] ?? null,
         label: city,
+        district: districtOfTown(city, state),
       });
     });
   } else {
     for (const p of jobPlacesOf(locationText, others)) {
-      const hub = p.city ? hubCoordinates(p.city) : null;
+      // A neighbourhood ("Andheri") sits at its city's centre
+      const hub = p.city ? (hubCoordinates(p.city) ?? hubCoordinates(p.within ?? null)) : null;
       const point = places.length === 0 && points[0] ? points[0] : null;
       places.push({
         city: p.city,
@@ -593,6 +655,7 @@ function buildJob(f: JobFields): JobFeatures {
         lat: point?.lat ?? hub?.[0] ?? null,
         lon: point?.lon ?? hub?.[1] ?? null,
         label: p.city ?? p.state ?? locationText,
+        district: districtOfTown(p.within ?? p.city, p.state),
       });
     }
   }
@@ -626,7 +689,9 @@ function buildJob(f: JobFields): JobFeatures {
   return {
     id: f.id,
     title: f.title ?? '',
+    titleAliases: f.role?.trim() ? [f.role.trim()] : [],
     titleExtras: [f.roleCategory, f.department].filter((t): t is string => !!t && !!t.trim()),
+    benefitKeys: texts(f.benefitKeys),
     skills: asked(texts(f.skills), 15),
     niceSkills: asked(texts(f.niceToHaveSkills), 10),
     places,
@@ -666,6 +731,7 @@ function buildJob(f: JobFields): JobFeatures {
  */
 export interface JobDraftFields {
   title: string;
+  role?: string | null;
   roleCategory?: string | null;
   department?: string | null;
   skillsRequired?: string[];
@@ -708,6 +774,11 @@ export function jobFeaturesFromDraft(draft: JobDraftFields, id = 'draft'): JobFe
 export function jobFeaturesFromRow(row: JobMatchRow): JobFeatures {
   return buildJob({
     ...row,
+    // Its own items and its company's where it shows them, as the index has them
+    benefitKeys: benefitKeysOf([
+      ...jobOwnBenefitItems(row),
+      ...jobCompanyBenefitItems(row, row.isConfidential ? null : row.company),
+    ]),
     skills: row.skillsRequired,
     points:
       row.latitude != null && row.longitude != null && !row.isConfidential

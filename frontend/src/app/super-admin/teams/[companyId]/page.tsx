@@ -906,7 +906,7 @@ function Mini({ label, value, warn }: { label: string; value: number; warn?: boo
     <div className="rounded-xl border border-[var(--border)] bg-white px-3 py-2 text-center">
       <p
         className={
-          warn ? 'text-lg font-bold text-amber-600' : 'text-lg font-bold text-[var(--text)]'
+          warn ? 'text-lg font-bold text-amber-700' : 'text-lg font-bold text-[var(--text)]'
         }
       >
         {value}

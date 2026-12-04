@@ -256,15 +256,13 @@ export default function ApplicationMonitoringPage() {
               </Card>
               <Card>
                 <div className="p-4 text-center">
-                  <p className="text-2xl font-bold text-[var(--success)]">
-                    {stats.byStatus['HIRED'] || 0}
-                  </p>
+                  <p className="text-success text-2xl font-bold">{stats.byStatus['HIRED'] || 0}</p>
                   <p className="text-xs text-[var(--text-muted)]">Hired</p>
                 </div>
               </Card>
               <Card>
                 <div className="p-4 text-center">
-                  <p className="text-2xl font-bold text-[var(--warning)]">
+                  <p className="text-warning text-2xl font-bold">
                     {stats.byStatus['SHORTLISTED'] || 0}
                   </p>
                   <p className="text-xs text-[var(--text-muted)]">Shortlisted</p>

@@ -33,7 +33,7 @@ export default function CompanyVerificationNudge() {
       <Card className="border-[var(--info)]/30">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-start gap-3">
-            <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-[var(--info)]" />
+            <AlertCircle className="text-info mt-0.5 h-5 w-5 shrink-0" />
             <div>
               <h3 className="font-semibold text-[var(--text)]">
                 Your company verification needs a few changes
@@ -57,7 +57,7 @@ export default function CompanyVerificationNudge() {
     return (
       <Card>
         <div className="flex items-start gap-3">
-          <Clock className="mt-0.5 h-5 w-5 shrink-0 text-[var(--warning)]" />
+          <Clock className="text-warning mt-0.5 h-5 w-5 shrink-0" />
           <div>
             <h3 className="font-semibold text-[var(--text)]">
               Your company verification is under review

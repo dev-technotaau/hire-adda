@@ -18,17 +18,18 @@ interface BreadcrumbProps {
 function Breadcrumb({ items, className }: BreadcrumbProps) {
   return (
     <nav aria-label="Breadcrumb" className={cn('flex items-center', className)}>
-      <ol className="flex items-center gap-1.5">
+      {/* Wraps instead of running off a phone's screen when a crumb is long */}
+      <ol className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
         {items.map((item, index) => {
           const isLast = index === items.length - 1;
 
           return (
-            <li key={index} className="flex items-center gap-1.5">
+            <li key={index} className="flex min-w-0 items-center gap-1.5">
               {index > 0 && <ChevronRight className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />}
               {isLast || !item.href ? (
                 <span
                   className={cn(
-                    'text-sm',
+                    'min-w-0 text-sm break-words',
                     isLast ? 'font-medium text-[var(--text)]' : 'text-[var(--text-muted)]',
                   )}
                 >

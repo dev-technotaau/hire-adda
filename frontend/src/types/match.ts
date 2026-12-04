@@ -451,6 +451,8 @@ export interface JobBenchmark {
 export interface JobDraftCoachFields {
   jobId?: string;
   title: string;
+  /** The job's Role (28 Nov 2026): another name for it, read as the title */
+  role?: string | null;
   roleCategory?: string | null;
   department?: string | null;
   skillsRequired?: string[];

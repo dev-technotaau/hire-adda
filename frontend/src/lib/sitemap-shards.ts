@@ -30,6 +30,7 @@
  *   2  jobs, all in one        8  vendors
  *   3  companies, all in one   9  help articles
  *   4  combinations, all in one  10  news articles
+ *                              11  community posts, while there are any
  *   1000 + n, 2000 + n, 3000 + n         jobs, companies, combinations: 16 files
  *   1100 + n, 2100 + n, 3100 + n         the same: 256 files
  *
@@ -41,6 +42,7 @@
  * @see https://www.sitemaps.org/protocol.html
  */
 import { unstable_rethrow } from 'next/navigation';
+import { COMMUNITY_SETTINGS_TAG, COMMUNITY_TAG } from '@/lib/cache-tags';
 import { serverRenderHeaders } from '@/lib/server-api';
 
 /**
@@ -67,6 +69,8 @@ export const REVIEWS_FILE_ID = 7;
 export const VENDORS_FILE_ID = 8;
 export const HELP_FILE_ID = 9;
 export const NEWS_ARTICLES_FILE_ID = 10;
+/** Only there while the community feed has posts to list, so it's never empty */
+export const COMMUNITY_FILE_ID = 11;
 
 /** The lists split across files by key. */
 export type SplitFamily = 'jobs' | 'companies' | 'combinations';
@@ -194,10 +198,13 @@ const apiRoot = () =>
  * The total a server-render feed reports (`pagination.total`; a feed that
  * reports none lists nothing), or null when the feed can't be read.
  */
-async function readTotal(url: string): Promise<number | null> {
+async function readTotal(url: string, tags?: string[]): Promise<number | null> {
   try {
     // Server renders only (lib/server-api.ts).
-    const res = await fetch(url, { headers: serverRenderHeaders(), next: { revalidate: 600 } });
+    const res = await fetch(url, {
+      headers: serverRenderHeaders(),
+      next: { revalidate: 600, ...(tags ? { tags } : {}) },
+    });
     if (!res.ok) return null;
     const body = await res.json();
     return Number(body?.data?.pagination?.total ?? 0) || 0;
@@ -225,6 +232,23 @@ export async function fetchPublicCount(path: string): Promise<number> {
 function fetchCombinationTotal(): Promise<number | null> {
   const qs = new URLSearchParams({ kinds: COMBINATION_KINDS.join(','), offset: '0', limit: '1' });
   return readTotal(`${apiRoot()}/public/sitemap/job-landings?${qs.toString()}`);
+}
+
+let communityTotal = 0;
+
+/**
+ * The community posts' file, while the feed is on and there are posts to list.
+ * Its count isn't kept with the others: every pod reads it from the shared
+ * cache, which a change clears, so they all list and serve the file from the
+ * same moment. If it can't be read, the last count this process read stands.
+ */
+async function communityFile(): Promise<number[]> {
+  const total = await readTotal(`${apiRoot()}/public/sitemap/community?limit=1`, [
+    COMMUNITY_TAG,
+    COMMUNITY_SETTINGS_TAG,
+  ]);
+  if (total !== null) communityTotal = total;
+  return communityTotal > 0 ? [COMMUNITY_FILE_ID] : [];
 }
 
 /**
@@ -287,7 +311,7 @@ export async function getShardMap(): Promise<ShardMap> {
  * (lib/sitemap-refresh.ts) iterate this.
  */
 export async function getShardIds(): Promise<number[]> {
-  const m = await getShardMap();
+  const [m, community] = await Promise.all([getShardMap(), communityFile()]);
   return [
     STATIC_FILE_ID,
     CURATED_FILE_ID,
@@ -297,6 +321,7 @@ export async function getShardIds(): Promise<number[]> {
     VENDORS_FILE_ID,
     HELP_FILE_ID,
     NEWS_ARTICLES_FILE_ID,
+    ...community,
   ];
 }
 
@@ -306,7 +331,7 @@ export async function getShardIds(): Promise<number[]> {
  * files at its other servable levels (servableLevels).
  */
 export async function getServableIds(): Promise<number[]> {
-  const m = await getShardMap();
+  const [m, community] = await Promise.all([getShardMap(), communityFile()]);
   return [
     STATIC_FILE_ID,
     CURATED_FILE_ID,
@@ -318,6 +343,7 @@ export async function getServableIds(): Promise<number[]> {
     VENDORS_FILE_ID,
     HELP_FILE_ID,
     NEWS_ARTICLES_FILE_ID,
+    ...community,
   ];
 }
 
@@ -351,6 +377,7 @@ interface SitemapLastmods {
   searchAggregates: string | null;
   /** When the landing catalogue was built */
   jobLandings: string | null;
+  community: string | null;
 }
 
 let lastmodCache: { data: SitemapLastmods; expires: number } | null = null;
@@ -371,6 +398,7 @@ async function fetchSitemapLastmods(): Promise<SitemapLastmods> {
     vendors: null,
     searchAggregates: null,
     jobLandings: null,
+    community: null,
   };
   if (lastmodCache && lastmodCache.expires > Date.now()) return lastmodCache.data;
 
@@ -419,6 +447,7 @@ export async function getShardLastmods(): Promise<Record<number, string>> {
     // are empty; the deploy stamp is the only honest signal available.
     [HELP_FILE_ID]: PROCESS_START_ISO,
     [NEWS_ARTICLES_FILE_ID]: PROCESS_START_ISO,
+    [COMMUNITY_FILE_ID]: at(lm.community),
   };
   const out: Record<number, string> = {};
   for (const id of ids) {

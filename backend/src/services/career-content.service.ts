@@ -152,14 +152,19 @@ export async function updateCareerContent(
   });
 }
 
-/** Approve (candidates see it), archive, or take back to a draft. */
+/**
+ * Approve (candidates see it), archive, or take back to a draft. Only rows
+ * not already in that status change (28 Nov 2026): a bulk approve over a
+ * whole list keeps who approved the approved ones and when, and the count
+ * says what changed.
+ */
 export async function setCareerContentStatus(
   ids: string[],
   status: CareerContentStatus,
   actorId: string
 ): Promise<number> {
   const res = await prisma.careerContent.updateMany({
-    where: { id: { in: ids } },
+    where: { id: { in: ids }, status: { not: status } },
     data: {
       status,
       updatedById: actorId,
@@ -276,9 +281,21 @@ export async function projectBriefsFor(
   return out;
 }
 
+/** Whether there's an interview prep area to tell people about: switched on, with approved questions */
+export async function interviewQuestionsReady(): Promise<boolean> {
+  if (!(await stageFeatureOn('interviewPrep'))) return false;
+  const one = await prisma.careerContent.findFirst({
+    where: { kind: CareerContentKind.INTERVIEW_QUESTION, status: CareerContentStatus.APPROVED },
+    select: { id: true },
+  });
+  return one !== null;
+}
+
 export interface InterviewPrep {
   enabled: boolean;
-  /** Without the fresher toolkit: what it holds, nothing of it */
+  /** It's for a first job: an experienced candidate gets nothing of it, and no offer */
+  fresher: boolean;
+  /** A fresher without the toolkit: what it holds, nothing of it */
   locked: boolean;
   /** Their role family, from the role they want (else none) */
   family: string | null;
@@ -395,12 +412,18 @@ function asQuestion(r: CareerContent) {
   return { id: r.id, question: r.title, whyAsked: r.extra, howToAnswer: r.body };
 }
 
+/**
+ * Interview prep for a first job: freshers with the toolkit. Until 30 Nov
+ * 2026 the career stage wasn't checked, and experienced candidates were
+ * offered the fresher toolkit for it.
+ */
 export async function interviewPrep(
   userId: string,
   familyAsked?: string | null
 ): Promise<InterviewPrep> {
   const empty: InterviewPrep = {
     enabled: true,
+    fresher: true,
     locked: false,
     family: null,
     families: [],
@@ -408,10 +431,8 @@ export async function interviewPrep(
     roleQuestions: [],
     intro: null,
   };
-  if (!(await stageFeatureOn('interviewPrep'))) return { ...empty, enabled: false };
-  if (!(await holdsStageFeature(userId, 'fresherToolkit'))) return { ...empty, locked: true };
-
-  const [profile, rows] = await Promise.all([
+  const [on, profile] = await Promise.all([
+    stageFeatureOn('interviewPrep'),
     prisma.candidateProfile.findUnique({
       where: { userId },
       select: {
@@ -430,11 +451,17 @@ export async function interviewPrep(
         user: { select: { firstName: true } },
       },
     }),
-    prisma.careerContent.findMany({
-      where: { kind: CareerContentKind.INTERVIEW_QUESTION, status: CareerContentStatus.APPROVED },
-      orderBy: [{ topic: 'asc' }, { sortOrder: 'asc' }],
-    }),
   ]);
+  // The stage comes before the plan, so nobody is told to buy what isn't for them
+  const fresher = careerStage(profile ?? {}).stage === 'FRESHER';
+  if (!on) return { ...empty, fresher, enabled: false };
+  if (!fresher) return { ...empty, fresher };
+  if (!(await holdsStageFeature(userId, 'fresherToolkit'))) return { ...empty, locked: true };
+
+  const rows = await prisma.careerContent.findMany({
+    where: { kind: CareerContentKind.INTERVIEW_QUESTION, status: CareerContentStatus.APPROVED },
+    orderBy: [{ topic: 'asc' }, { sortOrder: 'asc' }],
+  });
   const role =
     str(profile?.preferredRoleCategories?.[0]) ??
     str(profile?.currentRole) ??
@@ -447,6 +474,7 @@ export async function interviewPrep(
 
   return {
     enabled: true,
+    fresher,
     locked: false,
     family,
     families: [...counts.entries()]
@@ -455,16 +483,15 @@ export async function interviewPrep(
       .sort((a, b) => a.label.localeCompare(b.label)),
     hrRound: rows.filter((r) => r.topic === 'hr-round').map(asQuestion),
     roleQuestions: family ? rows.filter((r) => r.topic === family).map(asQuestion) : [],
-    intro:
-      profile && careerStage(profile).stage === 'FRESHER'
-        ? introFromProfile({
-            firstName: profile.user?.firstName ?? null,
-            education: profile.education,
-            projects: profile.projects,
-            experience: profile.experience,
-            skills: profile.skills ?? [],
-            role,
-          })
-        : null,
+    intro: profile
+      ? introFromProfile({
+          firstName: profile.user?.firstName ?? null,
+          education: profile.education,
+          projects: profile.projects,
+          experience: profile.experience,
+          skills: profile.skills ?? [],
+          role,
+        })
+      : null,
   };
 }

@@ -172,6 +172,16 @@ export function applicantFee(text: string): string | null {
 }
 const IDENTITY_UPFRONT =
   /\b(send|share|submit|provide)\b[^.]{0,60}\b(aadhaa?r|pan\s+card|bank\s+(account|details|passbook)|otp|atm\s+card|cancelled\s+cheque)\b[^.]{0,60}\b(before|to\s+(apply|register|confirm|book))/i;
+
+/**
+ * Identity or bank details asked of the applicant up front, as its evidence
+ * (not one a warning names). The community feed's posts are checked with it
+ * too (community/check.ts).
+ */
+export function identityUpfront(text: string): string | null {
+  return withoutWarnings(text).match(IDENTITY_UPFRONT)?.[0] ?? null;
+}
+
 // "Earn ₹800 a day" alone is ordinary gig-work copy; from home or online it's the task scam.
 const TASK_SCAM =
   /\b(earn\s+(rs\.?|₹|inr)?\s*\d[\d,]*\s*(per|\/|a)\s*(day|hour)[^.\n]{0,40}\b(from\s+home|at\s+home|online|on\s+your\s+phone)|like\s+(and|&)\s+subscribe|rate\s+(products|hotels|movies)|prepaid\s+tasks?|daily\s+payout|youtube\s+likes|google\s+review\s+tasks?|telegram\s+(group|channel|task))/i;
@@ -246,6 +256,17 @@ export function officialNotice(
 
 function textOf(job: NormalisedJob): string {
   return `${job.title}\n${job.descriptionText}\n${job.requirements ?? ''}`;
+}
+
+/**
+ * Signs of a task or chain-selling scam in any text, as their evidence: for
+ * the community feed's posts (community/check.ts), where they only warn staff.
+ */
+export function scamSigns(text: string): string[] {
+  const plain = withoutWarnings(text);
+  return [plain.match(TASK_SCAM)?.[0], plain.match(MLM)?.[0]].filter((hit): hit is string =>
+    Boolean(hit)
+  );
 }
 
 /** Monthly rupees from the job's salary, when it states one in rupees. */

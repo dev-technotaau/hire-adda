@@ -4,7 +4,6 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import {
-  ArrowLeft,
   BadgeCheck,
   Building2,
   ExternalLink,
@@ -15,8 +14,10 @@ import {
   Undo2,
   UserRound,
   X,
+  MessageSquare,
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import PageHeader from '@/components/layout/PageHeader';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Badge from '@/components/ui/Badge';
@@ -25,6 +26,7 @@ import Spinner from '@/components/ui/Spinner';
 import BillingNav from '@/components/super-admin/billing/BillingNav';
 import CustomOfferModal from '@/components/super-admin/billing/CustomOfferModal';
 import AssistedHiringOfferModal from '@/components/super-admin/billing/AssistedHiringOfferModal';
+import LevelCheck from '@/components/assisted-hiring/LevelCheck';
 import {
   superAdminBillingService,
   type AdminQuoteOffer,
@@ -34,7 +36,6 @@ import {
 import { confirmDialog, promptDialog } from '@/components/ui/dialog-service';
 import { showToast } from '@/components/ui/Toast';
 import { formatPaise } from '@/types/billing';
-import { useListHref } from '@/hooks/use-url-state';
 import { usePermissions } from '@/hooks/use-permissions';
 import {
   OFFER_STATE_LABELS,
@@ -82,8 +83,6 @@ const when = (iso: string) => new Date(iso).toLocaleString('en-IN');
 const day = (iso: string) => new Date(iso).toLocaleDateString('en-IN');
 
 export default function QuoteDetailPage() {
-  // "Back to …" returns to the list as it was left
-  const listHref = useListHref('/super-admin/billing/quotes');
   const params = useParams();
   const id = String(params?.id ?? '');
   const { can } = usePermissions();
@@ -249,35 +248,37 @@ export default function QuoteDetailPage() {
 
   return (
     <DashboardLayout requiredRole={ROLE} requiredPermission="billing.quotes.view">
-      <div className="mx-auto max-w-5xl px-6 py-8">
+      <div className="space-y-6">
         <BillingNav active="quotes" />
-        <Link href={listHref} className="text-primary mt-6 inline-flex items-center gap-2 text-sm">
-          <ArrowLeft className="h-4 w-4" /> Back to quotes
-        </Link>
-        <div className="mt-4 mb-6 flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h1 className="text-3xl font-bold text-[var(--text)]">{quote.companyName}</h1>
-            <p className="mt-1 text-sm text-[var(--text-muted)]">
+        <PageHeader
+          variant="admin"
+          icon={MessageSquare}
+          back={{ href: '/super-admin/billing/quotes', label: 'Back to quotes' }}
+          title={quote.companyName}
+          badge={
+            <Badge
+              variant={
+                quote.status === 'CONVERTED'
+                  ? 'success'
+                  : quote.status === 'REJECTED' || quote.status === 'WITHDRAWN'
+                    ? 'neutral'
+                    : quote.status === 'ACCEPTED'
+                      ? 'warning'
+                      : 'info'
+              }
+            >
+              {QUOTE_STATUS_LABELS[quote.status]}
+            </Badge>
+          }
+          description={
+            <>
               {QUOTE_KIND_LABELS[kind]} · Submitted {when(quote.createdAt)}
               {quote.userId ? '' : ' · as a guest'}
-            </p>
-          </div>
-          <Badge
-            variant={
-              quote.status === 'CONVERTED'
-                ? 'success'
-                : quote.status === 'REJECTED' || quote.status === 'WITHDRAWN'
-                  ? 'neutral'
-                  : quote.status === 'ACCEPTED'
-                    ? 'warning'
-                    : 'info'
-            }
-          >
-            {QUOTE_STATUS_LABELS[quote.status]}
-          </Badge>
-        </div>
+            </>
+          }
+        />
 
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_300px]">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_300px] xl:grid-cols-[minmax(0,1fr)_340px]">
           <div className="space-y-4">
             <Card padding="lg">
               <h2 className="mb-3 text-lg font-semibold text-[var(--text)]">Contact</h2>
@@ -361,6 +362,8 @@ export default function QuoteDetailPage() {
                             {r.notes}
                           </p>
                         )}
+                        {/* Worth asking before pricing it (30 Nov 2026) */}
+                        <LevelCheck level={r.level} ctcBand={r.ctcBand} className="mt-2" />
                       </li>
                     ))}
                   </ul>
@@ -535,9 +538,7 @@ export default function QuoteDetailPage() {
                   <Row
                     k="Reply due"
                     v={
-                      <span
-                        className={slaBreached ? 'font-semibold text-[var(--error)]' : undefined}
-                      >
+                      <span className={slaBreached ? 'text-error font-semibold' : undefined}>
                         {when(quote.slaDueAt)}
                         {slaBreached ? ' (overdue)' : ''}
                       </span>

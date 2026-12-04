@@ -220,7 +220,7 @@ export default function AdminTicketDetailPage() {
               {TICKET_CATEGORY_LABELS[ticket.category] ?? ticket.category}
             </span>
             {ticket.isSpam && (
-              <span className="rounded-full bg-[var(--error-light)] px-2 py-0.5 text-xs font-medium text-[var(--error)]">
+              <span className="text-error rounded-full bg-[var(--error-light)] px-2 py-0.5 text-xs font-medium">
                 Spam
               </span>
             )}

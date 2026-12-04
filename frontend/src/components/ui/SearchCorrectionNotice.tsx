@@ -89,7 +89,7 @@ export default function SearchCorrectionNotice({
   if (suggestion && typed && suggestion.toLowerCase() !== typed.toLowerCase()) {
     return (
       <div className={cn('flex flex-wrap items-center gap-x-2 gap-y-1 text-sm', className)}>
-        <SpellCheck className="h-4 w-4 shrink-0 text-[var(--warning)]" aria-hidden />
+        <SpellCheck className="text-warning h-4 w-4 shrink-0" aria-hidden />
         <span className="text-[var(--text-secondary)]">Did you mean:</span>
         <Tooltip content={`Search for "${suggestion}" instead`} inline>
           <button

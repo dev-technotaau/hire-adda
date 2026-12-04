@@ -75,7 +75,7 @@ function Tag({
             type="button"
             onClick={onRemove}
             className={cn(
-              'inline-flex shrink-0 items-center justify-center rounded-sm transition-colors',
+              'tap-area inline-flex shrink-0 items-center justify-center rounded-sm transition-colors',
               'hover:bg-black/10',
               size === 'sm' ? 'h-3.5 w-3.5' : 'h-4 w-4',
             )}

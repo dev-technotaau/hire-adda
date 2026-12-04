@@ -258,7 +258,7 @@ function History({ id }: { id: string }) {
                   <p className="text-[var(--text)]">
                     <span className="font-medium">{ACTION_LABEL[h.action] ?? h.action}</span>
                     {h.outcome && h.outcome !== 'SUCCESS' && (
-                      <span className="text-[var(--error)]"> · {h.outcome.toLowerCase()}</span>
+                      <span className="text-error"> · {h.outcome.toLowerCase()}</span>
                     )}
                   </p>
                   <p className="text-xs text-[var(--text-muted)]">
@@ -488,7 +488,7 @@ export default function SuggestionEntryPage() {
                 variant="ghost"
                 leftIcon={<Trash2 className="h-4 w-4" />}
                 onClick={() => setDeleting(true)}
-                className="text-[var(--error)]"
+                className="text-error"
               >
                 Delete
               </Button>

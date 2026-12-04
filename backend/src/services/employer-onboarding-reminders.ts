@@ -23,7 +23,7 @@
 import logger from '../config/logger';
 import { prisma } from '../config/prisma';
 import { employerOnboardingReminder } from '../templates/email/onboarding';
-import { companyRegistrationIncompleteWhatsapp } from '../templates/whatsapp';
+import { companyRegistrationStatusWhatsapp } from '../templates/whatsapp';
 
 /** The most reminders sent in one day */
 export const DAILY_CAP = 50;
@@ -172,8 +172,9 @@ export async function remindUnfinishedEmployers(
       // (the notification service applies their settings and the inbox's opt-outs)
       const wa =
         employer.whatsappTo && (n === 1 || n >= MAX_REMINDERS)
-          ? companyRegistrationIncompleteWhatsapp(
-              companyName ?? 'your company',
+          ? companyRegistrationStatusWhatsapp(
+              // "Company: not added yet" in the template's record
+              companyName ?? 'not added yet',
               missingInShort(employer),
               '/employer/onboarding'
             )

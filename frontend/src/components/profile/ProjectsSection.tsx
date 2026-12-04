@@ -54,7 +54,7 @@ export default function ProjectsSection({ form, updateField }: ProfileSectionPro
                 <Tooltip content="Remove this project">
                   <button
                     onClick={() => removeProject(i)}
-                    className="cursor-pointer text-[var(--error)] hover:text-[var(--error-dark)]"
+                    className="text-error cursor-pointer hover:text-[var(--error-dark)]"
                   >
                     <Trash2 className="h-4 w-4" />
                   </button>

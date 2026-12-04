@@ -248,7 +248,7 @@ function CompaniesTab({ page, onPageChange }: { page: number; onPageChange: (n: 
                           )}
                           {c.isVerified && (
                             <ShieldCheck
-                              className="h-3.5 w-3.5 shrink-0 text-[var(--success)]"
+                              className="text-success h-3.5 w-3.5 shrink-0"
                               aria-label="Verified"
                             />
                           )}
@@ -308,7 +308,7 @@ function CompaniesTab({ page, onPageChange }: { page: number; onPageChange: (n: 
                             type="button"
                             onClick={() => unfollowMut.mutate(c.slug ?? c.id)}
                             disabled={unfollowMut.isPending}
-                            className="ml-auto inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold text-[var(--text-muted)] hover:bg-[var(--bg-secondary)] hover:text-[var(--error)]"
+                            className="hover:text-error ml-auto inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold text-[var(--text-muted)] hover:bg-[var(--bg-secondary)]"
                             aria-label={`Unfollow ${c.companyName}`}
                           >
                             <X className="h-3 w-3" />

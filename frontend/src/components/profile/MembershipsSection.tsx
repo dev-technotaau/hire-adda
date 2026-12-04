@@ -57,7 +57,7 @@ export default function MembershipsSection({ form, updateField }: ProfileSection
                 <Tooltip content="Remove this membership">
                   <button
                     onClick={() => removeMembership(i)}
-                    className="cursor-pointer text-[var(--error)] hover:text-[var(--error-dark)]"
+                    className="text-error cursor-pointer hover:text-[var(--error-dark)]"
                   >
                     <Trash2 className="h-4 w-4" />
                   </button>

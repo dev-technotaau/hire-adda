@@ -25,6 +25,7 @@ import { ELASTIC_INDICES } from '../constants';
 import { jobSurfaceWhere } from '../ingest/surface-scope';
 import { blocksCompany } from '../utils/blocked-companies';
 import { DISCOVERABLE_CANDIDATE, LIVE_CANDIDATE } from '../services/candidate-visibility';
+import { placeNamesOf } from '../services/places/db';
 import {
   CANDIDATE_MATCH_SELECT,
   JOB_DOC_FIELDS,
@@ -49,7 +50,13 @@ import {
 import { NO_SIGNALS, loadSignals, rankBoost, type CandidateSignals } from './signals';
 import { roleSearchText, roleWords, skillCredit } from './vocabulary';
 import { ONE_STEP_TARGET, QUALIFY_MIN, bestOneStep, qualifies, type CoachStep } from './coach';
-import { cleanPriorities, priorityBoost, type MatchPriority } from './priorities';
+import {
+  BENEFITS_PRIORITY,
+  cleanPriorities,
+  priorityBoost,
+  type RankingPriority,
+} from './priorities';
+import { cleanPreferredBenefits } from '../services/benefits-catalog';
 import {
   cleanHiringPriorities,
   hiringPriorityBoost,
@@ -197,24 +204,16 @@ async function jobFilterClauses(f: RecommendationFilters): Promise<any[]> {
     });
   }
   if (f.location?.trim()) {
-    const { locationFilters } = await import('../services/public-jobs.service');
-    const { searchService } = await import('../services/search.service');
-    const placed = locationFilters(f.location, await searchService.jobPlacesIndexed());
-    if (placed.placeCity) out.push({ term: { placeCities: placed.placeCity } });
-    else if (placed.placeCityAny) out.push({ terms: { placeCities: placed.placeCityAny } });
-    else if (placed.placeDistrict) out.push({ term: { placeDistricts: placed.placeDistrict } });
-    else if (placed.placeState) out.push({ term: { placeStates: placed.placeState } });
-    else if (placed.cities) {
-      out.push({
-        bool: {
-          should: placed.cities
-            .split(',')
-            .filter(Boolean)
-            .map((c) => ({ match_phrase: { location: c } })),
-          minimum_should_match: 1,
-        },
-      });
-    } else out.push({ match_phrase: { location: f.location.trim() } });
+    // As the job search reads a place (services/places): "Anywhere in India"
+    // is all of India, a state every town in it, a city its neighbourhoods
+    const { jobPlaceFilter } = await import('../services/public-jobs.service');
+    const { jobPlaceClauses } = await import('../services/search.service');
+    const placed = await jobPlaceFilter({ location: f.location.trim() });
+    if (placed.filter) {
+      const clauses = jobPlaceClauses(placed.filter);
+      out.push(...clauses.filter);
+      if (clauses.mustNot.length > 0) out.push({ bool: { must_not: clauses.mustNot } });
+    }
   }
   if (f.postedWithin && f.postedWithin > 0) {
     out.push({ range: { postedAt: { gte: `now-${Math.round(f.postedWithin)}d/d` } } });
@@ -364,7 +363,17 @@ async function gatherJobRows(
   if (f.type) and.push({ type: f.type as any, jobTypeKnown: true });
   if (f.experienceLevel) and.push({ experienceLevel: f.experienceLevel as any });
   if (f.location?.trim()) {
-    and.push({ location: { contains: f.location.trim(), mode: 'insensitive' } });
+    // While search is down: as typed, and any town within the place it names
+    // (services/places); India or "Anywhere" narrows nothing
+    const typed = f.location.trim();
+    const within = placeNamesOf(typed, 40);
+    if (within !== null) {
+      and.push({
+        OR: [...new Set([typed, ...within])].slice(0, 60).map((name) => ({
+          location: { contains: name, mode: 'insensitive' as const },
+        })),
+      });
+    }
   }
   if (f.postedWithin && f.postedWithin > 0) {
     and.push({ publishedAt: { gte: new Date(Date.now() - f.postedWithin * 86_400_000) } });
@@ -392,7 +401,7 @@ function rankJobs(
   jobs: JobFeatures[],
   signals: CandidateSignals,
   minScore: number,
-  priorities: readonly MatchPriority[] = []
+  priorities: readonly RankingPriority[] = []
 ): Array<{ job: JobFeatures; match: MatchResult; rank: number }> {
   const out: Array<{ job: JobFeatures; match: MatchResult; rank: number }> = [];
   const seen = new Set<string>();
@@ -725,7 +734,7 @@ async function gatherCandidateIds(
 ): Promise<string[] | null> {
   if (!(await isFeatureEnabled('enableElasticsearch'))) return null;
   try {
-    const title = [job.title, ...job.titleExtras].join(' ');
+    const title = [job.title, ...(job.titleAliases ?? []), ...job.titleExtras].join(' ');
     const should: any[] = [
       {
         multi_match: {
@@ -1608,11 +1617,16 @@ export async function holdsPremium(
   }
 }
 
-/** A candidate's priorities while they hold Premium's smart ranking; none otherwise. */
-async function activePriorities(row: CandidateMatchRow): Promise<MatchPriority[]> {
+/**
+ * A candidate's priorities while they hold Premium's smart ranking; none
+ * otherwise. The benefits they marked (D12, 28 Nov 2026) are one more.
+ */
+async function activePriorities(row: CandidateMatchRow): Promise<RankingPriority[]> {
   const saved = cleanPriorities(row.matchPriorities);
-  if (!saved.length) return [];
-  return (await holdsPremium(row.userId, 'ranking')) ? saved : [];
+  const benefits = cleanPreferredBenefits(row.preferredBenefits).length > 0;
+  if (!saved.length && !benefits) return [];
+  if (!(await holdsPremium(row.userId, 'ranking'))) return [];
+  return benefits ? [...saved, BENEFITS_PRIORITY] : saved;
 }
 
 /** Job statuses whose page a candidate may open (never a draft, or one awaiting review). */

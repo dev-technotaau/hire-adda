@@ -89,6 +89,23 @@ const isPageReport = (req: Request) =>
   req.method === 'POST' && REPORT_PATHS.has(req.originalUrl.split('?')[0]);
 
 /**
+ * The community feed (30 Nov 2026), counted by its own limiters alone:
+ * - its public routes (routes/public-community.routes.ts). Nobody signs in
+ *   there, many phones share one address, and an open page checks for new
+ *   posts every 20 seconds, so counting those would use up what the same
+ *   address needs for the rest of the site;
+ * - what the post editor sends while someone types: saving, the preview and
+ *   the checks (communityEditorLimiter, which runs before sign-in is checked).
+ */
+const COMMUNITY_PUBLIC = '/api/v1/public/community/';
+const COMMUNITY_EDITOR =
+  /^\/api\/v1\/super-admin\/community\/posts\/(?:preview|check|[0-9a-f-]{36}\/autosave)\/?$/i;
+export const isCommunityEditor = (req: Request): boolean =>
+  COMMUNITY_EDITOR.test(req.originalUrl.split('?')[0]);
+const isCommunityFeed = (req: Request) =>
+  req.originalUrl.startsWith(COMMUNITY_PUBLIC) || isCommunityEditor(req);
+
+/**
  * Standard Rate Limiter for General API Routes
  * Usage: Apply to /api
  * Counts per account when signed in, per IP otherwise (`accountOrIp`).
@@ -101,8 +118,9 @@ export const apiLimiter = rateLimit({
   keyGenerator: accountOrIp,
   store: createRedisStore('api'),
   // The frontend's server-side renders share a pod's address, not the
-  // visitor's; the pages' reports have their own budgets (REPORT_PATHS)
-  skip: (req) => isServerRender(req) || isPageReport(req),
+  // visitor's; the pages' reports (REPORT_PATHS) and the community feed
+  // have their own budgets
+  skip: (req) => isServerRender(req) || isPageReport(req) || isCommunityFeed(req),
   message: {
     status: 'fail',
     message: 'Too many requests, please try again later.',
@@ -738,6 +756,113 @@ export const resumeGenerateLimiter = rateLimit({
     message: 'You have made a lot of resumes in the last few minutes. Please try again shortly.',
   },
 });
+
+/**
+ * The community post editor, while someone types: it saves, previews and
+ * checks the post each time they pause. Counted here instead of in the
+ * general limit, so an hour of writing can't lock someone out of the panel.
+ */
+export const communityEditorLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 240,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: accountOrIp,
+  store: createRedisStore('community-editor'),
+  message: {
+    status: 'fail',
+    message: 'Your post is being saved too often. Pause for a moment and it will catch up.',
+  },
+});
+
+/** Community uploads: each photo is resized on the server. Enough for a batch of 100. */
+export const communityUploadLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  max: 300,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: accountOrIp,
+  store: createRedisStore('community-upload'),
+  message: {
+    status: 'fail',
+    message: 'That’s a lot of uploads at once. Please wait a few minutes and try again.',
+  },
+});
+
+/**
+ * Community link previews: each one opens another website from our server,
+ * one at a time and only when staff add a link (PLAN.md D13).
+ */
+export const communityLinkLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: accountOrIp,
+  store: createRedisStore('community-link'),
+  message: {
+    status: 'fail',
+    message: 'Too many link previews in a few minutes. Add the title yourself, or try again soon.',
+  },
+});
+
+/** Bulk Post files and smart fill: each is read on the server. */
+export const communityReadFileLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  max: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: accountOrIp,
+  store: createRedisStore('community-read-file'),
+  message: {
+    status: 'fail',
+    message: 'Too many files in a few minutes. Please wait a little and try again.',
+  },
+});
+
+/** Community list and Insights exports. */
+export const communityExportLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 40,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: accountOrIp,
+  store: createRedisStore('community-export'),
+  message: {
+    status: 'fail',
+    message: 'Too many exports in an hour. Please wait a little and try again.',
+  },
+});
+
+/**
+ * The public community feed. Nobody signs in, so each limit is for an
+ * address that hundreds of phones on one mobile network may share: high
+ * enough for them, low enough to stop a script. The actions also have
+ * limits for each browser (community/guard.ts).
+ */
+const communityPublicLimiter = (name: string, max: number) =>
+  rateLimit({
+    windowMs: 60 * 1000,
+    max,
+    standardHeaders: true,
+    legacyHeaders: false,
+    keyGenerator: accountOrIp,
+    store: createRedisStore(`community-${name}`),
+    skip: (req) => isServerRender(req),
+    message: {
+      status: 'fail',
+      message: 'Too many requests from your network right now. Please try again in a minute.',
+    },
+  });
+
+/** Every public community route. An open page checks for new posts, counts and views often. */
+export const communityPublicRouteLimiter = communityPublicLimiter('all', 3000);
+/** Posts and filters, which read the most from the database */
+export const communityReadLimiter = communityPublicLimiter('read', 900);
+/** Reactions, votes, shares, reports and answers */
+export const communityActionLimiter = communityPublicLimiter('action', 180);
+/** Show contact (with its own limits for each browser and address, community/guard.ts) */
+export const communityContactLimiter = communityPublicLimiter('contact', 90);
 
 /**
  * The resume builder's gallery: each request renders the candidate's

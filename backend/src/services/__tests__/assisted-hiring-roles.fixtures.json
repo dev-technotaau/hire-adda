@@ -1,0 +1,55 @@
+{
+  "about": "Cases both copies of the Assisted Hiring role rules must pass: backend services/assisted-hiring-roles.ts and frontend constants/assisted-hiring-roles.ts",
+  "suggested": [
+    { "role": { "vacancies": 1, "level": "ENTRY" }, "expect": 5 },
+    { "role": { "vacancies": 2, "level": "ENTRY" }, "expect": 6 },
+    { "role": { "vacancies": 5, "level": "ENTRY" }, "expect": 15 },
+    { "role": { "vacancies": 1, "level": "MID" }, "expect": 5 },
+    { "role": { "vacancies": 2, "level": "MID" }, "expect": 6 },
+    { "role": { "vacancies": 10, "level": "MID" }, "expect": 30 },
+    { "role": { "vacancies": 25, "level": "MID" }, "expect": 60 },
+    { "role": { "vacancies": 1, "level": "SENIOR" }, "expect": 3 },
+    { "role": { "vacancies": 2, "level": "SENIOR" }, "expect": 4 },
+    { "role": { "vacancies": 5, "level": "SENIOR" }, "expect": 10 },
+    { "role": { "vacancies": 40, "level": "SENIOR" }, "expect": 60 },
+    { "role": { "vacancies": 1, "level": "EXECUTIVE" }, "expect": 3 },
+    { "role": { "vacancies": 2, "level": "EXECUTIVE" }, "expect": 4 },
+    { "role": { "vacancies": 1, "level": "SPECIALIZED" }, "expect": 3 },
+    { "role": { "vacancies": 5, "level": "SPECIALIZED" }, "expect": 10 },
+    { "role": { "vacancies": 1, "level": "ENTRY", "ctcBand": "30-50" }, "expect": 5 },
+    { "role": { "vacancies": 1, "level": null, "ctcBand": "30-50" }, "expect": 3 },
+    { "role": { "vacancies": 1, "ctcBand": "0-3" }, "expect": 5 },
+    { "role": { "vacancies": 1 }, "expect": 5 },
+    { "role": { "vacancies": 2 }, "expect": 6 },
+    { "role": { "vacancies": 0, "level": "SENIOR" }, "expect": 3 }
+  ],
+  "bands": [
+    { "key": "0-3", "label": "Up to ₹3 lakh", "level": "ENTRY", "ctcMin": null, "ctcMax": 3 },
+    { "key": "3-5", "label": "₹3–5 lakh", "level": "ENTRY", "ctcMin": 3, "ctcMax": 5 },
+    { "key": "5-10", "label": "₹5–10 lakh", "level": "MID", "ctcMin": 5, "ctcMax": 10 },
+    { "key": "10-15", "label": "₹10–15 lakh", "level": "MID", "ctcMin": 10, "ctcMax": 15 },
+    { "key": "15-30", "label": "₹15–30 lakh", "level": "SENIOR", "ctcMin": 15, "ctcMax": 30 },
+    { "key": "30-50", "label": "₹30–50 lakh", "level": "EXECUTIVE", "ctcMin": 30, "ctcMax": 50 },
+    { "key": "50-70", "label": "₹50–70 lakh", "level": "EXECUTIVE", "ctcMin": 50, "ctcMax": 70 },
+    {
+      "key": "70+",
+      "label": "₹70 lakh and above",
+      "level": "EXECUTIVE",
+      "ctcMin": 70,
+      "ctcMax": null
+    }
+  ],
+  "outside": [
+    { "role": { "ctcBand": "5-10", "ctcMin": 5, "ctcMax": 10 }, "expect": false },
+    { "role": { "ctcBand": "5-10", "ctcMin": 6, "ctcMax": null }, "expect": false },
+    { "role": { "ctcBand": "5-10", "ctcMin": null, "ctcMax": null }, "expect": false },
+    { "role": { "ctcBand": "5-10", "ctcMin": 4.5, "ctcMax": 10 }, "expect": true },
+    { "role": { "ctcBand": "5-10", "ctcMin": 8, "ctcMax": 12 }, "expect": true },
+    { "role": { "ctcBand": "5-10", "ctcMin": 12, "ctcMax": null }, "expect": true },
+    { "role": { "ctcBand": "0-3", "ctcMin": 0, "ctcMax": 2.5 }, "expect": false },
+    { "role": { "ctcBand": "0-3", "ctcMin": null, "ctcMax": 4 }, "expect": true },
+    { "role": { "ctcBand": "70+", "ctcMin": 70, "ctcMax": 250 }, "expect": false },
+    { "role": { "ctcBand": "70+", "ctcMin": 60, "ctcMax": null }, "expect": true },
+    { "role": { "ctcBand": null, "ctcMin": 1, "ctcMax": 900 }, "expect": false }
+  ]
+}

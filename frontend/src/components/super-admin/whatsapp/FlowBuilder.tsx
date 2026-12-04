@@ -1456,7 +1456,7 @@ export default function FlowBuilder({
     <div className="grid gap-4 lg:grid-cols-[13rem_minmax(0,1fr)] xl:grid-cols-[13rem_minmax(0,1fr)_17rem]">
       {/* Screens, in order: a row on a phone, a column from lg */}
       <nav aria-label="Screens" className="min-w-0">
-        <ol className="flex gap-2 overflow-x-auto pb-1 lg:flex-col lg:overflow-visible lg:pb-0">
+        <ol className="relative flex gap-2 overflow-x-auto pb-1 lg:flex-col lg:overflow-visible lg:pb-0">
           {model.screens.map((s, i) => {
             const count = problems.filter((p) => p.screenKey === s.key).length;
             const active = s.key === screen.key;

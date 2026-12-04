@@ -91,6 +91,22 @@ export const patterns = async (req: Request, res: Response, next: NextFunction) 
 };
 
 /** GET /super-admin/search-insights/engine — OpenSearch Query Insights, the last hour. */
+/**
+ * How well the place search reads places (services/place-insights.service.ts):
+ * records by precision, addresses no place answers, location box entries.
+ */
+export const places = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { placeInsights } = await import('../services/place-insights.service');
+    res.status(200).json({
+      status: 'success',
+      data: await placeInsights(scopeOf(searchInsightsQuerySchema.parse(req.query))),
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 export const engine = async (_req: Request, res: Response, next: NextFunction) => {
   try {
     res.status(200).json({ status: 'success', data: await searchService.engineInsights() });

@@ -311,7 +311,7 @@ export default function CandidateVerificationPage() {
 
               {blockedReason && (
                 <div className="flex items-center gap-2 rounded-lg border border-[var(--warning)]/30 bg-[var(--warning-light)] p-3">
-                  <Clock className="h-4 w-4 shrink-0 text-[var(--warning)]" />
+                  <Clock className="text-warning h-4 w-4 shrink-0" />
                   <p className="text-sm text-[var(--warning-dark)]">{blockedReason}</p>
                 </div>
               )}

@@ -19,6 +19,8 @@ import PublicLayout from '@/components/layout/PublicLayout';
 import Breadcrumbs from '@/components/common/Breadcrumbs';
 import Card from '@/components/ui/Card';
 import Input from '@/components/ui/Input';
+import PlacePicker from '@/components/search/PlacePicker';
+import PlaceSearchSummary from '@/components/search/PlaceSearchSummary';
 import Textarea from '@/components/ui/Textarea';
 import Modal from '@/components/ui/Modal';
 import Button from '@/components/ui/Button';
@@ -206,18 +208,29 @@ export default function VendorsDirectoryPage() {
                   }}
                   leftIcon={<Briefcase className="h-4 w-4" />}
                 />
-                <Input
-                  placeholder="Location (e.g. Mumbai)"
-                  value={location}
-                  onChange={(e) => {
-                    setLocation(e.target.value);
+                {/* The place search's box: a state or district finds vendors in any of its towns */}
+                <PlacePicker
+                  scope="vendors"
+                  namesOnly
+                  placeholder="Location (e.g. Mumbai, Maharashtra)"
+                  location={location}
+                  onChange={(next) => {
+                    setLocation(next.location ?? '');
                     setPage(1);
                   }}
-                  leftIcon={<MapPin className="h-4 w-4" />}
                 />
               </div>
             </Card>
 
+            {/* Where was searched: "Vendors in Maharashtra: every city and town in it" */}
+            {!isLoading && data && (
+              <PlaceSearchSummary
+                summary={data.places}
+                total={total}
+                noun="vendors"
+                className="mb-4"
+              />
+            )}
             {isLoading && (
               <div className="flex justify-center py-12">
                 <Spinner size="lg" />
@@ -265,7 +278,7 @@ export default function VendorsDirectoryPage() {
                             </p>
                           )}
                           {v.reviewCount > 0 && v.avgRating != null && (
-                            <p className="mt-0.5 inline-flex items-center gap-1 text-xs text-amber-600">
+                            <p className="mt-0.5 inline-flex items-center gap-1 text-xs text-amber-700">
                               <Star className="h-3 w-3 fill-current" />
                               {v.avgRating.toFixed(1)}
                               <span className="text-[var(--text-muted)]">({v.reviewCount})</span>

@@ -4,11 +4,13 @@ import Link from 'next/link';
 import { motion } from 'framer-motion';
 import { ArrowRight, Check, Crown } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { useAnonymousProfile } from '@/hooks/use-anonymous-profile';
 import { useMotionOk } from '@/hooks/use-motion-ok';
 import { ROUTES } from '@/constants/routes';
 import {
   CANDIDATE_PREMIUM_CODE,
   PREMIUM_CAPABILITIES,
+  PREMIUM_COMPARISON_ID,
   type PremiumAccent,
   type PremiumCapability,
 } from './catalog';
@@ -26,7 +28,9 @@ import { PREMIUM_ART } from './premium-art';
  * `mode` says where each card leads:
  *   - discover: the candidate pricing page's card (the auth pages)
  *   - buy: the checkout (the pricing and plan pages; each card is an anchor)
- *   - use: where a holder uses it (the order and plan pages, after buying)
+ *   - use: where a holder uses it (the order and plan pages, after buying).
+ *     Only what's theirs, so no card leads nowhere: their career stage's
+ *     toolkit, and the anonymous profile when Settings has its switch
  *
  * Light mode only, like the auth and pricing pages it sits on.
  */
@@ -405,6 +409,15 @@ export default function CandidatePremiumShowcase({
 }) {
   const animate = useMotionOk();
   const copy = COPY[mode];
+  // Asked for only in `use`. The cards for one career stage wait for it, so
+  // none flashes by for the other; if we can't tell, they all show
+  const { data: theirs, isLoading: theirsLoading } = useAnonymousProfile(mode === 'use');
+  const capabilities = PREMIUM_CAPABILITIES.filter((c) => {
+    if (mode !== 'use' || !c.stage) return true;
+    if (!theirs) return !theirsLoading;
+    if (c.art === 'anonymous') return theirs.showSwitch;
+    return c.stage === (theirs.experienced ? 'EXPERIENCED' : 'FRESHER');
+  });
   return (
     <section
       id={id}
@@ -453,7 +466,7 @@ export default function CandidatePremiumShowcase({
             compact ? 'sm:grid-cols-2 lg:grid-cols-3' : 'lg:grid-cols-3',
           )}
         >
-          {PREMIUM_CAPABILITIES.map((capability, i) => (
+          {capabilities.map((capability, i) => (
             <motion.div
               key={capability.id}
               className="@container h-full"
@@ -481,7 +494,7 @@ export default function CandidatePremiumShowcase({
               <Crown className="h-4 w-4" aria-hidden="true" /> See Candidate Premium
             </Link>
             <Link
-              href={`${ROUTES.BILLING.PRICING_CANDIDATE}#premium-compare`}
+              href={`${ROUTES.BILLING.PRICING_CANDIDATE}#${PREMIUM_COMPARISON_ID}`}
               className="inline-flex items-center gap-1.5 text-sm font-semibold text-violet-700 hover:underline"
             >
               Compare Free and Premium <ArrowRight className="h-4 w-4" aria-hidden="true" />

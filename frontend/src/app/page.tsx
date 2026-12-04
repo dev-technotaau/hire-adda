@@ -518,15 +518,14 @@ export default async function Home() {
               {/* Trust badges — real numbers */}
               <div className="mt-10 flex flex-wrap items-center gap-x-6 gap-y-2 text-sm text-[var(--text-muted)]">
                 <span className="flex items-center gap-1.5">
-                  <Building2 className="h-4 w-4 text-[var(--success)]" />{' '}
-                  {formatNumber(stats.companies)} Companies
+                  <Building2 className="text-success h-4 w-4" /> {formatNumber(stats.companies)}{' '}
+                  Companies
                 </span>
                 <span className="flex items-center gap-1.5">
-                  <MapPin className="h-4 w-4 text-[var(--success)]" /> {formatNumber(stats.cities)}{' '}
-                  Cities
+                  <MapPin className="text-success h-4 w-4" /> {formatNumber(stats.cities)} Cities
                 </span>
                 <span className="flex items-center gap-1.5">
-                  <Shield className="h-4 w-4 text-[var(--success)]" /> Verified & Secure
+                  <Shield className="text-success h-4 w-4" /> Verified & Secure
                 </span>
               </div>
             </div>
@@ -957,7 +956,7 @@ export default async function Home() {
                 {securityPoints.map((point) => (
                   <li key={point.title} className="flex items-start gap-3">
                     <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--success-light)]">
-                      <point.icon className="h-4 w-4 text-[var(--success)]" />
+                      <point.icon className="h-4 w-4 text-success" />
                     </div>
                     <div>
                       <h3 className="font-semibold text-[var(--text)]">{point.title}</h3>

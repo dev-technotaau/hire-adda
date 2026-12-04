@@ -19,10 +19,10 @@ const typeIcons: Record<NotificationType, typeof Info> = {
 };
 
 const typeColors: Record<NotificationType, string> = {
-  INFO: 'text-[var(--info)]',
-  SUCCESS: 'text-[var(--success)]',
-  WARNING: 'text-[var(--warning)]',
-  ERROR: 'text-[var(--error)]',
+  INFO: 'text-info',
+  SUCCESS: 'text-success',
+  WARNING: 'text-warning',
+  ERROR: 'text-error',
 };
 
 interface NotificationDropdownProps {

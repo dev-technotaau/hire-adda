@@ -250,10 +250,11 @@ export default function AnalyticsPage() {
           placeholder="All mediums"
           className="w-40"
         />
+        {/* A place: its spellings and, for a district or state, its towns (backend services/places) */}
         <input
-          aria-label="City"
-          placeholder="City"
-          className={filterInputCls('w-32')}
+          aria-label="City, district or state"
+          placeholder="City, district or state"
+          className={filterInputCls('w-44')}
           value={city}
           onChange={(e) => setCity(e.target.value)}
         />

@@ -321,7 +321,7 @@ export function FilterChips<T>({
               type="button"
               onClick={() => onRemove(col.id)}
               aria-label={`Remove filter: ${text}`}
-              className="rounded-full p-0.5 text-[var(--text-muted)] hover:bg-[var(--bg-tertiary)] hover:text-[var(--text)]"
+              className="tap-area rounded-full p-0.5 text-[var(--text-muted)] hover:bg-[var(--bg-tertiary)] hover:text-[var(--text)]"
             >
               <X className="h-3 w-3" aria-hidden />
             </button>

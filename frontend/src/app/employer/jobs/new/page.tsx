@@ -104,6 +104,7 @@ import {
   planValidityDaysOf,
   scheduleProblems,
   withoutDays,
+  JOB_SUMMARY_MAX,
   type ExperienceRange,
   type JobFormSection,
 } from '@/lib/job-form';
@@ -120,6 +121,14 @@ import {
   trackFunnelStep,
   useFunnelStep,
 } from '@/lib/analytics/funnel';
+import BenefitPicker from '@/components/benefits/BenefitPicker';
+import JobBenefitsSection from '@/components/benefits/JobBenefitsSection';
+import {
+  alsoAtCompany,
+  companyBenefitItems,
+  jobOwnBenefitItems,
+  type BenefitItem,
+} from '@/lib/benefits-catalog';
 
 function toSelectOptions(labels: Record<string, string>): SelectOption[] {
   return Object.entries(labels).map(([value, label]) => ({ value, label }));
@@ -197,7 +206,18 @@ const initialForm: CreateJobRequest = {
   skillsRequired: [],
   type: 'FULL_TIME',
   currency: 'INR',
+  benefitItems: [],
 };
+
+/**
+ * A draft or template from before 28 Nov 2026 kept its perks and the two
+ * tick boxes: its offer is those, folded into the catalogue's items.
+ */
+function withOffer(form: CreateJobRequest): CreateJobRequest {
+  return Array.isArray(form.benefitItems)
+    ? form
+    : { ...form, benefitItems: jobOwnBenefitItems(form) };
+}
 
 /**
  * Posting-strength signals. Mirrors the profile-completeness meter used
@@ -235,9 +255,14 @@ function getPostingStrength(form: CreateJobRequest): {
     { label: 'Salary range', weight: 18, done: has(form.salaryMin) && has(form.salaryMax) },
     { label: 'Key responsibilities', weight: 14, done: has(form.keyResponsibilities) },
     { label: 'Requirements', weight: 12, done: has(form.requirements) },
-    { label: 'Benefits', weight: 10, done: has(form.benefits) },
-    { label: 'Job perks', weight: 8, done: has(form.jobPerks) },
-    { label: 'Nice-to-have skills', weight: 8, done: has(form.niceToHaveSkills) },
+    // The job fields of 28 Nov 2026 (D10: optional, counted here)
+    { label: 'Job summary', weight: 8, done: has(form.summary) },
+    { label: 'Role', weight: 4, done: has(form.role) },
+    { label: 'Key technical skills', weight: 6, done: has(form.keyTechnicalSkills) },
+    { label: 'Preferred skills (in words)', weight: 4, done: has(form.preferredSkillsText) },
+    { label: 'What this job offers', weight: 10, done: has(form.benefitItems) },
+    { label: 'Anything else about benefits', weight: 4, done: has(form.benefits) },
+    { label: 'Preferred skills', weight: 8, done: has(form.niceToHaveSkills) },
     { label: 'Education requirement', weight: 6, done: has(form.educationRequired) },
     { label: 'Number of openings', weight: 6, done: has(form.numberOfOpenings) },
     {
@@ -306,6 +331,10 @@ export default function PostJobPage() {
     queryFn: () => employerService.getCompany(),
   });
   const isConsultancy = companyData?.data?.hiringType === 'CONSULTANCY';
+  // The company's own benefits: marked on the job's picker, and shown on the
+  // job (never on a confidential job or one for a client)
+  const companyOffer = companyData?.data ? companyBenefitItems(companyData.data) : [];
+  const inheritedOffer = alsoAtCompany(form, [], companyOffer);
 
   /* Plan-derived listing validity. The backend sets (and clamps) `expiresAt`
      from `feature.job_validity` — Free 7d / Standard 15d / Premium 30d — so the
@@ -407,11 +436,14 @@ export default function PostJobPage() {
   const handleLoadTemplate = (templateData: Record<string, unknown>) => {
     const tplData = templateData as unknown as CreateJobRequest;
     editedRef.current = true;
-    setForm({
-      ...initialForm,
-      ...tplData,
-      skillsRequired: tplData.skillsRequired || [],
-    });
+    setForm(
+      withOffer({
+        ...initialForm,
+        ...tplData,
+        benefitItems: tplData.benefitItems,
+        skillsRequired: tplData.skillsRequired || [],
+      }),
+    );
     setShowLoadTemplateModal(false);
     showToast.success('Template loaded');
   };
@@ -456,11 +488,12 @@ export default function PostJobPage() {
   const handleRestoreDraft = () => {
     if (!draftBanner) return;
     const draftData = draftBanner.data as unknown as CreateJobRequest;
-    const restored = {
+    const restored = withOffer({
       ...initialForm,
       ...draftData,
+      benefitItems: draftData.benefitItems,
       skillsRequired: draftData.skillsRequired || [],
-    };
+    });
     setForm(restored);
     // The restored draft is this form's draft: saved as it is, and removed once posted
     editedRef.current = true;
@@ -478,6 +511,17 @@ export default function PostJobPage() {
       // silent fail
     }
     setDraftBanner(null);
+  };
+
+  // What this job offers: the list, and the two switches search reads kept in step
+  const setOffer = (items: BenefitItem[]) => {
+    editedRef.current = true;
+    setForm((prev) => ({
+      ...prev,
+      benefitItems: items,
+      accommodationProvided: items.some((i) => i.key === 'accommodation'),
+      relocationAssistance: items.some((i) => i.key === 'relocation_assistance'),
+    }));
   };
 
   const updateField = <K extends keyof CreateJobRequest>(key: K, value: CreateJobRequest[K]) => {
@@ -1150,6 +1194,16 @@ export default function PostJobPage() {
                   onChange={(val) => updateField('title', val)}
                   required
                 />
+                {/* The role in plain words (28 Nov 2026): the job page's facts,
+                    and matching reads it as another name for the title */}
+                <ServerSuggestionInput
+                  category="job_title"
+                  label="Role"
+                  placeholder="e.g. Back End Developer"
+                  value={form.role || ''}
+                  onChange={(val) => updateField('role', val)}
+                  helperText="Optional: the role as people search for it, if the title says more"
+                />
                 {isConsultancy && (
                   <Input
                     label="Client Company"
@@ -1376,6 +1430,16 @@ export default function PostJobPage() {
             {step === 1 && (
               <div className="space-y-4">
                 <h2 className="text-lg font-semibold text-[var(--text)]">Job Description</h2>
+                <Textarea
+                  label="Job Summary"
+                  rows={3}
+                  placeholder="Two or three lines on the role: what it is, who it's for, why it matters"
+                  value={form.summary || ''}
+                  onChange={(e) => updateField('summary', e.target.value)}
+                  maxLength={JOB_SUMMARY_MAX}
+                  showCount
+                  helperText="Optional. Shown first on the job page, and in search results and shared links"
+                />
                 <RichTextEditor
                   label="Description"
                   placeholder="Describe the role, what the candidate will work on, and the team they'll join..."
@@ -1390,16 +1454,22 @@ export default function PostJobPage() {
                   onChange={(v) => updateField('keyResponsibilities', v)}
                 />
                 <RichTextEditor
+                  label="Key Technical Skills"
+                  placeholder="The technical skills the role needs, and how they're used..."
+                  value={form.keyTechnicalSkills || ''}
+                  onChange={(v) => updateField('keyTechnicalSkills', v)}
+                />
+                <RichTextEditor
+                  label="Preferred Skills (in words)"
+                  placeholder="Skills that would be a plus, in a few words or a list..."
+                  value={form.preferredSkillsText || ''}
+                  onChange={(v) => updateField('preferredSkillsText', v)}
+                />
+                <RichTextEditor
                   label="Requirements"
                   placeholder="List the qualifications and skills required..."
                   value={form.requirements || ''}
                   onChange={(v) => updateField('requirements', v)}
-                />
-                <RichTextEditor
-                  label="Benefits"
-                  placeholder="What benefits does this role offer?"
-                  value={form.benefits || ''}
-                  onChange={(v) => updateField('benefits', v)}
                 />
                 <Textarea
                   label="Interview Process"
@@ -1516,20 +1586,13 @@ export default function PostJobPage() {
                       placeholder="Select shift"
                     />
                   </div>
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <Switch
-                      label="Relocation assistance offered"
-                      checked={form.relocationAssistance || false}
-                      onChange={() =>
-                        updateField('relocationAssistance', !form.relocationAssistance)
-                      }
-                    />
-                    <Switch
-                      label="Travel required"
-                      checked={form.travelRequired || false}
-                      onChange={() => updateField('travelRequired', !form.travelRequired)}
-                    />
-                  </div>
+                  {/* Relocation assistance and accommodation are items of "What this
+                      job offers" (Skills & Tags) since 28 Nov 2026 */}
+                  <Switch
+                    label="Travel required"
+                    checked={form.travelRequired || false}
+                    onChange={() => updateField('travelRequired', !form.travelRequired)}
+                  />
                   {/* Within the plan's locations (the Free plan: the main one) */}
                   <AdditionalLocationsField
                     id="job-locations"
@@ -1537,13 +1600,6 @@ export default function PostJobPage() {
                     onChange={(v) => updateField('additionalLocations', v)}
                     maxExtra={maxExtraLocations}
                     onUpgrade={() => upgrade.open({ feature: 'feature.job_locations' })}
-                  />
-                  <Switch
-                    label="Accommodation provided"
-                    checked={form.accommodationProvided || false}
-                    onChange={() =>
-                      updateField('accommodationProvided', !form.accommodationProvided)
-                    }
                   />
                   <div className="grid gap-4 sm:grid-cols-2">
                     <Switch
@@ -1675,7 +1731,7 @@ export default function PostJobPage() {
 
                 <ServerAutoSuggest
                   category="skill"
-                  label="Nice-to-Have Skills"
+                  label="Preferred Skills"
                   placeholder="e.g. GraphQL, Docker"
                   contextual={hints.niceToHaveSkills}
                   contextualLabel={hints.skillsLabel}
@@ -1735,15 +1791,41 @@ export default function PostJobPage() {
                   </div>
                 </div>
 
-                <ServerAutoSuggest
-                  category="benefit"
-                  label="Job Perks"
-                  placeholder="e.g. Free meals, Gym membership"
-                  multiple
-                  allowCreate
-                  value={form.jobPerks || []}
-                  onChange={(v) => updateField('jobPerks', v as string[])}
-                />
+                {/* What this job offers (28 Nov 2026): the catalogue's items, the
+                    company's own marked, the two old tick boxes among them */}
+                <div id="job-offer" className="space-y-3 border-t border-[var(--border)] pt-4">
+                  <div>
+                    <h3 className="text-sm font-semibold text-[var(--text)]">
+                      What this job offers
+                    </h3>
+                    <p className="mt-1 text-xs text-[var(--text-muted)]">
+                      Add what is special to this role: a night-shift allowance, accommodation at
+                      the site, a joining bonus. Work from home and hybrid are the job&apos;s Work
+                      Mode.
+                    </p>
+                  </div>
+                  <BenefitPicker
+                    forJob
+                    value={form.benefitItems ?? []}
+                    onChange={setOffer}
+                    inherited={inheritedOffer}
+                  />
+                  {companyOffer.length > 0 && inheritedOffer.length === 0 && (
+                    <p className="text-xs text-[var(--text-muted)]">
+                      {form.isConfidential
+                        ? 'Your company’s benefits don’t show on a confidential job: they would name the company.'
+                        : form.clientCompanyName?.trim()
+                          ? 'Your company’s benefits don’t show on a job for a client: they are yours, not the client’s.'
+                          : null}
+                    </p>
+                  )}
+                  <RichTextEditor
+                    label="Anything else about benefits"
+                    placeholder="What a list can't say: how the bonus works, when the cover starts..."
+                    value={form.benefits || ''}
+                    onChange={(v) => updateField('benefits', v)}
+                  />
+                </div>
 
                 <div id="job-deadline" className="grid gap-4 sm:grid-cols-2">
                   <Select
@@ -2265,8 +2347,9 @@ export default function PostJobPage() {
                     onClick={() => goToStepFromReview(0 as Step)}
                   />
                   <PreviewSection label="Job Title" value={form.title} />
+                  {form.role?.trim() && <PreviewSection label="Role" value={form.role} />}
                   <PreviewSection
-                    label="Job Type"
+                    label="Employment Type"
                     value={form.type ? JOB_TYPE_LABELS[form.type] : '—'}
                   />
                   <PreviewSection
@@ -2291,7 +2374,7 @@ export default function PostJobPage() {
                   {form.roleCategory && (
                     <PreviewSection label="Role Category" value={form.roleCategory} />
                   )}
-                  {form.industry && <PreviewSection label="Industry" value={form.industry} />}
+                  {form.industry && <PreviewSection label="Industry Type" value={form.industry} />}
                   {form.department && <PreviewSection label="Department" value={form.department} />}
                   <PreviewSection
                     label="Openings"
@@ -2377,6 +2460,23 @@ export default function PostJobPage() {
                   </div>
                 )}
 
+                {form.summary?.trim() && (
+                  <div className="border-t border-[var(--border)] pt-4">
+                    <Tooltip content="Edit Job Summary — jumps to the Description step">
+                      <button
+                        type="button"
+                        onClick={() => goToStepFromReview(1 as Step)}
+                        className="mb-2 inline-flex items-center gap-1.5 font-medium text-[var(--text)] transition-colors hover:text-[var(--primary)]"
+                      >
+                        Job Summary <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                    </Tooltip>
+                    <p className="text-sm whitespace-pre-line text-[var(--text-secondary)]">
+                      {form.summary}
+                    </p>
+                  </div>
+                )}
+
                 {/* Description (rich text) */}
                 <div className="border-t border-[var(--border)] pt-4">
                   <Tooltip content="Edit Description — jumps to the Description step">
@@ -2414,6 +2514,29 @@ export default function PostJobPage() {
                   </div>
                 )}
 
+                {[
+                  ['Key Technical Skills', form.keyTechnicalSkills],
+                  ['Preferred Skills', form.preferredSkillsText],
+                ].map(([label, html]) =>
+                  html && html.replace(/<[^>]*>|&nbsp;|\s/g, '') ? (
+                    <div key={label}>
+                      <Tooltip content={`Edit ${label} — jumps to the Description step`}>
+                        <button
+                          type="button"
+                          onClick={() => goToStepFromReview(1 as Step)}
+                          className="mb-2 inline-flex items-center gap-1.5 font-medium text-[var(--text)] transition-colors hover:text-[var(--primary)]"
+                        >
+                          {label} <Pencil className="h-3.5 w-3.5" />
+                        </button>
+                      </Tooltip>
+                      <div
+                        className="prose prose-sm max-w-none text-sm text-[var(--text-secondary)]"
+                        dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(html) }}
+                      />
+                    </div>
+                  ) : null,
+                )}
+
                 {form.requirements && (
                   <div>
                     <Tooltip content="Edit Requirements — jumps to the Requirements step">
@@ -2428,24 +2551,6 @@ export default function PostJobPage() {
                     <div
                       className="prose prose-sm max-w-none text-sm text-[var(--text-secondary)]"
                       dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(form.requirements) }}
-                    />
-                  </div>
-                )}
-
-                {form.benefits && (
-                  <div>
-                    <Tooltip content="Edit Benefits — jumps to the Benefits step">
-                      <button
-                        type="button"
-                        onClick={() => goToStepFromReview(1 as Step)}
-                        className="mb-2 inline-flex items-center gap-1.5 font-medium text-[var(--text)] transition-colors hover:text-[var(--primary)]"
-                      >
-                        Benefits <Pencil className="h-3.5 w-3.5" />
-                      </button>
-                    </Tooltip>
-                    <div
-                      className="prose prose-sm max-w-none text-sm text-[var(--text-secondary)]"
-                      dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(form.benefits) }}
                     />
                   </div>
                 )}
@@ -2493,7 +2598,7 @@ export default function PostJobPage() {
                     </p>
                   </div>
                   {form.salaryNegotiable && (
-                    <p className="text-sm text-[var(--success)]">Salary is negotiable</p>
+                    <p className="text-success text-sm">Salary is negotiable</p>
                   )}
                   {(form.currency || 'INR') === 'INR' &&
                     form.salaryType === 'ANNUAL' &&
@@ -2538,13 +2643,7 @@ export default function PostJobPage() {
                         {form.workMode === 'REMOTE' ? 'Yes' : 'No'}
                       </span>
                     </p>
-                    {form.relocationAssistance && (
-                      <p className="text-[var(--success)]">Relocation assistance offered</p>
-                    )}
                     {form.travelRequired && <p>Travel required</p>}
-                    {form.accommodationProvided && (
-                      <p className="text-[var(--success)]">Accommodation provided</p>
-                    )}
                   </div>
                   {(form.additionalLocations || []).length > 0 && (
                     <div>
@@ -2658,13 +2757,13 @@ export default function PostJobPage() {
 
                 {(form.niceToHaveSkills || []).length > 0 && (
                   <div>
-                    <Tooltip content="Edit Nice-to-Have Skills — jumps to the Nice-to-Have Skills step">
+                    <Tooltip content="Edit Preferred Skills — jumps to the Skills & Tags step">
                       <button
                         type="button"
                         onClick={() => goToStepFromReview(3 as Step)}
                         className="mb-2 inline-flex items-center gap-1.5 font-medium text-[var(--text)] transition-colors hover:text-[var(--primary)]"
                       >
-                        Nice-to-Have Skills <Pencil className="h-3.5 w-3.5" />
+                        Preferred Skills <Pencil className="h-3.5 w-3.5" />
                       </button>
                     </Tooltip>
                     <div className="flex flex-wrap gap-1.5">
@@ -2732,24 +2831,27 @@ export default function PostJobPage() {
                   </div>
                 )}
 
-                {(form.jobPerks || []).length > 0 && (
-                  <div>
-                    <Tooltip content="Edit Job Perks — jumps to the Job Perks step">
-                      <button
-                        type="button"
-                        onClick={() => goToStepFromReview(3 as Step)}
-                        className="mb-2 inline-flex items-center gap-1.5 font-medium text-[var(--text)] transition-colors hover:text-[var(--primary)]"
-                      >
-                        Job Perks <Pencil className="h-3.5 w-3.5" />
-                      </button>
-                    </Tooltip>
-                    <div className="flex flex-wrap gap-1.5">
-                      {(form.jobPerks || []).map((p) => (
-                        <Tag key={p} label={p} variant="primary" />
-                      ))}
-                    </div>
-                  </div>
-                )}
+                {/* What this job offers, as candidates will see it */}
+                <div className="border-t border-[var(--border)] pt-4">
+                  <Tooltip content="Edit Benefits & perks — jumps to the Skills & Tags step">
+                    <button
+                      type="button"
+                      onClick={() => goToStepFromReview(3 as Step, 'job-offer')}
+                      className="mb-3 inline-flex items-center gap-1.5 font-medium text-[var(--text)] transition-colors hover:text-[var(--primary)]"
+                    >
+                      Benefits & perks <Pencil className="h-3.5 w-3.5" />
+                    </button>
+                  </Tooltip>
+                  <JobBenefitsSection
+                    title={null}
+                    job={{ ...form, companyBenefitItems: inheritedOffer }}
+                    extraHtml={form.benefits ? DOMPurify.sanitize(form.benefits) : null}
+                    companyName={form.isConfidential ? null : companyData?.data?.companyName}
+                    empty={
+                      <p className="text-sm text-[var(--text-muted)]">No benefits listed yet.</p>
+                    }
+                  />
+                </div>
 
                 {/* Urgency & Deadline */}
                 {(form.urgencyLevel || previewDeadline) && (

@@ -25,11 +25,18 @@ export const searchCandidates = async (req: Request, res: Response, next: NextFu
               .map((s) => s.trim())
               .filter(Boolean)
           : undefined,
-      location: typeof q.location === 'string' ? q.location : undefined,
+      location: typeof q.location === 'string' ? q.location.slice(0, 1000) : undefined,
+      // The picked places' ids, aligned with location's entries (services/places)
+      place: typeof q.place === 'string' ? q.place.slice(0, 1000) : undefined,
+      // A city's or state's search with those open to anywhere in India too
+      panIndia: q.panIndia === 'true' ? true : undefined,
+      // Places to leave out, "|"-separated: a place's name holds commas
+      // ("Pune, Maharashtra"), so they never split one (services/places)
       excludeLocation:
         typeof q.excludeLocation === 'string'
           ? q.excludeLocation
-              .split(',')
+              .slice(0, 1000)
+              .split('|')
               .map((s) => s.trim())
               .filter(Boolean)
           : undefined,
@@ -241,7 +248,9 @@ export const searchCandidates = async (req: Request, res: Response, next: NextFu
         totalPages: pg.pages,
         hasMore: pg.page < pg.pages,
         // "Showing results for…": the words as corrected or loosened
-        ...(result.search ? { search: result.search } : {}),
+        ...('search' in result && result.search ? { search: result.search } : {}),
+        // What the location box was read as, and the chips' counts
+        ...('places' in result && result.places ? { places: result.places } : {}),
         // Found nothing: what the words find with none of the filters (search insights)
         ...('wordsAlone' in result && typeof result.wordsAlone === 'number'
           ? { wordsAlone: result.wordsAlone }

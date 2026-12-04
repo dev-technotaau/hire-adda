@@ -15,6 +15,8 @@ export default function SocialSection({ form, updateField }: ProfileSectionProps
     >
       <div className="space-y-4">
         <Input
+          // The API sends people here (?focus=): resume-checkup.ts
+          id="linkedin-profile"
           label="LinkedIn Profile"
           placeholder="https://linkedin.com/in/username"
           leftIcon={<BrandIcon name="linkedin" className="h-4 w-4" />}

@@ -67,6 +67,8 @@ export interface ShareableJob {
   company?: { companyName?: string | null } | null;
   /** Some lists carry the company's name flat */
   companyName?: string | null;
+  /** The job summary (28 Nov 2026): the share text's second half when there's one */
+  summary?: string | null;
 }
 
 const ENDPOINT = '/api/job-shares';
@@ -140,10 +142,16 @@ function companyOf(job: ShareableJob): string | null {
   return job.company?.companyName || job.companyName || null;
 }
 
-/** "Senior React Developer at Acme (Bengaluru)" */
+/**
+ * "Senior React Developer at Acme (Bengaluru)", and its summary after a colon
+ * when it has one (28 Nov 2026, D8), cut at 200 characters
+ */
 export function shareTextFor(job: ShareableJob): string {
   const company = companyOf(job);
-  return `${job.title}${company ? ` at ${company}` : ''}${job.location ? ` (${job.location})` : ''}`;
+  const head = `${job.title}${company ? ` at ${company}` : ''}${job.location ? ` (${job.location})` : ''}`;
+  const summary = job.summary?.replace(/\s+/g, ' ').trim();
+  if (!summary) return head;
+  return `${head}: ${summary.length > 200 ? `${summary.slice(0, 199).trimEnd()}…` : summary}`;
 }
 
 const enc = encodeURIComponent;
@@ -257,7 +265,7 @@ function recentVisitTokens(): string[] {
 // ─── Sharing ─────────────────────────────────────────────────────────────
 
 /** Copy now (inside the click): the Clipboard API, else the old way. */
-function copyText(text: string): Promise<boolean> {
+export function copyText(text: string): Promise<boolean> {
   try {
     if (navigator.clipboard?.writeText) {
       return navigator.clipboard.writeText(text).then(
@@ -288,7 +296,7 @@ export const canUseShareSheet = () =>
   isBrowser() && typeof navigator !== 'undefined' && typeof navigator.share === 'function';
 
 /** A phone or tablet with a share sheet: share straight to it, as people do there. */
-function prefersShareSheet(): boolean {
+export function prefersShareSheet(): boolean {
   if (!canUseShareSheet()) return false;
   try {
     return window.matchMedia('(pointer: coarse)').matches;
@@ -432,6 +440,8 @@ export function reportSharedLinkOpen(): void {
   } catch {
     return;
   }
+  // Community posts have their own links and counts (lib/community/share.ts)
+  if (url.pathname === '/community' || url.pathname.startsWith('/community/')) return;
   const code = url.searchParams.get(SHARE_REF_PARAM);
   if (!code) return;
   url.searchParams.delete(SHARE_REF_PARAM);

@@ -3,8 +3,9 @@
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
-import { ArrowLeft, ShieldAlert, CheckCircle2, AlertTriangle } from 'lucide-react';
+import { ShieldAlert, CheckCircle2, AlertTriangle } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import PageHeader from '@/components/layout/PageHeader';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Spinner from '@/components/ui/Spinner';
@@ -83,7 +84,7 @@ export default function SuperAdminFraudFlagDetailPage() {
         requiredRole={['ADMIN', 'SUPER_ADMIN']}
         requiredPermission="billing.fraud.view"
       >
-        <div className="mx-auto max-w-5xl space-y-4 px-4 py-8">
+        <div className="space-y-6">
           <BillingNav active="fraud" />
           <Card padding="lg">
             <p className="text-sm text-red-600">{error ?? 'Fraud flag not found.'}</p>
@@ -106,23 +107,16 @@ export default function SuperAdminFraudFlagDetailPage() {
       requiredRole={['ADMIN', 'SUPER_ADMIN']}
       requiredPermission="billing.fraud.view"
     >
-      <div className="mx-auto max-w-5xl space-y-6 px-4 py-8 sm:px-6">
+      <div className="space-y-6">
         <BillingNav active="fraud" />
 
-        <Link
-          href={listHref}
-          className="inline-flex items-center gap-1.5 text-sm text-[var(--text-secondary)] hover:text-[var(--text)]"
-        >
-          <ArrowLeft size={14} /> Fraud queue
-        </Link>
-
-        <header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-          <div>
-            <div className="flex flex-wrap items-center gap-3">
-              <h1 className="text-2xl font-bold text-[var(--text)] sm:text-3xl">
-                <ShieldAlert className="mr-2 inline" size={24} />
-                {flag.signal.replace(/_/g, ' ')}
-              </h1>
+        <PageHeader
+          variant="admin"
+          icon={ShieldAlert}
+          back={{ href: '/super-admin/billing/fraud', label: 'Fraud queue' }}
+          title={<>{flag.signal.replace(/_/g, ' ')}</>}
+          badge={
+            <>
               <StatusBadge status={flag.severity} pretty />
               <StatusBadge status={flag.action} pretty />
               {flag.reviewedAt ? (
@@ -130,40 +124,45 @@ export default function SuperAdminFraudFlagDetailPage() {
                   <CheckCircle2 size={12} /> Reviewed
                 </span>
               ) : null}
-            </div>
-            <p className="mt-1 text-sm text-[var(--text-secondary)]">
+            </>
+          }
+          description={
+            <>
               Triggered {new Date(flag.createdAt).toLocaleString('en-IN')}
               {flag.reviewedAt
                 ? ` · Reviewed ${new Date(flag.reviewedAt).toLocaleString('en-IN')}`
                 : ''}
-            </p>
-          </div>
-
-          {!flag.reviewedAt ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <Select
-                value={reviewAction}
-                onChange={(val) => setReviewAction(val as FraudAction | '')}
-                options={[
-                  { value: 'NONE', label: 'NONE — clear flag, allow user' },
-                  { value: 'REVIEW', label: 'REVIEW — keep flagged, watch' },
-                  { value: 'BLOCK', label: 'BLOCK — deny new orders' },
-                  { value: 'REFUND_AND_BLOCK', label: 'REFUND_AND_BLOCK' },
-                ]}
-                placeholder="— Pick action —"
-                size="sm"
-                className="min-w-[16rem]"
-              />
-              <Button
-                variant="primary"
-                onClick={() => setReviewOpen(true)}
-                disabled={!reviewAction}
-              >
-                Resolve
-              </Button>
-            </div>
-          ) : null}
-        </header>
+            </>
+          }
+          actions={
+            <>
+              {!flag.reviewedAt ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <Select
+                    value={reviewAction}
+                    onChange={(val) => setReviewAction(val as FraudAction | '')}
+                    options={[
+                      { value: 'NONE', label: 'NONE — clear flag, allow user' },
+                      { value: 'REVIEW', label: 'REVIEW — keep flagged, watch' },
+                      { value: 'BLOCK', label: 'BLOCK — deny new orders' },
+                      { value: 'REFUND_AND_BLOCK', label: 'REFUND_AND_BLOCK' },
+                    ]}
+                    placeholder="— Pick action —"
+                    size="sm"
+                    className="min-w-[16rem]"
+                  />
+                  <Button
+                    variant="primary"
+                    onClick={() => setReviewOpen(true)}
+                    disabled={!reviewAction}
+                  >
+                    Resolve
+                  </Button>
+                </div>
+              ) : null}
+            </>
+          }
+        />
 
         {actionMsg ? (
           <div className="rounded-lg border-l-4 border-blue-500 bg-blue-50 p-3 text-sm text-blue-900 dark:bg-blue-900/20 dark:text-blue-200">

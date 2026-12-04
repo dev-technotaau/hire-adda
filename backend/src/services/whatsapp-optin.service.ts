@@ -67,3 +67,41 @@ export async function selfServeWhatsappOptIn(userId: string, optIn: boolean) {
     },
   });
 }
+
+/** The caller's own WhatsApp choice, as Settings shows it */
+export type SelfServeOptInStatus = 'OPTED_IN' | 'OPTED_OUT' | 'NOT_SET';
+
+/**
+ * The caller's own WhatsApp choice, for the number messages would go to (the
+ * WhatsApp number, else the mobile number), looked up the way sending looks
+ * it up (notification.service dispatchWhatsApp): by that number's contact.
+ *
+ * NOT_SET (no contact, or UNKNOWN) sends, as OPTED_IN does, once WhatsApp is
+ * verified; only OPTED_OUT stops it. Campaigns are the exception: they go
+ * only to an explicit OPTED_IN. Before 2 Dec 2026 nothing could read this, so
+ * Settings showed the switch off for everyone.
+ */
+export async function selfServeWhatsappOptInStatus(
+  userId: string
+): Promise<{ status: SelfServeOptInStatus; number: string | null }> {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { whatsappNumber: true, mobileNumber: true },
+  });
+  if (!user) {
+    throw new AppError('User not found.', 404, 'NOT_FOUND');
+  }
+  const number = user.whatsappNumber || user.mobileNumber || null;
+  if (!number) return { status: 'NOT_SET', number: null };
+  const contact = await prisma.waContact.findUnique({
+    where: { phone: normalizeWaPhone(number) },
+    select: { optInStatus: true },
+  });
+  const status: SelfServeOptInStatus =
+    contact?.optInStatus === 'OPTED_OUT'
+      ? 'OPTED_OUT'
+      : contact?.optInStatus === 'OPTED_IN'
+        ? 'OPTED_IN'
+        : 'NOT_SET';
+  return { status, number };
+}

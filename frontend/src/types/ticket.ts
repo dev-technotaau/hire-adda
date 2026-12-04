@@ -539,18 +539,18 @@ export const TICKET_PRIORITY_LABELS: Record<TicketPriority, string> = {
 export { TICKET_CATEGORY_LABELS } from '@/constants/support-categories';
 
 export const TICKET_STATUS_COLORS: Record<TicketStatus, string> = {
-  OPEN: 'text-[var(--info)] bg-[var(--info-light)]',
-  IN_PROGRESS: 'text-[var(--warning)] bg-[var(--warning-light)]',
+  OPEN: 'text-info bg-[var(--info-light)]',
+  IN_PROGRESS: 'text-warning bg-[var(--warning-light)]',
   AWAITING_REPLY: 'text-primary bg-primary-light',
-  RESOLVED: 'text-[var(--success)] bg-[var(--success-light)]',
+  RESOLVED: 'text-success bg-[var(--success-light)]',
   CLOSED: 'text-[var(--text-muted)] bg-[var(--bg-secondary)]',
 };
 
 export const TICKET_PRIORITY_COLORS: Record<TicketPriority, string> = {
   LOW: 'text-[var(--text-muted)] bg-[var(--bg-secondary)]',
-  MEDIUM: 'text-[var(--info)] bg-[var(--info-light)]',
-  HIGH: 'text-[var(--warning)] bg-[var(--warning-light)]',
-  URGENT: 'text-[var(--error)] bg-[var(--error-light)]',
+  MEDIUM: 'text-info bg-[var(--info-light)]',
+  HIGH: 'text-warning bg-[var(--warning-light)]',
+  URGENT: 'text-error bg-[var(--error-light)]',
 };
 
 /**

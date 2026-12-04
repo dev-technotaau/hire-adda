@@ -2,7 +2,8 @@ import type { Request, Response, NextFunction } from 'express';
 import { superAdminService } from '../services/super-admin.service';
 import { permissionService } from '../services/permission.service';
 import { generateMfaSecret, enableMfa } from '../services/mfa.service';
-import { generateBackupCodes, hashToken } from '../utils/crypto';
+import { generateBackupCodes } from '../utils/crypto';
+import { sealBackupCode } from '../utils/one-time-code';
 import { AuditService } from '../services/audit.service';
 import logger from '../config/logger';
 import { AppError } from '../middleware/error';
@@ -426,11 +427,10 @@ export const regenerateAdminBackupCodes = async (
 
     // Super-admin authority: no password/TOTP needed
     const backupCodes = generateBackupCodes(10);
-    const hashedCodes = backupCodes.map((code) => hashToken(code));
 
     await prisma.user.update({
       where: { id: req.params.id as string },
-      data: { mfaBackupCodes: hashedCodes },
+      data: { mfaBackupCodes: backupCodes.map(sealBackupCode) },
     });
 
     logger.info(`Super-admin regenerated backup codes for admin ${req.params.id}`);

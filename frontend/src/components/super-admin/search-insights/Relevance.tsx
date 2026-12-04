@@ -12,6 +12,7 @@ import { BarChart } from '@/components/charts';
 import { fmtNum, fmtPct } from '@/components/super-admin/resume-insights/Overview';
 import { Panel } from '@/components/super-admin/search-insights/Overview';
 import type { SearchRelevanceInsights } from '@/types/search-insights';
+import { placesText } from '@/lib/places';
 
 /* A diverging scale: the page's reserved status pair at the ends, a neutral
    grey between (dataviz validator: contrast >= 3:1, CVD separation 11.2),
@@ -217,7 +218,11 @@ export default function RelevanceTab({
                       )}
                     </td>
                     <td className={`${td} max-w-[12rem] break-words`}>
-                      {r.location ?? <span className="text-[var(--text-muted)]">Anywhere</span>}
+                      {r.location ? (
+                        placesText(r.location, null, ' or ')
+                      ) : (
+                        <span className="text-[var(--text-muted)]">Anywhere</span>
+                      )}
                     </td>
                     <td className={`${td} text-right tabular-nums`}>{fmtNum(r.responses)}</td>
                     {ANSWERS.map((a) => (

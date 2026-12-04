@@ -267,7 +267,7 @@ export default function ExportPanel({ options, filters, sort, total, selectedIds
               </span>
             </label>
             {ticked && tooManyTicked && (
-              <p className="text-xs text-[var(--error)]">
+              <p className="text-error text-xs">
                 At most {limits.selected.toLocaleString('en-IN')} ticked candidates go in one
                 export. Untick some, or export everyone matching instead.
               </p>

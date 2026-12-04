@@ -176,3 +176,32 @@ describe('a job from another source with markup', () => {
     expect(input.totalJobOpenings).toBeUndefined();
   });
 });
+
+describe('what the job offers (28 Nov 2026)', () => {
+  it('names the job’s own items and its company’s it shows', () => {
+    const input = jobPostingInputFor(
+      native({
+        benefitItems: [{ key: 'health_insurance', note: '₹5 lakh cover' }, { key: 'pf' }],
+        companyBenefitItems: [{ key: 'pf' }, { key: 'free_meals' }],
+      }),
+      url,
+    );
+    expect(input?.jobBenefits).toBe('Health insurance, Provident Fund (PF), Free meals');
+  });
+
+  it('reads an older job’s perks and switches', () => {
+    const input = jobPostingInputFor(
+      native({ benefitItems: null, jobPerks: ['Cab Facility'], accommodationProvided: true }),
+      url,
+    );
+    expect(input?.jobBenefits).toBe('Cab pick-up and drop, Accommodation provided');
+  });
+
+  it('none for a job from another source, or a job with nothing listed', () => {
+    expect(
+      jobPostingInputFor(native({ external: external(), benefitItems: [{ key: 'pf' }] }), url)
+        ?.jobBenefits,
+    ).toBeUndefined();
+    expect(jobPostingInputFor(native(), url)?.jobBenefits).toBeUndefined();
+  });
+});

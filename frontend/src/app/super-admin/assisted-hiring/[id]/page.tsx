@@ -65,7 +65,11 @@ import {
 } from '@/components/assisted-hiring/staff/ProfileModals';
 import DeliverModal from '@/components/assisted-hiring/staff/DeliverModal';
 import { RolesSection } from '@/components/assisted-hiring/staff/RolesSection';
-import { SCREENING_STEPS, SCREENING_STEP_LABEL } from '@/constants/assisted-hiring-roles';
+import {
+  HIRING_TIMELINE_LABEL,
+  SCREENING_STEPS,
+  SCREENING_STEP_LABEL,
+} from '@/constants/assisted-hiring-roles';
 import {
   assistedHiringService,
   openBlob,
@@ -83,10 +87,10 @@ import Tooltip from '@/components/ui/Tooltip';
 /**
  * One Assisted Hiring request, worked end to end: the company, its roles
  * (27 Nov 2026: one or more, each with its vacancies, level, the candidates
- * promised and its brief), the call, the shortlist by role and its
- * deliveries, the conversation and internal notes, the validity, the job
- * post and the order. Buttons show by permission and state; the API checks
- * both again.
+ * promised and its brief), what else the company said on its quote (30 Nov
+ * 2026), the call, the shortlist by role and its deliveries, the
+ * conversation and internal notes, the validity, the job post and the order.
+ * Buttons and links show by permission and state; the API checks both again.
  */
 
 type ModalKind =
@@ -213,6 +217,7 @@ export default function AssistedHiringWorkspacePage() {
     postJobs: can(PERM.JOBS_AUTHOR_CREATE),
     teams: can(PERM.TEAMS_VIEW),
     orders: can(PERM.BILLING_ORDERS_VIEW),
+    quotes: can(PERM.BILLING_QUOTES_VIEW),
     refunds: can(PERM.BILLING_REFUNDS_VIEW),
   };
   const live = req.status !== 'COMPLETED' && req.status !== 'CANCELLED';
@@ -340,6 +345,7 @@ export default function AssistedHiringWorkspacePage() {
             }}
             onDone={apply}
           />
+          <QuoteSaidSection req={req} />
           <ShortlistSection
             req={req}
             P={P}
@@ -449,7 +455,12 @@ export default function AssistedHiringWorkspacePage() {
             canPost={P.job && P.postJobs && Boolean(req.company)}
             onLink={() => setModal('job')}
           />
-          <OrderSection req={req} canOrders={P.orders} canRefunds={P.refunds} />
+          <OrderSection
+            req={req}
+            canOrders={P.orders}
+            canQuotes={P.quotes}
+            canRefunds={P.refunds}
+          />
           {(req.rating || req.hireConfirmedAt) && (
             <Section title="Outcome">
               {req.hireConfirmedAt && (
@@ -546,6 +557,55 @@ function SlaNotices({ req }: { req: AssistedStaffRequest }) {
         </Notice>
       ))}
     </div>
+  );
+}
+
+// ── What the quote said ───────────────────────────────────────────────
+
+/**
+ * What the company told us on its quote besides the roles, whose briefs
+ * started from it (30 Nov 2026): when it needs people, who asked, what the
+ * company is and its note. Specialists can't open the quote itself.
+ */
+function QuoteSaidSection({ req }: { req: AssistedStaffRequest }) {
+  const said = req.fromQuote;
+  if (!said) return null;
+  const { contact, company } = said;
+  const items: Array<[string, React.ReactNode]> = [
+    ['Needs people', said.hiringTimeline ? HIRING_TIMELINE_LABEL[said.hiringTimeline] : null],
+    ['Asked by', [contact.name, contact.designation].filter(Boolean).join(', ')],
+    [
+      'Email',
+      <a key="email" href={`mailto:${contact.email}`} className="text-primary hover:underline">
+        {contact.email}
+      </a>,
+    ],
+    [
+      'Phone',
+      <a key="phone" href={`tel:${contact.phone}`} className="text-primary hover:underline">
+        {contact.phone}
+      </a>,
+    ],
+    ['Company size', company.size ? `${company.size} employees` : null],
+    ['Industry', company.industry],
+    ['City', company.city],
+    ['Website', company.website],
+  ];
+  return (
+    <Section
+      title="What they told us on the quote"
+      description={`Sent ${fmtDateTime(said.sentAt)}, besides the roles above`}
+    >
+      <KV cols={3} items={items.filter(([, value]) => Boolean(value))} />
+      {said.note && (
+        <div className="mt-3 border-t border-[var(--border)] pt-3">
+          <p className="text-xs text-[var(--text-secondary)]">Anything else they told us</p>
+          <p className="mt-0.5 text-sm break-words whitespace-pre-wrap text-[var(--text)]">
+            {said.note}
+          </p>
+        </div>
+      )}
+    </Section>
   );
 }
 
@@ -1501,10 +1561,12 @@ function JobSection({
 function OrderSection({
   req,
   canOrders,
+  canQuotes,
   canRefunds,
 }: {
   req: AssistedStaffRequest;
   canOrders: boolean;
+  canQuotes: boolean;
   canRefunds: boolean;
 }) {
   const o = req.order;
@@ -1535,8 +1597,9 @@ function OrderSection({
               ['Refunded', o.refundedAt ? fmtDate(o.refundedAt) : '—'],
             ]}
           />
-          {/* The quote and offer it was bought on (27 Nov 2026) */}
-          {req.quoteRequestId && (
+          {/* The quote and offer it was bought on (27 Nov 2026), for whoever can
+              open quotes: specialists can't, and read what it said above */}
+          {req.quoteRequestId && canQuotes && (
             <Link
               href={`/super-admin/billing/quotes/${req.quoteRequestId}`}
               className="text-primary mt-2 inline-flex items-center gap-1 text-sm hover:underline"

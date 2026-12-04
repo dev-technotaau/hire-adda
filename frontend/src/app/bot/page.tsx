@@ -35,7 +35,7 @@ const RULES = [
   'It reads robots.txt on every site before fetching anything, and follows it, including Crawl-delay.',
   'It paces its requests to each site and stops when a site answers 403 or 429, or shows a challenge page.',
   'It never logs in, solves CAPTCHAs, rotates IP addresses or pretends to be a browser.',
-  'It reads public job openings only. Phone numbers and personal email addresses in a posting are removed before anything is stored.',
+  'Apart from link previews, it reads public job openings only. Phone numbers and personal email addresses in a posting are removed before anything is stored.',
   'Every job links back to your own site to apply. We never take applications for jobs we list from elsewhere.',
   'Jobs are listed, and can appear in search engines, until you opt out. Opting out removes them and your company page within 24 hours.',
 ];
@@ -58,6 +58,12 @@ export default function BotPage() {
             HireAddaBot is Hire Adda&apos;s job crawler. It reads the job openings employers publish
             on their own careers sites and applicant tracking systems, so job seekers in India can
             find them. Candidates apply on the employer&apos;s own site.
+          </p>
+          <p className="mt-4 max-w-3xl leading-relaxed text-[var(--text-secondary)]">
+            It also makes link previews. When our team adds a link to a post in our Community Feed,
+            HireAddaBot opens that page once, and its preview picture, to show the page&apos;s
+            title, description and picture. These requests follow the same rules, robots.txt
+            included.
           </p>
         </div>
       </section>

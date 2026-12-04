@@ -247,7 +247,7 @@ export default function ContactDetailsDrawer({
           <div className="min-w-0">
             <h2 className="flex items-center gap-1.5 truncate text-base font-bold text-[var(--text)]">
               {c.name || contactHandle(c)}
-              {c.isBlocked && <Ban className="h-4 w-4 shrink-0 text-[var(--error)]" />}
+              {c.isBlocked && <Ban className="text-error h-4 w-4 shrink-0" />}
             </h2>
             {/* Every identifier we hold, side by side: the number, the
                 customer's WhatsApp username, and Meta's user ID for them */}

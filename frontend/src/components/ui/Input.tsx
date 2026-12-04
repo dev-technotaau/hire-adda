@@ -10,6 +10,7 @@ import {
 } from 'react';
 import { X } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { useFieldId } from '@/hooks/use-field-id';
 import { clearInput } from '@/lib/clear-input';
 import Tooltip from '@/components/ui/Tooltip';
 
@@ -53,7 +54,7 @@ const Input = forwardRef<HTMLInputElement, InputProps>(
     },
     ref,
   ) => {
-    const inputId = id || label?.toLowerCase().replace(/\s+/g, '-');
+    const { fieldId: inputId, fieldName } = useFieldId(id, label);
     const inputRef = useRef<HTMLInputElement | null>(null);
     const setRefs = useCallback(
       (el: HTMLInputElement | null) => {
@@ -87,6 +88,7 @@ const Input = forwardRef<HTMLInputElement, InputProps>(
           <input
             ref={setRefs}
             id={inputId}
+            data-field={fieldName}
             className={cn(
               'w-full rounded-lg border border-[var(--border)] bg-white text-[var(--text)] transition-colors duration-200 placeholder:text-[var(--text-muted)]',
               'focus:border-primary focus:ring-primary/20 focus:ring-2 focus:outline-none',

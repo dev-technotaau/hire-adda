@@ -18,6 +18,7 @@ import { loginPathFor } from '@/lib/login-path';
 import ApplyReturnPrompt from '@/components/candidate/ApplyReturnPrompt';
 import { PRIVATE } from '@/lib/analytics/privacy';
 import AccountAlertBanner from '@/components/super-admin/whatsapp/AccountAlertBanner';
+import ContactVerificationBanner from '@/components/layout/ContactVerificationBanner';
 
 interface DashboardLayoutProps {
   children: React.ReactNode;
@@ -163,6 +164,9 @@ export default function DashboardLayout({
               inbox: no one page is guaranteed to be opened, and these decide whether
               the number keeps working. Nothing for everyone else. */}
           <AccountAlertBanner />
+          {/* Candidates and employers: a mobile number to add or verify, or
+              WhatsApp to switch on, linking to Settings (hides itself otherwise) */}
+          <ContactVerificationBanner />
           {needsEmployerGuard ? <EmployerPlanGuard>{page}</EmployerPlanGuard> : page}
         </main>
       </div>

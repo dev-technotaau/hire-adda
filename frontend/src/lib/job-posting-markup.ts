@@ -19,6 +19,7 @@ import {
 } from '@/lib/json-ld';
 import { jobPostedAt } from '@/lib/utils';
 import type { PublicJobDetailResult } from '@/services/public-jobs.service';
+import { alsoAtCompany, benefitName, jobOwnBenefitItems } from '@/lib/benefits-catalog';
 
 type PublicJob = PublicJobDetailResult['job'];
 
@@ -113,6 +114,12 @@ export function jobPostingInputFor(job: PublicJob, url: string): JobPostingInput
   const credential = credentialCategoryFor(job.educationRequired);
   const skills = (job.skillsRequired ?? []).filter((s) => typeof s === 'string' && s.trim());
   const openings = Number(job.numberOfOpenings ?? 0);
+  // What it offers (28 Nov 2026): a job posted here; an imported one carries
+  // none of our markup's extras (docs/benefits-and-job-fields/PLAN.md section 5)
+  const own = external ? [] : jobOwnBenefitItems(job);
+  const offered = external
+    ? []
+    : [...own, ...alsoAtCompany(job, own, job.companyBenefitItems ?? [])];
   return {
     url,
     title: job.title,
@@ -161,5 +168,6 @@ export function jobPostingInputFor(job: PublicJob, url: string): JobPostingInput
       : {}),
     // A source's job says 1 when it says nothing: only more than one is real there.
     ...(openings > (external ? 1 : 0) ? { totalJobOpenings: openings } : {}),
+    ...(offered.length > 0 ? { jobBenefits: offered.map(benefitName).join(', ') } : {}),
   };
 }

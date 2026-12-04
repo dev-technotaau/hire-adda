@@ -176,7 +176,7 @@ function WeekdayToggles({ value, onChange }: { value: string; onChange: (v: stri
           className={cn(
             'rounded border px-1.5 py-0.5 text-xs capitalize',
             on.has(d)
-              ? 'border-emerald-600 bg-emerald-600 text-white'
+              ? 'border-emerald-700 bg-emerald-700 text-white'
               : 'border-[var(--border)] bg-white text-[var(--text-secondary)]',
           )}
         >

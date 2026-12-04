@@ -11,6 +11,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { Search, CornerDownLeft } from 'lucide-react';
 import { cn, resolveActiveNavHref } from '@/lib/utils';
 import { useAuthStore } from '@/store/auth.store';
+import { useCandidateMenu } from '@/hooks/use-candidate-menu';
 import { useNavEntitlements } from '@/hooks/use-assisted-hiring';
 import { usePermissions } from '@/hooks/use-permissions';
 import { useTeamContext } from '@/hooks/use-team-context';
@@ -70,6 +71,9 @@ export default function KeyboardShortcuts() {
   const { hasFeature, isLoading: entLoading } = useNavEntitlements();
   const { can, canAny, isSuperAdmin, isLoading: permissionsLoading } = usePermissions();
   const team = useTeamContext();
+  // Asked for only once the palette opens: it's mounted on every page of the
+  // site (the dashboard's sidebar has usually asked already)
+  const candidateMenu = useCandidateMenu(open);
   const { pins } = useSidebarPrefs(user?.role);
 
   /**
@@ -97,6 +101,7 @@ export default function KeyboardShortcuts() {
         permissionsLoading,
         teamCan: team.can,
         inCompany: team.isLoading ? null : team.inCompany,
+        candidateMenu,
       }),
     );
     const items: PaletteItem[] = [];
@@ -120,6 +125,7 @@ export default function KeyboardShortcuts() {
     team.can,
     team.isLoading,
     team.inCompany,
+    candidateMenu,
   ]);
 
   const byHref = useMemo(() => new Map(allItems.map((i) => [i.href, i])), [allItems]);

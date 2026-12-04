@@ -11,6 +11,14 @@ import Textarea from '@/components/ui/Textarea';
 import RadioGroup from '@/components/ui/Radio';
 import DatePicker from '@/components/ui/DatePicker';
 import Spinner from '@/components/ui/Spinner';
+import LevelCheck from '@/components/assisted-hiring/LevelCheck';
+import {
+  NEW_ROLE_TERMS,
+  SuggestedCandidates,
+  levelAfter,
+  shownProfiles,
+  type RoleTermsDraft,
+} from '@/components/assisted-hiring/staff/role-terms';
 import { showToast } from '@/components/ui/Toast';
 import { formatPaise } from '@/types/billing';
 import {
@@ -20,12 +28,13 @@ import {
 } from '@/services/super-admin-billing.service';
 import {
   CTC_BANDS,
+  DEFAULT_PROFILE_RULE,
   LEVELS,
   LEVEL_LABEL,
   MAX_ROLES,
   MAX_VACANCIES,
+  levelWasChosen,
   plural,
-  suggestedProfiles,
   type AssistedHiringLevel,
   type CtcBandKey,
   type OfferRole,
@@ -39,9 +48,14 @@ import {
  *
  * What it sells: the days the service runs once paid (the settings' default,
  * 5), and each role the quote asked for, with its vacancies, level, band and
- * the candidates promised: suggested from its vacancies by the settings'
- * rule (3 per vacancy, at least 5, at most 60), which staff may change up to
- * the settings' most. Roles can be added, changed or removed.
+ * the candidates promised: suggested from its level and vacancies by the
+ * settings' rule, which staff may change up to the settings' most. A new
+ * band suggests the level as on the quote form, and a pair that rarely goes
+ * together asks for a second look. Roles can be added, changed or removed.
+ *
+ * Each role also says where its brief starts once paid (30 Nov 2026): with
+ * the details of the quote's role it came from, whatever staff rename or
+ * remove, or of another one, or blank when they make it a different job.
  */
 
 const MAX_NOTE = 2000;
@@ -50,20 +64,26 @@ const GST_PERCENT = 18;
 /** BILLING_CUSTOM_OFFER_EXPIRY_DAYS: when an offer with no date expires */
 const DEFAULT_EXPIRY_DAYS = 7;
 
-interface RoleDraft {
+interface RoleDraft extends RoleTermsDraft {
   key: number;
   title: string;
-  vacancies: string;
-  level: AssistedHiringLevel | '';
-  ctcBand: CtcBandKey | '';
-  profiles: string;
-  /** Staff typed the candidates themselves: vacancies stop suggesting it */
-  profilesTouched: boolean;
+  /** The quote's role its brief starts from, by its place there, or BLANK_BRIEF */
+  quoteRole: string;
 }
+
+const BLANK_BRIEF = 'blank';
 
 const whole = (v: string) => (/^\d+$/.test(v.trim()) ? Number(v.trim()) : NaN);
 const inRange = (n: number, min: number, max: number) =>
   Number.isInteger(n) && n >= min && n <= max;
+
+/** A role staff add: its brief starts blank */
+const newRole = (key: number): RoleDraft => ({
+  ...NEW_ROLE_TERMS,
+  key,
+  title: '',
+  quoteRole: BLANK_BRIEF,
+});
 
 export default function AssistedHiringOfferModal({
   quote,
@@ -74,29 +94,34 @@ export default function AssistedHiringOfferModal({
   onClose: () => void;
   onSent: () => void;
 }) {
-  const rule = quote.assisted?.profileRule ?? { perVacancy: 3, min: 5, max: 60 };
-  const startRoles: OfferRole[] = quote.assisted?.suggestedRoles?.length
-    ? quote.assisted.suggestedRoles
-    : (quote.requirements?.roles ?? []).map((r) => ({
-        title: r.title,
-        vacancies: r.vacancies,
-        level: r.level,
-        ctcBand: r.ctcBand,
-        profilesCommitted: suggestedProfiles(r.vacancies, rule),
-      }));
-  const [roles, setRoles] = useState<RoleDraft[]>(() =>
-    (startRoles.length
-      ? startRoles
-      : [{ title: '', vacancies: 1, profilesCommitted: suggestedProfiles(1, rule) }]
-    ).map((r, i) => ({
-      key: i + 1,
-      title: r.title,
-      vacancies: String(r.vacancies),
-      level: (r.level ?? '') as AssistedHiringLevel | '',
-      ctcBand: (r.ctcBand ?? '') as CtcBandKey | '',
-      profiles: String(r.profilesCommitted),
-      profilesTouched: false,
+  const rule = quote.assisted?.profileRule ?? DEFAULT_PROFILE_RULE;
+  // What each role can start its brief from
+  const asked = quote.requirements?.roles ?? [];
+  const briefOptions = [
+    ...asked.map((r, i) => ({
+      value: String(i),
+      // Numbered, with its places: two roles can have the same name
+      label: `Quote role ${i + 1}: ${r.title}${
+        r.locations.length ? ` (${r.locations.slice(0, 2).join(', ')})` : ''
+      }`,
     })),
+    { value: BLANK_BRIEF, label: 'A blank brief' },
+  ];
+  // It starts with the quote's roles, each with the candidates suggested for
+  // it and its brief starting from itself
+  const [roles, setRoles] = useState<RoleDraft[]>(() =>
+    asked.length
+      ? asked.map((r, i) => ({
+          key: i + 1,
+          title: r.title,
+          vacancies: String(r.vacancies),
+          level: r.level,
+          levelChosen: levelWasChosen(r.level, r.ctcBand),
+          ctcBand: r.ctcBand,
+          profiles: null,
+          quoteRole: String(i),
+        }))
+      : [newRole(1)],
   );
   const [price, setPrice] = useState('');
   const [gstMode, setGstMode] = useState<'inclusive' | 'exclusive'>('inclusive');
@@ -110,22 +135,18 @@ export default function AssistedHiringOfferModal({
     setRoles((list) =>
       list.map((r) => {
         if (r.key !== key) return r;
-        const next = { ...r, ...patch };
-        // New vacancies suggest the candidates, until staff typed their own
-        if (patch.vacancies !== undefined && !r.profilesTouched) {
-          const v = whole(patch.vacancies);
-          if (v > 0) next.profiles = String(suggestedProfiles(v, rule));
-        }
-        return next;
+        return { ...r, ...patch, ...levelAfter(r, patch) };
       }),
     );
+  // The candidates each role promises: those typed, else those suggested
+  const profiles = roles.map((r) => shownProfiles(r, rule));
 
   const pricePaise = Number.isFinite(Number(price)) ? Math.round(Number(price) * 100) : NaN;
   const daysN = whole(days);
-  const roleErrors = roles.map((r) => ({
+  const roleErrors = roles.map((r, i) => ({
     title: r.title.trim().length >= 2 ? undefined : 'Name the role',
     vacancies: inRange(whole(r.vacancies), 1, MAX_VACANCIES) ? undefined : `1 to ${MAX_VACANCIES}`,
-    profiles: inRange(whole(r.profiles), 1, rule.max)
+    profiles: inRange(whole(profiles[i]), 1, rule.max)
       ? undefined
       : `1 to ${rule.max} (Settings → Assisted Hiring)`,
   }));
@@ -142,6 +163,7 @@ export default function AssistedHiringOfferModal({
     roleErrors.every((e) => !e.title && !e.vacancies && !e.profiles);
 
   const offerRoles: OfferRole[] = roles
+    .map((r, i) => ({ ...r, profiles: profiles[i] }))
     .filter((r, i) => !roleErrors[i].title && !roleErrors[i].vacancies && !roleErrors[i].profiles)
     .map((r) => ({
       title: r.title.trim(),
@@ -149,6 +171,7 @@ export default function AssistedHiringOfferModal({
       level: r.level || null,
       ctcBand: r.ctcBand || null,
       profilesCommitted: whole(r.profiles),
+      quoteRole: r.quoteRole === BLANK_BRIEF ? null : Number(r.quoteRole),
     }));
   const vacancies = offerRoles.reduce((n, r) => n + r.vacancies, 0);
   const candidates = offerRoles.reduce((n, r) => n + r.profilesCommitted, 0);
@@ -162,9 +185,10 @@ export default function AssistedHiringOfferModal({
     gstMode === 'inclusive' ? Math.round((totalPaise * 100) / (100 + GST_PERCENT)) : pricePaise;
   const gstPaise = totalPaise - taxablePaise;
 
-  // What the plan will list, as the API builds it
+  // What the plan will list, as the API builds it (where a brief starts
+  // doesn't change it)
   const featureArgs = {
-    roles: offerRoles,
+    roles: offerRoles.map((r) => ({ ...r, quoteRole: undefined })),
     validityDays: inRange(daysN, 1, MAX_SERVICE_DAYS) ? daysN : 5,
   };
   const { data: inclusions, isFetching: inclusionsLoading } = useQuery({
@@ -259,10 +283,10 @@ export default function AssistedHiringOfferModal({
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h3 className="text-sm font-semibold text-[var(--text)]">Roles and candidates</h3>
             <p className="text-xs text-[var(--text-muted)]">
-              Suggested: {rule.perVacancy} per vacancy, at least {rule.min}, at most {rule.max}
+              Suggested by level and vacancies, at most {rule.max} (Settings → Assisted Hiring)
             </p>
           </div>
-          {errors.roles && <p className="text-sm text-[var(--error)]">{errors.roles}</p>}
+          {errors.roles && <p className="text-error text-sm">{errors.roles}</p>}
           <div className="space-y-3">
             {roles.map((r, i) => (
               <div key={r.key} className="rounded-lg border border-[var(--border)] p-3">
@@ -288,10 +312,8 @@ export default function AssistedHiringOfferModal({
                     type="number"
                     min={1}
                     max={rule.max}
-                    value={r.profiles}
-                    onChange={(e) =>
-                      setRole(r.key, { profiles: e.target.value, profilesTouched: true })
-                    }
+                    value={profiles[i]}
+                    onChange={(e) => setRole(r.key, { profiles: e.target.value })}
                     error={roleErrors[i].profiles}
                   />
                 </div>
@@ -321,6 +343,34 @@ export default function AssistedHiringOfferModal({
                     </Button>
                   )}
                 </div>
+                <LevelCheck
+                  level={r.level}
+                  ctcBand={r.ctcBand}
+                  onUse={(level) => setRole(r.key, { level })}
+                  className="mt-3"
+                />
+                <div className="mt-2">
+                  <SuggestedCandidates
+                    role={r}
+                    rule={rule}
+                    onUse={() => setRole(r.key, { profiles: null })}
+                  />
+                </div>
+                {asked.length > 0 && (
+                  <Select
+                    className="mt-3"
+                    label="Their brief starts from"
+                    clearable={false}
+                    options={briefOptions}
+                    value={r.quoteRole}
+                    onChange={(v) => setRole(r.key, { quoteRole: v })}
+                    helperText={
+                      r.quoteRole === BLANK_BRIEF
+                        ? 'Only the salary is filled in, from the CTC band.'
+                        : 'Its skills, places, work mode, experience and note are filled in, and the salary from the CTC band. If this is now a different job, choose a blank brief.'
+                    }
+                  />
+                )}
               </div>
             ))}
           </div>
@@ -329,19 +379,8 @@ export default function AssistedHiringOfferModal({
               variant="outline"
               size="sm"
               onClick={() =>
-                setRoles((list) => [
-                  ...list,
-                  {
-                    // A click handler: a fresh key that no row has
-                    key: Math.max(0, ...list.map((x) => x.key)) + 1,
-                    title: '',
-                    vacancies: '1',
-                    level: '',
-                    ctcBand: '',
-                    profiles: String(suggestedProfiles(1, rule)),
-                    profilesTouched: false,
-                  },
-                ])
+                // A fresh key that no row has
+                setRoles((list) => [...list, newRole(Math.max(0, ...list.map((x) => x.key)) + 1)])
               }
               leftIcon={<Plus className="h-4 w-4" />}
             >

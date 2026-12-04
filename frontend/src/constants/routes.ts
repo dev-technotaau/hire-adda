@@ -50,6 +50,10 @@ export const ROUTES = {
     COMPANIES_BY_CITY: (city: string) => `/companies/in/${city}`,
     COMPANIES_BY_INDUSTRY: (ind: string) => `/companies/industry/${ind}`,
     COMPANIES_BY_COLLECTION: (coll: string) => `/companies/collection/${coll}`,
+    /** The community feed. Links to it only show while it's on (docs/community-feed/PLAN.md) */
+    COMMUNITY: '/community',
+    COMMUNITY_POST: (slug: string) => `/community/${slug}`,
+    COMMUNITY_GUIDELINES: '/community-guidelines',
   },
   AUTH: {
     LOGIN: '/auth/login',
@@ -154,6 +158,25 @@ export const ROUTES = {
     RESUME_WATERMARK: '/super-admin/resume-watermark',
     /** Career content and the career-stage features' settings */
     CAREER_STAGE: '/super-admin/career-stage',
+    /** The community feed: each is its own page (docs/community-feed/PLAN.md 6.1) */
+    COMMUNITY: {
+      /** `draft` keeps the new post's id in the address, so a reload opens it again */
+      NEW: '/super-admin/community/new',
+      BULK: '/super-admin/community/bulk',
+      BATCH: (id: string) => `/super-admin/community/bulk/${id}`,
+      BATCH_POST: (id: string, postId: string) =>
+        `/super-admin/community/bulk/${id}/posts/${postId}`,
+      FEED: '/super-admin/community/feed',
+      SCHEDULED: '/super-admin/community/scheduled',
+      DRAFTS: '/super-admin/community/drafts',
+      ARCHIVE: '/super-admin/community/archive',
+      TRASH: '/super-admin/community/trash',
+      REPORTS: '/super-admin/community/reports',
+      INSIGHTS: '/super-admin/community/insights',
+      SETTINGS: '/super-admin/community/settings',
+      POST: (id: string) => `/super-admin/community/posts/${id}`,
+      EDIT: (id: string) => `/super-admin/community/posts/${id}/edit`,
+    },
     CANDIDATE_DATA: '/super-admin/candidate-data',
     RESUME_INSIGHTS: '/super-admin/resume-insights',
     SEARCH_INSIGHTS: '/super-admin/search-insights',
@@ -312,6 +335,8 @@ export const PUBLIC_ROUTES = [
   ROUTES.PUBLIC.DISCLAIMER,
   ROUTES.PUBLIC.SECURITY,
   ROUTES.PUBLIC.LEGAL,
+  ROUTES.PUBLIC.COMMUNITY,
+  ROUTES.PUBLIC.COMMUNITY_GUIDELINES,
   ROUTES.VENDORS_PUBLIC.LIST,
   // The quote forms: public lead capture under /billing (27 Nov 2026)
   ROUTES.BILLING.QUOTE,

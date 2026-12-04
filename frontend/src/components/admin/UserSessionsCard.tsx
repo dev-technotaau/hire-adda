@@ -134,7 +134,7 @@ export default function UserSessionsCard({ userId, canRevoke }: UserSessionsCard
                     size="sm"
                     isLoading={revokingId === session.id}
                     onClick={() => void revokeOne(session.id)}
-                    className="shrink-0 text-[var(--error)] hover:bg-[var(--error-light)] hover:text-[var(--error)]"
+                    className="text-error hover:text-error shrink-0 hover:bg-[var(--error-light)]"
                     tooltip="Sign this device out"
                   >
                     Revoke

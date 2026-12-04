@@ -83,6 +83,11 @@ const PUBLIC_ALLOW_PATHS = [
   '/security',
   // Legal & Docs: every policy and docs page in one place
   '/legal',
+  // The community feed, its posts and its RSS, Atom and JSON feeds. While
+  // it's off, its page says noindex. The guidelines page is always there.
+  '/community',
+  '/community/',
+  '/community-guidelines',
   '/auth/login',
   '/auth/login/candidate',
   '/auth/login/employer',
@@ -481,6 +486,9 @@ function buildRobotsTxt(): string {
         '/disclaimer',
         '/security',
         '/legal',
+        '/community',
+        '/community/',
+        '/community-guidelines',
         ...RENDER_ASSET_ALLOW_PATHS,
       ],
       [...PRIVATE_DISALLOW_PATHS, ...TRACKING_PARAM_DISALLOW],

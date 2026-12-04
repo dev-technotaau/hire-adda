@@ -53,7 +53,9 @@ import MembershipsSection from '@/components/profile/MembershipsSection';
 import VolunteeringSection from '@/components/profile/VolunteeringSection';
 import InterestsSection from '@/components/profile/InterestsSection';
 import { adminService } from '@/services/admin.service';
-import StaffAnonymousSwitch from '@/components/super-admin/StaffAnonymousSwitch';
+import StaffAnonymousSwitch, {
+  staffAnonymousKey,
+} from '@/components/super-admin/StaffAnonymousSwitch';
 import CareerStageCard, {
   type CareerStageChange,
 } from '@/components/candidate/career/CareerStageCard';
@@ -225,6 +227,8 @@ export default function SuperAdminCandidateProfileEditorPage() {
   const refresh = () => {
     queryClient.invalidateQueries({ queryKey });
     queryClient.invalidateQueries({ queryKey: QUERY_KEYS.ADMIN.USER_DETAIL(userId) });
+    // Whether the anonymous profile is for them follows their career stage
+    queryClient.invalidateQueries({ queryKey: staffAnonymousKey(userId) });
   };
 
   const saveMutation = useMutation({
@@ -715,7 +719,7 @@ function ResumeRow({
           variant="outline"
           size="sm"
           onClick={onDelete}
-          className="ml-auto text-[var(--error)]"
+          className="text-error ml-auto"
           tooltip="Delete this resume from their profile"
         >
           <Trash2 className="mr-1.5 h-4 w-4" /> Delete

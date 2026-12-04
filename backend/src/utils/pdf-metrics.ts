@@ -1,7 +1,7 @@
 /**
  * Prometheus metrics for the server's Chromium work (26 Nov 2026): resume
- * PDFs and pictures, invoices, and Word files shown as PDFs
- * (utils/shared-browser.ts). They drive the hire-adda.pdf alerts
+ * PDFs and pictures, invoices, Word files shown as PDFs, and community
+ * posts' share pictures (utils/shared-browser.ts). They drive the hire-adda.pdf alerts
  * (infra/k8s/monitoring/alerting-rules/app-alerts.yaml): failures, "busy"
  * refusals, a Chromium that crashed or stopped answering, tabs left open.
  *
@@ -11,7 +11,7 @@
 import client from 'prom-client';
 
 /** What a Chromium job draws */
-export type PdfKind = 'resume_pdf' | 'resume_picture' | 'invoice' | 'word_to_pdf';
+export type PdfKind = 'resume_pdf' | 'resume_picture' | 'invoice' | 'word_to_pdf' | 'share_picture';
 
 /**
  * How a job ended:
@@ -26,7 +26,7 @@ export type PdfOutcome = 'ok' | 'failed' | 'timeout' | 'busy';
 /** `pdf_jobs_total` — every job, by kind and outcome */
 export const pdfJobsTotal = new client.Counter({
   name: 'pdf_jobs_total',
-  help: 'Chromium jobs (resume PDFs and pictures, invoices, Word files as PDF) by kind and outcome',
+  help: 'Chromium jobs (resume PDFs and pictures, invoices, Word files as PDF, share pictures) by kind and outcome',
   labelNames: ['kind', 'outcome'] as const,
 });
 

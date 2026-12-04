@@ -127,7 +127,7 @@ export default function ReportJobModal({ jobId, jobTitle, isOpen, onClose }: Pro
     >
       {done ? (
         <div className="flex items-start gap-3">
-          <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-[var(--success)]" />
+          <CheckCircle2 className="text-success mt-0.5 h-5 w-5 shrink-0" />
           <div className="space-y-2 text-sm text-[var(--text-secondary)]">
             <p>
               {done.hidden

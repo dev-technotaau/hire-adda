@@ -16,7 +16,8 @@
  *    utils/rich-text turns h1 into h2, and h5–h6 into plain text), so on a
  *    page field a pasted h1 becomes h2 and h5–h6 become h4.
  *  - a list pasted as plain text (WhatsApp, Notepad, an email): runs of lines
- *    that start with "•", "-" or "1." become a list.
+ *    that start with "•", "-" or "1." become a list. In a community post,
+ *    WhatsApp's own formatting does too (`chatTextHtml`, 30 Nov 2026).
  * A copy from the editor itself (ProseMirror marks it data-pm-slice) is the
  * author's own formatting, and stays as it is.
  */
@@ -27,6 +28,8 @@ const parseHtml: Parse = (html) => new DOMParser().parseFromString(html, 'text/h
 export interface PasteOptions {
   /** A page field: headings to the levels a page keeps (2–4). Emails keep every level. */
   pageHeadings: boolean;
+  /** A community post: headings to the levels under its own (3–4) */
+  postHeadings?: boolean;
 }
 
 /** Word's list paragraph: its list and its level ("mso-list:l0 level2 lfo1") */
@@ -156,6 +159,9 @@ export function cleanPastedHtml(
     if (opts.pageHeadings) {
       if (tag === 'H1') rename(doc, el, 'h2');
       else if (tag === 'H5' || tag === 'H6') rename(doc, el, 'h4');
+    } else if (opts.postHeadings) {
+      if (tag === 'H1' || tag === 'H2') rename(doc, el, 'h3');
+      else if (tag === 'H5' || tag === 'H6') rename(doc, el, 'h4');
     }
   }
   return doc.body.innerHTML;
@@ -211,4 +217,100 @@ export function plainTextListsHtml(text: string): string | null {
     parts.push(`<${tag}>${items.map((t) => `<li><p>${escapeHtml(t)}</p></li>`).join('')}</${tag}>`);
   }
   return found ? parts.join('') : null;
+}
+
+// ── WhatsApp's formatting (community posts) ───────────────────────────
+
+/** Marks in these are part of them: web addresses, emails (within their limits) and hashtags */
+const WHOLE =
+  /(?:https?:\/\/|www\.)[^\s*~`]+|[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63})+|#[\p{L}\p{M}\p{N}_]+/gu;
+const WORD = /[\p{L}\p{M}\p{N}]/u;
+const CHAT_MARKS: Record<string, string> = { '*': 'strong', _: 'em', '~': 's', '`': 'code' };
+
+/**
+ * One line of a WhatsApp message as HTML. As in WhatsApp, a mark counts
+ * only around words: "2 * 3 * 4" and "a_b_c" stay as they are.
+ */
+function chatLineHtml(line: string): string {
+  const whole = [...line.matchAll(WHOLE)].map((m) => [m.index, m.index + m[0].length]);
+  const inWhole = (i: number) => whole.some(([from, to]) => i >= from && i < to);
+  const wordAt = (i: number) => i >= 0 && i < line.length && WORD.test(line[i]);
+  const spaceAt = (i: number) => i < 0 || i >= line.length || /\s/.test(line[i]);
+  let html = '';
+  let from = 0;
+  for (let i = 0; i < line.length; i++) {
+    // WhatsApp's ```code``` is the same as `code`
+    const mark = line.startsWith('```', i) ? '```' : line[i];
+    const tag = CHAT_MARKS[mark[0]];
+    if (!tag || inWhole(i) || wordAt(i - 1) || spaceAt(i + mark.length)) continue;
+    let end = line.indexOf(mark, i + mark.length + 1);
+    while (end !== -1 && (inWhole(end) || spaceAt(end - 1) || wordAt(end + mark.length))) {
+      end = line.indexOf(mark, end + 1);
+    }
+    if (end === -1) continue;
+    const inner = line.slice(i + mark.length, end);
+    html += escapeHtml(line.slice(from, i));
+    html += `<${tag}>${tag === 'code' ? escapeHtml(inner) : chatLineHtml(inner)}</${tag}>`;
+    from = end + mark.length;
+    i = from - 1;
+  }
+  return html + escapeHtml(line.slice(from));
+}
+
+const QUOTE_LINE = /^\s*>\s?(.+)$/;
+
+/**
+ * A message copied from WhatsApp (or any plain text) as HTML for a post: its
+ * *bold*, _italic_, ~strikethrough~ and `code` as formatting, its lists and
+ * quotes as theirs, and its lines kept together as they were. Null when
+ * it's one plain line, which the editor pastes its usual way.
+ */
+export function chatTextHtml(text: string): string | null {
+  const lines = text.replace(/\r\n?/g, '\n').trim().split('\n');
+  if (lines.length === 1 && chatLineHtml(lines[0]) === escapeHtml(lines[0])) {
+    if (!QUOTE_LINE.test(lines[0])) return null;
+  }
+  const parts: string[] = [];
+  let paragraph: string[] = [];
+  const close = () => {
+    if (paragraph.length > 0) parts.push(`<p>${paragraph.join('<br>')}</p>`);
+    paragraph = [];
+  };
+  /** The lines from here that all match, as what's in them */
+  const run = (from: number, pattern: RegExp): string[] => {
+    const items: string[] = [];
+    for (let i = from; i < lines.length; i++) {
+      const found = pattern.exec(lines[i]);
+      if (!found) break;
+      items.push(chatLineHtml(found[1].trim()));
+    }
+    return items;
+  };
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trim();
+    if (!line) {
+      close();
+      continue;
+    }
+    const quoted = run(i, QUOTE_LINE);
+    if (quoted.length > 0) {
+      close();
+      parts.push(`<blockquote><p>${quoted.join('<br>')}</p></blockquote>`);
+      i += quoted.length - 1;
+      continue;
+    }
+    const bullets = run(i, BULLET_LINE);
+    const numbers = run(i, NUMBER_LINE);
+    const items = bullets.length > 1 ? bullets : numbers;
+    if (items.length > 1) {
+      close();
+      const tag = items === bullets ? 'ul' : 'ol';
+      parts.push(`<${tag}>${items.map((t) => `<li><p>${t}</p></li>`).join('')}</${tag}>`);
+      i += items.length - 1;
+      continue;
+    }
+    paragraph.push(chatLineHtml(line));
+  }
+  close();
+  return parts.length > 0 ? parts.join('') : null;
 }

@@ -80,7 +80,7 @@ export default function CampaignVariantBuilder({
                 type="button"
                 onClick={() => onRemove(i)}
                 disabled={variants.length <= minVariants}
-                className="rounded p-1 text-[var(--error)] hover:opacity-80 disabled:opacity-30"
+                className="text-error rounded p-1 hover:opacity-80 disabled:opacity-30"
                 aria-label="Remove variant"
               >
                 <Trash2 className="h-4 w-4" />

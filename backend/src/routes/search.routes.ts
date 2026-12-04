@@ -6,6 +6,8 @@ import { etagCache } from '../middleware/etag';
 import { validate } from '../validators/validate';
 import {
   autocompleteQuery,
+  placeLabelsQuery,
+  placeSuggestQuery,
   suggestQuery,
   didYouMeanQuery,
   popularQuery,
@@ -105,6 +107,30 @@ router.get(
   validate({ query: suggestQuery }),
   cache({ ttl: 600, tags: listsTag }),
   searchController.suggestLocations
+);
+// The place search's suggestions, counted in the search the box is for
+// (services/places). Candidates' counts go to employers and staff only.
+const forCandidates = (req: Request) => req.query.scope === 'candidates';
+router.get(
+  '/suggest/places',
+  validate({ query: placeSuggestQuery }),
+  (req: Request, res: Response, next: NextFunction) =>
+    forCandidates(req) ? optionalAuth(req, res, next) : next(),
+  cache({
+    ttl: 300,
+    keyGenerator: (req) =>
+      forCandidates(req)
+        ? `${req.originalUrl}::${searchController.seesCandidates(req) ? 'staff' : 'public'}`
+        : req.originalUrl,
+  }),
+  searchController.suggestPlaces
+);
+// Picked places' names (a location box opened from a link)
+router.get(
+  '/places',
+  validate({ query: placeLabelsQuery }),
+  cache({ ttl: 3600 }),
+  searchController.placeLabels
 );
 router.get(
   '/suggest/companies',

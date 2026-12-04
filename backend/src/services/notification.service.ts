@@ -1638,6 +1638,60 @@ class NotificationService {
   }
 
   /**
+   * The day after sign-up, once (services/contact-reminders.ts): the mobile
+   * number isn't added or verified, or WhatsApp isn't on. Links to that
+   * section of Settings, as the dashboard banner does (frontend
+   * lib/contact-verification.ts keeps the same section ids).
+   *
+   * The bell only: no email (the owner's choice), no push (an onboarding
+   * nudge), no WhatsApp (turning WhatsApp on is what it asks).
+   */
+  async notifyContactVerification(
+    userId: string,
+    role: string,
+    steps: { mobile: 'add' | 'verify' | null; whatsapp: 'verify' | null }
+  ): Promise<void> {
+    const settings = role === 'EMPLOYER' ? '/employer/settings' : '/candidate/settings';
+    const whatsappUpdates =
+      role === 'EMPLOYER'
+        ? 'new applications, updates on your job postings and billing'
+        : 'job alerts, interview invitations and updates on your applications';
+    const copy =
+      steps.mobile === 'add'
+        ? {
+            title: 'Add your mobile number',
+            message:
+              'Add a mobile number in Settings and verify it with a code we text you. You can then reset your password by text, and get updates on WhatsApp.',
+            section: 'mobile-number',
+          }
+        : steps.mobile === 'verify'
+          ? {
+              title: 'Verify your mobile number',
+              message:
+                'Your mobile number isn’t verified yet. Verify it in Settings with a code we text you: you can then reset your password by text, and get updates on WhatsApp.',
+              section: 'mobile-number',
+            }
+          : {
+              title: 'Get your updates on WhatsApp',
+              message: `Verify your WhatsApp number in Settings, and ${whatsappUpdates} can reach you on WhatsApp too.`,
+              section: 'whatsapp-number',
+            };
+    await this.send({
+      userId,
+      title: copy.title,
+      message: copy.message,
+      type: NotificationType.INFO,
+      category: 'account',
+      link: `${settings}?tab=account#${copy.section}`,
+      metadata: {
+        reminder: 'contact-verification',
+        step: steps.mobile ? `mobile-${steps.mobile}` : 'whatsapp',
+      },
+      channels: ['in_app'],
+    });
+  }
+
+  /**
    * Verified companies are due a GSTIN re-check (gst-recheck.service.ts): an
    * alert for super admins, who decide per company how to check it (the paid
    * registry API, or by hand). Nothing has been looked up.

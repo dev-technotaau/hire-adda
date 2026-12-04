@@ -51,7 +51,7 @@ export function FunnelList({
             {f.previousRate !== null && ` · was ${fmtPct(f.previousRate)}`}
           </p>
           {f.biggestDropStep && (
-            <p className="mt-2 inline-flex items-center gap-1 text-xs text-[var(--error)]">
+            <p className="text-error mt-2 inline-flex items-center gap-1 text-xs">
               <TrendingDown className="h-3 w-3" aria-hidden="true" />
               Most leave before: {f.biggestDropStep}
             </p>
@@ -116,7 +116,7 @@ export function FunnelDetail({ report, loading }: { report?: FunnelReport; loadi
                   />
                 </div>
                 {s.leftHere > 0 && (
-                  <p className="mt-1 inline-flex items-center gap-1 text-xs text-[var(--error)]">
+                  <p className="text-error mt-1 inline-flex items-center gap-1 text-xs">
                     <TrendingDown className="h-3 w-3" aria-hidden="true" />
                     {fmtNum(s.leftHere)} left at this step
                   </p>

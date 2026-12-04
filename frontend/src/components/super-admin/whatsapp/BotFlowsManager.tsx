@@ -1322,7 +1322,7 @@ function StepEditor({
 
       <div className="flex flex-wrap items-center justify-end gap-2">
         {problem && (
-          <p className="min-w-0 flex-1 text-xs text-[var(--error)]" role="alert">
+          <p className="text-error min-w-0 flex-1 text-xs" role="alert">
             {problem}
           </p>
         )}

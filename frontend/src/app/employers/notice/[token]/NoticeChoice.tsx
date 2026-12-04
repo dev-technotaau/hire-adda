@@ -65,7 +65,7 @@ export default function NoticeChoice({ token, summary, preselected }: Props) {
   }
   if (status === 'consented') {
     return (
-      <Outcome icon={<CheckCircle2 className="h-6 w-6 text-[var(--success)]" />} title="Thank you">
+      <Outcome icon={<CheckCircle2 className="text-success h-6 w-6" />} title="Thank you">
         {summary.company}&apos;s jobs are listed with your consent, with full details: candidates
         apply on your own site, and the jobs can appear in Google&apos;s job search results. You can
         opt out at any time from this page.

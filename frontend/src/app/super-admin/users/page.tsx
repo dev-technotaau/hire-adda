@@ -1338,7 +1338,7 @@ export default function SuperAdminUsersPage() {
         >
           <div className="space-y-4">
             <div className="flex items-start gap-3">
-              <AlertCircle className="h-5 w-5 shrink-0 text-[var(--warning)]" />
+              <AlertCircle className="text-warning h-5 w-5 shrink-0" />
               <p className="text-sm text-[var(--text-secondary)]">
                 You are about to suspend{' '}
                 <span className="font-medium text-[var(--text)]">{suspendTarget?.email}</span>. They
@@ -1496,7 +1496,7 @@ export default function SuperAdminUsersPage() {
           {resetStep === 'send' ? (
             <div className="space-y-4">
               <div className="flex items-start gap-3">
-                <AlertCircle className="h-5 w-5 shrink-0 text-[var(--warning)]" />
+                <AlertCircle className="text-warning h-5 w-5 shrink-0" />
                 <p className="text-sm text-[var(--text-secondary)]">
                   A 6-digit verification code will be sent to{' '}
                   <strong>{resetPwTarget?.email}</strong> to confirm the password reset. This will

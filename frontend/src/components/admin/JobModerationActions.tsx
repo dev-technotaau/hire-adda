@@ -92,7 +92,7 @@ export default function JobModerationActions({
               <Send className={icon} />
             )
           }
-          className="border-[var(--success)]/30 text-[var(--success)]"
+          className="text-success border-[var(--success)]/30"
           tooltip={goLiveCopy.tooltip}
           disabled={mutation.isPending}
           onClick={() =>
@@ -140,7 +140,7 @@ export default function JobModerationActions({
           }
         >
           <div className="flex items-start gap-3">
-            <CheckCircle className="h-5 w-5 shrink-0 text-[var(--success)]" />
+            <CheckCircle className="text-success h-5 w-5 shrink-0" />
             <p className="text-sm text-[var(--text-secondary)]">
               {goLive === 'publish' ? (
                 <>{title} goes live now, ahead of any schedule.</>

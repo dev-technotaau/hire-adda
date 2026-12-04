@@ -214,7 +214,7 @@ export default function SuperAdminVendorsPage() {
       cellClassName: 'py-3 pr-4',
       cell: (v) =>
         v.reviewCount > 0 && v.avgRating != null ? (
-          <span className="inline-flex items-center gap-1 text-amber-600">
+          <span className="inline-flex items-center gap-1 text-amber-700">
             <Star className="h-3.5 w-3.5 fill-current" />
             <strong>{v.avgRating.toFixed(1)}</strong>
             <span className="text-[var(--text-muted)]">({v.reviewCount})</span>

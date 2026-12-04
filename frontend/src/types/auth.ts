@@ -85,7 +85,10 @@ export interface ForgotPasswordRequest {
 }
 
 export interface ResetPasswordRequest {
+  /** A link's token, or the code */
   token: string;
+  /** Whose code it is. A link's token doesn't need it */
+  email?: string;
   password: string;
   confirmPassword: string;
 }
@@ -95,9 +98,11 @@ export interface ChangePasswordRequest {
   newPassword: string;
 }
 
-export interface VerifyEmailRequest {
-  token: string;
-}
+/**
+ * The code (`token`), always with whose it is: their email, or the account
+ * (the email's button has it). The API refuses a code alone.
+ */
+export type VerifyEmailRequest = { token: string } & ({ email: string } | { account: string });
 
 export interface VerifyMobileRequest {
   mobileNumber: string;
@@ -114,13 +119,26 @@ export interface MfaVerifyRequest {
   password: string;
 }
 
-/** How a signed-in user confirms it's them before revoking their other sessions. */
+/**
+ * How a signed-in user confirms it's them before revoking their other sessions,
+ * or adding or changing their mobile number.
+ */
 export type ReauthMethod = 'password' | 'mfa' | 'email';
 
 export interface ReauthProof {
   password?: string;
   mfaCode?: string;
   emailCode?: string;
+}
+
+/**
+ * What the dashboard banner asks for, one step at a time (backend
+ * services/contact-reminders.ts): the mobile number to add or verify, then
+ * WhatsApp to switch on (not after an opt-out).
+ */
+export interface ContactReminders {
+  mobile: 'add' | 'verify' | null;
+  whatsapp: 'verify' | null;
 }
 
 export interface Session {

@@ -2,6 +2,7 @@
 
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { cn } from '@/lib/utils';
+import { useFieldId } from '@/hooks/use-field-id';
 import {
   hasListSeparator,
   pastedText,
@@ -12,6 +13,8 @@ import {
 import { usePopoverPlacement } from '@/hooks/use-popover-placement';
 
 interface SuggestionInputProps {
+  /** When something has to find the field (useFieldId) */
+  id?: string;
   label?: string;
   placeholder?: string;
   value: string;
@@ -46,6 +49,7 @@ interface SuggestionInputProps {
 }
 
 export default function SuggestionInput({
+  id,
   label,
   placeholder,
   value,
@@ -64,6 +68,7 @@ export default function SuggestionInput({
   maxItemLength,
   itemNoun = 'item',
 }: SuggestionInputProps) {
+  const { fieldId, fieldName } = useFieldId(id, label);
   const [isOpen, setIsOpen] = useState(false);
   const [highlightIndex, setHighlightIndex] = useState(-1);
   // A new item refused as too long: shown under the field until edited
@@ -159,7 +164,7 @@ export default function SuggestionInput({
   return (
     <div ref={wrapperRef} className={cn('relative', className)}>
       {label && (
-        <label className="mb-1.5 block text-sm font-medium text-[var(--text)]">
+        <label htmlFor={fieldId} className="mb-1.5 block text-sm font-medium text-[var(--text)]">
           {label}
           {required && <span className="text-error ml-0.5">*</span>}
         </label>
@@ -172,6 +177,8 @@ export default function SuggestionInput({
         )}
         <input
           ref={inputRef}
+          id={fieldId}
+          data-field={fieldName}
           type="text"
           value={value}
           onChange={(e) => {

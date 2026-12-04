@@ -4,6 +4,7 @@ import { employerSummary } from '../services/public-jobs.service';
 import { revealHrContact as revealHrContactForJob } from '../services/recruiter-contact.service';
 import { AppError } from '../middleware/error';
 import { picksOf } from '../lib/filter-picks';
+import { benefitPicks } from '../services/job-benefit-filter';
 import type { JobStatus, ApplicationStatus } from '@prisma/client';
 import { hasMatchFilters, holdsPremium, type SearchMatchFilters } from '../matching/engine';
 
@@ -63,7 +64,11 @@ export const searchJobs = async (req: Request, res: Response, next: NextFunction
     const q = req.query;
     const filters = {
       keyword: typeof q.keyword === 'string' ? q.keyword : undefined,
-      location: typeof q.location === 'string' ? q.location : undefined,
+      location: typeof q.location === 'string' ? q.location.slice(0, 1000) : undefined,
+      // The picked places' ids, aligned with location's entries (services/places)
+      place: typeof q.place === 'string' ? q.place.slice(0, 1000) : undefined,
+      // A city's or state's search with the India-wide jobs too
+      panIndia: q.panIndia === 'true' ? true : undefined,
       type: q.type as any,
       industry: typeof q.industry === 'string' ? q.industry : undefined,
       department: typeof q.department === 'string' ? q.department : undefined,
@@ -113,6 +118,12 @@ export const searchJobs = async (req: Request, res: Response, next: NextFunction
           : undefined,
       // The Company filter: a company's id (the service checks its shape)
       employer: typeof q.employer === 'string' ? q.employer.slice(0, 64) : undefined,
+      // Benefits (28 Nov 2026): the picks, and with benefitsMine the
+      // candidate's own list (services/job-benefit-filter.ts)
+      benefits: await benefitPicks(
+        q.benefits,
+        q.benefitsMine === 'true' && req.user?.role === 'CANDIDATE' ? req.user.id : undefined
+      ),
     };
 
     // Career-stage lists (docs/candidate-career-stage/STAGE-FEATURES.md):
@@ -158,9 +169,11 @@ export const searchJobs = async (req: Request, res: Response, next: NextFunction
       data: {
         ...toPaginatedData(result.jobs, result.pagination),
         // "Showing results for…": the words as corrected or loosened
-        ...(result.search ? { search: result.search } : {}),
-        ...(result.related ? { related: result.related } : {}),
-        ...(result.personalized ? { personalized: true } : {}),
+        ...('search' in result && result.search ? { search: result.search } : {}),
+        // What the location box was read as, and the chips' counts
+        ...('places' in result && result.places ? { places: result.places } : {}),
+        ...('related' in result && result.related ? { related: result.related } : {}),
+        ...('personalized' in result && result.personalized ? { personalized: true } : {}),
         // The listed company the words name, with its open jobs ("… has no open jobs right now")
         ...('namedCompany' in result && result.namedCompany
           ? { namedCompany: result.namedCompany }

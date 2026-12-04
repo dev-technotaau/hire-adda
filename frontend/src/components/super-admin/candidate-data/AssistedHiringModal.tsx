@@ -239,7 +239,7 @@ export default function AssistedHiringModal({ isOpen, onClose, candidates, onAdd
                 <Loader2 className="h-4 w-4 animate-spin" /> Loading requests…
               </p>
             ) : isError ? (
-              <p className="py-6 text-sm text-[var(--error)]">The requests couldn’t be loaded.</p>
+              <p className="text-error py-6 text-sm">The requests couldn’t be loaded.</p>
             ) : requests.length === 0 ? (
               <p className="py-6 text-sm text-[var(--text-muted)]">
                 No open request{q.trim() ? ' matches' : ' at the moment'}.

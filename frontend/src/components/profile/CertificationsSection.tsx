@@ -62,7 +62,7 @@ export default function CertificationsSection({ form, updateField }: ProfileSect
                 <Tooltip content="Remove this certification">
                   <button
                     onClick={() => removeCertification(i)}
-                    className="cursor-pointer text-[var(--error)] hover:text-[var(--error-dark)]"
+                    className="text-error cursor-pointer hover:text-[var(--error-dark)]"
                   >
                     <Trash2 className="h-4 w-4" />
                   </button>

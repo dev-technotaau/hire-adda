@@ -33,8 +33,11 @@ import {
   FunctionalArea as FunctionalAreas,
   GenderPreference as GenderPreferences,
 } from '@prisma/client';
-import { enumCondition, textPicksOf } from '../lib/filter-picks';
+import { enumCondition, picksOf, textPicksOf } from '../lib/filter-picks';
 import { placeSpellings, searchService, type CandidateSearchPrefs } from './search.service';
+import type { PlacesAsked, PlaceSearchSummary } from './public-jobs.service';
+import { placeNamesOf } from './places/db';
+import { placeById } from './places/model';
 import { SHARED_COUNT } from './job-share.service';
 import { canonicalizeForSave } from './suggestions/catalog';
 import { resolveIndiaPlace } from '../ingest/geo/india-places';
@@ -63,7 +66,15 @@ import { JobCloseReason, statusChangePatch } from '../utils/job-publish';
 import { assertAppliesOnPlatform } from '../utils/apply-guard';
 import { isCompanyId, normaliseCompanyId } from '../utils/company-id';
 import { applicantBand, COUNTED_APPLICATION } from '../utils/applicant-band';
-import { moderationService } from './moderation.service';
+import { JOB_SCREEN_SELECT, assertJobContentClean, touchesScreenedText } from './job-moderation';
+import { isJobBenefitKey } from './benefits-catalog';
+import {
+  COMPANY_OFFER_SELECT,
+  JOB_OFFER_SELECT,
+  jobOfferNeedsCurrent,
+  syncJobOffer,
+  withCompanyOffer,
+} from './job-benefits';
 import { talentMatchingService } from './talent-matching.service';
 import {
   activeHiringPriorities,
@@ -147,6 +158,13 @@ interface CreateJobDto {
   requirements?: string;
   benefits?: string;
   keyResponsibilities?: string;
+  // The job fields of 28 Nov 2026 (docs/benefits-and-job-fields/PLAN.md §6)
+  role?: string;
+  summary?: string;
+  keyTechnicalSkills?: string;
+  preferredSkillsText?: string;
+  /** What the job offers (benefits-catalog.ts); job-benefits.ts keeps jobPerks in step */
+  benefitItems?: Prisma.InputJsonValue;
   type: JobType;
   industry?: string;
   department?: string;
@@ -237,7 +255,12 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 interface JobSearchFilters {
   keyword?: string;
+  /** The location box's entries, "|"-separated (services/places) */
   location?: string;
+  /** The picked entries' place ids, aligned with `location`'s */
+  place?: string;
+  /** A city's or state's search with the India-wide jobs too (the pan-India chip) */
+  panIndia?: boolean;
   type?: JobType;
   industry?: string;
   department?: string;
@@ -296,6 +319,8 @@ interface JobSearchFilters {
   easyApply?: boolean;
   /** The Company filter (12 Nov 2026): one company's jobs, by its id */
   employer?: string;
+  /** The Benefits filter (28 Nov 2026): jobs offering any of these catalogue keys */
+  benefits?: string[];
 }
 
 /**
@@ -543,6 +568,8 @@ async function personalPrefs(userId: string): Promise<CandidateSearchPrefs | nul
  */
 const MATCH_FIELDS = [
   'title',
+  // Another name for the job's role, beside the title (D9, 28 Nov 2026)
+  'role',
   'roleCategory',
   'department',
   'skillsRequired',
@@ -1027,18 +1054,13 @@ export class JobService {
       review,
     } = params;
 
-    // Content moderation screening
-    const contentToScreen = [data.title, data.description, data.requirements]
-      .filter(Boolean)
-      .join(' ');
-    const moderationResult = moderationService.screenContent(contentToScreen);
-    if (moderationResult.severity === 'high' || moderationResult.severity === 'medium') {
-      throw new AppError(
-        `Job content contains prohibited terms: ${moderationResult.flaggedTerms.join(', ')}. Please revise your listing.`,
-        400,
-        'CONTENT_FLAGGED'
-      );
-    }
+    // What it offers: the list, its names in jobPerks and the accommodation
+    // and relocation switches kept in step (job-benefits.ts)
+    syncJobOffer(data as unknown as Record<string, unknown>);
+
+    // Content moderation: everything candidates will read (job-moderation.ts;
+    // before 28 Nov 2026 only the title, description and requirements)
+    assertJobContentClean(data as unknown as Record<string, unknown>);
 
     // Extract screening questions (created separately), and the day pickers
     // (not columns: a job sent for review keeps them on its JobReview)
@@ -1379,6 +1401,8 @@ export class JobService {
             // review), so the job page names the company without linking it
             publicSearchable: true,
             ...RECRUITER_COMPANY_SELECT,
+            // What it offers: read for companyBenefitItems, then taken off
+            ...COMPANY_OFFER_SELECT,
           },
         },
         screeningQuestions: {
@@ -1477,7 +1501,9 @@ export class JobService {
       };
     }
 
-    const result = {
+    // What the company offers, as the job shows it ("Also at {Company}";
+    // job-benefits.ts), its raw benefit fields off the company
+    const result = withCompanyOffer({
       ...jobRow,
       company: companyWithReviews,
       _hiredCount,
@@ -1485,7 +1511,7 @@ export class JobService {
       hiringTeam,
       directHrContact,
       external,
-    };
+    });
     if (canSeeFullRecord) {
       // Its latest review before going live (a job from a company that isn't
       // verified, job-review.service.ts): waiting, or sent back with a reason
@@ -1571,12 +1597,60 @@ export class JobService {
         // "Bangalore" finds Bengaluru's jobs, a district or a state every town
         // in it, "Delhi NCR" its cities, and jobs naming it among their other
         // locations (public-jobs.service locationFilters)
-        if (filters.location && !(filters as { cities?: unknown }).cities) {
-          const { locationFilters } = await import('./public-jobs.service');
-          const placed = locationFilters(filters.location, await searchService.jobPlacesIndexed());
+        // The place search (3 Dec 2026, services/places): "India" every job
+        // in India, a state or district every town in it, "Remote" remote
+        // jobs, picked places by their ids; each typed entry also matching
+        // as above, so none finds less than it did
+        delete esFilters.place;
+        delete esFilters.panIndia;
+        let placesAsked: PlacesAsked | undefined;
+        if ((filters.location || filters.place) && !(filters as { cities?: unknown }).cities) {
+          const { jobPlaceFilter } = await import('./public-jobs.service');
+          const placed = await jobPlaceFilter(
+            {
+              location: filters.location,
+              place: filters.place,
+              // true from the search page, "true" from an alert's stored filters
+              panIndia: filters.panIndia === true || (filters.panIndia as unknown) === 'true',
+            },
+            { correct: options.correct }
+          );
           delete esFilters.location;
-          Object.assign(esFilters, placed);
+          if (placed.filter) esFilters.places = placed.filter;
+          if (placed.resolution) {
+            placesAsked = {
+              resolution: placed.resolution,
+              idsIndexed: placed.idsIndexed,
+              hybrid: placed.resolution.hybrid,
+            };
+          }
         }
+        // What the location box was read as, with the chips' counts (the search page only)
+        // (Typed as the search's own answer: `places` is read with `in`)
+        const withPlaces = async <T extends { pagination: { total: number } }>(
+          found: T
+        ): Promise<T> => {
+          if (!placesAsked) return found;
+          const { placeSearchSummary } = await import('./public-jobs.service');
+          const places = await placeSearchSummary(placesAsked, found.pagination.total, {
+            count: options.correct
+              ? (placeFilter) =>
+                  searchService
+                    .searchJobs(
+                      filters.keyword,
+                      { ...esFilters, places: placeFilter, from: 0, size: 0 },
+                      { countOnly: true }
+                    )
+                    .then((r) => r.total)
+              : undefined,
+            panIndiaIncluded: filters.panIndia === true || (filters.panIndia as unknown) === 'true',
+            // The narrow chips: read from this search's own Location counts
+            facets: (found as { facets?: Record<string, unknown> }).facets,
+          }).catch(() => undefined);
+          return places
+            ? ({ ...found, places } satisfies T & { places: PlaceSearchSummary })
+            : found;
+        };
         const personalize = options.personalizeFor
           ? await personalPrefs(options.personalizeFor)
           : null;
@@ -1604,7 +1678,7 @@ export class JobService {
             });
             return null;
           });
-          if (filtered) return filtered;
+          if (filtered) return withPlaces(filtered);
         }
         if (
           options.matchFor &&
@@ -1625,7 +1699,7 @@ export class JobService {
             });
             return null;
           });
-          if (ranked) return ranked;
+          if (ranked) return withPlaces(ranked);
         }
         const {
           hits,
@@ -1670,7 +1744,7 @@ export class JobService {
           ? await matchSearchHits(options.matchFor, hits).catch(() => null)
           : null;
 
-        return {
+        return withPlaces({
           // Results reach the public search and job-alert emails.
           // Pay the employer didn't disclose leaves too (the index kept it to filter on)
           jobs: hits.map((hit: any) =>
@@ -1691,7 +1765,7 @@ export class JobService {
           namedCompany: namedCompany ?? undefined,
           // Found nothing: what the words find with no filter
           wordsAlone,
-        };
+        });
       } catch (error) {
         logger.warn('Elasticsearch failed, falling back to database search', error);
       }
@@ -1717,8 +1791,32 @@ export class JobService {
         { company: { companyName: { contains: filters.keyword, mode: 'insensitive' } } },
       ];
     }
-    if (filters.location) {
-      where.location = { contains: filters.location, mode: 'insensitive' };
+    if (filters.location || filters.place) {
+      // While search is down: each entry as typed, and any town within the
+      // place it names or was picked (services/places); India narrows nothing
+      const entries = [
+        ...(filters.location ?? '').split('|'),
+        ...(filters.place ?? '').split('|').map((id) => placeById(id.trim())?.name ?? ''),
+      ]
+        .map((e) => e.trim())
+        .filter(Boolean);
+      const names = new Set<string>();
+      let anywhere = false;
+      for (const entry of entries) {
+        const within = placeNamesOf(entry, 40);
+        if (within === null) anywhere = true;
+        names.add(entry);
+        for (const name of within ?? []) names.add(name);
+      }
+      if (!anywhere && names.size > 0) {
+        const where_location = [...names].slice(0, 60).map((name) => ({
+          location: { contains: name, mode: 'insensitive' as const },
+        }));
+        where.AND = [
+          ...(Array.isArray(where.AND) ? where.AND : where.AND ? [where.AND] : []),
+          { OR: where_location },
+        ];
+      }
     }
     // One value per job: several picks mean any of them, as in the search (lib/filter-picks.ts).
     if (filters.type) {
@@ -1729,6 +1827,8 @@ export class JobService {
     const industries = textPicksOf(filters.industry);
     if (industries.length > 0) {
       where.AND = [
+        // (after the place's, which may be there already)
+        ...(Array.isArray(where.AND) ? where.AND : where.AND ? [where.AND] : []),
         { OR: industries.map((value) => ({ industry: { equals: value, mode: 'insensitive' } })) },
       ];
     }
@@ -1825,6 +1925,25 @@ export class JobService {
     }
     if (filters.diversityTags && filters.diversityTags.length > 0) {
       where.diversityTags = { hasSome: filters.diversityTags };
+    }
+    // Benefits (28 Nov 2026): any of the picks, in the job's own list or its
+    // company's where the job shows it (not a confidential or client job)
+    const benefitKeys = picksOf(filters.benefits).picked.filter(isJobBenefitKey);
+    if (benefitKeys.length > 0) {
+      const offers = benefitKeys.flatMap((key) => [
+        { benefitItems: { array_contains: [{ key }] } },
+        {
+          isConfidential: false,
+          OR: [{ clientCompanyName: null }, { clientCompanyName: '' }],
+          company: { benefitItems: { array_contains: [{ key }] } },
+        },
+      ]);
+      const offered = { OR: offers };
+      where.AND = Array.isArray(where.AND)
+        ? [...where.AND, offered]
+        : where.AND
+          ? [where.AND, offered]
+          : [offered];
     }
     // Filter out INTERNAL-only postings for non-employer searches
     if (!filters.postingVisibility) {
@@ -3149,6 +3268,34 @@ export class JobService {
       }
     }
 
+    // What it offers kept in step (job-benefits.ts): an edit that sends no
+    // list but perks or the accommodation and relocation switches has the
+    // list follow, so it reads the job's list as it is
+    syncJobOffer(
+      updateData,
+      jobOfferNeedsCurrent(updateData)
+        ? await prisma.jobPost.findUnique({ where: { id: jobId }, select: JOB_OFFER_SELECT })
+        : null
+    );
+
+    // Moderation (job-moderation.ts): an edit that changes what candidates
+    // read, or puts the job live, is screened as the whole job will be.
+    // Closing, pausing or any other edit is never held up by it.
+    const textChanged = touchesScreenedText(updateData) || sqInput !== undefined;
+    if (textChanged || updateData.status === JobStatus.OPEN) {
+      const current = await prisma.jobPost.findUnique({
+        where: { id: jobId },
+        select: JOB_SCREEN_SELECT,
+      });
+      if (current && (textChanged || current.status !== JobStatus.OPEN)) {
+        assertJobContentClean({
+          ...(current as Record<string, unknown>),
+          ...updateData,
+          ...(sqInput !== undefined ? { screeningQuestions: sqInput } : {}),
+        });
+      }
+    }
+
     // Publishing a draft: it goes live now, which is when alerts count it as
     // new. Closing records when and why; reopening clears that (task 0.4).
     const statusPatch = await statusChangePatch(jobId, updateData.status, closeReason);
@@ -3375,6 +3522,12 @@ export class JobService {
         keyResponsibilities: original.keyResponsibilities,
         requirements: original.requirements,
         benefits: original.benefits,
+        // The job fields and offer of 28 Nov 2026 (docs/benefits-and-job-fields)
+        role: original.role,
+        summary: original.summary,
+        keyTechnicalSkills: original.keyTechnicalSkills,
+        preferredSkillsText: original.preferredSkillsText,
+        benefitItems: original.benefitItems !== null ? original.benefitItems : undefined,
         type: original.type,
         workMode: original.workMode,
         shiftType: original.shiftType,

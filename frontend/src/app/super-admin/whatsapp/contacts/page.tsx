@@ -389,7 +389,7 @@ function ImportModal({ onClose }: { onClose: () => void }) {
               />
             </div>
             {job.status === 'FAILED' && job.error && (
-              <p className="mt-2 text-xs text-[var(--error)]">{job.error}</p>
+              <p className="text-error mt-2 text-xs">{job.error}</p>
             )}
           </div>
         )}
@@ -514,7 +514,7 @@ function DuplicatesModal({ onClose }: { onClose: () => void }) {
         )}
         {!isLoading && isError && (
           <div className="p-6 text-center">
-            <p className="text-sm text-[var(--error)]">Could not run the duplicate check.</p>
+            <p className="text-error text-sm">Could not run the duplicate check.</p>
             <Button variant="outline" size="sm" className="mt-3" onClick={() => void refetch()}>
               Retry
             </Button>
@@ -957,7 +957,7 @@ export default function SuperAdminWhatsappContactsPage() {
               a retry, the way the inbox and campaign detail already do. */}
           {!isLoading && isError && (
             <div className="p-8 text-center">
-              <p className="text-sm text-[var(--error)]">Could not load contacts.</p>
+              <p className="text-error text-sm">Could not load contacts.</p>
               <Button
                 variant="outline"
                 size="sm"
@@ -1006,7 +1006,7 @@ export default function SuperAdminWhatsappContactsPage() {
                       {c.name || contactHandle(c)}
                     </span>
                     {c.userId && <BadgeCheck className="h-3.5 w-3.5 text-[var(--primary)]" />}
-                    {c.isBlocked && <Ban className="h-3.5 w-3.5 text-[var(--error)]" />}
+                    {c.isBlocked && <Ban className="text-error h-3.5 w-3.5" />}
                     {/* The lead score, when there is one */}
                     {!!c.score && (
                       <Tooltip content="Lead score" inline>

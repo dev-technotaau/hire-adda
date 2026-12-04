@@ -22,6 +22,8 @@ import Button from '@/components/ui/Button';
 import Badge from '@/components/ui/Badge';
 import Spinner from '@/components/ui/Spinner';
 import Input from '@/components/ui/Input';
+import PlacePicker from '@/components/search/PlacePicker';
+import PlaceSearchSummary from '@/components/search/PlaceSearchSummary';
 import Select from '@/components/ui/Select';
 import Checkbox from '@/components/ui/Checkbox';
 import Pagination from '@/components/ui/Pagination';
@@ -320,12 +322,14 @@ export default function VendorEmployerMarketplacePage() {
                   }}
                   leftIcon={<Search className="h-4 w-4" />}
                 />
-                <Input
+                {/* The place search's box: a state or district finds companies in any of its towns */}
+                <PlacePicker
+                  scope="vendors"
+                  namesOnly
                   label="Location"
                   placeholder="City or state"
-                  value={location}
-                  onChange={(e) => setLocation(e.target.value)}
-                  leftIcon={<MapPin className="h-4 w-4" />}
+                  location={location}
+                  onChange={(next) => setLocation(next.location ?? '')}
                 />
                 <Input
                   label="Industry"
@@ -381,6 +385,15 @@ export default function VendorEmployerMarketplacePage() {
                 />
               </div>
             </form>
+
+            {/* Where was searched: "Companies in Maharashtra: every city and town in it" */}
+            {!isLoading && !gate.isLoading && (
+              <PlaceSearchSummary
+                summary={data?.places}
+                total={data?.pagination.total}
+                noun="companies"
+              />
+            )}
 
             {isLoading || gate.isLoading ? (
               <div className="flex min-h-[30dvh] items-center justify-center">

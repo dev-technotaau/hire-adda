@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Clock, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { useFieldId } from '@/hooks/use-field-id';
 
 /**
  * Branded time picker — the time-only counterpart to DatePicker.
@@ -84,7 +85,7 @@ export default function TimePicker({
   const inputRef = useRef<HTMLDivElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
 
-  const inputId = id || label?.toLowerCase().replace(/\s+/g, '-');
+  const { fieldId: inputId, fieldName } = useFieldId(id, label);
   const parsed = parseTime(value);
   const displayValue = parsed ? display12(parsed.h, parsed.m) : '';
 
@@ -178,6 +179,7 @@ export default function TimePicker({
           role="button"
           tabIndex={disabled ? -1 : 0}
           id={inputId}
+          data-field={fieldName}
           aria-label={
             ariaLabel ? (displayValue ? `${ariaLabel}: ${displayValue}` : ariaLabel) : undefined
           }

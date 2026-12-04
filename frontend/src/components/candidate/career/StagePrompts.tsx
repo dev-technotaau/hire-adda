@@ -48,12 +48,14 @@ function putOff(key: string) {
   }
 }
 
+/** What these prompts change, not all that's under the profile's key: the coach reads jobs */
 function useRefresh() {
   const qc = useQueryClient();
   return () =>
     Promise.all([
-      qc.invalidateQueries({ queryKey: QUERY_KEYS.CANDIDATES.PROFILE }),
+      qc.invalidateQueries({ queryKey: QUERY_KEYS.CANDIDATES.PROFILE, exact: true }),
       qc.invalidateQueries({ queryKey: QUERY_KEYS.CANDIDATES.STAGE_INSIGHTS }),
+      qc.invalidateQueries({ queryKey: QUERY_KEYS.CANDIDATES.STAGE_ALERTS }),
       qc.invalidateQueries({ queryKey: QUERY_KEYS.CANDIDATES.COMPLETENESS }),
     ]);
 }

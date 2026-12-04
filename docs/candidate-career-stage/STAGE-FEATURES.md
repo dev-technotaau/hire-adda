@@ -131,7 +131,7 @@ Each phase ships on its own: tsc, scoped ESLint, Prettier on edited files, tests
 
 - **No new scheduled jobs** for the features. Aggregations run when asked and are cached for a day. The parse's backfill is the engine's usual night walk (section 5): it does nothing once every job is read.
 - **No AI at runtime:** only resume parsing is AI. Briefs and question banks are written once.
-- **WhatsApp:** any new alert type (H1–H3 alerts) needs a Meta-approved template first. In-app, push and email alerts don't.
+- **WhatsApp:** any new alert type (H1–H3 alerts) needs a Meta-approved template first. In-app, push and email alerts don't. As built, H1–H3 are ordinary job alerts and use the existing `job_alert` template; the anonymous profile's requests to connect have two new ones (#74, #75 in the root `WHATSAPP_TEMPLATES.md`).
 - **No new plan or price.** Premium items join Candidate Premium.
 
 ## 9. The owner's further instructions (27 Nov 2026, verbatim where it matters)
@@ -153,9 +153,9 @@ The owner, before building started:
 
 The groups:
 
-- **Fresher toolkit:** the skills that open the most jobs (FP1), a project to prove each skill (FP2), standing among freshers (FP3), first-job interview prep (FP4).
+- **Fresher toolkit:** the skills that open the most jobs (FP1), a project to prove each skill (FP2), standing among freshers (FP3), first-job interview prep (FP4; only freshers see it, §10).
 - **Career-move toolkit:** pay against your current CTC (EP1), next-level roles (EP2), standing at your level (EP3).
-- **Anonymous profile** (EP4).
+- **Anonymous profile** (EP4): for experienced candidates, and every place that lists it says so (30 Nov 2026).
 - **Stage alerts:** instant alerts for walk-ins near you, jobs that accept your notice period, and jobs open to your degree or batch (H1–H3 Premium).
 - **Pay insights:** benchmarks by city and company size, and where your pay sits (H4 Premium).
 
@@ -188,7 +188,7 @@ Existing pages are extended and new ones added where a feature needs them:
 ### 9.3 Profile pages and edit pages
 
 - **The candidate's profile and settings:**
-  - the anonymous switch (Premium), with what employers see;
+  - the anonymous switch (Premium, experienced candidates only), with what employers see;
   - the serving-notice last working day;
   - hiding the current employer;
   - the career-break wording.
@@ -197,6 +197,7 @@ Existing pages are extended and new ones added where a feature needs them:
 
 ### 9.4 The anonymous profile: rules to build by
 
+- **It's for experienced candidates (EP4), never freshers.** The career stage is the one the whole site reads (`careerStage()`). Missed when it was built, and fixed on 30 Nov 2026 (§10).
 - **It hides identity from employers only.** Hidden are the name, photo, current company and contact details; their CV file can't be downloaded either. **Staff are never affected:** super admin, admin, Assisted Hiring specialists, CV specialists and any staff role always see everything.
 - **It never breaks an existing right:**
   - an employer the candidate applied to sees them, because applying is consent;
@@ -279,11 +280,41 @@ Existing pages are extended and new ones added where a feature needs them:
   - Search: an anonymous candidate is matched, and left out, only by their role, skills, education, certifications and city, never their name, headline, summary, current company or work history (`services/anonymous-search.ts`): "priya", "-infosys" or "company:infosys" can't reveal anyone. The current-company filter and its exclusion never place them, and the companies facet doesn't count them.
   - The unlock: `unlockContact` and adding to a job's pipeline refuse an anonymous candidate (409 `ANONYMOUS_CANDIDATE`) before anything is spent; staff are never held back. The employer asks to connect instead (`POST`/`DELETE /employers/candidates/:id/connect`, team permission "Unlock contacts"), with an optional job and message: nothing is spent. When the candidate accepts, the company sees them and the unlock runs as usual from the asker's plan (once: an answer is taken once); with no credits left they see who it is and unlock later. A decline spends nothing, and the company can ask again 30 days after it. Bulk unlock and bulk shortlist skip anonymous candidates and say so.
   - Asking takes a plan that unlocks contacts (as the Unlock button does). A company asks at most 50 candidates a day and has at most 200 requests waiting at once, so candidates aren't flooded. When the person who asked has left the company by the time the candidate accepts, the unlock and the news go to the company's owner instead.
-  - The candidate: Settings → Privacy → "Anonymous profile" (Premium to turn on; always able to turn off; shows the stand-in; `GET`/`PUT /candidates/me/anonymous`, audited `CANDIDATE_ANONYMOUS_SET`); `/candidate/connect-requests` ("Requests to Connect" in the sidebar with its count; `GET /candidates/me/connect-requests`, `POST …/:id/respond`, audited `CONNECT_REQUEST_RESPOND`); a dashboard notice; email, in-app and push on a request; "Preview as employer" shows the anonymous view. It never turns off by itself: a lapsed plan keeps it on, and they need the plan to turn it on again. Their data export lists the requests.
-  - The employer: an "Anonymous" badge, "Ask to connect" where Unlock was (shortlist and select wait for an answer), "Request sent" with Withdraw, "Declined"; email, in-app and push on an answer (audited `CONNECT_REQUEST_CREATE`, `_WITHDRAW`). The emails are `templates/email/connect-request.ts`, in the template viewer.
+  - The candidate: Settings → Privacy → "Anonymous profile" (Premium to turn on; always able to turn off; shows the stand-in; `GET`/`PUT /candidates/me/anonymous`, audited `CANDIDATE_ANONYMOUS_SET`); `/candidate/connect-requests` ("Requests to Connect" in the sidebar with its count; `GET /candidates/me/connect-requests`, `POST …/:id/respond`, audited `CONNECT_REQUEST_RESPOND`); a dashboard notice; email, in-app, push and WhatsApp (#74 `profile_access_request`, since 28 Nov 2026) on a request; "Preview as employer" shows the anonymous view. It never turns off by itself: a lapsed plan keeps it on, and they need the plan to turn it on again. Their data export lists the requests.
+  - The employer: an "Anonymous" badge, "Ask to connect" where Unlock was (shortlist and select wait for an answer), "Request sent" with Withdraw, "Declined"; email, in-app and push on an answer, and WhatsApp on an accept (#75 `connect_request_accepted`, since 28 Nov 2026; a decline names nobody) (audited `CONNECT_REQUEST_CREATE`, `_WITHDRAW`). The emails are `templates/email/connect-request.ts`, in the template viewer.
   - Staff: everything as always; the user page says "Anonymous to employers" (since when); the staff profile editor has the switch (no plan needed; audited `ADMIN_CANDIDATE_ANONYMOUS_SET`); the data desk has the column and the filter.
   - Tests: `anonymous-profile.test.ts` (24), `anonymous-search.test.ts` (10), and a new case in the unlock test.
 - **Findings for the owner (28 Nov 2026).**
   - The skill reader tags some ordinary words as skills (Move, Branch, LESS, Segment, Adjust, Foundation, Later, Metal…). They're kept off the stage cards (`stage-job-filters.ts` `AMBIGUOUS_SKILL_NAMES`); the reader itself wasn't changed, as that would touch every job.
   - The content drafts need a read before approval: the SAP brief is the weakest; AWS and Azure need a card even on the free tier; Power BI Desktop is Windows-only and sharing needs a paid licence; Talent Acquisition, Cold Calling, Field Sales, Procurement and Negotiation need a willing organisation; check Tally's Educational Mode date rule and GST rates; the Payroll brief asks candidates to look up current rates; CapCut was left out; "Sourcing" was read as recruitment sourcing and "Risk Management" as credit risk.
   - Before this work, the employer's followers list and its live update carried every follower's email address, which no CV unlock paid for, and its search matched emails. The owner's call (28 Nov 2026): hide it for all followers. Neither the list, the live update nor the search reads a follower's email now (`company-follow.service.ts` `listFollowers`); the search box says "Search by name or headline".
+- **The career content lists (28 Nov 2026, the owner's request).**
+  - Both tabs are paged (20 a page; 10, 20, 50 or 100), with the search, filters and page in the address, each tab under its own keys (`briefs.page`, `questions.q`).
+  - The selection row ticks this page, or "Select all N" that match the filters. Approve, Back to drafts and Archive act on them, 500 ids a request.
+  - "Approve all drafts (N)" approves, after a confirm, the drafts the search and topic match, or every draft when neither is set.
+  - A status change touches only rows not already in that status (`setCareerContentStatus`), so approving a whole list keeps who approved the approved ones, and when.
+- **WhatsApp for the requests to connect (28 Nov 2026, found in a check of every notice added since 16 Nov).**
+  - A request and its answer went by email, in the app and by push only; other candidate events of that weight (an interview invitation, a job offer) go on WhatsApp too.
+  - The candidate now also gets #74 `profile_access_request` (the company's name, a button to their requests), and the employer who asked gets #75 `connect_request_accepted` on an accept (the candidate's name, a button to the profile). A decline gets no WhatsApp: there is nothing to act on, and it names nobody.
+  - Both go through `notificationService.sendWhatsappTemplate` (a verified number, their WhatsApp setting, the inbox's opt-outs). Both templates are set up and approved in WhatsApp Manager (the owner confirmed it on 1 Dec 2026). The email and push go too.
+  - Tests: three cases in `anonymous-profile.test.ts` (27 in all).
+- **The anonymous profile is for experienced candidates (30 Nov 2026; the owner asked why freshers saw it).**
+  - **The cause:** EP4 is in section 3's list for experienced candidates, but Phase 7 checked only the plan and the site's switch, never the career stage. Every candidate saw the Settings card, the "Requests to Connect" link and the Premium offer. A fresher on Premium could turn it on, which would have hidden them from the employers they want to reach. Nobody had turned it on and there were no requests (checked on the live site, read-only), so no data needed fixing.
+  - **The rule, on the server** (`anonymous-profile.service.ts`): turning it on takes an experienced candidate by `careerStage()` (a chosen level, or their jobs until they choose). Anyone else gets 409 `EXPERIENCED_ONLY`. Staff get it too, since they can skip the plan but not the stage. The stage is checked before the plan, so a fresher is never told to buy Premium for it. A profile save can't change it (its schema has no such field).
+  - **Someone who becomes a fresher keeps it on**, because turning it off for them would show who they are. They keep the switch, can turn it off but not back on, and the card says so. Anyone with requests (waiting or answered, not withdrawn) keeps the requests page.
+  - **What each place shows** comes from `GET /candidates/me/anonymous`: `experienced`, `showSwitch` (it's on, or it's offered and they're experienced) and `showRequests` (the same, or they have requests). A new account with no profile yet gets "off, not for you", where it got a 404 before: the menus now ask on every dashboard page, and 8 of the 19 live candidates had no profile.
+    - **Menus:** the sidebar, the mobile menu and the command palette share one answer, `GET /candidates/me/menu` (`services/candidate-menu.service.ts`, `hooks/use-candidate-menu.ts`), which `buildNavFilter` requires. It also decides Interview Prep's link (below). Both links stay hidden until it loads, so nobody sees one flash by that isn't theirs. After the first time, the menus start from that account's last answer on that browser, and keep it if a new one can't be had. The palette asks only once opened, as it's on every page of the site.
+    - **Settings:** no card for a fresher, unless it's on.
+    - **The requests page:** a fresher who opens it sees who it's for and a link to their career stage. "Turn it on" shows only when Settings has the switch; before, it also led nowhere while the site had the feature off. A request is never hidden.
+    - **Premium:** "Anonymous profile for experienced candidates" on the plan (`seed-plans.ts`, and migration `20261130130000_anonymous_profile_for_experienced`, which changes only our own wording), and who it's for in the comparison, its card, its upgrade dialog and the sign-in pages. The dashboard's banner names it only for experienced candidates. On the order and plan pages, its "Turn it on in Settings" card is left out when Settings has no switch, and the Fresher toolkit and Career-move toolkit cards show only for their own stage. Until the stage is known none of the three shows; if it can't be found out, they all do.
+    - **The staff editor:** the switch is off limits for a fresher (it says why) unless it's on, and follows their career stage as soon as the profile is saved. The Career Stage settings say who it's for.
+  - **A new career stage shows at once:** everything that depends on it is cached under the profile's key (`QUERY_KEYS.CANDIDATES.PROFILE`), so saving the profile refreshes it all: the menus, the anonymous profile, Interview Prep, and the dashboard's stage, pay, alert and coach cards. Before, Interview Prep and those cards could show the old stage's content for up to 5 to 10 minutes. The dashboard's two prompts (hide from a company, last working day) don't change the stage, so they refresh only what they do change and don't run the coach again.
+  - **Tests:** `anonymous-profile.test.ts` (backend) covers the rule and what each place is told; `components/candidate/__tests__/anonymous-profile.test.tsx` (frontend) covers Settings, the requests page, the Premium cards and the staff switch; `components/layout/__tests__/candidate-menu.test.tsx` covers the three menus and what saving the profile refreshes. Not covered by a test: the dashboard banner and the migration.
+- **Interview Prep is for freshers (30 Nov 2026, found by checking every other feature by career stage).**
+  - **The cause:** like EP4, FP4 is in section 3's list for one stage, but the page and its menu link checked only the plan and the site's switch. An experienced candidate saw the link and was offered the Fresher toolkit. With it, they got first-job questions.
+  - **The rule, on the server** (`interviewPrep()` in `career-content.service.ts`): the career stage is checked before the plan. An experienced candidate gets no questions and nothing to buy (`fresher: false`), whatever plan they're on. The menu link is for freshers, while the site offers the feature (`candidateMenu()`).
+  - **The page:** an experienced candidate who opens it sees that it's for a first job, with a link to their career stage. Before the answer loads, it shows nothing that's for one stage.
+  - **The FAQ** (`candidate-interview-prep`) said Hire Adda had no interview preparation tool. In all six languages it now says freshers have one, in the Fresher toolkit.
+  - **Every other career-stage feature was checked too.** Only this one and the toolkit cards above were shown to the wrong stage.
+  - **For the owner:** all 135 interview questions and 66 project briefs were still drafts on the live site on 30 Nov 2026 (checked read-only). Until some are approved in **Super Admin → Career Stage → Content**, freshers with the toolkit see "Questions are on their way." The owner will approve them after the next deploy (1 Dec 2026).
+  - **Tests:** `candidate-menu.test.ts` (backend) checks that the menu has the link exactly when the page is for that candidate; `components/candidate/__tests__/interview-prep.test.tsx` covers the page.

@@ -121,13 +121,13 @@ const notificationTypeIcon = (type: string) => {
 const notificationTypeColor = (type: string) => {
   switch (type) {
     case 'SUCCESS':
-      return 'text-[var(--success)]';
+      return 'text-success';
     case 'WARNING':
-      return 'text-[var(--warning)]';
+      return 'text-warning';
     case 'ERROR':
-      return 'text-[var(--error)]';
+      return 'text-error';
     default:
-      return 'text-[var(--info)]';
+      return 'text-info';
   }
 };
 
@@ -289,7 +289,7 @@ export default function EmployerDashboard() {
       label: 'Total Applications',
       value: stats?.totalApplications ?? 0,
       icon: Users,
-      color: 'text-[var(--success)] bg-[var(--success-light)]',
+      color: 'text-success bg-[var(--success-light)]',
       href: ROUTES.EMPLOYER.MY_JOBS,
       deltaKey: 'applications' as const,
     },
@@ -318,7 +318,7 @@ export default function EmployerDashboard() {
       label: 'Total Jobs Posted',
       value: analytics?.summary?.totalJobsPosted ?? 0,
       icon: FileText,
-      color: 'text-[var(--info)] bg-[var(--info-light)]',
+      color: 'text-info bg-[var(--info-light)]',
       href: ROUTES.EMPLOYER.MY_JOBS,
     },
   ];
@@ -587,7 +587,7 @@ export default function EmployerDashboard() {
                               stat.deltaKey &&
                               weekDeltas[stat.deltaKey] !== undefined && (
                                 <span
-                                  className={`mt-0.5 inline-flex items-center gap-0.5 text-[10px] font-medium ${weekDeltas[stat.deltaKey] >= 0 ? 'text-[var(--success)]' : 'text-[var(--error)]'}`}
+                                  className={`mt-0.5 inline-flex items-center gap-0.5 text-[10px] font-medium ${weekDeltas[stat.deltaKey] >= 0 ? 'text-success' : 'text-error'}`}
                                 >
                                   {weekDeltas[stat.deltaKey] >= 0 ? (
                                     <ArrowUpRight className="h-3 w-3" />
@@ -629,11 +629,11 @@ export default function EmployerDashboard() {
           <Card className="border-[var(--success)]/20 bg-[var(--success-light)]/20">
             <div className="flex items-start gap-4">
               <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-[var(--success-light)]">
-                <Trophy className="h-6 w-6 text-[var(--success)]" />
+                <Trophy className="text-success h-6 w-6" />
               </div>
               <div className="min-w-0 flex-1">
                 <div className="mb-1 flex items-center gap-2">
-                  <span className="text-[10px] font-semibold tracking-wider text-[var(--success)] uppercase">
+                  <span className="text-success text-[10px] font-semibold tracking-wider uppercase">
                     Best Performing
                   </span>
                 </div>
@@ -660,7 +660,7 @@ export default function EmployerDashboard() {
                   </div>
                   <div>
                     <p className="text-xs text-[var(--text-muted)]">Hired</p>
-                    <p className="text-lg font-bold text-[var(--success)]">{topJob.hiredCount}</p>
+                    <p className="text-success text-lg font-bold">{topJob.hiredCount}</p>
                   </div>
                   <div>
                     <p className="text-xs text-[var(--text-muted)]">Conversion</p>
@@ -812,7 +812,7 @@ export default function EmployerDashboard() {
                       />
                     </div>
                     <span
-                      className={`text-sm font-medium ${isCompetitive ? 'text-[var(--success)]' : 'text-[var(--warning)]'}`}
+                      className={`text-sm font-medium ${isCompetitive ? 'text-success' : 'text-warning'}`}
                     >
                       {Math.round(ratio)}%
                     </span>
@@ -868,7 +868,7 @@ export default function EmployerDashboard() {
               <Link href={ROUTES.EMPLOYER.APPLICATIONS}>
                 <div className="group border-primary/20 bg-primary-50/20 hover:border-primary/40 flex cursor-pointer items-center gap-3 rounded-lg border p-4 transition-all hover:shadow-sm">
                   <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[var(--success-light)]">
-                    <FileText className="h-5 w-5 text-[var(--success)]" />
+                    <FileText className="text-success h-5 w-5" />
                   </div>
                   <div className="min-w-0">
                     <p className="group-hover:text-primary text-sm font-medium text-[var(--text)] transition-colors">
@@ -1086,15 +1086,15 @@ export default function EmployerDashboard() {
                         {job.applications}
                       </td>
                       <td className="py-3 text-right">
-                        <span className="font-medium text-[var(--success)]">{job.hiredCount}</span>
+                        <span className="text-success font-medium">{job.hiredCount}</span>
                       </td>
                       <td className="py-3 text-right">
                         <span
                           className={`rounded-full px-2 py-0.5 text-xs font-medium ${
                             job.conversionRate >= 10
-                              ? 'bg-[var(--success-light)] text-[var(--success)]'
+                              ? 'text-success bg-[var(--success-light)]'
                               : job.conversionRate >= 5
-                                ? 'bg-[var(--warning-light)] text-[var(--warning)]'
+                                ? 'text-warning bg-[var(--warning-light)]'
                                 : 'bg-[var(--bg-tertiary)] text-[var(--text-muted)]'
                           }`}
                         >
@@ -1135,7 +1135,7 @@ export default function EmployerDashboard() {
                 </div>
                 <div className="rounded-xl bg-[var(--bg-secondary)] p-4 text-center">
                   <div className="mx-auto mb-2 flex h-10 w-10 items-center justify-center rounded-lg bg-[var(--success-light)]">
-                    <Target className="h-5 w-5 text-[var(--success)]" />
+                    <Target className="text-success h-5 w-5" />
                   </div>
                   <p className="text-2xl font-bold text-[var(--text)]">
                     {metrics.conversions.overallHireRate}%
@@ -1144,7 +1144,7 @@ export default function EmployerDashboard() {
                 </div>
                 <div className="rounded-xl bg-[var(--bg-secondary)] p-4 text-center">
                   <div className="mx-auto mb-2 flex h-10 w-10 items-center justify-center rounded-lg bg-[var(--warning-light)]">
-                    <Zap className="h-5 w-5 text-[var(--warning)]" />
+                    <Zap className="text-warning h-5 w-5" />
                   </div>
                   <p className="text-2xl font-bold text-[var(--text)]">
                     {metrics.hiringVelocity}/mo
@@ -1233,7 +1233,7 @@ export default function EmployerDashboard() {
           <Card className="border-[var(--warning)]/20 bg-[var(--warning-light)]/20">
             <div className="flex items-start gap-3">
               <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[var(--warning-light)]">
-                <AlertTriangle className="h-5 w-5 text-[var(--warning)]" />
+                <AlertTriangle className="text-warning h-5 w-5" />
               </div>
               <div>
                 <h3 className="text-sm font-semibold text-[var(--text)]">
@@ -1375,7 +1375,7 @@ export default function EmployerDashboard() {
                   <Card className="group hover:border-primary/30 cursor-pointer transition-all hover:shadow-md">
                     <div className="flex items-center gap-3">
                       <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-[var(--success-light)]">
-                        <Users className="h-5 w-5 text-[var(--success)]" />
+                        <Users className="text-success h-5 w-5" />
                       </div>
                       <div>
                         <p className="group-hover:text-primary font-medium text-[var(--text)] transition-colors">

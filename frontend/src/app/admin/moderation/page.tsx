@@ -148,7 +148,7 @@ export default function ModerationPage() {
                         <button
                           onClick={() => removeMutation.mutate(keyword)}
                           disabled={removeMutation.isPending}
-                          className="ml-0.5 rounded-full p-0.5 transition-colors hover:bg-[var(--error-light)] hover:text-[var(--error-dark)]"
+                          className="tap-area ml-0.5 rounded-full p-0.5 transition-colors hover:bg-[var(--error-light)] hover:text-[var(--error-dark)]"
                           aria-label={`Remove "${keyword}"`}
                         >
                           <X className="h-3.5 w-3.5" />

@@ -274,7 +274,7 @@ export default function CandidateListsPage() {
                                   setListToDelete(list);
                                   setDeleteDialogOpen(true);
                                 }}
-                                className="rounded p-1 text-[var(--error)] hover:bg-[var(--bg-tertiary)]"
+                                className="text-error rounded p-1 hover:bg-[var(--bg-tertiary)]"
                                 aria-label="Delete list"
                               >
                                 <Trash2 className="h-3.5 w-3.5" />
@@ -657,7 +657,7 @@ function CreateListDialog({
         <div className="space-y-4">
           <div>
             <label className="mb-1.5 block text-sm font-medium text-[var(--text)]">
-              List Name <span className="text-[var(--error)]">*</span>
+              List Name <span className="text-error">*</span>
             </label>
             <input
               type="text"
@@ -783,7 +783,7 @@ function EditListDialog({
         <div className="space-y-4">
           <div>
             <label className="mb-1.5 block text-sm font-medium text-[var(--text)]">
-              List Name <span className="text-[var(--error)]">*</span>
+              List Name <span className="text-error">*</span>
             </label>
             <input
               type="text"

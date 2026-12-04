@@ -1,4 +1,5 @@
 import type { EmailTemplate } from '../../types/notification-templates';
+import { minutesText } from '../../utils/minutes-text';
 import {
   emailLayout,
   heading,
@@ -175,7 +176,32 @@ export const sessionReauthCode = (otp: string): EmailTemplate => ({
   text: `Your code to sign out of all your other devices on Hire Adda is: ${otp}. It expires in 10 minutes. If you didn't ask for this, ignore this email and change your password.`,
 });
 
-export const mfaRecoveryOtp = (otp: string): EmailTemplate => ({
+/**
+ * Confirming it's them before a mobile number is added to the account or
+ * changed (reauth.service.ts). Sent only to an account with no password and no
+ * two-factor: a verified number can reset the password by text, so adding one
+ * takes the same proof as any other way into the account.
+ */
+export const mobileNumberReauthCode = (otp: string): EmailTemplate => ({
+  subject: 'Your code to add or change your mobile number — Hire Adda',
+  html: emailLayout(
+    `
+        ${iconCircle('&#128274;', BRAND.warningLight)}
+        ${heading('Confirm it’s you')}
+        ${subtitle('Use this code to add or change the mobile number on your Hire Adda account.')}
+        ${otpBlock(otp)}
+        ${warningBox('This code expires in <strong>10 minutes</strong>. If you didn’t ask to add or change a mobile number, ignore this email: nothing changes without this code. Then sign out of your other devices in <strong>Settings → Security</strong>.')}
+        ${divider()}
+        ${smallText('Never share this code with anyone. Hire Adda will never ask you for it.')}
+        ${signature()}
+    `,
+    'Your code to add or change the mobile number on your Hire Adda account.'
+  ),
+  text: `Your code to add or change the mobile number on your Hire Adda account is: ${otp}. It expires in 10 minutes. If you didn't ask for this, ignore this email (nothing changes without this code) and sign out of your other devices in Settings, Security.`,
+});
+
+/** `minutes`: how long this code lasts */
+export const mfaRecoveryOtp = (otp: string, minutes: number): EmailTemplate => ({
   subject: 'MFA Recovery Code — Hire Adda',
   html: emailLayout(
     `
@@ -183,7 +209,7 @@ export const mfaRecoveryOtp = (otp: string): EmailTemplate => ({
         ${heading('MFA Recovery Code')}
         ${subtitle('Use this code to disable two-factor authentication and regain access to your account.')}
         ${otpBlock(otp)}
-        ${dangerBox('This code expires in <strong>15 minutes</strong>. If you did not request this, your account credentials may be compromised — <strong>change your password immediately</strong>.')}
+        ${dangerBox(`This code expires in <strong>${minutesText(minutes)}</strong>. If you did not request this, your account credentials may be compromised — <strong>change your password immediately</strong>.`)}
         ${paragraph('After using this code, two-factor authentication will be <strong>removed</strong> from your account. We strongly recommend re-enabling 2FA once you regain access.')}
         ${divider()}
         ${smallText('Never share this code with anyone. Hire Adda will never ask for your recovery code.')}
@@ -191,5 +217,5 @@ export const mfaRecoveryOtp = (otp: string): EmailTemplate => ({
     `,
     'Your MFA recovery code for Hire Adda.'
   ),
-  text: `Your MFA recovery code is: ${otp}. This code expires in 15 minutes. Use it to disable two-factor authentication and regain access. If you didn't request this, change your password immediately.`,
+  text: `Your MFA recovery code is: ${otp}. This code expires in ${minutesText(minutes)}. Use it to disable two-factor authentication and regain access. If you didn't request this, change your password immediately.`,
 });

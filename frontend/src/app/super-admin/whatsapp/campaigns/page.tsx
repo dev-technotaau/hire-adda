@@ -201,7 +201,7 @@ export default function SuperAdminWhatsappCampaignsPage() {
               running right now. */}
           {!isLoading && isError && (
             <div className="p-8 text-center">
-              <p className="text-sm text-[var(--error)]">Could not load campaigns.</p>
+              <p className="text-error text-sm">Could not load campaigns.</p>
               <Button variant="outline" size="sm" className="mt-3" onClick={() => void refetch()}>
                 Retry
               </Button>
@@ -285,7 +285,7 @@ export default function SuperAdminWhatsappCampaignsPage() {
                       onClick={() => void confirmRemove(c)}
                       disabled={removeMut.isPending}
                       aria-label={c.status === 'DRAFT' ? `Delete ${c.name}` : `Archive ${c.name}`}
-                      className="rounded-md p-2 text-[var(--text-muted)] hover:bg-[var(--bg)] hover:text-[var(--error)] disabled:opacity-40"
+                      className="hover:text-error rounded-md p-2 text-[var(--text-muted)] hover:bg-[var(--bg)] disabled:opacity-40"
                     >
                       {c.status === 'DRAFT' ? (
                         <Trash2 className="h-4 w-4" />

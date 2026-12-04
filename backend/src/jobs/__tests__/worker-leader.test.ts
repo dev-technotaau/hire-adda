@@ -86,6 +86,7 @@ const factories: Record<string, jest.Mock> = {
   createPaymentStatusPollWorker: jest.fn(spawn),
   createFollowerNotifyWorker: jest.fn(spawn),
   createReviewAggregateWorker: jest.fn(spawn),
+  createCommunityWorker: jest.fn(spawn),
 };
 jest.mock('../email.worker', () => ({ createEmailWorker: factories.createEmailWorker }));
 jest.mock('../sms.worker', () => ({ createSmsWorker: factories.createSmsWorker }));
@@ -151,6 +152,9 @@ jest.mock('../follower-notify.worker', () => ({
 }));
 jest.mock('../review-aggregate.worker', () => ({
   createReviewAggregateWorker: factories.createReviewAggregateWorker,
+}));
+jest.mock('../community.worker', () => ({
+  createCommunityWorker: factories.createCommunityWorker,
 }));
 
 const pollers = {
@@ -218,6 +222,7 @@ const queues: Record<string, ReturnType<typeof fakeQueue>> = {
   bigqueryBillingQueue: fakeQueue('bigquery-billing-sync'),
   paymentStatusPollQueue: fakeQueue('payment-status-poll'),
   reviewAggregateQueue: fakeQueue('review-aggregate.queue'),
+  communityQueue: fakeQueue('community-queue'),
 };
 jest.mock('../email.queue', () => ({ emailQueue: queues.emailQueue }));
 jest.mock('../sms.queue', () => ({ smsQueue: queues.smsQueue }));
@@ -262,13 +267,14 @@ jest.mock('../payment-status-poll.queue', () => ({
 jest.mock('../review-aggregate.queue', () => ({
   reviewAggregateQueue: queues.reviewAggregateQueue,
 }));
+jest.mock('../community.queue', () => ({ communityQueue: queues.communityQueue }));
 jest.mock('../../ingest/queues', () => ({ ALL_INGEST_QUEUES: [] }));
 
 const LOCK_KEY = 'ha:worker-leader';
 const LOCK_TTL = 30;
 const RENEW_INTERVAL = 10_000;
 const MONITOR_INTERVAL = 5_000;
-const WORKER_COUNT = 27;
+const WORKER_COUNT = 28;
 
 import type { workerLeader as WorkerLeader } from '../worker-leader';
 

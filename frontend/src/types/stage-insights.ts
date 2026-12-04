@@ -159,7 +159,9 @@ export interface InterviewQuestion {
 export interface InterviewPrep {
   /** Switched on (super admin Settings) */
   enabled: boolean;
-  /** Without the fresher toolkit */
+  /** It's for a first job: false for an experienced candidate, and nothing else is filled */
+  fresher: boolean;
+  /** A fresher without the fresher toolkit */
   locked: boolean;
   /** Their role family, from the role they want */
   family: string | null;

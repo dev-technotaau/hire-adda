@@ -19,7 +19,8 @@ const e164Phone = z
  */
 export const createAdminSchema = z.object({
   body: z.object({
-    email: z.string().email('Invalid email'),
+    // In lower case, as sign-up keeps it and sign-in looks it up
+    email: z.string().trim().email('Invalid email').toLowerCase(),
     password: z.string().min(8).max(128),
     firstName: z.string().min(1).max(50),
     lastName: z.string().min(1).max(50),
@@ -57,7 +58,7 @@ export const updateConfigSchema = z.object({
 export const createUserSchema = z.object({
   body: z
     .object({
-      email: z.string().email('Invalid email'),
+      email: z.string().trim().email('Invalid email').toLowerCase(),
       password: z.string().min(8).max(128),
       firstName: z.string().min(1).max(50),
       lastName: z.string().min(1).max(50),
@@ -98,7 +99,7 @@ export const updateUserProfileSchema = z.object({
   body: z.object({
     firstName: z.string().min(1).max(50).optional(),
     lastName: z.string().min(1).max(50).optional(),
-    email: z.string().email('Invalid email').optional(),
+    email: z.string().trim().email('Invalid email').toLowerCase().optional(),
     mobileNumber: e164Phone.nullable().optional(),
     whatsappNumber: e164Phone.nullable().optional(),
     isMobileVerified: z.boolean().optional(),

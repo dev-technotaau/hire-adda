@@ -15,19 +15,19 @@ export const SATISFACTION_OPTIONS: Array<{
     value: 'SATISFIED',
     label: 'Satisfied',
     icon: Smile,
-    tone: 'text-[var(--success)] border-[var(--success)] bg-[var(--success-light)]',
+    tone: 'text-success border-[var(--success)] bg-[var(--success-light)]',
   },
   {
     value: 'NEUTRAL',
     label: 'Okay',
     icon: Meh,
-    tone: 'text-[var(--warning)] border-[var(--warning)] bg-[var(--warning-light)]',
+    tone: 'text-warning border-[var(--warning)] bg-[var(--warning-light)]',
   },
   {
     value: 'NOT_SATISFIED',
     label: 'Not satisfied',
     icon: Frown,
-    tone: 'text-[var(--error)] border-[var(--error)] bg-[var(--error-light)]',
+    tone: 'text-error border-[var(--error)] bg-[var(--error-light)]',
   },
 ];
 

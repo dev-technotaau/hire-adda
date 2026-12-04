@@ -22,5 +22,5 @@ export const EMAIL_RECIPIENT_STATUS_STYLE: Record<EmailCampaignRecipientStatus, 
   BOUNCED: 'bg-red-100 text-red-700',
   COMPLAINED: 'bg-red-100 text-red-700',
   FAILED: 'bg-red-100 text-red-700',
-  SKIPPED: 'bg-gray-100 text-gray-500',
+  SKIPPED: 'bg-gray-100 text-gray-600',
 };

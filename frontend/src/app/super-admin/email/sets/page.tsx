@@ -52,7 +52,7 @@ const STATUS_STYLE: Record<string, string> = {
   UNSUBSCRIBED: 'bg-gray-100 text-gray-600',
   PENDING: 'bg-amber-100 text-amber-700',
   CLEANED: 'bg-red-100 text-red-700',
-  UNKNOWN: 'bg-gray-100 text-gray-500',
+  UNKNOWN: 'bg-gray-100 text-gray-600',
 };
 
 const SUBSCRIBE_STATUSES: EmailSubscribeStatus[] = [

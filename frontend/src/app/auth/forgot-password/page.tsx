@@ -131,6 +131,8 @@ export default function ForgotPasswordPage() {
     try {
       await authService.resetPassword({
         token: otp,
+        // Whose code it is: a code alone doesn't say
+        email: submittedEmail,
         password: newPassword,
         confirmPassword,
       });

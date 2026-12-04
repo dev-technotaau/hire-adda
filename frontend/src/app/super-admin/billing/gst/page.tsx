@@ -2,8 +2,9 @@
 
 import { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, Check, Download, FileSpreadsheet, Inbox, X } from 'lucide-react';
+import { AlertTriangle, Check, Download, FileSpreadsheet, Inbox, X, Landmark } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import PageHeader from '@/components/layout/PageHeader';
 import Card from '@/components/ui/Card';
 import Select from '@/components/ui/Select';
 import Tabs from '@/components/ui/Tabs';
@@ -72,15 +73,21 @@ export default function SuperAdminGstPage() {
   const [tab, setTab] = useUrlParam<Tab>('tab', 'return', TABS);
   return (
     <DashboardLayout requiredRole={ROLE} requiredPermission={PERM.BILLING_INVOICES_VIEW}>
-      <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6">
+      <div className="space-y-6">
         <BillingNav active="gst" />
-        <h1 className="mt-6 text-3xl font-bold text-[var(--text)]">GST</h1>
-        <p className="mt-1 max-w-3xl text-sm text-[var(--text-muted)]">
-          The month&apos;s return prepared from our invoices and credit notes, and customers&apos;
-          requests to re-issue an invoice with their GSTIN so they can claim input tax credit.
-        </p>
+        <PageHeader
+          variant="admin"
+          icon={Landmark}
+          title="GST"
+          description={
+            <>
+              The month&apos;s return prepared from our invoices and credit notes, and
+              customers&apos; requests to re-issue an invoice with their GSTIN so they can claim
+              input tax credit.
+            </>
+          }
+        />
         <Tabs
-          className="mt-6"
           tabs={[
             { key: 'return', label: 'Monthly return (GSTR-1)' },
             { key: 'requests', label: 'GST invoice requests' },
@@ -89,7 +96,7 @@ export default function SuperAdminGstPage() {
           onChange={(key) => setTab(key as Tab)}
           variant="underline"
         />
-        <div className="mt-6">{tab === 'return' ? <ReturnTab /> : <RequestsTab />}</div>
+        <div>{tab === 'return' ? <ReturnTab /> : <RequestsTab />}</div>
       </div>
     </DashboardLayout>
   );
@@ -305,7 +312,7 @@ function ReturnTab() {
       )}
       {isError && (
         <Card padding="lg">
-          <p className="text-sm text-[var(--error)]">
+          <p className="text-error text-sm">
             {(error as Error)?.message ?? 'Could not build the return'}
           </p>
         </Card>
@@ -707,7 +714,7 @@ function RequestsTab() {
       )}
       {isError && (
         <Card padding="lg">
-          <p className="text-sm text-[var(--error)]">
+          <p className="text-error text-sm">
             {(error as Error)?.message ?? 'Could not load the requests'}
           </p>
         </Card>

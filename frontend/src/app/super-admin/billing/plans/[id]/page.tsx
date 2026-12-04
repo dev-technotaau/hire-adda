@@ -3,8 +3,9 @@
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
-import { ArrowLeft, Edit3, CheckCircle2, Archive, Eye, EyeOff, Tag, Star } from 'lucide-react';
+import { Edit3, CheckCircle2, Archive, Eye, EyeOff, Tag, Star } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import PageHeader from '@/components/layout/PageHeader';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Spinner from '@/components/ui/Spinner';
@@ -189,7 +190,7 @@ export default function SuperAdminPlanDetailPage() {
         requiredRole={['ADMIN', 'SUPER_ADMIN']}
         requiredPermission="billing.plans.view"
       >
-        <div className="mx-auto max-w-5xl space-y-4 px-4 py-8">
+        <div className="space-y-6">
           <BillingNav active="plans" />
           <Card padding="lg">
             <p className="text-sm text-red-600">{error ?? 'Plan not found.'}</p>
@@ -210,22 +211,16 @@ export default function SuperAdminPlanDetailPage() {
       requiredRole={['ADMIN', 'SUPER_ADMIN']}
       requiredPermission="billing.plans.view"
     >
-      <div className="mx-auto max-w-5xl space-y-6 px-4 py-8 sm:px-6">
+      <div className="space-y-6">
         <BillingNav active="plans" />
 
-        <Link
-          href={listHref}
-          className="inline-flex items-center gap-1.5 text-sm text-[var(--text-secondary)] hover:text-[var(--text)]"
-        >
-          <ArrowLeft size={14} /> All plans
-        </Link>
-
-        <header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-3">
-              <h1 className="truncate text-2xl font-bold text-[var(--text)] sm:text-3xl">
-                {plan.name}
-              </h1>
+        <PageHeader
+          variant="admin"
+          icon={Tag}
+          back={{ href: '/super-admin/billing/plans', label: 'All plans' }}
+          title={<>{plan.name}</>}
+          badge={
+            <>
               <StatusBadge status={plan.status} pretty />
               {plan.isPublic ? (
                 <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-800">
@@ -241,30 +236,35 @@ export default function SuperAdminPlanDetailPage() {
                   <Star size={12} /> Featured
                 </span>
               ) : null}
-            </div>
-            <p className="mt-1 text-sm text-[var(--text-secondary)]">
+            </>
+          }
+          description={
+            <>
               <code className="font-mono">{plan.code}</code> · slug <code>{plan.slug}</code>
-            </p>
-          </div>
-
-          <div className="flex flex-wrap gap-2">
-            <Link href={`/super-admin/billing/plans/${plan.id}/edit`}>
-              <Button variant="outline">
-                <Edit3 size={14} /> Edit
-              </Button>
-            </Link>
-            {plan.status === 'DRAFT' ? (
-              <Button variant="primary" onClick={() => setDialog('publish')}>
-                <CheckCircle2 size={14} /> Publish
-              </Button>
-            ) : null}
-            {plan.status !== 'ARCHIVED' ? (
-              <Button variant="destructive" onClick={() => setDialog('archive')}>
-                <Archive size={14} /> Archive
-              </Button>
-            ) : null}
-          </div>
-        </header>
+            </>
+          }
+          actions={
+            <>
+              <div className="flex flex-wrap gap-2">
+                <Link href={`/super-admin/billing/plans/${plan.id}/edit`}>
+                  <Button variant="outline">
+                    <Edit3 size={14} /> Edit
+                  </Button>
+                </Link>
+                {plan.status === 'DRAFT' ? (
+                  <Button variant="primary" onClick={() => setDialog('publish')}>
+                    <CheckCircle2 size={14} /> Publish
+                  </Button>
+                ) : null}
+                {plan.status !== 'ARCHIVED' ? (
+                  <Button variant="destructive" onClick={() => setDialog('archive')}>
+                    <Archive size={14} /> Archive
+                  </Button>
+                ) : null}
+              </div>
+            </>
+          }
+        />
 
         {actionMsg ? (
           <div className="rounded-lg border-l-4 border-blue-500 bg-blue-50 p-3 text-sm text-blue-900 dark:bg-blue-900/20 dark:text-blue-200">

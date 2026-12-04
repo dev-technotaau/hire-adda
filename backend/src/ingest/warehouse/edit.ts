@@ -20,6 +20,7 @@ import { fieldPolicySchema } from '../policy/field-policy';
 import { loadSource, policiesFor } from '../runner/context';
 import { normalisedOf } from './actions';
 import { resyncJobs } from '../search-resync';
+import { cleanBenefitItems } from '../../services/benefits-catalog';
 import type { RawJob, RawJobFields } from '../types';
 
 /**
@@ -91,6 +92,11 @@ export async function editRecord(
     const data: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(values)) {
       data[k] = k === 'expiresAt' && v ? new Date(String(v)) : v;
+      // What the job offers, as the catalogue keeps it (none: a database NULL)
+      if (k === 'benefitItems') {
+        const items = cleanBenefitItems(v, { forJob: true });
+        data[k] = items.length ? (items as unknown as Prisma.InputJsonValue) : Prisma.DbNull;
+      }
     }
     if ('type' in values) data.jobTypeKnown = true;
     if ('experienceMin' in values) data.experienceKnown = true;

@@ -85,18 +85,18 @@ export default function SuperAdminWebhooksPage() {
         {o && (
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
             <Stat label="Webhook URLs" value={o.endpoints.total} />
-            <Stat label="Active" value={o.endpoints.active} tone="text-[var(--success)]" />
+            <Stat label="Active" value={o.endpoints.active} tone="text-success" />
             <Stat label="Failing" value={o.endpoints.failing} tone="text-[var(--warning-dark)]" />
             <Stat
               label="Switched off"
               value={o.endpoints.autoDisabled + o.endpoints.staffDisabled}
-              tone="text-[var(--error)]"
+              tone="text-error"
             />
             <Stat label="Delivered (24 h)" value={o.deliveries24h.succeeded} />
             <Stat
               label="Failed (24 h)"
               value={o.deliveries24h.failed}
-              tone={o.deliveries24h.failed ? 'text-[var(--error)]' : undefined}
+              tone={o.deliveries24h.failed ? 'text-error' : undefined}
             />
           </div>
         )}

@@ -20,13 +20,13 @@ export default function CandidateVerificationsCard({
   return (
     <Card>
       <div className="mb-3 flex items-center gap-2">
-        <ShieldCheck className="h-5 w-5 text-[var(--success)]" />
+        <ShieldCheck className="text-success h-5 w-5" />
         <h2 className="text-base font-semibold text-[var(--text)]">Verified by Hire Adda</h2>
       </div>
       <ul className="space-y-3 text-sm">
         {idVerified && (
           <li className="flex items-start gap-2.5">
-            <Fingerprint className="mt-0.5 h-4 w-4 shrink-0 text-[var(--success)]" />
+            <Fingerprint className="text-success mt-0.5 h-4 w-4 shrink-0" />
             <div className="min-w-0">
               <p className="font-medium text-[var(--text)]">ID verified</p>
               <p className="text-xs text-[var(--text-muted)]">
@@ -39,7 +39,7 @@ export default function CandidateVerificationsCard({
           const details = [e.designation, employmentPeriod(e)].filter(Boolean).join(' · ');
           return (
             <li key={i} className="flex items-start gap-2.5">
-              <Briefcase className="mt-0.5 h-4 w-4 shrink-0 text-[var(--success)]" />
+              <Briefcase className="text-success mt-0.5 h-4 w-4 shrink-0" />
               <div className="min-w-0">
                 <p className="font-medium break-words text-[var(--text)]">
                   {e.companyName ? `Worked at ${e.companyName}` : 'Past job verified'}

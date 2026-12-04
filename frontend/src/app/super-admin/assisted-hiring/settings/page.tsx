@@ -22,12 +22,21 @@ import { SA_ASSISTED_KEY } from '@/hooks/use-assisted-hiring';
 import { usePermissions } from '@/hooks/use-permissions';
 import { PERM } from '@/constants/permissions';
 import { ROUTES } from '@/constants/routes';
+import {
+  DEFAULT_PROFILE_RULE,
+  LEVELS,
+  LEVEL_LABEL,
+  suggestedProfiles,
+  type AssistedHiringLevel,
+  type ProfileRule,
+} from '@/constants/assisted-hiring-roles';
 
 /**
  * Assisted Hiring settings (SystemConfig "assisted_hiring.settings"): the
  * service levels the queue is measured against, what the 15-minute sweep does
- * on its own, how profiles are delivered, and how far validity stretches.
- * Changes apply within 30 seconds.
+ * on its own, how many candidates a role gets by its level (30 Nov 2026), how
+ * profiles are delivered, and how far validity stretches. Changes apply
+ * within 30 seconds; the quote form shows the new numbers on its next load.
  */
 
 const SETTINGS_KEY = [...SA_ASSISTED_KEY, 'settings'] as const;
@@ -104,8 +113,59 @@ function NumberField({
   );
 }
 
+type LevelDraft = { perVacancy: string; min: string };
+type ByLevel<T> = Record<AssistedHiringLevel, T>;
+
+/** The same for each level */
+const byLevel = <T,>(of: (level: AssistedHiringLevel) => T) =>
+  Object.fromEntries(LEVELS.map((level) => [level, of(level)])) as ByLevel<T>;
+
+/** One of a level's two numbers: labelled on a phone, under its column's heading otherwise */
+function LevelNumber({
+  label,
+  row,
+  value,
+  onChange,
+  max,
+  disabled,
+}: {
+  label: string;
+  /** The level it is for */
+  row: string;
+  value: string;
+  onChange: (v: string) => void;
+  max: number;
+  disabled: boolean;
+}) {
+  const bad = intIn(value, 1, max) === null;
+  return (
+    <label className="block">
+      <span className="mb-1 block text-xs text-[var(--text-secondary)] sm:sr-only">
+        {label}
+        <span className="sr-only">, {row}</span>
+      </span>
+      <input
+        className={cn(inputCls, bad && 'border-red-400')}
+        type="number"
+        min={1}
+        max={max}
+        value={value}
+        disabled={disabled}
+        onChange={(e) => onChange(e.target.value)}
+      />
+      {bad && <span className="mt-1 block text-xs text-red-600">A whole number, 1 to {max}</span>}
+    </label>
+  );
+}
+
 function SettingsForm({ initial, canEdit }: { initial: AssistedSettings; canEdit: boolean }) {
   const qc = useQueryClient();
+  const [levels, setLevels] = useState<ByLevel<LevelDraft>>(() =>
+    byLevel((level) => {
+      const own = (initial.delivery.byLevel ?? DEFAULT_PROFILE_RULE.byLevel)[level];
+      return { perVacancy: String(own.perVacancy), min: String(own.min) };
+    }),
+  );
   const [f, setF] = useState({
     claimWithinHours: String(initial.sla.claimWithinHours),
     callWithinHours: String(initial.sla.callWithinHours),
@@ -115,7 +175,7 @@ function SettingsForm({ initial, canEdit }: { initial: AssistedSettings; canEdit
     briefNudgeHours: String(initial.automation.briefNudgeHours),
     autoCompleteAfterDays: String(initial.automation.autoCompleteAfterDays),
     maxProfiles: String(initial.delivery.maxProfiles),
-    // Candidates per role (27 Nov 2026)
+    // Candidates for a role with no level, and the most for any (27 Nov 2026)
     profilesPerVacancy: String(initial.delivery.profilesPerVacancy ?? 3),
     minProfilesPerRole: String(initial.delivery.minProfilesPerRole ?? 5),
     maxProfilesPerRole: String(initial.delivery.maxProfilesPerRole ?? 60),
@@ -143,6 +203,10 @@ function SettingsForm({ initial, canEdit }: { initial: AssistedSettings; canEdit
       },
       delivery: {
         maxProfiles: intIn(f.maxProfiles, 1, 20),
+        byLevel: byLevel((level) => ({
+          perVacancy: intIn(levels[level].perVacancy, 1, 10),
+          min: intIn(levels[level].min, 1, 20),
+        })),
         profilesPerVacancy: intIn(f.profilesPerVacancy, 1, 10),
         minProfilesPerRole: intIn(f.minProfilesPerRole, 1, 20),
         maxProfilesPerRole: intIn(f.maxProfilesPerRole, 1, 200),
@@ -158,6 +222,7 @@ function SettingsForm({ initial, canEdit }: { initial: AssistedSettings; canEdit
       next.automation.briefNudgeHours,
       next.automation.autoCompleteAfterDays,
       next.delivery.maxProfiles,
+      ...Object.values(next.delivery.byLevel).flatMap((own) => [own.perVacancy, own.min]),
       next.delivery.profilesPerVacancy,
       next.delivery.minProfilesPerRole,
       next.delivery.maxProfilesPerRole,
@@ -165,8 +230,13 @@ function SettingsForm({ initial, canEdit }: { initial: AssistedSettings; canEdit
       next.defaults.validityDays,
     ];
     if (numbers.some((n) => n === null)) return showToast.error('Fix the highlighted numbers');
-    if ((next.delivery.minProfilesPerRole ?? 0) > (next.delivery.maxProfilesPerRole ?? 0)) {
-      return showToast.error('The fewest candidates per role must not be more than the most');
+    const most = next.delivery.maxProfilesPerRole ?? 0;
+    const least = [
+      ...Object.values(next.delivery.byLevel).map((own) => own.min),
+      next.delivery.minProfilesPerRole,
+    ];
+    if (least.some((n) => (n ?? 0) > most)) {
+      return showToast.error('"At least" must not be more than the most for any role');
     }
     setSaving(true);
     try {
@@ -182,6 +252,46 @@ function SettingsForm({ initial, canEdit }: { initial: AssistedSettings; canEdit
   };
 
   const disabled = !canEdit;
+
+  // Each level's pair (and the one for a role without a level), with what it
+  // gives as typed; nothing while a number is out of range
+  const mostPerRole = intIn(f.maxProfilesPerRole, 1, 200);
+  const candidateRows = [
+    ...LEVELS.map((level) => ({
+      key: level as string,
+      label: LEVEL_LABEL[level],
+      ...levels[level],
+      change: (patch: Partial<LevelDraft>) =>
+        setLevels((prev) => ({ ...prev, [level]: { ...prev[level], ...patch } })),
+    })),
+    {
+      key: 'none',
+      label: 'No level set',
+      perVacancy: f.profilesPerVacancy,
+      min: f.minProfilesPerRole,
+      change: (patch: Partial<LevelDraft>) => {
+        if (patch.perVacancy !== undefined) set('profilesPerVacancy', patch.perVacancy);
+        if (patch.min !== undefined) set('minProfilesPerRole', patch.min);
+      },
+    },
+  ].map((row) => {
+    const perVacancy = intIn(row.perVacancy, 1, 10);
+    const min = intIn(row.min, 1, 20);
+    const rule: ProfileRule | null =
+      perVacancy && min && mostPerRole ? { perVacancy, min, max: mostPerRole } : null;
+    return {
+      ...row,
+      gives: rule
+        ? [1, 2, 5]
+            .map(
+              (vacancies) =>
+                `${vacancies === 1 ? '1 vacancy' : vacancies}: ${suggestedProfiles({ vacancies }, rule)}`,
+            )
+            .join(' · ')
+        : '',
+    };
+  });
+
   return (
     <div className="space-y-5">
       {!canEdit && (
@@ -273,32 +383,56 @@ function SettingsForm({ initial, canEdit }: { initial: AssistedSettings; canEdit
 
       <Section
         title="Candidates per role"
-        description="What an offer suggests for each role: so many per vacancy, never fewer than the least nor more than the most (staff can change it on the offer, up to the most). A role then holds up to twice what it promised, for the company's one ask for more."
+        description="How many an offer suggests for a role, by its level: so many per vacancy, and never fewer than the least. The quote form shows employers the same number. Staff can change it on an offer, up to the most for any role. A role then holds up to twice what it promised, for the company's one ask for more. Offers already sent and requests already open keep their numbers."
       >
-        <div className="grid gap-4 sm:grid-cols-3">
-          <NumberField
-            label="Per vacancy"
-            hint="One vacancy at 3: 5 (the least); ten: 30."
-            value={f.profilesPerVacancy}
-            onChange={(v) => set('profilesPerVacancy', v)}
-            min={1}
-            max={10}
-            unit="candidates"
-            disabled={disabled}
-          />
-          <NumberField
-            label="At least"
-            hint="For any role."
-            value={f.minProfilesPerRole}
-            onChange={(v) => set('minProfilesPerRole', v)}
-            min={1}
-            max={20}
-            unit="candidates"
-            disabled={disabled}
-          />
+        <div className="space-y-4 sm:space-y-2">
+          <div
+            aria-hidden="true"
+            className="hidden gap-3 text-xs font-medium text-[var(--text-secondary)] sm:grid sm:grid-cols-[1fr_7rem_7rem_1.4fr]"
+          >
+            <span>Level</span>
+            <span>Per vacancy</span>
+            <span>At least</span>
+            <span>Candidates it gives</span>
+          </div>
+          {candidateRows.map((row) => (
+            <div
+              key={row.key}
+              className="grid grid-cols-2 gap-x-3 gap-y-1 sm:grid-cols-[1fr_7rem_7rem_1.4fr] sm:items-center"
+            >
+              <p className="col-span-2 text-sm font-medium text-[var(--text)] sm:col-span-1">
+                {row.label}
+              </p>
+              <LevelNumber
+                label="Per vacancy"
+                row={row.label}
+                value={row.perVacancy}
+                onChange={(perVacancy) => row.change({ perVacancy })}
+                max={10}
+                disabled={disabled}
+              />
+              <LevelNumber
+                label="At least"
+                row={row.label}
+                value={row.min}
+                onChange={(min) => row.change({ min })}
+                max={20}
+                disabled={disabled}
+              />
+              <p className="col-span-2 text-xs text-[var(--text-muted)] sm:col-span-1">
+                {row.gives}
+              </p>
+            </div>
+          ))}
+          <p className="text-xs text-[var(--text-muted)]">
+            A role without a level takes the one its CTC band suggests. &quot;No level set&quot; is
+            for a role with neither.
+          </p>
+        </div>
+        <div className="mt-4 grid gap-4 sm:grid-cols-3">
           <NumberField
             label="At most"
-            hint="For any role, on any offer."
+            hint="For any role, at any level, on any offer."
             value={f.maxProfilesPerRole}
             onChange={(v) => set('maxProfilesPerRole', v)}
             min={1}
@@ -306,8 +440,6 @@ function SettingsForm({ initial, canEdit }: { initial: AssistedSettings; canEdit
             unit="candidates"
             disabled={disabled}
           />
-        </div>
-        <div className="mt-4 grid gap-4 sm:grid-cols-3">
           <NumberField
             label="Service runs"
             hint="An offer's suggestion, and a request the team opens."

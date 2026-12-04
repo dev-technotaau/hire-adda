@@ -33,6 +33,10 @@ export const API = {
     CHANGE_MOBILE_INITIATE: '/auth/change-mobile/initiate',
     CHANGE_MOBILE_CONFIRM: '/auth/change-mobile/confirm',
     CHANGE_MOBILE_RESEND_OTP: '/auth/change-mobile/resend-otp',
+    /** The code an account with no password and no two-factor confirms it's them with */
+    CHANGE_MOBILE_EMAIL_CODE: '/auth/change-mobile/email-code',
+    /** What the dashboard banner asks for: a mobile number to add or verify, or WhatsApp */
+    CONTACT_REMINDERS: '/auth/me/contact-reminders',
     FIREBASE_LOGIN: '/auth/firebase-login',
     GOOGLE: '/auth/google',
     LINKEDIN: '/auth/linkedin',
@@ -54,6 +58,8 @@ export const API = {
     STAGE_ALERTS: '/candidates/me/stage-alerts',
     /** Pay for their role and level (F5, H4) */
     PAY_INSIGHTS: '/candidates/me/pay-insights',
+    /** The links their menus show only for some candidates */
+    MENU: '/candidates/me/menu',
     /** The fresher toolkit's content (FP2, FP4) */
     INTERVIEW_PREP: '/candidates/me/interview-prep',
     PROJECT_BRIEFS: '/candidates/me/project-briefs',
@@ -883,6 +889,9 @@ export const API = {
     SUGGEST_ROLES_FOR_TITLE: '/search/suggest/roles-for-title',
     SUGGEST_GROUPS: '/search/suggest/groups',
     SUGGEST_LOCATIONS: '/search/suggest/locations',
+    // The place search's suggestions, and picked places' names (backend services/places)
+    SUGGEST_PLACES: '/search/suggest/places',
+    PLACES: '/search/places',
     SUGGEST_COMPANIES: '/search/suggest/companies',
     SUGGEST_TITLES: '/search/suggest/titles',
     DID_YOU_MEAN: '/search/did-you-mean',

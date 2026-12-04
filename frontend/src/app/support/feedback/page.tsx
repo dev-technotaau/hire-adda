@@ -82,7 +82,7 @@ function Feedback() {
   if (saved) {
     return (
       <Card className="mx-auto max-w-lg text-center">
-        <CheckCircle2 className="mx-auto h-10 w-10 text-[var(--success)]" />
+        <CheckCircle2 className="text-success mx-auto h-10 w-10" />
         <h1 className="mt-3 text-xl font-semibold text-[var(--text)]">Thank you</h1>
         <p className="mt-2 text-sm text-[var(--text-secondary)]">
           {rating === 'NOT_SATISFIED'

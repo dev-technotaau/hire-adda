@@ -28,6 +28,8 @@ interface ServerAutoSuggestProps {
   /** The contextual suggestions are still being fetched */
   contextualLoading?: boolean;
   // All AutoSuggest props except `suggestions`, `isLoading`, `onInputChange`
+  /** When something has to find the field (useFieldId) */
+  id?: string;
   label?: string;
   placeholder?: string;
   error?: string;

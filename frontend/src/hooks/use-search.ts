@@ -3,11 +3,14 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { searchService } from '@/services/search.service';
 import { useAuthStore } from '@/store/auth.store';
+import type { PlaceScope } from '@/types/search';
 
 const KEYS = {
   AUTOCOMPLETE: (q: string, type: string) => ['search', 'autocomplete', q, type],
   SUGGEST_SKILLS: (q: string) => ['search', 'suggest', 'skills', q],
   SUGGEST_LOCATIONS: (q: string) => ['search', 'suggest', 'locations', q],
+  SUGGEST_PLACES: (q: string, scope: PlaceScope) => ['search', 'suggest', 'places', scope, q],
+  PLACE_LABELS: (ids: string) => ['search', 'places', ids],
   SUGGEST_COMPANIES: (q: string) => ['search', 'suggest', 'companies', q],
   SUGGEST_TITLES: (q: string) => ['search', 'suggest', 'titles', q],
   DID_YOU_MEAN: (q: string, index: string) => ['search', 'did-you-mean', q, index],
@@ -46,6 +49,33 @@ export function useSuggestLocations(query: string) {
     queryFn: () => searchService.suggestLocations(query),
     enabled: query.length >= 2,
     staleTime: 60 * 1000,
+  });
+}
+
+/**
+ * The place search's suggestions for what's typed (backend services/places),
+ * counted in the search the box is for. The last answer stays while the next
+ * loads, so the list doesn't flash empty on every letter.
+ */
+export function usePlaceSuggestions(query: string, scope: PlaceScope) {
+  const q = query.trim();
+  return useQuery({
+    queryKey: KEYS.SUGGEST_PLACES(q, scope),
+    queryFn: () => searchService.suggestPlaces(q, scope),
+    enabled: q.length >= 1,
+    staleTime: 60 * 1000,
+    placeholderData: (prev) => (q.length >= 1 ? prev : undefined),
+  });
+}
+
+/** Picked places' names, for a location box opened from a link that names them by id */
+export function usePlaceLabels(ids: readonly string[]) {
+  const key = [...ids].sort().join('|');
+  return useQuery({
+    queryKey: KEYS.PLACE_LABELS(key),
+    queryFn: () => searchService.placeLabels([...ids]),
+    enabled: ids.length > 0,
+    staleTime: 60 * 60 * 1000,
   });
 }
 

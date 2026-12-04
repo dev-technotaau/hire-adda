@@ -64,6 +64,8 @@ export const NAV_COUNTER_KEYS = [
   'xjOptOutRequests',
   'xjGovFlags',
   'xjReports',
+  'communityReports',
+  'communityScheduleProblems',
   // Candidates and employers
   'myTicketsAwaitingReply',
   'myVerificationChanges',
@@ -414,6 +416,15 @@ const COUNTERS: Record<NavCounterKey, CounterDef> = {
   ),
   xjReports: staffQueue('external_jobs.reports.view', () =>
     prisma.jobReport.count({ where: { status: 'OPEN' }, take: CAP })
+  ),
+  communityReports: staffQueue('community.reports.view', () =>
+    prisma.communityReport.count({ where: { status: 'OPEN' }, take: CAP })
+  ),
+  communityScheduleProblems: staffQueue('community.posts.view', () =>
+    prisma.communityPost.count({
+      where: { status: 'SCHEDULED', scheduleProblem: { not: null } },
+      take: CAP,
+    })
   ),
 
   // Candidates and employers: their own support tickets waiting on their answer

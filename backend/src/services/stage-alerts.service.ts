@@ -4,6 +4,7 @@ import { AppError } from '../exceptions';
 import { STAGE_FEATURES } from '../config/stage-features';
 import { stageSearchContext, stageSearchFilters } from './stage-insights.service';
 import { stageFeatureOn } from './stage-settings.service';
+import { benefitPicks } from './job-benefit-filter';
 
 /**
  * Candidate Premium's stage alerts
@@ -219,5 +220,10 @@ export async function alertSearchFilters(alert: {
     return null;
   }
   if (kind === 'WALK_IN' && !(stage.latitude !== undefined || stage.location)) return null;
-  return { ...filters, ...stage };
+  // "My benefits" (28 Nov 2026, D12): the owner's list as it is when the alert runs
+  const benefits =
+    filters.benefitsMine === 'true' || filters.benefitsMine === true
+      ? await benefitPicks(filters.benefits, alert.userId)
+      : undefined;
+  return { ...filters, ...stage, ...(benefits ? { benefits } : {}) };
 }

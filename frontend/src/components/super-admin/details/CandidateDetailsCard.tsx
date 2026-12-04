@@ -32,6 +32,7 @@ import DetailsCard, {
   detailYesNo,
   type DetailGroup,
 } from './DetailsCard';
+import { benefitName, cleanPreferredBenefits } from '@/lib/benefits-catalog';
 
 /** Whole years since a date of birth; null when there is none. */
 function ageOf(dob: string | null | undefined) {
@@ -211,6 +212,13 @@ export default function CandidateDetailsCard({ profile }: { profile: CandidatePr
         { label: 'Preferred locations', value: detailList(profile.preferredLocations) },
         { label: 'Preferred industries', value: detailList(profile.preferredIndustries) },
         { label: 'Preferred roles', value: detailList(profile.preferredRoleCategories) },
+        // The benefits that matter to them (28 Nov 2026, D12)
+        {
+          label: 'Benefits that matter to them',
+          value: detailList(
+            cleanPreferredBenefits(profile.preferredBenefits).map((key) => benefitName({ key })),
+          ),
+        },
         { label: 'Willing to relocate', value: detailYesNo(profile.willingToRelocate) },
         {
           label: 'Willing to travel',

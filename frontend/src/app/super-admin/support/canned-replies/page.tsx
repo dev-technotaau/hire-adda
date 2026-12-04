@@ -171,7 +171,7 @@ function MacroEditor({
             onChange={(v) => setD({ ...d, body: v })}
             placeholder="Hi {{requester.firstName}}, …"
           />
-          {errors.body && <p className="text-xs text-[var(--error)]">{errors.body}</p>}
+          {errors.body && <p className="text-error text-xs">{errors.body}</p>}
           <div className="grid gap-3 sm:grid-cols-2">
             <Select
               label="Suggest for these topics"
@@ -406,7 +406,7 @@ export default function CannedRepliesPage() {
                       <button
                         type="button"
                         aria-label="Delete"
-                        className="rounded p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-secondary)] hover:text-[var(--error)]"
+                        className="hover:text-error rounded p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-secondary)]"
                         onClick={async () => {
                           if (
                             await confirmDialog({

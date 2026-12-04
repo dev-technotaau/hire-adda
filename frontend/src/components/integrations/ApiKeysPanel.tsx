@@ -183,7 +183,7 @@ export default function ApiKeysPanel() {
                         onClick={() => setRevoking(k)}
                         tooltip="Revoke this key"
                       >
-                        <Trash2 className="h-4 w-4 text-[var(--error)]" />
+                        <Trash2 className="text-error h-4 w-4" />
                       </Button>
                     )}
                   </td>
@@ -299,7 +299,7 @@ function CreateKeyModal({
         />
         <div>
           <p className="mb-1 text-sm font-medium text-[var(--text)]">What it may read</p>
-          {errors.scopes && <p className="mb-1 text-xs text-[var(--error)]">{errors.scopes}</p>}
+          {errors.scopes && <p className="text-error mb-1 text-xs">{errors.scopes}</p>}
           <div className="space-y-1.5">
             {scopes.map((s) => {
               const ok = s.allowed ?? true;

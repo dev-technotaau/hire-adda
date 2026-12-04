@@ -1,6 +1,10 @@
 import api from '@/lib/api';
 import type { Plan } from '@/types/billing';
-import type { AssistedHiringRequirements, OfferRole } from '@/constants/assisted-hiring-roles';
+import type {
+  AssistedHiringRequirements,
+  OfferRole,
+  ProfileRule,
+} from '@/constants/assisted-hiring-roles';
 
 /** What a quote asks for (27 Nov 2026) */
 export type QuoteKind = 'CV_ENTERPRISE' | 'ASSISTED_HIRING';
@@ -170,6 +174,17 @@ export const quoteService = {
         ...(turnstileToken && { 'cf-turnstile-response': turnstileToken }),
       },
     });
+    return data.data;
+  },
+
+  /**
+   * How many candidates a role usually gets, by its level and vacancies (30
+   * Nov 2026): the settings an offer is suggested from. Guests too.
+   */
+  async assistedHiringCandidates(): Promise<ProfileRule> {
+    const { data } = await api.get<BackendEnvelope<ProfileRule>>(
+      '/billing/quotes/assisted-hiring/candidates',
+    );
     return data.data;
   },
 

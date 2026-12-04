@@ -305,8 +305,8 @@ function MfaSection({ mfaEnabled }: { mfaEnabled: boolean }) {
         {mfaEnabled && (
           <>
             <div className="mt-3 flex items-center gap-2 rounded-lg bg-[var(--success)]/10 px-4 py-2">
-              <Shield className="h-4 w-4 text-[var(--success)]" />
-              <span className="text-sm text-[var(--success)]">
+              <Shield className="text-success h-4 w-4" />
+              <span className="text-success text-sm">
                 Your account is protected with two-factor authentication
               </span>
             </div>
@@ -852,7 +852,7 @@ function ActiveSessionsSection() {
                         {session.deviceInfo || 'Unknown Device'}
                       </p>
                       {session.isCurrent && (
-                        <span className="rounded-full bg-[var(--success)]/10 px-2 py-0.5 text-xs font-medium text-[var(--success)]">
+                        <span className="text-success rounded-full bg-[var(--success)]/10 px-2 py-0.5 text-xs font-medium">
                           Current
                         </span>
                       )}
@@ -869,7 +869,7 @@ function ActiveSessionsSection() {
                     size="sm"
                     isLoading={revokingId === session.id}
                     onClick={() => setConfirmRevokeId(session.id)}
-                    className="text-[var(--error)] hover:bg-[var(--error-light)] hover:text-[var(--error)]"
+                    className="text-error hover:text-error hover:bg-[var(--error-light)]"
                     tooltip="Revoke this session"
                   >
                     Revoke
@@ -1450,7 +1450,7 @@ function AdminExpandedDetails({
               size="sm"
               isLoading={revokingAll}
               onClick={handleRevokeAllSessions}
-              className="text-[var(--error)] hover:text-[var(--error)]"
+              className="text-error hover:text-error"
               leftIcon={<LogOut className="h-3.5 w-3.5" />}
               tooltip="Revoke all sessions for this admin"
             >
@@ -1495,7 +1495,7 @@ function AdminExpandedDetails({
                     size="sm"
                     isLoading={revokingSessionId === session.id}
                     onClick={() => handleRevokeSession(session.id)}
-                    className="text-[var(--error)] hover:text-[var(--error)]"
+                    className="text-error hover:text-error"
                     tooltip="Revoke this session"
                   >
                     Revoke

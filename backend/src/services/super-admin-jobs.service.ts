@@ -7,6 +7,8 @@
  */
 import { prisma } from '../config/prisma';
 import { AppError } from '../middleware/error';
+import { COMPANY_OFFER_SELECT } from './job-benefits';
+import { companyBenefitItems } from './benefits-catalog';
 
 export const superAdminJobsService = {
   /**
@@ -73,12 +75,23 @@ export const superAdminJobsService = {
       where: { id: jobId },
       include: {
         company: {
-          select: { id: true, slug: true, companyName: true, logo: true, companyType: true },
+          select: {
+            id: true,
+            slug: true,
+            companyName: true,
+            logo: true,
+            companyType: true,
+            ...COMPANY_OFFER_SELECT,
+          },
         },
         screeningQuestions: { orderBy: { displayOrder: 'asc' } },
       },
     });
     if (!job) throw new AppError('Job not found', 404, 'JOB_NOT_FOUND');
-    return job;
+    // The company's whole offer, for the form's "From the company profile"
+    // marks (28 Nov 2026): the form decides what a confidential or client job
+    // shows as it's edited
+    const { benefitItems: _bi, benefits: _b, structuredPerks: _sp, ...company } = job.company;
+    return { ...job, company, companyOfferItems: companyBenefitItems(job.company) };
   },
 };

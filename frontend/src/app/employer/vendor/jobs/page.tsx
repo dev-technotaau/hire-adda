@@ -23,6 +23,8 @@ import Badge from '@/components/ui/Badge';
 import Tag from '@/components/ui/Tag';
 import Spinner from '@/components/ui/Spinner';
 import Input from '@/components/ui/Input';
+import PlacePicker from '@/components/search/PlacePicker';
+import PlaceSearchSummary from '@/components/search/PlaceSearchSummary';
 import Select from '@/components/ui/Select';
 import Pagination from '@/components/ui/Pagination';
 import Tooltip from '@/components/ui/Tooltip';
@@ -370,12 +372,14 @@ export default function VendorJobBoardPage() {
                   />
                 </div>
                 <div className="flex-1">
-                  <Input
+                  {/* The place search's box: a state or district finds jobs in any of its towns */}
+                  <PlacePicker
+                    scope="vendors"
+                    namesOnly
                     label="Location"
-                    placeholder="City or region"
-                    value={location}
-                    onChange={(e) => setLocation(e.target.value)}
-                    leftIcon={<MapPin className="h-4 w-4" />}
+                    placeholder="City, state or region"
+                    location={location}
+                    onChange={(next) => setLocation(next.location ?? '')}
                   />
                 </div>
                 <Button type="submit" variant="primary" isLoading={isFetching && !isLoading}>
@@ -416,6 +420,15 @@ export default function VendorJobBoardPage() {
                 />
               </div>
             </form>
+
+            {/* Where was searched: "Jobs in Maharashtra: every city and town in it" */}
+            {!isLoading && (
+              <PlaceSearchSummary
+                summary={data?.places}
+                total={data?.pagination.total}
+                noun="jobs"
+              />
+            )}
 
             {isLoading ? (
               <div className="flex min-h-[30dvh] items-center justify-center">

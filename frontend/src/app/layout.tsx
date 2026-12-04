@@ -27,8 +27,10 @@ import JobShareTracker from '@/components/jobs/JobShareTracker';
 import OfflineBanner from '@/components/common/OfflineBanner';
 import TopLoadingBar from '@/components/common/TopLoadingBar';
 import WebVitals from '@/components/common/WebVitals';
+import { CommunitySwitch } from '@/components/community/CommunitySwitch';
 import JsonLd from '@/components/seo/JsonLd';
 import Providers from '@/contexts/providers';
+import { communityOn } from '@/lib/community/switch';
 import { organizationSchema, softwareApplicationSchema, websiteSchema } from '@/lib/json-ld';
 import { OG_IMAGE_VARIANTS, TWITTER_IMAGE_URL } from '@/constants/og-images';
 import { SEO_CONFIG, realOrUndef } from '@/constants/seo';
@@ -229,6 +231,8 @@ export default async function RootLayout({
   children: React.ReactNode;
 }>) {
   const nonce = (await headers()).get('x-nonce') || '';
+  // The menu and footer link to the community feed only while it's on
+  const showCommunity = await communityOn();
 
   return (
     // `data-scroll-behavior`: globals.css makes <html> scroll smoothly, and since Next.js 16 this
@@ -597,7 +601,7 @@ export default async function RootLayout({
                 private trees (admin/auth/candidate/employer/super-admin) keep
                 their own loading.tsx, which is fine — they are noindex. */}
             <div id="main-content" className="flex flex-1 flex-col">
-              {children}
+              <CommunitySwitch on={showCommunity}>{children}</CommunitySwitch>
             </div>
           </SmoothScroll>
           {/* Command palette (⌘K) lives INSIDE Providers because it now

@@ -208,12 +208,12 @@ export const ENQUIRY_STATUS_LABELS: Record<HiringEnquiryStatus, string> = {
 };
 
 export const ENQUIRY_STATUS_COLORS: Record<HiringEnquiryStatus, string> = {
-  NEW: 'text-[var(--info)] bg-[var(--info-light)]',
+  NEW: 'text-info bg-[var(--info-light)]',
   CONTACTED: 'text-primary bg-primary-light',
-  QUALIFIED: 'text-[var(--warning)] bg-[var(--warning-light)]',
+  QUALIFIED: 'text-warning bg-[var(--warning-light)]',
   PROPOSAL_SENT: 'text-violet-700 bg-violet-50',
-  WON: 'text-[var(--success)] bg-[var(--success-light)]',
-  LOST: 'text-[var(--error)] bg-[var(--error-light)]',
+  WON: 'text-success bg-[var(--success-light)]',
+  LOST: 'text-error bg-[var(--error-light)]',
   SPAM: 'text-[var(--text-muted)] bg-[var(--bg-secondary)]',
 };
 

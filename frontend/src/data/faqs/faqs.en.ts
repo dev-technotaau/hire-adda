@@ -365,10 +365,20 @@ export const FAQS_EN: FaqEntry[] = [
     category: 'candidates',
     audiences: ['candidate'],
     pageContexts: ['dashboard-candidate'],
-    keywords: ['interview', 'interview tips', 'preparation', 'shortlisted', 'recruiter contact'],
+    keywords: [
+      'interview',
+      'interview prep',
+      'interview questions',
+      'hr round',
+      'tell me about yourself',
+      'interview tips',
+      'preparation',
+      'shortlisted',
+      'recruiter contact',
+    ],
     question: 'Does Hire Adda help with interview preparation?',
     answer:
-      "Hire Adda doesn't schedule interviews or offer an interview-preparation tool: employers arrange interviews with you themselves. To prepare, read the job page for what the employer asked for (skills, experience, the role's details, and the salary when they share it), and the company's page for its profile, office photos and the reviews people have written about working there. Under Applications you can see where each application stands, and once an employer shortlists you, the application shows the recruiter's contact so you can reach them directly.",
+      "Yes, if you're a fresher: Candidate Premium's Fresher toolkit includes Interview Prep. It has common questions for the HR round and your kind of role, why each one is asked and how to answer it, and a “tell me about yourself” draft made from your profile. You'll find it in your dashboard menu. Hire Adda doesn't schedule interviews: employers arrange interviews with you themselves. Whatever your experience, read the job page for what the employer asked for (skills, experience, the role's details, and the salary when they share it), and the company's page for its profile, office photos and the reviews people have written about working there. Under Applications you can see where each application stands, and once an employer shortlists you, the application shows the recruiter's contact so you can reach them directly.",
   },
   {
     id: 'candidate-resume-templates',
@@ -525,7 +535,7 @@ export const FAQS_EN: FaqEntry[] = [
     keywords: ['assisted hiring', 'sourcing', 'fully managed', 'do it for me'],
     question: 'How does Assisted Hiring work, and what does it cost?',
     answer:
-      'Assisted Hiring is priced to your requirement. Tell us the roles you are hiring for on the quote form (Pricing → Assisted Hiring → Get a quote): for each role, its vacancies, level and salary band, where and how the person works, and when you need people. A specialist sends you a custom offer, usually within 24 hours, with the price and the matched candidates promised for each role (typically 3 per vacancy, at least 5 a role). Accept it and pay before the date on the offer, then brief each role and pick times for a call. We source and screen candidates from Hire Adda and beyond, and deliver them on Hire Adda in batches: view and download each CV, give feedback, export them all as a spreadsheet or the CVs as one ZIP, and ask once per role for more. No job post is needed. The service runs 5 days from payment by default, and your specialist can extend it. Track everything on Dashboard → Assisted Hiring.',
+      'Assisted Hiring is priced to your requirement. Tell us the roles you are hiring for on the quote form (Pricing → Assisted Hiring → Get a quote): for each role, its vacancies, level and salary band, where and how the person works, and when you need people. A specialist sends you a custom offer, usually within 24 hours, with the price and the matched candidates promised for each role (how many depends on its level and vacancies: the quote form shows the usual number). Accept it and pay before the date on the offer, then brief each role and pick times for a call. We source and screen candidates from Hire Adda and beyond, and deliver them on Hire Adda in batches: view and download each CV, give feedback, export them all as a spreadsheet or the CVs as one ZIP, and ask once per role for more. No job post is needed. The service runs 5 days from payment by default, and your specialist can extend it. Track everything on Dashboard → Assisted Hiring.',
   },
   {
     id: 'employer-urgent-badge',

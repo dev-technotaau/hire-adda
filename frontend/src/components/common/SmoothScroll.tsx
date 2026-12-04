@@ -13,6 +13,8 @@ import { registerSmoothScroll } from '@/lib/scroll-lock';
  *   (`allowNestedScroll`); `data-lenis-prevent` is no longer needed for it
  * - Pauses during hash navigation for instant jumps
  * - Stops when a new page goes in, so that the page opens at its top
+ * - Scrolls again when a link to where you already are is clicked again,
+ *   which Next's <Link> doesn't
  */
 
 /**
@@ -30,6 +32,22 @@ function insideScrollBox(el: HTMLElement): boolean {
   }
   return false;
 }
+
+/**
+ * Make the next Tab press go on from `el`, as the browser does when it follows
+ * a #link itself (the "Skip to main content" link relies on it). One that
+ * can't take focus gets it for a moment, with no time for a focus ring to
+ * show: where Tab goes on from stays there after the focus is gone.
+ */
+function startTabbingFrom(el: HTMLElement) {
+  el.focus({ preventScroll: true });
+  if (document.activeElement === el || el.hasAttribute('tabindex')) return;
+  el.setAttribute('tabindex', '-1');
+  el.focus({ preventScroll: true });
+  el.blur();
+  el.removeAttribute('tabindex');
+}
+
 export default function SmoothScroll({ children }: { children: React.ReactNode }) {
   const lenisRef = useRef<Lenis | null>(null);
   const pathname = usePathname();
@@ -158,10 +176,43 @@ export default function SmoothScroll({ children }: { children: React.ReactNode }
       scrollToId(decodeURIComponent(raw.slice(1)));
     };
 
-    // Same-page anchor clicks (e.g. clicking a "Services" menu item while
-    // already on that pricing page) don't change the pathname, and Next's
-    // pushState doesn't fire `hashchange` — so neither the effect re-run nor
-    // the listener below would catch them. Handle those at click time.
+    // A click on a link to exactly where you are already (same path, query
+    // and #section), say after scrolling back up. Next's <Link> takes it as a
+    // refresh of the page and never scrolls, so the link did nothing. It also
+    // keeps the #section for its next scroll, looks for it on the next page
+    // you open and, not finding it, leaves that page scrolled down instead of
+    // at its top (30 Nov 2026). So this answers the click first (capture
+    // phase) and cancels it: <Link> still runs its own onClick (closing a
+    // menu), then leaves a cancelled click alone.
+    const onRepeatClick = (e: MouseEvent) => {
+      if (e.defaultPrevented || e.button !== 0) return;
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const anchor = (e.target as Element | null)?.closest?.('a[href]');
+      if (!(anchor instanceof HTMLAnchorElement) || anchor.href !== window.location.href) return;
+      if ((anchor.target && anchor.target !== '_self') || anchor.hasAttribute('download')) return;
+      const id = decodeURIComponent(window.location.hash.slice(1));
+      const target = id ? document.getElementById(id) : null;
+      if (!target) return;
+      e.preventDefault();
+      // <Link> won't cancel it again, so anything that still does is a control
+      // inside the link, like a "mark as read" button: not a click on the link.
+      // (A <Button> that only dresses the link cancels nothing.)
+      let forTheLink = true;
+      e.preventDefault = () => {
+        forTheLink = false;
+      };
+      // Once every other handler has run
+      window.setTimeout(() => {
+        if (!forTheLink) return;
+        scrollToId(id);
+        startTabbingFrom(target);
+      }, 0);
+    };
+
+    // Same-page clicks on a plain <a href="#id">. A <Link> click never gets
+    // past the first check: React listens on document too, and first, so
+    // <Link> has cancelled it by now. Next scrolls to a new #section itself
+    // (the scrollIntoView above); a repeat click is onRepeatClick's.
     const onDocClick = (e: MouseEvent) => {
       if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey) return;
       const anchor = (e.target as HTMLElement | null)?.closest?.(
@@ -183,9 +234,11 @@ export default function SmoothScroll({ children }: { children: React.ReactNode }
 
     scrollToCurrentHash();
     window.addEventListener('hashchange', scrollToCurrentHash);
+    document.addEventListener('click', onRepeatClick, true);
     document.addEventListener('click', onDocClick);
     return () => {
       window.removeEventListener('hashchange', scrollToCurrentHash);
+      document.removeEventListener('click', onRepeatClick, true);
       document.removeEventListener('click', onDocClick);
     };
   }, [pathname]);

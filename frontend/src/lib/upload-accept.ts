@@ -50,6 +50,32 @@ export const CONTACT_LIST_ACCEPT: Accept = { ...CSV, ...XLSX, ...XLS, ...JSON_FI
 /** A source's jobs file: CSV, Excel or JSON */
 export const JOBS_FILE_ACCEPT: Accept = { ...CSV, ...XLSX, ...JSON_FILE };
 
+/** Community photos and GIFs. HEIC ones get in, to be told how to save them as JPG. */
+export const COMMUNITY_PHOTO_ACCEPT: Accept = {
+  'image/jpeg': ['.jpg', '.jpeg'],
+  'image/png': ['.png'],
+  'image/webp': ['.webp'],
+  'image/avif': ['.avif'],
+  'image/gif': ['.gif'],
+  'image/heic': ['.heic'],
+  'image/heif': ['.heif'],
+};
+
+/** Bulk Post's files. Older .xls and .doc ones get in, to be told how to save them. */
+export const BULK_POST_ACCEPT: Accept = {
+  ...CSV,
+  'text/tab-separated-values': ['.tsv'],
+  ...XLSX,
+  ...XLS,
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': ['.docx'],
+  'application/msword': ['.doc'],
+  'application/pdf': ['.pdf'],
+  'text/plain': ['.txt'],
+  'text/markdown': ['.md'],
+  'text/html': ['.html', '.htm'],
+  ...JSON_FILE,
+};
+
 /** A resume: PDF or Word */
 export const RESUME_FILE_ACCEPT: Accept = {
   'application/pdf': ['.pdf'],

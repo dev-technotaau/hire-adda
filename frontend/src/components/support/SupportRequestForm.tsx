@@ -294,9 +294,9 @@ export default function SupportRequestForm({
         )}
       >
         <div className="flex items-start gap-3">
-          <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-[var(--success)]" />
+          <CheckCircle2 className="text-success mt-0.5 h-5 w-5 shrink-0" />
           <div className="space-y-2 text-sm">
-            <p className="font-semibold text-[var(--success)]">
+            <p className="text-success font-semibold">
               {callback ? "Got it. We'll call you back." : "Thanks, we've got your message."}
             </p>
             {result.ticketNumber ? (
@@ -544,7 +544,7 @@ export default function SupportRequestForm({
         disabled={submitting}
         compact
       />
-      {errors.attachments && <p className="text-xs text-[var(--error)]">{errors.attachments}</p>}
+      {errors.attachments && <p className="text-error text-xs">{errors.attachments}</p>}
 
       {!callback && (
         <div className="space-y-3">
@@ -596,7 +596,7 @@ export default function SupportRequestForm({
             onError={() => setTurnstileToken('')}
           />
           {errors.turnstile && (
-            <p className="mt-1 text-center text-xs text-[var(--error)]">{errors.turnstile}</p>
+            <p className="text-error mt-1 text-center text-xs">{errors.turnstile}</p>
           )}
         </div>
       )}

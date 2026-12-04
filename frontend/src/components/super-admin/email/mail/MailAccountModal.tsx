@@ -43,9 +43,9 @@ function ResultRow({ label, ok, error }: { label: string; ok: boolean; error?: s
   return (
     <div className="flex items-start gap-2 text-sm">
       {ok ? (
-        <Check className="mt-0.5 h-4 w-4 shrink-0 text-[var(--success)]" />
+        <Check className="text-success mt-0.5 h-4 w-4 shrink-0" />
       ) : (
-        <X className="mt-0.5 h-4 w-4 shrink-0 text-[var(--error)]" />
+        <X className="text-error mt-0.5 h-4 w-4 shrink-0" />
       )}
       <span className="font-medium text-[var(--text)]">{label}</span>
       {ok ? (
@@ -53,7 +53,7 @@ function ResultRow({ label, ok, error }: { label: string; ok: boolean; error?: s
           Connected
         </Badge>
       ) : (
-        <span className="text-[var(--error)]">{error || 'Connection failed'}</span>
+        <span className="text-error">{error || 'Connection failed'}</span>
       )}
     </div>
   );

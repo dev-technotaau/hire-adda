@@ -77,7 +77,7 @@ export default function GroupsPanel({ onChanged }: { onChanged: () => void }) {
   }
   if (isError || !families) {
     return (
-      <p className="py-10 text-center text-sm text-[var(--error)]">
+      <p className="text-error py-10 text-center text-sm">
         The contextual lists couldn’t be loaded. Refresh the page to try again.
       </p>
     );
@@ -196,9 +196,7 @@ function GroupEditor({ groupKey, onChanged }: { groupKey: string; onChanged: () 
     );
   }
   if (isError || !data) {
-    return (
-      <p className="py-10 text-center text-sm text-[var(--error)]">This list couldn’t be loaded.</p>
-    );
+    return <p className="text-error py-10 text-center text-sm">This list couldn’t be loaded.</p>;
   }
   const g = data.group;
 

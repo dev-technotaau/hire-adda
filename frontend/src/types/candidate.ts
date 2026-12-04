@@ -195,6 +195,8 @@ export interface CandidateProfile {
   preferredShift: ShiftType | null;
   preferredIndustries: string[];
   preferredRoleCategories: string[];
+  /** The benefits that matter to them (28 Nov 2026, D12): catalogue keys, at most 10 */
+  preferredBenefits?: string[];
   dateOfAvailability: string | null;
   willingToRelocate: boolean;
   travelWillingnessPercent: number | null;
@@ -489,6 +491,7 @@ export interface UpdateCandidateRequest {
   preferredShift?: ShiftType;
   preferredIndustries?: string[];
   preferredRoleCategories?: string[];
+  preferredBenefits?: string[];
   dateOfAvailability?: string;
   willingToRelocate?: boolean;
   travelWillingnessPercent?: number;
@@ -703,7 +706,12 @@ export interface CandidateSearchFilters {
   keyword?: string;
   keywordScope?: 'all' | 'title' | 'skills' | 'designation' | 'company';
   excludeKeywords?: string;
+  /** The location box's entries, "|"-separated (lib/places.ts) */
   location?: string;
+  /** The picked entries' place ids, aligned with `location`'s */
+  place?: string;
+  /** "true": a city's or state's search with those open to anywhere in India too */
+  panIndia?: string;
   excludeLocation?: string;
   skills?: string;
   experienceMin?: string;

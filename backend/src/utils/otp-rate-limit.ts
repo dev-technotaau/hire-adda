@@ -5,9 +5,21 @@ import logger from '../config/logger';
 const MAX_OTP_ATTEMPTS = 5;
 const OTP_WINDOW_SECONDS = 900; // 15 minutes
 
+/** Resends are counted until this long after the last one; then they start again */
+const RESEND_WINDOW_MS = 60 * 60 * 1000;
+
 /**
- * Check and increment OTP verification attempts for a user.
- * Throws 429 if the user has exceeded the max attempts within the window.
+ * How many times a code was sent again lately. The limit on resends says "try
+ * again later", but until 30 Nov 2026 the count only went back to zero once a
+ * code was used, so whoever reached it could never get another.
+ */
+export function recentResends(lastSentAt: Date | null, count: number): number {
+  return lastSentAt && Date.now() - lastSentAt.getTime() < RESEND_WINDOW_MS ? count : 0;
+}
+
+/**
+ * Limit how often a user is sent a code: throws 429 past the maximum within
+ * the window. (Wrong guesses at a code are counted by utils/one-time-code.)
  *
  * @param userId - The user ID to rate-limit
  */

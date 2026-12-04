@@ -70,6 +70,8 @@ router.use(protect);
 router.use(trackAdminActivity);
 
 // Candidate-only routes
+// The links their menus show only for some candidates (candidate-menu.service.ts)
+router.get('/me/menu', restrictTo(Role.CANDIDATE), candidateController.getMenu);
 router.get('/me/dashboard', restrictTo(Role.CANDIDATE), candidateController.getDashboard);
 // The cards for their career stage: skills jobs ask for, companies hiring
 // freshers, the stage lists' counts (docs/candidate-career-stage/STAGE-FEATURES.md)

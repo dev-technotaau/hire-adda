@@ -7,7 +7,7 @@ import {
   type JobSeoMode,
   NoticePeriodPreference,
   type JobType,
-  type Prisma,
+  Prisma,
   type SalaryType,
   SpecificDegree,
   type WorkMode,
@@ -24,6 +24,7 @@ import {
   type TitleReading,
 } from '../pipeline/title';
 import { hubCoordinates, placeLabel, resolveIndiaPlace } from '../geo/india-places';
+import { type BenefitItem, cleanBenefitItems } from '../../services/benefits-catalog';
 
 /**
  * What an external job's JobPost holds, from its normalised record
@@ -70,6 +71,14 @@ export const EDITABLE_FIELDS = [
   'walkInEndDate',
   'walkInTime',
   'walkInVenue',
+  // The job fields and offer of 28 Nov 2026 (docs/benefits-and-job-fields):
+  // a source sends none of them; Role and what it offers are read from the
+  // description (pipeline/requirements.ts), all correctable by hand
+  'role',
+  'summary',
+  'keyTechnicalSkills',
+  'preferredSkillsText',
+  'benefitItems',
 ] as const;
 export type EditableField = (typeof EDITABLE_FIELDS)[number];
 
@@ -143,6 +152,16 @@ export interface JobContent {
   /** Rupees a year, read from the description where the source gave no salary; never shown as its salary */
   descriptionPayMin: number | null;
   descriptionPayMax: number | null;
+  /**
+   * The job fields of 28 Nov 2026: a source sends none. Role and what the job
+   * offers (catalogue items, services/benefits-catalog.ts; null for none) are
+   * read from the description; any of them can be edited by hand.
+   */
+  role: string | null;
+  summary: string | null;
+  keyTechnicalSkills: string | null;
+  preferredSkillsText: string | null;
+  benefitItems: BenefitItem[] | null;
 }
 
 /**
@@ -335,6 +354,14 @@ export type RequirementFillable = Pick<
   | 'salaryDisclosed'
   | 'descriptionPayMin'
   | 'descriptionPayMax'
+  // Labelled lines and the benefits part (D7, 28 Nov 2026)
+  | 'role'
+  | 'industry'
+  | 'department'
+  | 'roleCategory'
+  | 'type'
+  | 'jobTypeKnown'
+  | 'benefitItems'
 >;
 
 /** The columns only the description's reading fills (a source never sends them). */
@@ -352,13 +379,15 @@ export const READ_ONLY_FROM_DESCRIPTION = [
  * `now` only for tests: a walk-in date without a year is read against the posting date.
  */
 export function readingOf(
-  job: Pick<NormalisedJob, 'title' | 'descriptionText' | 'requirements' | 'sourcePostedAt'>,
+  job: Pick<NormalisedJob, 'title' | 'descriptionText' | 'requirements' | 'sourcePostedAt'> &
+    Partial<Pick<NormalisedJob, 'benefits'>>,
   now?: Date
 ): RequirementsReading {
   return readRequirements({
     title: job.title,
     description: job.descriptionText,
     requirements: job.requirements ? htmlToText(job.requirements) : null,
+    benefits: job.benefits ? htmlToText(job.benefits) : null,
     postedAt: dateOrNull(job.sourcePostedAt),
     now,
   });
@@ -431,6 +460,41 @@ export function requirementFills(
   ) {
     out.descriptionPayMin = reading.pay.min;
     out.descriptionPayMax = reading.pay.max;
+  }
+
+  // Labelled lines (D7): from a description the job shows in full, into
+  // fields the source left empty
+  const labelled = reading.labelled;
+  if (labelled && fields.description === 'FULL') {
+    if (labelled.role && !current.role && free('role')) out.role = labelled.role;
+    if (labelled.industry && !current.industry && free('industry')) {
+      out.industry = labelled.industry;
+    }
+    if (labelled.department && !current.department && free('department')) {
+      out.department = labelled.department;
+    }
+    if (labelled.roleCategory && !current.roleCategory && free('roleCategory')) {
+      out.roleCategory = labelled.roleCategory;
+    }
+    if (labelled.employmentType && !current.jobTypeKnown && free('type')) {
+      out.type = labelled.employmentType;
+      out.jobTypeKnown = true;
+    }
+  }
+
+  // What it offers (D7): only from a benefits part, where the job shows its
+  // benefits, and only when nothing is listed yet
+  if (
+    reading.benefits?.length &&
+    fields.benefits &&
+    fields.description === 'FULL' &&
+    !current.benefitItems?.length &&
+    free('benefitItems')
+  ) {
+    out.benefitItems = cleanBenefitItems(
+      reading.benefits.map((key) => ({ key })),
+      { forJob: true }
+    );
   }
   return out;
 }
@@ -507,6 +571,11 @@ function contentFromSource(job: NormalisedJob, fields: FieldPolicy): JobContent 
     noticePeriodPreference: [],
     descriptionPayMin: null,
     descriptionPayMax: null,
+    role: null,
+    summary: null,
+    keyTechnicalSkills: null,
+    preferredSkillsText: null,
+    benefitItems: null,
   };
 }
 
@@ -570,6 +639,17 @@ export function applyEdits(content: JobContent, overrides: RecordOverrides): Job
       case 'type':
         out.type = raw as JobType;
         out.jobTypeKnown = true;
+        break;
+      case 'benefitItems': {
+        const items = cleanBenefitItems(raw, { forJob: true });
+        out.benefitItems = items.length ? items : null;
+        break;
+      }
+      case 'role':
+      case 'summary':
+      case 'keyTechnicalSkills':
+      case 'preferredSkillsText':
+        out[key] = typeof raw === 'string' && raw.trim() ? raw.trim() : null;
         break;
       default:
         (out as unknown as Record<string, unknown>)[key] = raw;
@@ -642,6 +722,13 @@ export function jobCreateData(args: {
     noticePeriodPreference: c.noticePeriodPreference,
     descriptionPayMin: c.descriptionPayMin,
     descriptionPayMax: c.descriptionPayMax,
+    role: c.role,
+    summary: c.summary,
+    keyTechnicalSkills: c.keyTechnicalSkills,
+    preferredSkillsText: c.preferredSkillsText,
+    ...(c.benefitItems?.length
+      ? { benefitItems: c.benefitItems as unknown as Prisma.InputJsonValue }
+      : {}),
     // Contact fields stay empty: candidates apply through the source.
     contactPerson: null,
     contactEmail: null,
@@ -703,6 +790,12 @@ const CONTENT_COLUMNS: Array<keyof JobContent> = [
   'noticePeriodPreference',
   'descriptionPayMin',
   'descriptionPayMax',
+  // The job fields and offer of 28 Nov 2026
+  'role',
+  'summary',
+  'keyTechnicalSkills',
+  'preferredSkillsText',
+  'benefitItems',
 ];
 
 function comparable(value: unknown): unknown {
@@ -711,8 +804,24 @@ function comparable(value: unknown): unknown {
   if (typeof value === 'object' && value !== null && 'toNumber' in value) {
     return (value as { toNumber: () => number }).toNumber();
   }
-  if (Array.isArray(value)) return JSON.stringify(value);
+  // A list of objects (benefitItems) as the database gives it back: Postgres
+  // keeps a JSON object's keys in its own order, so they're sorted first
+  if (Array.isArray(value)) return JSON.stringify(value, sortedKeys);
   return value;
+}
+
+function sortedKeys(_key: string, value: unknown): unknown {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+  return Object.fromEntries(
+    Object.entries(value as Record<string, unknown>).sort(([a], [b]) => a.localeCompare(b))
+  );
+}
+
+/** A column's value as Prisma writes it: a JSON column's "nothing" is a database NULL */
+function writable(column: string, value: unknown): unknown {
+  return column === 'benefitItems' && (value === null || value === undefined)
+    ? Prisma.DbNull
+    : value;
 }
 
 export type FieldDiff = Record<string, { before: unknown; after: unknown }>;
@@ -730,6 +839,14 @@ export const READING_COLUMNS = [
   'walkInEndDate',
   'walkInTime',
   'walkInVenue',
+  // Labelled lines and the benefits part (D7, 28 Nov 2026)
+  'role',
+  'industry',
+  'department',
+  'roleCategory',
+  'type',
+  'jobTypeKnown',
+  'benefitItems',
 ] as const satisfies ReadonlyArray<keyof JobContent>;
 
 /** What differs in the reading's columns between a live job and its content, skipping locked fields. */
@@ -743,7 +860,7 @@ export function readingChanges(
   for (const column of READING_COLUMNS) {
     if (locked.has(column)) continue;
     if (comparable(current[column]) === comparable(next[column])) continue;
-    data[column] = next[column];
+    data[column] = writable(column, next[column]);
   }
   return data;
 }
@@ -777,7 +894,7 @@ export function diffContent(
     ) {
       continue;
     }
-    data[column] = next[column];
+    data[column] = writable(column, next[column]);
     if (column !== 'latitude' && column !== 'longitude') {
       diff[column] = {
         before: column === 'description' ? summarise(current[column]) : (current[column] ?? null),
@@ -804,7 +921,17 @@ export function changeKinds(diff: FieldDiff): string[] {
     else if (field.startsWith('salary') || field === 'currency') kinds.add('SALARY');
     else if (['location', 'additionalLocations', 'isRemote', 'workMode'].includes(field)) {
       kinds.add('LOCATION');
-    } else if (['description', 'requirements', 'benefits'].includes(field)) {
+    } else if (
+      [
+        'description',
+        'requirements',
+        'benefits',
+        'summary',
+        'keyTechnicalSkills',
+        'preferredSkillsText',
+        'benefitItems',
+      ].includes(field)
+    ) {
       kinds.add('DESCRIPTION');
     } else if (field === 'expiresAt') kinds.add('EXPIRY');
     else if ((READ_ONLY_FROM_DESCRIPTION as readonly string[]).includes(field)) {

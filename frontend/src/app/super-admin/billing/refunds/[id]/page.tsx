@@ -3,8 +3,9 @@
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
-import { ArrowLeft, RotateCw, ExternalLink } from 'lucide-react';
+import { ExternalLink, RotateCcw } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import PageHeader from '@/components/layout/PageHeader';
 import Card from '@/components/ui/Card';
 import Spinner from '@/components/ui/Spinner';
 import BillingNav from '@/components/super-admin/billing/BillingNav';
@@ -91,7 +92,7 @@ export default function SuperAdminRefundDetailPage() {
         requiredRole={['ADMIN', 'SUPER_ADMIN']}
         requiredPermission="billing.refunds.view"
       >
-        <div className="mx-auto max-w-5xl space-y-4 px-4 py-8">
+        <div className="space-y-6">
           <BillingNav active="refunds" />
           <Card padding="lg">
             <p className="text-sm text-red-600">{error ?? 'Refund not found.'}</p>
@@ -112,33 +113,28 @@ export default function SuperAdminRefundDetailPage() {
       requiredRole={['ADMIN', 'SUPER_ADMIN']}
       requiredPermission="billing.refunds.view"
     >
-      <div className="mx-auto max-w-5xl space-y-6 px-4 py-8 sm:px-6">
+      <div className="space-y-6">
         <BillingNav active="refunds" />
 
-        <Link
-          href={listHref}
-          className="inline-flex items-center gap-1.5 text-sm text-[var(--text-secondary)] hover:text-[var(--text)]"
-        >
-          <ArrowLeft size={14} /> All refunds
-        </Link>
-
-        <header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-          <div>
-            <div className="flex items-center gap-3">
-              <h1 className="text-2xl font-bold text-[var(--text)] sm:text-3xl">
-                <RotateCw className="mr-2 inline" size={24} />
-                Refund {refund.razorpayRefundId.slice(-12)}
-              </h1>
+        <PageHeader
+          variant="admin"
+          icon={RotateCcw}
+          back={{ href: '/super-admin/billing/refunds', label: 'All refunds' }}
+          title={<>Refund {refund.razorpayRefundId.slice(-12)}</>}
+          badge={
+            <>
               <StatusBadge status={refund.status} pretty />
-            </div>
-            <p className="mt-1 text-sm text-[var(--text-secondary)]">
+            </>
+          }
+          description={
+            <>
               Initiated {new Date(refund.createdAt).toLocaleString('en-IN')}
               {refund.processedAt
                 ? ` · Processed ${new Date(refund.processedAt).toLocaleString('en-IN')}`
                 : ''}
-            </p>
-          </div>
-        </header>
+            </>
+          }
+        />
 
         {refund.errorCode ? (
           <div className="rounded-lg border-l-4 border-red-500 bg-red-50 p-4 dark:bg-red-900/20">

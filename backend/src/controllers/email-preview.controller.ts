@@ -25,8 +25,14 @@ export const TEMPLATE_REGISTRY: Record<
   'auth.verifyEmail': {
     module: '../templates/email/auth',
     export: 'verifyEmail',
-    sampleArgs: () => ['482915'],
-    description: 'Email verification OTP code',
+    sampleArgs: () => ['482915', '00000000-0000-4000-8000-000000000000'],
+    description: 'A new account’s email code, and a button that uses it',
+  },
+  'auth.changeEmailOtp': {
+    module: '../templates/email/auth',
+    export: 'changeEmailOtp',
+    sampleArgs: () => ['730264'],
+    description: 'The code sent to an account’s new email address (no link)',
   },
   'auth.passwordReset': {
     module: '../templates/email/auth',
@@ -69,7 +75,7 @@ export const TEMPLATE_REGISTRY: Record<
   'auth.passwordResetOtp': {
     module: '../templates/email/auth',
     export: 'passwordResetOtp',
-    sampleArgs: () => ['847293'],
+    sampleArgs: () => ['847293', 60],
     description: 'Password reset OTP code',
   },
   'auth.changePasswordOtp': {
@@ -2135,7 +2141,7 @@ export const TEMPLATE_REGISTRY: Record<
   'security.mfaRecoveryOtp': {
     module: '../templates/email/security',
     export: 'mfaRecoveryOtp',
-    sampleArgs: () => ['483920'],
+    sampleArgs: () => ['483920', 10],
     description: 'MFA recovery one-time code',
   },
   'auth.accountDeletionRequested': {
@@ -2164,6 +2170,12 @@ export const TEMPLATE_REGISTRY: Record<
     export: 'sessionReauthCode',
     sampleArgs: () => ['604381'],
     description: 'Code to confirm signing out of all other devices',
+  },
+  'security.mobileNumberReauthCode': {
+    module: '../templates/email/security',
+    export: 'mobileNumberReauthCode',
+    sampleArgs: () => ['604381'],
+    description: 'Code to confirm adding or changing the mobile number (no password or 2FA)',
   },
   'verification.employmentRequest': {
     module: '../templates/email/employment-verification',

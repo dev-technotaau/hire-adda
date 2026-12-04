@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { digestPrefsShape } from './digest-prefs.schema';
 import { skillsList } from './list.schema';
 import { POSTAL_CODE_PATTERN, isValidPincodeFor } from '../utils/country';
+import { preferredBenefitsSchema } from './benefits.schema';
 import {
   Gender,
   WorkStatus,
@@ -232,6 +233,9 @@ export const updateCandidateProfileSchema = z.object({
       dateOfAvailability: z.string().date().or(z.string().datetime()).optional(),
       willingToRelocate: z.boolean().optional(),
       travelWillingnessPercent: z.number().int().min(0).max(100).optional(),
+      // The benefits that matter to them (28 Nov 2026, D12): at most 10, from
+      // the catalogue (benefits.schema.ts); jobs that offer them are marked
+      preferredBenefits: preferredBenefitsSchema.optional(),
 
       // Disability
       disabilityType: z.nativeEnum(DisabilityType, { error: 'Invalid disability type' }).optional(),

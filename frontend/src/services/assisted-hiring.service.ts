@@ -5,6 +5,8 @@ import type {
   AssistedHiringLevel,
   CtcBandKey,
   EmploymentType,
+  HiringTimeline,
+  ProfileRule,
   WorkMode,
 } from '@/constants/assisted-hiring-roles';
 
@@ -245,6 +247,11 @@ export interface AssistedEmployerRequest {
   jobPost: { id: string; title: string; status: string; slug: string | null } | null;
   /** The quote it was bought on (27 Nov 2026) */
   quoteRequestId: string | null;
+  /**
+   * What they told us on that quote besides the roles (30 Nov 2026); the
+   * note only for whoever could open the quote
+   */
+  fromQuote?: { hiringTimeline: HiringTimeline | null; note: string | null } | null;
   roles: AssistedRole[];
   totals: {
     roles: number;
@@ -419,6 +426,22 @@ export interface AssistedStaffRequest {
   /** The quote and offer it was bought on (27 Nov 2026) */
   quoteRequestId: string | null;
   offerId: string | null;
+  /**
+   * What the company told us on that quote besides the roles (30 Nov 2026):
+   * a specialist can't open the quote itself
+   */
+  fromQuote?: {
+    sentAt: string;
+    hiringTimeline: HiringTimeline | null;
+    note: string | null;
+    contact: { name: string; designation: string | null; email: string; phone: string };
+    company: {
+      size: string | null;
+      industry: string | null;
+      city: string | null;
+      website: string | null;
+    };
+  } | null;
   /** Bought on the old fixed plan (one role, the settings' most profiles) */
   legacy: boolean;
   roles: AssistedRole[];
@@ -497,6 +520,8 @@ export interface AssistedStaffRequest {
     maxProfiles: number;
     maxExtensionDays: number;
     maxProfilesPerRole: number;
+    /** The candidates suggested for a new role, by its level (30 Nov 2026) */
+    profileRule?: ProfileRule;
     profilesPerVacancy: number;
     minProfilesPerRole: number;
   };
@@ -588,9 +613,13 @@ export interface AssistedSettings {
   };
   delivery: {
     maxProfiles: number;
-    /** The candidates an offer suggests per vacancy of a role (27 Nov 2026) */
+    /** The candidates an offer suggests for a role, by its level (30 Nov 2026) */
+    byLevel?: Record<AssistedHiringLevel, { perVacancy: number; min: number }>;
+    /** …for a role with no level, nor a band that suggests one: per vacancy */
     profilesPerVacancy: number;
+    /** …and at least this many */
     minProfilesPerRole: number;
+    /** The most for any role */
     maxProfilesPerRole: number;
     watermarkCvs: boolean;
     allowMoreRequest: boolean;

@@ -279,6 +279,7 @@ disaster recovery.
 - [6.21 The embeddable widget](#621-the-embeddable-widget)
 - [6.22 Full endpoint inventory](#622-full-endpoint-inventory)
 - [6.23 Background work inventory](#623-background-work-inventory)
+- [6.24 What a company and a job offer, and the job fields (28 Nov 2026)](#624-what-a-company-and-a-job-offer-and-the-job-fields-28-nov-2026)
 
 **[7. Search, Discovery and SEO Surfaces](#7-search-discovery-and-seo-surfaces)**
 
@@ -436,6 +437,7 @@ disaster recovery.
 - [13.3 Following companies](#133-following-companies)
 - [13.4 Curated listings — the editorial discovery layer](#134-curated-listings-the-editorial-discovery-layer)
 - [13.5 Background jobs and configuration](#135-background-jobs-and-configuration)
+- [13.6 The community feed (30 Nov 2026)](#136-the-community-feed-30-nov-2026)
 
 **[14. Integrations: Storage, Google Cloud, Firebase, Kafka, Webhooks](#14-integrations-storage-google-cloud-firebase-kafka-webhooks)**
 
@@ -1111,50 +1113,50 @@ On the client side the Axios interceptors handle three cases: mutating verbs (`p
 
 `backend/src/app.ts` builds the application in a deliberate order — several routes are mounted _before_ body parsing, rate limiting or CSRF precisely because their callers cannot satisfy those layers.
 
-| #   | Layer                                                        | Detail                                                                                                                                                                                                                                                                                                                                                                                          |
-| :-- | :----------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | `app.set('trust proxy', 'loopback, linklocal, uniquelocal')` | Every hop in front of the app is private (ingress-nginx, the internal nginx, the BFF), so `req.ip` is the visitor, as ingress-nginx sets it from Cloudflare's `CF-Connecting-IP`                                                                                                                                                                                                                |
-| 2   | `httpMetrics()`                                              | `http_requests_total`, `http_request_duration_seconds` and `http_active_connections`, labelled `method`, `route` (the route pattern with its mount path, e.g. `/api/v1/jobs/:id`; `unmatched` when no route answered) and `status` (`499` when the client hangs up first). First, so responses from the WAF, the rate limiters and the webhooks are counted too; skips `/health` and `/metrics` |
-| 3   | `requestId()`                                                | Populates `req.id`, exposed as `X-Request-ID`                                                                                                                                                                                                                                                                                                                                                   |
-| 4   | `ddosProtection()`                                           | Redis sliding window: 1 s window, warn at 50 req/s, block at 100 req/s for 60 s (`ddos:rate:<ip>`, `ddos:block:<ip>`); `/health` and verified server renders exempt; no-ops if Redis is down                                                                                                                                                                                                    |
-| 5   | `waf()`                                                      | Blocks SQL-injection patterns (`UNION…SELECT`, `OR 1=1`, `; --`, `WAITFOR/BENCHMARK/SLEEP`), path traversal (`../`, `..\`, `%2e%2e%2f`, double-encoded), 17 exploit-probe prefixes (`/wp-admin`, `/wp-login`, `/phpmyadmin`, `/.env`, `/.git`, `/xmlrpc.php`, `/actuator`, `/cgi-bin`, …), and oversized headers (8 KB single / 32 KB total)                                                    |
-| 6   | `helmet()`                                                   | CSP (`default-src 'self'`, `frameAncestors 'none'`, `objectSrc 'none'`, `upgradeInsecureRequests`, `imgSrc` limited to self/data/`res.cloudinary.com`/`assets.hireadda.in`/`hireadda.in`, Turnstile in `scriptSrc`+`frameSrc`) and HSTS `maxAge: 31536000, includeSubDomains, preload`                                                                                                          |
-| 7   | `Reporting-Endpoints` header                                 | `csp-endpoint="/api/csp-report"`                                                                                                                                                                                                                                                                                                                                                                |
-| 8   | `hpp()`                                                      | HTTP parameter pollution                                                                                                                                                                                                                                                                                                                                                                        |
-| 9   | `cors()`                                                     | Origin allowlist from `CORS_ORIGIN` (comma-split, `*` permitted); other origins get no CORS headers rather than an error (an error made every such request a 500), `credentials: true`, `maxAge: 86400`, exposes `X-Request-ID`, `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset`, `Retry-After`                                                                               |
-| 10  | WhatsApp webhook                                             | `GET /api/v1/webhooks/whatsapp` (Meta handshake) and `POST` with `whatsappWebhookRawBody()` — before the JSON parser so raw bytes survive `X-Hub-Signature-256` HMAC, and before the limiter so Meta's status bursts are never 429'd                                                                                                                                                            |
-| 11  | `GET /l/:code`                                               | Public WhatsApp short-link click recorder → 302 redirect, 404 on unknown code                                                                                                                                                                                                                                                                                                                   |
-| 12  | `/api/v1/webhooks/email`                                     | Open pixel, click redirect, RFC 8058 one-click unsubscribe; HMAC-signed tokens are the guard                                                                                                                                                                                                                                                                                                    |
-| 13  | `POST /api/v1/webhooks/sms/status`                           | Twilio delivery receipts with their own `express.urlencoded({ extended: false, limit: '16kb' })`; verified by `X-Twilio-Signature`                                                                                                                                                                                                                                                              |
-| 14  | `app.use('/api', apiLimiter)`                                | `RATE_LIMIT_WINDOW_MS` default 900 000 ms, `RATE_LIMIT_MAX_REQUESTS` default 100, Redis-backed with prefix `rl:api:`; counts per signed-in account, else per IP (`accountOrIp`); skips verified server renders                                                                                                                                                                                  |
-| 15  | `POST /api/v1/webhooks/razorpay`                             | `razorpayWebhookRawBody()` for HMAC; idempotent on `RazorpayWebhookEvent.razorpayEventId`                                                                                                                                                                                                                                                                                                       |
-| 16  | `POST /api/v1/whatsapp-proxy/:phoneNumberId/messages`        | Optional Chatwoot bridge, own `express.json({ limit: '256kb' })`, gated by `X-Bridge-Secret`                                                                                                                                                                                                                                                                                                    |
-| 17  | Body parsing                                                 | `express.json({ limit: '10kb' })`, `express.urlencoded({ extended: true, limit: '10kb' })`, `cookieParser()`                                                                                                                                                                                                                                                                                    |
-| 18  | `enforceContentType()`                                       | Rejects mismatched content types after parsing                                                                                                                                                                                                                                                                                                                                                  |
-| 19  | `xssSanitize()`                                              | DOMPurify-based sanitisation of `req.body`                                                                                                                                                                                                                                                                                                                                                      |
-| 20  | `compression()`                                              | gzip/brotli                                                                                                                                                                                                                                                                                                                                                                                     |
-| 21  | `requestTimeout(30000)`                                      | 30 s ceiling                                                                                                                                                                                                                                                                                                                                                                                    |
-| 22  | Structured access log                                        | `METHOD URL STATUS DURATIONms [requestId]` at `error`/`warn`/`info` by status class                                                                                                                                                                                                                                                                                                             |
-| 23  | `morgan('dev')`                                              | Development only, piped into Winston at `debug`                                                                                                                                                                                                                                                                                                                                                 |
-| 24  | `/api-docs`                                                  | Swagger UI; in production wrapped in `protect` + `restrictTo(Role.ADMIN, Role.SUPER_ADMIN)`                                                                                                                                                                                                                                                                                                     |
-| 25  | `POST /api/csp-report`                                       | Accepts `application/csp-report`, `application/json`, `application/reports+json` up to 32 KB; before CSRF so browser reports are never blocked. Logs at most 20 reports per request, each field clipped to 500 characters                                                                                                                                                                       |
-| 26  | `GET /api/csrf-token`                                        | Issues the stateless HMAC-signed double-submit token                                                                                                                                                                                                                                                                                                                                            |
-| 27  | `GET /api/config/otp`, `GET /api/config/security`            | Publishes OTP length/expiry/cooldown/resend cap and password + account-lock policy so the frontend validators stay in lockstep with backend env                                                                                                                                                                                                                                                 |
-| 28  | `/api/v1/internal/alertmanager`                              | Mounted **before** CSRF — Alertmanager cannot carry a token. `clusterOnly()` admits only in-cluster callers (private `req.ip`); api-ingress 404s the public `/api/v1/internal/*`                                                                                                                                                                                                                |
-| 29  | `doubleCsrfProtection`                                       | Applied to the whole v1 router for state-changing verbs                                                                                                                                                                                                                                                                                                                                         |
-| 30  | `/health`                                                    | `checkHealth`, `checkLiveness`, `checkReadiness` — after CSRF mounting so probes always work                                                                                                                                                                                                                                                                                                    |
-| 31  | `/metrics`                                                   | Prometheus scrape, served only to callers inside the cluster (`req.ip` in the private ranges); a request through the ingress or the BFF carries the visitor's public address and gets the normal 404. api-ingress also answers the public `/metrics` with a 404                                                                                                                                 |
-| 32  | `maintenanceCheck()` on `/api`                               | Feature-flag-driven 503 with code `MAINTENANCE_MODE`                                                                                                                                                                                                                                                                                                                                            |
-| 33  | `passport.initialize()`                                      | Google, LinkedIn, JWT and local strategies                                                                                                                                                                                                                                                                                                                                                      |
-| 34  | Route mounts                                                 | The full `/api/v1` surface (below)                                                                                                                                                                                                                                                                                                                                                              |
-| 35  | Version headers                                              | `API-Version: v1`, `Deprecation: false`                                                                                                                                                                                                                                                                                                                                                         |
-| 36  | `GET /`                                                      | Content-negotiated: browsers get a styled landing page from `utils/pretty-page`, JSON clients get `{ message, docs }`                                                                                                                                                                                                                                                                           |
-| 37  | `/debug-sentry`                                              | Non-production only                                                                                                                                                                                                                                                                                                                                                                             |
-| 38  | `app.all('/api/v:version/*path')`                            | Anything other than `v1` → 400 `UNSUPPORTED_API_VERSION`; otherwise 404 `ROUTE_NOT_FOUND`                                                                                                                                                                                                                                                                                                       |
-| 39  | `app.all('/api/*path')`                                      | 404 `ROUTE_NOT_FOUND`                                                                                                                                                                                                                                                                                                                                                                           |
-| 40  | Universal 404                                                | Styled HTML for browsers, `{ success: false, error: { message: 'Not found', code: 'NOT_FOUND' } }` otherwise                                                                                                                                                                                                                                                                                    |
-| 41  | `Sentry.setupExpressErrorHandler(app)`                       | Captures before the final handler                                                                                                                                                                                                                                                                                                                                                               |
-| 42  | `errorHandler`                                               | Final envelope                                                                                                                                                                                                                                                                                                                                                                                  |
+| #   | Layer                                                        | Detail                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| :-- | :----------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1   | `app.set('trust proxy', 'loopback, linklocal, uniquelocal')` | Every hop in front of the app is private (ingress-nginx, the internal nginx, the BFF), so `req.ip` is the visitor, as ingress-nginx sets it from Cloudflare's `CF-Connecting-IP`                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| 2   | `httpMetrics()`                                              | `http_requests_total`, `http_request_duration_seconds` and `http_active_connections`, labelled `method`, `route` (the route pattern with its mount path, e.g. `/api/v1/jobs/:id`; `unmatched` when no route answered) and `status` (`499` when the client hangs up first). First, so responses from the WAF, the rate limiters and the webhooks are counted too; skips `/health` and `/metrics`. Then `accountSecretsGuard()` (`middleware/account-secrets.ts`, 30 Nov 2026), mounted here so it sees each answer last: it takes an account’s secrets out of any JSON answer that carries them (§3.2.1) |
+| 3   | `requestId()`                                                | Populates `req.id`, exposed as `X-Request-ID`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| 4   | `ddosProtection()`                                           | Redis sliding window: 1 s window, warn at 50 req/s, block at 100 req/s for 60 s (`ddos:rate:<ip>`, `ddos:block:<ip>`); `/health` and verified server renders exempt; no-ops if Redis is down                                                                                                                                                                                                                                                                                                                                                                                                            |
+| 5   | `waf()`                                                      | Blocks SQL-injection patterns (`UNION…SELECT`, `OR 1=1`, `; --`, `WAITFOR/BENCHMARK/SLEEP`), path traversal (`../`, `..\`, `%2e%2e%2f`, double-encoded), 17 exploit-probe prefixes (`/wp-admin`, `/wp-login`, `/phpmyadmin`, `/.env`, `/.git`, `/xmlrpc.php`, `/actuator`, `/cgi-bin`, …), and oversized headers (8 KB single / 32 KB total)                                                                                                                                                                                                                                                            |
+| 6   | `helmet()`                                                   | CSP (`default-src 'self'`, `frameAncestors 'none'`, `objectSrc 'none'`, `upgradeInsecureRequests`, `imgSrc` limited to self/data/`res.cloudinary.com`/`assets.hireadda.in`/`hireadda.in`, Turnstile in `scriptSrc`+`frameSrc`) and HSTS `maxAge: 31536000, includeSubDomains, preload`                                                                                                                                                                                                                                                                                                                  |
+| 7   | `Reporting-Endpoints` header                                 | `csp-endpoint="/api/csp-report"`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| 8   | `hpp()`                                                      | HTTP parameter pollution                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| 9   | `cors()`                                                     | Origin allowlist from `CORS_ORIGIN` (comma-split, `*` permitted); other origins get no CORS headers rather than an error (an error made every such request a 500), `credentials: true`, `maxAge: 86400`, exposes `X-Request-ID`, `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset`, `Retry-After`                                                                                                                                                                                                                                                                                       |
+| 10  | WhatsApp webhook                                             | `GET /api/v1/webhooks/whatsapp` (Meta handshake) and `POST` with `whatsappWebhookRawBody()` — before the JSON parser so raw bytes survive `X-Hub-Signature-256` HMAC, and before the limiter so Meta's status bursts are never 429'd                                                                                                                                                                                                                                                                                                                                                                    |
+| 11  | `GET /l/:code`                                               | Public WhatsApp short-link click recorder → 302 redirect, 404 on unknown code                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| 12  | `/api/v1/webhooks/email`                                     | Open pixel, click redirect, RFC 8058 one-click unsubscribe; HMAC-signed tokens are the guard                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| 13  | `POST /api/v1/webhooks/sms/status`                           | Twilio delivery receipts with their own `express.urlencoded({ extended: false, limit: '16kb' })`; verified by `X-Twilio-Signature`                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| 14  | `app.use('/api', apiLimiter)`                                | `RATE_LIMIT_WINDOW_MS` default 900 000 ms, `RATE_LIMIT_MAX_REQUESTS` default 100, Redis-backed with prefix `rl:api:`; counts per signed-in account, else per IP (`accountOrIp`); skips verified server renders                                                                                                                                                                                                                                                                                                                                                                                          |
+| 15  | `POST /api/v1/webhooks/razorpay`                             | `razorpayWebhookRawBody()` for HMAC; idempotent on `RazorpayWebhookEvent.razorpayEventId`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| 16  | `POST /api/v1/whatsapp-proxy/:phoneNumberId/messages`        | Optional Chatwoot bridge, own `express.json({ limit: '256kb' })`, gated by `X-Bridge-Secret`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| 17  | Body parsing                                                 | `express.json({ limit: '10kb' })`, `express.urlencoded({ extended: true, limit: '10kb' })`, `cookieParser()`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| 18  | `enforceContentType()`                                       | Rejects mismatched content types after parsing                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| 19  | `xssSanitize()`                                              | DOMPurify-based sanitisation of `req.body`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| 20  | `compression()`                                              | gzip/brotli                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| 21  | `requestTimeout(30000)`                                      | 30 s ceiling                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| 22  | Structured access log                                        | `METHOD URL STATUS DURATIONms [requestId]` at `error`/`warn`/`info` by status class                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| 23  | `morgan('dev')`                                              | Development only, piped into Winston at `debug`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| 24  | `/api-docs`                                                  | Swagger UI; in production wrapped in `protect` + `restrictTo(Role.ADMIN, Role.SUPER_ADMIN)`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| 25  | `POST /api/csp-report`                                       | Accepts `application/csp-report`, `application/json`, `application/reports+json` up to 32 KB; before CSRF so browser reports are never blocked. Logs at most 20 reports per request, each field clipped to 500 characters                                                                                                                                                                                                                                                                                                                                                                               |
+| 26  | `GET /api/csrf-token`                                        | Issues the stateless HMAC-signed double-submit token                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| 27  | `GET /api/config/otp`, `GET /api/config/security`            | Publishes OTP length/expiry/cooldown/resend cap and password + account-lock policy so the frontend validators stay in lockstep with backend env                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| 28  | `/api/v1/internal/alertmanager`                              | Mounted **before** CSRF — Alertmanager cannot carry a token. `clusterOnly()` admits only in-cluster callers (private `req.ip`); api-ingress 404s the public `/api/v1/internal/*`                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| 29  | `doubleCsrfProtection`                                       | Applied to the whole v1 router for state-changing verbs                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| 30  | `/health`                                                    | `checkHealth`, `checkLiveness`, `checkReadiness` — after CSRF mounting so probes always work                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| 31  | `/metrics`                                                   | Prometheus scrape, served only to callers inside the cluster (`req.ip` in the private ranges); a request through the ingress or the BFF carries the visitor's public address and gets the normal 404. api-ingress also answers the public `/metrics` with a 404                                                                                                                                                                                                                                                                                                                                         |
+| 32  | `maintenanceCheck()` on `/api`                               | Feature-flag-driven 503 with code `MAINTENANCE_MODE`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| 33  | `passport.initialize()`                                      | Google, LinkedIn, JWT and local strategies                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| 34  | Route mounts                                                 | The full `/api/v1` surface (below)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| 35  | Version headers                                              | `API-Version: v1`, `Deprecation: false`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| 36  | `GET /`                                                      | Content-negotiated: browsers get a styled landing page from `utils/pretty-page`, JSON clients get `{ message, docs }`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| 37  | `/debug-sentry`                                              | Non-production only                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| 38  | `app.all('/api/v:version/*path')`                            | Anything other than `v1` → 400 `UNSUPPORTED_API_VERSION`; otherwise 404 `ROUTE_NOT_FOUND`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| 39  | `app.all('/api/*path')`                                      | 404 `ROUTE_NOT_FOUND`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| 40  | Universal 404                                                | Styled HTML for browsers, `{ success: false, error: { message: 'Not found', code: 'NOT_FOUND' } }` otherwise                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| 41  | `Sentry.setupExpressErrorHandler(app)`                       | Captures before the final handler                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| 42  | `errorHandler`                                               | Final envelope                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 
 **Authentication.** `backend/src/middleware/auth.ts#protect` extracts the token from `Authorization: Bearer` (precedence) or the `ha_access_token` cookie, verifies it with `verifyAccessToken`, checks the session is still active via `sessionService.isSessionActive(decoded.sessionId)`, then loads the user (`id`, `email`, `role`, `isEmailVerified`, `isActive`, `isSuspended`, `mfaEnabled`, `lastActiveAt`) and refuses revoked or suspended accounts. `restrictTo(...roles)` (`middleware/rbac.ts`) and `requirePermission(...)` (`middleware/require-permission.ts`) layer on top.
 
@@ -2955,7 +2957,7 @@ Exported surface:
 
 #### Baseline roles seeded at boot
 
-`service-init.ts` calls `permissionService.ensureSystemRoles()` during the database phase. Fourteen system roles ship: Support Agent, Content Moderator, Growth / Marketing, Billing Operations, Read Only Auditor, Assisted Hiring Specialist, Assisted Hiring Manager, Company Trust & Safety, Hiring Enquiries, External Jobs Operator, Resume Watermark Operator, Employer Teams Support, Reports & Analytics and Candidate Data Specialist. Each is looked up by **slug**; a missing one is created, and an existing one only ever gains the definition keys it was never given (recorded in SystemConfig `pbac.system_roles.applied`), so operator edits always win and nothing is removed. Keys that have since left the registry are filtered out with `isGrantablePermission` and logged. The roles, their keys and the update rules are in §12.3.6.
+`service-init.ts` calls `permissionService.ensureSystemRoles()` during the database phase. Fifteen system roles ship: Support Agent, Content Moderator, Growth / Marketing, Billing Operations, Read Only Auditor, Assisted Hiring Specialist, Assisted Hiring Manager, Company Trust & Safety, Hiring Enquiries, External Jobs Operator, Resume Watermark Operator, Employer Teams Support, Reports & Analytics, Candidate Data Specialist and Community Manager. Each is looked up by **slug**; a missing one is created, and an existing one only ever gains the definition keys it was never given (recorded in SystemConfig `pbac.system_roles.applied`), so operator edits always win and nothing is removed. Keys that have since left the registry are filtered out with `isGrantablePermission` and logged. The roles, their keys and the update rules are in §12.3.6.
 
 ### 2.17 Route→permission maps — `permission-maps.ts`
 
@@ -3177,7 +3179,8 @@ The authentication surface is split across these files. Everything below is impl
 | Document verification | `backend/src/services/verification.service.ts` (596 lines)                                                                                                                                       | GST / IDENTITY / EMPLOYMENT verification requests, review, SLA, approval chains                                                              |
 | Passport strategies   | `backend/src/config/passport.ts`                                                                                                                                                                 | JWT, Local, Google OAuth 2.0, LinkedIn OAuth 2.0                                                                                             |
 | JWT primitives        | `backend/src/utils/jwt.ts`                                                                                                                                                                       | HS256/RS256 signing and verification for access + refresh tokens                                                                             |
-| Crypto primitives     | `backend/src/utils/crypto.ts`                                                                                                                                                                    | `generateSecureToken`, `hashToken` (SHA-256), `generateOtp`, `generateBackupCodes`, `compareTokens` (timing-safe)                            |
+| Crypto primitives     | `backend/src/utils/crypto.ts`                                                                                                                                                                    | `generateSecureToken`, `hashToken` (SHA-256: only for long random tokens, never a short code), `generateOtp`, `generateBackupCodes`          |
+| One-time codes        | `backend/src/utils/one-time-code.ts`                                                                                                                                                             | Every short code and two-factor backup code: made, stored and checked (§3.16.4)                                                              |
 | Cookies               | `backend/src/utils/cookie-helpers.ts`                                                                                                                                                            | `ha_access_token` / `ha_refresh_token` / `ha_auth_session` / `ha_session_id`                                                                 |
 | Request guards        | `backend/src/middleware/auth.ts`, `rbac.ts`, `require-mfa.ts`, `require-permission.ts`                                                                                                           | Token verification, role gate, MFA gate, permission gate                                                                                     |
 | Routers               | `backend/src/routes/auth.routes.ts`, `session.routes.ts`, `device.routes.ts`, `webauthn.routes.ts`, `verification.routes.ts`                                                                     | HTTP surface                                                                                                                                 |
@@ -3205,31 +3208,46 @@ app.use('/api/v1', apiV1Router);
 `User` carries every credential and security counter inline. These are the auth-relevant columns
 (`backend/prisma/schema.prisma`):
 
-| Column                                                                                                                                        | Type                          | Purpose                                                                               |
-| --------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------- | ------------------------------------------------------------------------------------- |
-| `id`                                                                                                                                          | `String @id @default(uuid())` | Subject of every JWT                                                                  |
-| `email`                                                                                                                                       | `String @unique`              | Primary login identifier, always lower-cased before write                             |
-| `password`                                                                                                                                    | `String?`                     | bcrypt hash, 12 salt rounds; `null` for social-only accounts                          |
-| `role`                                                                                                                                        | `Role @default(CANDIDATE)`    | CANDIDATE / EMPLOYER / ADMIN / SUPER_ADMIN                                            |
-| `googleId`, `linkedinId`                                                                                                                      | `String? @unique`             | Social account links                                                                  |
-| `mobileNumber`                                                                                                                                | `String? @unique`             | E.164 mobile                                                                          |
-| `isMobileVerified`, `mobileVerificationToken`, `mobileVerificationExpires`                                                                    |                               | SMS OTP state (token stored SHA-256 hashed)                                           |
-| `isWhatsappVerified`, `whatsappNumber`, `whatsappVerificationToken`, `whatsappVerificationExpires`                                            |                               | WhatsApp OTP state; `whatsappNumber` is `null` when WhatsApp uses the mobile number   |
-| `emailOtpResendCount`, `emailOtpLastSentAt`, `mobileOtpResendCount`, `mobileOtpLastSentAt`, `whatsappOtpResendCount`, `whatsappOtpLastSentAt` |                               | Per-channel resend counters driving cooldown enforcement                              |
-| `pendingEmail`, `pendingMobileNumber`                                                                                                         | `String?`                     | Staged values for the two-step change flows                                           |
-| `isActive`, `isSuspended`, `suspendedAt`, `suspendedBy`                                                                                       |                               | Account status; both are checked on every request                                     |
-| `isEmailVerified`, `emailVerificationToken`, `emailVerificationExpires`                                                                       |                               | Email OTP state                                                                       |
-| `passwordResetToken`, `passwordResetExpires`                                                                                                  |                               | Reset + change-password OTP (hashed)                                                  |
-| `mfaSecret`, `mfaEnabled`, `mfaBackupCodes String[]`                                                                                          |                               | TOTP secret (AES-256-GCM encrypted at rest), enable flag, SHA-256-hashed backup codes |
-| `mfaRecoveryToken`, `mfaRecoveryExpires`                                                                                                      |                               | Email-OTP MFA recovery                                                                |
-| `loginAttempts`, `lockUntil`                                                                                                                  |                               | Brute-force lockout                                                                   |
-| `lastLoginAt`, `lastLoginIp`                                                                                                                  |                               | Basis for impossible-travel comparison                                                |
-| `lastActiveAt`                                                                                                                                | `DateTime?`                   | Presence and “last active” (session limits use `Session.lastSeenAt`)                  |
-| `deletionRequestedAt`                                                                                                                         | `DateTime?`                   | GDPR deletion request marker                                                          |
-| `uiPreferences`                                                                                                                               | `Json?`                       | Opaque client-owned preference blob                                                   |
+| Column                                                                                                                                        | Type                          | Purpose                                                                             |
+| --------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------- | ----------------------------------------------------------------------------------- |
+| `id`                                                                                                                                          | `String @id @default(uuid())` | Subject of every JWT                                                                |
+| `email`                                                                                                                                       | `String @unique`              | Primary login identifier, always lower-cased before write                           |
+| `password`                                                                                                                                    | `String?`                     | bcrypt hash, 12 salt rounds; `null` for social-only accounts                        |
+| `role`                                                                                                                                        | `Role @default(CANDIDATE)`    | CANDIDATE / EMPLOYER / ADMIN / SUPER_ADMIN                                          |
+| `googleId`, `linkedinId`                                                                                                                      | `String? @unique`             | Social account links                                                                |
+| `mobileNumber`                                                                                                                                | `String? @unique`             | E.164 mobile                                                                        |
+| `isMobileVerified`, `mobileVerificationToken`, `mobileVerificationExpires`                                                                    |                               | The SMS code (how codes are stored: §3.16.4)                                        |
+| `isWhatsappVerified`, `whatsappNumber`, `whatsappVerificationToken`, `whatsappVerificationExpires`                                            |                               | WhatsApp OTP state; `whatsappNumber` is `null` when WhatsApp uses the mobile number |
+| `emailOtpResendCount`, `emailOtpLastSentAt`, `mobileOtpResendCount`, `mobileOtpLastSentAt`, `whatsappOtpResendCount`, `whatsappOtpLastSentAt` |                               | Per-channel resend counters driving cooldown enforcement                            |
+| `pendingEmail`, `pendingMobileNumber`                                                                                                         | `String?`                     | Staged values for the two-step change flows                                         |
+| `isActive`, `isSuspended`, `suspendedAt`, `suspendedBy`                                                                                       |                               | Account status; both are checked on every request                                   |
+| `isEmailVerified`, `emailVerificationToken`, `emailVerificationExpires`                                                                       |                               | The email code: for a new account, or for `pendingEmail`                            |
+| `passwordResetToken`, `passwordResetExpires`                                                                                                  |                               | The reset and change-password codes, or the SHA-256 of a staff reset link’s token   |
+| `mfaSecret`, `mfaEnabled`, `mfaBackupCodes String[]`                                                                                          |                               | TOTP secret and backup codes (both AES-256-GCM encrypted), enable flag              |
+| `mfaRecoveryToken`, `mfaRecoveryExpires`                                                                                                      |                               | The two-factor recovery code                                                        |
+| `loginAttempts`, `lockUntil`                                                                                                                  |                               | Brute-force lockout                                                                 |
+| `lastLoginAt`, `lastLoginIp`                                                                                                                  |                               | Basis for impossible-travel comparison                                              |
+| `lastActiveAt`                                                                                                                                | `DateTime?`                   | Presence and “last active” (session limits use `Session.lastSeenAt`)                |
+| `deletionRequestedAt`                                                                                                                         | `DateTime?`                   | GDPR deletion request marker                                                        |
+| `uiPreferences`                                                                                                                               | `Json?`                       | Opaque client-owned preference blob                                                 |
 
 Indexes: `@@index([email])`, `@@index([role])`, `@@index([emailVerificationToken])`,
 `@@index([passwordResetToken])`.
+
+**None of these secrets leaves the API.** Until 30 Nov 2026, saving a candidate's profile
+(`PUT /candidates/me`) answered with the whole `User` row, because its query had
+`include: { user: true }`: the password hash, the two-factor secret, and the hashes of the person's
+codes, which were quick to crack (§3.16.4). Now:
+
+- A query picks the account fields it needs (`PROFILE_USER` in `candidate.service.ts`).
+  `services/__tests__/whole-account-includes.test.ts` reads the schema and every source file, and
+  fails on a query that includes a whole account. Three files may, because they use it on the server
+  and send none of it: `token.service.ts`, `webauthn.service.ts` and `invoice.service.ts`.
+- `accountSecretsGuard()` (`middleware/account-secrets.ts`) is the last check on every JSON answer.
+  It looks for `"mfaBackupCodes":` or `"password":"$2`, which a correct answer never has. If it finds
+  one, it takes the account's secrets out, at any depth, then logs the route (its pattern, never the
+  address) and reports it to Sentry, at most once a minute for each route. An answer it can't read is
+  replaced with a plain 500.
 
 #### 3.2.2 Auth-related tables
 
@@ -3304,8 +3322,8 @@ export const registerSchema = z.object({
    hash prefix leaves the server). Gated by `HIBP_ENABLED` (default `true`). A breached password does
    **not** block registration; it is returned as `warning` alongside the 201.
 4. `bcrypt.hash(password, 12)`.
-5. `generateOtp(getOtpLength())` → a numeric code of `OTP_LENGTH` digits (default 6) produced with
-   `crypto.randomInt`. Only `hashToken(otp)` (SHA-256) is persisted, into
+5. `issueCode('verify-email', email)` → a numeric code of `OTP_LENGTH` digits (default 6) made with
+   `crypto.randomInt`, and its keyed hash (§3.16.4). Only the hash is kept, in
    `emailVerificationToken`, with `emailVerificationExpires = now + OTP_EXPIRY_MINUTES` (default 10)
    and `emailOtpLastSentAt = now`.
 6. `prisma.user.create` — the account exists but `isEmailVerified` is `false`.
@@ -3316,7 +3334,8 @@ export const registerSchema = z.object({
    for `plan.validityDays ?? 7` days, so a new employer sees a working dashboard rather than a
    paywall. Failure is logged and never blocks registration.
 9. The verification email is enqueued onto the `emailQueue` as a `send-email` job using the
-   `verifyEmail` template from `backend/src/templates/email/auth`.
+   `verifyEmail` template from `backend/src/templates/email/auth`. Its button opens
+   `/auth/verify-email` with the code and the account's id (`?token=…&account=…`).
 10. A Kafka event is published on `KafkaTopics.USER_REGISTERED` with `{ userId, email, role }`.
 11. GA4 `sign_up` with `{ method: 'email', role }` is tracked fire-and-forget.
 
@@ -3346,20 +3365,31 @@ which carries `superAdminOnly`.
 
 ### 3.4 Email verification
 
-**Who it serves:** every self-registered candidate and employer.
-**Journey:** the user opens `/auth/verify-email`, types the 6-digit code from the email, and is
-**logged straight in** — verification is also the first sign-in.
+**Who it serves:** every self-registered candidate and employer, accounts staff create, and anyone
+whose email staff changed.
+**Journey:** the user types the 6-digit code from the email (on the sign-up form or at
+`/auth/verify-email`), or presses the email's button. A new account is **signed in straight away**:
+confirming its email is also its first sign-in.
 
-**Endpoint:** `POST /api/v1/auth/verify-email` with `{ token }` (the OTP).
+**Endpoint:** `POST /api/v1/auth/verify-email` with `{ token, email }`, or `{ token, account }` from
+the email's button (the account's id). A code alone doesn't say whose it is, so without either the
+answer is `400 EMAIL_REQUIRED`.
 BFF: `POST /api/auth/verify-email` — this handler strips `accessToken`, `refreshToken` and
-`sessionId` out of the JSON body and writes them into httpOnly cookies instead.
+`sessionId` out of the JSON body and writes them into httpOnly cookies instead, when there are any.
 
-`verifyEmail()` looks the user up by `emailVerificationToken: hashToken(token)` **and**
-`emailVerificationExpires: { gt: new Date() }`. On success it sets `isEmailVerified: true`, nulls the
-token and expiry, zeroes `emailOtpResendCount`/`emailOtpLastSentAt`, stamps `lastLoginAt` and
-`lastLoginIp`, resets the Redis OTP attempt counter, re-indexes the candidate profile in
-Elasticsearch if one exists, fires the welcome email (`sendWelcomeEmail`), and calls
-`generateTokens()` — creating the session and returning access + refresh tokens.
+`verifyEmail()` finds the account first, then checks its code (purpose `verify-email`, §3.16.4).
+Every failure gets the same answer, `400 CODE_REFUSED`: no such account, an email that's already
+confirmed, or a code that's wrong, expired or out of tries. On success it sets
+`isEmailVerified: true`, nulls the code and its expiry, zeroes
+`emailOtpResendCount`/`emailOtpLastSentAt`, resets the send limit, and fires the welcome email
+(`sendWelcomeEmail`). For an employer it then runs what waited for a confirmed email: a team
+invitation's seat, the company checks, and guest quotes.
+
+**Only a brand-new account is signed in:** one that has never signed in, has no two-factor, and is
+active and not suspended. `generateTokens()` creates its session, `lastLoginAt`/`lastLoginIp` are
+stamped, and the answer has `signedIn: true`. Any other account gets `{ signedIn: false }` and signs
+in as usual, so confirming an email is never a way round a password or a two-factor code. Until 30
+Nov 2026 it was: after staff changed someone's email, confirming it signed them in with neither.
 
 **Resend:** `POST /api/v1/auth/resend-email-verification` with `{ email }`. It is public, and always
 answers `200 "If an account exists, a verification email has been sent."` — a missing or
@@ -3368,7 +3398,8 @@ Before issuing a new code it runs `checkOtpAttempts(user.id)` and `enforceResend
 
 ```ts
 function enforceResendLimits(lastSentAt: Date | null, resendCount: number): void {
-  if (resendCount >= getOtpMaxResendAttempts())
+  // The count starts again an hour after the last send (30 Nov 2026)
+  if (recentResends(lastSentAt, resendCount) >= getOtpMaxResendAttempts())
     // OTP_MAX_RESEND_ATTEMPTS, default 5
     throw new AppError(
       'Maximum resend attempts reached. Please try again later.',
@@ -3595,7 +3626,7 @@ instead of replaying the now-revoked cookie. `clearRefreshCache(token)` is calle
 | `/api/auth/refresh`            | POST                | Rotates via `/auth/refresh-token`; clears cookies on failure                                                                                                                               |
 | `/api/auth/me`                 | GET                 | Calls `/auth/me`; on 401 attempts a silent refresh and retries, and persists the new tokens **whether or not the retry succeeds** (the old token was already revoked by rotation)          |
 | `/api/auth/me/profile`         | PATCH               | Authenticated proxy to `/auth/me/profile`                                                                                                                                                  |
-| `/api/auth/verify-email`       | POST                | Strips tokens from the verification response into cookies                                                                                                                                  |
+| `/api/auth/verify-email`       | POST                | Strips tokens from the verification response into cookies, when it signs in a new account                                                                                                  |
 | `/api/auth/mfa-recovery`       | POST                | Proxies `/auth/mfa/recovery/verify`; strips tokens into cookies                                                                                                                            |
 | `/api/auth/firebase-login`     | POST                | Proxies `/auth/firebase-login`; strips tokens into cookies                                                                                                                                 |
 | `/api/auth/firebase-token`     | GET                 | Authenticated proxy for the Firebase custom token used by RTDB presence                                                                                                                    |
@@ -3908,7 +3939,7 @@ reconfigure.`).
 
 `enableMfa(userId, token, password?)` re-checks the password with bcrypt (the super-admin managed
 path omits it deliberately), decrypts the secret, verifies with `speakeasy.totp.verify({ window: 1 })`
-— a ±30-second tolerance — then generates ten backup codes, stores **only** their SHA-256 hashes, and
+— a ±30-second tolerance — then generates ten backup codes, stores each one sealed (below), and
 sets `mfaEnabled: true`. It audits `MFA_ENABLED` and notifies on both channels: the
 `twoFactorEnabled('Authenticator App')` email template, and the `two_factor_changed` WhatsApp
 template when WhatsApp is verified. Since 11 Nov 2026 every two-factor change (turned on, turned
@@ -3916,15 +3947,24 @@ off, new backup codes, turned off by email recovery) is also in the bell and pus
 account's devices (`notificationService.notifySecurityChange`, essential), like a password change.
 
 Backup codes are formatted `XXXX-XXXX` from four random bytes
-(`generateBackupCodes` in `utils/crypto.ts`).
+(`generateBackupCodes` in `utils/crypto.ts`). Each is stored as the SHA-256 of its eight characters,
+encrypted with the field key (`sealBackupCode` in `utils/one-time-code.ts`). A code has only 32
+random bits, so its hash alone could be cracked. It's the field key, not the key one-time codes use,
+because backup codes last for years and that key can be replaced: `npm run reencrypt` covers
+`User.mfaBackupCodes`.
+
+**Backup codes saved before 30 Nov 2026 never worked:** they were hashed with their dash but checked
+without it. Both forms count now (`backupCodeMatches`), so they do. An account's old plain hashes
+are encrypted the next time it signs in with two-factor (`sealOldBackupCodes`).
 
 #### 3.12.2 Verification
 
-`verifyMfaToken(userId, token)` tries TOTP first. On failure it normalises the input
-(`replace(/-/g,'').toUpperCase()`) and searches the stored backup-code hashes with `compareTokens`,
-which uses `crypto.timingSafeEqual`. A matching code is **spliced out of the array** so it cannot be
-reused, `MFA_BACKUP_CODE_USED` is audited with the remaining count, and the call returns true. A
-total failure audits `MFA_VERIFY_FAILED`.
+`verifyMfaToken(userId, token)` tries TOTP first. On failure it compares the input with each stored
+backup code (`backupCodeMatches`, in constant time); capitals, spaces and the dash don't matter. A
+matching code is **taken out of the list** so it can't be used again. That update applies only while
+the list is as it was read, so the same code sent twice at once signs in once.
+`MFA_BACKUP_CODE_USED` is audited with the remaining count, and the call returns true. A total
+failure audits `MFA_VERIFY_FAILED`.
 
 `GET /api/v1/auth/mfa/backup-codes/count` returns the remaining count so the UI can prompt for a
 regeneration before the user runs out.
@@ -3938,7 +3978,7 @@ It audits `MFA_DISABLED` and sends the `twoFactorDisabled` email plus the WhatsA
 `two_factor_changed` notice.
 
 `regenerateBackupCodes(userId, password, token)` applies the same password + TOTP proof, replaces all
-ten hashes, audits `MFA_BACKUP_CODES_REGENERATED`, and emails a "Backup Codes Regenerated" notice
+ten codes, audits `MFA_BACKUP_CODES_REGENERATED`, and emails a "Backup Codes Regenerated" notice
 (the `backupCodesRegenerated` template; the codes themselves are never emailed). Until 6 Nov 2026
 it sent the "2FA enabled" email, which said 2FA had been enabled "using Backup Codes Regenerated".
 
@@ -3971,15 +4011,20 @@ login: `401` for an unknown address or wrong password, `403` for a suspended or 
 - `lockUntil > now` → `423 ACCOUNT_LOCKED`.
 - `passwordResetAt` under 24 hours old → `403 MFA_RECOVERY_HELD`: someone holding only the inbox
   could otherwise reset the password and pass the check above.
-- Stores `mfaRecoveryToken: hashToken(otp)` with `mfaRecoveryExpires = now + OTP_EXPIRY_MINUTES`.
-- Sends the `mfaRecoveryOtp` email template and, when WhatsApp is verified, the
-  `mfa_recovery_otp` WhatsApp template. Audits `MFA_RECOVERY_REQUESTED`.
+- Stores a code's hash (purpose `mfa-recovery`, §3.16.4) in `mfaRecoveryToken`, with
+  `mfaRecoveryExpires = now + OTP_EXPIRY_MINUTES`.
+- Sends the `mfaRecoveryOtp` email template, with the same minutes, and, when WhatsApp is verified,
+  the `mfa_recovery_otp` WhatsApp template. Audits `MFA_RECOVERY_REQUESTED`.
 
 `verifyMfaRecovery(email, otp, userAgent, ip)`:
 
-- Matches on `{ email, mfaRecoveryToken: hashToken(otp), mfaRecoveryExpires: { gt: now } }`.
-- A miss increments the account's `loginAttempts` (and locks at `MAX_LOGIN_ATTEMPTS`) before
-  returning `401 INVALID_RECOVERY_CODE`, so recovery codes cannot be brute-forced.
+- Finds the account by email, then checks its code, which stops working after five wrong tries
+  (§3.16.4). No such account and a wrong code get the same answer, `401 INVALID_RECOVERY_CODE`.
+- A wrong code also increments the account's `loginAttempts` (and locks at `MAX_LOGIN_ATTEMPTS`).
+  Until 30 Nov 2026 that was the only limit, and this step never checked the lock, so guessing could
+  go on.
+- `role === 'ADMIN'` → `403 ADMIN_MFA_MANAGED`, after the code, so a wrong one doesn't say whose
+  email belongs to an admin.
 - A hit runs a transaction: `mfaEnabled: false`, `mfaSecret: null`, `mfaBackupCodes: []`, recovery
   token cleared, `loginAttempts: 0`, `lockUntil: null`, `lastLoginAt`/`lastLoginIp` stamped, and
   every `MfaTrustedDevice` deleted.
@@ -4084,14 +4129,14 @@ and its per-number/per-IP SMS-pumping protection, and switched off again without
 | `POST` | `/api/v1/auth/verify-mobile`     | public | `{ mobileNumber (E.164), otp (6 digits) }`           |
 | `POST` | `/api/v1/auth/resend-mobile-otp` | public | `{ mobileNumber }`; silent no-op for unknown numbers |
 
-`verifyMobile` matches `{ mobileNumber, mobileVerificationToken: hashToken(otp),
-mobileVerificationExpires: { gt: now } }`, runs `checkOtpAttempts`, sets `isMobileVerified: true`,
-clears the token, expiry and resend counters, resets the attempt counter, and re-indexes the
-candidate profile.
+`verifyMobile` finds the account by its number, then checks its code (purpose `verify-mobile`, for
+that account and number; §3.16.4). Every failure gets the same answer, `400 CODE_REFUSED`. Then it
+sets `isMobileVerified: true`, clears the code, its expiry and the resend counters, and resets the
+send limit.
 
 `resendMobileOtp` returns silently for an unknown number (no enumeration), rejects an
 already-verified number with 400, applies `checkOtpAttempts` + `enforceResendLimits`, then stores a
-fresh hashed OTP with a `getOtpExpiryMinutes()` window and enqueues the SMS. Outside production the
+new code's hash with a `getOtpExpiryMinutes()` window and enqueues the SMS. Outside production the
 plaintext OTP is logged so local testing does not need a live SMS gateway.
 
 #### 3.15.2 WhatsApp verification
@@ -4120,10 +4165,11 @@ await redis.set(
 );
 ```
 
-Only the hashed OTP and its expiry touch `User`. `confirmWhatsappOtp` validates the OTP, reads and
-deletes the Redis key, writes the final `whatsappNumber`, sets `isWhatsappVerified: true`, clears the
-counters, re-indexes the candidate, and — **only on the first ever verification** — fires
-`sendWelcomeWhatsapp`.
+Only the code's hash and its expiry touch `User`. The code is for that account and the number it was
+sent to, so `confirmWhatsappOtp` reads the Redis key first: without it, nothing says which number the
+code proves, and the answer is `400 CODE_EXPIRED`. Once the code is right, it deletes the key, writes
+the final `whatsappNumber`, sets `isWhatsappVerified: true`, clears the counters, and — **only on the
+first ever verification** — fires `sendWelcomeWhatsapp`.
 
 `changeWhatsappNumber` additionally demands the account password (and refuses social-login accounts
 with no password), rejects a no-op change, and stores the pending number in Redis while deliberately
@@ -4137,20 +4183,52 @@ account to its mobile number.
 /auth/change-email/resend-otp`, all protected.
 
 Initiate requires the current password (social accounts are refused), rejects an unchanged address,
-rejects an address already in use, stores the new value in `pendingEmail` with a hashed OTP, and
-sends the verification code **to the new address**. Confirm re-checks the hash and expiry, then runs a
+rejects an address already in use, stores the new value in `pendingEmail` with a code for that
+account and address (purpose `change-email`, §3.16.4), and emails the code **to the new address**.
+That email (`changeEmailOtp`) has the code and no button. Until 30 Nov 2026 it was the new-account
+email, whose button signed whoever opened it in to the account, even at a mistyped address. Pressing
+it also used up the code, so the change itself then failed. Confirm checks the code, then runs a
 transaction that re-queries for a colliding email before writing — closing the race between two
 simultaneous changes — sets `email`, `isEmailVerified: true`, and clears `pendingEmail` and the OTP
 fields. The **old** address is then notified with the `emailChanged` security template, and WhatsApp
 gets the `email_changed` template when verified. The candidate index is refreshed.
 
-#### 3.15.4 Changing mobile — two steps
+#### 3.15.4 Adding or changing mobile — two steps
 
-`POST /auth/change-mobile/initiate` → `/confirm` → `/resend-otp`, all protected, same shape: password
-proof, uniqueness check, `pendingMobileNumber` + hashed OTP, SMS to the new number, and a transaction
-on confirm that re-checks uniqueness. One nuance: WhatsApp verification is reset **only** when the
+`POST /auth/change-mobile/initiate` → `/confirm` → `/resend-otp`, all protected, same shape: proof
+it's the owner, uniqueness check, `pendingMobileNumber` + a code for that account and number, SMS to
+the new number, and a transaction on confirm that re-checks uniqueness. The same flow adds a first
+number to an account with none.
+
+The proof is `verifyReauth(userId, proof, 'mobile-number')` (services/reauth.service.ts): the
+password, a two-factor code, or, for an account with neither, an emailed code from
+`POST /auth/change-mobile/email-code` (purpose `confirm-identity-mobile`, its own Redis keys and its
+own email, `security.mobileNumberReauthCode`). Five wrong tries in 15 minutes lock it, shared with
+the sessions flow. A verified number can reset the password by text, which is why adding one takes
+this proof. Before 2 Dec 2026 only a password was taken (social sign-in accounts were refused), and
+settings' "Add & Verify" called the public `resend-mobile-otp` with the typed number, which looks the
+account up BY that number: no account had it, so nothing was sent. Both settings pages now share
+`components/settings/MobileNumberSection.tsx`, and the proof inputs are
+`components/auth/ReauthFields.tsx`, shared with revoking other sessions. One nuance: WhatsApp verification is reset **only** when the
 user was relying on their mobile number for WhatsApp (`whatsappNumber === null`); an account with a
 separate WhatsApp number keeps its verification intact.
+
+#### 3.15.4a Reminders: the mobile number, then WhatsApp
+
+`services/contact-reminders.ts` decides what's due, one step at a time: `mobile: 'add' | 'verify'`
+while the number is missing or unverified, then `whatsapp: 'verify'` unless WhatsApp is verified or a
+`WaContact` (the account's, or its number's) is `OPTED_OUT`. Candidates and employers only.
+
+- `GET /auth/me/contact-reminders` feeds the dashboard banner
+  (`components/layout/ContactVerificationBanner.tsx`, in DashboardLayout). It links to
+  `<role>/settings?tab=account#mobile-number` or `#whatsapp-number` (ids in
+  `lib/contact-verification.ts`). "Not now" hides it for 7 days on the device (localStorage), and it
+  isn't shown on Settings.
+- The hourly `remind-contact-verification` job sends ONE bell notice
+  (`notifyContactVerification`, channels `['in_app']`, category `account`, metadata
+  `{ reminder: 'contact-verification' }`) to accounts that signed up one to eight days ago with a
+  step due and no such notice yet. The bell's note is the record that it was sent. No email (the
+  owner's choice), no push (an onboarding nudge), no WhatsApp (switching it on is the point).
 
 #### 3.15.5 Managed credential changes (admin console)
 
@@ -4165,8 +4243,14 @@ blocked against admin targets by `requireSubjectPermission`:
 | `POST /super-admin/users/:id/password-otp`, `POST /super-admin/users/:id/password-reset-link`, `PATCH /super-admin/users/:id/password` | `credentials.password` | `SEND_PASSWORD_RESET_OTP`, `SEND_PASSWORD_RESET_LINK`, `ADMIN_RESET_PASSWORD`              |
 | `POST /super-admin/users/:id/password/{initiate,confirm,resend}`                                                                       | `superAdminOnly`       | `ADMIN_PASSWORD_CHANGE_INITIATED` / `ADMIN_PASSWORD_CHANGED` / `ADMIN_PASSWORD_OTP_RESENT` |
 
-The last family re-authenticates the **caller** (their own password plus an OTP to their own email),
-which is why it stays super-admin-only; its confirmation revokes every session on the target account.
+The last family takes the **caller's** own password and a code emailed to the admin whose password
+it is, who tells them the code. It stays super-admin-only, and confirming it revokes every session on
+that account.
+
+Staff type these codes for the person, so each works for one purpose, account and address, and stops
+after five wrong tries (§3.16.4). Changing an email sends the new address the same `changeEmailOtp`.
+Any email staff type is trimmed and lower-cased, as at sign-up: until 30 Nov 2026 an account made
+with capitals in its email kept them, and its owner couldn't sign in.
 
 ---
 
@@ -4182,36 +4266,77 @@ which is why it stays super-admin-only; its confirmation revokes every session o
 success**, even for an unknown account — the controller's message is _"If an account exists, we have
 sent a password reset OTP."_
 
-For a real account: `checkOtpAttempts(user.id)`, then a hashed OTP into `passwordResetToken` with
-`passwordResetExpires = now + PASSWORD_RESET_EXPIRY_HOURS` (default 1). Delivery follows the
-identifier that was supplied — SMS when the request came in by mobile, email otherwise — and a
-WhatsApp `password_reset` template is additionally enqueued whenever WhatsApp is verified.
+For a real account: `checkOtpAttempts(user.id)`, then a code's hash (purpose `reset-password`,
+§3.16.4) into `passwordResetToken` with `passwordResetExpires = now + PASSWORD_RESET_EXPIRY_HOURS`
+(default 1). Delivery follows the identifier that was supplied: SMS when the request came in by
+mobile, email otherwise. The SMS goes only to a confirmed number (30 Nov 2026), because an
+unconfirmed one could be someone else's. A WhatsApp `password_reset` template is additionally
+enqueued whenever WhatsApp is verified.
+
+Each code message says how long that code lasts (`minutesText()` in `utils/minutes-text.ts`,
+1 Dec 2026). The `passwordResetOtp` email needs the minutes because four flows send it: this one
+(an hour), a reset code staff send (10 minutes), and a super admin's change to an admin's password
+and its resend (10 minutes each). Before, it always said 15. Sending that last code again also keeps
+the pending password for another 10 minutes. The WhatsApp template's expiry in Meta is 60 minutes.
 
 #### 3.16.2 Reset password
 
 `POST /api/v1/auth/reset-password` accepts `{ token | otp, password, confirmPassword }` (the schema
-enforces the match). `resetPassword()` finds the user by `passwordResetToken: hashToken(code)` with a
-live expiry, applies `checkOtpAttempts`, re-runs `validatePasswordStrength`, checks HIBP (a breached
-password is logged, not blocked), hashes with bcrypt cost 12, clears the reset fields and any pending
-MFA recovery code, stamps `passwordResetAt` (MFA recovery waits 24 hours after it), **revokes every
-refresh token for the account**, resets the OTP attempt counter, tracks GA4 `password_reset`, and
-sends the `notifyPasswordChanged` security alert.
+enforces the match), and for a code also the `email` or `mobileNumber` it was sent for.
+`resetPassword()` runs `validatePasswordStrength` first, so a password that won't do doesn't use up
+one of the code's tries. Then `accountToReset()` finds the account:
+
+- **A link's token** (staff send those; `isLinkToken`: 64 hex characters) is long and random, so it's
+  looked up by its SHA-256 and a live expiry. No match answers `400 LINK_EXPIRED`.
+- **A code** never finds an account. The account comes from the email or number (`accountFor`, as
+  when the code was sent), and then its code is checked (§3.16.4). With neither, the answer is
+  `400 EMAIL_REQUIRED`; any other failure answers `400 CODE_REFUSED`.
+
+It then checks HIBP (a breached password is logged, not blocked), hashes with bcrypt cost 12, clears
+the reset fields and any pending MFA recovery code, stamps `passwordResetAt` (MFA recovery waits 24
+hours after it), **revokes every refresh token and session**, resets the send limit, tracks GA4
+`password_reset`, and sends the `notifyPasswordChanged` security alert.
 
 #### 3.16.3 Change password while signed in
 
 Two steps, both protected:
 
 - `POST /api/v1/auth/change-password/initiate` — verifies `currentPassword` with bcrypt (a
-  social-login account with no password is told to use the reset flow), then reuses
-  `passwordResetToken` for a fresh OTP with an `OTP_EXPIRY_MINUTES` window and emails the
-  `changePasswordOtp` template.
-- `POST /api/v1/auth/change-password/confirm` — audited `PASSWORD_CHANGE`. Validates the OTP,
+  social-login account with no password is told to use the reset flow), then stores a code's hash in
+  `passwordResetToken` with an `OTP_EXPIRY_MINUTES` window and emails the `changePasswordOtp`
+  template. It shares the reset code's column but not its purpose: this code can't reset a password,
+  and a reset code can't change one.
+- `POST /api/v1/auth/change-password/confirm` — audited `PASSWORD_CHANGE`. Checks the code,
   re-runs strength and breach checks, writes the new bcrypt hash, clears the OTP fields, **revokes
   all refresh tokens**, and calls `notificationService.notifyPasswordChanged`.
 
-#### 3.16.4 Rate limiting OTP attempts
+#### 3.16.4 One-time codes and their limits
 
-`backend/src/utils/otp-rate-limit.ts` guards every OTP path with a Redis counter:
+Since 30 Nov 2026 every short code is made, stored and checked by
+`backend/src/utils/one-time-code.ts`.
+
+Before, a code was stored as its plain SHA-256. A code is only 4–8 digits, so anyone who saw that
+hash could work the code out at once. A code also worked for any account, and for any purpose that
+shared its column. Wrong guesses weren't counted against an account: the only limit was 30 requests
+in five minutes from one connection.
+
+| Rule                          | How it works                                                                                                                                                                                                                                                                                                                                  |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Stored**                    | `c1:` and an HMAC-SHA256 of the purpose, subject and code, under a key derived from `JWT_SECRET`. A stored value is no use without the server's secret                                                                                                                                                                                        |
+| **One purpose, one subject**  | Both are in the HMAC. The subject is the account, with the address or number when the code proves that one. Purposes: `verify-email`, `change-email`, `verify-mobile`, `change-mobile`, `verify-whatsapp`, `reset-password`, `change-password`, `staff-reset-password`, `admin-password`, `mfa-recovery`, `confirm-identity`, `confirm-identity-mobile`, `company-claim` |
+| **Five tries** (`CODE_TRIES`) | A try is counted in Redis (`code:tries:<purpose>:<hash of the subject>`) before the code is compared, so guesses sent all at once count too. After five wrong ones, even the right code is refused until a new one is sent, which clears the count. Without Redis, the code is still checked but tries aren't counted                         |
+| **Account first**             | Find the account, then check its code. Never look an account up by a short code. A link's token is long and random, so it can be looked up by its SHA-256                                                                                                                                                                                     |
+| **Answers**                   | Where anyone can ask, every failure gets the same answer (`400 CODE_REFUSED`), so nobody learns which accounts exist or have a code waiting. Signed-in and staff steps use `requireCode`, which says which it was: `CODE_WRONG`, `CODE_EXPIRED` or `CODE_TRIES_USED`. All are 400, because the site retries a 429 by itself                   |
+
+Ending other sessions (`reauth.service.ts`) and claiming a company (`company-claim.service.ts`)
+check the same kind of code (`codeMatches`) but count the tries themselves.
+
+Codes sent by the release before this change are plain hashes, and work until they expire. While
+this change rolls out (3–5 minutes), a pod from before it can't check a code a new pod sent. Asking
+for another one works.
+
+**How often a code is sent.** `backend/src/utils/otp-rate-limit.ts` counts the codes sent to each
+user in Redis (a company claim counts its tries with it too, under its own key):
 
 ```ts
 const MAX_OTP_ATTEMPTS = 5;
@@ -4222,7 +4347,17 @@ const OTP_WINDOW_SECONDS = 900; // 15 minutes
 `checkOtpAttempts` increments, sets the TTL on the first attempt only, and throws
 `429 OTP_RATE_LIMITED` past the fifth. If Redis is unavailable the check degrades gracefully — it
 logs and allows, so an infrastructure outage cannot lock the whole user base out of verification.
-`resetOtpAttempts` deletes the key after any successful verification.
+`resetOtpAttempts` deletes the key once a code has been used. Until 30 Nov 2026 the same check also
+ran after a code had matched, so after several sends it could refuse the right code.
+
+`enforceResendLimits` (§3.4) also limits resends for each channel, and its count starts again an hour
+after the last send (`recentResends`). Before, only using a code cleared it, so anyone who reached
+the limit could never get another, although it said to try again later.
+
+**Tests:** `utils/__tests__/one-time-code.test.ts` (the rules), `services/__tests__/code-flows.test.ts`
+(the real steps: it reads each code from the email, SMS or WhatsApp message that's sent, then tries to
+misuse it) and `services/__tests__/mfa-codes.test.ts` (backup codes and recovery). On the website,
+`components/auth/__tests__/email-codes.test.tsx`.
 
 ---
 
@@ -4543,18 +4678,19 @@ Connected sockets auto-join `user:<id>`; `ADMIN` and `SUPER_ADMIN` additionally 
 
 ### 3.22 Abuse controls around auth
 
-| Control             | Where                                                                                                  | Configuration                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| ------------------- | ------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Auth rate limiter   | `authLimiter`, applied by `router.use(authLimiter)` in `auth.routes.ts` after the high-frequency block | `AUTH_RATE_LIMIT_WINDOW_MS` (default `300000` = 5 min), `AUTH_RATE_LIMIT_MAX_ATTEMPTS` (default `30`), Redis-backed store `'auth'`, `skipSuccessfulRequests: false` so successes count too and the limiter cannot be used as an oracle                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| API limiter         | `apiLimiter` on `/api`                                                                                 | `RATE_LIMIT_WINDOW_MS` (900000), `RATE_LIMIT_MAX_REQUESTS` (100), counted per signed-in account, else per IP                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| MFA limiter         | `mfaLimiter` on the MFA routes                                                                         | 10 requests per 15 minutes, Redis store `'mfa'`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| OTP attempt limiter | `checkOtpAttempts`                                                                                     | 5 attempts per 15 minutes per user, Redis key `otp:attempts:<userId>`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| Account lockout     | `login()` and `verifyMfaRecovery()`                                                                    | `MAX_LOGIN_ATTEMPTS` (5) → `ACCOUNT_LOCK_DURATION_MINUTES` (15)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| CAPTCHA             | `verifyTurnstile` on `/register`, `/forgot-password` and non-MFA `/login`                              | Cloudflare Turnstile, `CF_TURNSTILE_SECRET_KEY` (required in production by a Zod `superRefine`). **Fails closed**: a production request with no key configured is rejected with _"CAPTCHA verification is unavailable"_, never waved through                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| CSRF                | `doubleCsrfProtection` on all `POST/PUT/PATCH/DELETE` under `/api`                                     | Stateless HMAC token `nonce.timestamp.signature` signed with `CSRF_SECRET`, 24-hour max age, timing-safe comparison, issued by `GET /api/csrf-token`. Server-to-server BFF calls bypass it by presenting `x-bff-secret === BFF_SECRET`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| Audit redaction     | `backend/src/middleware/audit.ts`                                                                      | `password`, `newpassword`, `currentpassword`, `confirmpassword`, `token`, `secret`, `mfacode`, `otp`, `refreshtoken`, `accesstoken` (among others) are recursively replaced with `[REDACTED]` before anything is written to `AuditLog`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| Audit entries       | `backend/src/middleware/audit.ts`                                                                      | Written once the response is sent (6 Nov 2026; before, ahead of the handler): a failed attempt is kept with `details.outcome` `FAILED` and its status (`INCOMPLETE` when the client left first), shown as a badge on the audit page. The entity id is `res.locals.auditEntityId`, else the route parameter (`idParam`, `id`, the one the entity is named after, else the first; never `token`/`secret`/`otp`/`password`/`signature`, which are also redacted in the stored URL), else the body `id`, a bulk request's one id (with `details.count`), a successful response's `data.id`, and on `/me` routes the account. Routes whose code writes the success entry use `{ failuresOnly: true }` (33 actions were logged twice)                                                                                                                                                                      |
-| Audit seals         | `backend/src/services/audit-seal.ts`                                                                   | Every entry is sealed when written (`sealAuditEntry`, also around every direct `prisma.auditLog.create`; a test fails on one that isn't): an HMAC-SHA256 with `AUDIT_SEAL_KEY` (in `backend-secrets`, for the backend and ingest worker) over the id, action, entity, entity id, `actorId`, details (keys sorted at every level, so Postgres's reordering doesn't matter), IP, user agent, `createdAt` and `sealedAt`. `actorId` keeps the person when an account's deletion clears `performedBy`. Without the key, entries are sealed plain (`s1:`). `audit-seal-pending` (every 10 min) then seals with the key the older entries and plain ones that still match, and `audit-seal-check` (daily, 03:45 IST) checks the last two days plus 5,000 older entries and alerts super admins about any changed. The audit page shows each entry's integrity. The old `checksum` column is kept as it was |
+| Control           | Where                                                                                                  | Configuration                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ----------------- | ------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Auth rate limiter | `authLimiter`, applied by `router.use(authLimiter)` in `auth.routes.ts` after the high-frequency block | `AUTH_RATE_LIMIT_WINDOW_MS` (default `300000` = 5 min), `AUTH_RATE_LIMIT_MAX_ATTEMPTS` (default `30`), Redis-backed store `'auth'`, `skipSuccessfulRequests: false` so successes count too and the limiter cannot be used as an oracle                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| API limiter       | `apiLimiter` on `/api`                                                                                 | `RATE_LIMIT_WINDOW_MS` (900000), `RATE_LIMIT_MAX_REQUESTS` (100), counted per signed-in account, else per IP                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| MFA limiter       | `mfaLimiter` on the MFA routes                                                                         | 10 requests per 15 minutes, Redis store `'mfa'`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| Code send limiter | `checkOtpAttempts`                                                                                     | 5 codes per 15 minutes per user, Redis key `otp:attempts:<userId>`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Wrong codes       | `checkCode`                                                                                            | 5 tries per code, then a new one is needed (`CODE_TRIES`), Redis key `code:tries:<purpose>:<hash of the subject>` (§3.16.4)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| Account lockout   | `login()` and `verifyMfaRecovery()`                                                                    | `MAX_LOGIN_ATTEMPTS` (5) → `ACCOUNT_LOCK_DURATION_MINUTES` (15)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| CAPTCHA           | `verifyTurnstile` on `/register`, `/forgot-password` and non-MFA `/login`                              | Cloudflare Turnstile, `CF_TURNSTILE_SECRET_KEY` (required in production by a Zod `superRefine`). **Fails closed**: a production request with no key configured is rejected with _"CAPTCHA verification is unavailable"_, never waved through                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| CSRF              | `doubleCsrfProtection` on all `POST/PUT/PATCH/DELETE` under `/api`                                     | Stateless HMAC token `nonce.timestamp.signature` signed with `CSRF_SECRET`, 24-hour max age, timing-safe comparison, issued by `GET /api/csrf-token`. Server-to-server BFF calls bypass it by presenting `x-bff-secret === BFF_SECRET`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| Audit redaction   | `backend/src/middleware/audit.ts`                                                                      | `password`, `newpassword`, `currentpassword`, `confirmpassword`, `token`, `secret`, `mfacode`, `otp`, `refreshtoken`, `accesstoken` (among others) are recursively replaced with `[REDACTED]` before anything is written to `AuditLog`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| Audit entries     | `backend/src/middleware/audit.ts`                                                                      | Written once the response is sent (6 Nov 2026; before, ahead of the handler): a failed attempt is kept with `details.outcome` `FAILED` and its status (`INCOMPLETE` when the client left first), shown as a badge on the audit page. The entity id is `res.locals.auditEntityId`, else the route parameter (`idParam`, `id`, the one the entity is named after, else the first; never `token`/`secret`/`otp`/`password`/`signature`, which are also redacted in the stored URL), else the body `id`, a bulk request's one id (with `details.count`), a successful response's `data.id`, and on `/me` routes the account. Routes whose code writes the success entry use `{ failuresOnly: true }` (33 actions were logged twice)                                                                                                                                                                      |
+| Audit seals       | `backend/src/services/audit-seal.ts`                                                                   | Every entry is sealed when written (`sealAuditEntry`, also around every direct `prisma.auditLog.create`; a test fails on one that isn't): an HMAC-SHA256 with `AUDIT_SEAL_KEY` (in `backend-secrets`, for the backend and ingest worker) over the id, action, entity, entity id, `actorId`, details (keys sorted at every level, so Postgres's reordering doesn't matter), IP, user agent, `createdAt` and `sealedAt`. `actorId` keeps the person when an account's deletion clears `performedBy`. Without the key, entries are sealed plain (`s1:`). `audit-seal-pending` (every 10 min) then seals with the key the older entries and plain ones that still match, and `audit-seal-check` (daily, 03:45 IST) checks the last two days plus 5,000 older entries and alerts super admins about any changed. The audit page shows each entry's integrity. The old `checksum` column is kept as it was |
 
 The routes called on every page load — `GET /auth/me`, `GET /auth/me/ui-preferences`,
 `PUT /auth/me/ui-preferences`, `PATCH /auth/me/profile`, `GET /auth/firebase-token` — are declared
@@ -4584,53 +4720,53 @@ backoff from a 5-second delay, and each wrapped in a 60-second `Promise.race` ti
 
 #### 3.24.1 `/api/v1/auth`
 
-| Method   | Path                              | Guards                                                   | Purpose                                                        |
-| -------- | --------------------------------- | -------------------------------------------------------- | -------------------------------------------------------------- |
-| `GET`    | `/auth/me`                        | `protect`                                                | Current user + company profile basics                          |
-| `GET`    | `/auth/me/ui-preferences`         | `protect`                                                | Client-owned preference blob (`{}` when unset)                 |
-| `PUT`    | `/auth/me/ui-preferences`         | `protect`, `validate`                                    | Shallow-merge a preferences patch                              |
-| `PATCH`  | `/auth/me/profile`                | `protect`, `validate`, `audit('PROFILE_UPDATE')`         | Update `firstName` / `lastName`                                |
-| `GET`    | `/auth/firebase-token`            | `protect`                                                | Firebase custom token for RTDB presence                        |
-| `POST`   | `/auth/register`                  | `authLimiter`, `verifyTurnstile`, `validate`             | Create account, send email OTP                                 |
-| `POST`   | `/auth/login`                     | `authLimiter`, conditional `verifyTurnstile`, `validate` | Password sign-in; may return `requireMfa`                      |
-| `POST`   | `/auth/verify-email`              | `authLimiter`, `validate`                                | Verify OTP → auto sign-in                                      |
-| `POST`   | `/auth/forgot-password`           | `authLimiter`, `verifyTurnstile`, `validate`             | Send reset OTP (always 200)                                    |
-| `POST`   | `/auth/reset-password`            | `authLimiter`, `validate`                                | Reset with OTP; revokes all tokens                             |
-| `POST`   | `/auth/refresh-token`             | `authLimiter`, `validate`                                | Rotate the token pair                                          |
-| `POST`   | `/auth/logout`                    | `authLimiter`                                            | Revoke this refresh token + session, clear cookies             |
-| `POST`   | `/auth/logout-everywhere`         | `protect`                                                | Revoke all tokens + sessions, notify by email and WhatsApp     |
-| `POST`   | `/auth/change-password/initiate`  | `protect`, `validate`                                    | Verify current password, email an OTP                          |
-| `POST`   | `/auth/change-password/confirm`   | `protect`, `validate`, `audit('PASSWORD_CHANGE')`        | Set new password, revoke all tokens                            |
-| `POST`   | `/auth/mfa/setup`                 | `protect`, `mfaLimiter`, `blockAdminSelfMfa`             | Secret + QR data URL                                           |
-| `POST`   | `/auth/mfa/enable`                | `protect`, `mfaLimiter`, `blockAdminSelfMfa`, `validate` | Enable with TOTP + password; returns 10 backup codes           |
-| `POST`   | `/auth/mfa/disable`               | `protect`, `mfaLimiter`, `blockAdminSelfMfa`, `validate` | Disable with TOTP + password; deletes trusted devices          |
-| `POST`   | `/auth/mfa/backup-codes`          | `protect`, `mfaLimiter`, `blockAdminSelfMfa`, `validate` | Regenerate the ten codes                                       |
-| `GET`    | `/auth/mfa/backup-codes/count`    | `protect`                                                | Remaining backup codes                                         |
-| `POST`   | `/auth/mfa/recovery/request`      | `authLimiter`, `validate`                                | Email + WhatsApp recovery OTP (silent for unknown accounts)    |
-| `POST`   | `/auth/mfa/recovery/verify`       | `authLimiter`, `validate`                                | Disable MFA and sign in                                        |
-| `POST`   | `/auth/verify-mobile`             | `authLimiter`, `validate`                                | Confirm mobile OTP                                             |
-| `POST`   | `/auth/resend-mobile-otp`         | `authLimiter`, `validate`                                | Resend mobile OTP                                              |
-| `POST`   | `/auth/verify-whatsapp`           | `protect`, `validate`                                    | Send WhatsApp OTP; stages the number in Redis                  |
-| `POST`   | `/auth/verify-whatsapp-otp`       | `protect`, `validate`                                    | Confirm and persist                                            |
-| `POST`   | `/auth/change-whatsapp-number`    | `protect`, `validate`                                    | Password-gated change; old number stays live during the window |
-| `DELETE` | `/auth/whatsapp-number`           | `protect`                                                | Drop the separate number, revert to mobile                     |
-| `POST`   | `/auth/resend-email-verification` | `authLimiter`, `validate`                                | Public resend (always 200)                                     |
-| `POST`   | `/auth/change-email/initiate`     | `protect`, `validate`                                    | Password-gated; OTP to the new address                         |
-| `POST`   | `/auth/change-email/confirm`      | `protect`, `validate`                                    | Transactional swap; notifies the old address                   |
-| `POST`   | `/auth/change-email/resend-otp`   | `protect`                                                | Resend, under resend limits                                    |
-| `POST`   | `/auth/change-mobile/initiate`    | `protect`, `validate`                                    | Password-gated; SMS to the new number                          |
-| `POST`   | `/auth/change-mobile/confirm`     | `protect`, `validate`                                    | Transactional swap                                             |
-| `POST`   | `/auth/change-mobile/resend-otp`  | `protect`                                                | Resend                                                         |
-| `POST`   | `/auth/firebase-login`            | `authLimiter`, `validate`                                | Verify Firebase ID token, find-or-create, issue tokens         |
-| `GET`    | `/auth/google`                    | `authLimiter`                                            | Start Google OAuth with `?role=` echoed in `state`             |
-| `GET`    | `/auth/google/callback`           | passport                                                 | Upsert, mint tokens, redirect with hash fragment               |
-| `GET`    | `/auth/linkedin`                  | `authLimiter`                                            | Start LinkedIn OAuth with `<ROLE>:<nonce>` state               |
-| `GET`    | `/auth/linkedin/callback`         | passport                                                 | As above                                                       |
-| `DELETE` | `/auth/me`                        | `protect`, `audit('REQUEST_ACCOUNT_DELETION')`           | Mark for deletion, revoke everything                           |
-| `GET`    | `/auth/me/consents`               | `protect`                                                | Active consents                                                |
-| `POST`   | `/auth/me/consents`               | `protect`, `validate`                                    | Record consent with version + IP                               |
-| `DELETE` | `/auth/me/consents/:type`         | `protect`                                                | Revoke a consent type                                          |
-| `GET`    | `/auth/me/data-export`            | `protect`                                                | Queue a GDPR export; `202`                                     |
+| Method   | Path                              | Guards                                                   | Purpose                                                                     |
+| -------- | --------------------------------- | -------------------------------------------------------- | --------------------------------------------------------------------------- |
+| `GET`    | `/auth/me`                        | `protect`                                                | Current user + company profile basics                                       |
+| `GET`    | `/auth/me/ui-preferences`         | `protect`                                                | Client-owned preference blob (`{}` when unset)                              |
+| `PUT`    | `/auth/me/ui-preferences`         | `protect`, `validate`                                    | Shallow-merge a preferences patch                                           |
+| `PATCH`  | `/auth/me/profile`                | `protect`, `validate`, `audit('PROFILE_UPDATE')`         | Update `firstName` / `lastName`                                             |
+| `GET`    | `/auth/firebase-token`            | `protect`                                                | Firebase custom token for RTDB presence                                     |
+| `POST`   | `/auth/register`                  | `authLimiter`, `verifyTurnstile`, `validate`             | Create account, send email OTP                                              |
+| `POST`   | `/auth/login`                     | `authLimiter`, conditional `verifyTurnstile`, `validate` | Password sign-in; may return `requireMfa`                                   |
+| `POST`   | `/auth/verify-email`              | `authLimiter`, `validate`                                | Confirm an email with its code and whose it is; signs in a new account only |
+| `POST`   | `/auth/forgot-password`           | `authLimiter`, `verifyTurnstile`, `validate`             | Send reset OTP (always 200)                                                 |
+| `POST`   | `/auth/reset-password`            | `authLimiter`, `validate`                                | Reset with a code and whose it is, or a link’s token; revokes all tokens    |
+| `POST`   | `/auth/refresh-token`             | `authLimiter`, `validate`                                | Rotate the token pair                                                       |
+| `POST`   | `/auth/logout`                    | `authLimiter`                                            | Revoke this refresh token + session, clear cookies                          |
+| `POST`   | `/auth/logout-everywhere`         | `protect`                                                | Revoke all tokens + sessions, notify by email and WhatsApp                  |
+| `POST`   | `/auth/change-password/initiate`  | `protect`, `validate`                                    | Verify current password, email an OTP                                       |
+| `POST`   | `/auth/change-password/confirm`   | `protect`, `validate`, `audit('PASSWORD_CHANGE')`        | Set new password, revoke all tokens                                         |
+| `POST`   | `/auth/mfa/setup`                 | `protect`, `mfaLimiter`, `blockAdminSelfMfa`             | Secret + QR data URL                                                        |
+| `POST`   | `/auth/mfa/enable`                | `protect`, `mfaLimiter`, `blockAdminSelfMfa`, `validate` | Enable with TOTP + password; returns 10 backup codes                        |
+| `POST`   | `/auth/mfa/disable`               | `protect`, `mfaLimiter`, `blockAdminSelfMfa`, `validate` | Disable with TOTP + password; deletes trusted devices                       |
+| `POST`   | `/auth/mfa/backup-codes`          | `protect`, `mfaLimiter`, `blockAdminSelfMfa`, `validate` | Regenerate the ten codes                                                    |
+| `GET`    | `/auth/mfa/backup-codes/count`    | `protect`                                                | Remaining backup codes                                                      |
+| `POST`   | `/auth/mfa/recovery/request`      | `authLimiter`, `validate`                                | Email + WhatsApp recovery OTP (silent for unknown accounts)                 |
+| `POST`   | `/auth/mfa/recovery/verify`       | `authLimiter`, `validate`                                | Disable MFA and sign in                                                     |
+| `POST`   | `/auth/verify-mobile`             | `authLimiter`, `validate`                                | Confirm mobile OTP                                                          |
+| `POST`   | `/auth/resend-mobile-otp`         | `authLimiter`, `validate`                                | Resend mobile OTP                                                           |
+| `POST`   | `/auth/verify-whatsapp`           | `protect`, `validate`                                    | Send WhatsApp OTP; stages the number in Redis                               |
+| `POST`   | `/auth/verify-whatsapp-otp`       | `protect`, `validate`                                    | Confirm and persist                                                         |
+| `POST`   | `/auth/change-whatsapp-number`    | `protect`, `validate`                                    | Password-gated change; old number stays live during the window              |
+| `DELETE` | `/auth/whatsapp-number`           | `protect`                                                | Drop the separate number, revert to mobile                                  |
+| `POST`   | `/auth/resend-email-verification` | `authLimiter`, `validate`                                | Public resend (always 200)                                                  |
+| `POST`   | `/auth/change-email/initiate`     | `protect`, `validate`                                    | Password-gated; OTP to the new address                                      |
+| `POST`   | `/auth/change-email/confirm`      | `protect`, `validate`                                    | Transactional swap; notifies the old address                                |
+| `POST`   | `/auth/change-email/resend-otp`   | `protect`                                                | Resend, under resend limits                                                 |
+| `POST`   | `/auth/change-mobile/initiate`    | `protect`, `validate`                                    | Password-gated; SMS to the new number                                       |
+| `POST`   | `/auth/change-mobile/confirm`     | `protect`, `validate`                                    | Transactional swap                                                          |
+| `POST`   | `/auth/change-mobile/resend-otp`  | `protect`                                                | Resend                                                                      |
+| `POST`   | `/auth/firebase-login`            | `authLimiter`, `validate`                                | Verify Firebase ID token, find-or-create, issue tokens                      |
+| `GET`    | `/auth/google`                    | `authLimiter`                                            | Start Google OAuth with `?role=` echoed in `state`                          |
+| `GET`    | `/auth/google/callback`           | passport                                                 | Upsert, mint tokens, redirect with hash fragment                            |
+| `GET`    | `/auth/linkedin`                  | `authLimiter`                                            | Start LinkedIn OAuth with `<ROLE>:<nonce>` state                            |
+| `GET`    | `/auth/linkedin/callback`         | passport                                                 | As above                                                                    |
+| `DELETE` | `/auth/me`                        | `protect`, `audit('REQUEST_ACCOUNT_DELETION')`           | Mark for deletion, revoke everything                                        |
+| `GET`    | `/auth/me/consents`               | `protect`                                                | Active consents                                                             |
+| `POST`   | `/auth/me/consents`               | `protect`, `validate`                                    | Record consent with version + IP                                            |
+| `DELETE` | `/auth/me/consents/:type`         | `protect`                                                | Revoke a consent type                                                       |
+| `GET`    | `/auth/me/data-export`            | `protect`                                                | Queue a GDPR export; `202`                                                  |
 
 #### 3.24.2 Sessions, devices, passkeys, verification
 
@@ -4823,10 +4959,10 @@ path and the ES reindexer:
 
 #### 4.1.3 Reading and writing the profile
 
-| Method | Path                    | Role      | Notes                                                                                                                                   |
-| ------ | ----------------------- | --------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| GET    | `/api/v1/candidates/me` | CANDIDATE | `candidateService.getProfile` — includes a `user` projection (id, email, firstName, lastName, role, avatar). 404 when no row exists yet |
-| PUT    | `/api/v1/candidates/me` | CANDIDATE | Zod-validated by `updateCandidateProfileSchema`, audited as `PROFILE_UPDATE` on `CandidateProfile`                                      |
+| Method | Path                    | Role      | Notes                                                                                                                                                                                                    |
+| ------ | ----------------------- | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GET    | `/api/v1/candidates/me` | CANDIDATE | `candidateService.getProfile` — includes a `user` projection (id, email, firstName, lastName, role, avatar). 404 when no row exists yet                                                                  |
+| PUT    | `/api/v1/candidates/me` | CANDIDATE | Zod-validated by `updateCandidateProfileSchema`, audited as `PROFILE_UPDATE` on `CandidateProfile`. Answers with the same `user` fields as the `GET` (until 30 Nov 2026, with the whole account: §3.2.1) |
 
 Both live on `routes/candidate.routes.ts`, which applies `protect` then `trackAdminActivity` to
 every route in the file.
@@ -6880,6 +7016,23 @@ The education rank ladder is `BELOW_10TH` 1, `HIGH_SCHOOL` 2, `INTERMEDIATE` 3, 
 
 ### 5.8 Assisted hiring
 
+#### How it is sold now (27 and 30 Nov 2026)
+
+Assisted Hiring is now priced per quote, and `docs/assisted-hiring-quotes/PLAN.md` is its full record. Everything from "What it is" on was written for the fixed ₹1,499 plan. Requests bought on that plan carry on with one role, and the workflow described there is still used, now for each role. Where the two differ, the plan document is right.
+
+- **Quote and offer.** Employers and guests send their roles on `/billing/quote/assisted-hiring`. Each role has a title, vacancies, level, CTC band, locations, work mode, employment type, experience, skills and a note. Staff price an offer, and paying it opens the request with those roles (`createRequestFromOrder`).
+- **Candidates by level** (`assisted-hiring-roles.ts` `suggestedProfiles`). Entry and Mid get 3 per vacancy and at least 5. Senior, Executive and Specialized get 2 per vacancy and at least 3. No role gets more than 60. Without a level, the band's level is used; without either, it's 3 per vacancy and at least 5. Each level's two figures, the pair for no level and the most are settings (`delivery.byLevel`, `profilesPerVacancy`, `minProfilesPerRole` and `maxProfilesPerRole`).
+  - The quote form reads the rule from the public `GET /api/v1/billing/quotes/assisted-hiring/candidates`. The plan card and the FAQs give no numbers, so they never go stale.
+  - Staff can change the number on an offer. Offers already sent and requests already open keep theirs.
+- **Level and CTC** (`frontend/src/constants/assisted-hiring-roles.ts`). On every form, the band suggests the level until someone picks one (`levelAfterBand`). A pair two or more levels apart shows "Please check the level and salary" (`levelMismatch`, `LevelCheck`): Entry from ₹15 lakh, Mid from ₹30 lakh, Senior up to ₹5 lakh, Executive below ₹15 lakh, and Specialized never. Employers see it on the quote form; staff see it on the quote, the offer and their role forms. Nothing is refused.
+- **The brief starts from the quote** (`roleRowsFromOffer`), the same for a guest's quote as for an account's.
+  - Each of an offer's roles remembers its quote role (`hiringRoles[].quoteRole`; null means a blank brief), so removing or renaming roles no longer loses or mixes up their details. Staff can change it on the offer.
+  - It fills in the skills, locations, work mode, employment type, experience and note, and the salary from the offer's band. The company still describes the role before sending the brief.
+  - A salary outside the band is saved, but both sides see a note and the specialist is told (`salaryOutsideBand`).
+- **What else the quote said** (`fromQuote`).
+  - The specialist sees when the company needs people, who asked and how to reach them, the company's details and its note. Specialists can't open quotes, so the request links to the quote only for staff with `billing.quotes.view`.
+  - The company sees when it needs people and its note, the note only for those with `billing.view`.
+
 #### What it is
 
 Assisted Hiring is the done-for-you product: for ₹1,499 a Hire Adda specialist holds a requirement call, helps set the job post up, sources and screens candidates, and delivers four to five matched profiles with their CVs, inside the plan's seven-day validity. The plan (`ASSIST_HIRING`, slug `assisted-hiring`, category `EMPLOYER_ASSISTED_HIRING`, `ONE_TIME`, `validityDays: 7`, 18 % GST inclusive, HSN `998314`) declares eight features and one resource:
@@ -8235,8 +8388,15 @@ and a keyword containing punctuation cannot corrupt the pattern. It returns
 `{ isClean, flaggedTerms, severity }` with severity derived from hit count
 (0 → `none`, 1 → `low`, 2–3 → `medium`, ≥ 4 → `high`).
 
-It is wired into two write paths: job creation (`job.service.ts`, blocking at `medium` or
-above) and candidate profile updates (`candidate.service.ts`). The list is editable at
+It is wired into two write paths: jobs (`job-moderation.ts`, blocking at `medium` or
+above) and candidate profile updates (`candidate.service.ts`). Since 28 Nov 2026 a job is
+screened as a whole, every word candidates read: the title, role, summary, description,
+key responsibilities, the two skills texts, requirements, benefits text, interview process,
+walk-in venue and instructions, the client company, its skills, certifications, keywords and
+perks, the employer's own benefit items and every note, and its screening questions with
+their options. It runs on posting, on every edit that touches any of those (the whole job as
+it will be), and when a job goes live from any other status; closing or pausing is never held
+up. Before, only the title, description and requirements were screened, and only on posting. The list is editable at
 runtime by admins with the appropriate permission, and `addKeyword`/`removeKeyword`
 persist back to the JSON file:
 
@@ -8537,6 +8697,64 @@ Tunables: `BULLMQ_MATCHING_CONCURRENCY`, `BULLMQ_FOLLOWER_NOTIFY_CONCURRENCY` (d
 `CLOUD_TALENT_TENANT_ID`. Runtime kill-switches via Firebase Remote Config:
 `enableAIMatching`, `enableElasticsearch`, `enableCloudTalent` — all default `true`, cached
 for 60 seconds in memory and in Redis under `ff:all`.
+
+### 6.24 What a company and a job offer, and the job fields (28 Nov 2026)
+
+`docs/benefits-and-job-fields/PLAN.md` holds the decisions (D1–D13). In short:
+
+**The catalogue.** `backend/src/data/benefits-catalog.json`: 15 groups (health and
+insurance, care and family, time off, pay and bonus, savings, loans, allowances, work style,
+learning, food, office amenities, transport and facilities, stay and relocation, statutory
+and legal, culture and inclusion) and 141 items, each with a stable key, a name and the
+other ways people write it. `services/benefits-catalog.ts` reads it; the frontend keeps the
+same file (`frontend/src/lib/benefits-catalog.json`) beside its lucide icons
+(`lib/benefits-catalog.ts`), and both sides' tests check the two files are equal and run the
+same cases (`services/__tests__/benefits-catalog.fixtures.json`).
+
+**The lists.** `CompanyProfile.benefitItems` and `JobPost.benefitItems` (JSON):
+`{ key, note? }` for a catalogue item, `{ key: "custom", label, group, note? }` for the
+employer's own; at most 60, names up to 60 characters, notes up to 80, unknown keys refused
+(`schemas/benefits.schema.ts`). A company's old chips (`benefits`) and perks by category
+(`structuredPerks`), and a job's old `jobPerks` and its accommodation and relocation switches,
+are folded in by their spelling until a list is saved (`companyBenefitItems`,
+`jobOwnBenefitItems`); nothing old is deleted. `services/job-benefits.ts` keeps a job's
+`jobPerks` (the items' names, for API users), `accommodationProvided` and
+`relocationAssistance` in step with its list, and an older caller sending only perks or the
+switches has the list follow. A job's list never holds work from home, hybrid or work from
+anywhere: its Work Mode says those.
+
+**On pages.** Every job page shows "Benefits & perks": the job's own items, then
+"Also at {Company}" (the company's items it doesn't list; the server sends them as
+`companyBenefitItems`, and never on a confidential job or an agency's job for a client),
+then "Anything else about benefits" (the old `benefits` text). Cards show up to 3 items,
+what candidates look for first leading; the company page has a Benefits tab by group and
+"What they offer" on its overview. Native jobs' `JobPosting` carries `jobBenefits`.
+
+**Search.** Job documents carry `benefitKeys` (the job's own and its company's where it shows
+them); the job search's Benefits filter takes any of the picks, with counts; company
+documents carry theirs for the directory's filter. The `search_sync_company` trigger watches
+the company's offer columns, so a change re-indexes its open jobs.
+
+**The candidate's benefits (D12).** `CandidateProfile.preferredBenefits`: up to 10 keys, set
+in Preferences (and the staff editor). Cards and pages say "3 of your benefits"; the job
+search has "My benefits" (`benefitsMine`, read server-side, also in saved alerts); Candidate
+Premium's smart ranking adds them as one more priority (`matching/priorities.ts`,
+`BENEFITS_PRIORITY`), never the score.
+
+**The job fields.** `JobPost.role` (another name for the role: the facts block, searched as
+the title, and the match engine reads it as the title), `summary` (plain text, at most 600
+characters: first on the job page, the cards' snippet, the meta description and share text),
+`keyTechnicalSkills` and `preferredSkillsText` (rich text, in `JOB_RICH_TEXT`). All optional,
+counted in the post form's posting strength; in the three job forms, their previews,
+duplicates, templates, drafts, the review queue, webhooks and the API's job (`role`,
+`summary`, `benefits`), and the external jobs record editor.
+
+**Imported jobs (D7).** The description reader (`ingest/pipeline/requirements.ts`, rules
+version 2) reads the labelled lines Indian job sites end with ("Role:", "Industry Type:",
+"Department:", "Employment Type:", "Role Category:") into fields the source left empty, and
+what the job offers from a "Benefits", "Perks" or "What we offer" part only (and the source's
+own benefits text), never the rest of the description. The night walk brings stored jobs in
+line; nothing new is fetched.
 
 ---
 
@@ -9783,6 +10001,309 @@ Postgres carries `@@index([latitude, longitude])` on both `JobPost` and `Company
 
 ---
 
+### 7.16a The place search — `services/places/` (3 Dec 2026)
+
+Every location box searches **places**, not only the letters of an address. Before this, the
+job search understood an exact city, "X District", an exact state and Delhi NCR. Everything else
+was a word match on `location`: "India", "Pan India", typos, "MH", the suggestions' own
+"Pune, Maharashtra" rows, district names without "District", "Remote". The CV search knew
+only city spellings.
+
+#### The model (`model.ts`)
+
+It is built once per process, from data in the code, and needs no request or database:
+
+- **States:** `INDIA_STATES` and their spellings (`ingest/geo/india-places.ts`).
+- **Districts:** `data/india-districts-all.ts`, all 789 from Wikipedia's tables (read
+  3 Dec 2026). It keeps `data/indian-districts.ts`'s names, which are the landing pages'
+  addresses. `aliases` hold old names and spellings. `city:` marks the districts of Mumbai,
+  Delhi and Chandigarh: a search for one of those is a search for the city.
+- **Cities and towns:** the 90 hub cities (spellings, coordinates), the gazetteer
+  (`data/indian-cities.ts`), each district's headquarters, `TOWN_RENAMES` (a town the lists
+  hold under an old name: "Gulbarga" → Kalaburagi) and `TOWN_OLD_NAMES` (old names of towns
+  held under today's: "Poona", "Benares", "Gauhati", "Panjim"; never another town's own
+  name, so not "Burdwan" or "Cambay").
+- **States' other names:** `STATE_OTHER_NAMES` ("J&K", "A&N", "Andaman", "Bengal",
+  "Uttaranchal"). Names written together of two letters or fewer are never indexed whole,
+  so "A&N" is no "an".
+- **A town's district:** `data/indian-districts.ts` first, then the headquarters, then the
+  towns India Post places, then a district of the town's own name.
+- **Neighbourhoods:** the gazetteer's "Andheri, Mumbai" entries.
+- **Regions:** Delhi NCR (Delhi and the districts of Gurugram, Faridabad, Gautam Buddh Nagar
+  and Ghaziabad), the Mumbai Metropolitan Region and the Chandigarh Tricity. A region's
+  `kind`, its suggestion's second line, lists its main cities ("Delhi, Gurugram, Noida,
+  Ghaziabad, Faridabad").
+- **Special places:** `in` (India and its words), `remote`, `abroad`, `hybrid`.
+- **The world:** `data/world-cities.ts`, as countries (`Intl.DisplayNames`) and cities.
+
+`MODEL_RULES` is 2 since joined places ("Pune & Mumbai", "Pune - Mumbai") are two: the
+indices rebuild with every record filed again.
+
+Ids name their parents:
+
+| Kind                   | Id                                  |
+| ---------------------- | ----------------------------------- |
+| Country                | `in`                                |
+| State                  | `in.maharashtra`                    |
+| District               | `in.maharashtra.pune-district`      |
+| City or town           | `in.maharashtra.pune`               |
+| Neighbourhood          | `in.maharashtra.pune.hinjewadi`     |
+| Region                 | `in.region.delhi-ncr`               |
+| Pincode                | `pin.411057`                        |
+| Post-office area       | `pin.411057.<area>`                 |
+| Remote, abroad, hybrid | `remote`, `abroad`, `hybrid`        |
+| A country abroad       | `ae`                                |
+| A city abroad          | `ae.dubai`                          |
+
+A pincode or area searches its district (`filterId`). A Delhi neighbourhood searches Delhi,
+because the resolver files those under Delhi itself.
+
+**The neighbourhood fix.** `ingest/geo/india-places.ts` used to take the city in
+"Andheri, Mumbai" as the state. A job at "Andheri" was then in a state called "Mumbai", so it
+appeared under neither Mumbai nor Maharashtra. Now a neighbourhood carries its city's state
+and `within: 'Mumbai'`:
+
+- `placeLabel` still says "Andheri, Mumbai";
+- `jobPlaceFields` adds the city to `placeCities`;
+- `jobGeoFields` maps the job at the city's centre.
+
+#### Pincodes (`pincodes.ts`, `data/india-pincodes.json`)
+
+`src/scripts/build-place-data.ts` builds the file from India Post's All India Pincode
+Directory on data.gov.in (`Pincode_30052019.csv`, 16.4 MB, Government Open Data Licence):
+
+- 19,252 pincodes, 19,117 of them in a district;
+- 25,364 head and sub post-office areas;
+- 1,255 gazetteer towns given a district.
+
+It maps the directory's 2019 district names onto `india-districts-all.ts` by name and alias,
+then by `DISTRICT_FIX`, which corrects misspellings, sub-districts, the wrong state, and
+renames or splits since 2019. A pincode takes the district of its head or sub office's town
+when that town is known, else the district most of its offices name. The 0.66 MB JSON is read
+on first use and `copyfiles` ships it in `dist/data`.
+
+#### How data reaches production
+
+There is no migration and no admin step. Edit `india-districts-all.ts`, `indian-districts.ts`,
+the gazetteer or the hubs, or re-run the script with a newer CSV, then commit. The jobs,
+candidates, employers and places indices carry
+`_meta: { places: placeModelVersion(), pincodes: pincodeDataVersion() }` in their layout. A
+change of data is therefore a change of fingerprint, so `search-index-lifecycle` rebuilds them
+on the next deploy, with no downtime and every record filed afresh.
+
+The **Places suggestion list** (`SuggestionEntry`, its harvest, live rule and super-admin
+approval) is unchanged and not fed by this: pincodes and districts are search places, not
+profile entries. New gazetteer towns still reach that list the existing way, through the
+nightly `importStarterData`.
+
+**Staff decisions in that list (`list-decisions.ts`).** The place search reads, and never
+writes, two of the list's decisions: `SuggestionEntry` rows of category `location` with
+status `REJECTED` or `MERGED` (at most 20,000), held per process for ten minutes.
+
+- A spelling merged into another entry is another name for that entry's place:
+  `resolvePlaceText` follows the merge (once, by `suggestionKeyOf`) when nothing else answers
+  the text. A merge into an entry since rejected is ignored.
+- A place whose label or name is a rejected entry is not suggested (`suggestPlaces`).
+
+The search paths await `placeListDecisions()` (it refreshes the held copy); the resolver
+reads `heldPlaceListDecisions()`. A failed read keeps the last copy and never stops a search.
+
+#### Filing records (`locate.ts`)
+
+Each text is read segment by segment (`/ ; | or and & +`, `SEGMENT_SPLIT`), and a segment
+part by part (commas, and dashes between spaces: `PART_SPLIT`), with a state named alongside
+deciding the town ("Aurangabad, Bihar"). `splitJoined` keeps a name that holds "and" or "&"
+whole: the model's names are masked while the text splits ("Jammu and Kashmir", "Trinidad &
+Tobago"). Remote words mark `remote` (`withoutRemoteWords` takes them out). Bare names the
+resolver doesn't read ("Raigad", a headquarters) count only when they are unique, own names
+of four letters or more, and not in `AMBIGUOUS_TOWNS`. `saysAllOfIndia` tells "Pan India"
+from an Indian address that can't be placed, for which `placesInText` also gives India.
+
+| Index      | Fields                                                                                                                                       |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| jobs       | `placeIds` (every place and ancestor, regions, `remote`, `abroad`), `placeScope`, `placeCountries`, `placeCityIds`, `placeStateIds`        |
+| candidates | `livePlaceIds` (current location, city/state, pincode), `preferredPlaceIds`, `preferredAnywhereInIndia`, `placeScope`, `placeCityIds`, `placeStateIds` |
+| employers  | `placeIds`, `placeScope`, `placeCountries`, `placeCityIds`, `placeStateIds` (address, pincode, head office, offices)                        |
+
+`saysAllOfIndia(text)` tells text that says all of India ("Pan India", "Remote - India")
+from an Indian address `placesInText` can't place, for which it also gives India.
+
+`placeScope` is the most precise place named: locality, city, district, state, country or none.
+India-only jobs ("India", "Pan India") get `placeIds: ['in']` and scope `country`. A failure to
+place a record never stops it being written (`placeFieldsSafely`).
+
+#### Reading a search (`resolve.ts`, `clauses.ts`)
+
+**The URL contract.**
+- `location` holds the entries, `|`-separated, as shown.
+- `place` holds the picked entries' ids, aligned with `location` (`""` for typed text).
+- Mismatched counts mean `place` is ignored.
+- `panIndia=true` is the chip.
+- Old links with `location` alone still work.
+
+`resolvePlaceText` returns `{ places, hybrid?, corrected?, anywhere? }`. It tries, in
+order:
+
+1. a pincode;
+2. a state's code: in capitals, or small unless it is a word (`as`, `an`, `or`). "UK" is
+   also the United Kingdom;
+3. the exact name: own names before aliases, then city, locality, state, region, district;
+   all towns of one name ("Aurangabad"); a district beats a small town of its name
+   ("Raigad"); a big town's old name that is another town's own name names both
+   ("Bijapur");
+4. "Anywhere", "Any location" (`ANYWHERE`): `anywhere`, no place;
+5. hybrid words with a place ("Hybrid - Pune"): `hybrid` and the rest's places;
+6. a pincode written with words ("Pune 411057"): the words' place, else the pincode's;
+7. separated forms: commas, `; /`, dashes between spaces, "or", "and", "&", "+" (through
+   `placesInText`);
+8. names written apart or together (`compactKey`);
+9. words around a name taken off (`withoutPlaceWords`): "near", "in", "around" before it;
+   "city", "area", "metro", "East", "West", "Phase 1 & 2" after it;
+10. remote words with a place ("Remote Bangalore"): remote and the place;
+11. unique post-office areas;
+12. a staff merge in the Places list;
+13. words without commas (`placesInWords`): a place and one it is in ("Pune Maharashtra",
+    "Hinjewadi Pune", "Noida UP", "Kothrud Pune"), one written back to front ("Sector 62
+    Noida"), or two places side by side ("Pune Mumbai");
+14. typos, only with `correct` (search pages, never alerts or counts), never for text with
+    digits. The distance counts a swap of two neighbouring letters as one slip ("Pnue").
+    The nearest names win, then India's over the world's, then the highest rank ("Puen" is
+    Pune, not Pen). A place abroad needs a slip of one letter at most ("Benares" is never
+    Belarus).
+
+"Hybrid" is the work mode. `resolvePlaceRequest` splits an entry joined by "or", "and", "&"
+or "+" (`joinedParts`, not a name of its own, every part a word) into entries found or
+searched as written one by one. It skips an `anywhere` entry: not typed, not unresolved.
+
+**The job filter.** `jobPlaceFilter` (in `public-jobs.service.ts`, also used by the signed-in
+search) builds `filters.places = { should, legacy, and }`. `search.service` makes any of
+`should` (one term per place) or `legacy` (each typed entry's old `locationFilters` match,
+through `jobLocationClauses`), so a search never finds fewer than before. `and` holds Hybrid's
+`workMode`. It is a Location facet pick, so the `topPlaces` counts (`placeCityIds`) stay
+whole. `topPlaceStates` (`placeStateIds`) counts the states with the same pick left out
+(its facet group is `topPlaces`); both come back labelled (`labelledPlaceBuckets`).
+
+Until the rebuilt index has `placeIds` (`searchService.placeIdsIndexed`), picks search by
+their names. The CV search and the company search follow the same pattern.
+
+**Chips (`summary.ts`).** Responses carry `places`:
+- `resolved` and `unresolved`, and `hybrid`;
+- `panIndia: { count, included }`: India-wide jobs a narrower search leaves out by the
+  3 Nov 2026 rule (`PAN_INDIA_JOBS`), or for the CV search candidates with
+  `preferredAnywhereInIndia`;
+- `widen: { id, label, count }`: the parent place, when fewer than 10 are found;
+- `narrow: [{ id, name, label, level, count }]` (`narrowerPlaces`): for one state,
+  district, region or India, its six places with the most results, read from the same
+  search's `topPlaces` and `topPlaceStates` buckets at no extra request. The page hides a
+  place that holds every result.
+
+Counts run only on a person's search page.
+
+**Database searches (`db.ts`).** `placeNamesOf` gives every name within a place, or null for
+India or "Anywhere". It serves the vendor directory and vendor pages, the data desk, the
+company search's fallback, the job search's fallback, the CV search's fallback (where they
+live, `preferredLocations`, and Exclude Location) and the recommendations' fallback.
+`cityNamesCondition` turns a typed place into a `city IN (…)` condition (the text and every
+name within): External Jobs' records and analytics City filters (`ingest/warehouse/filters.ts`,
+`ingest/admin/analytics.ts`). The per-city caps in settings stay exact, by design. The vendor directory (`listPublicVendors`), the
+vendor's employer list (`listEmployerDirectory`) and job board (`listJobBoard`) match each
+`|`-separated entry as typed as well as the names within it. With a location they return
+`places` (`resolved`, `unresolved`) for the results' line.
+
+**The company page's Jobs tab (`location-pills.ts`).** `getCompanyJobs` builds its Location
+pills by place:
+
+- one grouped count of the company's open jobs by `location`, and its jobs with
+  `additionalLocations` (at most 5,000);
+- each distinct text's pills (`pillsOfText`, held per process): its places', a
+  neighbourhood in its city, a pincode in its district, Delhi, Chandigarh and Puducherry
+  the territory in the city, Remote; India only for text that says all of India; a text
+  no place answers is its own pill, as written;
+- a pill's value is the place id, its label the place's name ("Pan India", "Remote");
+- picking a pill (`locationPillMatch`) finds the locations whose pills include it, and the
+  jobs counted through their other locations, so a count is exactly what it shows. A value
+  that isn't a place id (an old link's "Bangalore") matches as written and by the places it
+  names.
+
+#### The places index (`place-index.ts`)
+
+The alias is `places`. It holds one document per place, pincode and area, about 50,000:
+
+- names analysed as typed (`place_typed`: edge n-grams), as words (fuzzy) and whole;
+- `rank` (country 100 … area 20);
+- `filterId`.
+
+There is no row sync: it is rebuilt from code. Each scope counts in its own index through a
+`filters` aggregation:
+- `GET /api/v1/search/suggest/places?q=&scope=jobs|candidates|companies|any` returns
+  `{ id, name, label, kind, level, count? }`, ranked by exact name, then by having something,
+  then by score × log(count). Candidates' counts go to employers and staff only.
+- `GET /api/v1/search/places?ids=` returns picked places' labels.
+
+When the index can't answer, suggestions come from memory, and a whole form no name starts
+with ("Pune, Maharashtra", "Noida UP", "Poona") through the resolver.
+
+A state's document also holds its codes as names ("MH", "UP"), and every document a
+`context` field: the names of the places it is in and its state's codes (`place_typed`).
+A query of two words or more also matches when one word is in the place's own names and
+every word is in its names or its context (`cross_fields`, boost 8). So "Pune, Maharashtra"
+and "Noida UP" keep suggesting their place, and "pun" isn't flooded with Punjab's towns.
+
+#### The frontend
+
+- **`components/search/PlacePicker.tsx`:** AutoSuggest in multiple mode. Chips keep their
+  labels. Below the places, as the boxes always offered: "As written" (job searches: the
+  jobs' places, with counts) and "Suggestions" (the Places list, every box). Focus sections
+  show recent and popular places (the Community Feed's: the posts' places). Typed text is
+  searched as written, and "Hybrid" goes to `onHybrid`.
+- **`components/search/PlaceSearchSummary.tsx`:** the header line and its chips (pan-India,
+  wider place, "Narrow to"), and the line alone on the vendor pages.
+- **`components/search/PlaceFacetField.tsx`:** the sidebar Location filter: states with
+  their counts, each opening to its cities, "Show all", and "Other places" (abroad).
+- **`components/company-search/CompanyJobsTab.tsx`:** shows a pill's `label`, and keeps a
+  picked value no pill sends (an old link's) visible so it can be cleared.
+- **`lib/places.ts`:** the URL contract, and `placesText` for a search shown back (the
+  results line, recent searches' chips, alerts' tags, Search insights): "Pune, Maharashtra ·
+  Mumbai, Maharashtra", never the `|`.
+
+It is used on:
+- `/jobs` and every job landing page;
+- the home hero and the dashboard header;
+- `/candidate/jobs` (its Location facet: `topPlaceStates` opening to `topPlaces`);
+- `/candidate/job-alerts` (the alert form; editing keeps a search's other filters and
+  `panIndia`);
+- `/employer/candidates` (facet `placeFacet`, the same; region presets search every city,
+  `|`-joined), and its Exclude Location (`namesOnly`, `|`-separated: the controllers no
+  longer split it on commas, which cut "Pune, Maharashtra" in two);
+- `/companies`;
+- `/vendors`, the vendor's jobs and employers pages, and the data desk's Locations;
+- the Community Feed's search (`scope="any"`, `namesOnly`).
+
+**Recommendations.** `matching/engine.ts` filters a page's Location as the job search does:
+`jobPlaceFilter`, then `jobPlaceClauses` (`search.service.ts`, shared with the job search),
+and on the database `placeNamesOf`.
+
+**Community Feed.** `askedPlaceName` names a place asked for by the place it is ("Pune
+District" stays the district), and `placeNamesAsked` gives the names a post's places may hold
+within it (null for India). The SQL matches `places && names`. A post also stores a
+neighbourhood's city (`within`), so Pune's filter and count find a post in Hinjewadi.
+
+#### Matching and insights
+
+**Matching.** `matching/features.ts` gives a neighbourhood its city's coordinates and every
+place its district. `placeCloseness` scores 0.8 for two towns of one district.
+
+**Insights.** Search insights → **Places** (`GET /super-admin/search-insights/places`,
+`services/place-insights.service.ts`) shows:
+- records by `placeScope`;
+- the commonest unplaced addresses (jobs, candidates, companies);
+- the location box entries of the period, read and unread;
+- the place data's versions.
+
+Tests: `services/places/__tests__/` (resolve, locate, summary, location-pills,
+list-decisions), `community/__tests__/places.test.ts`, `ingest/warehouse/__tests__/filters.test.ts`
+and `public-jobs-filters.test.ts`.
+
 ### 7.17 The public jobs API
 
 `backend/src/services/public-jobs.service.ts` is the anonymous-safe wrapper around `searchService.searchJobs`. Everything on the public board flows through it.
@@ -10411,6 +10932,7 @@ export const STANDALONE_SITEMAP_PATHS = ['/sitemap-news.xml'];
 | Vendors            | `8`                                                 | `/vendors/{slug}`                                                                                                                           |
 | Help articles      | `9`                                                 | `/help/{slug}`                                                                                                                              |
 | News articles      | `10`                                                | `/news/{slug}`                                                                                                                              |
+| Community posts    | `11`                                                | `/community/{slug}` for listed posts (§13.6.10). The index includes it only while there are some                                            |
 
 **Files split by key, not by position (owner decision, 6 Nov 2026).** A split file is a fixed range of keys.
 
@@ -10770,16 +11292,16 @@ Features and resources are replaced wholesale (`deleteMany` then `createMany`) i
 
 Seeded by `backend/src/scripts/seed-plans.ts` (idempotent upsert by `code`). All plans are 18% GST-inclusive on HSN/SAC `998314`, except the ₹0 free plan which carries `gstRatePercent: 0`.
 
-| Code              | Name                    | Category                        | Cycle      | Price                             | Validity | Merchandising                           |
-| ----------------- | ----------------------- | ------------------------------- | ---------- | --------------------------------- | -------- | --------------------------------------- |
-| `CAND_PREMIUM`    | Candidate Premium       | `CANDIDATE_PREMIUM`             | `ONE_TIME` | ₹199 (19 900 p)                   | 30 days  | highlighted, "Most Popular"             |
-| `EMP_FREE`        | Free Job Post           | `EMPLOYER_JOB_POST`             | `ONE_TIME` | ₹0                                | 7 days   | —                                       |
-| `EMP_STANDARD`    | Standard                | `EMPLOYER_JOB_POST`             | `ONE_TIME` | ₹499 (49 900 p)                   | 15 days  | —                                       |
-| `EMP_PREMIUM`     | Premium                 | `EMPLOYER_JOB_POST`             | `ONE_TIME` | ₹999 (99 900 p)                   | 30 days  | highlighted, "Best Value"               |
-| `CVDB_LITE`       | CV Lite                 | `EMPLOYER_CV_DATABASE`          | `ONE_TIME` | ₹1 999 (199 900 p)                | 15 days  | —                                       |
-| `CVDB_PRO`        | CV Pro                  | `EMPLOYER_CV_DATABASE`          | `ONE_TIME` | ₹3 999 (399 900 p)                | 30 days  | highlighted, "Recommended"              |
-| `CVDB_ENTERPRISE` | CV Enterprise           | `EMPLOYER_CV_ENTERPRISE_CUSTOM` | `CUSTOM`   | quote-driven (`basePricePaise` 0) | null     | "Custom", `isCustom`, `requiresQuote`   |
-| `ASSIST_HIRING`   | Assisted Hiring         | `EMPLOYER_ASSISTED_HIRING`      | `ONE_TIME` | ₹1 499 (149 900 p)                | 7 days   | —                                       |
+| Code              | Name                     | Category                        | Cycle      | Price                             | Validity | Merchandising                           |
+| ----------------- | ------------------------ | ------------------------------- | ---------- | --------------------------------- | -------- | --------------------------------------- |
+| `CAND_PREMIUM`    | Candidate Premium        | `CANDIDATE_PREMIUM`             | `ONE_TIME` | ₹199 (19 900 p)                   | 30 days  | highlighted, "Most Popular"             |
+| `EMP_FREE`        | Free Job Post            | `EMPLOYER_JOB_POST`             | `ONE_TIME` | ₹0                                | 7 days   | —                                       |
+| `EMP_STANDARD`    | Standard                 | `EMPLOYER_JOB_POST`             | `ONE_TIME` | ₹499 (49 900 p)                   | 15 days  | —                                       |
+| `EMP_PREMIUM`     | Premium                  | `EMPLOYER_JOB_POST`             | `ONE_TIME` | ₹999 (99 900 p)                   | 30 days  | highlighted, "Best Value"               |
+| `CVDB_LITE`       | CV Lite                  | `EMPLOYER_CV_DATABASE`          | `ONE_TIME` | ₹1 999 (199 900 p)                | 15 days  | —                                       |
+| `CVDB_PRO`        | CV Pro                   | `EMPLOYER_CV_DATABASE`          | `ONE_TIME` | ₹3 999 (399 900 p)                | 30 days  | highlighted, "Recommended"              |
+| `CVDB_ENTERPRISE` | CV Enterprise            | `EMPLOYER_CV_ENTERPRISE_CUSTOM` | `CUSTOM`   | quote-driven (`basePricePaise` 0) | null     | "Custom", `isCustom`, `requiresQuote`   |
+| `ASSIST_HIRING`   | Assisted Hiring          | `EMPLOYER_ASSISTED_HIRING`      | `ONE_TIME` | ₹1 499 (149 900 p)                | 7 days   | —                                       |
 | `VENDOR_CONNECT`  | Hire Adda Vendor Connect | `VENDOR_CONNECT`                | `CUSTOM`   | ₹499 every 15 days (49 900 p)     | 15 days  | auto-renewing subscription, 30 connects |
 
 **`CAND_PREMIUM` — candidate.** Features: `feature.candidate_ai_resume_premium`, `feature.candidate_verified_badge`, `feature.candidate_profile_boost` (countable 7), `feature.whatsapp_priority`, `feature.candidate_top_visibility`. Resource: `BOOST_DAYS × 7` with `perPeriodReset: false`.
@@ -12959,6 +13481,16 @@ exists), normalises to E.164, and upserts a `WaContact` linked to the user with
 `optInSource: 'self-serve'` and encrypted `consentEvidence` (`{ source, userId, at }`).
 `{ optIn: false }` opts out; the default is opt-in.
 
+`GET /api/v1/whatsapp-optin` (2 Dec 2026) returns `{ status: 'OPTED_IN' | 'OPTED_OUT' |
+'NOT_SET', number }` for that same number, looked up as `dispatchWhatsApp` looks it up (the
+contact by normalised phone). Before it existed, Settings'
+`components/common/WhatsappOptInToggle.tsx` couldn't read the choice and opened switched off for
+everyone. It now shows ON unless `OPTED_OUT`: `NOT_SET` sends like `OPTED_IN` once WhatsApp is
+verified (campaigns still need an explicit `OPTED_IN`). It stays usable before a number exists or
+WhatsApp is verified (the owner's decision), although opting out with no number on file is the
+400 above. A change refreshes the dashboard's contact-reminders banner, which asks about WhatsApp
+only while it isn't opted out.
+
 ---
 
 ### 9.6 Templates and their approval states
@@ -13021,21 +13553,26 @@ Meta requires:
 `readRate` as integer percentages, alongside the template's status, quality and
 `rejectionReason`. Served at `GET /templates/:id/analytics`.
 
-#### The 66-template transactional registry
+#### The 73-template transactional registry
 
 Separately from admin-authored campaign templates, the platform's own notifications use a
 fixed registry in `backend/src/templates/whatsapp/index.ts`, documented for the operations
 team in `WHATSAPP_TEMPLATES.md`. Every one must be created and approved in Meta's WhatsApp
 Manager before it will deliver.
 
-The set totals **66 templates — 5 MARKETING, 3 AUTHENTICATION, 58 UTILITY**; 43 carry a
+The set totals **73 templates — 5 MARKETING, 3 AUTHENTICATION, 65 UTILITY**; 50 carry a
 dynamic URL button, 3 a copy-code button, the rest are body-only (seven added on 26 Oct 2026
 for events that had only emailed, the two Assisted Hiring call templates on 27 Oct, and twelve on
 11 Nov 2026 for events that still went by email only: four for an employer's job posting
 (`job_posting_not_approved`, `job_posting_taken_down`, `job_posting_expiring`,
 `job_posting_expired`), five for their company (`company_under_review`, `company_restricted`,
 `company_cleared`, `company_lookalike_alert`, `company_verification_renewal`),
-`subscription_renewal_upcoming`, `assisted_hiring_brief_reminder` and `team_join_request`).
+`subscription_renewal_upcoming`, `assisted_hiring_brief_reminder` and `team_join_request`;
+two on 16 Nov for the profile and set-up reminders (`profile_last_updated`,
+`company_registration_status`); three on 27 Nov for Assisted Hiring quotes
+(`quote_request_received`, `assisted_hiring_quote_submitted`, `billing_quote_valid_until`); and two on
+28 Nov for the anonymous profile's requests to connect (`profile_access_request` to the
+candidate, `connect_request_accepted` to the employer on an accept)).
 All are English (`code: "en"` — explicitly not `en_US`/`en_GB`), and none uses a header,
 header media or footer.
 
@@ -13048,14 +13585,14 @@ titles, dates and amounts. `jobPostingWhatsapp()` and `companyStatusWhatsapp()` 
 template from a typed `JobPostingUpdate` / `CompanyStatusUpdate` (a passed check and a lifted
 restriction both send `company_cleared`).
 
-| Group                       | Templates                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Authentication & onboarding | `welcome_message`, `auth_otp`, `profile_completion`                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| Jobs & applications         | `job_alert`, `interview_invitation`, `application_status_update`, `job_offer`, `job_match`, `new_application`, `application_submitted`, `application_withdrawn`, `job_posted`, `job_match_digest`, `candidates_matched`, `job_posting_not_approved`, `job_posting_taken_down`, `job_posting_expiring`, `job_posting_expired`                                                                                                                                                                                              |
-| Support & account           | `ticket_reply`, `ticket_status_update`, `ticket_awaiting_reply`, `ticket_feedback_request`, `hiring_enquiry_received`, `admin_alert`, `document_request`, `account_status_changed`, `verification_result`, `data_export_ready`, `company_under_review`, `company_restricted`, `company_cleared`, `company_lookalike_alert`, `company_verification_renewal`                                                                                                                                                                |
-| Billing / payments          | `billing_order_placed`, `billing_payment_success`, `billing_payment_failed`, `billing_subscription_renewed`, `billing_subscription_failed`, `billing_subscription_activated`, `billing_subscription_cancelled`, `billing_renewal_reminder`, `billing_plan_expired`, `billing_refund_requested`, `billing_refund_rejected`, `billing_refund_processed`, `billing_custom_quote_ready`, `billing_fraud_alert`, `billing_quote_received`, `billing_plan_upgraded`, `billing_plan_downgraded`, `subscription_renewal_upcoming` |
-| Security / auth             | `security_alert`, `password_reset`, `mfa_recovery_otp`, `two_factor_changed`, `email_changed`, `sessions_revoked`                                                                                                                                                                                                                                                                                                                                                                                                         |
-| Engagement / workflow       | `team_invite`, `team_ownership_transferred`, `vendor_new_lead`, `vendor_lead_response`, `assisted_hiring_delivered`, `assisted_hiring_call_scheduled`, `assisted_hiring_call_reminder`, `assisted_hiring_brief_reminder`, `team_join_request`                                                                                                                                                                                                                                                                             |
+| Group                       | Templates                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Authentication & onboarding | `welcome_message`, `auth_otp`, `profile_completion`, `profile_last_updated`, `company_registration_status`                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| Jobs & applications         | `job_alert`, `interview_invitation`, `application_status_update`, `job_offer`, `job_match`, `new_application`, `application_submitted`, `application_withdrawn`, `job_posted`, `job_match_digest`, `candidates_matched`, `job_posting_not_approved`, `job_posting_taken_down`, `job_posting_expiring`, `job_posting_expired`                                                                                                                                                                                                                                                     |
+| Support & account           | `ticket_reply`, `ticket_status_update`, `ticket_awaiting_reply`, `ticket_feedback_request`, `hiring_enquiry_received`, `admin_alert`, `document_request`, `account_status_changed`, `verification_result`, `data_export_ready`, `company_under_review`, `company_restricted`, `company_cleared`, `company_lookalike_alert`, `company_verification_renewal`                                                                                                                                                                                                                       |
+| Billing / payments          | `billing_order_placed`, `billing_payment_success`, `billing_payment_failed`, `billing_subscription_renewed`, `billing_subscription_failed`, `billing_subscription_activated`, `billing_subscription_cancelled`, `billing_renewal_reminder`, `billing_plan_expired`, `billing_refund_requested`, `billing_refund_rejected`, `billing_refund_processed`, `billing_custom_quote_ready`, `billing_fraud_alert`, `billing_quote_received`, `billing_plan_upgraded`, `billing_plan_downgraded`, `subscription_renewal_upcoming`, `quote_request_received`, `billing_quote_valid_until` |
+| Security / auth             | `security_alert`, `password_reset`, `mfa_recovery_otp`, `two_factor_changed`, `email_changed`, `sessions_revoked`                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| Engagement / workflow       | `team_invite`, `team_ownership_transferred`, `vendor_new_lead`, `vendor_lead_response`, `assisted_hiring_delivered`, `assisted_hiring_call_scheduled`, `assisted_hiring_call_reminder`, `assisted_hiring_brief_reminder`, `team_join_request`, `assisted_hiring_quote_submitted`, `profile_access_request`, `connect_request_accepted`                                                                                                                                                                                                                                           |
 
 Two registry conventions matter operationally:
 
@@ -17105,7 +17642,7 @@ The `explain` endpoint exists on a principle stated in the file: an access-contr
 
 #### 12.3.6 System roles
 
-Fourteen baseline roles ship with the product so a fresh install is usable on day one: a super-admin adding their first help-desk hire, specialist or moderator should not have to reason about the permission keys one by one. Each is a coherent job description, not a grab-bag. They are created by `ensureSystemRoles()` at boot (`config/service-init.ts`) from `SYSTEM_ROLES` in `services/permission.service.ts` (the authoritative key lists) and are `isSystem` (undeletable, cloneable).
+Fifteen baseline roles ship with the product so a fresh install is usable on day one: a super-admin adding their first help-desk hire, specialist or moderator should not have to reason about the permission keys one by one. Each is a coherent job description, not a grab-bag. They are created by `ensureSystemRoles()` at boot (`config/service-init.ts`) from `SYSTEM_ROLES` in `services/permission.service.ts` (the authoritative key lists) and are `isSystem` (undeletable, cloneable).
 
 | Role                           | Slug                         | Colour  | What it is for                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | ------------------------------ | ---------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -17113,7 +17650,7 @@ Fourteen baseline roles ship with the product so a fresh install is usable on da
 | **Content Moderator**          | `content-moderator`          | amber   | Job posts, reviews, flagged content and verifications, now with `verifications.documents.view` (approving means reading what was uploaded), plus the company trust queues: `company_claims.{view,documents,decide}` and `company_integrity.{view,decide}`. Not holds, restrictions or the blocklist; not accounts.                                                                                                                                                                                                                                                                                                                          |
 | **Growth / Marketing**         | `growth-marketing`           | violet  | The WhatsApp and Email campaign systems end to end, including sending; no settings or deliverability configuration.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | **Billing Operations**         | `billing-operations`         | emerald | The financial centre, refunds (approving one sends the money back), disputes and quotes; read-only plans, coupons and subscriptions. The one built-in role that moves money, and its description says so.                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| **Read Only Auditor**          | `read-only-auditor`          | slate   | 105 read-only keys across every area (queues, records, settings, logs, billing, email, WhatsApp, external jobs, reports, Assisted Hiring, claims, integrity, resume insights). Leaves out personal details an audit does not need: identity and claim documents, CVs, contact details and contact lists, private mailboxes, sign-in sessions and report previews.                                                                                                                                                                                                                                                                           |
+| **Read Only Auditor**          | `read-only-auditor`          | slate   | 113 read-only keys across every area (queues, records, settings, logs, billing, email, WhatsApp, external jobs, reports, Assisted Hiring, claims, integrity, resume insights). Leaves out personal details an audit does not need: identity and claim documents, CVs, contact details and contact lists, private mailboxes, sign-in sessions and report previews.                                                                                                                                                                                                                                                                           |
 | **Assisted Hiring Specialist** | `assisted-hiring-specialist` | cyan    | Works requests: take, edit the brief, book and record the call, start, deliver, complete, extend, the shortlist, notes, messages, the job link; the CV library (`resume_watermark.off_platform.view`) and posting the job (`jobs.listing.view`, `jobs.authoring.{create,edit}`).                                                                                                                                                                                                                                                                                                                                                            |
 | **Assisted Hiring Manager**    | `assisted-hiring-manager`    | cyan    | The specialist's work plus `assisted_hiring.assign`, the whole `workflow` (cancel included) and `create` (a request without an order). `assisted_hiring.settings` stays a separate grant.                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | **Company Trust & Safety**     | `company-trust-safety`       | rose    | `company_claims`, `company_integrity.{view,decide,restrict,blocklist}`, `verifications.employer` with documents, and looking up employers, companies, teams and jobs. Integrity settings and suspending accounts stay separate grants.                                                                                                                                                                                                                                                                                                                                                                                                      |
@@ -17123,6 +17660,7 @@ Fourteen baseline roles ship with the product so a fresh install is usable on da
 | **Employer Teams Support**     | `employer-teams-support`     | blue    | `teams.view`, `teams.manage` (roles, suspend, reactivate) and looking up employers and companies. Removing members (`teams.revoke`) and changing owners (`teams.transfer`) stay separate grants.                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | **Reports & Analytics**        | `reports-analytics`          | emerald | Every analytics dashboard (resume insights included, `resume_insights.view`), `reports.{view,preview,generate}`, the analytics export and the export monitor (cancelling included). Generated reports can include personal details when asked; the full user and job exports stay separate grants.                                                                                                                                                                                                                                                                                                                                          |
 | **Candidate Data Specialist**  | `candidate-data-specialist`  | violet  | The candidate data desk (`candidate_data.{view,export,private,cvs}`): search candidates, export the candidates and fields chosen (CSV, Excel, JSON, PDF) and their CVs in a ZIP; candidate profiles, contact details and CVs (`users.candidates.{account.view,profile.view,profile.resume,profile.contact,activity.applications}`), the watermark toolkit's views and downloads, adding candidates to Assisted Hiring shortlists (`assisted_hiring.{view,profiles.add,notes}`), and the resume insights with their exports (`resume_insights.{view,export}`). Changing or deleting accounts, credentials and settings stay separate grants. |
+| **Community Manager**          | `community-manager`          | blue    | The community feed (§13.6): posts (view, create, edit, publish, delete, export), Bulk Post, saved publishers, reports and their removal requests, Insights, and seeing its Settings. Changing Settings (`community.settings.edit`, which includes switching the page on) stays a separate grant, and only super admins can publish past the money and ID checks.                                                                                                                                                                                                                                                                            |
 
 What stays out of every role on purpose: settings and platform behaviour (`platform.system_config.edit` and each area's own settings, such as `assisted_hiring.settings`, `company_integrity.settings`, `support.settings.edit`), and the full exports of users and jobs (`reports.exports.users`, `reports.exports.jobs`). Those are grants a human should make consciously. Sensitive keys are in a role only where they are the job. The first five roles keep the ones they always had: deleting job posts and reviews and revoking verifications (Content Moderator), sending campaigns, deleting campaigns, templates and contacts, bulk contact changes and exports (Growth / Marketing), approving and processing refunds and regenerating invoices (Billing Operations). The new ones are documents, claim and case decisions, holds and restrictions, the blocklist and revoking employer verifications for the moderator and trust roles, `teams.manage` for teams support, single CV downloads for the watermark operator and `reports.generate` for reports. The Read Only Auditor, both Assisted Hiring roles, Hiring Enquiries, the External Jobs Operator and the Support Agent hold none.
 
@@ -17488,7 +18026,7 @@ The context (`audit/context.ts`) is an `AsyncLocalStorage` scope: `auditContext(
 
 Coverage is enforced: `audit/__tests__/routes.test.ts` fails on a POST/PUT/PATCH/DELETE route without `audit()` that isn't in `audit/route-exemptions.ts` (40 entries, each with its reason), and `audit/__tests__/registry.test.ts` fails on an action the code writes that isn't registered, including actions built from maps, prefixes and helper arguments (`audit/code-scan.ts`).
 
-Staff reads: `audit/reads.ts` (`auditStaffReads()`, mounted before the routers) writes `ADMIN_DATA_VIEWED`, `ADMIN_FILE_DOWNLOADED` or `DATA_EXPORTED` for a staff GET of a page that shows people's data (deduplicated per minute); the DataTable reports browser downloads to `POST /admin/audit/client-export`.
+Staff reads: `audit/reads.ts` (`auditStaffReads()`, mounted before the routers) writes `ADMIN_DATA_VIEWED`, `ADMIN_FILE_DOWNLOADED` or `DATA_EXPORTED` for a staff GET of a page that shows people's data (deduplicated per minute). Addresses match in any case, as Express's do, and a rule's `pathOnly` leaves out the search and filters (the community feed); the DataTable reports browser downloads to `POST /admin/audit/client-export`.
 
 #### 12.8.3 Integrity
 
@@ -17725,18 +18263,18 @@ Sessions are read through `sessionService.listActiveSessions`; revocation calls 
 
 #### 12.10.4 Managed credential changes (OTP flows)
 
-For **candidate and employer** targets, `POST /users/:id/password-otp` mails a 6-digit OTP (hashed with `hashToken`, 10-minute expiry) and `PATCH /users/:id/password` verifies it, re-runs `validatePasswordStrength`, re-hashes, clears the OTP fields, then revokes every token and session. Both refuse `ADMIN` targets, directing the caller to the verified endpoints. `POST /users/:id/password-reset-link` (audit `SEND_PASSWORD_RESET_LINK`) instead emails the account a one-hour link (`passwordReset` template, a 32-byte token stored hashed in `passwordResetToken`) to `/auth/reset-password?token=…`, so the person chooses the password and staff never see it; same refusals, plus suspended or deactivated accounts.
+For **candidate and employer** targets, `POST /users/:id/password-otp` mails a 6-digit code (purpose `staff-reset-password`, 10-minute expiry; §3.16.4) and `PATCH /users/:id/password` verifies it, re-runs `validatePasswordStrength`, re-hashes, clears the OTP fields, then revokes every token and session. Both refuse `ADMIN` targets, directing the caller to the verified endpoints. `POST /users/:id/password-reset-link` (audit `SEND_PASSWORD_RESET_LINK`) instead emails the account a one-hour link (`passwordReset` template, a 32-byte token stored hashed in `passwordResetToken`) to `/auth/reset-password?token=…`, so the person chooses the password and staff never see it; same refusals, plus suspended or deactivated accounts.
 
 For **admin** targets, a separate family exists. All of them call `verifyTargetIsAdmin` (400 if the target is not an `ADMIN`) and most call `verifySuperAdminPassword` (bcrypt-compare against the _acting_ super-admin's own password, 401 on mismatch).
 
-| Flow                   | Endpoints                                                                        | Storage                                                                                                               | Notes                                                                                                                                                                                                                  |
-| ---------------------- | -------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Email change           | `POST /users/:id/email/{initiate,confirm,resend}`                                | `pendingEmail` + `emailVerificationToken` on `User`                                                                   | Initiate requires the super-admin's password; confirm re-checks uniqueness inside the transaction, sets `isEmailVerified: true`, and mails the **old** address a change notice                                         |
-| Mobile change          | `POST /users/:id/mobile/{initiate,confirm,resend}`, `DELETE /users/:id/mobile`   | `pendingMobileNumber` + `mobileVerificationToken`                                                                     | Password required only when changing an existing number; OTP sent through `addSMSJob` with purpose `otp.admin_mobile_change`; confirming resets WhatsApp verification when the account has no separate WhatsApp number |
-| WhatsApp verify/change | `POST /users/:id/whatsapp/{verify,change,confirm}`, `DELETE /users/:id/whatsapp` | Redis key `whatsapp:pending:<userId>` (JSON `{number, targetNumber}`, TTL = OTP expiry) + `whatsappVerificationToken` | OTP sent through the WhatsApp queue using the `otpWhatsapp` template; change requires the super-admin's password                                                                                                       |
-| Password change        | `POST /users/:id/password/{initiate,confirm,resend}`                             | Redis key `admin:pw:pending:<userId>` holding the **already-bcrypt-hashed** new password, TTL = OTP expiry            | `superAdminOnly` — the confirmation step re-authenticates the caller. Confirm revokes all tokens and sessions                                                                                                          |
+| Flow                   | Endpoints                                                                        | Storage                                                                                                               | Notes                                                                                                                                                                                                                                                   |
+| ---------------------- | -------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Email change           | `POST /users/:id/email/{initiate,confirm,resend}`                                | `pendingEmail` + `emailVerificationToken` on `User`                                                                   | Initiate requires the super-admin's password; confirm re-checks uniqueness inside the transaction, sets `isEmailVerified: true`, and mails the **old** address a change notice. The new address gets `changeEmailOtp`: the code and no button (§3.15.3) |
+| Mobile change          | `POST /users/:id/mobile/{initiate,confirm,resend}`, `DELETE /users/:id/mobile`   | `pendingMobileNumber` + `mobileVerificationToken`                                                                     | Password required only when changing an existing number; OTP sent through `addSMSJob` with purpose `otp.admin_mobile_change`; confirming resets WhatsApp verification when the account has no separate WhatsApp number                                  |
+| WhatsApp verify/change | `POST /users/:id/whatsapp/{verify,change,confirm}`, `DELETE /users/:id/whatsapp` | Redis key `whatsapp:pending:<userId>` (JSON `{number, targetNumber}`, TTL = OTP expiry) + `whatsappVerificationToken` | OTP sent through the WhatsApp queue using the `otpWhatsapp` template; change requires the super-admin's password                                                                                                                                        |
+| Password change        | `POST /users/:id/password/{initiate,confirm,resend}`                             | Redis key `admin:pw:pending:<userId>` holding the **already-bcrypt-hashed** new password, TTL = OTP expiry            | `superAdminOnly` — the confirmation step re-authenticates the caller. Confirm revokes all tokens and sessions                                                                                                                                           |
 
-Resend throttling is shared: `enforceResendLimits(lastSentAt, resendCount)` throws 429 `OTP_MAX_RESEND` at `getOtpMaxResendAttempts()` and 429 `OTP_COOLDOWN` with the remaining seconds inside `getOtpResendCooldown()`. OTP length and expiry come from `getOtpLength()` / `getOtpExpiryMinutes()`.
+Resend throttling is shared: `enforceResendLimits(lastSentAt, resendCount)` throws 429 `OTP_MAX_RESEND` at `getOtpMaxResendAttempts()` (the count starts again an hour after the last send) and 429 `OTP_COOLDOWN` with the remaining seconds inside `getOtpResendCooldown()`. OTP length and expiry come from `getOtpLength()` / `getOtpExpiryMinutes()`.
 
 Every one of these writes an audit row: `ADMIN_EMAIL_CHANGE_INITIATED`, `ADMIN_EMAIL_CHANGED`, `ADMIN_EMAIL_OTP_RESENT`, `ADMIN_MOBILE_ADD_INITIATED`, `ADMIN_MOBILE_CHANGE_INITIATED`, `ADMIN_MOBILE_CHANGED`, `ADMIN_MOBILE_OTP_RESENT`, `ADMIN_MOBILE_REMOVED`, `ADMIN_WHATSAPP_VERIFY_INITIATED`, `ADMIN_WHATSAPP_CHANGE_INITIATED`, `ADMIN_WHATSAPP_VERIFIED`, `ADMIN_WHATSAPP_REMOVED`, `ADMIN_PASSWORD_CHANGE_INITIATED`, `ADMIN_PASSWORD_CHANGED`, `ADMIN_PASSWORD_OTP_RESENT`.
 
@@ -18373,7 +18911,7 @@ hires for itself and recruits for others uses a single account, and the vendor s
 | Field              | Value                                                                                        |
 | ------------------ | -------------------------------------------------------------------------------------------- |
 | `code`             | `VENDOR_CONNECT`                                                                             |
-| `name`             | Hire Adda Vendor Connect                                                                      |
+| `name`             | Hire Adda Vendor Connect                                                                     |
 | `slug`             | `vendor-connect`                                                                             |
 | `category`         | `PlanCategory.VENDOR_CONNECT`                                                                |
 | `billingCycle`     | `CUSTOM` — a 15-day recurring cycle (`isRecurringPlan`, Razorpay daily ×15)                  |
@@ -20001,6 +20539,388 @@ races against a 60-second timeout.
 
 ---
 
+### 13.6 The community feed (30 Nov 2026)
+
+`/community` is a public feed of hiring requirements and other posts. Hire Adda's own team writes them
+in the panel, mostly from messages it gets in WhatsApp groups and channels. Anyone can read a post,
+contact the recruiter, react, vote and share, with no account.
+
+**It's a separate system.** None of its tables link to a company, candidate or job; the only account
+ids they keep say which staff member did what. Posts never appear in job search, matching, alerts,
+company pages or the job feeds, and nothing a visitor does is saved against an account.
+
+**It starts switched off.** One setting (`page.on`) controls the page, its menu item and footer link,
+its sitemap entries and its feeds (§13.6.10). The plan, its 19 locked decisions, and the files and tests
+behind each of the owner's 54 requests are in `docs/community-feed/PLAN.md`.
+
+#### 13.6.1 Where everything is
+
+| Part             | Where                                                                                                                                                                                                                                                                                     |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The API's code   | `backend/src/community/`, with Bulk Post in `community/imports/`                                                                                                                                                                                                                          |
+| Public routes    | `routes/public-community.routes.ts` at `/api/v1/public/community`. Mounted before `/public`, so that router's 60 requests a minute doesn't apply                                                                                                                                          |
+| Staff routes     | `routes/super-admin-community.routes.ts` at `/api/v1/super-admin/community`, each with its own permission                                                                                                                                                                                 |
+| Background work  | `jobs/community.queue.ts` and `community.worker.ts`, plus four jobs on `scheduler-queue` (§13.6.9)                                                                                                                                                                                        |
+| Public pages     | `frontend/src/app/community/` (the feed, post pages and three feeds), `app/community-guidelines/`, `components/community/` and `lib/community/`                                                                                                                                           |
+| Staff pages      | `frontend/src/app/super-admin/community/` and `components/super-admin/community/`. The services are `community-admin`, `community-bulk` and `community-insights` (`.service.ts`)                                                                                                          |
+| Shared, extended | `RichTextEditor`'s `post` mode (`lib/rich-text-extensions.ts`; every other editor gives the same output as before, which a test checks), `richText()` (now reaches fields inside lists), `components/share/ShareDialog.tsx` (job sharing uses it too), the sitemaps and both robots lists |
+
+#### 13.6.2 Data model
+
+Migration `20261130200000_community_feed` adds 19 tables and their types. It only adds things and can
+safely run again, so the previous version isn't affected during a deploy.
+
+| Model                                                       | Holds                                                                                                                        |
+| ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `CommunityPost`                                             | The post. `content` (JSON) is the whole post; every other column is worked out from it, is a date, or is a total             |
+| `CommunityRequirement`, `CommunityRequirementRole`          | A published requirement's details and roles, for the filters                                                                 |
+| `CommunityPostContact`                                      | Its contacts, for staff search                                                                                               |
+| `CommunityMedia`                                            | Each upload, its files in storage, and which post owns it                                                                    |
+| `CommunityPoll`, `CommunityPollOption`, `CommunityPollVote` | Polls. One vote for each browser                                                                                             |
+| `CommunityReaction`                                         | Useful or Not useful: one for each browser and post, with any reason                                                         |
+| `CommunityShare`                                            | Each shared link's code, channel and opens                                                                                   |
+| `CommunityPostDaily`                                        | Each post's counts for each day (India time)                                                                                 |
+| `CommunityPostVersion`                                      | A post's last 50 saved versions                                                                                              |
+| `CommunityReport`                                           | Reports and requests to remove details                                                                                       |
+| `CommunityBlockedContact`                                   | Numbers and emails that mustn't be posted again, kept only as an HMAC and a hint                                             |
+| `CommunityPublisher`                                        | Saved publishers. A post keeps its own copy, so changing one never changes a post                                            |
+| `CommunityImport`, `…Source`, `…Item`                       | Bulk Post batches, what was read from each file or text (never the file itself), and their posts. A post takes its item's id |
+| `CommunityFeedback`                                         | Answers to "How useful is this feed?"                                                                                        |
+
+Settings are one `SystemConfig` row, `community.settings`. A missing or invalid value falls back to its
+default (`settings.ts`). `updateSettings()` saves them all at once: if someone else has saved since the
+page loaded them, it answers `409 STALE_WRITE` instead of replacing their changes.
+
+#### 13.6.3 How a post is stored, saved and moved
+
+- **One shape.** `contentSchema` (`content.ts`) is used for a post, its unsaved edits (`pending`), its
+  versions and Bulk Post's items. It's lenient, so a half-written draft always saves: it only limits
+  sizes and cleans values. What a post needs before publishing is in `check.ts`.
+- **Text Postgres can't save.** `utils/savable.ts` (`savable`, `cutText`, `savableJson`) removes the null
+  character and never leaves half an emoji. Postgres refuses both in text and JSON, so a title cut in the
+  middle of an emoji used to fail to save.
+- **One way in.** Every change goes through `withPost()` (`store.ts`). It locks the row, and `assertMove()`
+  (`moves.ts`) refuses any move that isn't allowed from its status. `writeContent()` rebuilds everything
+  worked out from the content (`derive.ts`) in the same transaction and raises `version`.
+- **One way to publish.** The Post button, Drafts, Scheduled, Bulk Post and the schedule all use
+  `publishPost()`, with the same checks. A double click, a restart or two pods publish a post once.
+- **Quick changes** (`changeLabels()`, `changePublisher()`) read the content again with `readContent()`,
+  so it's cleaned like the editor's. `assertNothingUnsafeAdded()` refuses anything that a live or
+  scheduled post couldn't be published with, and anything a super admin's reason would otherwise cover.
+- **Text that's sent on its own** (labels, reasons, staff notes, batch names) uses `typedText`
+  (`content.ts`). The global cleaner writes text that has a `<` in it as HTML, and this reads it back.
+- **Edits wait.** Edits to any post that isn't a draft stay in `pending` until **Update post**, so
+  visitors never see them half done, and the schedule never sends them out.
+- **Two people at once.** A save names the version it was made from (and `pendingAt` for unsaved edits).
+  If that's out of date, the answer is `409 STALE_WRITE`. The edit lock shows who's working on the post.
+- **Dates.** `publishedAt` never changes once set. `feedAt` is its place in the feed, and only **Move to
+  top** changes it after publishing (once a day, shown as "Reposted").
+
+| From        | Can go to                                                               |
+| ----------- | ----------------------------------------------------------------------- |
+| `DRAFT`     | Published, Scheduled, Archive, Trash                                    |
+| `SCHEDULED` | Published (on time or now), a new time, Drafts, Archive, Trash          |
+| `PUBLISHED` | Archive, Trash. Closed is a date on the post (`closedAt`), not a status |
+| `ARCHIVED`  | Back where it was (Published or Drafts), Trash                          |
+| `TRASHED`   | Back where it was, or deleted for good                                  |
+
+**The editor** (`use-post-editor.ts`) saves one change at a time, after a 1.5-second pause or 10 seconds
+at most. If the connection drops, it tries again by itself. It also keeps unsaved changes in the browser
+(`draft-backup.ts`) until the server has them, with the version they were made from. When the post is
+opened again, those changes can be brought back, unless someone else has saved it since. In that case
+they can only be kept as a new draft, so they never replace that person's work.
+
+#### 13.6.4 Checks before a post goes out
+
+`checkPost()` returns errors, which stop the post, and warnings, which staff look at and then decide.
+
+- **Errors:** an empty post, or a requirement without a company (or "hidden"), a role, a place for each
+  role or a way to apply; text that's too long; uploads that are missing, unfinished or a kind that's
+  switched off; links, videos, phone numbers and emails that don't work; a poll that isn't complete;
+  details someone asked us not to post again; and no confirmation that contact details may be shown (D10).
+- **Money and ID (D9):** the same checks imported jobs get (`ingest/pipeline/moderate.ts`). They read
+  every text people can see, each on its own and in plain letters (`readableTexts()`), so a fancy font
+  can't hide anything. That's `visibleTexts()` (so a field added later is checked too), contacts' names,
+  job titles and best times to call, and the names of files without a title. Only a super admin can
+  publish past one, with a reason of at least 10 characters, which is kept. Each issue lists the
+  sentences it's in (`about`), and the reason covers only those. A fix elsewhere in a live post keeps it,
+  but any edit to a draft removes it.
+- **What a live post already has** (`CheckContext.had`) can stay: parts Settings has switched off, and
+  lengths over a limit that has since been lowered. Otherwise a post with a voted poll could never be
+  updated. Nothing that's switched off can be added.
+- **Warnings:** a likely repeat of a recent post (`posting.duplicateDays`, 30 by default), pictures
+  without alt text, blocked words, shortened or lookalike links, and contact details in places where
+  visitors can't reveal them.
+- **Hidden companies** (`hidden-company.ts`): with **Hide company name** on, the name, About and website
+  aren't shown, and they're left out of visitors' search. Staff are warned when the name can still be read
+  elsewhere (`COMPANY_NAMED`). A post's address normally never changes. But if the name is hidden after
+  the post is published and it's in the address, `writeContent()` gives the post a new one. Staff are
+  warned first (`NEW_ADDRESS`), because shared links stop working. `visibleChanges()` refreshes the old
+  page too.
+
+#### 13.6.5 Contact details
+
+With one-tap contact on (the default, D2), contact details are sent only in answer to **Show contact**.
+They're never in the page, its code, search, previews, JSON-LD, sitemap or feeds.
+
+- `maskContent()` (`texts.ts`) goes through **every** text in a post, so a field added later is covered
+  too. `contact-text.ts` finds numbers, emails and chat links. Rich text gets a chip that reveals them,
+  and plain text says `[contact hidden]`.
+- **However they're written.** `findContacts()` reads a text as people do (`asRead()` in
+  `plain-text.ts`): fancy fonts, small capitals, circled and keycap digits, digits in Indian scripts, and
+  every dash become ordinary ones, and invisible characters go. Then it maps each detail back to its place
+  in the original. It also finds emails split by spaces or spelled out ("hr [at] abc [dot] com"), details
+  split by formatting, and links that open a chat (`wa.me` with or without `www.`, `wa.me/message/…`,
+  `wa.link/…`). Hiding, removing, blocking, staff search and the contacts offered in the editor all use
+  it. Don't write a second way to find or hide details.
+- **Filters too.** Their choices are in the page before any tap. So `derive()` saves labels,
+  publishers' names, roles, departments, industries, agencies and places through `withoutContact()`. The
+  filters, Popular now and similar posts only ever see those.
+- **Contacts' words.** A number can also be typed in a contact's name, job title or best time.
+  `contactWords()` covers those for blocking, removing and staff search.
+- **Plain letters elsewhere.** Plain fields, titles, hashtags, search words and publishers' names use
+  ordinary letters (`plainLetters()`), because search and screen readers can't read fancy ones. A post's
+  formatted text still looks as it was pasted.
+- `publicPost()` (`public-view.ts`) is built from a fixed list of allowed fields, and a test fails if
+  anything else gets in. A closed post never gives out its details, whatever Settings says. The
+  sitemaps, feeds and share pictures never have any either.
+- **Only in its words.** If a post has details but no contact fields, `PostCard` shows the whole post
+  after the tap, with nothing closed (`onlyInWords()`), because small cards don't have its text. A typed
+  number never gets a **Call** button: another long number, such as a reference, can look like one.
+- `POST /actions/:id/contact` returns the same post with its details, and counts the tap. Calls, chats
+  and emails are opened by buttons (`reach()` in `lib/community/reach.ts`), not links, so analytics and
+  AutoTracker never record a number (`data-track-off`).
+
+#### 13.6.6 Reactions, votes, shares, views and reports
+
+- **Who's who, without accounts** (`visitor.ts`). The first time someone reacts, votes or reports, their
+  browser makes a random UUID and keeps it (`ha:community-visitor`). The server never stores it: only an
+  HMAC of it, different for each post, so nobody can be followed between posts. An IP address is stored
+  only as a code that changes every month (`ingest/privacy`), to limit misuse.
+- **Totals** (`counts.ts`). A post's total and its total for that day change together, with atomic SQL.
+  It's raw SQL so that a view doesn't change `updatedAt`. Views collect in Redis and are saved every
+  minute. Unique visitors are estimated with a HyperLogLog for each post and day, deleted after two days.
+  Bots and staff never count.
+- **Live numbers** (`POST /live`, `lib/community/live.ts`) load apart from the posts, so one person's
+  choice is never saved in a page others see. A choice shows straight away, and goes back if it can't be
+  saved. Numbers asked for before a choice never replace it, however late they arrive.
+- **Polls** end at their time, when staff end them, or when their post closes (`pollEnded()`).
+- **Limits on counts** (`spend()` in `counts.ts`). Views, clicks, shares and opened links stop counting
+  past an hourly limit for each browser and address. If Redis can't be asked, they count.
+- **Misuse** (`guard.ts`). The limits are high because hundreds of phones can share one mobile address.
+  Past the first limit in an hour, the visitor must pass Cloudflare Turnstile (`403
+COMMUNITY_CHECK_NEEDED`). Past the second, they have to wait:
+
+| Action       | Turnstile after (browser / address) | Refused after (browser / address) |
+| ------------ | ----------------------------------- | --------------------------------- |
+| Show contact | 20 / 300                            | 80 / 2,000                        |
+| Reaction     | 60 / 900                            | 240 / 5,000                       |
+| Vote         | 30 / 900                            | 120 / 5,000                       |
+| Report       | Always                              | 8 / 150                           |
+
+- **Reports** (`reports.ts`) never hide a post by themselves unless Settings says to, so a rival can't
+  take posts down. **Remove my details** needs an email. Staff check each request first, then
+  `remove-details.ts` removes the details everywhere at once: the live post, unsaved edits, every
+  version, search, contacts, the address (if it names them) and Bulk Post's data. They also go from a super
+  admin's reason, the schedule note, and handled reports' text and notes. Staff still need to read open
+  reports, so their numbers and emails are hidden once they're handled. Notes staff write on reports never
+  keep a number or email. The audit log says what kind of details were removed, never what they were.
+
+#### 13.6.7 Media
+
+Everything is in R2 (D3) under `community/`, at long random addresses, and the clean-up deletes nothing
+outside that folder.
+
+| Kind              | Limit           | How it's checked                                                                                                                                 |
+| ----------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Photos            | 10 MB           | Go through the API: real type read from the bytes, turned upright, location and other hidden data removed, saved as WebP at 480, 960 and 1600 px |
+| GIFs              | 8 MB            | Go through the API, with a limit on frames                                                                                                       |
+| Video (MP4, WebM) | 100 MB          | Goes straight from the browser to a temporary place in storage. Only a file that passes `file-checks.ts` is copied to its real address           |
+| Audio             | 20 MB           | The same. Types some phones can't play are converted to MP3 in the browser first                                                                 |
+| Files             | 5 of 20 MB each | The same. Macros, old Office formats, passwords, and PDFs with scripts or files inside them are refused                                          |
+
+- **Office files** (`checkOffice()`) also can't have another file inside (`embeddings/`, apart from a
+  chart's own .docx, .xlsx or .pptx data), DDE links or fields, or data connections. Those can start a
+  program or load something without macros. `partXml()` reads each part as Office does (UTF-16, with
+  comments and CDATA removed), and values are decoded only after that, so nothing can be disguised. A
+  part that opens to more than its stated size isn't read.
+- **An upload belongs to one post.** Copying a post copies its uploads too, so deleting either post never
+  takes the other's files. "Keep mine as a new draft" does the same (`withOwnMedia()`).
+- **The nightly clean-up** (`clean-up.ts`) removes unused uploads after two days. Every post, unsaved
+  edit, version and batch keeps a list of its uploads, so it looks up exactly what's in use. Until
+  **Delete unused files** is on in Settings, it only lists what it would remove. Settings also shows how
+  much storage the feed uses.
+- **Share pictures** (`share-images.ts`) are drawn in a tab of the shared Chromium (`withTab()` in
+  `utils/shared-browser.ts`), and made again only when what they show changes.
+
+#### 13.6.8 Smart fill and Bulk Post
+
+**Smart fill** (`smart-fill.ts`) turns a pasted message into a filled requirement form, using fixed
+rules on our own server, not AI. Any line whose words aren't all in a field goes in the introduction, so
+nothing is lost. Everything it fills in is highlighted for staff to check, and it never publishes
+anything. It uses the imported jobs' readers for pay, places, experience, education and skills. When one
+line names several people, each gets their own numbers, emails and job title (`peopleIn()`).
+
+**Bulk Post** (`community/imports/`) takes CSV, TSV, .xlsx, .docx, PDF (with `unpdf`, D4), TXT,
+Markdown, HTML, JSON and WhatsApp chat exports, pasted text, and pictures. A batch can have up to 10 files
+of 10 MB each, 100 pictures and 500 posts.
+
+- **Reading files safely.** `read-file.ts` reads each file in its own process, with none of the API's
+  environment variables, a 256 MB memory limit and 20 seconds. Each pod reads one at a time, and up to
+  eight can be reading or waiting. After that, staff are asked to try again (`503
+COMMUNITY_READER_BUSY`). A bad file can only stop that process. The files themselves are never kept.
+- **Batch statuses:** `ADDING` → `READING` → `REVIEW` → `RUNNING` → `DONE`, or `FAILED`, `CANCELLED` or
+  `UNDONE`. `withBatch()` locks the batch and refuses anything its status doesn't allow (`409
+COMMUNITY_BATCH_MOVED_ON`). Reading and posting also check `startedAt`, so a start that has been
+  replaced changes nothing.
+- **Never posted twice.** Each post takes its item's id. Posts are made 10 per job, as the person who
+  started the batch, with every usual check. If that person loses permission, the batch stops. Each post
+  that can't be made is unticked with its reason, and the rest carry on. If a batch makes no progress for
+  20 minutes, the hourly upkeep queues it again (`resumeBatches`).
+- **Afterwards:** staff can open the batch again for the posts that weren't made, download the rows that
+  need fixing, or undo it, which moves its posts to Trash.
+
+#### 13.6.9 Scheduling and background work
+
+`community-queue` runs two jobs at a time. Each job is tried up to three times, and can safely run twice.
+What someone is waiting for goes first: `check-media`, then `read-import`, `share-images`, and last
+`run-import` and `undo-import`. If a job fails its last try, whoever is waiting is told.
+
+| Job on `scheduler-queue` | Cron          | What it does                                                                                                                                                                |
+| ------------------------ | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `community-publish-due`  | `* * * * *`   | Publishes posts whose time has come. One that can't go out stays on Scheduled as Failed. One more than `lateHours` (6) late is held as Missed. Whoever scheduled it is told |
+| `community-save-counts`  | `* * * * *`   | Saves the views and clicks collected in Redis                                                                                                                               |
+| `community-hourly`       | `11 * * * *`  | Closes ended posts, archives posts closed 15 days ago (D7), updates Trending, and restarts any Bulk Post batch that has stopped                                             |
+| `community-nightly`      | `50 20 * * *` | 02:20 IST. Deletes posts that have been in Trash for 30 days (D5), cleans up uploads, and clears personal details (§13.6.12)                                                |
+
+All times are India time, including on staff computers set to another time zone (`india-time.ts`).
+
+#### 13.6.10 Keeping pages fresh, the on/off switch, and search engines
+
+- **Two kinds of copies.** The API keeps only the **ids** in a list, for 60 seconds. It reads and checks
+  every post again, so a post that was just archived can't appear. The website keeps the feed and each
+  post's page with Next's data cache.
+- **Every change visitors can see** calls `afterVisibleChange()` (`fresh.ts`). It clears both, using the
+  tags `community` and `community-post:<slug>`, and tells IndexNow about pages search engines can list
+  (only while the feed is on). An open page checks a short list of the newest posts every 20 seconds, so
+  it doesn't read the database each time.
+- **While it's off**, every public route except `/settings` answers `404 COMMUNITY_OFF`, unless the
+  request is from signed-in staff who can see posts. They can open the real page early. Turning it on
+  clears the lists and tells IndexNow about the posts already published.
+- **During a deploy**, an older pod answers a route it doesn't know with `404 ROUTE_NOT_FOUND`. The
+  website treats only `COMMUNITY_POST_NOT_FOUND` and `COMMUNITY_OFF` as "gone" or "off", and shows any
+  other failure as "couldn't load". On a post's page, that's a server error, so search engines try again
+  instead of removing it.
+- **What's listed (D8):** open requirements, and other open posts of 50 words or more
+  (`listedBySearch()`). The rest are `noindex`, and archived or deleted posts are a 404. JSON-LD is
+  `CollectionPage`, `ItemList` and `FAQPage` on the feed, and `Article` (plus `VideoObject` for videos) on
+  posts. It's never `JobPosting` or `SocialMediaPosting`. Listed posts are in sitemap file **11**, which
+  the index includes only when it has posts. `/community/feed.xml`, `.atom` and `.json` have the newest
+  50 open posts.
+- **Visitor analytics** (`tracking/visits/classify.ts`, with its names in `visits/labels.ts`) has two kinds
+  of page: `community`, and `community_post` for every post (`/community/[post]`).
+
+#### 13.6.11 API
+
+**Public** (`/api/v1/public/community`): never cached by browsers or Cloudflare (`no-store`).
+
+| Endpoint                                                 | What it does                                                          |
+| -------------------------------------------------------- | --------------------------------------------------------------------- |
+| `GET /settings`                                          | Whether it's on, and what its pages need                              |
+| `GET /posts`, `/facets`, `/summary`                      | A page of posts, the filters' options with counts, the feed's numbers |
+| `GET /new?since=`, `/latest`                             | Posts since a time; the RSS, Atom and JSON feeds' posts               |
+| `GET /posts/:slug`, `/posts/:slug/similar`               | One post; similar open posts                                          |
+| `POST /live`                                             | Up to 50 posts' live numbers, with this browser's own choices         |
+| `POST /actions/:id/{reaction,vote,contact,share,report}` | What visitors do with a post                                          |
+| `POST /opened`, `/feedback`, `/events`                   | A shared link was opened; the feed question; views and clicks         |
+
+**Staff** (`/api/v1/super-admin/community`): 87 routes, each with its own permission. Every change is in
+the audit log; the read-only requests sent as POST, such as previews and checks, are listed in
+`audit/route-exemptions.ts` instead.
+
+| Routes                                                | What they're for                                                                                                                                                                                                                                                                                                                         |
+| ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/posts…`                                             | The lists (`?status=`), "select all that match" (`/ids`), filter options, export, preview, checks, bulk actions (up to 1,000), and everything the buttons do to one post                                                                                                                                                                 |
+| `/schedule`, `/schedule/plan`                         | The calendar, and times for spreading posts out                                                                                                                                                                                                                                                                                          |
+| `/editor`                                             | What the form needs from Settings, and saved publishers                                                                                                                                                                                                                                                                                  |
+| `/media…`                                             | Uploads                                                                                                                                                                                                                                                                                                                                  |
+| `/smart-fill`, `/link-preview`                        | Reading a pasted message; a link's card. Previews run one at a time across all pods, with up to 3 redirects, checked as outgoing webhooks are (§14.10), and a limit for each person. They use HireAddaBot's name, so they follow robots.txt, Crawl-delay and the crawler's pauses for each site (`ingest/http`), as the `/bot` page says |
+| `/batches…`                                           | Bulk Post                                                                                                                                                                                                                                                                                                                                |
+| `/reports…`, `/posts/:id/removal`, `/blocked…`        | Reports, removing details, and blocked contacts                                                                                                                                                                                                                                                                                          |
+| `/publishers…`, `/insights…`, `/settings`, `/storage` | Saved publishers, Insights, Settings and the storage report                                                                                                                                                                                                                                                                              |
+
+**Limits** (per address, and higher than usual because many phones share one): every public route 3,000
+a minute, reading 900, actions 180, and Show contact 90. For staff, per account: saving and checking 240
+a minute, uploads 300 and Bulk Post files 60 every 10 minutes, link previews 20 every 10 minutes, and
+exports 40 an hour.
+
+#### 13.6.12 What's kept, and for how long
+
+| What                                                                                                                                                                                                                                   | Kept for                                                                                                                              |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Address codes on reactions, votes and reports                                                                                                                                                                                          | 90 days (`KEEP_ADDRESS_CODES_DAYS`)                                                                                                   |
+| A reporter's email                                                                                                                                                                                                                     | 180 days after their report was handled                                                                                               |
+| What was read for a Bulk Post batch                                                                                                                                                                                                    | 30 days                                                                                                                               |
+| Posts in Trash                                                                                                                                                                                                                         | 30 days (Settings, D5)                                                                                                                |
+| A post's earlier versions                                                                                                                                                                                                              | The last 50                                                                                                                           |
+| Redis: views waiting to be saved, and the visitor estimates                                                                                                                                                                            | A minute, and two days                                                                                                                |
+| Browser: `ha:community-visitor`, `ha:community-seen`, `ha:community-shared` (localStorage); `ha_community_hidden_cards`, `ha_community_alerts_bar` (sessionStorage); `ha_community_look` (a cookie with the chosen view and page size) | Until they're cleared, or until the tab closes for the sessionStorage ones. The cookie lasts a year, and is only sent to `/community` |
+
+The Privacy Policy and Cookie Policy explain these.
+
+#### 13.6.13 Permissions, the audit log and notices
+
+There are 13 permissions (§12.3.6), checked again on every request and for every post in a bulk action.
+The **Community Manager** role has all of them except `community.settings.edit` (D16). The **Read Only
+Auditor** role gets the four `.view` ones. Someone with `community.posts.create` but not
+`community.posts.view` can list only their own drafts (`mayList()` in `list.ts`, which exports use too),
+and copy only their own posts (`assertMaySee()`). Only a super admin can publish past the money and ID checks,
+and that can't be granted to anyone else.
+
+Every change is in the audit log (`COMMUNITY_…`), with one entry for each post in a bulk action. Nobody
+can change an entry later, so none has a post's words or anyone's details. The post's own history has
+those.
+
+- `communityAudit()` hides numbers and emails typed in a reason. Label and publisher changes record
+  counts, or `default` or `another`, never names. `wiring.test.ts` checks that every `audit()` in the
+  staff routes uses `PRIVATE`.
+- A refusal is logged as codes alone (`refusalCodes()`, used by the routes' `wrap()`), because a check's
+  message can quote the post.
+- **Staff views** of posts, the schedule, reports, and Bulk Post's posts and files are logged by
+  `audit/reads.ts`, without the search or filters. A new page that shows people's details needs a rule
+  there. `postHistory()` reads only `COMMUNITY_…` entries, so views aren't in a post's History. Its
+  **Audit history** link has everything.
+- A post export records the number of posts as `rows`, because the large-export alert reads that
+  (`sizeOf()` in `audit/alerts.ts`).
+
+Four notices go to the panel only (`notify.ts`, D18): a scheduled post failed or was missed, a batch
+finished, an upload failed, and there's a new report. The sidebar badges and the dashboard's **Needs
+Attention** card (`admin-insights.service.ts`) show open reports and schedule problems.
+
+#### 13.6.14 Insights
+
+`insights.ts` covers any period of up to 366 days, compared with the period before it. It has the totals,
+each day, the best days and times to post (`publishedAt` in India time), top posts, and groups by type,
+place, role, label, source, publisher or who posted, up to 50 in each. Posts' headlines and
+groups' names go through `maskText()`, because someone who can see Insights may not be able to see
+posts. Headlines in Reports, duplicate warnings and Bulk Post do too. Everything can be exported as CSV (`csvCell()` stops formulas from running).
+
+#### 13.6.15 Tests
+
+- **Backend:** `community/__tests__/` and `community/imports/__tests__/`, on an in-memory stand-in for the
+  database (`fake-db.ts`). It throws for any query it doesn't know, and returns only the columns in
+  `select`, so a test can't pass by accident.
+- **The real HTML cleaner, in every backend test** that doesn't mock it. Jest can't load the ES module
+  its jsdom needs, so Node does: `backend/jest.environment.js` gives tests `requireWithNode()`, which
+  `src/__mocks__/isomorphic-dompurify.ts` uses. The build leaves both out. On the website,
+  `src/test/setup.tsx` mocks `lib/firebase` for every test, and also works for tests that ask for the
+  node environment.
+- **Website:** the `__tests__` folders in `lib/community/`, `components/community/` and
+  `components/super-admin/community/`, plus `lib/__tests__/rich-text-extensions.test.ts`. The last one
+  checks that every other editor's output hasn't changed, and shares its WhatsApp examples with the API.
+
+---
+
 ## 14. Integrations: Storage, Google Cloud, Firebase, Kafka, Webhooks
 
 Hire Adda is not a self-contained monolith. Around the Express/Prisma core sits a ring of third-party
@@ -21380,45 +22300,45 @@ There are 26 middleware modules in `backend/src/middleware/`. Not all are securi
 
 The global chain is assembled top-to-bottom in `backend/src/app.ts`. Order is not incidental: several of these controls only work if something else has, or has not, already run.
 
-| #   | Mounted at                                | Middleware                                                       | Source                                 | What it guarantees                                                                                                                                                  |
-| --- | ----------------------------------------- | ---------------------------------------------------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0   | app boot                                  | `./instrument` (Sentry)                                          | `src/instrument.ts`                    | Imported before every other module so Sentry's instrumentation hooks install first                                                                                  |
-| 1   | `app.use()`                               | `httpMetrics()`                                                  | `middleware/http-metrics.ts`           | Every response is counted and timed, including WAF, rate-limit and webhook responses that never reach later middleware; `/health` and `/metrics` are skipped        |
-| 2   | `app.use()`                               | `requestId()`                                                    | `middleware/request-id.ts`             | Every request gets a fresh server-generated UUID in `req.id`, echoed as `X-Request-ID`                                                                              |
-| 3   | `app.use()`                               | `ddosProtection()`                                               | `middleware/ddos-protection.ts`        | Per-IP sliding-window burst block in Redis                                                                                                                          |
-| 4   | `app.use()`                               | `waf()`                                                          | `middleware/waf.ts`                    | SQLi patterns, path traversal, exploit-probe paths, oversized headers                                                                                               |
-| 5   | `app.use()`                               | `helmet({...})`                                                  | `app.ts`                               | CSP, HSTS, `frameAncestors: 'none'`, `objectSrc: 'none'`                                                                                                            |
-| 6   | `app.use()`                               | `Reporting-Endpoints` header                                     | `app.ts`                               | `csp-endpoint="/api/csp-report"` for the Reporting API v1                                                                                                           |
-| 7   | `app.use()`                               | `hpp()`                                                          | `app.ts`                               | HTTP parameter pollution defence                                                                                                                                    |
-| 8   | `app.use()`                               | `cors({...})`                                                    | `app.ts`                               | Allowlist from `CORS_ORIGIN`, `credentials: true`, 24 h preflight cache                                                                                             |
-| 9   | —                                         | **Webhook routes mounted early**                                 | see §15.2                              | WhatsApp, Razorpay, email tracking, Twilio SMS receipts — all before the JSON parser, the rate limiter and CSRF                                                     |
-| 10  | `/api`                                    | `apiLimiter`                                                     | `middleware/rate-limit.ts`             | Redis-backed general API rate limit                                                                                                                                 |
-| 11  | `app.use()`                               | `express.json({ limit: '10kb' })`                                | `app.ts`                               | Body size cap                                                                                                                                                       |
-| 12  | `app.use()`                               | `express.urlencoded({ extended: true, limit: '10kb' })`          | `app.ts`                               | Body size cap                                                                                                                                                       |
-| 13  | `app.use()`                               | `cookieParser()`                                                 | `app.ts`                               | Populates `req.cookies` for the httpOnly `ha_access_token`                                                                                                          |
-| 14  | `app.use()`                               | `enforceContentType()`                                           | `middleware/content-type.ts`           | 415 on unexpected `Content-Type` for POST/PUT/PATCH                                                                                                                 |
-| 15  | `app.use()`                               | `xssSanitize()`                                                  | `middleware/xss-sanitize.ts`           | DOMPurify strips all HTML from body, query, params                                                                                                                  |
-| 16  | `app.use()`                               | `compression()`                                                  | `app.ts`                               | gzip                                                                                                                                                                |
-| 17  | `app.use()`                               | `requestTimeout(30000)`                                          | `middleware/timeout.ts`                | 408 after 30 s                                                                                                                                                      |
-| 18  | `app.use()`                               | structured request log                                           | `app.ts`                               | `METHOD URL STATUS DURATION [requestId]`, level chosen by status class                                                                                              |
-| 19  | dev only                                  | `morgan('dev')`                                                  | `app.ts`                               | Verbose HTTP logging in development                                                                                                                                 |
-| 20  | `/api-docs`                               | `protect` + `restrictTo(ADMIN, SUPER_ADMIN)` in production       | `app.ts`                               | Swagger UI is admin-only on production                                                                                                                              |
-| 21  | `/api/csp-report`                         | `express.json({ type: [...], limit: 32kb })` + `handleCspReport` | `controllers/csp-report.controller.ts` | Browser CSP violation sink, deliberately mounted before CSRF                                                                                                        |
-| 22  | `/api/csrf-token`                         | `generateCsrfToken`                                              | `config/csrf.ts`                       | Issues an HMAC-signed CSRF token                                                                                                                                    |
-| 23  | `/api/config/otp`, `/api/config/security` | —                                                                | `app.ts`                               | Public read of OTP + password policy so the frontend never hardcodes the rules                                                                                      |
-| 24  | `/api/v1/internal/alertmanager`           | `alertmanagerRoutes`                                             | `routes/alertmanager.routes.ts`        | Mounted **before** CSRF — in-cluster callers hold no token; `clusterOnly()` (§15.3) is the control                                                                  |
-| 25  | `apiV1Router.use()`                       | `doubleCsrfProtection`                                           | `config/csrf.ts`                       | Every state-changing `/api/v1/*` route                                                                                                                              |
-| 26  | `/health`                                 | `healthRoutes`                                                   | `routes/health.routes.ts`              | Liveness/readiness, mounted before maintenance mode                                                                                                                 |
-| 27  | `/metrics`                                | `metricsRoutes`                                                  | `routes/metrics.routes.ts`             | Prometheus scrape for callers inside the cluster only (`req.ip` in the private ranges); the public host gets a 404 from api-ingress and, failing that, from the app |
-| 28  | `/api`                                    | `maintenanceCheck()`                                             | `middleware/maintenance.ts`            | 503 when the `maintenanceMode` flag is on; health probes already answered above                                                                                     |
-| 29  | `app.use()`                               | `passport.initialize()`                                          | `config/passport.ts`                   | Google + LinkedIn OAuth strategies                                                                                                                                  |
-| 30  | `/api/v1`                                 | ~70 feature routers                                              | `routes/*.ts`                          | Each adds its own `protect` / `restrictTo` / `requirePermission` / `planGate` chain                                                                                 |
-| 31  | `apiV1Router.use()`                       | API version headers                                              | `app.ts`                               | `API-Version: v1`, `Deprecation: false`                                                                                                                             |
-| 32  | `app.all('/api/v:version/*path')`         | version enforcement                                              | `app.ts`                               | 400 `UNSUPPORTED_API_VERSION` for anything but v1                                                                                                                   |
-| 33  | `app.all('/api/*path')`                   | API 404                                                          | `app.ts`                               | `{ success:false, error:{ code:'ROUTE_NOT_FOUND' } }`                                                                                                               |
-| 34  | `app.use()`                               | universal 404                                                    | `app.ts`                               | HTML 404 for browsers, JSON for probes                                                                                                                              |
-| 35  | —                                         | `Sentry.setupExpressErrorHandler(app)`                           | `app.ts`                               | Errors reach Sentry before the app's own handler                                                                                                                    |
-| 36  | `app.use()`                               | `errorHandler`                                                   | `middleware/error.ts`                  | The single response envelope for every failure                                                                                                                      |
+| #   | Mounted at                                | Middleware                                                       | Source                                 | What it guarantees                                                                                                                                                                                                                                                                                                                                                   |
+| --- | ----------------------------------------- | ---------------------------------------------------------------- | -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0   | app boot                                  | `./instrument` (Sentry)                                          | `src/instrument.ts`                    | Imported before every other module so Sentry's instrumentation hooks install first                                                                                                                                                                                                                                                                                   |
+| 1   | `app.use()`                               | `httpMetrics()`                                                  | `middleware/http-metrics.ts`           | Every response is counted and timed, including WAF, rate-limit and webhook responses that never reach later middleware; `/health` and `/metrics` are skipped. Then `accountSecretsGuard()` (`middleware/account-secrets.ts`, 30 Nov 2026), mounted here so it sees each answer last: it takes an account’s secrets out of any JSON answer that carries them (§3.2.1) |
+| 2   | `app.use()`                               | `requestId()`                                                    | `middleware/request-id.ts`             | Every request gets a fresh server-generated UUID in `req.id`, echoed as `X-Request-ID`                                                                                                                                                                                                                                                                               |
+| 3   | `app.use()`                               | `ddosProtection()`                                               | `middleware/ddos-protection.ts`        | Per-IP sliding-window burst block in Redis                                                                                                                                                                                                                                                                                                                           |
+| 4   | `app.use()`                               | `waf()`                                                          | `middleware/waf.ts`                    | SQLi patterns, path traversal, exploit-probe paths, oversized headers                                                                                                                                                                                                                                                                                                |
+| 5   | `app.use()`                               | `helmet({...})`                                                  | `app.ts`                               | CSP, HSTS, `frameAncestors: 'none'`, `objectSrc: 'none'`                                                                                                                                                                                                                                                                                                             |
+| 6   | `app.use()`                               | `Reporting-Endpoints` header                                     | `app.ts`                               | `csp-endpoint="/api/csp-report"` for the Reporting API v1                                                                                                                                                                                                                                                                                                            |
+| 7   | `app.use()`                               | `hpp()`                                                          | `app.ts`                               | HTTP parameter pollution defence                                                                                                                                                                                                                                                                                                                                     |
+| 8   | `app.use()`                               | `cors({...})`                                                    | `app.ts`                               | Allowlist from `CORS_ORIGIN`, `credentials: true`, 24 h preflight cache                                                                                                                                                                                                                                                                                              |
+| 9   | —                                         | **Webhook routes mounted early**                                 | see §15.2                              | WhatsApp, Razorpay, email tracking, Twilio SMS receipts — all before the JSON parser, the rate limiter and CSRF                                                                                                                                                                                                                                                      |
+| 10  | `/api`                                    | `apiLimiter`                                                     | `middleware/rate-limit.ts`             | Redis-backed general API rate limit                                                                                                                                                                                                                                                                                                                                  |
+| 11  | `app.use()`                               | `express.json({ limit: '10kb' })`                                | `app.ts`                               | Body size cap                                                                                                                                                                                                                                                                                                                                                        |
+| 12  | `app.use()`                               | `express.urlencoded({ extended: true, limit: '10kb' })`          | `app.ts`                               | Body size cap                                                                                                                                                                                                                                                                                                                                                        |
+| 13  | `app.use()`                               | `cookieParser()`                                                 | `app.ts`                               | Populates `req.cookies` for the httpOnly `ha_access_token`                                                                                                                                                                                                                                                                                                           |
+| 14  | `app.use()`                               | `enforceContentType()`                                           | `middleware/content-type.ts`           | 415 on unexpected `Content-Type` for POST/PUT/PATCH                                                                                                                                                                                                                                                                                                                  |
+| 15  | `app.use()`                               | `xssSanitize()`                                                  | `middleware/xss-sanitize.ts`           | DOMPurify strips all HTML from body, query, params                                                                                                                                                                                                                                                                                                                   |
+| 16  | `app.use()`                               | `compression()`                                                  | `app.ts`                               | gzip                                                                                                                                                                                                                                                                                                                                                                 |
+| 17  | `app.use()`                               | `requestTimeout(30000)`                                          | `middleware/timeout.ts`                | 408 after 30 s                                                                                                                                                                                                                                                                                                                                                       |
+| 18  | `app.use()`                               | structured request log                                           | `app.ts`                               | `METHOD URL STATUS DURATION [requestId]`, level chosen by status class                                                                                                                                                                                                                                                                                               |
+| 19  | dev only                                  | `morgan('dev')`                                                  | `app.ts`                               | Verbose HTTP logging in development                                                                                                                                                                                                                                                                                                                                  |
+| 20  | `/api-docs`                               | `protect` + `restrictTo(ADMIN, SUPER_ADMIN)` in production       | `app.ts`                               | Swagger UI is admin-only on production                                                                                                                                                                                                                                                                                                                               |
+| 21  | `/api/csp-report`                         | `express.json({ type: [...], limit: 32kb })` + `handleCspReport` | `controllers/csp-report.controller.ts` | Browser CSP violation sink, deliberately mounted before CSRF                                                                                                                                                                                                                                                                                                         |
+| 22  | `/api/csrf-token`                         | `generateCsrfToken`                                              | `config/csrf.ts`                       | Issues an HMAC-signed CSRF token                                                                                                                                                                                                                                                                                                                                     |
+| 23  | `/api/config/otp`, `/api/config/security` | —                                                                | `app.ts`                               | Public read of OTP + password policy so the frontend never hardcodes the rules                                                                                                                                                                                                                                                                                       |
+| 24  | `/api/v1/internal/alertmanager`           | `alertmanagerRoutes`                                             | `routes/alertmanager.routes.ts`        | Mounted **before** CSRF — in-cluster callers hold no token; `clusterOnly()` (§15.3) is the control                                                                                                                                                                                                                                                                   |
+| 25  | `apiV1Router.use()`                       | `doubleCsrfProtection`                                           | `config/csrf.ts`                       | Every state-changing `/api/v1/*` route                                                                                                                                                                                                                                                                                                                               |
+| 26  | `/health`                                 | `healthRoutes`                                                   | `routes/health.routes.ts`              | Liveness/readiness, mounted before maintenance mode                                                                                                                                                                                                                                                                                                                  |
+| 27  | `/metrics`                                | `metricsRoutes`                                                  | `routes/metrics.routes.ts`             | Prometheus scrape for callers inside the cluster only (`req.ip` in the private ranges); the public host gets a 404 from api-ingress and, failing that, from the app                                                                                                                                                                                                  |
+| 28  | `/api`                                    | `maintenanceCheck()`                                             | `middleware/maintenance.ts`            | 503 when the `maintenanceMode` flag is on; health probes already answered above                                                                                                                                                                                                                                                                                      |
+| 29  | `app.use()`                               | `passport.initialize()`                                          | `config/passport.ts`                   | Google + LinkedIn OAuth strategies                                                                                                                                                                                                                                                                                                                                   |
+| 30  | `/api/v1`                                 | ~70 feature routers                                              | `routes/*.ts`                          | Each adds its own `protect` / `restrictTo` / `requirePermission` / `planGate` chain                                                                                                                                                                                                                                                                                  |
+| 31  | `apiV1Router.use()`                       | API version headers                                              | `app.ts`                               | `API-Version: v1`, `Deprecation: false`                                                                                                                                                                                                                                                                                                                              |
+| 32  | `app.all('/api/v:version/*path')`         | version enforcement                                              | `app.ts`                               | 400 `UNSUPPORTED_API_VERSION` for anything but v1                                                                                                                                                                                                                                                                                                                    |
+| 33  | `app.all('/api/*path')`                   | API 404                                                          | `app.ts`                               | `{ success:false, error:{ code:'ROUTE_NOT_FOUND' } }`                                                                                                                                                                                                                                                                                                                |
+| 34  | `app.use()`                               | universal 404                                                    | `app.ts`                               | HTML 404 for browsers, JSON for probes                                                                                                                                                                                                                                                                                                                               |
+| 35  | —                                         | `Sentry.setupExpressErrorHandler(app)`                           | `app.ts`                               | Errors reach Sentry before the app's own handler                                                                                                                                                                                                                                                                                                                     |
+| 36  | `app.use()`                               | `errorHandler`                                                   | `middleware/error.ts`                  | The single response envelope for every failure                                                                                                                                                                                                                                                                                                                       |
 
 `app.set('trust proxy', 'loopback, linklocal, uniquelocal')` is set at the top of `app.ts`: every hop in front of the app is private, so `req.ip` is the visitor (ingress-nginx sets it from Cloudflare's `CF-Connecting-IP`) rather than a pod — every per-IP control below (DDoS block, rate limiters, WAF logging, fraud IP blacklist, review submission caps, the `/metrics` guard) depends on it.
 
@@ -22750,7 +23670,7 @@ Producers attach `_traceContext: injectTraceContext()` to `job.data`; consumers 
 
 ### 16.6 Complete queue inventory
 
-Twenty-five BullMQ queues. `scheduler-queue` carries 58 distinct job names, enumerated separately in §16.8. Live search sync is not a queue (§16.7.17).
+Twenty-six BullMQ queues. `scheduler-queue` carries 68 distinct job names, enumerated separately in §16.8. Live search sync is not a queue (§16.7.17).
 
 | #   | Queue name                | Module                           | Trigger                                                                         | Attempts / backoff   | Concurrency (env, default)                   | Rate limiter                           | Purpose                                        |
 | --- | ------------------------- | -------------------------------- | ------------------------------------------------------------------------------- | -------------------- | -------------------------------------------- | -------------------------------------- | ---------------------------------------------- |
@@ -22771,7 +23691,7 @@ Twenty-five BullMQ queues. `scheduler-queue` carries 58 distinct job names, enum
 | 15  | `resume-parse`            | `resume-parse.queue.ts`          | Event: `startResumeFlow()` on resume upload                                     | 2 · exp 2 s          | `BULLMQ_RESUME_PARSE_CONCURRENCY` = 2        | —                                      | Document AI OCR + AI field extraction          |
 | 16  | `onboarding-drip-queue`   | `onboarding-drip.queue.ts`       | Event: `scheduleOnboardingDrip()` — 3 delayed jobs at +1d/+3d/+7d               | 3 · exp 5 s          | `BULLMQ_ONBOARDING_DRIP_CONCURRENCY` = 3     | —                                      | Role-specific onboarding email sequence        |
 | 17  | `image-processing-queue`  | `image-processing.queue.ts`      | Event: `addImageJob()` on avatar/logo/cover upload                              | 2 · exp 5 s          | `BULLMQ_IMAGE_PROCESSING_CONCURRENCY` = 2    | —                                      | Sharp resize → 3 WebP variants → Cloudinary    |
-| 18  | `scheduler-queue`         | `scheduler.queue.ts`             | **56 cron / on-demand job names**                                               | 3 · exp 5 s          | `BULLMQ_SCHEDULER_CONCURRENCY` = 2           | —                                      | All periodic work + on-demand data export      |
+| 18  | `scheduler-queue`         | `scheduler.queue.ts`             | **68 cron / on-demand job names**                                               | 3 · exp 5 s          | `BULLMQ_SCHEDULER_CONCURRENCY` = 2           | —                                      | All periodic work + on-demand data export      |
 | 19  | `razorpay-webhook`        | `razorpay-webhook.queue.ts`      | Event: `POST` webhook controller; cron `webhook-retry-sweep`                    | 5 · exp 2 s          | `BULLMQ_RAZORPAY_WEBHOOK_CONCURRENCY` = 5    | 50/s                                   | Process persisted Razorpay webhook events      |
 | 20  | `invoice-generation`      | `invoice-generation.queue.ts`    | Event: invoice service via `registerInvoicePdfEnqueuer`                         | 5 · exp 5 s          | `BULLMQ_INVOICE_GEN_CONCURRENCY` = 2         | 10/s                                   | Render + upload invoice PDF                    |
 | 21  | `fraud-scan`              | `fraud-scan.queue.ts`            | Event: `payment.service` after payment recorded                                 | 3 · exp 5 s          | `BULLMQ_FRAUD_SCAN_CONCURRENCY` = 3          | 30/s                                   | Rule-based fraud scoring of a payment          |
@@ -22779,23 +23699,25 @@ Twenty-five BullMQ queues. `scheduler-queue` carries 58 distinct job names, enum
 | 23  | `payment-status-poll`     | `payment-status-poll.queue.ts`   | Event: `order.service.createOrder()` (+30 s delay), self re-enqueue, cron sweep | **1** (self-managed) | `BULLMQ_PAYMENT_STATUS_POLL_CONCURRENCY` = 2 | —                                      | Poll Razorpay when a webhook never lands       |
 | 24  | `follower-notify-queue`   | `follower-notify.queue.ts`       | Event: `enqueueFollowerNotify()` from `job.service.createJob`                   | 3 · exp 60 s         | `BULLMQ_FOLLOWER_NOTIFY_CONCURRENCY` = 5     | —                                      | Fan out "company you follow is hiring"         |
 | 25  | `review-aggregate-queue`  | `review-aggregate.queue.ts`      | Event: review create/update/delete/vote/moderation; cron sweep                  | 3 · exp 30 s         | `BULLMQ_REVIEW_AGGREGATE_CONCURRENCY` = 5    | —                                      | Recompute `CompanyReviewAggregate`             |
+| 26  | `community-queue`         | `community.queue.ts`             | Event: `community/queue.ts` (uploads, share pictures, Bulk Post)                | 3 · exp 10 s         | 2 (hard-coded)                               | —                                      | The community feed's longer work (§13.6.9)     |
 
 Retention (`removeOnComplete` / `removeOnFail`) per queue:
 
-| Queue                                                                                                                                                                                                                                                                      | `removeOnComplete` | `removeOnFail`         |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ | ---------------------- |
-| `email-queue`, `sms-queue`, `fcm-queue`, `web-push-queue`, `in-app-queue`, `whatsapp-queue`, `whatsapp-inbound-queue`, `webhook-delivery`, `matching-queue`, `geocoding-queue`, `resume-parse`, `onboarding-drip-queue`, `whatsapp-campaign-queue`, `email-campaign-queue` | `true`             | `false` (kept forever) |
-| `scheduler-queue`                                                                                                                                                                                                                                                          | `true`             | `false`                |
-| `whatsapp-media-queue`                                                                                                                                                                                                                                                     | `true`             | `500`                  |
-| `email-bulk-queue`                                                                                                                                                                                                                                                         | `true`             | `100`                  |
-| `image-processing-queue`                                                                                                                                                                                                                                                   | `100`              | `200`                  |
-| `fraud-scan`                                                                                                                                                                                                                                                               | `100`              | `500`                  |
-| `invoice-generation`                                                                                                                                                                                                                                                       | `100`              | `500`                  |
-| `razorpay-webhook`                                                                                                                                                                                                                                                         | `200`              | `1000`                 |
-| `bigquery-billing-sync`                                                                                                                                                                                                                                                    | `{ count: 1000 }`  | `false`                |
-| `payment-status-poll`                                                                                                                                                                                                                                                      | `{ count: 500 }`   | `{ count: 200 }`       |
-| `follower-notify-queue`                                                                                                                                                                                                                                                    | `{ age: 3600 }`    | `{ age: 86400 }`       |
-| `review-aggregate-queue`                                                                                                                                                                                                                                                   | `{ age: 3600 }`    | `{ age: 86400 }`       |
+| Queue                                                                                                                                                                                                                                                                      | `removeOnComplete` | `removeOnFail`             |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ | -------------------------- |
+| `email-queue`, `sms-queue`, `fcm-queue`, `web-push-queue`, `in-app-queue`, `whatsapp-queue`, `whatsapp-inbound-queue`, `webhook-delivery`, `matching-queue`, `geocoding-queue`, `resume-parse`, `onboarding-drip-queue`, `whatsapp-campaign-queue`, `email-campaign-queue` | `true`             | `false` (kept forever)     |
+| `scheduler-queue`                                                                                                                                                                                                                                                          | `true`             | `false`                    |
+| `whatsapp-media-queue`                                                                                                                                                                                                                                                     | `true`             | `500`                      |
+| `email-bulk-queue`                                                                                                                                                                                                                                                         | `true`             | `100`                      |
+| `image-processing-queue`                                                                                                                                                                                                                                                   | `100`              | `200`                      |
+| `fraud-scan`                                                                                                                                                                                                                                                               | `100`              | `500`                      |
+| `invoice-generation`                                                                                                                                                                                                                                                       | `100`              | `500`                      |
+| `razorpay-webhook`                                                                                                                                                                                                                                                         | `200`              | `1000`                     |
+| `bigquery-billing-sync`                                                                                                                                                                                                                                                    | `{ count: 1000 }`  | `false`                    |
+| `payment-status-poll`                                                                                                                                                                                                                                                      | `{ count: 500 }`   | `{ count: 200 }`           |
+| `follower-notify-queue`                                                                                                                                                                                                                                                    | `{ age: 3600 }`    | `{ age: 86400 }`           |
+| `review-aggregate-queue`                                                                                                                                                                                                                                                   | `{ age: 3600 }`    | `{ age: 86400 }`           |
+| `community-queue`                                                                                                                                                                                                                                                          | `true`             | `{ age: 7 d, count: 200 }` |
 
 **Operator surface.** Sixteen of these queues are mounted in a Bull Board dashboard at `/api/v1/admin/queues` (`backend/src/routes/admin.routes.ts`): `email-queue`, `sms-queue`, `fcm-queue`, `web-push-queue`, `in-app-queue`, `whatsapp-queue`, `whatsapp-inbound-queue`, `whatsapp-media-queue`, `whatsapp-campaign-queue`, `webhook-delivery`, `matching-queue`, `geocoding-queue`, `resume-parse`, `scheduler-queue`, `onboarding-drip-queue`, `image-processing-queue`. The mount is `superAdminOnly` and deliberately **not** grantable through the PBAC registry:
 
@@ -23215,7 +24137,7 @@ The queue doc states exactly what moving from a direct fire-and-forget call to a
 
 ### 16.8 The scheduler queue: every cron job
 
-All periodic work runs on `scheduler-queue`. Registration happens at import time in the corresponding `*.queue.ts`; dispatch happens in the `switch (job.name)` of `scheduler.worker.ts`. Fifty-five repeatable schedules plus one on-demand job name (`export-data`).
+All periodic work runs on `scheduler-queue`. Registration happens at import time in the corresponding `*.queue.ts`; dispatch happens in the `switch (job.name)` of `scheduler.worker.ts`. Sixty-seven repeatable schedules plus one on-demand job name (`export-data`).
 
 Note on time zones: cron patterns are evaluated in the container's clock (UTC in production), and several registrations document their IST intent explicitly — `send-billing-reminders` at `30 3 * * *` is "09:00 IST", `sync-settlements` at `30 20 * * *` is "02:00 IST", `sync-disputes` at `30 21 * * *` is "03:00 IST", `auto-renew-one-time-plans` at `30 0 * * *` is "06:00 IST".
 
@@ -23285,6 +24207,10 @@ Note on time zones: cron patterns are evaluated in the container's clock (UTC in
 | 62  | `hiring-enquiry-followups`         | `*/15 * * * *`    | `handleHiringEnquiryFollowUps`                                | Follow-ups due and enquiries nobody contacted in time                                               |
 | 63  | `company-integrity-sweep`          | `40 3 * * *`      | `handleCompanyIntegritySweep` (`company-integrity.worker.ts`) | Cases for duplicates the checks missed (§5.2a); lapse join requests; reapply holds and restrictions |
 | 64  | `vendor-hire-followup`             | `30 4 * * *`      | `handleVendorHireFollowUp` (`vendor-lead-expiry.worker.ts`)   | 10:00 IST: "Did you hire through them?" a month after a vendor accepts (§13.1.10)                   |
+| 65  | `community-publish-due`            | `* * * * *`       | `publishDuePosts` (`community/schedule.ts`)                   | Publish scheduled community posts; hold failed and late ones (§13.6.9)                              |
+| 66  | `community-save-counts`            | `* * * * *`       | `saveCounts` (`community/counts.ts`)                          | Save the community feed's views and clicks                                                          |
+| 67  | `community-hourly`                 | `11 * * * *`      | `hourlyUpkeep` (`community/upkeep.ts`)                        | Close and archive ended posts, update Trending, restart stopped Bulk Post batches                   |
+| 68  | `community-nightly`                | `50 20 * * *`     | `nightlyUpkeep`                                               | 02:20 IST: empty Trash, clean up uploads, clear personal details (§13.6.12)                         |
 
 Registration options vary by job: most carry `attempts: 3` with exponential backoff at 5 s; the digests and the recommendation digest use a 60 s backoff; `db-backup` uses `attempts: 2` with 10 s backoff; `backup-cleanup` and `export-cleanup` use `attempts: 2` with 5 s backoff; `weekly-digest` uses 10 s; `flush-view-counters` overrides retention to `removeOnComplete: 50, removeOnFail: 100`; the remainder inherit the queue defaults.
 
@@ -23730,53 +24656,53 @@ role/permission gate, the rate limiter, the validation schema, and the controlle
 Order matters enormously here, and the file is deliberately ordered. A request passes through the
 following stages, in this exact sequence:
 
-| #   | Stage                                                                                       | Code                                                            | Why it sits here                                                                                                                                              |
-| --- | ------------------------------------------------------------------------------------------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | `import './instrument'`                                                                     | Sentry init                                                     | Must be the first import in the process so Sentry can patch the runtime                                                                                       |
-| 2   | `app.set('trust proxy', 'loopback, linklocal, uniquelocal')`                                | Express                                                         | Every hop in front of the app is private, so `req.ip` is the visitor (ingress-nginx sets it from Cloudflare's `CF-Connecting-IP`)                             |
-| 3   | `httpMetrics()`                                                                             | `middleware/http-metrics.ts`                                    | First, so WAF, rate-limit and webhook responses are measured too; skips `/health` and `/metrics` (§17.6)                                                      |
-| 4   | `requestId()`                                                                               | `middleware/request-id.ts`                                      | Stamps `req.id`, echoed as `X-Request-ID` and into every error envelope                                                                                       |
-| 5   | `ddosProtection()`                                                                          | `middleware/ddos-protection.ts`                                 | Redis-backed per-IP burst tracking                                                                                                                            |
-| 6   | `waf()`                                                                                     | `middleware/waf.ts`                                             | SQL-injection, path-traversal and exploit-probe rules                                                                                                         |
-| 7   | `helmet({...})`                                                                             | CSP + HSTS                                                      | Full directive set below                                                                                                                                      |
-| 8   | `Reporting-Endpoints` header                                                                | inline                                                          | `csp-endpoint="/api/csp-report"` for the Reporting API v1                                                                                                     |
-| 9   | `hpp()`                                                                                     | HTTP Parameter Pollution guard                                  |                                                                                                                                                               |
-| 10  | `cors({...})`                                                                               | Origin allow-list from `CORS_ORIGIN`                            | `credentials: true`, `maxAge: 86400`                                                                                                                          |
-| 11  | **WhatsApp webhook**                                                                        | `GET`/`POST /api/v1/webhooks/whatsapp`                          | Mounted **before** the JSON parser and **before** `apiLimiter`                                                                                                |
-| 12  | **Short-link redirect**                                                                     | `GET /l/:code`                                                  | Public campaign click redirect, limiter-exempt                                                                                                                |
-| 13  | **Email tracking**                                                                          | `/api/v1/webhooks/email/*`                                      | Pixel/click/unsub, before CSRF + limiter                                                                                                                      |
-| 14  | **Twilio SMS receipts**                                                                     | `POST /api/v1/webhooks/sms/status`                              | Own `express.urlencoded` parser (16 kb)                                                                                                                       |
-| 15  | `apiLimiter`                                                                                | `app.use('/api', apiLimiter)`                                   | Everything under `/api` from here down                                                                                                                        |
-| 16  | **Razorpay webhook**                                                                        | `POST /api/v1/webhooks/razorpay`                                | Raw-body HMAC; before global JSON parser                                                                                                                      |
-| 17  | **WhatsApp bridge proxy**                                                                   | `POST /api/v1/whatsapp-proxy/:phoneNumberId/messages`           | Own `express.json({ limit: '256kb' })`                                                                                                                        |
-| 18  | `express.json({ limit: '10kb' })` + `express.urlencoded({ extended: true, limit: '10kb' })` | Global body parsing                                             |                                                                                                                                                               |
-| 19  | `cookieParser()`                                                                            | Must precede CSRF                                               |                                                                                                                                                               |
-| 20  | `enforceContentType()`                                                                      | `middleware/content-type.ts`                                    | After body parsing                                                                                                                                            |
-| 21  | `xssSanitize()`                                                                             | `middleware/xss-sanitize.ts`                                    | After body parsing so `req.body` exists                                                                                                                       |
-| 22  | `compression()`                                                                             |                                                                 |                                                                                                                                                               |
-| 23  | `requestTimeout(30000)`                                                                     | `middleware/timeout.ts`                                         | 30 s hard timeout                                                                                                                                             |
-| 24  | Structured request logger                                                                   | inline `res.on('finish')`                                       | `METHOD URL STATUS DURATIONms [requestId]`; ≥500 → `logger.error`, ≥400 → `logger.warn`, else `info`                                                          |
-| 25  | `morgan('dev')`                                                                             | Development only (`NODE_ENV === 'development'`)                 |                                                                                                                                                               |
-| 26  | `/api-docs`                                                                                 | Swagger UI                                                      | Protected in production (see §17.9)                                                                                                                           |
-| 27  | `POST /api/csp-report`                                                                      | `csp-report.controller.handleCspReport`                         | Before CSRF so browser reports are not blocked                                                                                                                |
-| 28  | `GET /api/csrf-token`                                                                       | `config/csrf.generateCsrfToken`                                 |                                                                                                                                                               |
-| 29  | `GET /api/config/otp`, `GET /api/config/security`                                           | inline                                                          | Public config mirrors of backend env                                                                                                                          |
-| 30  | `apiV1Router.use('/internal/alertmanager', …)`                                              | **Before** CSRF                                                 | In-cluster caller has no CSRF token; `clusterOnly()` keeps everyone else out (§15.3)                                                                          |
-| 31  | `apiV1Router.use(doubleCsrfProtection)`                                                     | `config/csrf.ts`                                                | Stateless HMAC double-submit; guards all state-changing v1 routes                                                                                             |
-| 32  | `app.use('/health', healthRoutes)`                                                          |                                                                 | Deliberately outside `/api`, so probes survive maintenance mode                                                                                               |
-| 33  | `app.use('/metrics', metricsRoutes)`                                                        | Prometheus scrape                                               | Only callers inside the cluster (`req.ip` in the private ranges); everyone else gets the normal 404, and api-ingress 404s the public `/metrics` first (§17.6) |
-| 34  | `app.use('/api', maintenanceCheck())`                                                       | `middleware/maintenance.ts`                                     | After health so probes still answer during maintenance                                                                                                        |
-| 35  | `passport.initialize()`                                                                     | `config/passport.ts`                                            | Google + LinkedIn strategies                                                                                                                                  |
-| 36  | All `apiV1Router.use(...)` mounts                                                           | §17.1.2                                                         |                                                                                                                                                               |
-| 37  | API version headers                                                                         | inline                                                          | `API-Version: v1`, `Deprecation: false`                                                                                                                       |
-| 38  | `app.use('/api/v1', apiV1Router)`                                                           |                                                                 |                                                                                                                                                               |
-| 39  | `GET /`                                                                                     | content-negotiated root                                         | Browser → `renderRootPage()`; JSON client → `{ message, docs: '/api-docs' }`                                                                                  |
-| 40  | `GET /debug-sentry`                                                                         | non-production only                                             | Throws to prove Sentry wiring                                                                                                                                 |
-| 41  | `app.all('/api/v:version/*path')`                                                           | Version enforcement                                             | `v` ≠ `1` → 400 `UNSUPPORTED_API_VERSION`                                                                                                                     |
-| 42  | `app.all('/api/*path')`                                                                     | 404 `ROUTE_NOT_FOUND`                                           |                                                                                                                                                               |
-| 43  | Universal 404                                                                               | `renderNotFoundPage()` for browsers, JSON `NOT_FOUND` otherwise |                                                                                                                                                               |
-| 44  | `Sentry.setupExpressErrorHandler(app)`                                                      |                                                                 |                                                                                                                                                               |
-| 45  | `errorHandler`                                                                              | `middleware/error.ts`                                           | Prisma → HTTP mapping, `AppError`, `{ success:false, error:{ message, code, requestId } }`                                                                    |
+| #   | Stage                                                                                       | Code                                                            | Why it sits here                                                                                                                                                                                                                                                                                                 |
+| --- | ------------------------------------------------------------------------------------------- | --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | `import './instrument'`                                                                     | Sentry init                                                     | Must be the first import in the process so Sentry can patch the runtime                                                                                                                                                                                                                                          |
+| 2   | `app.set('trust proxy', 'loopback, linklocal, uniquelocal')`                                | Express                                                         | Every hop in front of the app is private, so `req.ip` is the visitor (ingress-nginx sets it from Cloudflare's `CF-Connecting-IP`)                                                                                                                                                                                |
+| 3   | `httpMetrics()`                                                                             | `middleware/http-metrics.ts`                                    | First, so WAF, rate-limit and webhook responses are measured too; skips `/health` and `/metrics` (§17.6). Then `accountSecretsGuard()` (`middleware/account-secrets.ts`, 30 Nov 2026), mounted here so it sees each answer last: it takes an account’s secrets out of any JSON answer that carries them (§3.2.1) |
+| 4   | `requestId()`                                                                               | `middleware/request-id.ts`                                      | Stamps `req.id`, echoed as `X-Request-ID` and into every error envelope                                                                                                                                                                                                                                          |
+| 5   | `ddosProtection()`                                                                          | `middleware/ddos-protection.ts`                                 | Redis-backed per-IP burst tracking                                                                                                                                                                                                                                                                               |
+| 6   | `waf()`                                                                                     | `middleware/waf.ts`                                             | SQL-injection, path-traversal and exploit-probe rules                                                                                                                                                                                                                                                            |
+| 7   | `helmet({...})`                                                                             | CSP + HSTS                                                      | Full directive set below                                                                                                                                                                                                                                                                                         |
+| 8   | `Reporting-Endpoints` header                                                                | inline                                                          | `csp-endpoint="/api/csp-report"` for the Reporting API v1                                                                                                                                                                                                                                                        |
+| 9   | `hpp()`                                                                                     | HTTP Parameter Pollution guard                                  |                                                                                                                                                                                                                                                                                                                  |
+| 10  | `cors({...})`                                                                               | Origin allow-list from `CORS_ORIGIN`                            | `credentials: true`, `maxAge: 86400`                                                                                                                                                                                                                                                                             |
+| 11  | **WhatsApp webhook**                                                                        | `GET`/`POST /api/v1/webhooks/whatsapp`                          | Mounted **before** the JSON parser and **before** `apiLimiter`                                                                                                                                                                                                                                                   |
+| 12  | **Short-link redirect**                                                                     | `GET /l/:code`                                                  | Public campaign click redirect, limiter-exempt                                                                                                                                                                                                                                                                   |
+| 13  | **Email tracking**                                                                          | `/api/v1/webhooks/email/*`                                      | Pixel/click/unsub, before CSRF + limiter                                                                                                                                                                                                                                                                         |
+| 14  | **Twilio SMS receipts**                                                                     | `POST /api/v1/webhooks/sms/status`                              | Own `express.urlencoded` parser (16 kb)                                                                                                                                                                                                                                                                          |
+| 15  | `apiLimiter`                                                                                | `app.use('/api', apiLimiter)`                                   | Everything under `/api` from here down                                                                                                                                                                                                                                                                           |
+| 16  | **Razorpay webhook**                                                                        | `POST /api/v1/webhooks/razorpay`                                | Raw-body HMAC; before global JSON parser                                                                                                                                                                                                                                                                         |
+| 17  | **WhatsApp bridge proxy**                                                                   | `POST /api/v1/whatsapp-proxy/:phoneNumberId/messages`           | Own `express.json({ limit: '256kb' })`                                                                                                                                                                                                                                                                           |
+| 18  | `express.json({ limit: '10kb' })` + `express.urlencoded({ extended: true, limit: '10kb' })` | Global body parsing                                             |                                                                                                                                                                                                                                                                                                                  |
+| 19  | `cookieParser()`                                                                            | Must precede CSRF                                               |                                                                                                                                                                                                                                                                                                                  |
+| 20  | `enforceContentType()`                                                                      | `middleware/content-type.ts`                                    | After body parsing                                                                                                                                                                                                                                                                                               |
+| 21  | `xssSanitize()`                                                                             | `middleware/xss-sanitize.ts`                                    | After body parsing so `req.body` exists                                                                                                                                                                                                                                                                          |
+| 22  | `compression()`                                                                             |                                                                 |                                                                                                                                                                                                                                                                                                                  |
+| 23  | `requestTimeout(30000)`                                                                     | `middleware/timeout.ts`                                         | 30 s hard timeout                                                                                                                                                                                                                                                                                                |
+| 24  | Structured request logger                                                                   | inline `res.on('finish')`                                       | `METHOD URL STATUS DURATIONms [requestId]`; ≥500 → `logger.error`, ≥400 → `logger.warn`, else `info`                                                                                                                                                                                                             |
+| 25  | `morgan('dev')`                                                                             | Development only (`NODE_ENV === 'development'`)                 |                                                                                                                                                                                                                                                                                                                  |
+| 26  | `/api-docs`                                                                                 | Swagger UI                                                      | Protected in production (see §17.9)                                                                                                                                                                                                                                                                              |
+| 27  | `POST /api/csp-report`                                                                      | `csp-report.controller.handleCspReport`                         | Before CSRF so browser reports are not blocked                                                                                                                                                                                                                                                                   |
+| 28  | `GET /api/csrf-token`                                                                       | `config/csrf.generateCsrfToken`                                 |                                                                                                                                                                                                                                                                                                                  |
+| 29  | `GET /api/config/otp`, `GET /api/config/security`                                           | inline                                                          | Public config mirrors of backend env                                                                                                                                                                                                                                                                             |
+| 30  | `apiV1Router.use('/internal/alertmanager', …)`                                              | **Before** CSRF                                                 | In-cluster caller has no CSRF token; `clusterOnly()` keeps everyone else out (§15.3)                                                                                                                                                                                                                             |
+| 31  | `apiV1Router.use(doubleCsrfProtection)`                                                     | `config/csrf.ts`                                                | Stateless HMAC double-submit; guards all state-changing v1 routes                                                                                                                                                                                                                                                |
+| 32  | `app.use('/health', healthRoutes)`                                                          |                                                                 | Deliberately outside `/api`, so probes survive maintenance mode                                                                                                                                                                                                                                                  |
+| 33  | `app.use('/metrics', metricsRoutes)`                                                        | Prometheus scrape                                               | Only callers inside the cluster (`req.ip` in the private ranges); everyone else gets the normal 404, and api-ingress 404s the public `/metrics` first (§17.6)                                                                                                                                                    |
+| 34  | `app.use('/api', maintenanceCheck())`                                                       | `middleware/maintenance.ts`                                     | After health so probes still answer during maintenance                                                                                                                                                                                                                                                           |
+| 35  | `passport.initialize()`                                                                     | `config/passport.ts`                                            | Google + LinkedIn strategies                                                                                                                                                                                                                                                                                     |
+| 36  | All `apiV1Router.use(...)` mounts                                                           | §17.1.2                                                         |                                                                                                                                                                                                                                                                                                                  |
+| 37  | API version headers                                                                         | inline                                                          | `API-Version: v1`, `Deprecation: false`                                                                                                                                                                                                                                                                          |
+| 38  | `app.use('/api/v1', apiV1Router)`                                                           |                                                                 |                                                                                                                                                                                                                                                                                                                  |
+| 39  | `GET /`                                                                                     | content-negotiated root                                         | Browser → `renderRootPage()`; JSON client → `{ message, docs: '/api-docs' }`                                                                                                                                                                                                                                     |
+| 40  | `GET /debug-sentry`                                                                         | non-production only                                             | Throws to prove Sentry wiring                                                                                                                                                                                                                                                                                    |
+| 41  | `app.all('/api/v:version/*path')`                                                           | Version enforcement                                             | `v` ≠ `1` → 400 `UNSUPPORTED_API_VERSION`                                                                                                                                                                                                                                                                        |
+| 42  | `app.all('/api/*path')`                                                                     | 404 `ROUTE_NOT_FOUND`                                           |                                                                                                                                                                                                                                                                                                                  |
+| 43  | Universal 404                                                                               | `renderNotFoundPage()` for browsers, JSON `NOT_FOUND` otherwise |                                                                                                                                                                                                                                                                                                                  |
+| 44  | `Sentry.setupExpressErrorHandler(app)`                                                      |                                                                 |                                                                                                                                                                                                                                                                                                                  |
+| 45  | `errorHandler`                                                                              | `middleware/error.ts`                                           | Prisma → HTTP mapping, `AppError`, `{ success:false, error:{ message, code, requestId } }`                                                                                                                                                                                                                       |
 
 #### 17.1.1 Content Security Policy
 
@@ -23842,6 +24768,7 @@ apiV1Router.use('/webhooks', webhookRoutes);
 apiV1Router.use('/recommendations', recommendationRoutes);
 apiV1Router.use('/analytics', analyticsRoutes);
 apiV1Router.use('/contact', contactRoutes);
+apiV1Router.use('/public/community', publicCommunityRoutes); // BEFORE /public, whose limit isn't for these
 apiV1Router.use('/public', publicRoutes);
 apiV1Router.use('/tickets', ticketRoutes);
 apiV1Router.use('/plans', planRoutes);
@@ -23871,6 +24798,7 @@ apiV1Router.use('/super-admin/resume-watermark', superAdminResumeWatermarkRoutes
 apiV1Router.use('/widgets', widgetRoutes);
 apiV1Router.use('/', companyFollowRoutes); // mixed-prefix router
 apiV1Router.use('/super-admin/follows', superAdminFollowsRoutes);
+apiV1Router.use('/super-admin/community', superAdminCommunityRoutes); // §13.6.11
 apiV1Router.use('/', companyReviewRoutes); // mixed-prefix router
 apiV1Router.use('/billing/methods', paymentMethodRoutes);
 apiV1Router.use('/billing/addresses', billingAddressRoutes);
@@ -23989,20 +24917,22 @@ every backend replica. All emit `standardHeaders` (`RateLimit-*`) and disable `l
 CORS config exposes `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset` and
 `Retry-After` to the browser.
 
-| Limiter               | Prefix              | Window                                      | Max                                         | Applied to                                                                                                                                  |
-| --------------------- | ------------------- | ------------------------------------------- | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `apiLimiter`          | `rl:api:`           | `RATE_LIMIT_WINDOW_MS` (default 15 min)     | `RATE_LIMIT_MAX_REQUESTS` (default 100)     | Everything under `/api`; re-applied per-route on `POST /candidates/me/boost/activate` and `GET /candidates/:id/resume`                      |
-| `authLimiter`         | `rl:auth:`          | `AUTH_RATE_LIMIT_WINDOW_MS` (default 5 min) | `AUTH_RATE_LIMIT_MAX_ATTEMPTS` (default 10) | `auth.routes.ts` below the `/me*` block; `skipSuccessfulRequests: false` to stop enumeration                                                |
-| `mfaLimiter`          | `rl:mfa:`           | 15 min                                      | 10                                          | `/auth/mfa/setup`, `/enable`, `/disable`, `/backup-codes`                                                                                   |
-| `publicLimiter`       | `rl:pub:`           | 1 min                                       | 60                                          | `/public/*`, `/widgets/recent-jobs`, `POST /contact`, `POST /tickets/guest`, review reads                                                   |
-| `searchLimiter`       | `rl:search:`        | 1 min                                       | 60                                          | `router.use()` on all of `/search`                                                                                                          |
-| `exportLimiter`       | `rl:export:`        | 1 hour                                      | 10                                          | `/employers/candidates/bulk-export`, `/employers/candidates/bulk-export-resumes`                                                            |
-| `reviewSubmitLimiter` | `rl:review-submit:` | 24 hours                                    | 5                                           | `POST /public/companies/:idOrSlug/reviews`                                                                                                  |
-| `reviewVoteLimiter`   | `rl:review-vote:`   | 1 hour                                      | 30                                          | `POST /public/reviews/:id/vote`                                                                                                             |
-| `reviewReportLimiter` | `rl:review-report:` | 1 hour                                      | 5                                           | `POST /public/reviews/:id/report`, `POST /employer/reviews/:id/report`                                                                      |
-| `vendorRevealLimiter` | `rl:vendor-reveal:` | 1 min                                       | 60                                          | `POST /vendor/jobs/:jobId/reveal`                                                                                                           |
-| `waSendLimiter`       | `rl:wa-send:`       | 1 min                                       | 60                                          | Declared inside `super-admin-whatsapp.routes.ts`; **keyed per admin** (`req.user.id`) on every outbound-send route                          |
-| `emailSendLimiter`    | `rl:email-send:`    | 1 min                                       | 60                                          | Declared inside `super-admin-email.routes.ts`; keyed per admin on campaign launch/resume/retry, test sends, thread replies and webmail send |
+| Limiter                                                                                                                          | Prefix                                                | Window                                               | Max                                         | Applied to                                                                                                                                  |
+| -------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- | ---------------------------------------------------- | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apiLimiter`                                                                                                                     | `rl:api:`                                             | `RATE_LIMIT_WINDOW_MS` (default 15 min)              | `RATE_LIMIT_MAX_REQUESTS` (default 100)     | Everything under `/api`; re-applied per-route on `POST /candidates/me/boost/activate` and `GET /candidates/:id/resume`                      |
+| `authLimiter`                                                                                                                    | `rl:auth:`                                            | `AUTH_RATE_LIMIT_WINDOW_MS` (default 5 min)          | `AUTH_RATE_LIMIT_MAX_ATTEMPTS` (default 10) | `auth.routes.ts` below the `/me*` block; `skipSuccessfulRequests: false` to stop enumeration                                                |
+| `mfaLimiter`                                                                                                                     | `rl:mfa:`                                             | 15 min                                               | 10                                          | `/auth/mfa/setup`, `/enable`, `/disable`, `/backup-codes`                                                                                   |
+| `publicLimiter`                                                                                                                  | `rl:pub:`                                             | 1 min                                                | 60                                          | `/public/*`, `/widgets/recent-jobs`, `POST /contact`, `POST /tickets/guest`, review reads                                                   |
+| `searchLimiter`                                                                                                                  | `rl:search:`                                          | 1 min                                                | 60                                          | `router.use()` on all of `/search`                                                                                                          |
+| `exportLimiter`                                                                                                                  | `rl:export:`                                          | 1 hour                                               | 10                                          | `/employers/candidates/bulk-export`, `/employers/candidates/bulk-export-resumes`                                                            |
+| `reviewSubmitLimiter`                                                                                                            | `rl:review-submit:`                                   | 24 hours                                             | 5                                           | `POST /public/companies/:idOrSlug/reviews`                                                                                                  |
+| `reviewVoteLimiter`                                                                                                              | `rl:review-vote:`                                     | 1 hour                                               | 30                                          | `POST /public/reviews/:id/vote`                                                                                                             |
+| `reviewReportLimiter`                                                                                                            | `rl:review-report:`                                   | 1 hour                                               | 5                                           | `POST /public/reviews/:id/report`, `POST /employer/reviews/:id/report`                                                                      |
+| `vendorRevealLimiter`                                                                                                            | `rl:vendor-reveal:`                                   | 1 min                                                | 60                                          | `POST /vendor/jobs/:jobId/reveal`                                                                                                           |
+| `waSendLimiter`                                                                                                                  | `rl:wa-send:`                                         | 1 min                                                | 60                                          | Declared inside `super-admin-whatsapp.routes.ts`; **keyed per admin** (`req.user.id`) on every outbound-send route                          |
+| `emailSendLimiter`                                                                                                               | `rl:email-send:`                                      | 1 min                                                | 60                                          | Declared inside `super-admin-email.routes.ts`; keyed per admin on campaign launch/resume/retry, test sends, thread replies and webmail send |
+| `communityPublicRouteLimiter`, `communityReadLimiter`, `communityActionLimiter`, `communityContactLimiter`                       | `rl:community-{all,read,action,contact}:`             | 1 min                                                | 3,000 / 900 / 180 / 90                      | The public community routes, per address, instead of `publicLimiter`. `community/guard.ts` also limits each browser (§13.6.6)               |
+| `communityEditorLimiter`, `communityUploadLimiter`, `communityReadFileLimiter`, `communityLinkLimiter`, `communityExportLimiter` | `rl:community-{editor,upload,read-file,link,export}:` | 1 min; 10 min for the next three; 1 hour for exports | 240 / 300 / 60 / 20 / 40                    | Staff's community routes, per account (§13.6.11)                                                                                            |
 
 #### Table-driven permission enforcement
 
@@ -24402,6 +25332,7 @@ no `SUPER_ADMIN` gate: the handler only ever touches the caller's own `WaContact
 
 | Method | Path                     | Auth      | Controller |
 | ------ | ------------------------ | --------- | ---------- |
+| GET    | `/api/v1/whatsapp-optin` | `protect` | `getOptIn` |
 | POST   | `/api/v1/whatsapp-optin` | `protect` | `setOptIn` |
 
 ---
@@ -24437,6 +25368,7 @@ middleware). Every `/me/*` route additionally carries `restrictTo(Role.CANDIDATE
 | POST   | `/api/v1/candidates/me/avatar`         | CANDIDATE | `imageUpload.single('avatar')`, 5 MB | —                              | —                                             | `uploadAvatar`                                                                                   |
 | DELETE | `/api/v1/candidates/me/avatar`         | CANDIDATE | —                                    | —                              | —                                             | `removeAvatar`                                                                                   |
 | GET    | `/api/v1/candidates/me/profile-views`  | CANDIDATE | —                                    | —                              | —                                             | `getProfileViews`                                                                                |
+| GET    | `/api/v1/candidates/me/menu`           | CANDIDATE | —                                    | —                              | —                                             | `getMenu` — the menu links only some candidates have, mostly by career stage (30 Nov 2026)       |
 | GET    | `/api/v1/candidates/me/boost`          | CANDIDATE | —                                    | —                              | —                                             | `getMyBoostStatus`                                                                               |
 | POST   | `/api/v1/candidates/me/boost/activate` | CANDIDATE | `apiLimiter` (re-applied)            | —                              | `PROFILE_BOOST_ACTIVATE` / `CandidateProfile` | `activateMyBoost` — spends one day from the 7-day `BOOST_DAYS` pool granted by Candidate Premium |
 
@@ -24624,6 +25556,8 @@ aggressively cached.
 | GET    | `/api/v1/search/suggest`                | none      | `{ query: unifiedSuggestQuery }`                           | `cache({ ttl: 600 })`                                                                    | `suggest`               |
 | GET    | `/api/v1/search/suggest/skills`         | none      | `{ query: suggestQuery }`                                  | `cache({ ttl: 600 })`                                                                    | `suggestSkills`         |
 | GET    | `/api/v1/search/suggest/locations`      | none      | `{ query: suggestQuery }`                                  | `cache({ ttl: 600 })`                                                                    | `suggestLocations`      |
+| GET    | `/api/v1/search/suggest/places`         | none (`optionalAuth` for `scope=candidates`) | `{ query: placeSuggestQuery }`              | `cache({ ttl: 300 })`, keyed by audience for candidates                                  | `suggestPlaces`         |
+| GET    | `/api/v1/search/places`                 | none      | `{ query: placeLabelsQuery }`                              | `cache({ ttl: 3600 })`                                                                   | `placeLabels`           |
 | GET    | `/api/v1/search/suggest/companies`      | none      | `{ query: suggestQuery }`                                  | `cache({ ttl: 600 })`                                                                    | `suggestCompanies`      |
 | GET    | `/api/v1/search/suggest/titles`         | none      | `{ query: suggestQuery }`                                  | `cache({ ttl: 600 })`                                                                    | `suggestJobTitles`      |
 | GET    | `/api/v1/search/did-you-mean`           | none      | `{ query: didYouMeanQuery }`                               | `cache({ ttl: 300 })`                                                                    | `didYouMean`            |
@@ -26703,13 +27637,13 @@ Three parallel counter/timestamp pairs, one per delivery channel, back the resen
 
 #### Email verification and password reset
 
-| Field                      | Type        | Default | Meaning                                                                                                                     |
-| -------------------------- | ----------- | ------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `isEmailVerified`          | `Boolean`   | `false` | Gate for features that require a confirmed inbox.                                                                           |
-| `emailVerificationToken`   | `String?`   | —       | Token in the verification link. Indexed by `@@index([emailVerificationToken])` so link redemption is a single index lookup. |
-| `emailVerificationExpires` | `DateTime?` | —       | Link expiry.                                                                                                                |
-| `passwordResetToken`       | `String?`   | —       | Token in the reset link. Indexed by `@@index([passwordResetToken])`.                                                        |
-| `passwordResetExpires`     | `DateTime?` | —       | Reset-link expiry.                                                                                                          |
+| Field                      | Type        | Default | Meaning                                                                                                                                                                  |
+| -------------------------- | ----------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `isEmailVerified`          | `Boolean`   | `false` | Gate for features that require a confirmed inbox.                                                                                                                        |
+| `emailVerificationToken`   | `String?`   | —       | Hash of an email code, for a new account or for `pendingEmail` (§3.16.4). Its index (`@@index([emailVerificationToken])`) is no longer used: the account is found first. |
+| `emailVerificationExpires` | `DateTime?` | —       | When that code expires.                                                                                                                                                  |
+| `passwordResetToken`       | `String?`   | —       | Hash of a reset or change-password code (§3.16.4), or the SHA-256 of a staff reset link’s token, found through `@@index([passwordResetToken])`.                          |
+| `passwordResetExpires`     | `DateTime?` | —       | When that code or link expires.                                                                                                                                          |
 
 #### Multi-factor authentication
 
@@ -26717,9 +27651,9 @@ Three parallel counter/timestamp pairs, one per delivery channel, back the resen
 | -------------------- | ----------- | ------- | ------------------------------------------------------------------------------------------------------------- |
 | `mfaSecret`          | `String?`   | —       | TOTP shared secret.                                                                                           |
 | `mfaEnabled`         | `Boolean`   | `false` | Whether TOTP is armed. Enrolment writes the secret first and flips this only after a successful verification. |
-| `mfaBackupCodes`     | `String[]`  | `[]`    | Single-use recovery codes, stored as a Postgres text array.                                                   |
-| `mfaRecoveryToken`   | `String?`   | —       | Token for the "lost my authenticator" email recovery path.                                                    |
-| `mfaRecoveryExpires` | `DateTime?` | —       | Expiry for that token.                                                                                        |
+| `mfaBackupCodes`     | `String[]`  | `[]`    | Single-use backup codes, each one’s hash encrypted (§3.12.1), as a Postgres text array.                       |
+| `mfaRecoveryToken`   | `String?`   | —       | Hash of the code for the "lost my authenticator" email recovery path (§3.16.4).                               |
+| `mfaRecoveryExpires` | `DateTime?` | —       | When that code expires.                                                                                       |
 
 #### Login security and activity
 
@@ -31756,6 +32690,8 @@ Enums documented here (40): `SearchHistoryType`, `CuratedType`,
 `EmailEventType`, `EmailScheduledMessageStatus`, `PermissionEffect`,
 `ResourceLockMode`, `SmsStatus`.
 
+The community feed's 19 models (30 Nov 2026) are in §13.6.2, and aren't counted here.
+
 #### Accounting across Chapters 18, 19 and 20
 
 `backend/prisma/schema.prisma` declares exactly **150 models**. They divide with
@@ -34091,7 +35027,7 @@ All cookies use `sameSite: 'lax'`, `path: '/'`, and `secure` in production. Max-
 | `GET /api/auth/me`                                                                                    | Session verification (`useAuth`'s mount check)                                                      |
 | `PATCH /api/auth/me/profile`                                                                          | First/last-name update                                                                              |
 | `POST /api/auth/refresh`                                                                              | Explicit refresh + rotation                                                                         |
-| `POST /api/auth/verify-email`                                                                         | Email verification that returns a logged-in session                                                 |
+| `POST /api/auth/verify-email`                                                                         | Confirms an email. Only a new account gets a signed-in session                                      |
 | `POST /api/auth/mfa-recovery`                                                                         | MFA recovery that returns a logged-in session                                                       |
 | `POST /api/auth/firebase-login`                                                                       | Google/Firebase ID-token sign-in                                                                    |
 | `GET /api/auth/firebase-token`                                                                        | Mints the Firebase **custom token** used by RTDB presence                                           |
@@ -34458,16 +35394,16 @@ There is no `@config` and no `tailwind.config.ts` content pipeline in play — t
 
 `@theme` declares the tokens Tailwind turns into utilities (`bg-primary`, `text-secondary-700`, `shadow-lg`, `rounded-xl`, `animate-marquee`, `xs:` …):
 
-| Group               | Tokens                                                                                                                                                                                                        |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Primary (deep blue) | `--color-primary: #1e5caf`, `-hover: #184d96`, `-light: #dce8f6`, `-dark: #133d7a`, `-50: #f0f5fc`, `-100: #dce8f6`, `-600: #1e5caf`, `-700: #184d96`, `-800: #133d7a`                                        |
-| Secondary (orange)  | `--color-secondary: #f5880a`, `-hover: #d67708`, `-light: #fef3e1`, `-dark: #a85806`, `-50: #fff8ed`, `-100: #fef0d6`, `-600: #f5880a`, `-700: #d67708`, `-800: #a85806`                                      |
-| Accent (sky blue)   | `--color-accent: #0ea5e9`, `-hover: #0284c7`, `-light: #e0f2fe`, `-dark: #0369a1`, `-50: #f0f9ff`, `-100: #e0f2fe`, `-600: #0ea5e9`, `-700: #0284c7`, `-800: #0369a1`                                         |
-| Semantic            | `--color-success: #22c55e` (+`-light: #dcfce7`, `-dark: #16a34a`), `--color-warning: #eab308` (+`#fef9c3`, `#ca8a04`), `--color-error: #ef4444` (+`#fee2e2`, `#dc2626`), `--color-info: #3b82f6` (+`#dbeafe`) |
-| Fonts               | `--font-sans: var(--font-inter), 'Inter', system-ui, -apple-system, sans-serif`; `--font-mono: var(--font-geist-mono), ui-monospace, monospace`                                                               |
-| Shadows             | `--shadow-sm`, `--shadow`, `--shadow-md`, `--shadow-lg`, `--shadow-xl`                                                                                                                                        |
-| Radii               | `--radius-sm: 0.25rem`, `--radius: 0.375rem`, `--radius-md: 0.5rem`, `--radius-lg: 0.75rem`, `--radius-xl: 1rem`                                                                                              |
-| Breakpoint          | `--breakpoint-xs: 475px`                                                                                                                                                                                      |
+| Group               | Tokens                                                                                                                                                                                                                                                                      |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Primary (deep blue) | `--color-primary: #1e5caf`, `-hover: #184d96`, `-light: #dce8f6`, `-dark: #133d7a`, `-50: #f0f5fc`, `-100: #dce8f6`, `-600: #1e5caf`, `-700: #184d96`, `-800: #133d7a`                                                                                                      |
+| Secondary (orange)  | `--color-secondary: #f5880a`, `-hover: #d67708`, `-light: #fef3e1`, `-dark: #a85806`, `-50: #fff8ed`, `-100: #fef0d6`, `-600: #f5880a`, `-700: #d67708`, `-800: #a85806`                                                                                                    |
+| Accent (sky blue)   | `--color-accent: #0ea5e9`, `-hover: #0284c7`, `-light: #e0f2fe`, `-dark: #0369a1`, `-50: #f0f9ff`, `-100: #e0f2fe`, `-600: #0ea5e9`, `-700: #0284c7`, `-800: #0369a1`                                                                                                       |
+| Semantic            | `--color-success: #22c55e` (+`-light: #dcfce7`, `-dark: #14713a`), `--color-warning: #eab308` (+`#fef9c3`, `#92600a`), `--color-error: #ef4444` (+`#fee2e2`, `#c81e1e`), `--color-info: #3b82f6` (+`#dbeafe`, `#1d4ed8`). As words, always the dark ones (`--text-color-*`) |
+| Fonts               | `--font-sans: var(--font-inter), 'Inter', system-ui, -apple-system, sans-serif`; `--font-mono: var(--font-geist-mono), ui-monospace, monospace`                                                                                                                             |
+| Shadows             | `--shadow-sm`, `--shadow`, `--shadow-md`, `--shadow-lg`, `--shadow-xl`                                                                                                                                                                                                      |
+| Radii               | `--radius-sm: 0.25rem`, `--radius: 0.375rem`, `--radius-md: 0.5rem`, `--radius-lg: 0.75rem`, `--radius-xl: 1rem`                                                                                                                                                            |
+| Breakpoint          | `--breakpoint-xs: 475px`                                                                                                                                                                                                                                                    |
 
 Eight named animations are registered as theme tokens, each paired with a documented note that call sites must add `motion-reduce:animate-none`:
 
@@ -35324,7 +36260,7 @@ The brand entity that powers the knowledge panel on a "Hire Adda" search:
 - `slogan` "Where Talent Meets Opportunity", `foundingDate` `'2024'`
 - `knowsAbout` — Job Search, Recruitment, Hiring, Career Development, Talent Acquisition, Human Resources, Employment, Workforce
 - `areaServed` — `Country` "India", `@id` `https://en.wikipedia.org/wiki/India`
-- `address` — Tricity Plaza, Peer Muchalla, Chandigarh, Chandigarh 160104, IN
+- `address` — 16 FF, Blue Ridge-2, Peer Muchalla, Chandigarh, Punjab 140603, IN
 - five `contactPoint` entries:
 
 | contactType                                    | Email                | Phone          | URL                          | Hours               |
@@ -35395,6 +36331,7 @@ The map is memoised in a module-level cache with `SHARD_CACHE_TTL_MS = 10 * 60 *
 | vendors            | _N+4_       | `/vendors/{slug}`                                                                                           |
 | help articles      | _N+5_       | `/help/{slug}`                                                                                              |
 | news articles      | _N+6_       | `/news/{slug}` — Google News candidate                                                                      |
+| community posts    | 11          | `/community/{slug}` for listed posts; in the index only while there are some (§13.6.10)                     |
 
 `STANDALONE_SITEMAP_PATHS = ['/sitemap-news.xml']` covers files that sit at the root instead of the shard scheme.
 
@@ -35819,12 +36756,12 @@ The page component is `'use client'` because it owns a form, so its metadata liv
 
 **Four `ContactMethodCard`s** fill the right column. Every card that _can_ act carries an `href`, so the whole card is the tap target — previously only "Call Us" was clickable while all four styled their detail line in the link colour. `copyValue` adds a copy control beside the value; `actionLabel` gives each an explicit accessible name.
 
-| Card         | Detail                           | Description                                            | Destination                                                                                                                      |
-| ------------ | -------------------------------- | ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
-| Email Us     | support@hireadda.in              | We typically respond within 24 hours                   | `mailto:support@hireadda.in`                                                                                                     |
-| Call Us      | +91 1762 469136                  | Mon – Fri, 9:00 AM – 6:00 PM IST                       | `tel:+911762469136`                                                                                                              |
-| Visit Us     | Chandigarh, India                | Tricity Plaza, Peer Muchalla, Chandigarh, India 160104 | a keyless `https://www.google.com/maps/search/?api=1&query=…` URL that resolves in a browser or hands off to the native maps app |
-| Office Hours | Mon – Fri, 9:00 AM – 6:00 PM IST | Closed on weekends and public holidays                 | — (`live: true`)                                                                                                                 |
+| Card         | Detail                           | Description                                                   | Destination                                                                                                                      |
+| ------------ | -------------------------------- | ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| Email Us     | support@hireadda.in              | We typically respond within 24 hours                          | `mailto:support@hireadda.in`                                                                                                     |
+| Call Us      | +91 1762 469136                  | Mon – Fri, 9:00 AM – 6:00 PM IST                              | `tel:+911762469136`                                                                                                              |
+| Visit Us     | Chandigarh, India                | 16 FF, Blue Ridge-2, Peer Muchalla, Chandigarh, Punjab 140603 | a keyless `https://www.google.com/maps/search/?api=1&query=…` URL that resolves in a browser or hands off to the native maps app |
+| Office Hours | Mon – Fri, 9:00 AM – 6:00 PM IST | Closed on weekends and public holidays                        | — (`live: true`)                                                                                                                 |
 
 The Office Hours card is the only one with nothing to activate, so it earns its place by being the only **live** one: its open/closed badge is computed in `Asia/Kolkata`, and the description carries the public-holiday caveat a clock cannot express. WhatsApp is deliberately absent from this list — it moved to the sitewide floating button (`components/common/WhatsAppFloatingButton.tsx`), which keeps the same `wa.me` destination.
 
@@ -36277,7 +37214,7 @@ Fourteen handlers live under `frontend/src/app/api/auth/`. All of them are invok
 | `/api/auth/refresh`            | POST                | `POST /auth/refresh-token`       | Explicit client-triggered rotation. No refresh cookie → 401 + cookies cleared. Backend failure → cookies cleared. Success → `setAuthCookies` with the rotated pair; the body is only `{ status: 'success' }`.                                                                                                         |
 | `/api/auth/me`                 | GET                 | `GET /auth/me`                   | On 401, calls `attemptServerRefresh()` and retries once. **Persists the refreshed tokens whether or not the retry succeeded** — the old refresh token is already revoked, so dropping the new pair would permanently lock the user out. Only when refresh itself returns `null` does it clear cookies and return 401. |
 | `/api/auth/me/profile`         | PATCH               | `PATCH /auth/me/profile`         | Authenticated passthrough (first name / last name).                                                                                                                                                                                                                                                                   |
-| `/api/auth/verify-email`       | POST                | `POST /auth/verify-email`        | Strips and sets cookies — this is where a newly registered user actually becomes logged in.                                                                                                                                                                                                                           |
+| `/api/auth/verify-email`       | POST                | `POST /auth/verify-email`        | Strips and sets cookies — this is where a newly registered user actually becomes logged in. Any other account gets no session, so no cookies are set (`signedIn: false`).                                                                                                                                             |
 | `/api/auth/mfa-recovery`       | POST                | `POST /auth/mfa/recovery/verify` | Strips and sets cookies. Backs the "Can't access authenticator?" flow.                                                                                                                                                                                                                                                |
 | `/api/auth/firebase-login`     | POST                | `POST /auth/firebase-login`      | Strips and sets cookies (`rememberMe` hard-coded `true`).                                                                                                                                                                                                                                                             |
 | `/api/auth/firebase-token`     | GET                 | `GET /auth/firebase-token`       | Returns the Firebase custom token the browser uses to sign into Firebase Auth for RTDB presence writes. Authenticated passthrough.                                                                                                                                                                                    |
@@ -36673,7 +37610,7 @@ Two success-path branches and one error branch matter:
 
 - `res.data.requireMfa` → set `mfaRequired`, go to step `mfa`. This arrives as a **success** response, not an error.
 - `res.data.trustedDeviceToken` → `setTrustedDeviceCookie(token)` writes `ha_mfa_trust` with a 30-day expiry, `path=/`, `SameSite=Strict`, `Secure`.
-- `error.code === 'EMAIL_NOT_VERIFIED'` → instead of a toast, the user is routed to `/auth/verify-email?email=<their email>` so they can finish verification rather than being stuck at a dead end.
+- `error.code === 'EMAIL_NOT_VERIFIED'` → instead of a toast, the user is routed to `/auth/verify-email` so they can finish verification rather than being stuck at a dead end. Their email goes with them in this tab's `sessionStorage` (`lib/auth-email-handoff.ts`), never in the address.
 
 Otherwise: `showToast.success('Welcome back!')` and `router.push(redirect || ROLE_DASHBOARDS[userRole])`, where `redirect` comes from `?redirect=` in the URL.
 
@@ -36708,7 +37645,7 @@ _Step `info`._ Employers see a "Company Name" field first (`Building2` icon, pla
 
 _Step `password`._ A "Back" link to step 1, password and confirm-password fields with independent show/hide toggles, a live `PasswordStrength` meter under the first, and a terms checkbox whose "Terms of Service" and "Privacy Policy" labels open the shared `LegalModal` in-page rather than navigating away and losing the half-filled form. A `Turnstile` widget precedes "Create Account". Submission calls `useAuth().register(...)` with `firstName`, `lastName`, `email`, `password`, `role`, and `mobileNumber`/`companyName` coerced to `undefined` when empty, plus the Turnstile token; then it advances to `verify` and starts the resend cooldown with the toast "Account created! Please check your email for the verification code."
 
-_Step `verify`._ A `Mail` icon medallion, the target email echoed back, an `OtpInput` of `otpConfig.LENGTH` digits, and a resend control that shows "Resend in Ns" while cooling down. On completion `authService.verifyEmail({ token: otp })` runs — this is the call that actually creates the session, because `/api/auth/verify-email` sets the cookies. The user object is stored with `storeLogin`, and the redirect honours `?redirect=` when it starts with `/`:
+_Step `verify`._ A `Mail` icon medallion, the target email echoed back, an `OtpInput` of `otpConfig.LENGTH` digits, and a resend control that shows "Resend in Ns" while cooling down. As the last digit is typed, `authService.verifyEmail({ token, email })` runs: a code alone doesn't say whose it is. It's sent only once, even if the button is clicked at the same moment (`codeSent`), and a wrong code can be corrected and sent again. For a new account this is the call that actually creates the session, because `/api/auth/verify-email` sets the cookies. An account that isn't new gets `signedIn: false`, and goes to sign in instead. The user object is stored with `storeLogin`, and the redirect honours `?redirect=` when it starts with `/`:
 
 ```ts
 const redirectTarget = searchParams.get('redirect');
@@ -36773,9 +37710,9 @@ Missing tokens or any thrown error produces "Authentication failed. Please try a
 
 **`/auth/forgot-password`** is a three-step flow in one page.
 
-_Step `email`._ A "Back to Login" link, a `Mail` medallion, "Forgot Password?" / "No worries, we'll send you a reset code.", an email field pre-filled from `?email=` (which the login form passes), a `Turnstile` widget, and "Send Reset Code" → `authService.forgotPassword({ email }, turnstileToken)`. On success it records `submittedEmail`, starts the `otpConfig.RESEND_COOLDOWN` timer, and advances.
+_Step `email`._ A "Back to Login" link, a `Mail` medallion, "Forgot Password?" / "No worries, we'll send you a reset code.", an email field pre-filled with the email typed on the login form (`lib/auth-email-handoff.ts`; `?email=` in older links still works), a `Turnstile` widget, and "Send Reset Code" → `authService.forgotPassword({ email }, turnstileToken)`. On success it records `submittedEmail`, starts the `otpConfig.RESEND_COOLDOWN` timer, and advances.
 
-_Step `otp`._ A `Lock` medallion, the target email echoed, an `OtpInput` of `otpConfig.LENGTH`, a resend row, and **the new password fields on the same screen** — new password with a live `PasswordStrength` meter and a confirm field, each with its own show/hide toggle. `handleResetPassword` validates OTP length, a non-empty password, and matching confirmation client-side with specific toasts, then calls `authService.resetPassword({ token: otp, password, confirmPassword })`. The failure message names the likely cause: "Failed to reset password. The code may have expired." The submit button is additionally disabled until all three fields are populated.
+_Step `otp`._ A `Lock` medallion, the target email echoed, an `OtpInput` of `otpConfig.LENGTH`, a resend row, and **the new password fields on the same screen** — new password with a live `PasswordStrength` meter and a confirm field, each with its own show/hide toggle. `handleResetPassword` validates OTP length, a non-empty password, and matching confirmation client-side with specific toasts, then calls `authService.resetPassword({ token: otp, email: submittedEmail, password, confirmPassword })`, with whose code it is. The failure message names the likely cause: "Failed to reset password. The code may have expired." The submit button is additionally disabled until all three fields are populated.
 
 _Step `success`._ A green `CheckCircle`, "Password Reset!", and a "Go to Login" button.
 
@@ -36785,10 +37722,10 @@ The page also emits JSON-LD (`jsonld-forgot-password`) with a three-level breadc
 
 **`/auth/verify-email`** has four states driven by `type Status = 'pending' | 'verifying' | 'success' | 'error'`.
 
-- If the URL carries `?token=` (clicked from the email), a `useEffect` fires `verifyWithToken` on mount and the page opens in `verifying` with a spinning `RefreshCw` and "Verifying Your Email...".
-- `pending` shows the six-box `OtpInput` (`autoFocus`), the email from `?email=` when present, a resend control gated on both `isResending` and having an email, and a "Wrong email? Change email & re-register" link to `/auth/register`.
+- **Opened from the email's button** (`?token=…&account=…`), it confirms straight away, once, showing a spinning `RefreshCw` and "Verifying Your Email...". Emails sent before 30 Nov 2026 have no `account`: if the link or the sign-in form gives the email, it uses that, otherwise it fills the code in and asks for the email.
+- `pending` shows the six-box `OtpInput`, the email it knows or a field to type it, a resend control (which needs an email), and a "Wrong email? Change email & re-register" link to `/auth/register`. The code is sent as its last digit is typed, and only once.
 - `success` shows "Email Verified!" and "Continue to Login".
-- `error` shows the specific message, a "Resend Verification Code" button (only when an email is known), and "Back to Login".
+- `error` shows the message and "Enter the Code Again", so a typo doesn't mean asking for a new code. It also has "Resend Verification Code" (only when an email is known) and "Back to Login".
 
 Note the deliberate asymmetry with the in-registration verify step: verifying _here_ does not auto-navigate to a dashboard, because this page is also reached by people clicking a link days later, possibly in a different browser.
 
@@ -36987,6 +37924,7 @@ constants in `frontend/src/constants/api.ts` (`API.CANDIDATES`, `API.CANDIDATES_
 | `CANDIDATES.AVATAR`                      | `POST /candidates/me/avatar` (multipart, field `avatar`)      | `uploadAvatar(file)`                    |
 | `CANDIDATES.AVATAR`                      | `DELETE /candidates/me/avatar`                                | `removeAvatar()`                        |
 | `CANDIDATES.PROFILE_VIEWS`               | `GET /candidates/me/profile-views`                            | `getProfileViews()`                     |
+| `CANDIDATES.MENU`                        | `GET /candidates/me/menu`                                     | `getMenu()`                             |
 | `CANDIDATES.BOOST`                       | `GET /candidates/me/boost`                                    | `getBoostStatus()`                      |
 | `CANDIDATES.BOOST_ACTIVATE`              | `POST /candidates/me/boost/activate`                          | `activateBoost(days)`                   |
 | `CANDIDATES_EXTRA.PARSE_RESUME`          | `POST /candidates/me/resume/parse`                            | `parseResume()`                         |
@@ -45978,23 +46916,34 @@ the only place the two schemes diverge. `secondary-light` is the badge/tag backg
 | `--color-accent-700`   | `--accent-700`   | `#0284c7` |
 | `--color-accent-800`   | `--accent-800`   | `#0369a1` |
 
-**Semantic** — each has a base, a `-light` surface tint, and (except `info`) a `-dark`
-text/emphasis value. This triple is exactly what `Badge`, `Tag` and the alert surfaces
-consume: `-light` for background, `-dark` for foreground, base for solid fills.
+**Semantic** — each has a base, a `-light` surface tint, and a `-dark` text/emphasis
+value. This triple is exactly what `Badge`, `Tag` and the alert surfaces consume: `-light`
+for background, `-dark` for foreground, base for solid fills, borders and dots.
+
+**Status colours as words (1 Dec 2026).** The base colours are too pale to read: 1.9 to
+3.8:1 on white. So `@theme` also sets `--text-color-success`, `-warning`, `-error` and
+`-info` to the `-dark` ones. Tailwind uses those for `text-*` only, so `text-error` is
+`#c81e1e` while `bg-error` and `border-error` stay `#ef4444`. They're at least 4.7:1 on
+white, the page background and their own tints. Write `text-error`, never
+`text-[var(--error)]`. Words on orange and amber stay white, though they're only 2.1 to
+2.5:1: buttons, labels and count bubbles alike. Dark text was tried on 1 Dec 2026, and so
+were deeper upgrade banners. The owner asked for both to be put back because of how they
+looked.
 
 | Token                   | Mirror            | Value     |
 | ----------------------- | ----------------- | --------- |
 | `--color-success`       | `--success`       | `#22c55e` |
 | `--color-success-light` | `--success-light` | `#dcfce7` |
-| `--color-success-dark`  | `--success-dark`  | `#16a34a` |
+| `--color-success-dark`  | `--success-dark`  | `#14713a` |
 | `--color-warning`       | `--warning`       | `#eab308` |
 | `--color-warning-light` | `--warning-light` | `#fef9c3` |
-| `--color-warning-dark`  | `--warning-dark`  | `#ca8a04` |
+| `--color-warning-dark`  | `--warning-dark`  | `#92600a` |
 | `--color-error`         | `--error`         | `#ef4444` |
 | `--color-error-light`   | `--error-light`   | `#fee2e2` |
-| `--color-error-dark`    | `--error-dark`    | `#dc2626` |
+| `--color-error-dark`    | `--error-dark`    | `#c81e1e` |
 | `--color-info`          | `--info`          | `#3b82f6` |
 | `--color-info-light`    | `--info-light`    | `#dbeafe` |
+| `--color-info-dark`     | `--info-dark`     | `#1d4ed8` |
 
 **Surface, text and border tokens** are declared _only_ in `:root`, not in `@theme`. This
 is a decision, not an oversight: naming them `--color-bg` in `@theme` would have generated
@@ -46736,7 +47685,7 @@ Sizes are `px-2 py-0.5 text-xs` (sm) and `px-2.5 py-1 text-xs` (md) — note bot
 `text-xs`; only the padding changes. The base is
 `inline-flex items-center rounded-full font-medium whitespace-nowrap`. `info` is the one
 variant that mixes systems: an info-light background with the brand primary as foreground
-rather than an `--info-dark`, which does not exist in the token set. Stateless and
+rather than `--info-dark`. Stateless and
 presentational; no ARIA role is applied, so a badge conveying status that is not repeated
 in text should be given one by the caller.
 
@@ -46783,7 +47732,7 @@ const buttonVariants = cva(
           'border border-[var(--border)] bg-transparent text-[var(--text)] hover:bg-[var(--bg-secondary)] active:bg-[var(--bg-tertiary)]',
         ghost:
           'bg-transparent text-[var(--text)] hover:bg-[var(--bg-secondary)] active:bg-[var(--bg-tertiary)]',
-        destructive: 'bg-error text-white hover:bg-error-dark active:bg-[#B91C1C] shadow-sm',
+        destructive: 'bg-error-dark text-white hover:bg-[#a81a1a] active:bg-[#8c1616] shadow-sm',
         link: 'bg-transparent text-primary hover:text-primary-hover underline-offset-4 hover:underline p-0 h-auto',
         highlight:
           'bg-secondary text-white hover:bg-secondary-hover active:bg-secondary-dark shadow-sm',
@@ -46811,9 +47760,9 @@ export interface ButtonProps
 ```
 
 Seven variants across three surface families (solid brand, neutral, and the two
-text-weight forms), four sizes, and a boolean `fullWidth` axis. `destructive`'s active
-state is the one hard-coded hex in the file (`#B91C1C`, red-700) because no
-`--error-darker` token exists. `link` deliberately zeroes the padding and height so it sits
+text-weight forms), four sizes, and a boolean `fullWidth` axis. `destructive`'s hover and
+active states are hard-coded (`#a81a1a`, `#8c1616`) because there's no token darker than
+`--error-dark`. `link` deliberately zeroes the padding and height so it sits
 inline in prose.
 
 Behaviour worth noting:
@@ -47588,9 +48537,29 @@ placeholder:text-[var(--text-muted)] transition-colors duration-200`, focus is
 `disabled:cursor-not-allowed disabled:bg-[var(--bg-secondary)] disabled:opacity-60`, and
 error swaps all three border/ring colours to the error token.
 
-Accessibility details: the id is derived as `id || label?.toLowerCase().replace(/\s+/g,
-'-')` and used for `htmlFor`, so a labelled input is always programmatically associated
-without the caller passing an id. A `required` input gets a `text-error` asterisk appended
+Accessibility details: the id comes from `useFieldId(id, label)` (`hooks/use-field-id.ts`)
+and is used for `htmlFor`, so a labelled input is always programmatically associated
+without the caller passing an id. Every field with a label does this: `Input`, `Textarea`,
+`Select`, `DatePicker`, `TimePicker`, `PhoneInput`, `AutoSuggest`, `SuggestionInput`,
+`Checkbox`, `Switch`, `CurrencySelect`, `CurrencyAmountInput` and WhatsApp's
+`FormattedTextarea`.
+
+- **Its own id, or the page's** (30 Nov 2026). The id used to be the label's words, so with
+  two fields of the same label on a page, every label went to the first. A checkbox or
+  switch is part of its label, so clicking the second one changed the first: "Deal Breaker"
+  on a job's second screening question was set on its first, and "Active" on any canned
+  reply or auto-reply switched the first one. `components/ui/__tests__/field-ids.test.tsx`
+  covers the fields above, except `FormattedTextarea`.
+- **Pass an `id` only when something looks the field up**, and only once on its page. The
+  candidate profile's `?focus=` fields have one, and `focus-targets.test.ts` checks that
+  every id the API sends is there.
+- **Reports use `data-field`**, which holds the label's words, because a field's own id
+  changes with the page. The form reports (`AutoTracker`) and the heatmap
+  (`describeElement`) read it through `lib/analytics/stable-id.ts`, so a field's name there
+  is the same as before. A field with an id from its page is still known by that id.
+  `SuggestionInput` had no id before, so it was reported by its type (`text`).
+
+A `required` input gets a `text-error` asterisk appended
 to its visible label. `leftIcon` is absolutely positioned and marked `pointer-events-none`
 (so clicks fall through to the input) and adds `pl-10`; `rightIcon` adds `pr-10` and stays
 clickable, which is how the password-reveal toggles are built. Error and helper text are
@@ -47765,8 +48734,10 @@ interface ModalProps {
 **Accessibility is the substance of this component.**
 
 - The dialog is portalled to `document.body` and marked `role="dialog"`, `aria-modal="true"`
-  and `aria-labelledby={titleId}` — `titleId` being `'modal-title'` when a `title` is given
-  and `undefined` otherwise, so the attribute never points at a missing element. The
+  and `aria-labelledby={titleId}` — `titleId` being the dialog's own (`modal-title-` and
+  React's `useId`; with a question open over a form, both used to be `modal-title`, so the
+  question was announced with the form's title) when a `title` is given and `undefined`
+  otherwise, so the attribute never points at a missing element. The
   container is `tabIndex={-1}` so it can receive programmatic focus without being a tab stop.
 - **Focus is captured on open and restored on close.** `previousFocusRef` stores
   `document.activeElement` at open time; a `requestAnimationFrame` then focuses the dialog
@@ -48643,7 +49614,10 @@ The remove affordance appears only when `onRemove` is passed. It is a button wra
 `Tooltip content={`Remove ${label}`}` and given the matching `aria-label`, sized
 `h-3.5 w-3.5` (sm) or `h-4 w-4` (md), with an `X` icon at `h-2.5`/`h-3`. Its hover is
 `hover:bg-black/10` — a neutral darkening that works on all six variant backgrounds without
-needing a per-variant hover colour.
+needing a per-variant hover colour. It also has `tap-area` (`globals.css`, 1 Dec 2026), which
+makes the area you can press at least 24 px, or 32 px for a finger, without making it look
+any bigger. The other tags, labels and filters with a remove button have it too. Don't use it
+on `absolute` or `fixed` buttons: it makes them `relative`.
 
 #### 31.3.45 TanInput
 
@@ -49861,12 +50835,22 @@ like `/pricing/employer#vendor_connect` previously only worked on a hard reload.
 - It calls `lenis.resize()` before `lenis.scrollTo(el, { offset: -HEADER_OFFSET, duration: 0.9 })`,
   and falls back to native `scrollIntoView({ behavior: 'smooth', block: 'start' })` when
   Lenis is absent (touch devices).
-- A `document` click listener handles **same-page anchor clicks** — clicking a "Services"
-  menu item while already on that pricing page changes neither the pathname nor fires
-  `hashchange` (Next uses `pushState`), so neither the effect re-run nor the `hashchange`
-  listener would catch it. The handler ignores modified clicks and already-prevented events,
-  matches `a[href*="#"]`, and only acts when the link's path is empty or equals the current
-  pathname, deferring by one macrotask so Next can update the URL first.
+- A `document` click listener handles **same-page clicks on a plain `<a href="#id">`**. It
+  ignores modified clicks and already-prevented events, matches `a[href*="#"]`, and only acts
+  when the link's path is empty or equals the current pathname, deferring by one macrotask so
+  the URL updates first. A `<Link>` click never gets past the prevented check: React listens on
+  `document` too, and first, so `<Link>` has already cancelled it. Next scrolls to a new
+  `#section` itself, through the patched `scrollIntoView`.
+- **Repeat clicks (30 Nov 2026):** a click on a link to exactly where you are already (same
+  path, query and `#section`) is a refresh to Next's `<Link>`. It never scrolls, and it keeps
+  the `#section` for its next scroll, so the next page opened from there stayed scrolled down.
+  `onRepeatClick` answers such a click first, in the capture phase: it cancels it (`<Link>`
+  still runs its own `onClick`, then leaves a cancelled click alone). Once every other handler
+  has run it scrolls with `scrollToId`, and `startTabbingFrom` moves where the next Tab press
+  goes on from, as the browser does when it follows a `#link` itself ("Skip to main content"
+  relies on it). Anything that cancels the click again is a control inside the link, such as a
+  "mark as read" button, so then it doesn't scroll. A `<Button>` that only dresses the link
+  cancels nothing, so its link scrolls.
 
 **Opening a new page at its top** needs two things, because both the CSS smooth scrolling and
 Lenis can get in the way of the router's own jump:
@@ -50069,7 +51053,7 @@ The file notes the component is **light-mode only**, because the auth pages it s
 The 2 px navigation progress bar at `fixed inset-x-0 top-0 z-[300]`. Its file header records
 two significant corrections.
 
-**Why it starts on click.** It used to trigger off `pathname !== prev`, which only becomes
+**Why it starts before the new page is in.** It used to trigger off `pathname !== prev`, which only becomes
 true once the new route has _committed_ — so it animated after the wait rather than during it.
 The only thing covering the real click→paint gap was the root `app/loading.tsx` full-screen
 spinner, and that was removed because it was a Suspense fallback: React streamed it inline and
@@ -50077,31 +51061,39 @@ parked the real page in `<div hidden id="S:0">`, so non-JS crawlers (Bing) saw a
 of "Loading…" on every URL instead of content. A progress bar cannot cause that — it renders
 outside the content tree and suspends nothing.
 
-**Why the click decision is deferred one macrotask.** The listener runs on the **capture**
-phase, before React's own handlers. A button nested inside a `<Link>` — the "mark as read"
-control in notifications, which calls `e.preventDefault()` — would otherwise start a bar for a
-navigation that never happens. Deferring by `setTimeout(…, 0)` lets the bubble-phase
-`preventDefault()` land first, so `e.defaultPrevented` is accurate when read.
+**What starts it (30 Nov 2026).** Next says when it starts going to another address:
+`onRouterTransitionStart` in `instrumentation-client.ts`, which still passes it to Sentry, then
+on through `lib/navigation-start.ts` as the window event `ha:navigation-start`. It used to be
+any click nothing had cancelled, but `<Link>` cancels every click it takes, so the bar never
+started for one and only flashed once the new page was in. Next calls the hook inside its own
+React transition, where a state update waits until the new page is ready, so
+`announceNavigationStart()` works out the full address at once and sends the event in a
+microtask. Without that the bar would stay hidden until the wait was over.
 
-Mechanics. `start()` sets progress to 15 and ticks upward by `Math.random() * 12` every 180 ms,
-hard-capped at 90; `finish()` jumps to 100 and fades out after 200 ms. `SAFETY_MS = 2500` is a
-hard stop, so a cancelled navigation — which never changes `pathname` — can never leave the
-bar hanging. Refs (`active`, `tick`, `safety`, `fade`, `prevPath`) hold everything that must
-not trigger re-renders.
+Mechanics. `start(limitMs)` sets progress to 15 and ticks upward by `Math.random() * 12` every
+180 ms, hard-capped at 90; `finish()` jumps to 100 and fades out after 200 ms. The limit is a
+hard stop, so the bar can never hang when nothing ends it: `SAFETY_MS = 2500` for a link the
+browser follows itself (it can turn out to be a download, which opens no page), and
+`NAVIGATION_SAFETY_MS = 10_000` for Next's navigations, as a bar that ends early on a slow page
+looks as if the page had loaded. Refs (`active`, `tick`, `safety`, `fade`, `prevPath`) hold
+everything that must not trigger re-renders.
 
 Three trigger paths:
 
-- **Link clicks** — same-origin, path-changing, primary-button, unmodified clicks on an
-  `<a href="/…">` with no `target` other than `_self` and no `download` attribute. The
-  `href.startsWith('/')` test filters out `mailto:`, `tel:`, external hosts and pure `#hash`
-  links in one check; a same-pathname target is ignored.
-- **Back / forward** — a `popstate` listener gated on the pathname actually changing, because
-  hash-only and query-only history entries (the skip link, filter updates) leave `pathname`
-  untouched and an ungated `start()` would hang to `SAFETY_MS`.
+- **Next's navigations** — a `<Link>`, `router.push()` or `router.replace()`, Back and Forward.
+  The target's path is compared with the page last shown (`prevPath`), because on Back and
+  Forward the address has already changed. A navigation that stays on that page (a filter, a
+  `#section`) starts no bar, and ends one under way, whose navigation it has replaced.
+- **Links the browser follows itself** (a full page load) — same-origin, path-changing,
+  primary-button, unmodified clicks on an `<a href="/…">` with no `target` other than `_self`
+  and no `download` attribute. The `href.startsWith('/')` test filters out `mailto:`, `tel:`,
+  external hosts and pure `#hash` links in one check; a same-pathname target is ignored. The
+  listener runs on the **capture** phase, before React's own handlers, so the decision waits
+  one `setTimeout(…, 0)` for any `preventDefault()` to land first.
 - **Commit** — the `pathname` effect finishes an in-flight bar, or, for a navigation it never
-  saw begin (a code-driven `router.push()` that emits no click), flashes the bar at 80% and
-  finishes it after 120 ms. That work happens inside a `queueMicrotask` because setting state
-  synchronously in an effect body trips `react-hooks/set-state-in-effect`.
+  saw begin (one that started before it was listening), flashes the bar at 80% and finishes it
+  after 120 ms. That work happens inside a `queueMicrotask` because setting state synchronously
+  in an effect body trips `react-hooks/set-state-in-effect`.
 
 ---
 
@@ -50909,8 +51901,10 @@ rather than inventing a variant name.
 The panel renders Home, `<MobileNavMegaMenu />`, a collapsed **Services** accordion (it used
 to render fully expanded, which pushed Resources and the auth actions far below the fold and
 made the menu read as one long undifferentiated list), a flattened **Resources** group under a
-labelled heading, and — for guests — full-width Login / Register / For Employers buttons. The
-hamburger itself carries `aria-label`, `aria-expanded` and `aria-controls={mobileMenuOpen ? 'mobile-nav' : undefined}`.
+labelled heading, and — for guests — full-width Login / Register / For Employers buttons. Every
+link in it closes the panel on tap and collapses Services (`closeMobileMenu`, 30 Nov 2026).
+Waiting for the pathname to change left the panel open over the page when the link was to that
+same page: a Services link scrolled to its plans behind it. The hamburger itself carries `aria-label`, `aria-expanded` and `aria-controls={mobileMenuOpen ? 'mobile-nav' : undefined}`.
 
 ---
 
@@ -51240,6 +52234,25 @@ The loading semantics differ **on purpose**, and the file spells out why:
 > While PERMISSIONS load we DROP items (pessimistic): the cost of guessing wrong is briefly
 > showing an admin the full super-admin console, which reads as a security hole even though
 > every click would 403. The sidebar renders a skeleton for that fraction of a second instead.
+
+Two links show only to some candidates (`NavItem.candidateMenu`, 30 Nov 2026):
+
+- **Interview Prep** is for freshers, while the site offers it.
+- **Requests to Connect** belongs to the anonymous profile, so it's for experienced candidates, and
+  anyone who has the profile on or has requests.
+
+The server decides, in one small answer for all three menus: `GET /candidates/me/menu`
+(`services/candidate-menu.service.ts`). Each menu reads it with `useCandidateMenu()` and passes it to
+`buildNavFilter`, which requires it. Each page checks its own rule again.
+
+Both links are dropped until the answer is known, so nobody sees one flash by that isn't theirs.
+After the first time, the menus start from this account's last answer on this browser
+(`localStorage` `ha:candidate-menu`), and keep it if a new one can't be had. The palette asks only
+once it's opened, because it's mounted on every page of the site.
+
+The answer's key (`QUERY_KEYS.CANDIDATES.MENU`) is under `PROFILE`, as is everything else that depends
+on the career stage: Interview Prep, the anonymous profile, and the dashboard's stage, pay, alert and
+coach cards. Saving the profile refreshes them all, so a new career stage shows at once.
 
 `filterStructureByFeature(structure, keep)` applies the predicate to `top` and to every group's
 items, then drops any group that became empty — preserving each group's `icon`. `flattenNav`
@@ -52029,9 +53042,8 @@ layout explains why that wrapper is deliberately **not** a `<main>`:
 > preserved.
 
 The skip link also has a second-order consequence recorded elsewhere: because activating it
-pushes a hash-only history entry, `TopLoadingBar`'s `popstate` handler is gated on the pathname
-actually changing, or the progress bar would start and hang to its 2500 ms safety timeout every
-time a keyboard user skipped to content (§31.4.22).
+only changes the hash, `TopLoadingBar` starts only for another path, or the progress bar would
+start and hang to its time limit every time a keyboard user skipped to content (§31.4.22).
 
 ---
 

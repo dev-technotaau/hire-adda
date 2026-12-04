@@ -377,7 +377,7 @@ export default function JobApplicationsPage() {
         >
           <div className="space-y-4">
             <div className="flex items-start gap-3">
-              <AlertCircle className="h-5 w-5 shrink-0 text-[var(--warning)]" />
+              <AlertCircle className="text-warning h-5 w-5 shrink-0" />
               <p className="text-sm text-[var(--text-secondary)]">
                 Are you sure you want to reject this application? The candidate will be notified of
                 this decision.

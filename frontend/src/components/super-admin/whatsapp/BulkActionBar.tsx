@@ -184,7 +184,7 @@ export default function BulkActionBar({
           type="button"
           onClick={() => run('resolve')}
           disabled={busy}
-          className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2 py-1 text-[11px] font-medium text-white hover:bg-emerald-700 disabled:opacity-60"
+          className="inline-flex items-center gap-1 rounded-md bg-emerald-700 px-2 py-1 text-[11px] font-medium text-white hover:bg-emerald-800 disabled:opacity-60"
         >
           <CheckCircle2 className="h-3.5 w-3.5" /> Resolve
         </button>

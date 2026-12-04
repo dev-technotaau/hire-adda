@@ -125,7 +125,7 @@ export default function ApiKeysTable() {
       cell: (k) =>
         canManage && k.state === 'ACTIVE' ? (
           <Button variant="ghost" size="sm" tooltip="Revoke" onClick={() => setRevoking(k)}>
-            <Ban className="h-4 w-4 text-[var(--error)]" />
+            <Ban className="text-error h-4 w-4" />
           </Button>
         ) : null,
     },

@@ -3,11 +3,12 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useForm } from 'react-hook-form';
+import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { ArrowLeft, Building2, CheckCircle2, ShieldCheck, Send } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import PageHeader from '@/components/layout/PageHeader';
 import PublicLayout from '@/components/layout/PublicLayout';
 import Breadcrumbs from '@/components/common/Breadcrumbs';
 import Card from '@/components/ui/Card';
@@ -83,11 +84,18 @@ export default function QuoteRequestForm() {
     handleSubmit,
     setValue,
     getValues,
-    watch,
+    control,
     formState: { errors },
   } = useForm<FormInput, unknown, FormValues>({
     resolver: zodResolver(schema),
     defaultValues: { email: user?.email ?? '' },
+  });
+  // The controlled fields' values as subscriptions, never `watch()` while
+  // drawing: React Compiler may keep a `watch()` result from the first draw
+  // (the Assisted Hiring form's roles, 3 Dec 2026)
+  const [phoneValue, employeeRangeValue] = useWatch({
+    control,
+    name: ['phone', 'employeeRange'],
   });
 
   // Pre-fill from the employer's company profile + account, so the sales
@@ -220,8 +228,8 @@ export default function QuoteRequestForm() {
       errors={errors}
       handleSubmit={handleSubmit}
       setValue={setValue}
-      phoneValue={watch('phone') || ''}
-      employeeRangeValue={watch('employeeRange') || ''}
+      phoneValue={phoneValue || ''}
+      employeeRangeValue={employeeRangeValue || ''}
       onSubmit={onSubmit}
       submitting={submitting}
       error={error}
@@ -271,7 +279,7 @@ interface QuoteFormBodyProps {
   handleSubmit: ReturnType<typeof useForm<FormInput, unknown, FormValues>>['handleSubmit'];
   // Phone + company-size fields are wired through controlled components
   // (PhoneInput country-code picker, custom Select) so they need
-  // setValue + a live `watch`'d value rather than the usual `register`
+  // setValue + a live value (useWatch) rather than the usual `register`
   // spread.
   setValue: ReturnType<typeof useForm<FormInput, unknown, FormValues>>['setValue'];
   phoneValue: string;
@@ -315,24 +323,39 @@ function QuoteFormBody({
   const turnstileConfigured = Boolean(process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY);
   const canSubmit = !turnstileConfigured || Boolean(turnstileToken);
   const pricingHref = usePricingHref();
+  const title = 'CV Enterprise — Custom plan';
+  const intro =
+    "For hiring teams needing 1000+ CV access, multi-user seats, bulk download or dedicated support. We'll get back within 24 hours with a tailored offer.";
   return (
-    <div className="mx-auto max-w-3xl px-4 py-10">
-      <Link href={pricingHref} className="text-primary mb-6 inline-flex items-center gap-2 text-sm">
-        <ArrowLeft className="h-4 w-4" /> Back to pricing
-      </Link>
+    // Signed in, it's a dashboard page like the others (full width, the
+    // dashboard's header and trail); a guest keeps the marketing page
+    <div className={isAuthenticated ? 'space-y-6' : 'mx-auto max-w-3xl px-4 py-10'}>
+      {isAuthenticated ? (
+        <PageHeader
+          back={{ href: pricingHref, label: 'Back to pricing' }}
+          title={title}
+          description={intro}
+        />
+      ) : (
+        <>
+          <Link
+            href={pricingHref}
+            className="text-primary mb-6 inline-flex items-center gap-2 text-sm"
+          >
+            <ArrowLeft className="h-4 w-4" /> Back to pricing
+          </Link>
 
-      <div className="flex items-start gap-3">
-        <div className="bg-primary/10 text-primary flex h-12 w-12 items-center justify-center rounded-xl">
-          <Building2 className="h-6 w-6" />
-        </div>
-        <div>
-          <h1 className="text-3xl font-bold text-[var(--text)]">CV Enterprise — Custom plan</h1>
-          <p className="text-sm text-[var(--text-muted)]">
-            For hiring teams needing 1000+ CV access, multi-user seats, bulk download or dedicated
-            support. We&apos;ll get back within 24 hours with a tailored offer.
-          </p>
-        </div>
-      </div>
+          <div className="flex items-start gap-3">
+            <div className="bg-primary/10 text-primary flex h-12 w-12 items-center justify-center rounded-xl">
+              <Building2 className="h-6 w-6" />
+            </div>
+            <div>
+              <h1 className="text-3xl font-bold text-[var(--text)]">{title}</h1>
+              <p className="text-sm text-[var(--text-muted)]">{intro}</p>
+            </div>
+          </div>
+        </>
+      )}
 
       {/* Existing-quotes panel — only shown to authenticated users since the
           backend's /me lookup requires a session. */}
@@ -455,7 +478,7 @@ function QuoteFormBody({
           />
 
           {error && (
-            <p className="text-sm text-[var(--error)]" role="alert">
+            <p className="text-error text-sm" role="alert">
               {error}
             </p>
           )}

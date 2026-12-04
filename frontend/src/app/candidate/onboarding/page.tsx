@@ -1875,7 +1875,7 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
                     setAvatarFile(null);
                     setAvatarPreview(null);
                   }}
-                  className="text-[var(--error)]"
+                  className="text-error"
                   tooltip="Remove photo"
                 >
                   <Trash2 className="mr-1.5 h-4 w-4" />
@@ -2158,7 +2158,7 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
               <CircleCheckBig className="h-5 w-5 text-green-600" />
               <div>
                 <p className="text-sm font-medium text-green-800">Resume data applied!</p>
-                <p className="text-xs text-green-600">
+                <p className="text-xs text-green-700">
                   The extracted data has been pre-filled into your profile. You can customize each
                   field in the upcoming steps.
                 </p>
@@ -2655,7 +2655,7 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
                   <button
                     type="button"
                     onClick={() => removeExperience(i)}
-                    className="cursor-pointer text-[var(--error)] transition-colors hover:text-[var(--error-dark)]"
+                    className="text-error cursor-pointer transition-colors hover:text-[var(--error-dark)]"
                   >
                     <Trash2 className="h-4 w-4" />
                   </button>
@@ -2881,7 +2881,7 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
                   <button
                     type="button"
                     onClick={() => removeEducation(i)}
-                    className="cursor-pointer text-[var(--error)] transition-colors hover:text-[var(--error-dark)]"
+                    className="text-error cursor-pointer transition-colors hover:text-[var(--error-dark)]"
                   >
                     <Trash2 className="h-4 w-4" />
                   </button>
@@ -3155,7 +3155,7 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
                     <button
                       type="button"
                       onClick={() => removeSkillWithProf(i)}
-                      className="cursor-pointer text-[var(--error)] transition-colors hover:text-[var(--error-dark)]"
+                      className="text-error cursor-pointer transition-colors hover:text-[var(--error-dark)]"
                     >
                       <Trash2 className="h-4 w-4" />
                     </button>
@@ -3228,7 +3228,7 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
                     <button
                       type="button"
                       onClick={() => removeITSkill(i)}
-                      className="cursor-pointer text-[var(--error)] transition-colors hover:text-[var(--error-dark)]"
+                      className="text-error cursor-pointer transition-colors hover:text-[var(--error-dark)]"
                     >
                       <Trash2 className="h-4 w-4" />
                     </button>
@@ -3322,7 +3322,7 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
                     <button
                       type="button"
                       onClick={() => removeCertification(i)}
-                      className="cursor-pointer text-[var(--error)] transition-colors hover:text-[var(--error-dark)]"
+                      className="text-error cursor-pointer transition-colors hover:text-[var(--error-dark)]"
                     >
                       <Trash2 className="h-4 w-4" />
                     </button>
@@ -3432,7 +3432,7 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
                     <button
                       type="button"
                       onClick={() => removeCourse(i)}
-                      className="cursor-pointer text-[var(--error)] transition-colors hover:text-[var(--error-dark)]"
+                      className="text-error cursor-pointer transition-colors hover:text-[var(--error-dark)]"
                     >
                       <Trash2 className="h-4 w-4" />
                     </button>
@@ -3507,7 +3507,7 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
                     <button
                       type="button"
                       onClick={() => removeTestScore(i)}
-                      className="cursor-pointer text-[var(--error)] transition-colors hover:text-[var(--error-dark)]"
+                      className="text-error cursor-pointer transition-colors hover:text-[var(--error-dark)]"
                     >
                       <Trash2 className="h-4 w-4" />
                     </button>
@@ -3584,7 +3584,7 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
                     <button
                       type="button"
                       onClick={() => removeAward(i)}
-                      className="cursor-pointer text-[var(--error)] transition-colors hover:text-[var(--error-dark)]"
+                      className="text-error cursor-pointer transition-colors hover:text-[var(--error-dark)]"
                     >
                       <Trash2 className="h-4 w-4" />
                     </button>
@@ -3674,7 +3674,7 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
                     <button
                       type="button"
                       onClick={() => removeLanguage(i)}
-                      className="cursor-pointer text-[var(--error)] transition-colors hover:text-[var(--error-dark)]"
+                      className="text-error cursor-pointer transition-colors hover:text-[var(--error-dark)]"
                     >
                       <Trash2 className="h-4 w-4" />
                     </button>
@@ -3757,7 +3757,7 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
                     <button
                       type="button"
                       onClick={() => removePublication(i)}
-                      className="cursor-pointer text-[var(--error)] transition-colors hover:text-[var(--error-dark)]"
+                      className="text-error cursor-pointer transition-colors hover:text-[var(--error-dark)]"
                     >
                       <Trash2 className="h-4 w-4" />
                     </button>
@@ -3841,7 +3841,7 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
                     <button
                       type="button"
                       onClick={() => removePatent(i)}
-                      className="cursor-pointer text-[var(--error)] transition-colors hover:text-[var(--error-dark)]"
+                      className="text-error cursor-pointer transition-colors hover:text-[var(--error-dark)]"
                     >
                       <Trash2 className="h-4 w-4" />
                     </button>
@@ -3945,7 +3945,7 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
                     <button
                       type="button"
                       onClick={() => removeMembership(i)}
-                      className="cursor-pointer text-[var(--error)] transition-colors hover:text-[var(--error-dark)]"
+                      className="text-error cursor-pointer transition-colors hover:text-[var(--error-dark)]"
                     >
                       <Trash2 className="h-4 w-4" />
                     </button>
@@ -4053,7 +4053,7 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
                     <button
                       type="button"
                       onClick={() => removeVolunteer(i)}
-                      className="cursor-pointer text-[var(--error)] transition-colors hover:text-[var(--error-dark)]"
+                      className="text-error cursor-pointer transition-colors hover:text-[var(--error-dark)]"
                     >
                       <Trash2 className="h-4 w-4" />
                     </button>
@@ -4153,7 +4153,7 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
                     <button
                       type="button"
                       onClick={() => removeReference(i)}
-                      className="cursor-pointer text-[var(--error)] transition-colors hover:text-[var(--error-dark)]"
+                      className="text-error cursor-pointer transition-colors hover:text-[var(--error-dark)]"
                     >
                       <Trash2 className="h-4 w-4" />
                     </button>
@@ -4725,7 +4725,7 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
                   alt="Profile photo"
                   className="h-16 w-16 rounded-full border border-[var(--border)] object-cover"
                 />
-                <span className="text-sm font-medium text-green-600">Photo uploaded</span>
+                <span className="text-sm font-medium text-green-700">Photo uploaded</span>
               </div>
             </div>
           )}
@@ -4766,7 +4766,7 @@ function CandidateOnboardingWizard({ userId }: { userId: string }) {
                         </span>
                       )}
                       {resumeUploaded && (
-                        <span className="text-xs font-medium text-green-600">Uploaded</span>
+                        <span className="text-xs font-medium text-green-700">Uploaded</span>
                       )}
                       {resumeParseApplied && (
                         <span className="text-primary text-xs font-medium">AI data applied</span>

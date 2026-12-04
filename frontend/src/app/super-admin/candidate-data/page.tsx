@@ -119,7 +119,7 @@ export default function CandidateDataPage() {
             <Loader2 className="h-5 w-5 animate-spin" /> Loading…
           </div>
         ) : options.isError || !options.data ? (
-          <div className="rounded-xl border border-[var(--border)] bg-white p-6 text-sm text-[var(--error)]">
+          <div className="text-error rounded-xl border border-[var(--border)] bg-white p-6 text-sm">
             The candidate data desk couldn’t be loaded. Refresh the page to try again.
           </div>
         ) : (
@@ -199,7 +199,7 @@ export default function CandidateDataPage() {
                       <button
                         type="button"
                         onClick={() => toggle(r, false)}
-                        className="text-[var(--text-muted)] hover:text-[var(--text)]"
+                        className="tap-area text-[var(--text-muted)] hover:text-[var(--text)]"
                         aria-label={`Untick ${r.name ?? 'candidate'}`}
                       >
                         <X className="h-3 w-3" />

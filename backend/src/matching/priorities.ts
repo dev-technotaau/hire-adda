@@ -25,6 +25,26 @@ export type MatchPriority = (typeof MATCH_PRIORITIES)[number];
 /** How many a candidate may pick. */
 export const MAX_PRIORITIES = 3;
 
+/**
+ * The benefits that matter to them (28 Nov 2026, D12): not one of the three
+ * they pick, but one more whenever they've marked any in their Preferences.
+ * Jobs offering more of them move up a little; a job that lists none isn't
+ * pushed down for it (most jobs list no benefits).
+ */
+export const BENEFITS_PRIORITY = 'benefits' as const;
+export type RankingPriority = MatchPriority | typeof BENEFITS_PRIORITY;
+const BENEFITS_WEIGHT = 0.6;
+
+/** How much of a candidate's benefits a job offers, 0 (none) to 1 (all) */
+export function benefitsValue(job: JobFeatures, c: CandidateFeatures): number {
+  const wanted = c.preferredBenefits ?? [];
+  if (!wanted.length || !job.benefitKeys?.length) return 0;
+  const offered = new Set(job.benefitKeys);
+  const hits = wanted.filter((key) => offered.has(key)).length;
+  // Half of them is most of the way: a job seldom offers every one
+  return Math.min(1, hits / Math.max(1, Math.min(wanted.length, 4)));
+}
+
 export const PRIORITY_OPTIONS: ReadonlyArray<{ key: MatchPriority; label: string; hint: string }> =
   [
     { key: 'pay', label: 'Better pay', hint: 'Jobs that pay what you expect, or more' },
@@ -112,15 +132,21 @@ export function priorityValue(
 
 /** The points a job's place moves by for a candidate's priorities (its score never). */
 export function priorityBoost(
-  priorities: readonly MatchPriority[],
+  priorities: readonly RankingPriority[],
   job: JobFeatures,
   match: MatchResult,
   c: CandidateFeatures,
   now = Date.now()
 ): number {
   let points = 0;
-  priorities.slice(0, MAX_PRIORITIES).forEach((priority, i) => {
-    points += PRIORITY_POINTS * PRIORITY_WEIGHTS[i] * priorityValue(priority, job, match, c, now);
-  });
+  priorities
+    .filter((p): p is MatchPriority => p !== BENEFITS_PRIORITY)
+    .slice(0, MAX_PRIORITIES)
+    .forEach((priority, i) => {
+      points += PRIORITY_POINTS * PRIORITY_WEIGHTS[i] * priorityValue(priority, job, match, c, now);
+    });
+  if (priorities.includes(BENEFITS_PRIORITY)) {
+    points += PRIORITY_POINTS * BENEFITS_WEIGHT * benefitsValue(job, c);
+  }
   return points;
 }

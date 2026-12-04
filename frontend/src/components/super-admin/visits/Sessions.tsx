@@ -233,7 +233,7 @@ function Timeline({ id, onClose }: { id: string; onClose: () => void }) {
           <Loader2 className="h-5 w-5 animate-spin" /> Loading the visit…
         </div>
       ) : visit.isError || !visit.data ? (
-        <p className="py-6 text-sm text-[var(--error)]">This visit couldn’t be loaded.</p>
+        <p className="text-error py-6 text-sm">This visit couldn’t be loaded.</p>
       ) : (
         <TimelineBody v={visit.data} />
       )}

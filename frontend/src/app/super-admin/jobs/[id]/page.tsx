@@ -11,7 +11,6 @@ import {
   Share2,
   Users,
   Clock,
-  CheckCircle,
   Flag,
   Trash2,
   Building2,
@@ -85,6 +84,8 @@ import JobReviewNote from '@/components/admin/JobReviewNote';
 import ApplicationResumeButtons from '@/components/super-admin/ApplicationResumeButtons';
 import JobDetailsCard from '@/components/super-admin/details/JobDetailsCard';
 import JobSharesPanel from '@/components/super-admin/job-shares/JobSharesPanel';
+import JobBenefitsSection from '@/components/benefits/JobBenefitsSection';
+import { htmlHasWords } from '@/lib/html-words';
 
 type BadgeVariant = 'success' | 'warning' | 'error' | 'info' | 'neutral';
 type TabKey = 'overview' | 'requirements' | 'applications' | 'activity';
@@ -408,7 +409,7 @@ export default function SuperAdminJobDetailPage() {
                   </span>
                 )}
                 {job.salaryNegotiable && (
-                  <span className="ml-2 text-xs text-[var(--success)]">Negotiable</span>
+                  <span className="text-success ml-2 text-xs">Negotiable</span>
                 )}
               </p>
             )}
@@ -442,7 +443,7 @@ export default function SuperAdminJobDetailPage() {
                 size="sm"
                 leftIcon={<Flag className="h-4 w-4" />}
                 onClick={() => setShowFlagModal(true)}
-                className="text-[var(--warning)]"
+                className="text-warning"
                 tooltip="Flag for review"
               >
                 Flag
@@ -564,7 +565,7 @@ export default function SuperAdminJobDetailPage() {
         >
           <div className="space-y-4">
             <div className="flex items-start gap-3">
-              <Flag className="h-5 w-5 shrink-0 text-[var(--warning)]" />
+              <Flag className="text-warning h-5 w-5 shrink-0" />
               <p className="text-sm text-[var(--text-secondary)]">
                 Flag <span className="font-medium text-[var(--text)]">{job.title}</span> for review.
                 Provide a reason below.
@@ -628,6 +629,19 @@ function OverviewTab({ job }: { job: Job }) {
   return (
     <div className="grid gap-6 lg:grid-cols-3">
       <div className="space-y-6 lg:col-span-2">
+        {/* Job Summary (28 Nov 2026): first, in plain words. The fields of 28
+            Nov 2026 show for staff even when empty, as Not provided */}
+        <Card>
+          <h2 className="mb-3 text-base font-semibold text-[var(--text)]">Job Summary</h2>
+          {job.summary?.trim() ? (
+            <p className="text-sm whitespace-pre-line text-[var(--text-secondary)]">
+              {job.summary}
+            </p>
+          ) : (
+            <NotProvided />
+          )}
+        </Card>
+
         {/* Description */}
         {job.description && (
           <Card>
@@ -652,6 +666,33 @@ function OverviewTab({ job }: { job: Job }) {
           </Card>
         )}
 
+        {/* Key Technical Skills and Preferred Skills in words (28 Nov 2026) */}
+        <Card>
+          <h2 className="mb-3 text-base font-semibold text-[var(--text)]">Key Technical Skills</h2>
+          {htmlHasWords(job.keyTechnicalSkills) ? (
+            <div
+              className="prose prose-sm max-w-none text-sm text-[var(--text-secondary)]"
+              dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(job.keyTechnicalSkills ?? '') }}
+            />
+          ) : (
+            <NotProvided />
+          )}
+        </Card>
+
+        <Card>
+          <h2 className="mb-3 text-base font-semibold text-[var(--text)]">Preferred Skills</h2>
+          {htmlHasWords(job.preferredSkillsText) ? (
+            <div
+              className="prose prose-sm max-w-none text-sm text-[var(--text-secondary)]"
+              dangerouslySetInnerHTML={{
+                __html: DOMPurify.sanitize(job.preferredSkillsText ?? ''),
+              }}
+            />
+          ) : (
+            <NotProvided />
+          )}
+        </Card>
+
         {/* Requirements */}
         {job.requirements && (
           <Card>
@@ -663,21 +704,23 @@ function OverviewTab({ job }: { job: Job }) {
           </Card>
         )}
 
-        {/* Benefits */}
-        {job.benefits && (
-          <Card>
-            <h2 className="mb-3 text-base font-semibold text-[var(--text)]">Benefits</h2>
-            <div
-              className="prose prose-sm max-w-none text-sm text-[var(--text-secondary)]"
-              dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(job.benefits) }}
-            />
-            {job.relocationAssistance && (
-              <p className="mt-3 flex items-center gap-1 text-sm text-[var(--success)]">
-                <CheckCircle className="h-4 w-4" /> Relocation assistance available
-              </p>
-            )}
-          </Card>
-        )}
+        {/* Benefits & perks: the job's own, then "Also at {Company}" (never on a
+            confidential or client job), then its text (28 Nov 2026) */}
+        <Card>
+          <h2 className="mb-3 text-base font-semibold text-[var(--text)]">Benefits & perks</h2>
+          <JobBenefitsSection
+            title={null}
+            job={job}
+            extraHtml={job.benefits ? DOMPurify.sanitize(job.benefits) : null}
+            companyName={job.company?.companyName}
+            companyHref={
+              job.company?.slug && job.company.publicSearchable !== false
+                ? `/companies/${job.company.slug}?tab=benefits`
+                : null
+            }
+            empty={<NotProvided />}
+          />
+        </Card>
 
         {/* Interview Process */}
         {job.interviewProcess && (
@@ -788,7 +831,12 @@ function OverviewTab({ job }: { job: Job }) {
               label="Openings"
               value={job.numberOfOpenings != null ? String(job.numberOfOpenings) : null}
             />
-            <InfoRow label="Industry" value={job.industry} />
+            <InfoRow label="Role" value={job.role} />
+            <InfoRow label="Industry Type" value={job.industry} />
+            <InfoRow
+              label="Employment Type"
+              value={job.type ? JOB_TYPE_LABELS[job.type] || job.type : null}
+            />
             <InfoRow label="Department" value={job.department} />
             <InfoRow
               label="Functional Area"
@@ -963,10 +1011,10 @@ function OverviewTab({ job }: { job: Job }) {
           </Card>
         )}
 
-        {/* Nice-to-Have Skills */}
+        {/* Preferred Skills (the chips) */}
         {(job.niceToHaveSkills?.length ?? 0) > 0 && (
           <Card>
-            <h2 className="mb-3 text-base font-semibold text-[var(--text)]">Nice-to-Have Skills</h2>
+            <h2 className="mb-3 text-base font-semibold text-[var(--text)]">Preferred Skills</h2>
             <div className="flex flex-wrap gap-1.5">
               {job.niceToHaveSkills.map((skill) => (
                 <Tag key={skill} label={skill} size="sm" />
@@ -996,18 +1044,6 @@ function OverviewTab({ job }: { job: Job }) {
             <div className="flex flex-wrap gap-1.5">
               {job.languagesRequired.map((lang) => (
                 <Tag key={jobLanguageName(lang)} label={jobLanguageName(lang)} size="sm" />
-              ))}
-            </div>
-          </Card>
-        )}
-
-        {/* Job Perks */}
-        {(job.jobPerks?.length ?? 0) > 0 && (
-          <Card>
-            <h2 className="mb-3 text-base font-semibold text-[var(--text)]">Job Perks</h2>
-            <div className="flex flex-wrap gap-1.5">
-              {job.jobPerks.map((perk) => (
-                <Tag key={perk} label={perk} size="sm" variant="primary" />
               ))}
             </div>
           </Card>
@@ -1372,7 +1408,7 @@ function InfoRow({
         <span
           className={`text-right ${
             valueColor === 'success'
-              ? 'text-[var(--success)]'
+              ? 'text-success'
               : valueColor === 'error'
                 ? 'text-error'
                 : 'text-[var(--text)]'
@@ -1385,4 +1421,9 @@ function InfoRow({
       )}
     </div>
   );
+}
+
+/** An empty section's body, as InfoRow says an empty value (staff see every field) */
+function NotProvided() {
+  return <p className="text-sm text-[var(--text-muted)] italic">Not provided</p>;
 }

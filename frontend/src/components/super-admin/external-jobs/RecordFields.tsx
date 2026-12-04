@@ -14,6 +14,7 @@ import {
 import type { EditableField } from '@/types/external-jobs';
 import { inputCls, textareaCls } from './ui';
 import DatePicker from '@/components/ui/DatePicker';
+import { benefitName, cleanBenefitItems, foldLegacyBenefits } from '@/lib/benefits-catalog';
 
 /**
  * The fields a person may edit on an external record (backend
@@ -33,7 +34,9 @@ type FieldKind =
   /** Several of a fixed set (chips) */
   | 'enumlist'
   /** Years, comma-separated */
-  | 'years';
+  | 'years'
+  /** What the job offers: names, comma-separated (catalogue items by their spelling) */
+  | 'benefits';
 
 export const FIELD_SPECS: Record<
   EditableField,
@@ -76,6 +79,11 @@ export const FIELD_SPECS: Record<
   walkInEndDate: { label: 'Walk-in until', kind: 'date' },
   walkInTime: { label: 'Walk-in time', kind: 'text' },
   walkInVenue: { label: 'Walk-in venue', kind: 'text' },
+  role: { label: 'Role', kind: 'text' },
+  summary: { label: 'Job summary', kind: 'longtext' },
+  keyTechnicalSkills: { label: 'Key technical skills (HTML)', kind: 'longtext' },
+  preferredSkillsText: { label: 'Preferred skills, in words (HTML)', kind: 'longtext' },
+  benefitItems: { label: 'What it offers', kind: 'benefits' },
 };
 
 /** Walk-in days are dates, not deadlines: midnight UTC, as the description's reading stores them. */
@@ -85,6 +93,9 @@ const DAY_FIELDS = new Set<EditableField>(['walkInStartDate', 'walkInEndDate']);
 export function fieldText(field: EditableField, value: unknown): string {
   if (value === null || value === undefined) return '';
   const kind = FIELD_SPECS[field].kind;
+  if (kind === 'benefits') {
+    return Array.isArray(value) ? cleanBenefitItems(value).map(benefitName).join(', ') : '';
+  }
   if (kind === 'list' || kind === 'enumlist' || kind === 'years') {
     return Array.isArray(value) ? value.join(', ') : String(value);
   }
@@ -99,7 +110,9 @@ export function fieldValue(field: EditableField, text: string): unknown {
   const t = text.trim();
   // A list or date a person emptied is cleared (only changed fields are sent).
   if (t === '') {
-    if (kind === 'list' || kind === 'enumlist' || kind === 'years') return [];
+    if (kind === 'list' || kind === 'enumlist' || kind === 'years' || kind === 'benefits') {
+      return [];
+    }
     if (kind === 'date') return null;
     return undefined;
   }
@@ -115,6 +128,13 @@ export function fieldValue(field: EditableField, text: string): unknown {
         .split(/[\n,\s]+/)
         .map((s) => Number(s.trim()))
         .filter((y) => Number.isInteger(y) && y >= 1990 && y <= 2100);
+    case 'benefits':
+      // Each name a catalogue item by its spelling, else the company's own
+      return foldLegacyBenefits(
+        t.split(/[\n,]+/).map((s) => s.trim()),
+        null,
+        { forJob: true },
+      );
     case 'bool':
       return t === 'yes';
     case 'int': {
@@ -212,11 +232,18 @@ export function FieldInput({
       );
     case 'list':
     case 'years':
+    case 'benefits':
       return (
         <input
           className={inputCls}
           disabled={disabled}
-          placeholder={spec.kind === 'years' ? 'e.g. 2025, 2026' : 'Comma-separated'}
+          placeholder={
+            spec.kind === 'years'
+              ? 'e.g. 2025, 2026'
+              : spec.kind === 'benefits'
+                ? 'e.g. Health insurance, PF, Cab pick-up and drop'
+                : 'Comma-separated'
+          }
           inputMode={spec.kind === 'years' ? 'numeric' : undefined}
           value={text}
           onChange={(e) => onChange(e.target.value)}

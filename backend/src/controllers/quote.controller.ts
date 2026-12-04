@@ -175,6 +175,22 @@ export const submitAssistedHiringQuote = async (
   }
 };
 
+/**
+ * How many candidates a role usually gets, for the Assisted Hiring quote form
+ * (30 Nov 2026). Public as the form is: only the settings' numbers.
+ */
+export const assistedHiringProfileRule = async (
+  _req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    success(res, await QuoteService.assistedHiringProfileRule(), 'Candidates per role');
+  } catch (err) {
+    next(err);
+  }
+};
+
 export const listMyQuotes = async (
   req: Request<unknown, unknown, unknown, { kind?: QuoteKind }>,
   res: Response,

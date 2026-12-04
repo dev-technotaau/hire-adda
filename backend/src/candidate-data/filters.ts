@@ -22,6 +22,7 @@ import {
   WorkStatus,
 } from '@prisma/client';
 import { z } from 'zod';
+import { placeNamesOf, placeStatesOf } from '../services/places/db';
 
 /** The most candidates one search page shows. */
 export const MAX_PAGE_SIZE = 100;
@@ -252,14 +253,26 @@ export function candidateWhere(
     and.push(f.skillMatch === 'all' ? { AND: each } : { OR: each });
   }
 
-  if (f.locations?.length) {
+  // A place as typed, and any town within it (services/places): "Maharashtra"
+  // finds Pune's people, "Gurgaon" Gurugram's. India narrows nothing.
+  if (f.locations?.length && !f.locations.some((place) => placeNamesOf(place, 1) === null)) {
     and.push({
-      OR: f.locations.flatMap((place): Prisma.CandidateProfileWhereInput[] => [
-        { city: has(place) },
-        { state: has(place) },
-        { currentLocation: has(place) },
-        ...(f.alsoPreferred ? [{ preferredLocations: { hasSome: spellings(place) } }] : []),
-      ]),
+      OR: f.locations.flatMap((place): Prisma.CandidateProfileWhereInput[] => {
+        const names = placeNamesOf(place, 300) ?? [];
+        return [
+          { city: has(place) },
+          { state: has(place) },
+          { currentLocation: has(place) },
+          ...(names.length > 0 ? [{ city: { in: names, mode: 'insensitive' as const } }] : []),
+          ...placeStatesOf(place).map((state) => ({
+            state: { equals: state, mode: 'insensitive' as const },
+          })),
+          ...names.slice(0, 30).map((name) => ({ currentLocation: has(name) })),
+          ...(f.alsoPreferred
+            ? [{ preferredLocations: { hasSome: [...spellings(place), ...names.slice(0, 300)] } }]
+            : []),
+        ];
+      }),
     });
   }
 

@@ -227,7 +227,7 @@ export function TriagePanel({
                     type="button"
                     aria-label={`Remove tag ${t}`}
                     onClick={() => triage.mutate({ tags: tags.filter((x) => x !== t) })}
-                    className="hover:text-[var(--error)]"
+                    className="tap-area hover:text-error"
                   >
                     ×
                   </button>
@@ -334,15 +334,11 @@ export function SlaPanel({ ticket }: { ticket: SupportTicket }) {
         </Row>
         <Row label="First reply sent">
           {ticket.firstResponseAt ? formatDate(ticket.firstResponseAt, 'MMM dd, HH:mm') : 'Not yet'}
-          {ticket.firstResponseBreachedAt && (
-            <span className="ml-1 text-[var(--error)]">(late)</span>
-          )}
+          {ticket.firstResponseBreachedAt && <span className="text-error ml-1">(late)</span>}
         </Row>
         <Row label="Resolution due">
           {ticket.resolutionDueAt ? formatDate(ticket.resolutionDueAt, 'MMM dd, HH:mm') : '—'}
-          {ticket.resolutionBreachedAt && (
-            <span className="ml-1 text-[var(--error)]">(missed)</span>
-          )}
+          {ticket.resolutionBreachedAt && <span className="text-error ml-1">(missed)</span>}
         </Row>
         {!!ticket.reopenCount && <Row label="Reopened">{ticket.reopenCount}×</Row>}
         {!!ticket.autoReplyCount && <Row label="Auto-replies">{ticket.autoReplyCount}</Row>}
@@ -352,9 +348,9 @@ export function SlaPanel({ ticket }: { ticket: SupportTicket }) {
 }
 
 const RATING = {
-  SATISFIED: { label: 'Satisfied', icon: ThumbsUp, tone: 'text-[var(--success)]' },
-  NEUTRAL: { label: 'Neutral', icon: Minus, tone: 'text-[var(--warning)]' },
-  NOT_SATISFIED: { label: 'Not satisfied', icon: ThumbsDown, tone: 'text-[var(--error)]' },
+  SATISFIED: { label: 'Satisfied', icon: ThumbsUp, tone: 'text-success' },
+  NEUTRAL: { label: 'Neutral', icon: Minus, tone: 'text-warning' },
+  NOT_SATISFIED: { label: 'Not satisfied', icon: ThumbsDown, tone: 'text-error' },
 } as const;
 
 /** The review and where the survey stands. */
@@ -562,7 +558,7 @@ export function MoreActionsPanel({
             <Button
               size="sm"
               variant="outline"
-              className="w-full justify-center text-[var(--error)]"
+              className="text-error w-full justify-center"
               leftIcon={<Ban className="h-4 w-4" />}
               isLoading={spam.isPending}
               onClick={async () => {

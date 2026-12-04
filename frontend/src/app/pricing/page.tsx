@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import PublicLayout from '@/components/layout/PublicLayout';
 import PricingSections, { ALL_PRICING_SECTIONS } from '@/components/billing/PricingSections';
+import { PREMIUM_COMPARISON_ID } from '@/components/billing/candidate-premium/catalog';
 import PageFaqSection from '@/components/support/PageFaqSection';
 import AuthSupportFooter from '@/components/support/AuthSupportFooter';
 import Breadcrumbs from '@/components/common/Breadcrumbs';
@@ -168,7 +169,7 @@ export default async function PricingPage({
           comparisonLinks={{
             EMPLOYER_JOB_POST: '/pricing/employer#employer-compare-jobs',
             EMPLOYER_CV_DATABASE: '/pricing/employer#employer-compare-cv',
-            CANDIDATE_PREMIUM: '/pricing/candidate#premium-compare',
+            CANDIDATE_PREMIUM: `/pricing/candidate#${PREMIUM_COMPARISON_ID}`,
           }}
         />
 

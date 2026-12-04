@@ -98,7 +98,7 @@ export default function LanguagesSection({ form, updateField }: ProfileSectionPr
                 <Tooltip content="Remove this language">
                   <button
                     onClick={() => removeLanguage(i)}
-                    className={`cursor-pointer text-[var(--error)] hover:text-[var(--error-dark)] ${i === 0 ? 'mt-6' : ''}`}
+                    className={`text-error cursor-pointer hover:text-[var(--error-dark)] ${i === 0 ? 'mt-6' : ''}`}
                   >
                     <Trash2 className="h-4 w-4" />
                   </button>

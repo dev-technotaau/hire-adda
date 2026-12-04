@@ -1,6 +1,7 @@
 import api from '@/lib/api';
 import type {
   EngineInsights,
+  PlaceInsights,
   SearchInsightsLists,
   SearchInsightsQuery,
   SearchInsightsSummary,
@@ -41,6 +42,14 @@ export const searchInsightsService = {
   /** When, how and with what people search, against the period before */
   async patterns(q: SearchInsightsQuery): Promise<SearchPatterns> {
     const { data } = await api.get<Envelope<SearchPatterns>>(`${BASE}/patterns`, {
+      params: params(q),
+    });
+    return data.data;
+  },
+
+  /** How well the place search reads places: precision, unplaced addresses, box entries */
+  async places(q: SearchInsightsQuery): Promise<PlaceInsights> {
+    const { data } = await api.get<Envelope<PlaceInsights>>(`${BASE}/places`, {
       params: params(q),
     });
     return data.data;

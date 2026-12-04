@@ -361,6 +361,7 @@ export const FORM_LABELS: Record<string, string> = {
   newsletter: 'Newsletter',
   vendor_enquiry: 'Vendor enquiry',
   report: 'Report',
+  community_report: 'Community post report',
   review: 'Company review',
   callback_request: 'Call-back request',
   vendor_lead: 'Lead to a vendor',

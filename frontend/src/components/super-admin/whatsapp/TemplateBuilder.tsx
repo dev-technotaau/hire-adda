@@ -2097,7 +2097,7 @@ export default function TemplateBuilder({ onClose, template, cloneFrom }: Templa
                               <p className="truncate text-sm font-medium text-[var(--text)]">
                                 {headerFileName}
                               </p>
-                              <p className="text-[11px] text-emerald-600">
+                              <p className="text-[11px] text-emerald-700">
                                 Sample uploaded to Meta
                               </p>
                             </div>
@@ -2395,7 +2395,7 @@ export default function TemplateBuilder({ onClose, template, cloneFrom }: Templa
                                   <button
                                     type="button"
                                     onClick={() => removeCardButtonSlot(bi)}
-                                    className="text-[var(--text-muted)] hover:text-red-600"
+                                    className="tap-area text-[var(--text-muted)] hover:text-red-600"
                                     aria-label={`Remove card button ${bi + 1}`}
                                   >
                                     <X className="h-3 w-3" />
@@ -2528,7 +2528,7 @@ export default function TemplateBuilder({ onClose, template, cloneFrom }: Templa
                                 <p className="truncate text-xs font-medium text-[var(--text)]">
                                   {card.fileName}
                                 </p>
-                                <p className="text-[10px] text-emerald-600">
+                                <p className="text-[10px] text-emerald-700">
                                   Sample uploaded to Meta
                                 </p>
                               </div>

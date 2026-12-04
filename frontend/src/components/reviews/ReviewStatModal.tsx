@@ -158,7 +158,7 @@ function IndustryContent({ stats }: { stats: ReviewStatsResponse }) {
       </div>
       <p className="text-sm text-[var(--text-secondary)]">
         This company is{' '}
-        <strong className={diff > 0 ? 'text-emerald-600' : diff < 0 ? 'text-rose-600' : ''}>
+        <strong className={diff > 0 ? 'text-emerald-700' : diff < 0 ? 'text-rose-600' : ''}>
           {Math.abs(diff).toFixed(1)} {diff >= 0 ? 'higher' : 'lower'}
         </strong>{' '}
         than the {stats.industry.name ?? 'industry'} average.

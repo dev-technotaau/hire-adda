@@ -4,7 +4,6 @@ import { useCallback, useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import {
-  ArrowLeft,
   User as UserIcon,
   Receipt,
   Repeat,
@@ -14,6 +13,7 @@ import {
   Gift,
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import PageHeader from '@/components/layout/PageHeader';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Spinner from '@/components/ui/Spinner';
@@ -197,7 +197,7 @@ export default function SuperAdminUserBillingPage() {
         requiredRole={['ADMIN', 'SUPER_ADMIN']}
         requiredPermission="billing.orders.view"
       >
-        <div className="mx-auto max-w-5xl space-y-4 px-4 py-8">
+        <div className="space-y-6">
           <BillingNav active="users" />
           <Card padding="lg">
             <p className="text-sm text-red-600">{error ?? 'User not found.'}</p>
@@ -226,36 +226,35 @@ export default function SuperAdminUserBillingPage() {
       requiredRole={['ADMIN', 'SUPER_ADMIN']}
       requiredPermission="billing.orders.view"
     >
-      <div className="mx-auto max-w-6xl space-y-6 px-4 py-8 sm:px-6">
+      <div className="space-y-6">
         <BillingNav active="users" />
 
-        <Link
-          href="/super-admin/billing/users"
-          className="inline-flex items-center gap-1.5 text-sm text-[var(--text-secondary)] hover:text-[var(--text)]"
-        >
-          <ArrowLeft size={14} /> User lookup
-        </Link>
-
-        <header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-          <div>
-            <div className="flex flex-wrap items-center gap-3">
-              <h1 className="text-2xl font-bold text-[var(--text)] sm:text-3xl">
-                <UserIcon className="mr-2 inline" size={24} />
-                {userName || data.user.email}
-              </h1>
+        <PageHeader
+          variant="admin"
+          icon={UserIcon}
+          back={{ href: '/super-admin/billing/users', label: 'User lookup' }}
+          title={<>{userName || data.user.email}</>}
+          badge={
+            <>
               <StatusBadge status={data.user.role} pretty />
               <AuditHistoryLink kind="person" id={id} />
               {data.user.isSuspended ? <StatusBadge status="SUSPENDED" tone="danger" /> : null}
               {!data.user.isActive ? <StatusBadge status="INACTIVE" tone="neutral" /> : null}
-            </div>
-            <p className="mt-1 text-sm text-[var(--text-secondary)]">
+            </>
+          }
+          description={
+            <>
               {data.user.email} · Joined {new Date(data.user.createdAt).toLocaleDateString('en-IN')}
-            </p>
-          </div>
-          <Button variant="primary" onClick={() => setGrantOpen(true)}>
-            <Gift size={14} /> Grant plan manually
-          </Button>
-        </header>
+            </>
+          }
+          actions={
+            <>
+              <Button variant="primary" onClick={() => setGrantOpen(true)}>
+                <Gift size={14} /> Grant plan manually
+              </Button>
+            </>
+          }
+        />
 
         {actionMsg ? (
           <div className="rounded-lg border-l-4 border-blue-500 bg-blue-50 p-3 text-sm text-blue-900 dark:bg-blue-900/20 dark:text-blue-200">
@@ -587,7 +586,7 @@ function GrantPlanModal({
 
         <label className="block">
           <span className="mb-1 block text-xs font-medium tracking-wide text-[var(--text-secondary)] uppercase">
-            Notes (audit trail) <span className="text-red-500">*</span>
+            Notes (audit trail) <span className="text-error">*</span>
           </span>
           <textarea
             rows={3}

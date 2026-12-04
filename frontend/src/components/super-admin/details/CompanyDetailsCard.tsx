@@ -19,6 +19,7 @@ import DetailsCard, {
   detailYesNo,
   type DetailGroup,
 } from './DetailsCard';
+import { benefitName, benefitSections, companyBenefitItems } from '@/lib/benefits-catalog';
 
 const ORIGIN_LABELS: Record<string, string> = {
   NATIVE: 'Registered employer',
@@ -48,10 +49,15 @@ const linkClass = 'text-primary hover:underline';
  */
 export default function CompanyDetailsCard({ profile }: { profile: CompanyProfile }) {
   const social = profile.socialLinks ?? {};
-  const perks = (profile.structuredPerks ?? [])
-    .filter((p) => p && (p.perks?.length ?? 0) > 0)
-    .map((p) => `${p.category}: ${p.perks.join(', ')}`)
-    .join('\n');
+  // What the company offers (28 Nov 2026), by group: its catalogue list, else
+  // its old chips and perks by category folded in (lib/benefits-catalog.ts)
+  const offerRows = benefitSections(companyBenefitItems(profile)).map(({ group, items }) => ({
+    label: group.label,
+    value: items
+      .map((item) => (item.note ? `${benefitName(item)} (${item.note})` : benefitName(item)))
+      .join(', '),
+    wide: true,
+  }));
   const otherLocations = profile.locations?.length
     ? profile.locations
     : (profile.additionalLocations ?? []);
@@ -188,8 +194,11 @@ export default function CompanyDetailsCard({ profile }: { profile: CompanyProfil
           wide: true,
         },
         { label: 'CSR initiatives', value: profile.csrInitiatives, wide: true },
-        { label: 'Perks by category', value: perks || null, wide: true },
       ],
+    },
+    {
+      title: 'What they offer',
+      rows: offerRows.length ? offerRows : [{ label: 'Benefits & perks', value: null, wide: true }],
     },
   ];
 

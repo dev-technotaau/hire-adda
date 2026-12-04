@@ -38,6 +38,8 @@ export const LARGER_JSON_BODIES: ReadonlyArray<{
       '/api/v1/candidates/me', // a candidate's profile (~14 KB) and job alerts
       '/api/v1/saved-candidates', // saving or removing up to 500 candidates (~19 KB)
       '/api/v1/super-admin/curated-listings', // reordering (~42 KB)
+      // Career content: up to 500 approved or archived at once, or a long one (~20 KB)
+      '/api/v1/super-admin/career-stage',
       '/api/v1/reports', // report filters (~16 KB)
       '/api/v1/external-jobs/bot/opt-out', // an employer's opt-out form (~18 KB)
       '/api/v1/auth/me/ui-preferences', // (~13 KB)
@@ -57,7 +59,6 @@ export const LARGER_JSON_BODIES: ReadonlyArray<{
       '/api/v1/assisted-hiring', // a requirement and messages (~84 KB)
       '/api/v1/super-admin/assisted-hiring', // requests, profiles, deliveries, notes (~72 KB)
       '/api/v1/admin/locks', // a batch of record locks (~76 KB)
-      '/api/v1/employers/me', // the company profile (~105 KB)
     ],
   },
   {
@@ -65,6 +66,7 @@ export const LARGER_JSON_BODIES: ReadonlyArray<{
     sessionOnly: true,
     paths: [
       '/api/v1/employer', // team invites (~162 KB) and ATS connections (~15 KB)
+      '/api/v1/employers/me', // the company profile, with its benefits (~195 KB)
       // Bulk actions on up to 1,000 users (~39 KB); new users and their profiles (~198 KB)
       '/api/v1/super-admin/users',
       '/api/v1/super-admin/admins', // new admins (~198 KB)
@@ -86,10 +88,14 @@ export const LARGER_JSON_BODIES: ReadonlyArray<{
     ],
   },
   {
-    // Template groups (500 ids added and 500 removed), templates, Flow JSON, bot
-    // flows, canned replies, automations and settings
     limit: '4mb',
     sessionOnly: true,
-    paths: ['/api/v1/super-admin/whatsapp'],
+    paths: [
+      // Template groups (500 ids added and 500 removed), templates, Flow JSON, bot
+      // flows, canned replies, automations and settings
+      '/api/v1/super-admin/whatsapp',
+      // Community posts: 20 roles of rich text each (~2.3 MB), and Bulk Post's text
+      '/api/v1/super-admin/community',
+    ],
   },
 ];

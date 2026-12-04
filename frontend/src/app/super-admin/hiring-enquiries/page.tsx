@@ -65,8 +65,8 @@ const SORTS = [
 ];
 
 function scoreTone(score: number) {
-  if (score >= 60) return 'text-[var(--success)] bg-[var(--success-light)]';
-  if (score >= 35) return 'text-[var(--warning)] bg-[var(--warning-light)]';
+  if (score >= 60) return 'text-success bg-[var(--success-light)]';
+  if (score >= 35) return 'text-warning bg-[var(--warning-light)]';
   return 'text-[var(--text-muted)] bg-[var(--bg-secondary)]';
 }
 
@@ -160,7 +160,7 @@ export default function HiringEnquiriesPage() {
         <>
           <span className="text-primary font-mono text-xs font-medium">{e.enquiryNumber}</span>
           {e.status === 'NEW' && isOverdue(e.firstContactDueAt) && (
-            <span className="ml-1 rounded-full bg-[var(--error-light)] px-1.5 py-0.5 text-[10px] text-[var(--error)]">
+            <span className="text-error ml-1 rounded-full bg-[var(--error-light)] px-1.5 py-0.5 text-[10px]">
               late
             </span>
           )}
@@ -261,7 +261,7 @@ export default function HiringEnquiriesPage() {
       cellClassName: (e) =>
         cn(
           'px-3 py-3 whitespace-nowrap',
-          isOverdue(e.followUpAt) ? 'text-[var(--error)]' : 'text-[var(--text-muted)]',
+          isOverdue(e.followUpAt) ? 'text-error' : 'text-[var(--text-muted)]',
         ),
       cell: (e) => (e.followUpAt ? formatRelativeDate(e.followUpAt) : '—'),
     },
@@ -289,25 +289,25 @@ export default function HiringEnquiriesPage() {
       label: 'Unassigned',
       value: stats?.unassigned ?? 0,
       icon: UserX,
-      tone: 'bg-[var(--warning-light)] text-[var(--warning)]',
+      tone: 'bg-[var(--warning-light)] text-warning',
     },
     {
       label: 'Not contacted in time',
       value: stats?.overdueFirstContact ?? 0,
       icon: AlarmClock,
-      tone: 'bg-[var(--error-light)] text-[var(--error)]',
+      tone: 'bg-[var(--error-light)] text-error',
     },
     {
       label: 'Follow-ups due',
       value: stats?.dueFollowUps ?? 0,
       icon: Clock,
-      tone: 'bg-[var(--info-light)] text-[var(--info)]',
+      tone: 'bg-[var(--info-light)] text-info',
     },
     {
       label: 'Win rate',
       value: stats?.winRate != null ? `${stats.winRate}%` : '--',
       icon: Trophy,
-      tone: 'bg-[var(--success-light)] text-[var(--success)]',
+      tone: 'bg-[var(--success-light)] text-success',
     },
     {
       label: 'Avg first contact',

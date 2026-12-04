@@ -77,6 +77,18 @@ export const ROUTE_EXEMPTIONS: Record<string, Record<string, string>> = {
       "The candidate's own ranking priorities: the order of their own lists, never a score",
     'POST /employer/job-coach': 'Scores a job still being written for the coach; saves nothing',
   },
+  'public-community.routes.ts': {
+    'POST /live': "Reads posts' counts and what this browser chose; saves nothing",
+    'POST /actions/:id/reaction': "A visitor's Useful or Not useful, with no account",
+    'POST /actions/:id/vote': "A visitor's vote in a poll, with no account",
+    'POST /actions/:id/contact': "Shows a visitor a post's contact details, and counts it",
+    'POST /actions/:id/share': "Counts a visitor's shared link, with no account",
+    'POST /actions/:id/report':
+      "A visitor's report of a post, with no account; what staff do about it is audited",
+    'POST /opened': 'Counts a shared link being opened',
+    'POST /feedback': 'An answer to "How useful is this feed?", with nothing about the visitor',
+    'POST /events': 'Counts views and clicks on community posts',
+  },
   'report.routes.ts': {
     'POST /preview': "Previews a report's first rows; generating the report is audited",
   },
@@ -88,6 +100,35 @@ export const ROUTE_EXEMPTIONS: Record<string, Record<string, string>> = {
   },
   'super-admin-assisted-hiring.routes.ts': {
     'POST /:id/deliver/preview': 'Previews the delivery email; sending it is audited',
+  },
+  'super-admin-community.routes.ts': {
+    'POST /posts/preview': 'Draws a community post still being written; saves nothing',
+    'POST /posts/check': 'Checks a community post still being written; saves nothing',
+    'POST /smart-fill': 'Reads a pasted message for the community post form; saves nothing',
+    'PUT /posts/:id/autosave':
+      'Keeps a draft, or the unsaved edits to another post, while someone types; visitors never see them, and saving, updating and publishing are audited',
+    'POST /schedule/plan':
+      'Works out times for several posts to show before scheduling them; saves nothing',
+    'POST /media/uploads':
+      'Gets an address to send a video, audio clip or file to; the upload itself is audited once it has been sent',
+    'POST /batches': 'Starts an empty Bulk Post batch; posting one is audited',
+    'PATCH /batches/:id': 'Renames a Bulk Post batch; visitors never see its name',
+    'POST /batches/:id/files': 'Reads a file for a Bulk Post batch; nothing is posted yet',
+    'POST /batches/:id/text': 'Adds pasted text to a Bulk Post batch; nothing is posted yet',
+    'PATCH /batches/:id/pictures':
+      'Adds or removes a Bulk Post batch’s pictures; each upload is audited, and nothing is posted yet',
+    'PUT /batches/:id/sources/:sourceId/setup':
+      'Sets how a Bulk Post file becomes posts; nothing is posted yet',
+    'DELETE /batches/:id/sources/:sourceId':
+      'Takes a file out of a Bulk Post batch that hasn’t been posted',
+    'POST /batches/:id/read': 'Makes a Bulk Post batch’s posts to check; nothing is posted yet',
+    'POST /batches/:id/back': 'Goes back to a Bulk Post batch’s files; nothing has been posted',
+    'POST /batches/:id/items/select': 'Ticks a Bulk Post batch’s posts; posting them is audited',
+    'PUT /batches/:id/items/:itemId':
+      'Changes a Bulk Post post before it’s posted; posting it is audited',
+    'POST /batches/:id/plan':
+      'Works out when a Bulk Post batch’s posts would go out; saves nothing',
+    'POST /batches/:id/again': 'Opens a Bulk Post batch again; posting the rest of it is audited',
   },
   'super-admin-email.routes.ts': {
     'POST /templates/preview': 'Renders a template preview; changes and sends nothing',

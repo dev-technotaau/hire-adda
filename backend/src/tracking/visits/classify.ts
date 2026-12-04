@@ -33,6 +33,8 @@ export type PageType =
   | 'enquiry'
   | 'contact'
   | 'vendors'
+  | 'community'
+  | 'community_post'
   | 'help'
   | 'legal'
   | 'candidate_dashboard'
@@ -59,6 +61,8 @@ export const PAGE_TYPE_LABEL: Record<PageType, string> = {
   enquiry: 'Hiring enquiry',
   contact: 'Contact',
   vendors: 'Vendors',
+  community: 'Community feed',
+  community_post: 'Community posts',
   help: 'Help and support',
   legal: 'Policies',
   candidate_dashboard: 'Candidate dashboard',
@@ -83,6 +87,7 @@ const LEGAL = new Set([
   'accessibility',
   'security',
   'legal',
+  'community-guidelines',
 ]);
 
 /** An id-like segment as its placeholder; any other segment as it is */
@@ -185,6 +190,10 @@ export function classifyPath(path: string): { route: string; pageType: PageType 
         route: b === 'in' ? '/vendors/in/[place]' : b ? '/vendors/[slug]' : '/vendors',
         pageType: 'vendors',
       };
+    case 'community':
+      return b
+        ? { route: '/community/[post]', pageType: 'community_post' }
+        : { route: '/community', pageType: 'community' };
     case 'help':
     case 'support':
       return { route: `/${s.slice(0, 2).map(generic).join('/')}`, pageType: 'help' };

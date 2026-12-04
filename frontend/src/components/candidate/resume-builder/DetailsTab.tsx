@@ -315,20 +315,22 @@ export default function DetailsTab({ data, draft, template, isPremium, update }:
           }
         />
         {draft.include.declaration && (
-          <Input
-            className="mt-1"
-            inputSize="sm"
-            label="Place"
-            value={draft.declarationPlace ?? ''}
-            maxLength={60}
-            placeholder={data.profile.city ?? 'Your city'}
-            onChange={(e) =>
-              update(
-                (d) => ({ ...d, declarationPlace: e.target.value ? e.target.value : null }),
-                'declarationPlace',
-              )
-            }
-          />
+          // The space above goes outside the field: an Input's className is its box's
+          <div className="mt-1">
+            <Input
+              inputSize="sm"
+              label="Place"
+              value={draft.declarationPlace ?? ''}
+              maxLength={60}
+              placeholder={data.profile.city ?? 'Your city'}
+              onChange={(e) =>
+                update(
+                  (d) => ({ ...d, declarationPlace: e.target.value ? e.target.value : null }),
+                  'declarationPlace',
+                )
+              }
+            />
+          </div>
         )}
       </PanelSection>
       {lockPremium && (draft.headline !== null || draft.summary !== null) && (

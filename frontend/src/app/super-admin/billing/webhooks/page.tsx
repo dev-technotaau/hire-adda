@@ -2,8 +2,9 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Webhook, CheckCircle2, AlertTriangle, RotateCw, ExternalLink } from 'lucide-react';
+import { Webhook, ExternalLink } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import PageHeader from '@/components/layout/PageHeader';
 import Card from '@/components/ui/Card';
 import Spinner from '@/components/ui/Spinner';
 import BillingNav from '@/components/super-admin/billing/BillingNav';
@@ -222,20 +223,20 @@ export default function SuperAdminWebhooksPage() {
       requiredRole={['ADMIN', 'SUPER_ADMIN']}
       requiredPermission="billing.webhooks.view"
     >
-      <div className="mx-auto max-w-7xl space-y-6 px-4 py-8 sm:px-6">
+      <div className="space-y-6">
         <BillingNav active="webhooks" />
 
-        <header className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
-          <div>
-            <h1 className="text-2xl font-bold text-[var(--text)] sm:text-3xl">
-              <Webhook className="mr-2 inline" size={24} /> Razorpay webhooks
-            </h1>
-            <p className="mt-1 text-sm text-[var(--text-secondary)]">
+        <PageHeader
+          variant="admin"
+          icon={Webhook}
+          title="Razorpay webhooks"
+          description={
+            <>
               Every signed event Razorpay has sent us. Failed events auto-retry; you can also replay
               any event manually from the detail view.
-            </p>
-          </div>
-        </header>
+            </>
+          }
+        />
 
         <Card padding="md">
           <AdminFilterBar

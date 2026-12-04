@@ -523,32 +523,32 @@ export default function AdminTicketsPage() {
       label: 'Open Tickets',
       value: stats?.open ?? 0,
       icon: Ticket,
-      tone: 'bg-[var(--info-light)] text-[var(--info)]',
+      tone: 'bg-[var(--info-light)] text-info',
     },
     {
       label: 'Unassigned',
       value: stats?.unassigned ?? 0,
       icon: UserX,
-      tone: 'bg-[var(--warning-light)] text-[var(--warning)]',
+      tone: 'bg-[var(--warning-light)] text-warning',
     },
     {
       label: 'SLA missed (open)',
       value: stats?.slaBreachedOpen ?? 0,
       icon: AlertTriangle,
-      tone: 'bg-[var(--error-light)] text-[var(--error)]',
+      tone: 'bg-[var(--error-light)] text-error',
     },
     {
       label: 'Avg First Response',
       value:
         stats?.avgResponseTimeHours != null ? `${stats.avgResponseTimeHours.toFixed(1)}h` : '--',
       icon: Clock,
-      tone: 'bg-[var(--warning-light)] text-[var(--warning)]',
+      tone: 'bg-[var(--warning-light)] text-warning',
     },
     {
       label: 'Satisfaction Rate',
       value: stats?.satisfactionRate != null ? `${stats.satisfactionRate.toFixed(0)}%` : '--',
       icon: ThumbsUp,
-      tone: 'bg-[var(--success-light)] text-[var(--success)]',
+      tone: 'bg-[var(--success-light)] text-success',
     },
     {
       label: "Today's New",

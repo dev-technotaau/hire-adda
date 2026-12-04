@@ -69,7 +69,7 @@ function describe(result: Result) {
   switch (result.status) {
     case 'ACTIONED':
       return {
-        icon: <CheckCircle2 className="h-6 w-6 text-[var(--success)]" />,
+        icon: <CheckCircle2 className="text-success h-6 w-6" />,
         title: 'Done',
         body:
           result.boards > 0

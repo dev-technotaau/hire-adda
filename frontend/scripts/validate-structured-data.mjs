@@ -55,6 +55,9 @@ const PAGES_TO_VALIDATE = [
   '/disclaimer',
   '/security',
   '/legal',
+  '/community-guidelines',
+  // While it's off, only the site's own data is on it
+  '/community',
   // The quote forms (ContactPage + BreadcrumbList)
   '/billing/quote',
   '/billing/quote/assisted-hiring',

@@ -1122,6 +1122,243 @@ export const AUDIT_ACTIONS: Record<string, AuditActionDef> = {
     severity: 'NOTICE',
     label: 'Invoice re-issued with GSTIN',
   },
+  // The community feed (30 Nov 2026; docs/community-feed/PLAN.md). Entries never
+  // hold a post's words or anyone's contact details.
+  COMMUNITY_POST_CREATED: {
+    category: 'ADMIN',
+    severity: 'INFO',
+    label: 'Community post started',
+  },
+  COMMUNITY_POST_SAVED: { category: 'ADMIN', severity: 'INFO', label: 'Community draft saved' },
+  COMMUNITY_POST_UPDATED: {
+    category: 'ADMIN',
+    severity: 'INFO',
+    label: 'Community post updated',
+  },
+  COMMUNITY_POST_EDITS_DISCARDED: {
+    category: 'ADMIN',
+    severity: 'INFO',
+    label: 'Unsaved edits to a community post discarded',
+  },
+  COMMUNITY_POST_COPIED: {
+    category: 'ADMIN',
+    severity: 'INFO',
+    label: 'Community post copied as a new draft',
+  },
+  COMMUNITY_POST_PUBLISHED: {
+    category: 'ADMIN',
+    severity: 'NOTICE',
+    label: 'Community post published',
+  },
+  COMMUNITY_POST_PUBLISHED_ON_SCHEDULE: {
+    category: 'ADMIN',
+    severity: 'NOTICE',
+    label: 'Community post published on schedule',
+  },
+  COMMUNITY_POST_CHECK_OVERRIDDEN: {
+    category: 'ADMIN',
+    severity: 'WARNING',
+    label: 'Community post published past the money or ID check',
+  },
+  COMMUNITY_POST_SCHEDULED: {
+    category: 'ADMIN',
+    severity: 'INFO',
+    label: 'Community post scheduled',
+  },
+  COMMUNITY_POST_RESCHEDULED: {
+    category: 'ADMIN',
+    severity: 'INFO',
+    label: 'Scheduled community post’s time changed',
+  },
+  COMMUNITY_POST_UNSCHEDULED: {
+    category: 'ADMIN',
+    severity: 'INFO',
+    label: 'Community post taken off the schedule',
+  },
+  COMMUNITY_POST_SCHEDULE_HELD: {
+    category: 'ADMIN',
+    severity: 'WARNING',
+    label: 'Scheduled community post held',
+  },
+  COMMUNITY_POST_ARCHIVED: {
+    category: 'ADMIN',
+    severity: 'NOTICE',
+    label: 'Community post archived',
+  },
+  COMMUNITY_POST_ARCHIVED_AUTOMATICALLY: {
+    category: 'ADMIN',
+    severity: 'INFO',
+    label: 'Closed community post archived after its time',
+  },
+  COMMUNITY_POST_UNARCHIVED: {
+    category: 'ADMIN',
+    severity: 'NOTICE',
+    label: 'Community post unarchived',
+  },
+  COMMUNITY_POST_CLOSED: {
+    category: 'ADMIN',
+    severity: 'NOTICE',
+    label: 'Community post closed',
+  },
+  COMMUNITY_POST_CLOSED_AUTOMATICALLY: {
+    category: 'ADMIN',
+    severity: 'INFO',
+    label: 'Community post closed on its end date',
+  },
+  COMMUNITY_POST_REOPENED: {
+    category: 'ADMIN',
+    severity: 'NOTICE',
+    label: 'Community post reopened',
+  },
+  COMMUNITY_POST_TRASHED: {
+    category: 'ADMIN',
+    severity: 'NOTICE',
+    label: 'Community post moved to Trash',
+  },
+  COMMUNITY_POST_RESTORED: {
+    category: 'ADMIN',
+    severity: 'NOTICE',
+    label: 'Community post restored from Trash',
+  },
+  COMMUNITY_POST_DELETED: {
+    category: 'ADMIN',
+    severity: 'WARNING',
+    label: 'Community post deleted for good',
+  },
+  COMMUNITY_POST_DELETED_AUTOMATICALLY: {
+    category: 'ADMIN',
+    severity: 'NOTICE',
+    label: 'Community post deleted after its time in Trash',
+  },
+  COMMUNITY_POST_PINNED: {
+    category: 'ADMIN',
+    severity: 'INFO',
+    label: 'Community post pinned',
+  },
+  COMMUNITY_POST_UNPINNED: {
+    category: 'ADMIN',
+    severity: 'INFO',
+    label: 'Community post unpinned',
+  },
+  COMMUNITY_POST_MOVED_TO_TOP: {
+    category: 'ADMIN',
+    severity: 'INFO',
+    label: 'Community post moved to the top',
+  },
+  COMMUNITY_POST_PUBLISHER_CHANGED: {
+    category: 'ADMIN',
+    severity: 'NOTICE',
+    label: 'Community post’s publisher changed',
+  },
+  COMMUNITY_POST_LABELS_CHANGED: {
+    category: 'ADMIN',
+    severity: 'INFO',
+    label: 'Community post’s labels changed',
+  },
+  COMMUNITY_POST_VERSION_RESTORED: {
+    category: 'ADMIN',
+    severity: 'NOTICE',
+    label: 'Earlier version of a community post restored',
+  },
+  COMMUNITY_POLL_ENDED: {
+    category: 'ADMIN',
+    severity: 'INFO',
+    label: 'Community poll ended early',
+  },
+  COMMUNITY_POLL_REOPENED: {
+    category: 'ADMIN',
+    severity: 'INFO',
+    label: 'Community poll opened again',
+  },
+  COMMUNITY_REPORT_HANDLED: {
+    category: 'ADMIN',
+    severity: 'NOTICE',
+    label: 'Report of a community post handled',
+  },
+  COMMUNITY_DETAILS_REMOVED: {
+    category: 'ADMIN',
+    severity: 'WARNING',
+    label: 'Someone’s details removed from a community post',
+    description:
+      'From the post, its unsaved edits, its earlier versions and its Bulk Post batch. The details aren’t in this entry.',
+  },
+  COMMUNITY_CONTACT_UNBLOCKED: {
+    category: 'ADMIN',
+    severity: 'NOTICE',
+    label: 'Blocked number or email allowed on community posts again',
+  },
+  COMMUNITY_POSTS_BULK: {
+    category: 'ADMIN',
+    severity: 'NOTICE',
+    label: 'Bulk action on community posts refused',
+    description: 'Each post a bulk action changes has its own entry.',
+  },
+  COMMUNITY_BATCH_STARTED: {
+    category: 'ADMIN',
+    severity: 'NOTICE',
+    label: 'Bulk Post batch started',
+    description: 'Each post it makes has its own entry.',
+  },
+  COMMUNITY_BATCH_FINISHED: {
+    category: 'ADMIN',
+    severity: 'INFO',
+    label: 'Bulk Post batch finished',
+  },
+  COMMUNITY_BATCH_CANCELLED: {
+    category: 'ADMIN',
+    severity: 'NOTICE',
+    label: 'Bulk Post batch cancelled',
+    description: 'Any posts it had already made stay.',
+  },
+  COMMUNITY_BATCH_UNDONE: {
+    category: 'ADMIN',
+    severity: 'WARNING',
+    label: 'Bulk Post batch undone',
+    description: 'Its posts were moved to Trash. Each one has its own entry.',
+  },
+  COMMUNITY_BATCH_FAILED_ROWS_DOWNLOADED: {
+    category: 'ADMIN',
+    severity: 'NOTICE',
+    label: 'Bulk Post’s failed rows downloaded',
+    description: 'They can have contact details in them.',
+  },
+  COMMUNITY_INSIGHTS_EXPORTED: {
+    category: 'ADMIN',
+    severity: 'NOTICE',
+    label: 'Community Insights exported',
+    description: 'Counts only, with posts’ headlines. Never who anyone was.',
+  },
+  COMMUNITY_POSTS_EXPORTED: {
+    category: 'ADMIN',
+    severity: 'NOTICE',
+    label: 'Community posts exported',
+  },
+  COMMUNITY_MEDIA_UPLOADED: {
+    category: 'ADMIN',
+    severity: 'INFO',
+    label: 'Upload added for a community post',
+  },
+  COMMUNITY_LINK_PREVIEWED: {
+    category: 'ADMIN',
+    severity: 'INFO',
+    label: 'Link looked up for a community post',
+    description: 'Our server opened the page and its picture once, for the link’s card.',
+  },
+  COMMUNITY_PUBLISHER_SAVED: {
+    category: 'ADMIN',
+    severity: 'INFO',
+    label: 'Community publisher saved',
+  },
+  COMMUNITY_PUBLISHER_DELETED: {
+    category: 'ADMIN',
+    severity: 'INFO',
+    label: 'Saved community publisher removed',
+  },
+  COMMUNITY_SETTINGS_UPDATED: {
+    category: 'ADMIN',
+    severity: 'WARNING',
+    label: 'Community feed settings changed',
+  },
   /** Career content (STAGE-FEATURES FP2, FP4): drafted, edited, approved on the Career stage page */
   CAREER_CONTENT_CREATE: { category: 'ADMIN', severity: 'INFO', label: 'Career content written' },
   CAREER_CONTENT_UPDATE: { category: 'ADMIN', severity: 'INFO', label: 'Career content edited' },

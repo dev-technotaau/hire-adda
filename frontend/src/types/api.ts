@@ -7,6 +7,8 @@ export interface ApiResponse<T = unknown> {
 export interface FacetBucket {
   key: string;
   count: number;
+  /** A place facet's bucket (its key is the place id): how the place is shown */
+  label?: string;
 }
 
 export interface SearchFacets {
@@ -36,6 +38,11 @@ export interface PaginatedData<T> {
   personalized?: boolean;
   /** Searches that found nothing: what the words find alone, with no filter (search insights) */
   wordsAlone?: number;
+  /**
+   * Searches with a location box: what it was read as, and its chips' counts
+   * (backend services/places; types/search.ts PlaceSearchSummary)
+   */
+  places?: import('./search').PlaceSearchSummary;
   /** The CV search's match tools kept these from its first `window` results (20 Nov 2026) */
   matchFiltered?: { window: number };
   /** The CV search's match tools asked for that the plan doesn't have */

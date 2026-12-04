@@ -51,6 +51,7 @@ import {
   type CandidateFilter,
   type CandidateSort,
 } from './filters';
+import { placeListDecisions } from '../services/places/list-decisions';
 import {
   EDUCATION_LABEL,
   FIELDS,
@@ -239,6 +240,8 @@ export async function searchCandidates(args: {
   limit: number;
   canPrivate: boolean;
 }) {
+  // Staff's merges in the Places list: other names for places (the Locations filter)
+  if (args.filter.locations?.length) await placeListDecisions();
   const where = candidateWhere(args.filter, { canPrivate: args.canPrivate });
   const limit = Math.min(Math.max(1, args.limit), MAX_PAGE_SIZE);
   const page = Math.max(1, args.page);

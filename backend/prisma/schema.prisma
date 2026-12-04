@@ -981,6 +981,9 @@ model CandidateProfile {
   /// `anonymousSince`, see them as before. Staff always see everything
   anonymousToEmployers Boolean                    @default(false)
   anonymousSince       DateTime?
+  /// The benefits that matter to them: catalogue keys, at most 10
+  /// (docs/benefits-and-job-fields/PLAN.md section 13)
+  preferredBenefits    String[]                   @default([])
 
   // Skills & Education (JSON for flexibility)
   skills                  String[]
@@ -1183,6 +1186,10 @@ model CompanyProfile {
   csrInitiatives         String? // CSR / social impact description
   benefits               String[] @default([])
   structuredPerks        Json? // Array of { category, perks[] }
+  /// What the company offers everyone, from the benefits catalogue
+  /// (services/benefits-catalog.ts), shaped as JobPost.benefitItems; shown on the
+  /// company page and on its own jobs (docs/benefits-and-job-fields/PLAN.md)
+  benefitItems           Json?
   workplacePolicies      Json? // Array of { title, description }
   interviewProcess       String? // Description of interview/hiring process
   awardsRecognitions     Json? // Array of { title, year?, issuingOrg?, description? }
@@ -1327,6 +1334,18 @@ model JobPost {
   title               String
   description         String
   keyResponsibilities String? // Separate from description (Naukri-style)
+  /// The role in a word or two beside the title ("Java Developer"), shown as "Role"
+  /// (docs/benefits-and-job-fields/PLAN.md section 6)
+  role                String?
+  /// A plain-text overview, at most 600 characters: the top of the job page, and
+  /// its meta description and share text when filled
+  summary             String?
+  /// The technical skills the job needs, in the employer's words (rich text),
+  /// beside the Required Skills chips
+  keyTechnicalSkills  String?
+  /// The skills that would be a plus, in the employer's words (rich text),
+  /// beside the Preferred (nice-to-have) Skills chips
+  preferredSkillsText String?
   requirements        String? // Rich text or raw text
   benefits            String?
 
@@ -1400,8 +1419,12 @@ model JobPost {
   matchPriorities   String[]      @default([])
 
   // Content & SEO
-  tags     String[] @default([])
-  jobPerks String[] @default([])
+  tags         String[] @default([])
+  jobPerks     String[] @default([])
+  /// What this job offers beyond the company's own items (services/benefits-catalog.ts):
+  /// [{ key, note? }] for catalogue items, { key: "custom", label, group, note? } for
+  /// the employer's own. jobPerks keeps their names for API and webhook users.
+  benefitItems Json?
 
   // Travel & Relocation
   // Was `travelRequirementPercent Int?` — employers could not meaningfully
@@ -11244,4 +11267,657 @@ model CandidateConnectRequest {
   @@unique([candidateUserId, companyId])
   @@index([candidateUserId, status])
   @@index([companyId, status])
+}
+
+// ── Community feed (30 Nov 2026; docs/community-feed/PLAN.md) ────────────────
+// The public feed at /community that staff post to from the panel: recruiters'
+// requirements and social posts. A separate system: nothing here links to a
+// company, candidate or job, and reactions, votes and contact taps are never
+// kept against an account. Staff are named by id alone (no relation), so a
+// deleted staff account leaves its posts in place.
+//
+// A post is kept whole in `content` (src/community/content.ts). The columns
+// and tables that lists, filters and search read are rebuilt from it in the
+// same transaction, never edited on their own (src/community/derive.ts).
+
+enum CommunityPostType {
+  /// Text, photos, videos, a poll, files and more
+  SOCIAL
+  /// The fixed requirement form, with its roles
+  REQUIREMENT
+}
+
+enum CommunityPostStatus {
+  DRAFT
+  SCHEDULED
+  /// In the feed ("closed" is closedAt, not a status)
+  PUBLISHED
+  ARCHIVED
+  /// In Trash until it's deleted for good
+  TRASHED
+}
+
+enum CommunityScheduleProblem {
+  /// A check refused it, or an upload wasn't ready
+  FAILED
+  /// The server was down for too long past its time
+  MISSED
+}
+
+enum CommunityMediaKind {
+  IMAGE
+  GIF
+  VIDEO
+  AUDIO
+  FILE
+  /// A link preview's picture, or a video's cover
+  PICTURE
+}
+
+enum CommunityMediaStatus {
+  PROCESSING
+  READY
+  FAILED
+}
+
+enum CommunityPollResults {
+  ALWAYS
+  AFTER_VOTE
+  AFTER_END
+}
+
+enum CommunityReactionValue {
+  USEFUL
+  NOT_USEFUL
+}
+
+enum CommunityNotUsefulReason {
+  EXPIRED
+  WRONG_DETAILS
+  NO_REPLY
+  LOOKS_FAKE
+}
+
+enum CommunityPayPeriod {
+  YEAR
+  MONTH
+  DAY
+  HOUR
+}
+
+enum CommunityPublisherKind {
+  PERSON
+  COMPANY
+}
+
+enum CommunityReportReason {
+  ASKS_FOR_MONEY
+  LOOKS_FAKE
+  WRONG_DETAILS
+  ALREADY_FILLED
+  OFFENSIVE
+  /// "Remove my details": needs an email address to answer
+  REMOVE_DETAILS
+  OTHER
+}
+
+enum CommunityReportStatus {
+  OPEN
+  RESOLVED
+  DISMISSED
+}
+
+enum CommunityContactKind {
+  PHONE
+  EMAIL
+}
+
+enum CommunityImportStatus {
+  /// Files and text are being added
+  ADDING
+  /// Posts are being made from them, to check
+  READING
+  /// Waiting for staff to check it
+  REVIEW
+  /// Posts are being made
+  RUNNING
+  DONE
+  FAILED
+  CANCELLED
+  /// Its posts were moved to Trash
+  UNDONE
+}
+
+enum CommunityImportItemStatus {
+  READY
+  NEEDS_FIX
+  DUPLICATE
+  /// Not allowed (it asks candidates for money, say)
+  BLOCKED
+  SKIPPED
+  CREATED
+  FAILED
+}
+
+model CommunityPost {
+  id     String              @id @default(uuid())
+  /// Shown as CF-1042, so a caller can say which post they mean (starts at 1001)
+  number Int                 @unique @default(autoincrement())
+  /// /community/{slug}: made when it first goes live, and never changed after
+  slug   String?             @unique
+  type   CommunityPostType
+  status CommunityPostStatus @default(DRAFT)
+
+  /// The post as last saved (src/community/content.ts)
+  content     Json
+  /// Goes up with every saved change: a save made from an older one is refused
+  version     Int       @default(1)
+  /// A live or scheduled post's unsaved edits, kept apart until "Update post"
+  pending     Json?
+  pendingAt   DateTime?
+  pendingById String?
+
+  // ── Rebuilt from the content on every save (src/community/derive.ts) ──
+  headline        String
+  excerpt         String   @default("")
+  wordCount       Int      @default(0)
+  /// The publisher's name; null: the default publisher (Settings)
+  publisherName   String?
+  labels          String[] @default([])
+  hashtags        String[] @default([])
+  /// Every place it names, as the filters name them: cities, then their states
+  places          String[] @default([])
+  hasMedia        Boolean  @default(false)
+  hasCall         Boolean  @default(false)
+  hasWhatsapp     Boolean  @default(false)
+  hasEmail        Boolean  @default(false)
+  hasApplyLink    Boolean  @default(false)
+  /// What visitors search: never a contact detail
+  searchText      String   @default("")
+  /// What staff search: contacts, the source and notes as well
+  staffSearchText String   @default("")
+  source          String?
+  /// The uploads it uses, its unsaved edits' included: the clean-up checks this
+  mediaIds        String[] @default([])
+
+  // ── Where it is ──
+  /// When it first went live; never changes
+  publishedAt       DateTime?
+  publishedById     String?
+  /// Its place in the feed: publishedAt, until it's moved to the top
+  feedAt            DateTime?
+  repostedAt        DateTime?
+  /// The last change visitors could see after it went live ("Edited")
+  editedAt          DateTime?
+  pinnedAt          DateTime?
+  endsAt            DateTime?
+  closedAt          DateTime?
+  /// ENDED (its end date) or STAFF
+  closedReason      String?
+  /// When a closed post moves to Archive
+  archiveDueAt      DateTime?
+  scheduledAt       DateTime?
+  scheduledById     String?
+  scheduleProblem   CommunityScheduleProblem?
+  scheduleNote      String?
+  archivedAt        DateTime?
+  archivedFrom      CommunityPostStatus?
+  trashedAt         DateTime?
+  trashedFrom       CommunityPostStatus?
+  /// Hidden from visitors after this many separate reports (Settings; off by default)
+  hiddenByReportsAt DateTime?
+
+  /// Who said the contact details may be shown, and when
+  contactConsentById String?
+  contactConsentAt   DateTime?
+  /// A super admin's reason for publishing past the money check
+  overrideReason     String?
+  overriddenById     String?
+  overriddenAt       DateTime?
+
+  /// Its share pictures in storage: { wide, square, hash }
+  shareImages Json?
+  /// The Bulk Post batch that made it
+  importId    String?
+
+  // ── Totals (the daily counts are in CommunityPostDaily) ──
+  viewCount      Int   @default(0)
+  /// Counted once a day each, so someone back the next day counts again
+  visitorCount   Int   @default(0)
+  usefulCount    Int   @default(0)
+  notUsefulCount Int   @default(0)
+  shareCount     Int   @default(0)
+  shareOpenCount Int   @default(0)
+  /// Taps on Show contact, then on each way to make contact
+  contactCount   Int   @default(0)
+  callCount      Int   @default(0)
+  whatsappCount  Int   @default(0)
+  emailCount     Int   @default(0)
+  applyCount     Int   @default(0)
+  linkCount      Int   @default(0)
+  pollVoterCount Int   @default(0)
+  reportCount    Int   @default(0)
+  /// Recent interest, updated hourly (the Trending order)
+  trendScore     Float @default(0)
+
+  createdById String?
+  updatedById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  requirement CommunityRequirement?
+  roles       CommunityRequirementRole[]
+  contacts    CommunityPostContact[]
+  media       CommunityMedia[]
+  poll        CommunityPoll?
+  reactions   CommunityReaction[]
+  shares      CommunityShare[]
+  daily       CommunityPostDaily[]
+  reports     CommunityReport[]
+  versions    CommunityPostVersion[]
+
+  @@index([status, feedAt(sort: Desc), id])
+  @@index([status, updatedAt(sort: Desc)])
+  @@index([status, scheduledAt])
+  @@index([status, endsAt])
+  @@index([status, archiveDueAt])
+  @@index([status, trashedAt])
+  @@index([status, trendScore(sort: Desc)])
+  @@index([pinnedAt])
+  @@index([createdById])
+  @@index([importId])
+  @@index([labels], type: Gin)
+  @@index([hashtags], type: Gin)
+  @@index([places], type: Gin)
+  @@index([mediaIds], type: Gin)
+  @@index([searchText(ops: raw("gin_trgm_ops"))], type: Gin, map: "community_post_search_trgm")
+  @@index([staffSearchText(ops: raw("gin_trgm_ops"))], type: Gin, map: "community_post_staff_search_trgm")
+}
+
+/// A requirement's shared details, for the filters
+model CommunityRequirement {
+  postId        String    @id
+  /// Null while the company's name is hidden
+  companyName   String?
+  companyHidden Boolean   @default(false)
+  industry      String?
+  agencyName    String?
+  walkIn        Boolean   @default(false)
+  /// The walk-in's first and last day (days in India)
+  walkInFrom    DateTime? @db.Date
+  walkInTo      DateTime? @db.Date
+  applyBy       DateTime? @db.Date
+
+  post CommunityPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@index([industry])
+  @@index([walkIn, walkInTo])
+}
+
+/// One role of a requirement (up to 20), for the filters
+model CommunityRequirementRole {
+  id            String              @id @default(uuid())
+  postId        String
+  position      Int
+  title         String
+  /// The title with case and punctuation set aside, so the Role filter groups them
+  titleKey      String
+  openings      Int?
+  department    String?
+  jobType       JobType?
+  workMode      WorkMode?
+  shift         ShiftType?
+  places        String[]            @default([])
+  experienceMin Float?
+  experienceMax Float?
+  freshers      Boolean             @default(false)
+  education     EducationLevel?
+  payMin        Int?
+  payMax        Int?
+  payCurrency   String              @default("INR")
+  payPeriod     CommunityPayPeriod?
+  /// Rupees a year, so pay of any period can be compared (null: not said, or not in rupees)
+  payYearMin    Int?
+  payYearMax    Int?
+
+  post CommunityPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@unique([postId, position])
+  @@index([titleKey])
+  @@index([jobType])
+  @@index([workMode])
+  @@index([payYearMax])
+}
+
+/// Up to five contacts on a post. Sent only by the one-tap Show contact, never with the post.
+model CommunityPostContact {
+  id       String  @id @default(uuid())
+  postId   String
+  position Int
+  name     String?
+  title    String?
+  phone    String?
+  whatsapp String?
+  email    String?
+  bestTime String?
+
+  post CommunityPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@unique([postId, position])
+  @@index([phone])
+  @@index([whatsapp])
+  @@index([email])
+}
+
+/// Photos, videos, audio, files and link pictures, stored in R2 under community/
+model CommunityMedia {
+  id          String               @id @default(uuid())
+  /// The post it belongs to (a copied post gets its own copies); null until it's saved in one
+  postId      String?
+  kind        CommunityMediaKind
+  status      CommunityMediaStatus @default(READY)
+  /// Its name as uploaded; files show it and download under it
+  fileName    String?
+  mimeType    String
+  /// Of the file as uploaded
+  size        Int
+  /// Of all its stored files together
+  storedBytes Int                  @default(0)
+  width       Int?
+  height      Int?
+  durationMs  Int?
+  pages       Int?
+  /// Its files in storage, by what they're for: { main, w480, w960, w1600, still },
+  /// and { incoming } until one uploaded straight to storage has been checked
+  files       Json
+  /// A tiny blurred copy (a data: address) shown while it loads
+  blur        String?
+  /// Why it couldn't be processed
+  error       String?
+  createdById String?
+  createdAt   DateTime             @default(now())
+  updatedAt   DateTime             @updatedAt
+  /// Taken out of its post; kept while an earlier version or an unsaved edit still uses it
+  detachedAt  DateTime?
+  /// Its files and this row are to be deleted from then on
+  deleteAfter DateTime?
+
+  post CommunityPost? @relation(fields: [postId], references: [id], onDelete: SetNull)
+
+  @@index([postId])
+  @@index([createdAt])
+  @@index([detachedAt])
+  @@index([deleteAfter])
+}
+
+model CommunityPoll {
+  id         String               @id @default(uuid())
+  postId     String               @unique
+  question   String
+  multiple   Boolean              @default(false)
+  results    CommunityPollResults @default(AFTER_VOTE)
+  closesAt   DateTime?
+  /// Ended early by staff
+  closedAt   DateTime?
+  voterCount Int                  @default(0)
+
+  post    CommunityPost         @relation(fields: [postId], references: [id], onDelete: Cascade)
+  options CommunityPollOption[]
+  votes   CommunityPollVote[]
+}
+
+model CommunityPollOption {
+  id        String @id @default(uuid())
+  pollId    String
+  /// The option's own id in the post's content
+  key       String
+  position  Int
+  text      String
+  voteCount Int    @default(0)
+
+  poll CommunityPoll @relation(fields: [pollId], references: [id], onDelete: Cascade)
+
+  @@unique([pollId, key])
+}
+
+/// One browser's vote (it can change until the poll ends)
+model CommunityPollVote {
+  id         String   @id @default(uuid())
+  pollId     String
+  /// The browser's code, scrambled differently for each post (src/community/visitor.ts)
+  visitorKey String
+  /// The chosen options' keys
+  options    String[]
+  /// Its network address as a code that changes monthly, cleared after 90 days
+  ipKey      String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  poll CommunityPoll @relation(fields: [pollId], references: [id], onDelete: Cascade)
+
+  @@unique([pollId, visitorKey])
+  @@index([ipKey])
+}
+
+/// One browser's Useful or Not useful on a post
+model CommunityReaction {
+  id         String                    @id @default(uuid())
+  postId     String
+  visitorKey String
+  value      CommunityReactionValue
+  reason     CommunityNotUsefulReason?
+  ipKey      String?
+  createdAt  DateTime                  @default(now())
+  updatedAt  DateTime                  @updatedAt
+
+  post CommunityPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@unique([postId, visitorKey])
+  @@index([postId, value, reason])
+  @@index([ipKey])
+}
+
+/// A link someone shared, and how often it was opened
+model CommunityShare {
+  id           String    @id @default(uuid())
+  postId       String
+  /// The link's `ref`: 10 letters and digits made in the sharer's browser
+  code         String    @unique
+  /// WHATSAPP, LINKEDIN, X, FACEBOOK, TELEGRAM, EMAIL, COPY_LINK or NATIVE; the
+  /// panel's share kit: WHATSAPP_TEXT or QR as well
+  channel      String
+  /// Made in the panel; never counted as a visitor's share
+  byStaff      Boolean   @default(false)
+  openCount    Int       @default(0)
+  createdAt    DateTime  @default(now())
+  lastOpenedAt DateTime?
+
+  post CommunityPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@index([postId, channel])
+}
+
+/// What happened on a post each day (days in India)
+model CommunityPostDaily {
+  postId     String
+  day        DateTime @db.Date
+  views      Int      @default(0)
+  visitors   Int      @default(0)
+  useful     Int      @default(0)
+  notUseful  Int      @default(0)
+  shares     Int      @default(0)
+  shareOpens Int      @default(0)
+  contacts   Int      @default(0)
+  calls      Int      @default(0)
+  whatsapps  Int      @default(0)
+  emails     Int      @default(0)
+  applies    Int      @default(0)
+  links      Int      @default(0)
+  votes      Int      @default(0)
+  reports    Int      @default(0)
+
+  post CommunityPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@id([postId, day])
+  @@index([day])
+}
+
+/// A visitor's report of a post, or a request to remove their details
+model CommunityReport {
+  id           String                @id @default(uuid())
+  /// Null once the post is deleted for good; its number and headline stay
+  postId       String?
+  postNumber   Int
+  postHeadline String
+  reason       CommunityReportReason
+  details      String?
+  /// Cleared 180 days after it's handled
+  email        String?
+  visitorKey   String
+  ipKey        String?
+  status       CommunityReportStatus @default(OPEN)
+  /// What staff did: KEPT, EDITED, CLOSED, ARCHIVED, DELETED or DETAILS_REMOVED
+  outcome      String?
+  note         String?
+  handledById  String?
+  handledAt    DateTime?
+  createdAt    DateTime              @default(now())
+
+  post CommunityPost? @relation(fields: [postId], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+  @@index([postId, status])
+}
+
+/// A post as it was each time it was saved (the last 50)
+model CommunityPostVersion {
+  id          String   @id @default(uuid())
+  postId      String
+  number      Int
+  content     Json
+  /// What was done (CREATED, SAVED, PUBLISHED, UPDATED…)
+  action      String
+  /// The parts it changed
+  changed     String[] @default([])
+  mediaIds    String[] @default([])
+  createdById String?
+  createdAt   DateTime @default(now())
+
+  post CommunityPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@unique([postId, number])
+  @@index([mediaIds], type: Gin)
+}
+
+/// Publishers staff saved to use again (the default one is in Settings)
+model CommunityPublisher {
+  id          String                 @id @default(uuid())
+  name        String
+  /// The name with case, spaces and marks set aside: one publisher per name
+  nameKey     String                 @unique
+  line        String?
+  kind        CommunityPublisherKind @default(PERSON)
+  useCount    Int                    @default(0)
+  lastUsedAt  DateTime?
+  createdById String?
+  createdAt   DateTime               @default(now())
+  updatedAt   DateTime               @updatedAt
+}
+
+/// A number or email that must not be posted again, kept only as a scrambled code
+model CommunityBlockedContact {
+  id          String               @id @default(uuid())
+  kind        CommunityContactKind
+  hash        String               @unique
+  /// Enough to recognise it on the list: "ends 4821", "r…@gmail.com"
+  hint        String
+  reportId    String?
+  createdById String?
+  createdAt   DateTime             @default(now())
+}
+
+/// A Bulk Post batch
+model CommunityImport {
+  id          String                @id @default(uuid())
+  name        String
+  status      CommunityImportStatus @default(ADDING)
+  /// What staff chose for the whole batch (src/community/imports/options.ts)
+  options     Json?
+  /// How far reading or undoing it has got (src/community/imports/batch-state.ts)
+  result      Json?
+  error       String?
+  createdById String?
+  startedAt   DateTime?
+  finishedAt  DateTime?
+  /// When what was read for it was cleared (after 30 days)
+  clearedAt   DateTime?
+  createdAt   DateTime              @default(now())
+  updatedAt   DateTime              @updatedAt
+
+  sources CommunityImportSource[]
+  items   CommunityImportItem[]
+
+  @@index([status, createdAt])
+  @@index([createdById, createdAt])
+}
+
+/// A file or pasted text in a batch, as it was read. The file itself is never kept.
+model CommunityImportSource {
+  id        String   @id @default(uuid())
+  importId  String
+  position  Int
+  name      String
+  /// TABLE, TEXT, CHAT or PICTURES
+  kind      String
+  size      Int      @default(0)
+  /// A sheet's rows, a document's text, a chat's messages, or pictures (src/community/imports)
+  data      Json?
+  /// How staff matched its columns, or split it into posts
+  setup     Json?
+  createdAt DateTime @default(now())
+
+  import CommunityImport @relation(fields: [importId], references: [id], onDelete: Cascade)
+
+  @@unique([importId, position])
+}
+
+/// One post in a batch, before and after it's made
+model CommunityImportItem {
+  id          String                    @id @default(uuid())
+  importId    String
+  position    Int
+  /// The file it came from, and where in it ("Row 12", "Message 4")
+  source      String
+  sourceRef   String?
+  /// The text it was read from; cleared with the batch's
+  rawText     String?
+  content     Json
+  issues      Json
+  status      CommunityImportItemStatus
+  selected    Boolean                   @default(true)
+  duplicateOf Json?
+  mediaIds    String[]                  @default([])
+  postId      String?
+  error       String?
+  updatedAt   DateTime                  @updatedAt
+
+  import CommunityImport @relation(fields: [importId], references: [id], onDelete: Cascade)
+
+  @@unique([importId, position])
+  @@index([importId, status])
+  @@index([postId])
+  @@index([mediaIds], type: Gin)
+}
+
+/// Answers to "How useful is this feed?": 1 (not useful) to 3 (useful). No personal details.
+model CommunityFeedback {
+  id        String   @id @default(uuid())
+  rating    Int
+  /// Whether a search or filter was set then
+  filtered  Boolean  @default(false)
+  /// mobile or desktop
+  device    String?
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
 }

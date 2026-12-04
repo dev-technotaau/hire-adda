@@ -4,8 +4,8 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
-  ArrowLeft,
   ArrowDownCircle,
+  Receipt,
   Calendar,
   AlertCircle,
   CheckCircle2,
@@ -14,9 +14,11 @@ import {
   Tag,
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import PageHeader from '@/components/layout/PageHeader';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Spinner from '@/components/ui/Spinner';
+import EmptyState from '@/components/ui/EmptyState';
 import ResumeParseQuotaCard from '@/components/billing/ResumeParseQuotaCard';
 import { useBillingAccess } from '@/hooks/use-billing-access';
 import { useEntitlements } from '@/hooks/use-entitlements';
@@ -67,11 +69,10 @@ export default function CreditsDashboardPage() {
   if (isError) {
     return (
       <DashboardLayout>
-        <div className="mx-auto max-w-3xl px-4 py-10">
+        <div className="space-y-6">
+          <PageHeader title="Credits & quotas" />
           <Card padding="lg">
-            <p className="text-[var(--error)]">
-              {(error as Error)?.message ?? 'Failed to load credits.'}
-            </p>
+            <p className="text-error">{(error as Error)?.message ?? 'Failed to load credits.'}</p>
             <Button variant="outline" className="mt-3" onClick={() => void refetch()}>
               Retry
             </Button>
@@ -89,50 +90,54 @@ export default function CreditsDashboardPage() {
 
   return (
     <DashboardLayout>
-      <div className="mx-auto max-w-4xl px-4 py-10">
-        <Link
-          href="/billing/orders"
-          className="text-primary mb-6 inline-flex items-center gap-2 text-sm"
-        >
-          <ArrowLeft className="h-4 w-4" /> Back to billing
-        </Link>
-
-        <h1 className="text-3xl font-bold text-[var(--text)]">Credits &amp; quotas</h1>
-        <p className="text-sm text-[var(--text-muted)]">
-          Live usage across your active plans. Updated in real time as you consume.
-        </p>
-
-        {/* This page is the usage view; the plan itself (validity, payments,
-            invoices, refunds, actions) lives under /billing/plans. */}
-        <Link href={ROUTES.BILLING.MY_PLANS} className="mt-3 inline-block">
-          <Button variant="outline" size="sm" leftIcon={<Layers className="h-4 w-4" />}>
-            My plans &amp; plan details
-          </Button>
-        </Link>
+      <div className="space-y-6">
+        <PageHeader
+          title="Credits & quotas"
+          description="Live usage across your active plans. Updated in real time as you consume."
+          actions={
+            <>
+              {/* Was the "Back to billing" link above the title */}
+              <Link href="/billing/orders">
+                <Button variant="ghost" size="sm" leftIcon={<Receipt className="h-4 w-4" />}>
+                  Order history
+                </Button>
+              </Link>
+              {/* This page is the usage view; the plan itself (validity, payments,
+                  invoices, refunds, actions) lives under /billing/plans. */}
+              <Link href={ROUTES.BILLING.MY_PLANS}>
+                <Button variant="outline" size="sm" leftIcon={<Layers className="h-4 w-4" />}>
+                  My plans &amp; plan details
+                </Button>
+              </Link>
+            </>
+          }
+        />
 
         {/* Candidates' monthly AI resume parses, free plan included. */}
-        <ResumeParseQuotaCard className="mt-6" />
+        <ResumeParseQuotaCard />
 
         {ents.length === 0 ? (
-          <Card padding="lg" className="mt-6 text-center">
-            <Tag className="text-primary mx-auto h-10 w-10" />
-            <h2 className="mt-3 text-lg font-semibold text-[var(--text)]">No active plan</h2>
-            <p className="mt-1 text-sm text-[var(--text-muted)]">
-              Pick a plan to start posting jobs, unlocking CVs, and accessing premium features.
-            </p>
-            <Link href={pricingHref} className="mt-4 inline-block">
-              <Button variant="primary">View plans</Button>
-            </Link>
+          <Card padding="sm">
+            <EmptyState
+              icon={Tag}
+              title="No active plan"
+              description="Pick a plan to start posting jobs, unlocking CVs, and accessing premium features."
+              action={
+                <Link href={pricingHref}>
+                  <Button variant="primary">View plans</Button>
+                </Link>
+              }
+            />
           </Card>
         ) : (
           <>
             {/* Aggregated totals */}
             {totals.length > 0 && (
-              <Card padding="lg" className="mt-6">
+              <Card padding="lg">
                 <h2 className="mb-3 text-base font-semibold text-[var(--text)]">
                   Total remaining (across all active plans)
                 </h2>
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-3">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
                   {totals.map(([unit, r]) => {
                     if (!r) return null;
                     const label =
@@ -144,8 +149,11 @@ export default function CreditsDashboardPage() {
                         : Math.round((r.totalConsumed / r.totalAllocated) * 100);
                     const tone = pct >= 90 ? 'red' : pct >= 70 ? 'yellow' : 'primary';
                     return (
-                      <div key={unit} className="rounded-lg border border-[var(--border)] p-3">
-                        <div className="flex items-baseline justify-between">
+                      <div
+                        key={unit}
+                        className="min-w-0 rounded-lg border border-[var(--border)] p-3"
+                      >
+                        <div className="flex flex-wrap items-baseline justify-between gap-x-2">
                           <span className="text-sm font-medium text-[var(--text-muted)]">
                             {label}
                           </span>
@@ -178,14 +186,16 @@ export default function CreditsDashboardPage() {
             )}
 
             {/* Per-entitlement breakdown */}
-            <h2 className="mt-6 mb-3 text-lg font-semibold text-[var(--text)]">Active plans</h2>
-            <div className="space-y-3">
-              {ents.map((ent) => (
-                <EntitlementCard key={ent.id} ent={ent} now={renderedAt} />
-              ))}
-            </div>
+            <section>
+              <h2 className="mb-3 text-lg font-semibold text-[var(--text)]">Active plans</h2>
+              <div className="space-y-3">
+                {ents.map((ent) => (
+                  <EntitlementCard key={ent.id} ent={ent} now={renderedAt} />
+                ))}
+              </div>
+            </section>
 
-            <Card padding="md" className="mt-6 border-blue-300 bg-blue-50">
+            <Card padding="md" className="border-blue-300 bg-blue-50">
               <div className="flex items-start gap-2 text-sm text-blue-900">
                 <AlertCircle className="mt-0.5 h-4 w-4 flex-none" />
                 <p>
@@ -236,9 +246,9 @@ function EntitlementCard({ ent, now }: { ent: ResolvedEntitlement; now: number }
   return (
     <Card padding="lg">
       <div className="flex items-start justify-between gap-3">
-        <div>
-          <p className="font-mono text-xs text-[var(--text-muted)]">{ent.planCode}</p>
-          <h3 className="text-xl font-bold text-[var(--text)]">{ent.planName}</h3>
+        <div className="min-w-0">
+          <p className="font-mono text-xs break-all text-[var(--text-muted)]">{ent.planCode}</p>
+          <h3 className="text-xl font-bold break-words text-[var(--text)]">{ent.planName}</h3>
           <p className="mt-1 text-sm text-[var(--text-muted)]">
             <Calendar className="mr-1 inline h-3 w-3" />
             Valid till{' '}

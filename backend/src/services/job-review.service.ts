@@ -45,6 +45,7 @@ import { canWorkIn, companyAccessWhere } from './employer-context.service';
 import { notificationService } from './notification.service';
 import { settleWorkItem, workItem } from './staff-work-items';
 import { talentMatchingService } from './talent-matching.service';
+import { jobOwnBenefitItems } from './benefits-catalog';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -974,6 +975,13 @@ export async function jobReviewQueue(params: { page?: number; limit?: number; q?
             isConfidential: true,
             clientCompanyName: true,
             publishedAt: true,
+            // The job fields and offer of 28 Nov 2026 (docs/benefits-and-job-fields)
+            role: true,
+            summary: true,
+            benefitItems: true,
+            jobPerks: true,
+            accommodationProvided: true,
+            relocationAssistance: true,
             company: {
               select: {
                 id: true,
@@ -1011,7 +1019,18 @@ export async function jobReviewQueue(params: { page?: number; limit?: number; q?
 
   return {
     items: rows.map((r) => {
-      const { description, company, reviews, salaryMin, salaryMax, ...job } = r.job;
+      const {
+        description,
+        company,
+        reviews,
+        salaryMin,
+        salaryMax,
+        benefitItems,
+        jobPerks,
+        accommodationProvided,
+        relocationAssistance,
+        ...job
+      } = r.job;
       const { user: owner, ...companyRest } = company;
       return {
         reviewId: r.id,
@@ -1028,6 +1047,13 @@ export async function jobReviewQueue(params: { page?: number; limit?: number; q?
           salaryMin: salaryMin ? Number(salaryMin) : null,
           salaryMax: salaryMax ? Number(salaryMax) : null,
           descriptionPreview: plainPreview(description, 400),
+          /** What it offers (its own list; benefits-catalog.ts), for the reviewer */
+          benefitItems: jobOwnBenefitItems({
+            benefitItems,
+            jobPerks,
+            accommodationProvided,
+            relocationAssistance,
+          }),
           /** It was live before (a closed or expired job reopened) */
           wasLive: Boolean(job.publishedAt),
         },

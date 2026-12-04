@@ -55,6 +55,9 @@ import {
   jobCompanyRef,
 } from '@/components/jobs/CompanyFilterTrigger';
 import type { JobSearchCompanyRef } from '@/services/public-jobs.service';
+import { usePreferredBenefits } from '@/components/benefits/use-preferred-benefits';
+import { jobCardBenefitItems } from '@/lib/benefits-catalog';
+import BenefitChips from '@/components/benefits/BenefitChips';
 
 export interface CandidateCompactJobCardProps {
   job: Job;
@@ -101,6 +104,9 @@ export default function CandidateCompactJobCard({
   onToggleCompare,
   onCompanyFilter,
 }: CandidateCompactJobCardProps) {
+  // Up to 3 of what it offers (D5), the candidate's own benefits first (D12)
+  const preferredBenefits = usePreferredBenefits();
+  const offerItems = jobCardBenefitItems(job);
   // The company its logo and name can filter the listing to
   const companyRef = onCompanyFilter ? jobCompanyRef(job) : null;
   const companyText = job.isConfidential
@@ -178,7 +184,7 @@ export default function CandidateCompactJobCard({
             </Link>
           </Tooltip>
           {isNew && (
-            <span className="inline-flex shrink-0 items-center rounded-full bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-600">
+            <span className="inline-flex shrink-0 items-center rounded-full bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">
               New
             </span>
           )}
@@ -247,7 +253,7 @@ export default function CandidateCompactJobCard({
                 <span
                   className={cn(
                     'flex items-center gap-0.5',
-                    distanceKm < 10 ? 'text-emerald-600' : distanceKm < 30 ? 'text-amber-600' : '',
+                    distanceKm < 10 ? 'text-emerald-700' : distanceKm < 30 ? 'text-amber-700' : '',
                   )}
                 >
                   <Navigation className="h-3 w-3" />
@@ -301,12 +307,13 @@ export default function CandidateCompactJobCard({
             )}
           </div>
         )}
+        <BenefitChips items={offerItems} max={3} preferred={preferredBenefits} className="mt-1" />
       </div>
 
       {/* Actions */}
       <div className="flex shrink-0 items-center gap-1.5">
         {(isApplied || (external && appliedOnSite)) && (
-          <span className="flex items-center gap-1 rounded-lg bg-[var(--success)]/10 px-2 py-1 text-[10px] font-medium text-[var(--success)]">
+          <span className="text-success flex items-center gap-1 rounded-lg bg-[var(--success)]/10 px-2 py-1 text-[10px] font-medium">
             <CheckCircle className="h-3 w-3" />
             {isApplied ? 'Applied' : 'Applied on site'}
           </span>

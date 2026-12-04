@@ -181,6 +181,14 @@ describe('readingChanges', () => {
       walkInEndDate: null,
       walkInTime: null,
       walkInVenue: null,
+      // The labelled lines and benefits part (rules 2): as the job has them
+      role: null,
+      industry: null,
+      department: null,
+      roleCategory: null,
+      type: 'FULL_TIME',
+      jobTypeKnown: true,
+      benefitItems: null,
     };
     const data = readingChanges(current, next, ['noticePeriodPreference']);
     expect(Object.keys(data).sort()).toEqual(
@@ -222,5 +230,107 @@ describe('applyEdits for the read fields', () => {
     expect(c.degreeSpecializations).toEqual(['Finance']);
     expect(c.walkInStartDate).toEqual(new Date('2026-12-09T00:00:00.000Z'));
     expect(c.isWalkIn).toBe(false);
+  });
+});
+
+describe('the labelled lines and the benefits part (D7, rules 2)', () => {
+  const NAUKRI = [
+    'We are hiring a backend developer to build payment APIs.',
+    'Perks and Benefits:',
+    'Health insurance for you and your family',
+    'PF & ESI, cab facility for night shifts',
+    'Role: Back End Developer',
+    'Industry Type: IT Services & Consulting',
+    'Department: Engineering - Software & QA',
+    'Employment Type: Full Time, Permanent',
+    'Role Category: Software Development',
+  ].join('\n');
+
+  it('fills the empty fields from the labelled lines, and the offer from its own part', () => {
+    const c = contentFor(
+      job({ descriptionText: NAUKRI, jobType: 'FULL_TIME', jobTypeKnown: false }),
+      DEFAULT_FIELD_POLICY
+    );
+    expect(c).toMatchObject({
+      role: 'Back End Developer',
+      industry: 'IT Services & Consulting',
+      department: 'Engineering - Software & QA',
+      roleCategory: 'Software Development',
+      type: 'FULL_TIME',
+      jobTypeKnown: true,
+    });
+    expect(c.benefitItems).toEqual([
+      { key: 'health_insurance' },
+      { key: 'pf' },
+      { key: 'esi' },
+      { key: 'cab_pickup_drop' },
+    ]);
+  });
+
+  it('keeps what the source gave, and reads no offer outside a benefits part', () => {
+    const c = contentFor(
+      job({
+        descriptionText: 'Sell health insurance and term life insurance plans.\nRole: Sales',
+        industry: 'Insurance',
+      }),
+      DEFAULT_FIELD_POLICY
+    );
+    expect(c.industry).toBe('Insurance');
+    expect(c.role).toBe('Sales');
+    expect(c.benefitItems).toBeNull();
+  });
+
+  it('follows the field policy', () => {
+    const c = contentFor(job({ descriptionText: NAUKRI }), {
+      ...DEFAULT_FIELD_POLICY,
+      benefits: false,
+    });
+    expect(c.benefitItems).toBeNull();
+    expect(c.role).toBe('Back End Developer');
+    const snippet = contentFor(job({ descriptionText: NAUKRI }), {
+      ...DEFAULT_FIELD_POLICY,
+      description: 'SNIPPET',
+    });
+    expect(snippet.role).toBeNull();
+    expect(snippet.benefitItems).toBeNull();
+  });
+
+  it('reads the source’s own benefits text', () => {
+    const c = contentFor(
+      job({
+        descriptionText: 'Build things.',
+        benefits: '<ul><li>Free meals</li><li>Gratuity</li></ul>',
+      }),
+      DEFAULT_FIELD_POLICY
+    );
+    expect(c.benefitItems).toEqual([{ key: 'free_meals' }, { key: 'gratuity' }]);
+  });
+
+  it('compares a stored list whatever order its keys came back in', () => {
+    const next = contentFor(job({ descriptionText: NAUKRI }), DEFAULT_FIELD_POLICY);
+    const stored = (next.benefitItems ?? []).map((i) => ({ ...i }));
+    const data = readingChanges(
+      { ...next, benefitItems: stored } as unknown as Record<string, unknown>,
+      next,
+      []
+    );
+    expect(data.benefitItems).toBeUndefined();
+  });
+
+  it('edits keep the offer clean and the texts trimmed', () => {
+    const c = applyEdits(contentFor(job(), DEFAULT_FIELD_POLICY), {
+      values: {
+        benefitItems: [{ key: 'pf' }, { key: 'wfh_days' }, { key: 'nope' }],
+        role: '  Data Analyst ',
+        summary: '   ',
+      },
+    });
+    expect(c.benefitItems).toEqual([{ key: 'pf' }]);
+    expect(c.role).toBe('Data Analyst');
+    expect(c.summary).toBeNull();
+    const none = applyEdits(contentFor(job(), DEFAULT_FIELD_POLICY), {
+      values: { benefitItems: [] },
+    });
+    expect(none.benefitItems).toBeNull();
   });
 });

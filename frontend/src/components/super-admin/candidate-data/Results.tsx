@@ -288,7 +288,7 @@ export default function Results({
                       <Loader2 className="h-4 w-4 animate-spin" /> Finding candidates…
                     </span>
                   ) : failed ? (
-                    <span className="inline-flex items-center gap-2 text-[var(--error)]">
+                    <span className="text-error inline-flex items-center gap-2">
                       <AlertTriangle className="h-4 w-4" /> The candidates couldn’t be loaded. Try
                       again.
                     </span>

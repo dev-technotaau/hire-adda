@@ -58,6 +58,19 @@
 - [Standalone review form](https://hireadda.in/reviews/write)
 
 # ────────────────────────────────────────────────────────────────────
+# Community Feed — hiring requirements, walk-ins and hiring news shared
+# by the Hire Adda team, when it is open. Many are passed on from
+# recruiters, so they are not confirmed job postings. Contact details
+# are never in these pages or feeds.
+# ────────────────────────────────────────────────────────────────────
+
+- [Community Feed](https://hireadda.in/community)
+- [Community post](https://hireadda.in/community/{headline}-{id})
+- [Community Feed (RSS 2.0)](https://hireadda.in/community/feed.xml)
+- [Community Feed (Atom 1.0)](https://hireadda.in/community/feed.atom)
+- [Community Feed (JSON Feed v1.1)](https://hireadda.in/community/feed.json)
+
+# ────────────────────────────────────────────────────────────────────
 # Vendor / recruitment-agency surface
 # ────────────────────────────────────────────────────────────────────
 
@@ -76,6 +89,7 @@
 - [Disclaimer](https://hireadda.in/disclaimer)
 - [Accessibility Statement](https://hireadda.in/accessibility)
 - [Security & Vulnerability Disclosure](https://hireadda.in/security)
+- [Community Guidelines](https://hireadda.in/community-guidelines)
 
 # ────────────────────────────────────────────────────────────────────
 # Discovery + machine-readable resources

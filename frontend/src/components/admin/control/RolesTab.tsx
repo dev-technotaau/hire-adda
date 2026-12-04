@@ -152,7 +152,7 @@ export default function RolesTab() {
                   <Button
                     size="sm"
                     variant="ghost"
-                    className="ml-auto text-[var(--error)]"
+                    className="text-error ml-auto"
                     onClick={() => setDeleteTarget(role)}
                     aria-label={`Delete ${role.name}`}
                   >

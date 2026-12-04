@@ -1,4 +1,5 @@
 import type { CandidateProfile, UpdateCandidateRequest } from '@/types/candidate';
+import { cleanPreferredBenefits } from '@/lib/benefits-catalog';
 
 /**
  * The candidate profile editor's form and what saving it sends. Shared by
@@ -60,6 +61,8 @@ export function candidateProfileToForm(profile: CandidateProfile): UpdateCandida
     preferredShift: profile.preferredShift || undefined,
     preferredIndustries: profile.preferredIndustries || [],
     preferredRoleCategories: profile.preferredRoleCategories || [],
+    // The benefits that matter to them (28 Nov 2026, D12)
+    preferredBenefits: cleanPreferredBenefits(profile.preferredBenefits),
     dateOfAvailability: profile.dateOfAvailability || '',
     willingToRelocate: profile.willingToRelocate || false,
     travelWillingnessPercent: profile.travelWillingnessPercent || undefined,

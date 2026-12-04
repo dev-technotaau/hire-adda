@@ -656,7 +656,7 @@ function ContactCard({
                   <button
                     type="button"
                     onClick={() => removeTag(tag)}
-                    className="text-[var(--text-muted)] hover:text-[var(--error)]"
+                    className="tap-area hover:text-error text-[var(--text-muted)]"
                     aria-label={`Remove tag ${tag}`}
                   >
                     <X className="h-3 w-3" />
@@ -716,7 +716,7 @@ function ContactCard({
                   <button
                     type="button"
                     onClick={addTag}
-                    className="rounded-md bg-emerald-600 px-1.5 py-0.5 text-[11px] font-medium text-white hover:bg-emerald-700"
+                    className="rounded-md bg-emerald-700 px-1.5 py-0.5 text-[11px] font-medium text-white hover:bg-emerald-800"
                   >
                     Add
                   </button>
@@ -1029,7 +1029,7 @@ function ContactHistory({ contactId }: { contactId: string }) {
                   type="button"
                   onClick={() => recordMut.mutate()}
                   disabled={recordMut.isPending}
-                  className="rounded-md bg-emerald-600 px-2 py-0.5 text-[11px] font-medium text-white hover:bg-emerald-700 disabled:opacity-60"
+                  className="rounded-md bg-emerald-700 px-2 py-0.5 text-[11px] font-medium text-white hover:bg-emerald-800 disabled:opacity-60"
                 >
                   Record
                 </button>
@@ -1144,7 +1144,7 @@ function LabelsEditor({ conversation }: { conversation: WaConversation }) {
             <button
               type="button"
               onClick={() => removeLabel(label)}
-              className="text-primary/70 hover:text-primary"
+              className="tap-area text-primary/70 hover:text-primary"
               aria-label={`Remove ${label}`}
             >
               <X className="h-3 w-3" />
@@ -1172,7 +1172,7 @@ function LabelsEditor({ conversation }: { conversation: WaConversation }) {
             <button
               type="button"
               onClick={addLabel}
-              className="rounded-md bg-emerald-600 px-1.5 py-0.5 text-[11px] font-medium text-white hover:bg-emerald-700"
+              className="rounded-md bg-emerald-700 px-1.5 py-0.5 text-[11px] font-medium text-white hover:bg-emerald-800"
             >
               Add
             </button>
@@ -1568,7 +1568,7 @@ function PlatformPanel({ userId, contactId }: { userId: string; contactId: strin
           <p className="text-[11px] text-[var(--text-muted)]">Loading platform context…</p>
         )}
         {ctxQuery.isError && (
-          <p className="text-[11px] text-[var(--error)]">Could not load platform context.</p>
+          <p className="text-error text-[11px]">Could not load platform context.</p>
         )}
 
         {/* Identity */}
@@ -2041,7 +2041,7 @@ function NotesPanel({ conversationId }: { conversationId: string }) {
                 <button
                   type="button"
                   onClick={() => deleteMut.mutate(note.id)}
-                  className="text-[var(--text-muted)] hover:text-[var(--error)] lg:focus-visible:opacity-100"
+                  className="hover:text-error text-[var(--text-muted)] lg:focus-visible:opacity-100"
                   aria-label="Delete note"
                 >
                   <Trash2 className="h-3.5 w-3.5" />

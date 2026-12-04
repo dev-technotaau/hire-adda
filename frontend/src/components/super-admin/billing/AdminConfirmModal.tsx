@@ -119,7 +119,7 @@ export default function AdminConfirmModal({
             <div className="mt-4">
               <label className="block text-xs font-medium tracking-wide text-[var(--text-secondary)] uppercase">
                 {inputLabel}
-                {inputRequired ? <span className="text-red-500"> *</span> : null}
+                {inputRequired ? <span className="text-error"> *</span> : null}
               </label>
               {inputType === 'textarea' ? (
                 <textarea

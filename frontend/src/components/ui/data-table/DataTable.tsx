@@ -509,7 +509,7 @@ export default function DataTable<T>({
                     type="button"
                     onClick={resetSort}
                     aria-label="Back to the usual order"
-                    className="rounded-full p-0.5 text-[var(--text-muted)] hover:bg-[var(--bg-tertiary)] hover:text-[var(--text)]"
+                    className="tap-area rounded-full p-0.5 text-[var(--text-muted)] hover:bg-[var(--bg-tertiary)] hover:text-[var(--text)]"
                   >
                     <X className="h-3 w-3" aria-hidden />
                   </button>
@@ -584,7 +584,10 @@ export default function DataTable<T>({
           onClear={clearFilters}
         />
       )}
-      <div className={className}>
+      {/* `relative`, so words for screen readers in a far column scroll with
+          the table. They're absolute, so otherwise they're outside this box,
+          and a wide table makes the whole page scroll sideways. */}
+      <div className={cn('relative', className)}>
         <table className={cn(tableClassName, compact && '[&_td]:py-1 [&_th]:py-1.5')}>
           {caption && <caption className="sr-only">{caption}</caption>}
           <thead className={headClassName}>

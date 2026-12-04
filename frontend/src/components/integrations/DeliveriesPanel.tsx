@@ -202,7 +202,7 @@ export default function DeliveriesPanel({
       cell: (d) =>
         d.error ? (
           <Tooltip content={d.error}>
-            <span className="line-clamp-2 max-w-xs text-xs text-[var(--error)]">{d.error}</span>
+            <span className="text-error line-clamp-2 max-w-xs text-xs">{d.error}</span>
           </Tooltip>
         ) : (
           <span className="text-[var(--text-muted)]">—</span>
@@ -305,7 +305,7 @@ export default function DeliveriesPanel({
             </tr>
           ) : query.isError ? (
             <tr>
-              <td colSpan={colSpan} className="px-4 py-8 text-center text-[var(--error)]">
+              <td colSpan={colSpan} className="text-error px-4 py-8 text-center">
                 The deliveries couldn’t be loaded.
               </td>
             </tr>
@@ -445,7 +445,7 @@ function DeliveryDetailModal({
             </div>
           </dl>
           {d.error && (
-            <p className="rounded-lg bg-[var(--error-light,#fef2f2)] p-3 text-xs text-[var(--error)]">
+            <p className="text-error rounded-lg bg-[var(--error-light,#fef2f2)] p-3 text-xs">
               {d.error}
             </p>
           )}

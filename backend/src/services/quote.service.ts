@@ -45,7 +45,10 @@ import { istDate, istTime } from '../utils/ist-time';
 import { toE164 } from '../utils/phone';
 import {
   HIRING_TIMELINE_LABEL,
+  customerOfferRoles,
+  levelForBand,
   offerRolesFromQuote,
+  profileRule,
   readOfferRoles,
   readRequirements,
   requirementsSummary,
@@ -98,6 +101,16 @@ function isPastExpiry(offer: Pick<CustomPlanOffer, 'expiresAt'>, now = new Date(
 async function assistedHiringDefaults() {
   const { getAssistedHiringSettings } = await import('./assisted-hiring-settings.service');
   return getAssistedHiringSettings();
+}
+
+/**
+ * How many candidates a role usually gets, by its level and vacancies (30 Nov
+ * 2026): the quote form says the number an offer would suggest. It had its
+ * own copy of the figures, which Settings never changed.
+ */
+export async function assistedHiringProfileRule() {
+  const { delivery } = await assistedHiringDefaults();
+  return profileRule(delivery);
 }
 
 // =====================================================================
@@ -201,7 +214,7 @@ async function notifySuperAdminsOfQuote(quote: QuoteRequest): Promise<void> {
   if (superAdmins.length === 0) return;
   // Through the billing notifications (QUOTE_RECEIVED): in-app, push, the
   // email and WhatsApp `billing_quote_received` (an Assisted Hiring quote:
-  // its own email and `assisted_hiring_quote_lead`, the renderer reads
+  // its own email and `assisted_hiring_quote_submitted`, the renderer reads
   // `kind`). Until 11 Nov 2026 it listed email and WhatsApp here and sent
   // neither.
   const { sendBillingNotification } = await import('./billing-notification.service');
@@ -297,7 +310,7 @@ function toUserOffer(offer: UserOfferRow) {
     customerNote: typeof meta.customerNote === 'string' ? meta.customerNote : null,
     inclusions: plan?.features.map((f) => f.label) ?? [],
     // Assisted Hiring (27 Nov 2026): the roles it sells, each with its candidates
-    hiringRoles: readOfferRoles(offer.hiringRoles),
+    hiringRoles: customerOfferRoles(offer.hiringRoles),
     paid: Boolean(offer.acceptedOrderId),
     replaced: typeof meta.replacedById === 'string',
     withdrawn: typeof meta.withdrawnAt === 'string',
@@ -480,11 +493,7 @@ export async function getQuoteAdmin(quoteId: string) {
           return {
             suggestedRoles: offerRolesFromQuote(requirements, settings.delivery),
             defaultValidityDays: settings.defaults.validityDays,
-            profileRule: {
-              perVacancy: settings.delivery.profilesPerVacancy,
-              min: settings.delivery.minProfilesPerRole,
-              max: settings.delivery.maxProfilesPerRole,
-            },
+            profileRule: profileRule(settings.delivery),
           };
         })()
       : null;
@@ -1029,10 +1038,14 @@ function assistedHiringPlanCode(quoteId: string): { code: string; slug: string }
 }
 
 /**
- * Check an Assisted Hiring offer's roles against the settings: at most the
- * candidates a role may promise (Settings → Assisted Hiring → Delivery).
+ * Check an Assisted Hiring offer's roles against the settings (at most the
+ * candidates a role may promise: Settings → Assisted Hiring → Candidates per
+ * role) and the quote (a brief starts from one of its roles, or blank).
  */
-async function checkOfferRoles(roles: OfferRole[] | undefined): Promise<OfferRole[]> {
+async function checkOfferRoles(
+  roles: OfferRole[] | undefined,
+  requirements: AssistedHiringRequirements | null
+): Promise<OfferRole[]> {
   if (!roles?.length) {
     throw new BadRequestError('Add the roles this offer covers, each with its candidates.');
   }
@@ -1043,12 +1056,22 @@ async function checkOfferRoles(roles: OfferRole[] | undefined): Promise<OfferRol
       `${over.title}: a role can promise at most ${delivery.maxProfilesPerRole} candidates (Settings → Assisted Hiring).`
     );
   }
+  const asked = requirements?.roles.length ?? 0;
+  const lost = roles.find((r) => typeof r.quoteRole === 'number' && r.quoteRole >= asked);
+  if (lost) {
+    throw new BadRequestError(
+      `${lost.title}: its brief starts from a role that isn't on the quote. Reload the page and try again.`
+    );
+  }
   return roles.map((r) => ({
     title: r.title.trim(),
     vacancies: r.vacancies,
-    level: r.level ?? null,
+    // As its band suggests when left blank, as the roles the team adds
+    level: r.level ?? levelForBand(r.ctcBand),
     ctcBand: r.ctcBand ?? null,
     profilesCommitted: r.profilesCommitted,
+    // Left out only by a page from before it was asked (30 Nov 2026)
+    ...(r.quoteRole === undefined ? {} : { quoteRole: r.quoteRole }),
   }));
 }
 
@@ -1078,8 +1101,9 @@ export interface CreateOfferInput {
   resources?: Prisma.InputJsonValue;
   /**
    * Assisted Hiring (27 Nov 2026): the roles it sells, each with the
-   * candidates it promises. Required on an Assisted Hiring quote; the CV
-   * fields above are ignored there
+   * candidates it promises and the quote's role its brief starts from.
+   * Required on an Assisted Hiring quote; the CV fields above are ignored
+   * there
    */
   hiringRoles?: OfferRole[];
   expiresAt?: Date | null;
@@ -1283,7 +1307,7 @@ async function createAssistedHiringOffer(
   input: CreateOfferInput,
   expiresAt: Date
 ): Promise<{ offer: CustomPlanOffer; plan: Plan; replaced: number }> {
-  const roles = await checkOfferRoles(input.hiringRoles);
+  const roles = await checkOfferRoles(input.hiringRoles, readRequirements(quote.requirements));
   const validityDays = Math.floor(input.validityDays);
   if (!(validityDays >= 1 && validityDays <= AH_MAX_VALIDITY_DAYS)) {
     throw new BadRequestError(
@@ -1325,7 +1349,8 @@ async function createAssistedHiringOffer(
           metadata: {
             quoteRequestId: quote.id,
             kind: QuoteKind.ASSISTED_HIRING,
-            hiringRoles: roles,
+            // The customer's checkout reads the plan
+            hiringRoles: customerOfferRoles(roles),
           } as unknown as Prisma.InputJsonValue,
           // The candidates promised, drawn one per delivered candidate
           // (assisted-hiring.service consumeForDelivery)
@@ -1509,7 +1534,7 @@ async function notifyEmployerOfOffer(
   // An Assisted Hiring offer (27 Nov 2026): its roles and candidates, the
   // days its service runs
   if (kind === QuoteKind.ASSISTED_HIRING) {
-    const roles = readOfferRoles(offer.hiringRoles);
+    const roles = customerOfferRoles(offer.hiringRoles);
     await sendBillingNotification({
       userId,
       kind: 'CUSTOM_PLAN_OFFER',

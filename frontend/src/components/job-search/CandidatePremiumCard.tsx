@@ -35,7 +35,7 @@ const SIDEBAR_FEATURES = [
 ];
 
 /** The plan to show: on sale, priced, not made to order; the highlighted one first */
-function featuredPlan(plans: Plan[] | undefined): Plan | null {
+export function featuredPlan(plans: Plan[] | undefined): Plan | null {
   const onSale = (plans ?? []).filter(
     (p) =>
       p.status === 'ACTIVE' &&
@@ -50,6 +50,21 @@ function featuredPlan(plans: Plan[] | undefined): Plan | null {
   return onSale[0] ?? null;
 }
 
+/** What a small card says the plan includes: four that say the most, when it has them, else its first four */
+export function leadingFeatures(plan: Plan): Plan['features'] {
+  const included = plan.features
+    .filter((f) => f.included)
+    .sort((a, b) => a.displayOrder - b.displayOrder);
+  const picked = SIDEBAR_FEATURES.map((key) => included.find((f) => f.key === key)).filter(
+    (f): f is (typeof included)[number] => Boolean(f),
+  );
+  return [...picked, ...included.filter((f) => !picked.includes(f))].slice(0, 4);
+}
+
+/** "for 30 days" */
+export const validityOf = (plan: Plan): string | null =>
+  plan.validityDays ? `for ${plan.validityDays} ${plan.validityDays === 1 ? 'day' : 'days'}` : null;
+
 export default function CandidatePremiumCard({ className }: { className?: string }) {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const role = useAuthStore((s) => s.user?.role);
@@ -61,17 +76,8 @@ export default function CandidatePremiumCard({ className }: { className?: string
   if (isAuthenticated && (loadingEntitlements || hasFeature(PREMIUM_FEATURE))) return null;
   if (!plan) return null;
 
-  // Four that say the most, when the plan has them; else its first four
-  const included = plan.features
-    .filter((f) => f.included)
-    .sort((a, b) => a.displayOrder - b.displayOrder);
-  const picked = SIDEBAR_FEATURES.map((key) => included.find((f) => f.key === key)).filter(
-    (f): f is (typeof included)[number] => Boolean(f),
-  );
-  const features = [...picked, ...included.filter((f) => !picked.includes(f))].slice(0, 4);
-  const validity = plan.validityDays
-    ? `for ${plan.validityDays} ${plan.validityDays === 1 ? 'day' : 'days'}`
-    : null;
+  const features = leadingFeatures(plan);
+  const validity = validityOf(plan);
 
   return (
     <aside

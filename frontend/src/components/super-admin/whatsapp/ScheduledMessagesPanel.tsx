@@ -72,7 +72,7 @@ export default function ScheduledMessagesPanel({ conversationId }: { conversatio
                 type="button"
                 onClick={() => cancelMut.mutate(m.id)}
                 disabled={cancelMut.isPending}
-                className="text-[var(--text-muted)] transition-colors hover:text-[var(--error)] disabled:opacity-50"
+                className="hover:text-error text-[var(--text-muted)] transition-colors disabled:opacity-50"
                 aria-label="Cancel scheduled message"
               >
                 <Trash2 className="h-3.5 w-3.5" />

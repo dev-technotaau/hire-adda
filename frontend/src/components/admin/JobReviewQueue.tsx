@@ -39,6 +39,7 @@ import { daysLabel } from '@/lib/job-form';
 import { formatDate, formatRelativeDate, formatSalaryRange } from '@/lib/utils';
 import type { JobReviewQueueItem } from '@/types/job-review';
 import type { ApiError } from '@/types/api';
+import BenefitChips from '@/components/benefits/BenefitChips';
 
 /** Reasons staff often give; picking one fills the box, which can still be edited. */
 const QUICK_REASONS = [
@@ -540,6 +541,7 @@ function ReviewCard({
               </span>
             )}
             {job.department && <span>{job.department}</span>}
+            {job.role?.trim() && <span>Role: {job.role}</span>}
           </div>
           {job.skillsRequired.length > 0 && (
             <div className="flex flex-wrap gap-1.5">
@@ -553,10 +555,19 @@ function ReviewCard({
               )}
             </div>
           )}
+          {job.summary?.trim() && (
+            <p className="text-sm font-medium whitespace-pre-line text-[var(--text)]">
+              {job.summary}
+            </p>
+          )}
           {job.descriptionPreview && (
             <p className="line-clamp-3 text-sm text-[var(--text-secondary)]">
               {job.descriptionPreview}
             </p>
+          )}
+          {/* What it offers, as the reviewer screens it (28 Nov 2026) */}
+          {(job.benefitItems?.length ?? 0) > 0 && (
+            <BenefitChips items={job.benefitItems ?? []} max={6} />
           )}
           {job.applyMethod === 'EXTERNAL_URL' && job.externalApplyUrl && (
             <p className="flex flex-wrap items-center gap-1.5 text-xs text-[var(--warning-dark)]">

@@ -1,15 +1,29 @@
 /**
  * Assisted Hiring's roles (27 Nov 2026; docs/assisted-hiring-quotes/PLAN.md):
- * the candidates an offer suggests per role, a role's cap and progress, the
- * quote form's checks, the words the emails and pages use, and what a role
- * update changes.
+ * the candidates an offer suggests per role by its level, a role's cap and
+ * progress, the quote form's checks, the brief a paid offer's role starts
+ * with, the words the emails and pages use, and what a role update changes.
+ * The cases in assisted-hiring-roles.fixtures.json are the frontend copy's
+ * too (frontend/src/constants/__tests__/assisted-hiring-roles.test.ts).
  */
 jest.mock('../../config/prisma', () => ({ __esModule: true, default: {}, prisma: {} }));
 
+import fixtures from './assisted-hiring-roles.fixtures.json';
 import {
+  DEFAULT_ASSISTED_HIRING_SETTINGS,
+  parseAssistedHiringSettings,
+} from '../assisted-hiring-settings.service';
+import {
+  CTC_BANDS,
+  LEVELS,
   assistedHiringRequirementsSchema,
+  bandSalary,
+  customerOfferRoles,
   isLegacyRequest,
+  levelForBand,
+  offerRoleSchema,
   offerRolesFromQuote,
+  profileRule,
   qualificationOf,
   quoteRoleSchema,
   readOfferRoles,
@@ -24,28 +38,66 @@ import {
   roleProgress,
   roleRowsFromOffer,
   rolesPhrase,
+  salaryOutsideBand,
   suggestedProfiles,
   totalProfiles,
   totalVacancies,
+  type OfferRole,
 } from '../assisted-hiring-roles';
 
-const rule = { profilesPerVacancy: 3, minProfilesPerRole: 5, maxProfilesPerRole: 60 };
+const rule = DEFAULT_ASSISTED_HIRING_SETTINGS.delivery;
+type Sized = Parameters<typeof suggestedProfiles>[0];
 
 describe('candidates per role', () => {
-  it('suggests 3 per vacancy, never fewer than 5 nor more than 60', () => {
-    expect(suggestedProfiles(1, rule)).toBe(5);
-    expect(suggestedProfiles(2, rule)).toBe(6);
-    expect(suggestedProfiles(5, rule)).toBe(15);
-    expect(suggestedProfiles(10, rule)).toBe(30);
-    expect(suggestedProfiles(25, rule)).toBe(60);
-    expect(suggestedProfiles(0, rule)).toBe(5);
-    expect(suggestedProfiles(Number.NaN, rule)).toBe(5);
+  it('suggests them by level and vacancies, or by the band without a level', () => {
+    for (const { role, expect: expected } of fixtures.suggested) {
+      expect([role, suggestedProfiles(role as Sized, rule)]).toEqual([role, expected]);
+    }
+    expect(suggestedProfiles({ vacancies: Number.NaN, level: 'MID' }, rule)).toBe(5);
   });
 
-  it('follows the settings', () => {
-    expect(
-      suggestedProfiles(4, { profilesPerVacancy: 2, minProfilesPerRole: 3, maxProfilesPerRole: 6 })
-    ).toBe(6);
+  it('follows the settings, level by level', () => {
+    const own = {
+      ...rule,
+      byLevel: { ...rule.byLevel, SENIOR: { perVacancy: 1, min: 2 } },
+      profilesPerVacancy: 4,
+      minProfilesPerRole: 7,
+      maxProfilesPerRole: 12,
+    };
+    expect(suggestedProfiles({ vacancies: 1, level: 'SENIOR' }, own)).toBe(2);
+    expect(suggestedProfiles({ vacancies: 3, level: 'SENIOR' }, own)).toBe(3);
+    // Another level keeps its own pair, and the most is everyone's
+    expect(suggestedProfiles({ vacancies: 1, level: 'EXECUTIVE' }, own)).toBe(3);
+    expect(suggestedProfiles({ vacancies: 10, level: 'ENTRY' }, own)).toBe(12);
+    // Neither a level nor a band
+    expect(suggestedProfiles({ vacancies: 1 }, own)).toBe(7);
+    expect(suggestedProfiles({ vacancies: 2 }, own)).toBe(8);
+  });
+
+  it('gives the pages the same rule, with every level', () => {
+    const page = profileRule(rule);
+    expect(page).toMatchObject({ perVacancy: 3, min: 5, max: 60 });
+    expect(Object.keys(page.byLevel).sort()).toEqual([...LEVELS].sort());
+  });
+
+  it('reads settings saved before levels counted, and part of a level', () => {
+    const before = parseAssistedHiringSettings({
+      delivery: { profilesPerVacancy: 4, minProfilesPerRole: 6, watermarkCvs: false },
+    });
+    expect(before.delivery).toMatchObject({
+      profilesPerVacancy: 4,
+      minProfilesPerRole: 6,
+      watermarkCvs: false,
+      byLevel: rule.byLevel,
+    });
+    const part = parseAssistedHiringSettings({ delivery: { byLevel: { SENIOR: { min: 2 } } } });
+    expect(part.delivery.byLevel).toEqual({
+      ...rule.byLevel,
+      SENIOR: { perVacancy: 2, min: 2 },
+    });
+    // Out of range: the delivery settings go back to the defaults
+    const bad = parseAssistedHiringSettings({ delivery: { byLevel: { MID: { perVacancy: 99 } } } });
+    expect(bad.delivery).toEqual(rule);
   });
 
   it('lets a role hold twice what it promised; one from before roles, the settings most', () => {
@@ -56,6 +108,24 @@ describe('candidates per role', () => {
     expect(isLegacyRequest({ offerId: null, source: 'ORDER' })).toBe(true);
     expect(isLegacyRequest({ offerId: 'o1', source: 'ORDER' })).toBe(false);
     expect(isLegacyRequest({ offerId: null, source: 'MANUAL' })).toBe(false);
+  });
+});
+
+describe('a CTC band', () => {
+  it('suggests a level, and is the salary a brief starts with', () => {
+    expect(CTC_BANDS.map((b) => b.key)).toEqual(fixtures.bands.map((b) => b.key));
+    for (const band of fixtures.bands) {
+      expect(CTC_BANDS.find((b) => b.key === band.key)?.label).toBe(band.label);
+      expect(levelForBand(band.key)).toBe(band.level);
+      expect(bandSalary(band.key)).toEqual({ ctcMin: band.ctcMin, ctcMax: band.ctcMax });
+    }
+    expect(bandSalary(null)).toEqual({ ctcMin: null, ctcMax: null });
+  });
+
+  it('says when a brief’s salary goes outside it', () => {
+    for (const { role, expect: expected } of fixtures.outside) {
+      expect([role, salaryOutsideBand(role)]).toEqual([role, expected]);
+    }
   });
 });
 
@@ -145,11 +215,29 @@ describe('an offer’s roles', () => {
     hiringTimeline: 'FLEXIBLE',
   });
 
-  it('starts from the quote, each role with its suggested candidates', () => {
+  it('starts from the quote, each role with its suggested candidates and its place there', () => {
     const roles = offerRolesFromQuote(requirements, rule);
     expect(roles.map((r) => r.profilesCommitted)).toEqual([5, 30]);
+    expect(roles.map((r) => r.quoteRole)).toEqual([0, 1]);
     expect(totalVacancies(roles)).toBe(11);
     expect(totalProfiles(roles)).toBe(35);
+  });
+
+  it('gives the customer its roles without where their briefs start', () => {
+    const roles = offerRolesFromQuote(requirements, rule);
+    const theirs = customerOfferRoles(JSON.parse(JSON.stringify(roles)));
+    expect(theirs).toEqual(roles.map(({ quoteRole: _from, ...role }) => role));
+    expect(theirs[0]).not.toHaveProperty('quoteRole');
+    expect(customerOfferRoles(null)).toEqual([]);
+  });
+
+  it('takes a quote role, a blank brief, or neither from an older page', () => {
+    const role = { title: 'Driver', vacancies: 1, profilesCommitted: 5 };
+    expect(offerRoleSchema.parse({ ...role, quoteRole: 2 }).quoteRole).toBe(2);
+    expect(offerRoleSchema.parse({ ...role, quoteRole: null }).quoteRole).toBeNull();
+    expect(offerRoleSchema.parse(role)).not.toHaveProperty('quoteRole');
+    expect(offerRoleSchema.safeParse({ ...role, quoteRole: -1 }).success).toBe(false);
+    expect(offerRoleSchema.safeParse({ ...role, quoteRole: 25 }).success).toBe(false);
   });
 
   it('reads back stored roles, and nothing for anything else', () => {
@@ -157,29 +245,164 @@ describe('an offer’s roles', () => {
     expect(readOfferRoles(JSON.parse(JSON.stringify(roles)))).toHaveLength(2);
     expect(readOfferRoles({ not: 'roles' })).toEqual([]);
   });
+});
 
-  it('starts each request role’s brief from the quote’s role with the same title', () => {
-    const rows = roleRowsFromOffer(
-      'req-1',
-      [
-        { title: 'Accountant', vacancies: 1, profilesCommitted: 5 },
-        { title: 'Delivery Driver', vacancies: 10, profilesCommitted: 30 },
-      ],
-      requirements
-    );
-    expect(rows[0]).toMatchObject({
+describe('the brief a paid offer’s role starts with', () => {
+  const full = {
+    title: 'Accountant',
+    vacancies: 2,
+    level: 'MID',
+    ctcBand: '5-10',
+    locations: ['Mumbai'],
+    workMode: 'ONSITE',
+    employmentType: 'FULL_TIME',
+    experienceMin: 3,
+    experienceMax: 6,
+    skills: ['Tally', 'GST'],
+    notes: 'CA Inter preferred',
+  };
+  const quote = (...roles: object[]) =>
+    assistedHiringRequirementsSchema.parse({
+      roles: roles.map((r) => ({ ...full, ...r })),
+      hiringTimeline: 'WITHIN_A_MONTH',
+    });
+  /** Each row's title, with the places and skills its brief starts with */
+  const starts = (roles: OfferRole[], requirements: ReturnType<typeof quote>) =>
+    roleRowsFromOffer('req-1', roles, requirements).map((row) => [
+      row.title,
+      row.locations ?? null,
+      row.mustHaveSkills ?? null,
+    ]);
+  /** As an offer from before 30 Nov 2026, which didn't say where its roles came from */
+  const older = (roles: OfferRole[]) => roles.map(({ quoteRole: _from, ...role }) => role);
+
+  const three = quote(
+    { title: 'Accountant', locations: ['Mumbai'], skills: ['Tally'] },
+    { title: 'Driver', locations: ['Pune'], skills: ['LMV licence'] },
+    { title: 'Cook', locations: ['Delhi'], skills: ['North Indian'] }
+  );
+  const twins = quote(
+    { title: 'Sales Executive', locations: ['Delhi'], skills: ['Hindi'] },
+    { title: 'Sales Executive', locations: ['Mumbai'], skills: ['Marathi'] }
+  );
+
+  it('has everything the quote gave for it, and the band as its salary', () => {
+    const asked = quote({});
+    const [row] = roleRowsFromOffer('req-1', offerRolesFromQuote(asked, rule), asked);
+    expect(row).toEqual({
       requestId: 'req-1',
       position: 0,
+      title: 'Accountant',
+      vacancies: 2,
       level: 'MID',
       ctcBand: '5-10',
+      profilesCommitted: 6,
+      ctcMin: 5,
+      ctcMax: 10,
       mustHaveSkills: ['Tally', 'GST'],
       locations: ['Mumbai'],
       workMode: 'ONSITE',
+      employmentType: 'FULL_TIME',
+      experienceMin: 3,
+      experienceMax: 6,
       notes: 'CA Inter preferred',
     });
-    // Renamed on the offer: the quote's details don't carry over
-    expect(rows[1]).toMatchObject({ position: 1, level: null, ctcBand: null });
-    expect(rows[1]).not.toHaveProperty('mustHaveSkills');
+    // Still to be written and sent: nothing above marks it as in
+    expect(row).not.toHaveProperty('briefSubmittedAt');
+  });
+
+  it('keeps the others’ details when a role is removed from the offer', () => {
+    const roles = offerRolesFromQuote(three, rule);
+    expect(starts(roles.slice(1), three)).toEqual([
+      ['Driver', ['Pune'], ['LMV licence']],
+      ['Cook', ['Delhi'], ['North Indian']],
+    ]);
+    expect(starts([roles[0], roles[2]], three)).toEqual([
+      ['Accountant', ['Mumbai'], ['Tally']],
+      ['Cook', ['Delhi'], ['North Indian']],
+    ]);
+  });
+
+  it('never takes the details of another role with the same name', () => {
+    expect(starts(offerRolesFromQuote(twins, rule).slice(1), twins)).toEqual([
+      ['Sales Executive', ['Mumbai'], ['Marathi']],
+    ]);
+  });
+
+  it('keeps its details when renamed, unless staff start it blank or from another', () => {
+    const [accountant] = offerRolesFromQuote(three, rule);
+    const renamed = { ...accountant, title: 'Senior Accountant' };
+    expect(starts([renamed], three)).toEqual([['Senior Accountant', ['Mumbai'], ['Tally']]]);
+    expect(starts([{ ...renamed, quoteRole: 2 }], three)).toEqual([
+      ['Senior Accountant', ['Delhi'], ['North Indian']],
+    ]);
+    // Blank but for the salary it was sold on
+    const [blank] = roleRowsFromOffer('req-1', [{ ...renamed, quoteRole: null }], three);
+    expect(blank).toMatchObject({ level: 'MID', ctcBand: '5-10', ctcMin: 5, ctcMax: 10 });
+    expect(blank).not.toHaveProperty('mustHaveSkills');
+    expect(blank).not.toHaveProperty('notes');
+  });
+
+  it('takes the salary from the offer’s band, not the quote’s', () => {
+    const [role] = offerRolesFromQuote(three, rule);
+    const salaries = (['0-3', '15-30', '70+'] as const).map((ctcBand) => {
+      const [row] = roleRowsFromOffer('req-1', [{ ...role, ctcBand }], three);
+      return [row.ctcMin, row.ctcMax];
+    });
+    expect(salaries).toEqual([
+      [null, 3],
+      [15, 30],
+      [70, null],
+    ]);
+  });
+
+  it('gives a role added on the offer its band’s level and salary only', () => {
+    const added = {
+      title: 'CFO',
+      vacancies: 1,
+      ctcBand: '50-70' as const,
+      profilesCommitted: 3,
+      quoteRole: null,
+    };
+    expect(roleRowsFromOffer('req-1', [added], three)).toEqual([
+      {
+        requestId: 'req-1',
+        position: 0,
+        title: 'CFO',
+        vacancies: 1,
+        level: 'EXECUTIVE',
+        ctcBand: '50-70',
+        profilesCommitted: 3,
+        ctcMin: 50,
+        ctcMax: 70,
+      },
+    ]);
+  });
+
+  it('starts blank when the quote has no such role, or can’t be read', () => {
+    const [role] = offerRolesFromQuote(three, rule);
+    expect(starts([{ ...role, quoteRole: 9 }], three)).toEqual([['Accountant', null, null]]);
+    expect(roleRowsFromOffer('req-1', [role], null)[0]).not.toHaveProperty('locations');
+  });
+
+  it('matches an older offer by name, and leaves a doubtful one blank', () => {
+    const roles = older(offerRolesFromQuote(three, rule));
+    // Removed or renamed roles no longer move the others
+    expect(starts(roles.slice(1), three)).toEqual([
+      ['Driver', ['Pune'], ['LMV licence']],
+      ['Cook', ['Delhi'], ['North Indian']],
+    ]);
+    expect(starts([{ ...roles[0], title: 'Auditor' }, roles[1]], three)).toEqual([
+      ['Auditor', null, null],
+      ['Driver', ['Pune'], ['LMV licence']],
+    ]);
+    // Two with one name: in order while both are there, blank once one went
+    const both = older(offerRolesFromQuote(twins, rule));
+    expect(starts(both, twins)).toEqual([
+      ['Sales Executive', ['Delhi'], ['Hindi']],
+      ['Sales Executive', ['Mumbai'], ['Marathi']],
+    ]);
+    expect(starts(both.slice(1), twins)).toEqual([['Sales Executive', null, null]]);
   });
 });
 

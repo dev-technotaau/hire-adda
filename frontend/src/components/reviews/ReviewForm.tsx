@@ -136,7 +136,7 @@ const SectionHeader = ({
     </span>
     <h3 className="text-base font-semibold text-[var(--text)]">
       {title}
-      {required && <span className="ml-1 text-red-500">*</span>}
+      {required && <span className="text-error ml-1">*</span>}
     </h3>
   </div>
 );

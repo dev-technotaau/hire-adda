@@ -278,7 +278,7 @@ export default function MyJobsPage() {
           }
         >
           <div className="flex items-start gap-3">
-            <AlertCircle className="h-5 w-5 shrink-0 text-[var(--warning)]" />
+            <AlertCircle className="text-warning h-5 w-5 shrink-0" />
             <p className="text-sm text-[var(--text-secondary)]">
               Are you sure you want to deactivate this job? It will no longer be visible to
               candidates and no new applications will be accepted.
@@ -398,9 +398,7 @@ function JobCard({
                   {(job.currency || 'INR').toUpperCase() === 'INR' && job.salaryType === 'ANNUAL'
                     ? formatSalaryAsLPA(job.salaryMin, job.salaryMax)
                     : formatSalaryRange(job.salaryMin, job.salaryMax, job.currency)}
-                  {job.salaryNegotiable && (
-                    <span className="ml-1 text-[var(--success)]">(Negotiable)</span>
-                  )}
+                  {job.salaryNegotiable && <span className="text-success ml-1">(Negotiable)</span>}
                 </p>
               )}
               <div className="mt-2 flex flex-wrap gap-1.5">

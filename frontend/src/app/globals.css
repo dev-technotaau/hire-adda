@@ -152,18 +152,30 @@ html.lenis body {
   --color-accent-700: #0284c7;
   --color-accent-800: #0369a1;
 
-  /* Colors — Semantic */
+  /* Colors — Semantic. The plain ones are for fills, borders, dots and
+     progress bars: as words they were 1.9 to 3.8:1 on white, and less on
+     their own tints. */
   --color-success: #22c55e;
   --color-success-light: #dcfce7;
-  --color-success-dark: #16a34a;
+  --color-success-dark: #14713a;
   --color-warning: #eab308;
   --color-warning-light: #fef9c3;
-  --color-warning-dark: #ca8a04;
+  --color-warning-dark: #92600a;
   --color-error: #ef4444;
   --color-error-light: #fee2e2;
-  --color-error-dark: #dc2626;
+  --color-error-dark: #c81e1e;
   --color-info: #3b82f6;
   --color-info-light: #dbeafe;
+  --color-info-dark: #1d4ed8;
+
+  /* As words, they're always the dark ones (Dec 2026): `text-error` is
+     #c81e1e, while `bg-error` and `border-error` stay #ef4444. Use
+     `text-error`, never text-[var(--error)]. At least 4.7:1 on white, the
+     page background and their own tints. */
+  --text-color-success: var(--color-success-dark);
+  --text-color-warning: var(--color-warning-dark);
+  --text-color-error: var(--color-error-dark);
+  --text-color-info: var(--color-info-dark);
 
   /* Fonts */
   --font-sans: var(--font-inter), 'Inter', system-ui, -apple-system, sans-serif;
@@ -262,18 +274,20 @@ html.lenis body {
   --accent-700: #0284c7;
   --accent-800: #0369a1;
 
-  /* Semantic */
+  /* Semantic. For words, use text-success, text-error and so on, or the
+     dark ones here: the plain ones are too pale to read. */
   --success: #22c55e;
   --success-light: #dcfce7;
-  --success-dark: #16a34a;
+  --success-dark: #14713a;
   --warning: #eab308;
   --warning-light: #fef9c3;
-  --warning-dark: #ca8a04;
+  --warning-dark: #92600a;
   --error: #ef4444;
   --error-light: #fee2e2;
-  --error-dark: #dc2626;
+  --error-dark: #c81e1e;
   --info: #3b82f6;
   --info-light: #dbeafe;
+  --info-dark: #1d4ed8;
 
   /* Backgrounds */
   --bg: #ffffff;
@@ -571,6 +585,165 @@ html.lenis body {
 }
 
 /* ===================================
+   Community feed: reactions and shares
+   ===================================
+   Each plays once in under 0.6 seconds, and moves nothing around it. People
+   who ask for less motion only see the colours change
+   (components/community/ReactionBar.tsx). */
+
+@keyframes community-pop {
+  0% {
+    transform: scale(0.7);
+  }
+  45% {
+    transform: scale(1.35) rotate(-10deg);
+  }
+  75% {
+    transform: scale(0.93);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+@keyframes community-burst {
+  0% {
+    opacity: 1;
+    transform: rotate(var(--angle)) translateX(6px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: rotate(var(--angle)) translateX(20px) scale(0.3);
+  }
+}
+@keyframes community-tip {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  35% {
+    transform: rotate(-22deg) translateY(2px);
+  }
+  70% {
+    transform: rotate(9deg);
+  }
+}
+@keyframes community-fly {
+  0% {
+    opacity: 1;
+    transform: translate(0, 0);
+  }
+  45% {
+    opacity: 0;
+    transform: translate(12px, -12px);
+  }
+  46% {
+    opacity: 0;
+    transform: translate(-8px, 8px);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(0, 0);
+  }
+}
+@keyframes community-roll-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--roll, 100%));
+  }
+}
+@keyframes community-roll-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+    transform: translateY(calc(-1 * var(--roll, 100%)));
+  }
+}
+
+.community-pop {
+  animation: community-pop 0.45s ease-out;
+}
+.community-burst {
+  animation: community-burst 0.5s ease-out forwards;
+}
+.community-tip {
+  transform-origin: 70% 30%;
+  animation: community-tip 0.5s ease-in-out;
+}
+.community-fly {
+  animation: community-fly 0.5s ease-in-out;
+}
+.community-roll-in {
+  animation: community-roll-in 0.35s ease-out;
+}
+.community-roll-out {
+  animation: community-roll-out 0.35s ease-out forwards;
+}
+
+/* A new post, as it's added at the top of the feed */
+@keyframes community-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(-1.5rem);
+  }
+}
+.community-arrive {
+  animation: community-arrive 0.5s ease-out;
+}
+
+/* The page ends above the bar along the bottom (cards/JobAlertsBar.tsx) */
+body:has(.community-bar) {
+  padding-bottom: var(--bottom-bar-h, 0px);
+}
+
+/* The banner's wall of posts (feed/BannerScene.tsx). Still, it's as it
+   starts. Each column holds its posts twice, so it drifts by half its
+   height. */
+@keyframes community-appear {
+  from {
+    opacity: 0;
+    transform: translateX(1.5rem);
+  }
+}
+@keyframes community-drift {
+  to {
+    transform: translateY(-50%);
+  }
+}
+@keyframes community-bob {
+  50% {
+    transform: translateY(-7px);
+  }
+}
+.community-appear {
+  animation: community-appear 0.8s ease-out;
+}
+.community-drift {
+  animation: community-drift 80s linear infinite;
+}
+.community-bob {
+  animation: community-bob 7s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .community-pop,
+  .community-tip,
+  .community-fly,
+  .community-roll-in,
+  .community-arrive,
+  .community-appear,
+  .community-drift,
+  .community-bob {
+    animation: none;
+  }
+  .community-burst,
+  .community-roll-out {
+    display: none;
+  }
+}
+
+/* ===================================
    Utility Classes
    =================================== */
 
@@ -608,6 +781,29 @@ html.lenis body {
 /* The home indicator under a fixed bottom bar or a drawer's last row */
 @utility pb-safe {
   padding-bottom: env(safe-area-inset-bottom);
+}
+
+/* A small button that's easier to press, such as a tag's X. Its area is at
+   least 24px (32px for a finger), but it looks no bigger and nothing around
+   it moves. Only for buttons that aren't `absolute` or `fixed`, as it makes
+   them `relative`. */
+@utility tap-area {
+  position: relative;
+  &::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: max(100%, 1.5rem);
+    height: max(100%, 1.5rem);
+    transform: translate(-50%, -50%);
+  }
+  @media (pointer: coarse) {
+    &::after {
+      width: max(100%, 2rem);
+      height: max(100%, 2rem);
+    }
+  }
 }
 
 /* The notch beside a full-height drawer that opens from the left */

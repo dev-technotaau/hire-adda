@@ -79,6 +79,8 @@ import type { CompanyProfile } from '@/types/employer';
 import type { AuditLog, JobApplication, JobPost } from '@/types/admin';
 import AuditHistoryLink from '@/components/audit/AuditHistoryLink';
 import CandidateResumesCard from '@/components/super-admin/CandidateResumesCard';
+import BenefitSections from '@/components/benefits/BenefitSections';
+import { companyBenefitItems } from '@/lib/benefits-catalog';
 
 type BadgeVariant = 'success' | 'warning' | 'error' | 'info' | 'neutral';
 
@@ -283,17 +285,17 @@ export default function AdminUserDetailPage() {
 
   const getStatusColor = (status: string): string => {
     const m: Record<string, string> = {
-      PENDING: 'bg-[var(--warning-light)] text-[var(--warning)]',
-      REVIEWING: 'bg-[var(--info-light)] text-[var(--info)]',
+      PENDING: 'bg-[var(--warning-light)] text-warning',
+      REVIEWING: 'bg-[var(--info-light)] text-info',
       SHORTLISTED: 'bg-purple-100 text-purple-700',
       INTERVIEW: 'bg-cyan-100 text-cyan-700',
-      OFFERED: 'bg-[var(--success-light)] text-[var(--success)]',
+      OFFERED: 'bg-[var(--success-light)] text-success',
       HIRED: 'bg-emerald-100 text-emerald-700',
-      REJECTED: 'bg-[var(--error-light)] text-[var(--error)]',
+      REJECTED: 'bg-[var(--error-light)] text-error',
       WITHDRAWN: 'bg-gray-100 text-gray-600',
-      ACTIVE: 'bg-[var(--success-light)] text-[var(--success)]',
+      ACTIVE: 'bg-[var(--success-light)] text-success',
       CLOSED: 'bg-gray-100 text-gray-600',
-      DRAFT: 'bg-[var(--warning-light)] text-[var(--warning)]',
+      DRAFT: 'bg-[var(--warning-light)] text-warning',
     };
     return m[status] || 'bg-[var(--bg-secondary)] text-[var(--text-muted)]';
   };
@@ -972,7 +974,7 @@ export default function AdminUserDetailPage() {
         >
           <div className="space-y-4">
             <div className="flex items-start gap-3">
-              <AlertCircle className="h-5 w-5 shrink-0 text-[var(--warning)]" />
+              <AlertCircle className="text-warning h-5 w-5 shrink-0" />
               <p className="text-sm text-[var(--text-secondary)]">
                 This will prevent the user from accessing the platform.
               </p>
@@ -1122,8 +1124,8 @@ function CandidateProfileViewer({ profile }: { profile: CandidateProfile }) {
                 completeness < 50
                   ? 'text-error'
                   : completeness < 80
-                    ? 'text-[var(--warning)]'
-                    : 'text-[var(--success)]'
+                    ? 'text-warning'
+                    : 'text-success'
               }`}
             >
               {completeness < 50 ? 'Low' : completeness < 80 ? 'Good' : 'Excellent'}
@@ -1604,17 +1606,11 @@ function EmployerProfileViewer({ profile }: { profile: CompanyProfile }) {
         </Card>
       )}
 
-      {/* Benefits */}
-      {profile.benefits?.length > 0 && (
+      {/* Benefits & Perks: by group with their icons (28 Nov 2026) */}
+      {companyBenefitItems(profile).length > 0 && (
         <Card>
           <h3 className="mb-4 text-lg font-semibold text-[var(--text)]">Benefits & Perks</h3>
-          <div className="flex flex-wrap gap-2">
-            {profile.benefits.map((benefit: string, i: number) => (
-              <Badge key={i} variant="neutral" size="sm">
-                {benefit}
-              </Badge>
-            ))}
-          </div>
+          <BenefitSections items={companyBenefitItems(profile)} />
         </Card>
       )}
 

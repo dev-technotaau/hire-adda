@@ -2,8 +2,9 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Tag, TrendingUp, Users, Banknote } from 'lucide-react';
+import { Tag, TrendingUp, Users, Banknote, BarChart3 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import PageHeader from '@/components/layout/PageHeader';
 import Card from '@/components/ui/Card';
 import Spinner from '@/components/ui/Spinner';
 import BillingNav from '@/components/super-admin/billing/BillingNav';
@@ -123,15 +124,21 @@ export default function CouponAnalyticsPage() {
       requiredRole={['ADMIN', 'SUPER_ADMIN']}
       requiredPermission="billing.coupons.analytics"
     >
-      <div className="mx-auto max-w-7xl space-y-6 px-4 py-8 sm:px-6">
+      <div className="space-y-6">
         <BillingNav active="coupons" />
 
-        <header>
-          <h1 className="text-2xl font-bold text-[var(--text)] sm:text-3xl">Coupon analytics</h1>
-          <p className="mt-1 text-sm text-[var(--text-secondary)]">
-            Aggregate redemption stats — total discount given, best-performing codes, active funnel.
-          </p>
-        </header>
+        <PageHeader
+          variant="admin"
+          icon={BarChart3}
+          title="Coupon analytics"
+          description={
+            <>
+              Aggregate redemption stats — total discount given, best-performing codes, active
+              funnel.
+            </>
+          }
+          back={{ href: '/super-admin/billing/coupons', label: 'Back to coupons' }}
+        />
 
         {loading ? (
           <div className="flex justify-center py-16">

@@ -73,11 +73,11 @@ function Check({ state, children }: { state: CheckState; children: React.ReactNo
           : MinusCircle;
   const color =
     state === 'ok'
-      ? 'text-[var(--success)]'
+      ? 'text-success'
       : state === 'bad'
-        ? 'text-[var(--error)]'
+        ? 'text-error'
         : state === 'warn'
-          ? 'text-[var(--warning)]'
+          ? 'text-warning'
           : 'text-[var(--text-muted)]';
   return (
     <li className="flex items-start gap-2 text-sm text-[var(--text-secondary)]">
@@ -621,7 +621,7 @@ export default function VerificationDetailModal({
           <Skeleton variant="rect" height={160} />
         </div>
       ) : isError || !detail || !request || !user ? (
-        <p className="text-sm text-[var(--error)]">
+        <p className="text-error text-sm">
           {(error as unknown as ApiError)?.message || 'This request could not be loaded.'}
         </p>
       ) : (

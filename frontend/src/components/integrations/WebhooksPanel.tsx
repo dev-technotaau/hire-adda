@@ -290,7 +290,7 @@ export default function WebhooksPanel({ mode = 'company' }: { mode?: WebhooksPan
                         <span>Delivered {formatRelativeDate(e.lastSuccessAt)}</span>
                       )}
                       {e.lastFailureAt && (
-                        <span className="text-[var(--error)]">
+                        <span className="text-error">
                           Failed {formatRelativeDate(e.lastFailureAt)}
                         </span>
                       )}
@@ -303,7 +303,7 @@ export default function WebhooksPanel({ mode = 'company' }: { mode?: WebhooksPan
                       </p>
                     )}
                     {stateOf(e) === 'STAFF_DISABLED' && (
-                      <p className="mt-2 flex items-start gap-1.5 text-xs text-[var(--error)]">
+                      <p className="text-error mt-2 flex items-start gap-1.5 text-xs">
                         <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                         {wa
                           ? 'This URL was switched off in Webhooks & API'
@@ -315,7 +315,7 @@ export default function WebhooksPanel({ mode = 'company' }: { mode?: WebhooksPan
                       </p>
                     )}
                     {stateOf(e) === 'AUTO_DISABLED' && (
-                      <p className="mt-2 flex items-start gap-1.5 text-xs text-[var(--error)]">
+                      <p className="text-error mt-2 flex items-start gap-1.5 text-xs">
                         <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                         Switched off after failing {e.failureCount} times in a row
                         {e.lastError ? ` (last: ${e.lastError})` : ''}. Fix your server, send a
@@ -369,7 +369,7 @@ export default function WebhooksPanel({ mode = 'company' }: { mode?: WebhooksPan
                       tooltip={e.isActive ? 'Switch off' : 'Switch on'}
                     >
                       {e.isActive ? (
-                        <ToggleRight className="h-4 w-4 text-[var(--success)]" />
+                        <ToggleRight className="text-success h-4 w-4" />
                       ) : (
                         <ToggleLeft className="h-4 w-4 text-[var(--text-muted)]" />
                       )}
@@ -418,7 +418,7 @@ export default function WebhooksPanel({ mode = 'company' }: { mode?: WebhooksPan
                       isLoading={busy === `delete:${e.id}`}
                       tooltip="Delete this webhook"
                     >
-                      <Trash2 className="h-4 w-4 text-[var(--error)]" />
+                      <Trash2 className="text-error h-4 w-4" />
                     </Button>
                   </div>
                 </div>
@@ -669,7 +669,7 @@ function EndpointFormModal({
               ? 'They carry customers’ numbers and messages. The URL sends as whoever last set its address or events, while they manage WhatsApp webhooks.'
               : 'You can choose the events whose details your role shows you in the dashboard. The URL sends as the person who last set its address or events.'}
           </p>
-          {errors.events && <p className="mb-2 text-xs text-[var(--error)]">{errors.events}</p>}
+          {errors.events && <p className="text-error mb-2 text-xs">{errors.events}</p>}
           {!catalog ? (
             <p className="text-sm text-[var(--text-muted)]">Loading the events…</p>
           ) : (

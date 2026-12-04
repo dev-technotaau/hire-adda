@@ -69,7 +69,7 @@ function DeltaChip({ value, invert }: { value: number | null; invert?: boolean }
   // the way the number moved, the colour reflects whether that is good news.
   const good = invert ? value < 0 : value > 0;
   return (
-    <span className={cn('text-[10px] font-semibold', good ? 'text-emerald-600' : 'text-red-600')}>
+    <span className={cn('text-[10px] font-semibold', good ? 'text-emerald-700' : 'text-red-600')}>
       {value > 0 ? '▲' : '▼'} {Math.abs(value)}%
     </span>
   );
@@ -551,7 +551,7 @@ export default function SuperAdminWhatsappAnalyticsPage() {
                   className={cn(
                     'rounded-md px-2.5 py-1 text-xs font-medium transition-colors',
                     days === r.days
-                      ? 'bg-emerald-600 text-white'
+                      ? 'bg-emerald-700 text-white'
                       : 'text-[var(--text-muted)] hover:bg-[var(--bg-secondary)]',
                   )}
                 >
@@ -664,7 +664,7 @@ export default function SuperAdminWhatsappAnalyticsPage() {
                   <p
                     className={cn(
                       'font-semibold',
-                      a.channel.isActive ? 'text-emerald-600' : 'text-red-600',
+                      a.channel.isActive ? 'text-emerald-700' : 'text-red-600',
                     )}
                   >
                     {a.channel.isActive ? 'Active' : 'Inactive'}
@@ -675,7 +675,7 @@ export default function SuperAdminWhatsappAnalyticsPage() {
                   <p
                     className={cn(
                       'font-semibold',
-                      a.bridge.enabled ? 'text-emerald-600' : 'text-gray-500',
+                      a.bridge.enabled ? 'text-emerald-700' : 'text-gray-500',
                     )}
                   >
                     {a.bridge.enabled ? 'On' : 'Off'}
@@ -798,7 +798,7 @@ export default function SuperAdminWhatsappAnalyticsPage() {
                                 recorded sends: a zero here reads as "earned
                                 nothing per recipient", which is a different
                                 claim from "we cannot divide yet". */}
-                            <td className="py-1.5 text-right font-semibold text-emerald-600">
+                            <td className="py-1.5 text-right font-semibold text-emerald-700">
                               {r.sent > 0 ? conversionValue(r.valuePerRecipientPaise) : '—'}
                             </td>
                           </tr>
@@ -1160,7 +1160,7 @@ export default function SuperAdminWhatsappAnalyticsPage() {
                                       ? 'text-[var(--text-muted)]'
                                       : Math.abs(r.variancePct) > 15
                                         ? 'text-red-600'
-                                        : 'text-emerald-600',
+                                        : 'text-emerald-700',
                                   )}
                                 >
                                   {r.variancePct == null

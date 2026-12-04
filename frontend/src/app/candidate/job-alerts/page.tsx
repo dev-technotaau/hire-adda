@@ -19,6 +19,8 @@ import { confirmDialog } from '@/components/ui/dialog-service';
 import { candidateService } from '@/services/candidate.service';
 import { QUERY_KEYS } from '@/constants/config';
 import JobShareButton from '@/components/jobs/JobShareButton';
+import PlacePicker from '@/components/search/PlacePicker';
+import { placesText } from '@/lib/places';
 import type {
   JobAlert,
   CreateJobAlertRequest,
@@ -51,7 +53,10 @@ const frequencyColors: Record<AlertFrequency, 'success' | 'info' | 'warning' | '
 interface AlertFormState {
   name: string;
   keyword: string;
+  /** The location box's entries, "|"-separated (lib/places) */
   location: string;
+  /** The picked entries' place ids, aligned with `location` */
+  place: string;
   type: string;
   workMode: string;
   experienceLevel: string;
@@ -64,6 +69,7 @@ const defaultForm: AlertFormState = {
   name: '',
   keyword: '',
   location: '',
+  place: '',
   type: '',
   workMode: '',
   experienceLevel: '',
@@ -97,10 +103,37 @@ const experienceOptions = [
   { value: 'EXECUTIVE', label: 'Executive' },
 ];
 
+/** The filters the form edits; a saved search's others stay as they are */
+const FORM_FILTERS = [
+  'keyword',
+  'location',
+  'place',
+  'type',
+  'workMode',
+  'experienceLevel',
+  'salaryMin',
+  'salaryMax',
+] as const;
+/** A search's own settings, not filters */
+const NOT_FILTERS = new Set(['page', 'limit', 'sortBy', 'sort']);
+
+/** The filters an alert keeps that the form doesn't show (from the search it was made from) */
+function otherFiltersOf(saved: Record<string, unknown> | undefined): string[] {
+  return Object.keys(saved ?? {}).filter(
+    (key) =>
+      !(FORM_FILTERS as readonly string[]).includes(key) &&
+      !NOT_FILTERS.has(key) &&
+      key !== 'panIndia' &&
+      saved?.[key] !== undefined &&
+      saved?.[key] !== '',
+  );
+}
+
 function filtersToForm(filters: Record<string, unknown>): Partial<AlertFormState> {
   return {
     keyword: (filters.keyword as string) || '',
     location: (filters.location as string) || '',
+    place: (filters.place as string) || '',
     type: (filters.type as string) || '',
     workMode: (filters.workMode as string) || '',
     experienceLevel: (filters.experienceLevel as string) || '',
@@ -109,10 +142,24 @@ function filtersToForm(filters: Record<string, unknown>): Partial<AlertFormState
   };
 }
 
-function formToFilters(form: AlertFormState): Record<string, unknown> {
-  const filters: Record<string, unknown> = {};
+/**
+ * The alert's filters: the form's, over the ones it was saved with (an
+ * alert made from a search keeps that search's other filters, and its
+ * pan-India choice while it has a place)
+ */
+function formToFilters(
+  form: AlertFormState,
+  saved: Record<string, unknown> = {},
+): Record<string, unknown> {
+  const filters: Record<string, unknown> = { ...saved };
+  for (const key of FORM_FILTERS) delete filters[key];
   if (form.keyword) filters.keyword = form.keyword;
-  if (form.location) filters.location = form.location;
+  if (form.location) {
+    filters.location = form.location;
+    if (form.place) filters.place = form.place;
+  } else {
+    delete filters.panIndia;
+  }
   if (form.type) filters.type = form.type;
   if (form.workMode) filters.workMode = form.workMode;
   if (form.experienceLevel) filters.experienceLevel = form.experienceLevel;
@@ -124,7 +171,10 @@ function formToFilters(form: AlertFormState): Record<string, unknown> {
 function getFilterTags(filters: Record<string, unknown>): string[] {
   const tags: string[] = [];
   if (filters.keyword) tags.push(String(filters.keyword));
-  if (filters.location) tags.push(String(filters.location));
+  // The places as words, never the "|" of the address (lib/places)
+  if (filters.location) {
+    tags.push(placesText(String(filters.location), filters.place as string | undefined));
+  }
   if (filters.type) tags.push(String(filters.type).replace('_', ' '));
   if (filters.workMode) tags.push(String(filters.workMode));
   if (filters.experienceLevel) tags.push(String(filters.experienceLevel));
@@ -219,7 +269,7 @@ export default function JobAlertsPage() {
   };
 
   const handleSubmit = () => {
-    const filters = formToFilters(form);
+    const filters = formToFilters(form, editingAlert?.filters);
     if (Object.keys(filters).length === 0) {
       formFailed('job_alert', 'VALIDATION', { step: 'filters' });
       return;
@@ -365,7 +415,7 @@ export default function JobAlertsPage() {
                       }}
                       tooltip="Delete alert"
                     >
-                      <Trash2 className="h-4 w-4 text-[var(--error)]" />
+                      <Trash2 className="text-error h-4 w-4" />
                     </Button>
                   </div>
                 </div>
@@ -454,7 +504,10 @@ export default function JobAlertsPage() {
               </Button>
               <Button
                 onClick={handleSubmit}
-                disabled={!form.name.trim() || Object.keys(formToFilters(form)).length === 0}
+                disabled={
+                  !form.name.trim() ||
+                  Object.keys(formToFilters(form, editingAlert?.filters)).length === 0
+                }
                 isLoading={createMutation.isPending || updateMutation.isPending}
                 tooltip={editingAlert ? 'Save alert changes' : 'Create job alert'}
               >
@@ -480,12 +533,23 @@ export default function JobAlertsPage() {
                 onChange={(e) => updateField('keyword', e.target.value)}
                 leftIcon={<Search className="h-4 w-4" />}
               />
-              <Input
+              {/* The place search's box (backend services/places): a state or
+                  district alerts every town in it, several places at once */}
+              <PlacePicker
+                scope="jobs"
                 label="Location"
-                placeholder="e.g. Bangalore, Mumbai"
-                value={form.location}
-                onChange={(e) => updateField('location', e.target.value)}
-                leftIcon={<MapPin className="h-4 w-4" />}
+                placeholder="City, state, pincode or remote"
+                location={form.location}
+                place={form.place}
+                onChange={(next) =>
+                  setForm((prev) => ({
+                    ...prev,
+                    location: next.location ?? '',
+                    place: next.place ?? '',
+                  }))
+                }
+                // "Hybrid" is the work mode
+                onHybrid={() => updateField('workMode', 'HYBRID')}
               />
               <Select
                 label="Job Type"
@@ -526,6 +590,11 @@ export default function JobAlertsPage() {
                 onChange={(e) => updateField('salaryMax', e.target.value)}
               />
             </div>
+            {editingAlert && otherFiltersOf(editingAlert.filters).length > 0 && (
+              <p className="text-xs text-[var(--text-muted)]">
+                This alert also keeps the other filters of the search it was made from.
+              </p>
+            )}
           </div>
         </Modal>
       </div>

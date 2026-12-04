@@ -50,10 +50,21 @@ describe('describeElement', () => {
     );
   });
 
+  it('knows a form field by its label’s words, as before its id was its own', () => {
+    expect(
+      describeElement(
+        el('<input data-target id="first-name-ra" data-field="first-name" type="text">'),
+        false,
+      ),
+    ).toBe('input#first-name[type=text]');
+  });
+
   it('drops ids the page made up, and links in the signed-in areas', () => {
     expect(describeElement(el('<button data-target id="radix-:r1:">x</button>'), false)).toBe(
       'button',
     );
+    // React's ids can have no digit in them
+    expect(describeElement(el('<h2 data-target id="modal-title-_r_a_">x</h2>'), false)).toBe('h2');
     expect(describeElement(el('<a data-target href="/employer/candidates/123">x</a>'), true)).toBe(
       'a',
     );

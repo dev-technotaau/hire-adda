@@ -173,7 +173,7 @@ export default function ApprovalChainSection({
         )}
         {draft.length > 0 &&
           new Set(draft.filter(Boolean)).size !== draft.filter(Boolean).length && (
-            <p className="text-sm text-[var(--error)]">Each level needs a different approver.</p>
+            <p className="text-error text-sm">Each level needs a different approver.</p>
           )}
         <div className="flex flex-wrap justify-between gap-2">
           <Button

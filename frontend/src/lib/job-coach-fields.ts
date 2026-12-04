@@ -20,6 +20,8 @@ export function coachFieldsFromForm(
   return {
     ...(jobId ? { jobId } : {}),
     title: (form.title ?? '').trim(),
+    // Another name for the role, read as the title (D9, 28 Nov 2026)
+    role: form.role?.trim().slice(0, 100) || null,
     roleCategory: form.roleCategory || null,
     department: form.department || null,
     skillsRequired: (form.skillsRequired ?? []).filter(Boolean).slice(0, 50),

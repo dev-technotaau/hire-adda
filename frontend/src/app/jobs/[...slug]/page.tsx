@@ -173,7 +173,9 @@ export async function generateMetadata({
     const external = j.external ?? null;
     const metadata = buildMetadata({
       title: `${j.title} at ${j.company?.companyName ?? 'Hire Adda'}`,
+      // The job summary when it has one (D8), else the description's start
       description:
+        (j.summary?.trim() ? j.summary.replace(/\s+/g, ' ').trim().slice(0, 160) : undefined) ??
         (j.description != null ? htmlToText(j.description).slice(0, 160) : undefined) ??
         (external
           ? `${j.title} at ${j.company?.companyName ?? 'the employer'}. Apply on the employer's site.`
@@ -254,9 +256,13 @@ export default async function JobsCatchAllPage({
         url: `/jobs/${match.fullSlug}`,
         name: `${data.job.title} at ${data.job.company?.companyName ?? 'Hire Adda'}`,
         description:
+          (data.job.summary?.trim()
+            ? data.job.summary.replace(/\s+/g, ' ').trim().slice(0, 160)
+            : undefined) ??
           (data.job.description != null
             ? htmlToText(data.job.description).slice(0, 160)
-            : undefined) ?? `Apply for ${data.job.title} on Hire Adda`,
+            : undefined) ??
+          `Apply for ${data.job.title} on Hire Adda`,
         speakableCssSelectors: ['h1', '[data-speakable]'],
       }),
       ...(posting ? [jobPostingSchema(posting)] : []),

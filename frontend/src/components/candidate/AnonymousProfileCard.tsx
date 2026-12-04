@@ -8,6 +8,9 @@
  * city, never their name, photo, current company, contact details or CV, and
  * ask to connect. Companies they applied to, and those that unlocked, saved or
  * had them delivered before they turned it on, see them as before.
+ *
+ * For experienced candidates: a fresher doesn't see this card (30 Nov 2026).
+ * One who had it on before they became a fresher does, to turn it off.
  */
 
 import Link from 'next/link';
@@ -36,6 +39,8 @@ export default function AnonymousProfileCard() {
     mutationFn: (on: boolean) => candidateService.setAnonymous(on),
     onSuccess: (state) => {
       queryClient.setQueryData(QUERY_KEYS.CANDIDATES.ANONYMOUS, state);
+      // Their menu's link to the requests can come or go with it
+      queryClient.invalidateQueries({ queryKey: QUERY_KEYS.CANDIDATES.MENU });
       queryClient.invalidateQueries({ queryKey: ['candidate', 'employer-view'] });
       showToast.success(
         state.on
@@ -50,11 +55,15 @@ export default function AnonymousProfileCard() {
         return;
       }
       showToast.error(e?.message || 'Couldn’t change your anonymous profile');
+      // What's shown may be out of date (their career stage changed elsewhere)
+      queryClient.invalidateQueries({ queryKey: QUERY_KEYS.CANDIDATES.ANONYMOUS });
+      queryClient.invalidateQueries({ queryKey: QUERY_KEYS.CANDIDATES.MENU });
     },
   });
 
-  // Not offered just now and not on: nothing to show
-  if (isLoading || !data || (!data.available && !data.on)) return null;
+  // Not open to them (a fresher, or the site has it off) and not on: nothing
+  // to show (the server's rule, anonymous-profile.service.ts)
+  if (isLoading || !data || !data.showSwitch) return null;
 
   const locked = !data.entitled && !data.on;
 
@@ -117,11 +126,20 @@ export default function AnonymousProfileCard() {
             <Crown className="mr-1.5 h-4 w-4" aria-hidden="true" /> Get Candidate Premium
           </Button>
         )}
-        {data.on && !data.entitled && (
+        {data.on && !data.experienced ? (
           <p className="text-xs text-[var(--text-secondary)]">
-            Your plan has ended. Your profile stays anonymous; if you turn it off, you’ll need
-            Candidate Premium to turn it on again.
+            Your profile says you’re a student or fresher, and the anonymous profile is for
+            experienced candidates. Yours stays on, but if you turn it off, you can’t turn it on
+            again unless your career stage changes.
           </p>
+        ) : (
+          data.on &&
+          !data.entitled && (
+            <p className="text-xs text-[var(--text-secondary)]">
+              Your plan has ended. Your profile stays anonymous; if you turn it off, you’ll need
+              Candidate Premium to turn it on again.
+            </p>
+          )
         )}
 
         <div className="flex flex-wrap gap-2 pt-1">

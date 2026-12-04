@@ -42,7 +42,7 @@
 #   Changing only one recreates the contradiction described at the top.
 #
 # Contact: engineering@hireadda.in
-# Updated: 2026-08-02
+# Updated: 2026-12-01
 
 # Public surfaces — open to AI search AND training crawlers.
 # ai.txt has no per-user-agent syntax, so this is the site-wide default;
@@ -55,6 +55,8 @@ Allow: /companies
 Allow: /companies/
 Allow: /vendors
 Allow: /vendors/
+Allow: /community
+Allow: /community/
 Allow: /pricing
 Allow: /pricing/
 Allow: /about

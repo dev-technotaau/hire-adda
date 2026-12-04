@@ -35,10 +35,10 @@ import AwayToggle from '@/components/super-admin/whatsapp/AwayToggle';
 import PlanCreditsMenu from '@/components/billing/PlanCreditsMenu';
 import EmployerQuickActions from '@/components/billing/EmployerQuickActions';
 import SearchBar, { type SearchBarCompany } from '@/components/ui/SearchBar';
-import AutoSuggest from '@/components/ui/AutoSuggest';
+import PlacePicker from '@/components/search/PlacePicker';
 import ExperienceSelect, { type ExperienceValue } from '@/components/ui/ExperienceSelect';
-import { useSuggestLocations } from '@/hooks/use-search';
-import { useSuggest, useStaticSuggestions } from '@/hooks/use-suggestions';
+import { useStaticSuggestions } from '@/hooks/use-suggestions';
+import { placeEntriesOf } from '@/lib/places';
 import {
   useFieldHistory,
   useAddToFieldHistory,
@@ -87,8 +87,10 @@ export default function DashboardHeader() {
   // "Jobs at …" picked (a candidate's job search): Search opens that company's
   // jobs, its Company filter, while the box still holds its name
   const [pickedCompany, setPickedCompany] = useState<SearchBarCompany | null>(null);
-  const [location, setLocation] = useState('');
-  const [locationInput, setLocationInput] = useState('');
+  // The location box's entries and the picked ones' place ids (lib/places.ts)
+  const [where, setWhere] = useState<{ location?: string; place?: string }>({});
+  // "Hybrid" in the location box (a candidate's job search): the hybrid work mode
+  const [hybrid, setHybrid] = useState(false);
   const [experience, setExperience] = useState<ExperienceValue | null>(null);
   // Container ref drives focus chaining between the three search-row
   // cells: keyword → location → experience. Same `data-hero-field`
@@ -120,39 +122,6 @@ export default function DashboardHeader() {
   const isEmployer = user?.role === 'EMPLOYER';
   const searchPlaceholder =
     user?.role === 'EMPLOYER' ? 'Search candidates, skills...' : 'Job title, skills, company...';
-
-  const { data: locationSuggestions, isLoading: isLoadingLocations } =
-    useSuggestLocations(locationInput);
-
-  const locationOptions = useMemo(
-    () =>
-      (locationSuggestions?.data?.suggestions ?? []).map((s) => ({
-        label: s.text,
-        value: s.text,
-        count: s.count,
-      })),
-    [locationSuggestions],
-  );
-
-  const { suggestions: esSuggestions, isLoading: isLoadingEsSuggestions } = useSuggest({
-    category: 'location',
-    query: locationInput,
-    limit: 10,
-    minChars: 2,
-  });
-  const locationAdditionalSections = useMemo(
-    () =>
-      locationInput.length >= 2
-        ? [
-            {
-              label: 'Suggestions',
-              options: esSuggestions.map((s) => ({ label: s, value: s })),
-              isLoading: isLoadingEsSuggestions,
-            },
-          ]
-        : [],
-    [locationInput, esSuggestions, isLoadingEsSuggestions],
-  );
 
   // ── Focus sections: Recent Locations + Popular Locations ──
   const { data: locationHistory } = useFieldHistory('location');
@@ -238,19 +207,14 @@ export default function DashboardHeader() {
         className={cn('w-full max-w-[220px]', inDropdown ? 'block' : 'hidden xl:block')}
         data-search-field
       >
-        <AutoSuggest
+        <PlacePicker
+          scope={searchType}
           placeholder="Location"
-          value={location}
+          location={where.location}
+          place={where.place}
           onChange={handleLocationChange}
-          suggestions={locationOptions}
-          serverMatched
-          isLoading={isLoadingLocations}
-          onInputChange={setLocationInput}
-          allowCreate
-          createLabel={(q) => `Search in "${q}"`}
-          minChars={2}
+          onHybrid={user?.role === 'CANDIDATE' ? () => setHybrid(true) : undefined}
           inputSize="lg"
-          additionalSections={locationAdditionalSections}
           focusSections={locationFocusSections}
         />
       </div>
@@ -314,12 +278,12 @@ export default function DashboardHeader() {
   // nothing) is allowed and routes to the listing page with whatever
   // filters the user provided.
   const submit = useCallback(
-    (opts?: { keyword?: string; location?: string }) => {
+    (opts?: { keyword?: string }) => {
       if (!user?.role) return;
       const basePath = SEARCH_ROUTES[user.role];
       if (!basePath) return;
       const kw = (opts?.keyword ?? keyword).trim();
-      const loc = (opts?.location ?? location).trim();
+      const loc = (where.location ?? '').trim();
       const params = new URLSearchParams();
       // The company picked from "Jobs at …", while its name is still what's in the box
       const company =
@@ -328,7 +292,11 @@ export default function DashboardHeader() {
           : null;
       if (company) params.set('employer', company.id);
       else if (kw) params.set('q', kw);
-      if (loc) params.set('location', loc);
+      if (loc) {
+        params.set('location', loc);
+        if (where.place) params.set('place', where.place);
+      }
+      if (hybrid && user.role === 'CANDIDATE') params.set('workMode', 'HYBRID');
       if (experience) {
         if (user.role === 'CANDIDATE') {
           // Job search uses single "experience" string like "3-5" or "12+"
@@ -345,7 +313,7 @@ export default function DashboardHeader() {
       const qs = params.toString();
       router.push(qs ? `${basePath}?${qs}` : basePath);
     },
-    [user, keyword, location, experience, pickedCompany, router],
+    [user, keyword, where, hybrid, experience, pickedCompany, router],
   );
 
   // ── Field handlers (populate-only, no navigation) ─────────────
@@ -388,7 +356,7 @@ export default function DashboardHeader() {
     (place: string) => {
       setKeyword('');
       setPickedCompany(null);
-      setLocation(place);
+      setWhere({ location: place });
       addLocationHistory.mutate(place);
       focusNextSearchField(1);
     },
@@ -396,20 +364,17 @@ export default function DashboardHeader() {
   );
 
   const handleLocationChange = useCallback(
-    (value: string | string[]) => {
-      const loc = typeof value === 'string' ? value : value[0] || '';
-      setLocation(loc);
-      if (loc) {
-        addLocationHistory.mutate(loc);
-        // Auto-advance to the experience field only when the user
-        // actually picked a value — clearing via backspace / X-button
-        // shouldn't yank focus forward. AutoSuggest's onChange fires
-        // on selection or Enter-with-allowCreate, not on every
-        // keystroke, so this is safe.
-        focusNextSearchField(1);
-      }
+    (next: { location?: string; place?: string }) => {
+      const before = new Set(placeEntriesOf(where.location, where.place).map((e) => e.label));
+      setWhere(next);
+      const added = placeEntriesOf(next.location, next.place).filter((e) => !before.has(e.label));
+      for (const entry of added) addLocationHistory.mutate(entry.label);
+      // Auto-advance to the experience field when the first place is
+      // committed — clearing via backspace / X shouldn't yank focus
+      // forward, and a place added to others keeps the box open for more.
+      if (added.length > 0 && before.size === 0) focusNextSearchField(1);
     },
-    [addLocationHistory, focusNextSearchField],
+    [where, addLocationHistory, focusNextSearchField],
   );
 
   const openCommandPalette = () => {

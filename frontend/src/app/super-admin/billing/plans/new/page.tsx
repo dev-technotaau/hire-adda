@@ -3,8 +3,9 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { ArrowLeft } from 'lucide-react';
+import { Tag } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import PageHeader from '@/components/layout/PageHeader';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import BillingNav from '@/components/super-admin/billing/BillingNav';
@@ -74,12 +75,15 @@ export default function NewPlanPage() {
 
   return (
     <DashboardLayout requiredRole={ROLE} requiredPermission="billing.plans.create">
-      <div className="mx-auto max-w-3xl px-6 py-8">
+      <div className="space-y-6">
         <BillingNav active="plans" />
-        <Link href={listHref} className="text-primary mt-6 inline-flex items-center gap-2 text-sm">
-          <ArrowLeft className="h-4 w-4" /> Back to plans
-        </Link>
-        <h1 className="mt-4 mb-6 text-3xl font-bold text-[var(--text)]">Create plan</h1>
+        <PageHeader
+          variant="admin"
+          icon={Tag}
+          back={{ href: '/super-admin/billing/plans', label: 'Back to plans' }}
+          title="Create plan"
+          description="A new plan for the catalogue. It starts as a draft: add its features, then publish it."
+        />
 
         <Card padding="lg">
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -218,7 +222,7 @@ export default function NewPlanPage() {
           </div>
 
           {error && (
-            <p className="mt-3 text-sm text-[var(--error)]" role="alert">
+            <p className="text-error mt-3 text-sm" role="alert">
               {error}
             </p>
           )}
@@ -257,7 +261,7 @@ function Field({
   return (
     <div>
       <label className="text-xs font-medium text-[var(--text-muted)]">
-        {label} {required && <span className="text-[var(--error)]">*</span>}
+        {label} {required && <span className="text-error">*</span>}
       </label>
       <div className="mt-1">{children}</div>
     </div>

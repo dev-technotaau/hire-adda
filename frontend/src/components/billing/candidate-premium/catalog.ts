@@ -74,6 +74,11 @@ export interface PremiumCapability {
   art: PremiumArtName;
   /** Where a holder uses it */
   use: { label: string; href: string };
+  /**
+   * Only for this career stage: a holder at the other one isn't pointed to it.
+   * (Everyone sees it before buying, where its words say who it's for.)
+   */
+  stage?: 'FRESHER' | 'EXPERIENCED';
 }
 
 export const PREMIUM_CAPABILITIES: PremiumCapability[] = [
@@ -186,6 +191,7 @@ export const PREMIUM_CAPABILITIES: PremiumCapability[] = [
     accent: 'orange',
     art: 'fresher',
     use: { label: 'Open your dashboard', href: '/candidate' },
+    stage: 'FRESHER',
   },
   {
     id: 'career-move',
@@ -204,6 +210,7 @@ export const PREMIUM_CAPABILITIES: PremiumCapability[] = [
     accent: 'cyan',
     art: 'careerMove',
     use: { label: 'Open your dashboard', href: '/candidate' },
+    stage: 'EXPERIENCED',
   },
   {
     id: 'stage-alerts',
@@ -243,11 +250,14 @@ export const PREMIUM_CAPABILITIES: PremiumCapability[] = [
     use: { label: 'See your pay', href: '/candidate' },
   },
   {
+    // Not for freshers (EP4): the description says who it's for on every card,
+    // and where a holder uses it, a fresher's list leaves it out
+    // (CandidatePremiumShowcase)
     id: 'anonymous',
     title: 'Anonymous profile',
     tag: 'Search quietly',
     description:
-      'Employers see your experience and skills, not your name, photo, current company or contact details, until you accept their request to connect.',
+      'For experienced candidates: employers see your experience and skills, not your name, photo, current company or contact details, until you accept their request to connect.',
     points: [
       'Name, photo, company and contact kept back',
       'Employers ask to connect; you decide',
@@ -259,6 +269,7 @@ export const PREMIUM_CAPABILITIES: PremiumCapability[] = [
     accent: 'slate',
     art: 'anonymous',
     use: { label: 'Turn it on in Settings', href: '/candidate/settings?tab=privacy' },
+    stage: 'EXPERIENCED',
   },
   {
     id: 'visibility',
@@ -346,6 +357,14 @@ export interface ComparisonRow {
   premium: boolean | string;
 }
 
+/**
+ * The comparison table's anchor: every link to the table uses this. It must
+ * not start with `premium-`, as the cards' anchors do (`premium-coach`). It
+ * was `premium-compare`, also the "How you compare" card's, which comes first
+ * on the page, so links to the table landed on that card (30 Nov 2026).
+ */
+export const PREMIUM_COMPARISON_ID = 'free-vs-premium';
+
 export const PREMIUM_COMPARISON: Array<{ group: string; rows: ComparisonRow[] }> = [
   {
     group: 'Matching',
@@ -398,7 +417,11 @@ export const PREMIUM_COMPARISON: Array<{ group: string; rows: ComparisonRow[] }>
       { label: 'Pay against your current CTC on every job with pay', free: false, premium: true },
       { label: 'Your standing among freshers or people at your level', free: false, premium: true },
       { label: 'Interview prep for a first job', free: false, premium: true },
-      { label: 'Anonymous profile until you accept an employer', free: false, premium: true },
+      {
+        label: 'Anonymous profile until you accept an employer (experienced candidates)',
+        free: false,
+        premium: true,
+      },
     ],
   },
   {

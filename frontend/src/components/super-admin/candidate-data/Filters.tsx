@@ -6,6 +6,7 @@ import Checkbox from '@/components/ui/Checkbox';
 import Input from '@/components/ui/Input';
 import Select from '@/components/ui/Select';
 import TagField from '@/components/super-admin/candidate-data/TagField';
+import PlacePicker from '@/components/search/PlacePicker';
 import type { CandidateFilters, CandidateSort, DeskOptions } from '@/types/candidate-data';
 import DatePicker from '@/components/ui/DatePicker';
 
@@ -188,13 +189,18 @@ export default function Filters({ options, value, onChange, sort, onSort, open, 
             )}
           </div>
           <div className="space-y-1.5 sm:col-span-2">
-            <TagField
+            {/* The place search's box: a state, district or region finds
+                everyone in any of its towns (backend services/places) */}
+            <PlacePicker
+              scope="candidates"
+              namesOnly
               label="Locations"
-              category="location"
-              value={value.locations ?? []}
-              onChange={(v) => set('locations', v)}
-              placeholder="City or state, then Enter"
-              max={20}
+              placeholder="City, state, district or pincode"
+              location={(value.locations ?? []).join('|')}
+              onChange={(next) =>
+                set('locations', next.location ? next.location.split('|') : undefined)
+              }
+              maxPlaces={20}
             />
             <Checkbox
               checked={value.alsoPreferred ?? false}

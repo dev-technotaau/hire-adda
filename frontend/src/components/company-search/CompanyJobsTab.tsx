@@ -10,7 +10,9 @@
  *
  *   1. Job type     (FULL_TIME / PART_TIME / CONTRACT / …)
  *   2. Work mode    (REMOTE / HYBRID / ON_SITE)
- *   3. Location     (cities the company has open jobs in)
+ *   3. Location     (the places the company has open jobs in, one pill
+ *                    per city whatever its spellings: backend
+ *                    services/places/location-pills)
  *   4. Experience   (FRESHER / ENTRY / MID / SENIOR / …)
  *   5. Department   (engineering / sales / …)
  *
@@ -34,6 +36,7 @@ import Skeleton from '@/components/ui/Skeleton';
 import PublicJobCard from '@/components/job-search/PublicJobCard';
 import {
   publicCompaniesService,
+  type CompanyJobsFacetBucket,
   type CompanyJobsResult,
 } from '@/services/public-companies.service';
 import { employerService } from '@/services/employer.service';
@@ -201,10 +204,11 @@ export default function CompanyJobsTab({
   const hasAnyFilter = Object.values(filters).some((v) => v);
 
   // Hide pill groups whose facet has 0 or 1 unique value — no point
-  // showing a filter that can't actually narrow anything.
+  // showing a filter that can't actually narrow anything — unless one of
+  // its values is picked (a link's), which has to stay visible to clear.
   const visibleGroups = PILL_GROUPS.filter((g) => {
     const buckets = facets?.[g.key] ?? [];
-    return buckets.length >= 2;
+    return buckets.length >= 2 || Boolean(filters[g.key]);
   });
 
   return (
@@ -232,8 +236,14 @@ export default function CompanyJobsTab({
       {visibleGroups.length > 0 && (
         <div className="mb-4 space-y-3" data-preview-allow>
           {visibleGroups.map((g) => {
-            const buckets = facets?.[g.key] ?? [];
             const active = filters[g.key];
+            const listed = facets?.[g.key] ?? [];
+            // A picked value no pill sends (a link with a location's text from
+            // before its pills were places): shown picked, so it can be cleared
+            const buckets: Array<Omit<CompanyJobsFacetBucket, 'count'> & { count?: number }> =
+              active && !listed.some((b) => b.value === active)
+                ? [{ value: active, count: undefined }, ...listed]
+                : listed;
             return (
               <div key={g.key}>
                 <div className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold tracking-wider text-[var(--text-muted)] uppercase">
@@ -243,7 +253,7 @@ export default function CompanyJobsTab({
                 <div className="flex flex-wrap gap-1.5">
                   {buckets.map((b) => {
                     const isActive = active === b.value;
-                    const label = g.formatLabel ? g.formatLabel(b.value) : b.value;
+                    const label = b.label ?? (g.formatLabel ? g.formatLabel(b.value) : b.value);
                     return (
                       <button
                         key={b.value}
@@ -257,15 +267,17 @@ export default function CompanyJobsTab({
                         }`}
                       >
                         {label}
-                        <span
-                          className={`rounded-full px-1 text-[10px] font-bold ${
-                            isActive
-                              ? 'bg-white/20 text-white'
-                              : 'bg-[var(--bg-secondary)] text-[var(--text-muted)]'
-                          }`}
-                        >
-                          {b.count}
-                        </span>
+                        {b.count !== undefined && (
+                          <span
+                            className={`rounded-full px-1 text-[10px] font-bold ${
+                              isActive
+                                ? 'bg-white/20 text-white'
+                                : 'bg-[var(--bg-secondary)] text-[var(--text-muted)]'
+                            }`}
+                          >
+                            {b.count}
+                          </span>
+                        )}
                       </button>
                     );
                   })}

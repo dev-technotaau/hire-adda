@@ -178,7 +178,7 @@ export default function SuperAdminWhatsappPlatformUsersPage() {
                       )}
                     </span>
                     {u.numberSource === 'whatsapp' && u.isWhatsappVerified && (
-                      <span className="inline-flex items-center gap-0.5 text-[10px] font-medium text-emerald-600">
+                      <span className="inline-flex items-center gap-0.5 text-[10px] font-medium text-emerald-700">
                         <ShieldCheck className="h-3 w-3" /> Verified
                       </span>
                     )}

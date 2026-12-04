@@ -709,10 +709,11 @@ export function RecordsPanel({ mode }: { mode: 'warehouse' | 'live' }) {
       </div>
       {more && (
         <div className="flex flex-wrap items-center gap-2 rounded-lg border border-[var(--border)] bg-white p-3">
+          {/* A place: its spellings and, for a district or state, its towns (backend services/places) */}
           <input
-            aria-label="City"
-            placeholder="City"
-            className={filterInputCls('w-40')}
+            aria-label="City, district or state"
+            placeholder="City, district or state"
+            className={filterInputCls('w-48')}
             value={city}
             onChange={(e) => {
               setCity(e.target.value);

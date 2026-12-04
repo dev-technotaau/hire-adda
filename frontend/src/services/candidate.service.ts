@@ -34,6 +34,7 @@ import type {
   CandidateConnectRequest,
   ConnectStatus,
 } from '@/types/anonymous-profile';
+import type { CandidateMenu } from '@/types/candidate-menu';
 import { analytics } from '@/lib/analytics/track';
 import { blobFromResponse } from '@/lib/open-document';
 
@@ -108,6 +109,12 @@ export const candidateService = {
       params: { skills: skills.slice(0, 20).join(',') },
     });
     return (res.data.data ?? null) as Record<string, ProjectBrief> | null;
+  },
+
+  /** The links their menus show only for some candidates, mostly by career stage */
+  async getMenu(): Promise<CandidateMenu> {
+    const res = await api.get(API.CANDIDATES.MENU);
+    return res.data.data as CandidateMenu;
   },
 
   /** The anonymous profile's switch (Candidate Premium; EP4) */

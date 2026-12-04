@@ -1,17 +1,25 @@
 import bcrypt from 'bcryptjs';
+import type { ReauthProof } from './reauth.service';
 import prisma from '../config/prisma';
 import redis from '../config/redis';
 import {
   env,
   getOtpExpiryMinutes,
-  getOtpLength,
   getOtpMaxResendAttempts,
   getOtpResendCooldown,
   getPasswordResetExpiryHours,
 } from '../config/env';
 import logger from '../config/logger';
 import { AppError } from '../middleware/error';
-import { hashToken, generateOtp } from '../utils/crypto';
+import { hashToken } from '../utils/crypto';
+import {
+  checkCode,
+  isLinkToken,
+  issueCode,
+  requireCode,
+  subjectOf,
+  type CodeResult,
+} from '../utils/one-time-code';
 import type { TokenPayload } from '../utils/jwt';
 import { signAccessToken } from '../utils/jwt';
 import { checkPasswordBreach, validatePasswordStrength } from '../utils/breach-detection';
@@ -31,12 +39,14 @@ import type {
   InitiateChangePasswordInput,
   ConfirmChangePasswordInput,
   ForgotPasswordInput,
+  VerifyEmailInput,
 } from '../schemas/auth.schema';
-import type { Role, Prisma } from '@prisma/client';
+import type { Role, Prisma, User } from '@prisma/client';
 import type { IdentityVerdict } from './company-identity.service';
 import { emailQueue } from '../jobs/email.queue';
 import {
   verifyEmail as verifyEmailTemplate,
+  changeEmailOtp as changeEmailOtpTemplate,
   passwordResetOtp as passwordResetOtpTemplate,
   changePasswordOtp as changePasswordOtpTemplate,
 } from '../templates/email/auth';
@@ -47,9 +57,21 @@ import { publishEvent } from '../kafka/producer';
 import { sendWelcomeEmail, sendWelcomeWhatsapp } from './welcome.service';
 import { KafkaTopics } from '../kafka/topics';
 import { trackServerEvent } from '../tracking/ingest';
-import { checkOtpAttempts, resetOtpAttempts } from '../utils/otp-rate-limit';
+import { minutesText } from '../utils/minutes-text';
+import { checkOtpAttempts, recentResends, resetOtpAttempts } from '../utils/otp-rate-limit';
 
 const SALT_ROUNDS = 12;
+
+/**
+ * The same answer for any code refused before sign-in (wrong, expired, used
+ * up, or no such account), so nobody learns which accounts exist.
+ */
+const codeRefused = () =>
+  new AppError(
+    'That code isn’t right or has expired. Check it, or send a new one.',
+    400,
+    'CODE_REFUSED'
+  );
 
 /**
  * Tell the account it was locked after too many failed sign-ins, at most once
@@ -163,7 +185,7 @@ function enforceResendLimits(lastSentAt: Date | null, resendCount: number): void
   const cooldown = getOtpResendCooldown();
   const maxAttempts = getOtpMaxResendAttempts();
 
-  if (resendCount >= maxAttempts) {
+  if (recentResends(lastSentAt, resendCount) >= maxAttempts) {
     throw new AppError(
       'Maximum resend attempts reached. Please try again later.',
       429,
@@ -260,9 +282,8 @@ export const register = async (
   // Hash password
   const hashedPassword = await bcrypt.hash(password, SALT_ROUNDS);
 
-  // Generate OTP for email verification
-  const verificationOtp = generateOtp(getOtpLength());
-  const hashedVerificationOtp = hashToken(verificationOtp);
+  // A code for this email address
+  const verification = await issueCode('verify-email', email);
   const verificationExpires = new Date(Date.now() + getOtpExpiryMinutes() * 60 * 1000);
 
   // Create user — NO tokens issued until email is verified
@@ -274,7 +295,7 @@ export const register = async (
       lastName,
       role: role as Role,
       mobileNumber: data.mobileNumber,
-      emailVerificationToken: hashedVerificationOtp,
+      emailVerificationToken: verification.hash,
       emailVerificationExpires: verificationExpires,
       emailOtpLastSentAt: new Date(),
     },
@@ -321,7 +342,7 @@ export const register = async (
 
   // Send verification email with OTP
   try {
-    const emailContent = verifyEmailTemplate(verificationOtp);
+    const emailContent = verifyEmailTemplate(verification.code, user.id);
     await emailQueue.add('send-email', {
       to: email,
       subject: emailContent.subject,
@@ -845,48 +866,74 @@ async function refreshWithUsedToken(
 // ===============================
 // Verify Email
 // ===============================
+export interface EmailVerified {
+  account: { id: string; role: Role };
+  /** The new account, signed in. Null when it has to sign in itself */
+  session: {
+    user: {
+      id: string;
+      email: string;
+      role: Role;
+      firstName: string | null;
+      lastName: string | null;
+      avatar: string | null;
+      mobileNumber: string | null;
+      isMobileVerified: boolean;
+      isWhatsappVerified: boolean;
+      whatsappNumber: string | null;
+      isActive: boolean;
+      isSuspended: boolean;
+      isEmailVerified: boolean;
+      mfaEnabled: boolean;
+      lastLoginAt: Date | null;
+      createdAt: Date;
+      updatedAt: Date;
+    };
+    accessToken: string;
+    refreshToken: string;
+    sessionId: string;
+  } | null;
+}
+
+/**
+ * Confirm an account's email. The request says whose code it is: their email,
+ * or the account (the email's button carries it). A code for anything else,
+ * such as changing an account's email, is never accepted here.
+ *
+ * Only a new account is signed in as well. One that has signed in before
+ * (staff gave it a new address, say) signs in as usual, so this is never a way
+ * round its password or its two-factor code.
+ */
 export const verifyEmail = async (
-  token: string,
+  { token, email, account }: VerifyEmailInput,
   userAgent?: string,
   ipAddress?: string
-): Promise<{
-  user: {
-    id: string;
-    email: string;
-    role: Role;
-    firstName: string | null;
-    lastName: string | null;
-    avatar: string | null;
-    mobileNumber: string | null;
-    isMobileVerified: boolean;
-    isWhatsappVerified: boolean;
-    whatsappNumber: string | null;
-    isActive: boolean;
-    isSuspended: boolean;
-    isEmailVerified: boolean;
-    mfaEnabled: boolean;
-    lastLoginAt: Date | null;
-    createdAt: Date;
-    updatedAt: Date;
-  };
-  accessToken: string;
-  refreshToken: string;
-  sessionId: string;
-}> => {
-  const hashedToken = hashToken(token);
-
-  const user = await prisma.user.findFirst({
-    where: {
-      emailVerificationToken: hashedToken,
-      emailVerificationExpires: { gt: new Date() },
-    },
-  });
-
-  if (!user) {
-    throw new AppError('Invalid or expired verification token', 400);
+): Promise<EmailVerified> => {
+  if (!email && !account) {
+    throw new AppError(
+      'Enter your email address with the code we sent to it.',
+      400,
+      'EMAIL_REQUIRED'
+    );
   }
+  const user = await prisma.user.findUnique({
+    where: account ? { id: account } : { email: email?.toLowerCase() ?? '' },
+  });
+  // Nothing to confirm once its email is confirmed
+  const result: CodeResult =
+    user && !user.isEmailVerified
+      ? await checkCode({
+          purpose: 'verify-email',
+          subject: user.email,
+          code: token,
+          stored: user.emailVerificationToken,
+          expiresAt: user.emailVerificationExpires,
+        })
+      : 'wrong';
+  if (!user || result !== 'ok') throw codeRefused();
 
   const now = new Date();
+  const signsIn = !user.lastLoginAt && !user.mfaEnabled && user.isActive && !user.isSuspended;
 
   await prisma.user.update({
     where: { id: user.id },
@@ -896,8 +943,7 @@ export const verifyEmail = async (
       emailVerificationExpires: null,
       emailOtpResendCount: 0,
       emailOtpLastSentAt: null,
-      lastLoginAt: now,
-      lastLoginIp: ipAddress,
+      ...(signsIn ? { lastLoginAt: now, lastLoginIp: ipAddress } : {}),
     },
   });
 
@@ -928,47 +974,58 @@ export const verifyEmail = async (
       .catch(() => {});
   }
 
+  if (!signsIn) return { account: { id: user.id, role: user.role }, session: null };
+
   // Generate tokens so user is auto-logged-in after verification (session created inside)
   const { accessToken, refreshToken, sessionId } = await generateTokens(user, userAgent, ipAddress);
 
   return {
-    user: {
-      id: user.id,
-      email: user.email,
-      role: user.role,
-      firstName: user.firstName,
-      lastName: user.lastName,
-      avatar: user.avatar,
-      mobileNumber: user.mobileNumber,
-      isMobileVerified: user.isMobileVerified,
-      isWhatsappVerified: user.isWhatsappVerified,
-      whatsappNumber: user.whatsappNumber,
-      isActive: user.isActive,
-      isSuspended: user.isSuspended,
-      isEmailVerified: true,
-      mfaEnabled: user.mfaEnabled,
-      lastLoginAt: now,
-      createdAt: user.createdAt,
-      updatedAt: user.updatedAt,
+    account: { id: user.id, role: user.role },
+    session: {
+      user: {
+        id: user.id,
+        email: user.email,
+        role: user.role,
+        firstName: user.firstName,
+        lastName: user.lastName,
+        avatar: user.avatar,
+        mobileNumber: user.mobileNumber,
+        isMobileVerified: user.isMobileVerified,
+        isWhatsappVerified: user.isWhatsappVerified,
+        whatsappNumber: user.whatsappNumber,
+        isActive: user.isActive,
+        isSuspended: user.isSuspended,
+        isEmailVerified: true,
+        mfaEnabled: user.mfaEnabled,
+        lastLoginAt: now,
+        createdAt: user.createdAt,
+        updatedAt: user.updatedAt,
+      },
+      accessToken,
+      refreshToken,
+      sessionId,
     },
-    accessToken,
-    refreshToken,
-    sessionId,
   };
 };
 
 // ===============================
 // Forgot Password
 // ===============================
+/**
+ * The account with this email, else this mobile number. Asking for a reset
+ * code and using it both find the account here, so they always agree.
+ */
+async function accountFor(email?: string, mobileNumber?: string): Promise<User | null> {
+  const byEmail = email ? await prisma.user.findUnique({ where: { email } }) : null;
+  if (byEmail || !mobileNumber) return byEmail;
+  return prisma.user.findUnique({ where: { mobileNumber } });
+}
+
 export const forgotPassword = async (data: ForgotPasswordInput): Promise<void> => {
   const email = data.email?.toLowerCase();
   const { mobileNumber } = data;
 
-  const user = await prisma.user.findFirst({
-    where: {
-      OR: [{ email: email || undefined }, { mobileNumber: mobileNumber || undefined }],
-    },
-  });
+  const user = await accountFor(email, mobileNumber);
 
   if (!user) {
     // Return success to prevent enumeration
@@ -978,19 +1035,21 @@ export const forgotPassword = async (data: ForgotPasswordInput): Promise<void> =
   // Rate-limit OTP sends per user
   await checkOtpAttempts(user.id);
 
-  const otp = generateOtp(getOtpLength());
-  const hashedOtp = hashToken(otp);
-  const resetExpires = new Date(Date.now() + getPasswordResetExpiryHours() * 60 * 60 * 1000);
+  const { code: otp, hash } = await issueCode('reset-password', user.id);
+  const minutes = getPasswordResetExpiryHours() * 60;
+  const resetExpires = new Date(Date.now() + minutes * 60 * 1000);
 
   await prisma.user.update({
     where: { id: user.id },
     data: {
-      passwordResetToken: hashedOtp,
+      passwordResetToken: hash,
       passwordResetExpires: resetExpires,
     },
   });
 
-  if (mobileNumber && user.mobileNumber === mobileNumber) {
+  // Only to a confirmed number: an unconfirmed one may be someone else's, and
+  // this code is all it takes to set a new password
+  if (mobileNumber && user.mobileNumber === mobileNumber && user.isMobileVerified) {
     // Send SMS OTP
     if (env.NODE_ENV !== 'production') {
       logger.info(`DEV: Password Reset OTP for ${mobileNumber}: ${otp}`);
@@ -999,7 +1058,7 @@ export const forgotPassword = async (data: ForgotPasswordInput): Promise<void> =
       const { addSMSJob } = await import('../jobs/sms.queue');
       await addSMSJob({
         to: mobileNumber,
-        body: `Your password reset OTP is: ${otp}. Valid for 15 minutes.`,
+        body: `Your password reset OTP is: ${otp}. Valid for ${minutesText(minutes)}.`,
         purpose: 'otp.password_reset',
         userId: user.id,
       });
@@ -1009,7 +1068,7 @@ export const forgotPassword = async (data: ForgotPasswordInput): Promise<void> =
   } else if (email && user.email === email) {
     // Send Email OTP
     try {
-      const emailContent = passwordResetOtpTemplate(otp);
+      const emailContent = passwordResetOtpTemplate(otp, minutes);
       await emailQueue.add('send-email', {
         to: email,
         subject: emailContent.subject,
@@ -1039,43 +1098,64 @@ export const forgotPassword = async (data: ForgotPasswordInput): Promise<void> =
   }
 };
 
-// ===============================
-// Reset Password
-// ===============================
+/**
+ * The account a reset is for. A link's token (staff send those) is long and
+ * random, so it names the account itself. A short code never does: the
+ * request says whose it is, and then the code is checked.
+ */
+async function accountToReset(proof: string, email?: string, mobileNumber?: string): Promise<User> {
+  if (isLinkToken(proof)) {
+    const user = await prisma.user.findFirst({
+      where: {
+        passwordResetToken: hashToken(proof),
+        passwordResetExpires: { gt: new Date() },
+      },
+    });
+    if (!user) {
+      throw new AppError(
+        'This link has expired or was already used. Ask for a new one.',
+        400,
+        'LINK_EXPIRED'
+      );
+    }
+    return user;
+  }
+  if (!email && !mobileNumber) {
+    throw new AppError(
+      'Enter your email address with the code we sent to it.',
+      400,
+      'EMAIL_REQUIRED'
+    );
+  }
+  const user = await accountFor(email?.toLowerCase(), mobileNumber);
+  const result: CodeResult = user
+    ? await checkCode({
+        purpose: 'reset-password',
+        subject: user.id,
+        code: proof,
+        stored: user.passwordResetToken,
+        expiresAt: user.passwordResetExpires,
+      })
+    : 'wrong';
+  if (!user || result !== 'ok') throw codeRefused();
+  return user;
+}
+
 // ===============================
 // Reset Password (with OTP/Token)
 // ===============================
 export const resetPassword = async (data: ResetPasswordInput): Promise<void> => {
-  const { token, otp, password } = data;
+  const { token, otp, password, email, mobileNumber } = data;
 
-  // We expect 'token' to be the OTP in the new flow, or 'otp' field explicitly
-  const verificationCode = otp || token;
-
-  if (!verificationCode) {
-    throw new AppError('OTP or Token is required', 400);
-  }
-
-  const hashedToken = hashToken(verificationCode);
-
-  const user = await prisma.user.findFirst({
-    where: {
-      passwordResetToken: hashedToken,
-      passwordResetExpires: { gt: new Date() },
-    },
-  });
-
-  if (!user) {
-    throw new AppError('Invalid or expired reset token', 400);
-  }
-
-  // Rate-limit OTP verification attempts
-  await checkOtpAttempts(user.id);
-
-  // Validate password strength
+  // Validate password strength. First, so a password that won't do doesn't
+  // use up one of the code's tries
   const strengthCheck = validatePasswordStrength(password);
   if (!strengthCheck.isValid) {
     throw new AppError(strengthCheck.errors.join('. '), 400);
   }
+
+  // `token` is a link's token, or the code (older callers send it as `otp`)
+  const user = await accountToReset(otp || token, email, mobileNumber);
 
   // Check for breach
   const breachCheck = await checkPasswordBreach(password);
@@ -1138,15 +1218,14 @@ export const initiateChangePassword = async (
     throw new AppError('Account uses social login. Use reset password flow.', 400);
   }
 
-  // Generate OTP
-  const otp = generateOtp(getOtpLength());
-  const hashedOtp = hashToken(otp);
+  const { code: otp, hash } = await issueCode('change-password', userId);
 
-  // Reuse passwordResetToken for change-password OTP (same "proof of ownership" purpose)
+  // Kept in the reset code's column, but it's its own purpose: it can't reset
+  // a password, and a reset code can't change one
   await prisma.user.update({
     where: { id: userId },
     data: {
-      passwordResetToken: hashedOtp,
+      passwordResetToken: hash,
       passwordResetExpires: new Date(Date.now() + getOtpExpiryMinutes() * 60 * 1000),
     },
   });
@@ -1176,21 +1255,22 @@ export const confirmChangePassword = async (
   currentSessionId?: string
 ): Promise<void> => {
   const { otp, newPassword } = data;
-  const hashedOtp = hashToken(otp);
 
-  const user = await prisma.user.findFirst({
-    where: {
-      id: userId,
-      passwordResetToken: hashedOtp,
-      passwordResetExpires: { gt: new Date() },
-    },
-  });
+  const user = await prisma.user.findUnique({ where: { id: userId } });
+  if (!user) throw new AppError('User not found', 404);
 
-  if (!user) throw new AppError('Invalid or expired OTP', 400);
-
-  // Validate strength & breach
+  // Validate strength & breach. First, so a password that won't do doesn't
+  // use up one of the code's tries
   const strengthCheck = validatePasswordStrength(newPassword);
   if (!strengthCheck.isValid) throw new AppError(strengthCheck.errors.join('. '), 400);
+
+  await requireCode({
+    purpose: 'change-password',
+    subject: userId,
+    code: otp,
+    stored: user.passwordResetToken,
+    expiresAt: user.passwordResetExpires,
+  });
 
   const breachCheck = await checkPasswordBreach(newPassword);
   if (breachCheck.isBreached) logger.warn(`User uses breached pass: ${user.email}`);
@@ -1306,22 +1386,21 @@ export const resendEmailVerification = async (rawEmail: string): Promise<void> =
 
   enforceResendLimits(user.emailOtpLastSentAt, user.emailOtpResendCount);
 
-  const verificationOtp = generateOtp(getOtpLength());
-  const hashedVerificationOtp = hashToken(verificationOtp);
+  const verification = await issueCode('verify-email', user.email);
   const verificationExpires = new Date(Date.now() + getOtpExpiryMinutes() * 60 * 1000);
 
   await prisma.user.update({
     where: { id: user.id },
     data: {
-      emailVerificationToken: hashedVerificationOtp,
+      emailVerificationToken: verification.hash,
       emailVerificationExpires: verificationExpires,
-      emailOtpResendCount: user.emailOtpResendCount + 1,
+      emailOtpResendCount: recentResends(user.emailOtpLastSentAt, user.emailOtpResendCount) + 1,
       emailOtpLastSentAt: new Date(),
     },
   });
 
   try {
-    const emailContent = verifyEmailTemplate(verificationOtp);
+    const emailContent = verifyEmailTemplate(verification.code, user.id);
     await emailQueue.add('send-email', {
       to: user.email,
       subject: emailContent.subject,
@@ -1338,26 +1417,17 @@ export const resendEmailVerification = async (rawEmail: string): Promise<void> =
 // Verify Mobile
 // ===============================
 export const verifyMobile = async (mobileNumber: string, otp: string): Promise<void> => {
-  const hashedOtp = hashToken(otp); // Assuming OTPs are hashed in DB for security
-
-  const user = await prisma.user.findFirst({
-    where: {
-      mobileNumber,
-      mobileVerificationToken: hashedOtp, // In real app, check hash match
-      mobileVerificationExpires: { gt: new Date() },
-    },
-  });
-
-  // NOTE: For MVP/Dev without SMS, we might store plain OTP or use a fixed one.
-  // If using `generateSecureToken(6, true)` it returns numeric string.
-  // For this implementation, let's assume `mobileVerificationToken` stores the HASHED OTP.
-
-  if (!user) {
-    throw new AppError('Invalid or expired OTP', 400);
-  }
-
-  // Rate-limit OTP verification attempts
-  await checkOtpAttempts(user.id);
+  const user = await prisma.user.findUnique({ where: { mobileNumber } });
+  const result: CodeResult = user
+    ? await checkCode({
+        purpose: 'verify-mobile',
+        subject: subjectOf(user.id, mobileNumber),
+        code: otp,
+        stored: user.mobileVerificationToken,
+        expiresAt: user.mobileVerificationExpires,
+      })
+    : 'wrong';
+  if (!user || result !== 'ok') throw codeRefused();
 
   await prisma.user.update({
     where: { id: user.id },
@@ -1400,16 +1470,14 @@ export const resendMobileOtp = async (mobileNumber: string): Promise<void> => {
 
   enforceResendLimits(user.mobileOtpLastSentAt, user.mobileOtpResendCount);
 
-  // Generate new OTP
-  const otp = generateOtp(getOtpLength());
-  const hashedOtp = hashToken(otp);
+  const { code: otp, hash } = await issueCode('verify-mobile', subjectOf(user.id, mobileNumber));
 
   await prisma.user.update({
     where: { id: user.id },
     data: {
-      mobileVerificationToken: hashedOtp,
+      mobileVerificationToken: hash,
       mobileVerificationExpires: new Date(Date.now() + getOtpExpiryMinutes() * 60 * 1000),
-      mobileOtpResendCount: user.mobileOtpResendCount + 1,
+      mobileOtpResendCount: recentResends(user.mobileOtpLastSentAt, user.mobileOtpResendCount) + 1,
       mobileOtpLastSentAt: new Date(),
     },
   });
@@ -1478,8 +1546,7 @@ export const verifyWhatsapp = async (
 
   enforceResendLimits(user.whatsappOtpLastSentAt, user.whatsappOtpResendCount);
 
-  const otp = generateOtp(getOtpLength());
-  const hashedOtp = hashToken(otp);
+  const { code: otp, hash } = await issueCode('verify-whatsapp', subjectOf(userId, targetNumber));
   const expiryMinutes = getOtpExpiryMinutes();
 
   // Store pending WhatsApp number in Redis — only persisted to DB after OTP confirmation
@@ -1493,9 +1560,10 @@ export const verifyWhatsapp = async (
   await prisma.user.update({
     where: { id: userId },
     data: {
-      whatsappVerificationToken: hashedOtp,
+      whatsappVerificationToken: hash,
       whatsappVerificationExpires: new Date(Date.now() + expiryMinutes * 60 * 1000),
-      whatsappOtpResendCount: user.whatsappOtpResendCount + 1,
+      whatsappOtpResendCount:
+        recentResends(user.whatsappOtpLastSentAt, user.whatsappOtpResendCount) + 1,
       whatsappOtpLastSentAt: new Date(),
     },
   });
@@ -1525,27 +1593,28 @@ export const confirmWhatsappOtp = async (
   _mobileNumber: string,
   otp: string
 ): Promise<void> => {
-  const hashedOtp = hashToken(otp);
-  const user = await prisma.user.findFirst({
-    where: {
-      id: userId,
-      whatsappVerificationToken: hashedOtp,
-      whatsappVerificationExpires: { gt: new Date() },
-    },
-  });
-  if (!user) throw new AppError('Invalid or expired OTP', 400);
+  const user = await prisma.user.findUnique({ where: { id: userId } });
+  if (!user) throw new AppError('User not found', 404);
 
-  // Read pending WhatsApp number from Redis (stored during send OTP step)
+  // The number the code went to (kept as it was sent). Without it, nothing
+  // says which number the code proves, so it proves none
   const pendingKey = `whatsapp:pending:${userId}`;
   const pendingData = await redis.get(pendingKey);
-  let whatsappNumber: string | null = null;
-  if (pendingData) {
-    const parsed = JSON.parse(pendingData) as { number: string | null; targetNumber: string };
-    // parsed.number is null when WhatsApp uses the same number as mobile.
-    // If mobile is also null, store the actual targetNumber so notifications can reach the user.
-    whatsappNumber = parsed.number ?? (user.mobileNumber ? null : parsed.targetNumber);
-    await redis.del(pendingKey);
+  if (!pendingData) {
+    throw new AppError('This code has expired. Send a new one.', 400, 'CODE_EXPIRED');
   }
+  const pending = JSON.parse(pendingData) as { number: string | null; targetNumber: string };
+  await requireCode({
+    purpose: 'verify-whatsapp',
+    subject: subjectOf(userId, pending.targetNumber),
+    code: otp,
+    stored: user.whatsappVerificationToken,
+    expiresAt: user.whatsappVerificationExpires,
+  });
+  // pending.number is null when WhatsApp uses the same number as mobile.
+  // If mobile is also null, store the actual targetNumber so notifications can reach the user.
+  const whatsappNumber = pending.number ?? (user.mobileNumber ? null : pending.targetNumber);
+  await redis.del(pendingKey);
 
   await prisma.user.update({
     where: { id: userId },
@@ -1610,8 +1679,7 @@ export const changeWhatsappNumber = async (
   }
 
   // Generate OTP and store pending number in Redis (not DB) until verified
-  const otp = generateOtp(getOtpLength());
-  const hashedOtp = hashToken(otp);
+  const { code: otp, hash } = await issueCode('verify-whatsapp', subjectOf(userId, targetNumber));
   const expiryMinutes = getOtpExpiryMinutes();
 
   // Store pending WhatsApp number in Redis — only persisted to DB after OTP confirmation
@@ -1627,9 +1695,10 @@ export const changeWhatsappNumber = async (
   await prisma.user.update({
     where: { id: userId },
     data: {
-      whatsappVerificationToken: hashedOtp,
+      whatsappVerificationToken: hash,
       whatsappVerificationExpires: new Date(Date.now() + expiryMinutes * 60 * 1000),
-      whatsappOtpResendCount: user.whatsappOtpResendCount + 1,
+      whatsappOtpResendCount:
+        recentResends(user.whatsappOtpLastSentAt, user.whatsappOtpResendCount) + 1,
       whatsappOtpLastSentAt: new Date(),
     },
   });
@@ -1704,24 +1773,25 @@ export const initiateChangeEmail = async (
   const existingUser = await prisma.user.findUnique({ where: { email: newEmail } });
   if (existingUser) throw new AppError('Email already in use', 400);
 
-  // Generate OTP and store as pending (do NOT change user.email yet)
-  const verificationOtp = generateOtp(getOtpLength());
-  const hashedOtp = hashToken(verificationOtp);
+  // A code for this account and this new address (do NOT change user.email yet)
+  const { code, hash } = await issueCode('change-email', subjectOf(userId, newEmail));
 
   await prisma.user.update({
     where: { id: userId },
     data: {
       pendingEmail: newEmail,
-      emailVerificationToken: hashedOtp,
+      emailVerificationToken: hash,
       emailVerificationExpires: new Date(Date.now() + getOtpExpiryMinutes() * 60 * 1000),
       emailOtpResendCount: 0,
       emailOtpLastSentAt: new Date(),
     },
   });
 
-  // Send verification email to NEW address
+  // To the NEW address: the code alone, to enter where the change was started.
+  // Until 30 Nov 2026 this was a new account's email, and its button signed
+  // whoever opened it in to this account, even at a mistyped address
   try {
-    const emailContent = verifyEmailTemplate(verificationOtp);
+    const emailContent = changeEmailOtpTemplate(code);
     await emailQueue.add('send-email', {
       to: data.newEmail,
       subject: emailContent.subject,
@@ -1740,14 +1810,13 @@ export const confirmChangeEmail = async (userId: string, otp: string): Promise<v
   if (!user) throw new AppError('User not found', 404);
   if (!user.pendingEmail) throw new AppError('No pending email change', 400);
 
-  // Verify OTP
-  const hashedOtp = hashToken(otp);
-  if (user.emailVerificationToken !== hashedOtp) {
-    throw new AppError('Invalid verification code', 400);
-  }
-  if (!user.emailVerificationExpires || user.emailVerificationExpires < new Date()) {
-    throw new AppError('Verification code has expired', 400);
-  }
+  await requireCode({
+    purpose: 'change-email',
+    subject: subjectOf(userId, user.pendingEmail),
+    code: otp,
+    stored: user.emailVerificationToken,
+    expiresAt: user.emailVerificationExpires,
+  });
 
   const oldEmail = user.email;
 
@@ -1822,21 +1891,20 @@ export const resendChangeEmailOtp = async (userId: string): Promise<void> => {
 
   enforceResendLimits(user.emailOtpLastSentAt, user.emailOtpResendCount);
 
-  const verificationOtp = generateOtp(getOtpLength());
-  const hashedOtp = hashToken(verificationOtp);
+  const { code, hash } = await issueCode('change-email', subjectOf(userId, user.pendingEmail));
 
   await prisma.user.update({
     where: { id: userId },
     data: {
-      emailVerificationToken: hashedOtp,
+      emailVerificationToken: hash,
       emailVerificationExpires: new Date(Date.now() + getOtpExpiryMinutes() * 60 * 1000),
-      emailOtpResendCount: user.emailOtpResendCount + 1,
+      emailOtpResendCount: recentResends(user.emailOtpLastSentAt, user.emailOtpResendCount) + 1,
       emailOtpLastSentAt: new Date(),
     },
   });
 
   try {
-    const emailContent = verifyEmailTemplate(verificationOtp);
+    const emailContent = changeEmailOtpTemplate(code);
     await emailQueue.add('send-email', {
       to: user.pendingEmail,
       subject: emailContent.subject,
@@ -1853,17 +1921,33 @@ export const resendChangeEmailOtp = async (userId: string): Promise<void> => {
 // ===============================
 // Change Mobile (2-step: initiate → confirm)
 // ===============================
+/**
+ * Add a mobile number to the account, or change it. Also the way to add a
+ * first one: the code goes to the new number, and confirmChangeMobile saves it
+ * as verified.
+ *
+ * A verified number can reset the password by text, so it takes the same proof
+ * as ending other sessions (reauth.service.ts): the password, a two-factor
+ * code, or, for an account with neither (signed up with Google), a code
+ * emailed to the account's address. Before 2 Dec 2026 only a password was
+ * taken: an account without one could never add or change its number, and
+ * settings' "Add & Verify" sent its code to an account looked up by the number
+ * just typed, which had none, so nothing arrived.
+ */
 export const initiateChangeMobile = async (
   userId: string,
-  data: { newMobileNumber: string; password: string }
+  data: { newMobileNumber: string } & ReauthProof
 ): Promise<void> => {
   const user = await prisma.user.findUnique({ where: { id: userId } });
   if (!user) throw new AppError('User not found', 404);
 
-  // Verify password
-  if (!user.password) throw new AppError('Cannot change mobile for social login accounts', 400);
-  const isPasswordValid = await bcrypt.compare(data.password, user.password);
-  if (!isPasswordValid) throw new AppError('Invalid password', 401);
+  // It's the owner: five wrong tries in 15 minutes lock it
+  const { verifyReauth } = await import('./reauth.service');
+  await verifyReauth(
+    userId,
+    { password: data.password, mfaCode: data.mfaCode, emailCode: data.emailCode },
+    'mobile-number'
+  );
 
   // Check new number is different
   if (data.newMobileNumber === user.mobileNumber) {
@@ -1876,15 +1960,17 @@ export const initiateChangeMobile = async (
   });
   if (existingUser) throw new AppError('Mobile number already in use', 400);
 
-  // Generate OTP and store as pending
-  const otp = generateOtp(getOtpLength());
-  const hashedOtp = hashToken(otp);
+  // A code for this account and this new number
+  const { code: otp, hash } = await issueCode(
+    'change-mobile',
+    subjectOf(userId, data.newMobileNumber)
+  );
 
   await prisma.user.update({
     where: { id: userId },
     data: {
       pendingMobileNumber: data.newMobileNumber,
-      mobileVerificationToken: hashedOtp,
+      mobileVerificationToken: hash,
       mobileVerificationExpires: new Date(Date.now() + getOtpExpiryMinutes() * 60 * 1000),
       mobileOtpResendCount: 0,
       mobileOtpLastSentAt: new Date(),
@@ -1916,14 +2002,13 @@ export const confirmChangeMobile = async (userId: string, otp: string): Promise<
   if (!user) throw new AppError('User not found', 404);
   if (!user.pendingMobileNumber) throw new AppError('No pending mobile number change', 400);
 
-  // Verify OTP
-  const hashedOtp = hashToken(otp);
-  if (user.mobileVerificationToken !== hashedOtp) {
-    throw new AppError('Invalid verification code', 400);
-  }
-  if (!user.mobileVerificationExpires || user.mobileVerificationExpires < new Date()) {
-    throw new AppError('Verification code has expired', 400);
-  }
+  await requireCode({
+    purpose: 'change-mobile',
+    subject: subjectOf(userId, user.pendingMobileNumber),
+    code: otp,
+    stored: user.mobileVerificationToken,
+    expiresAt: user.mobileVerificationExpires,
+  });
 
   // Atomic check-and-update to prevent race conditions
   // Only reset WhatsApp verification if user uses mobile number for WhatsApp (whatsappNumber is null)
@@ -1978,15 +2063,17 @@ export const resendChangeMobileOtp = async (userId: string): Promise<void> => {
 
   enforceResendLimits(user.mobileOtpLastSentAt, user.mobileOtpResendCount);
 
-  const otp = generateOtp(getOtpLength());
-  const hashedOtp = hashToken(otp);
+  const { code: otp, hash } = await issueCode(
+    'change-mobile',
+    subjectOf(userId, user.pendingMobileNumber)
+  );
 
   await prisma.user.update({
     where: { id: userId },
     data: {
-      mobileVerificationToken: hashedOtp,
+      mobileVerificationToken: hash,
       mobileVerificationExpires: new Date(Date.now() + getOtpExpiryMinutes() * 60 * 1000),
-      mobileOtpResendCount: user.mobileOtpResendCount + 1,
+      mobileOtpResendCount: recentResends(user.mobileOtpLastSentAt, user.mobileOtpResendCount) + 1,
       mobileOtpLastSentAt: new Date(),
     },
   });

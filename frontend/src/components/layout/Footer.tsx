@@ -6,6 +6,7 @@ import ManageCookiesButton from '@/components/common/ManageCookiesButton';
 import PaymentMethodsBar from '@/components/common/PaymentMethodsBar';
 import TrustBadges from '@/components/common/TrustBadges';
 import Tooltip from '@/components/ui/Tooltip';
+import CommunityFooterLink from '@/components/layout/CommunityFooterLink';
 import FooterMegaSection from '@/components/layout/FooterMegaSection';
 import { ROUTES } from '@/constants/routes';
 import { SOCIAL_LINKS } from '@/constants/seo';
@@ -111,6 +112,7 @@ export default function Footer({ hideMegaSection = false }: FooterProps) {
                   </Tooltip>
                 </li>
               ))}
+              <CommunityFooterLink />
             </ul>
           </div>
 

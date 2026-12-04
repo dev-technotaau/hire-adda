@@ -1,9 +1,9 @@
 /**
  * The anonymous profile (27 Nov 2026; docs/candidate-career-stage/STAGE-FEATURES.md
- * EP4, §9.4; backend services/anonymous-profile.service.ts). A Candidate Premium
- * candidate can keep their name, photo, current company, contact details and
- * CV from employers until they accept a request to connect. Staff always see
- * everything.
+ * EP4, §9.4; backend services/anonymous-profile.service.ts). An experienced
+ * candidate on Candidate Premium can keep their name, photo, current company,
+ * contact details and CV from employers until they accept a request to
+ * connect. It isn't for freshers. Staff always see everything.
  */
 
 /** A company's request to connect with an anonymous candidate. */
@@ -25,7 +25,10 @@ export interface AnonymousRowFields {
   connect?: ConnectStatus | null;
 }
 
-/** The candidate's own switch. */
+/**
+ * The candidate's own switch. The server decides who sees what (`showSwitch`,
+ * `showRequests`), so every page follows one rule.
+ */
 export interface AnonymousState {
   on: boolean;
   since: string | null;
@@ -33,6 +36,12 @@ export interface AnonymousState {
   entitled: boolean;
   /** The site offers it (Super Admin → Career Stage → Settings) */
   available: boolean;
+  /** Their career stage: a fresher can't turn it on, plan or not */
+  experienced: boolean;
+  /** Settings shows the switch: it's open to them, or it's on (so they can turn it off) */
+  showSwitch: boolean;
+  /** Their requests page and its link show: as the switch does, or they have requests */
+  showRequests: boolean;
   /** What employers see in place of their name */
   label: string;
   pendingRequests: number;

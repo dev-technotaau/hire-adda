@@ -337,7 +337,7 @@ function SettingsForm({
                     </td>
                     <td className={`${td} text-xs`}>
                       {configured ? (
-                        <span className="inline-flex items-center gap-1 text-[var(--success)]">
+                        <span className="text-success inline-flex items-center gap-1">
                           <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
                           <span className="font-mono">
                             {t.key === 'google_ads' ? form.googleAds.conversionId : t.id}
@@ -390,10 +390,7 @@ function SettingsForm({
           />
           {gaMismatch && (
             <p className="flex items-start gap-2 rounded-lg bg-[var(--warning-light)] p-3 text-xs text-[var(--text)]">
-              <AlertTriangle
-                className="mt-0.5 h-4 w-4 shrink-0 text-[var(--warning)]"
-                aria-hidden="true"
-              />
+              <AlertTriangle className="text-warning mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
               The API sends to {view.server.ga4MeasurementId} but the site&apos;s tag is{' '}
               {process.env.NEXT_PUBLIC_GA_ID}: the API&apos;s conversions land in another property.
             </p>
@@ -569,7 +566,7 @@ function SettingsForm({
             form.meta.pixelId !== process.env.NEXT_PUBLIC_FB_PIXEL_ID && (
               <p className="flex items-start gap-2 rounded-lg bg-[var(--warning-light)] p-3 text-xs text-[var(--text)]">
                 <AlertTriangle
-                  className="mt-0.5 h-4 w-4 shrink-0 text-[var(--warning)]"
+                  className="text-warning mt-0.5 h-4 w-4 shrink-0"
                   aria-hidden="true"
                 />
                 This isn&apos;t the site&apos;s pixel ({process.env.NEXT_PUBLIC_FB_PIXEL_ID}): the
@@ -745,7 +742,7 @@ export default function TagsSettings({
             canEdit={canEdit}
           />
         ) : (
-          <p className="rounded-xl border border-[var(--border)] bg-white p-6 text-sm text-[var(--error)]">
+          <p className="text-error rounded-xl border border-[var(--border)] bg-white p-6 text-sm">
             The settings couldn’t be loaded.
           </p>
         )

@@ -259,7 +259,7 @@ export default function InboundWebhookPanel() {
                 <p
                   className={cn(
                     'font-semibold',
-                    health.unprocessed > 0 ? 'text-amber-600' : 'text-[var(--text)]',
+                    health.unprocessed > 0 ? 'text-amber-700' : 'text-[var(--text)]',
                   )}
                 >
                   {health.unprocessed}

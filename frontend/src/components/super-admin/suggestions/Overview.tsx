@@ -126,7 +126,7 @@ export function RebuildNote({ status }: { status: RebuildStatus }) {
   }
   if (current?.state === 'failed') {
     return (
-      <p className="text-xs text-[var(--error)]">
+      <p className="text-error text-xs">
         The last rebuild failed ({fmtWhen(current.at)}): {current.error ?? 'unknown error'}
       </p>
     );

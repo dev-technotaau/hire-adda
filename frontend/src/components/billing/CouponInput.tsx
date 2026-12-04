@@ -84,7 +84,7 @@ export default function CouponInput({
               setError(null);
             }}
             disabled={disabled}
-            className="text-green-700 hover:text-green-900"
+            className="tap-area text-green-700 hover:text-green-900"
             aria-label="Remove coupon"
           >
             <X className="h-4 w-4" />
@@ -126,7 +126,7 @@ export default function CouponInput({
         </Button>
       </div>
       {error && (
-        <p className="mt-1.5 inline-flex items-center gap-1 text-xs text-[var(--error)]">
+        <p className="text-error mt-1.5 inline-flex items-center gap-1 text-xs">
           <AlertCircle className="h-3 w-3" /> {error}
         </p>
       )}

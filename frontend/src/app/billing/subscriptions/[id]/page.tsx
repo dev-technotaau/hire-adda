@@ -5,6 +5,7 @@ import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import { ArrowLeft, Pause, Play, X, Repeat, ExternalLink, ArrowUpRight } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import PageHeader from '@/components/layout/PageHeader';
 import { useBillingAccess } from '@/hooks/use-billing-access';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
@@ -98,7 +99,8 @@ export default function SubscriptionDetailPage() {
   if (!sub) {
     return (
       <DashboardLayout>
-        <div className="mx-auto max-w-2xl px-4 py-12">
+        <div className="space-y-6">
+          <PageHeader title="Subscription" />
           <Card padding="lg">
             <p className="text-[var(--text-muted)]">{error ?? 'Subscription not found.'}</p>
             <Link
@@ -120,30 +122,23 @@ export default function SubscriptionDetailPage() {
 
   return (
     <DashboardLayout>
-      <div className="mx-auto max-w-4xl px-4 py-10">
-        <Link
-          href="/billing/subscriptions"
-          className="text-primary mb-6 inline-flex items-center gap-2 text-sm"
-        >
-          <ArrowLeft className="h-4 w-4" /> Back to subscriptions
-        </Link>
+      <div className="space-y-6">
+        <PageHeader
+          back={{ href: '/billing/subscriptions', label: 'Back to subscriptions' }}
+          title={sub.plan.name}
+          description={`${formatPaise(sub.plan.basePricePaise, sub.plan.currency)} · ${sub.plan.billingCycle.toLowerCase()}`}
+        />
 
-        <div className="grid grid-cols-1 gap-6 md:grid-cols-[1fr_320px]">
-          <Card padding="lg">
-            <div className="flex items-start gap-3">
-              <div className="bg-primary/10 text-primary flex h-12 w-12 items-center justify-center rounded-xl">
-                <Repeat className="h-6 w-6" />
+        <div className="grid grid-cols-1 items-start gap-6 md:grid-cols-[minmax(0,1fr)_300px] xl:grid-cols-[minmax(0,1fr)_340px]">
+          <Card padding="lg" className="min-w-0">
+            <div className="flex items-center gap-3">
+              <div className="bg-primary/10 text-primary flex h-10 w-10 flex-none items-center justify-center rounded-lg">
+                <Repeat className="h-5 w-5" />
               </div>
-              <div>
-                <h1 className="text-2xl font-bold text-[var(--text)]">{sub.plan.name}</h1>
-                <p className="text-sm text-[var(--text-muted)]">
-                  {formatPaise(sub.plan.basePricePaise, sub.plan.currency)} ·{' '}
-                  {sub.plan.billingCycle.toLowerCase()}
-                </p>
-              </div>
+              <h2 className="text-base font-semibold text-[var(--text)]">Subscription details</h2>
             </div>
 
-            <div className="mt-6 space-y-2 text-sm">
+            <div className="mt-4 space-y-2 text-sm">
               <Row k="Status" v={subscriptionStatusLabel(sub.status)} />
               <Row k="Auto-renew" v={sub.autoRenew ? 'On' : 'Off'} />
               <Row k="Cycles paid" v={`${sub.paidCount} / ${sub.totalCount ?? '∞'}`} />
@@ -196,10 +191,10 @@ export default function SubscriptionDetailPage() {
                   {sub.payments.map((p) => (
                     <li
                       key={p.id}
-                      className="flex items-center justify-between rounded-lg border border-[var(--border)] p-3"
+                      className="flex items-center justify-between gap-3 rounded-lg border border-[var(--border)] p-3"
                     >
-                      <div>
-                        <p className="font-medium text-[var(--text)]">
+                      <div className="min-w-0">
+                        <p className="font-medium break-words text-[var(--text)]">
                           {p.method.toLowerCase()} ·{' '}
                           {p.cardLast4
                             ? `${p.cardNetwork ?? 'Card'} ••${p.cardLast4}`
@@ -213,7 +208,7 @@ export default function SubscriptionDetailPage() {
                           {new Date(p.createdAt).toLocaleString('en-IN')}
                         </p>
                       </div>
-                      <span className="font-semibold text-[var(--text)]">
+                      <span className="shrink-0 font-semibold text-[var(--text)]">
                         {formatPaise(p.amountPaise, p.currency)}
                       </span>
                     </li>
@@ -294,7 +289,7 @@ export default function SubscriptionDetailPage() {
             </div>
 
             {error && (
-              <p className="mt-3 text-sm text-[var(--error)]" role="alert">
+              <p className="text-error mt-3 text-sm" role="alert">
                 {error}
               </p>
             )}
@@ -316,8 +311,8 @@ export default function SubscriptionDetailPage() {
 function Row({ k, v }: { k: string; v: string }) {
   return (
     <div className="flex justify-between gap-4">
-      <span className="text-[var(--text-muted)]">{k}</span>
-      <span className="text-right font-medium text-[var(--text)]">{v}</span>
+      <span className="shrink-0 text-[var(--text-muted)]">{k}</span>
+      <span className="min-w-0 text-right font-medium break-words text-[var(--text)]">{v}</span>
     </div>
   );
 }

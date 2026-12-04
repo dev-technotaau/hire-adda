@@ -9,10 +9,11 @@ import {
   type ReactNode,
 } from 'react';
 import { cn } from '@/lib/utils';
+import { useFieldId } from '@/hooks/use-field-id';
 import { Check, Minus } from 'lucide-react';
 
 interface CheckboxProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'type'> {
-  /** Text, or text with an icon. A plain string also names the input's id. */
+  /** Text, or text with an icon */
   label?: ReactNode;
   error?: string;
   description?: string;
@@ -41,8 +42,10 @@ const Checkbox = forwardRef<HTMLInputElement, CheckboxProps>(
     },
     ref,
   ) => {
-    const checkboxId =
-      id || (typeof label === 'string' ? label.toLowerCase().replace(/\s+/g, '-') : undefined);
+    const { fieldId: checkboxId, fieldName } = useFieldId(
+      id,
+      typeof label === 'string' ? label : undefined,
+    );
     const mixed = !!indeterminate && !checked;
     const inputRef = useRef<HTMLInputElement>(null);
     useImperativeHandle(ref, () => inputRef.current as HTMLInputElement, []);
@@ -66,6 +69,7 @@ const Checkbox = forwardRef<HTMLInputElement, CheckboxProps>(
             <input
               ref={inputRef}
               id={checkboxId}
+              data-field={fieldName}
               type="checkbox"
               checked={checked}
               disabled={disabled}

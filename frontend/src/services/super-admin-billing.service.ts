@@ -1,5 +1,9 @@
 import api from '@/lib/api';
-import type { AssistedHiringRequirements, OfferRole } from '@/constants/assisted-hiring-roles';
+import type {
+  AssistedHiringRequirements,
+  OfferRole,
+  ProfileRule,
+} from '@/constants/assisted-hiring-roles';
 import type { ListSortParams } from '@/types/api';
 import type { AdminPlan, Plan } from '@/types/billing';
 import type { OrderListItem } from '@/types/order';
@@ -188,7 +192,7 @@ export interface AdminQuoteRow {
   assisted?: {
     suggestedRoles: OfferRole[];
     defaultValidityDays: number;
-    profileRule: { perVacancy: number; min: number; max: number };
+    profileRule: ProfileRule;
   } | null;
   /** Assisted Hiring: the requests its paid offers opened */
   assistedHiringRequests?: Array<{

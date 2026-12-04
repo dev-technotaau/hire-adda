@@ -192,7 +192,7 @@ export default function CompanyFollowButton({
     label = 'Follow';
     Icon = Plus;
   } else if (hover) {
-    btnClass = `${baseBtnClass} border border-[var(--error)] text-[var(--error)] hover:bg-[var(--error)]/5`;
+    btnClass = `${baseBtnClass} border border-[var(--error)] text-error hover:bg-[var(--error)]/5`;
     label = 'Unfollow';
     Icon = X;
   } else {

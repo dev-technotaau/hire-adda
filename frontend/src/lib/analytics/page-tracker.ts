@@ -31,6 +31,7 @@
  */
 import { currentVisit, newId, PRIVATE_PREFIXES, safePath } from './attribution';
 import { hasAnalyticsConsent } from './consent';
+import { stableIdOf } from './stable-id';
 import {
   firstPartyAllowed,
   flushFirstParty,
@@ -139,9 +140,10 @@ export function placeOf(el: Element): string {
 /** The element as the heatmap lists it: its kind and markers, never its words */
 export function describeElement(el: Element, privateArea: boolean): string {
   let d = el.tagName.toLowerCase();
-  const id = el.getAttribute('id');
-  // Ids made by the page (with digits or colons) mean nothing across visits
-  if (id && /^[A-Za-z][A-Za-z_-]{0,40}$/.test(id)) d += `#${id}`;
+  const id = stableIdOf(el);
+  // Ids made by the page mean nothing across visits: those with digits or
+  // colons, and React's own, which can be letters only ("_r_a_")
+  if (id && /^[A-Za-z][A-Za-z_-]{0,40}$/.test(id) && !/_r_/i.test(id)) d += `#${id}`;
   const cta = el.closest('[data-track-cta]')?.getAttribute('data-track-cta');
   if (cta && CTA_NAME.test(cta)) d += `[cta=${cta}]`;
   const role = el.getAttribute('role');

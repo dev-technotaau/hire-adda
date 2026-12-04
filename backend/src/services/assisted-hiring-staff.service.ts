@@ -57,10 +57,13 @@ import {
 import {
   MAX_ROLES,
   SCREENING_STEPS,
+  bandSalary,
   ensureRoles,
   isLegacyRequest,
   levelForBand,
+  profileRule,
   qualificationOf,
+  readRequirements,
   requestRoleTitle,
   roleBriefFilled,
   roleCapFor,
@@ -390,6 +393,48 @@ export async function listSpecialists() {
 // Shared with a job's matched candidates (utils/blocked-companies.ts)
 export { blocksCompany };
 
+/** A request's quote, as far as whoever works the request needs it */
+const QUOTE_SAID_SELECT = {
+  createdAt: true,
+  contactPerson: true,
+  designation: true,
+  email: true,
+  phone: true,
+  employeeRange: true,
+  additionalNotes: true,
+  requirements: true,
+} as const;
+
+/**
+ * What the company told us on its quote besides the roles, whose briefs start
+ * from it (30 Nov 2026): when it needs people, its note, who asked and what
+ * the company is. Specialists work the request without access to quotes, so
+ * they never saw these. The service budget and the offer stay on the quote.
+ */
+function saidOnQuote(
+  quote: Prisma.QuoteRequestGetPayload<{ select: typeof QUOTE_SAID_SELECT }> | null
+) {
+  if (!quote) return null;
+  const requirements = readRequirements(quote.requirements);
+  return {
+    sentAt: quote.createdAt,
+    hiringTimeline: requirements?.hiringTimeline ?? null,
+    note: quote.additionalNotes,
+    contact: {
+      name: quote.contactPerson,
+      designation: quote.designation,
+      email: quote.email,
+      phone: quote.phone,
+    },
+    company: {
+      size: quote.employeeRange,
+      industry: requirements?.industry ?? null,
+      city: requirements?.companyCity ?? null,
+      website: requirements?.companyWebsite ?? null,
+    },
+  };
+}
+
 export async function getRequestDetail(id: string) {
   const settings = await getAssistedHiringSettings();
   const row = await prisma.assistedHiringRequest.findUnique({
@@ -441,6 +486,7 @@ export async function getRequestDetail(id: string) {
           plan: { select: { code: true, name: true } },
         },
       },
+      quoteRequest: { select: QUOTE_SAID_SELECT },
       matchedProfiles: {
         orderBy: [
           { deliveryBatch: { sort: 'asc', nulls: 'last' } },
@@ -559,6 +605,7 @@ export async function getRequestDetail(id: string) {
     // The quote and offer it was bought on (27 Nov 2026)
     quoteRequestId: row.quoteRequestId,
     offerId: row.offerId,
+    fromQuote: saidOnQuote(row.quoteRequest),
     legacy,
     roles,
     totals: {
@@ -684,6 +731,9 @@ export async function getRequestDetail(id: string) {
       maxProfiles: roles.reduce((n, r) => n + r.progress.cap, 0),
       maxExtensionDays: settings.extension.maxDays,
       maxProfilesPerRole: settings.delivery.maxProfilesPerRole,
+      // The candidates suggested for a new role, by its level (30 Nov 2026);
+      // the two before it are for pages from before
+      profileRule: profileRule(settings.delivery),
       profilesPerVacancy: settings.delivery.profilesPerVacancy,
       minProfilesPerRole: settings.delivery.minProfilesPerRole,
     },
@@ -753,7 +803,9 @@ export type NewRoleInput = RoleBriefInput & RoleTermsInput & { title: string; va
 
 /**
  * The rows for new roles: each with the candidates it promises (the settings'
- * suggestion for its vacancies when left out, at most the settings' most).
+ * suggestion for its level and vacancies when left out, at most the settings'
+ * most). A role opened without a salary starts from its band's (30 Nov 2026),
+ * as one bought on an offer does.
  */
 function newRoleRows(
   requestId: string,
@@ -762,13 +814,19 @@ function newRoleRows(
   startAt = 0
 ): Prisma.AssistedHiringRoleCreateManyInput[] {
   return roles.map((r, i) => {
-    const profilesCommitted = r.profilesCommitted ?? suggestedProfiles(r.vacancies, delivery);
+    const profilesCommitted = r.profilesCommitted ?? suggestedProfiles(r, delivery);
     if (profilesCommitted > delivery.maxProfilesPerRole) {
       throw new BadRequestError(
         `${r.title}: a role can promise at most ${delivery.maxProfilesPerRole} candidates (Settings → Assisted Hiring).`
       );
     }
     const text = (v: string | null | undefined) => v?.trim() || null;
+    // The "Add a role" form always sends both ends (null when empty): only
+    // "Open a request", which has no salary fields, leaves them to the band
+    const salary =
+      r.ctcMin === undefined && r.ctcMax === undefined
+        ? bandSalary(r.ctcBand)
+        : { ctcMin: r.ctcMin ?? null, ctcMax: r.ctcMax ?? null };
     return {
       requestId,
       position: startAt + i,
@@ -787,8 +845,7 @@ function newRoleRows(
       workMode: r.workMode ?? null,
       employmentType: r.employmentType ?? null,
       noticePeriod: text(r.noticePeriod),
-      ctcMin: r.ctcMin ?? null,
-      ctcMax: r.ctcMax ?? null,
+      ...salary,
       joinBy: r.joinBy ?? null,
       notes: text(r.notes),
       briefSubmittedAt: roleBriefFilled({

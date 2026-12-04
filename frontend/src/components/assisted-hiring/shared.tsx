@@ -226,7 +226,7 @@ export function ProgressSteps({
             <span
               className={cn(
                 'flex h-8 w-8 shrink-0 items-center justify-center rounded-full',
-                done && 'bg-emerald-500 text-white',
+                done && 'bg-emerald-600 text-white',
                 current && 'bg-primary text-white',
                 !done && !current && 'bg-[var(--bg-tertiary)] text-[var(--text-muted)]',
               )}

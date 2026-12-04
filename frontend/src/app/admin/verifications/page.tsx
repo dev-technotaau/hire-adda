@@ -381,7 +381,7 @@ export default function AdminVerificationsPage() {
           label: 'Pending',
           value: stats.pending,
           icon: Clock,
-          color: 'text-[var(--warning)]',
+          color: 'text-warning',
           apply: () => {
             setStatusFilter('PENDING');
             setOverdueOnly(false);
@@ -391,7 +391,7 @@ export default function AdminVerificationsPage() {
           label: 'Overdue',
           value: stats.overdue,
           icon: AlertTriangle,
-          color: 'text-[var(--error)]',
+          color: 'text-error',
           apply: () => {
             setStatusFilter('');
             setOverdueOnly(true);
@@ -401,7 +401,7 @@ export default function AdminVerificationsPage() {
           label: 'Changes requested',
           value: stats.requestedChanges,
           icon: AlertCircle,
-          color: 'text-[var(--info)]',
+          color: 'text-info',
           apply: () => {
             setStatusFilter('REQUESTED_CHANGES');
             setOverdueOnly(false);
@@ -411,7 +411,7 @@ export default function AdminVerificationsPage() {
           label: 'Approved',
           value: stats.approved,
           icon: CheckCircle,
-          color: 'text-[var(--success)]',
+          color: 'text-success',
           apply: () => {
             setStatusFilter('APPROVED');
             setOverdueOnly(false);
@@ -421,7 +421,7 @@ export default function AdminVerificationsPage() {
           label: 'Rejected',
           value: stats.rejected,
           icon: XCircle,
-          color: 'text-[var(--error)]',
+          color: 'text-error',
           apply: () => {
             setStatusFilter('REJECTED');
             setOverdueOnly(false);
@@ -576,7 +576,7 @@ export default function AdminVerificationsPage() {
           {v.autoEscalated && (
             <Tooltip content="Auto-escalated due to SLA breach">
               <span aria-label="Auto-escalated due to SLA breach">
-                <AlertTriangle className="h-3.5 w-3.5 text-[var(--error)]" />
+                <AlertTriangle className="text-error h-3.5 w-3.5" />
               </span>
             </Tooltip>
           )}
@@ -856,10 +856,8 @@ export default function AdminVerificationsPage() {
         <Card padding="sm">
           {isError ? (
             <div className="flex flex-col items-center justify-center gap-2 p-8 text-center">
-              <AlertCircle className="h-8 w-8 text-[var(--error)]" />
-              <p className="text-sm font-medium text-[var(--error)]">
-                Failed to load verifications
-              </p>
+              <AlertCircle className="text-error h-8 w-8" />
+              <p className="text-error text-sm font-medium">Failed to load verifications</p>
               <p className="text-xs text-[var(--text-muted)]">
                 {(queryError as unknown as ApiError)?.message ||
                   (queryError as unknown as Error)?.message ||
@@ -994,7 +992,7 @@ export default function AdminVerificationsPage() {
             </div>
             {chainOpen(reviewTarget) ? (
               <p className="flex items-start gap-2 text-sm text-[var(--text-secondary)]">
-                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--info)]" />
+                <AlertCircle className="text-info mt-0.5 h-4 w-4 shrink-0" />
                 This request has an approval chain, so it is approved level by level from its
                 Details. You can still reject it or ask for changes here.
               </p>

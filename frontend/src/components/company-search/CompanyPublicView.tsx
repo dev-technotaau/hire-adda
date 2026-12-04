@@ -39,6 +39,9 @@ import { policyTitle, workplacePolicyList } from '@/lib/company-profile';
 import { safeHttpUrl } from '@/lib/job-apply';
 import { videoEmbedOf } from '@/lib/video-embed';
 import ExpandableText from '@/components/common/ExpandableText';
+import BenefitSections from '@/components/benefits/BenefitSections';
+import BenefitChips from '@/components/benefits/BenefitChips';
+import { companyBenefitItems, itemsByPriority } from '@/lib/benefits-catalog';
 
 /**
  * CompanyPublicView — the company page itself (`/companies/{slug}`): the
@@ -86,27 +89,6 @@ function awardList(
     .filter((a) => a.title);
 }
 
-/** Perks as saved ({ category, perks[] }): the categories that have a perk, each perk once. */
-function perkGroupList(value: unknown): Array<{ category: string; perks: string[] }> {
-  if (!Array.isArray(value)) return [];
-  return value
-    .map((g) => {
-      const r = g && typeof g === 'object' ? (g as Record<string, unknown>) : {};
-      const perks = Array.isArray(r.perks)
-        ? [
-            ...new Set(
-              r.perks
-                .filter((p): p is string => typeof p === 'string')
-                .map((p) => p.trim())
-                .filter(Boolean),
-            ),
-          ]
-        : [];
-      return { category: typeof r.category === 'string' ? r.category.trim() : '', perks };
-    })
-    .filter((g) => g.perks.length > 0);
-}
-
 export interface CompanyPublicViewProps {
   data: PublicCompanyDetailResult;
   slug: string;
@@ -135,9 +117,10 @@ export default function CompanyPublicView({
   );
   // What the profile says beyond the basics (11 Nov 2026: the page used to
   // receive these and show none of them): awards, funding, office locations,
-  // perks, and every saved shape of the workplace policies
+  // what it offers, and every saved shape of the workplace policies
   const awards = awardList(company.awardsRecognitions);
-  const perkGroups = perkGroupList(company.structuredPerks);
+  // Its list from the catalogue, else its old chips and perks folded in (28 Nov 2026)
+  const offer = companyBenefitItems(company);
   const policies = workplacePolicyList(company.workplacePolicies);
   // An individual recruiter has no funding or revenue to show
   const isIndividual = company.accountType === 'INDIVIDUAL';
@@ -484,6 +467,23 @@ export default function CompanyPublicView({
                     />
                   </Card>
                 )}
+                {/* "What they offer": up to 8, what candidates look for first leading */}
+                {offer.length > 0 && (
+                  <Card padding="lg">
+                    <h2 className="mb-3 text-lg font-bold text-[var(--text)]">What they offer</h2>
+                    <BenefitChips items={itemsByPriority(offer)} max={8} showMore={false} />
+                    {availableTabs.has('benefits') && (
+                      <Link
+                        // This page's own Benefits tab (also in the employer's preview)
+                        href="?tab=benefits"
+                        scroll={false}
+                        className="text-primary mt-3 inline-block text-sm font-medium hover:underline"
+                      >
+                        See all benefits{offer.length > 8 ? ` (${offer.length})` : ''}
+                      </Link>
+                    )}
+                  </Card>
+                )}
                 {(company.techStack?.length ?? 0) > 0 && (
                   <Card padding="lg">
                     <h2 className="mb-3 text-lg font-bold text-[var(--text)]">Tech stack</h2>
@@ -757,49 +757,14 @@ export default function CompanyPublicView({
             {/* ════════════════ Benefits ════════════════ */}
             {activeTab === 'benefits' && (
               <>
-                {(company.benefits?.length ?? 0) > 0 && (
+                {/* A card per group with its icon (lib/benefits-catalog.ts, 28 Nov 2026) */}
+                {offer.length > 0 && (
                   <Card padding="lg">
-                    <h2 className="mb-3 text-lg font-bold text-[var(--text)]">Benefits</h2>
-                    <ul className="grid gap-2 sm:grid-cols-2">
-                      {company.benefits!.map((b) => (
-                        <li
-                          key={b}
-                          className="rounded-lg border border-[var(--border)] bg-[var(--bg-secondary)] px-3 py-2 text-sm text-[var(--text)]"
-                        >
-                          {b}
-                        </li>
-                      ))}
-                    </ul>
-                  </Card>
-                )}
-                {perkGroups.length > 0 && (
-                  <Card padding="lg">
-                    <h2 className="mb-3 text-lg font-bold text-[var(--text)]">Perks</h2>
-                    <div className="space-y-4">
-                      {perkGroups.map((g, i) => (
-                        <div key={`${g.category || 'perks'}-${i}`}>
-                          {g.category && (
-                            <h3 className="mb-2 text-sm font-semibold text-[var(--text)]">
-                              {g.category}
-                            </h3>
-                          )}
-                          <ul className="flex flex-wrap gap-2">
-                            {g.perks.map((perk) => (
-                              <li
-                                key={perk}
-                                className="inline-flex max-w-full items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg-secondary)] px-3 py-1.5 text-sm text-[var(--text)]"
-                              >
-                                <span
-                                  aria-hidden="true"
-                                  className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--success)]"
-                                />
-                                <span className="min-w-0">{perk}</span>
-                              </li>
-                            ))}
-                          </ul>
-                        </div>
-                      ))}
-                    </div>
+                    <h2 className="mb-1 text-lg font-bold text-[var(--text)]">Benefits & perks</h2>
+                    <p className="mb-4 text-sm text-[var(--text-muted)]">
+                      What {company.companyName} offers everyone who works there
+                    </p>
+                    <BenefitSections items={offer} />
                   </Card>
                 )}
                 {/* Every saved shape: a list of { title, description }, or older

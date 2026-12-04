@@ -246,7 +246,7 @@ export default function JobSharePage() {
           </div>
         ) : share.isError || !d ? (
           <Card>
-            <p className="text-sm text-[var(--error)]">
+            <p className="text-error text-sm">
               This shared link couldn’t be loaded. It may have been removed with its job.
             </p>
           </Card>

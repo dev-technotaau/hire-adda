@@ -225,7 +225,7 @@ export default function EmployerCandidateDetailPage() {
                   variant={actionedStatus === 'shortlisted' ? 'outline' : 'primary'}
                   className={
                     actionedStatus === 'shortlisted'
-                      ? 'border-[var(--success)]/30 text-[var(--success)]'
+                      ? 'text-success border-[var(--success)]/30'
                       : ''
                   }
                   onClick={() => {
@@ -243,9 +243,7 @@ export default function EmployerCandidateDetailPage() {
                   size="sm"
                   variant="outline"
                   className={
-                    actionedStatus === 'selected'
-                      ? 'border-[var(--success)]/30 text-[var(--success)]'
-                      : ''
+                    actionedStatus === 'selected' ? 'text-success border-[var(--success)]/30' : ''
                   }
                   onClick={() => {
                     setJobPickerAction('select');

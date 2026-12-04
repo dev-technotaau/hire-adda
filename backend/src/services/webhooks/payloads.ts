@@ -8,6 +8,7 @@ import {
   jobDashboardUrl,
   jobPublicUrl,
 } from './links';
+import { benefitGroupOf, benefitName, jobOwnBenefitItems } from '../benefits-catalog';
 
 /**
  * What webhook messages and the integrations API say about a job, an
@@ -53,6 +54,15 @@ export const JOB_SELECT = {
   origin: true,
   createdAt: true,
   updatedAt: true,
+  // The job fields and offer of 28 Nov 2026 (docs/benefits-and-job-fields)
+  role: true,
+  summary: true,
+  keyTechnicalSkills: true,
+  preferredSkillsText: true,
+  benefitItems: true,
+  jobPerks: true,
+  accommodationProvided: true,
+  relocationAssistance: true,
 } satisfies Prisma.JobPostSelect;
 
 export type JobRow = Prisma.JobPostGetPayload<{ select: typeof JOB_SELECT }>;
@@ -117,6 +127,19 @@ export function serializeJob(job: JobRow): Record<string, unknown> {
     },
     openings: job.numberOfOpenings,
     reference: job.referenceCode,
+    role: job.role ?? null,
+    summary: job.summary ?? null,
+    // Rich text (HTML), as the job page shows it
+    keyTechnicalSkills: job.keyTechnicalSkills ?? null,
+    preferredSkillsText: job.preferredSkillsText ?? null,
+    // What the job offers (its own list, services/benefits-catalog.ts):
+    // catalogue items by key, the company's own items as "custom"
+    benefits: jobOwnBenefitItems(job).map((item) => ({
+      key: item.key,
+      name: benefitName(item),
+      group: benefitGroupOf(item) ?? null,
+      note: item.note ?? null,
+    })),
     confidential: job.isConfidential,
     origin: job.origin,
     // A draft (or one waiting for review) hasn't gone live yet

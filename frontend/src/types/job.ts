@@ -1,6 +1,8 @@
 import type { VerifiedEmployment } from '@/types/candidate';
 import type { CoachStep, MatchSummary, OneStepHint } from '@/types/match';
 
+import type { BenefitItem } from '@/lib/benefits-catalog';
+
 export type JobType = 'FULL_TIME' | 'PART_TIME' | 'CONTRACT' | 'INTERNSHIP' | 'FREELANCE';
 /** PAUSED: an external job soft-hidden: its source hidden by staff, every external job hidden, or reported. */
 /**
@@ -200,10 +202,30 @@ export interface Job {
   publicSearchable?: boolean;
   clientCompanyName: string | null;
   title: string;
+  /**
+   * The job fields of 28 Nov 2026 (docs/benefits-and-job-fields/PLAN.md §6):
+   * another name for the role, a plain-text summary (at most 600 characters)
+   * and the two skills texts (rich text)
+   */
+  role?: string | null;
+  summary?: string | null;
+  keyTechnicalSkills?: string | null;
+  preferredSkillsText?: string | null;
   description: string;
   keyResponsibilities: string | null;
   requirements: string | null;
   benefits: string | null;
+  /** What this job offers (lib/benefits-catalog.ts); null until it has a list */
+  benefitItems?: BenefitItem[] | null;
+  /**
+   * Its company's items the job shows after its own ("Also at {Company}"),
+   * worked out by the server: none on a confidential or client job
+   */
+  companyBenefitItems?: BenefitItem[];
+  /** The staff edit form: the company's whole offer, for its "From the company profile" marks */
+  companyOfferItems?: BenefitItem[];
+  /** In search results: its benefit keys and its company's where it shows them */
+  benefitKeys?: string[];
   type: JobType;
   status: JobStatus;
   workMode: WorkMode | null;
@@ -537,6 +559,11 @@ export interface CreateJobRequest {
   title: string;
   description: string;
   clientCompanyName?: string;
+  role?: string;
+  summary?: string;
+  keyTechnicalSkills?: string;
+  preferredSkillsText?: string;
+  benefitItems?: BenefitItem[];
   keyResponsibilities?: string;
   requirements?: string;
   benefits?: string;
@@ -685,7 +712,12 @@ export interface JobTemplate {
 
 export interface JobSearchFilters {
   keyword?: string;
+  /** The location box's entries, "|"-separated (lib/places.ts) */
   location?: string;
+  /** The picked entries' place ids, aligned with `location`'s */
+  place?: string;
+  /** "true": a city's or state's search with the India-wide jobs too */
+  panIndia?: string;
   type?: string;
   isRemote?: string;
   /** This, `type` and the fields so marked below can hold a sidebar's several picks. */
@@ -745,4 +777,8 @@ export interface JobSearchFilters {
   postingVisibility?: PostingVisibility;
   /** The Company filter: one company's jobs, by its id */
   employer?: string;
+  /** Benefits (28 Nov 2026, D6): catalogue keys, a sidebar's several picks; any of them */
+  benefits?: string;
+  /** "true": jobs offering any of the candidate's own benefits (D12) */
+  benefitsMine?: string;
 }

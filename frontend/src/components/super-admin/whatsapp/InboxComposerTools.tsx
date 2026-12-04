@@ -281,7 +281,7 @@ function CannedPopover({
               type="button"
               onClick={() => void handleDelete(r)}
               aria-label={`Delete ${r.title}`}
-              className="text-[var(--text-muted)] hover:text-[var(--error)]"
+              className="hover:text-error text-[var(--text-muted)]"
             >
               <Trash2 className="h-3.5 w-3.5" />
             </button>

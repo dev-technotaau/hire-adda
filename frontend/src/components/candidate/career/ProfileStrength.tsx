@@ -68,7 +68,7 @@ export default function ProfileStrength({
         <p className="text-sm font-medium text-[var(--text)]">
           {complete ? (
             <span className="inline-flex items-center gap-1.5">
-              <CheckCircle2 className="h-4 w-4 text-[var(--success)]" aria-hidden="true" />
+              <CheckCircle2 className="text-success h-4 w-4" aria-hidden="true" />
               Profile complete: employers have what they need
             </span>
           ) : (

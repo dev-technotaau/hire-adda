@@ -8,6 +8,9 @@
  * questions, and their role family's, each with why it's asked and how to
  * answer. Preparation only: Hire Adda's hiring has no interview step. The
  * questions are written and approved by Hire Adda's staff.
+ *
+ * For freshers: an experienced candidate isn't led here, and sees who it's
+ * for, with nothing to buy, if they open it (30 Nov 2026).
  */
 
 import { useState } from 'react';
@@ -17,6 +20,7 @@ import { ChevronDown, ChevronUp, Crown, MessagesSquare } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
+import EmptyState from '@/components/ui/EmptyState';
 import Select from '@/components/ui/Select';
 import { useUpgradeModal } from '@/components/billing/UpgradeModal';
 import { QUERY_KEYS } from '@/constants/config';
@@ -68,6 +72,33 @@ export default function InterviewPrepPage() {
     staleTime: 5 * 60_000,
   });
 
+  // An experienced candidate who opened it: who it's for, and nothing to buy
+  if (data?.fresher === false) {
+    return (
+      <DashboardLayout requiredRole={['CANDIDATE']}>
+        <div className="space-y-6">
+          <h1 className="flex items-center gap-2 text-2xl font-bold text-[var(--text)]">
+            <MessagesSquare className="text-primary h-6 w-6" aria-hidden="true" /> Interview prep
+          </h1>
+          <Card>
+            <EmptyState
+              icon={MessagesSquare}
+              title="This is for a first job"
+              description="Interview prep helps freshers get ready for their first interviews. If you’re looking for your first job, update your career stage in your profile."
+              action={
+                <Link href={`${ROUTES.CANDIDATE.PROFILE}?focus=career-stage`}>
+                  <Button size="sm" variant="outline">
+                    Update your career stage
+                  </Button>
+                </Link>
+              }
+            />
+          </Card>
+        </div>
+      </DashboardLayout>
+    );
+  }
+
   return (
     <DashboardLayout requiredRole={['CANDIDATE']}>
       <div className="space-y-6">
@@ -75,10 +106,13 @@ export default function InterviewPrepPage() {
           <h1 className="flex items-center gap-2 text-2xl font-bold text-[var(--text)]">
             <MessagesSquare className="text-primary h-6 w-6" aria-hidden="true" /> Interview prep
           </h1>
-          <p className="mt-1 max-w-3xl text-sm text-[var(--text-secondary)]">
-            For a first job: what interviewers ask freshers in the HR round and in your kind of
-            role, why, and how to answer. Practise saying your answers out loud.
-          </p>
+          {/* Once we know it's theirs, so it never reads like it is first */}
+          {data && (
+            <p className="mt-1 max-w-3xl text-sm text-[var(--text-secondary)]">
+              For a first job: what interviewers ask freshers in the HR round and in your kind of
+              role, why, and how to answer. Practise saying your answers out loud.
+            </p>
+          )}
         </div>
 
         {isLoading && <p className="text-sm text-[var(--text-muted)]">Loading…</p>}

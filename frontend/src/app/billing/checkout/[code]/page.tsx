@@ -15,6 +15,7 @@ import {
   BadgeCheck,
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import PageHeader from '@/components/layout/PageHeader';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Spinner from '@/components/ui/Spinner';
@@ -310,10 +311,10 @@ export default function CheckoutPage() {
   if (!plan) {
     return (
       <DashboardLayout>
-        <div className="mx-auto max-w-2xl px-4 py-12">
+        <div className="space-y-6">
+          <PageHeader title="Plan unavailable" />
           <Card padding="lg">
-            <h1 className="text-xl font-semibold text-[var(--text)]">Plan unavailable</h1>
-            <p className="mt-2 text-[var(--text-muted)]">{error ?? 'Plan not found.'}</p>
+            <p className="text-[var(--text-muted)]">{error ?? 'Plan not found.'}</p>
             <Link href={pricingHref} className="text-primary mt-6 inline-flex items-center gap-2">
               <ArrowLeft className="h-4 w-4" /> Back to pricing
             </Link>
@@ -343,32 +344,26 @@ export default function CheckoutPage() {
 
   return (
     <DashboardLayout>
-      <div className="mx-auto max-w-3xl px-4 py-12">
-        <Link
-          href={pricingHref}
-          className="text-primary mb-6 inline-flex items-center gap-2 text-sm"
-        >
-          <ArrowLeft className="h-4 w-4" /> Back to pricing
-        </Link>
+      <div className="space-y-6">
+        <PageHeader
+          back={{ href: pricingHref, label: 'Back to pricing' }}
+          title="Checkout"
+          description="Secure payment via Razorpay — UPI, cards, netbanking, wallets, EMI."
+        />
 
-        <h1 className="text-3xl font-bold text-[var(--text)]">Checkout</h1>
-        <p className="mt-1 text-sm text-[var(--text-muted)]">
-          Secure payment via Razorpay — UPI, cards, netbanking, wallets, EMI.
-        </p>
-
-        <div className="mt-8 grid grid-cols-1 gap-6 lg:grid-cols-[1fr_360px]">
+        <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_360px] xl:grid-cols-[minmax(0,1fr)_400px]">
           {/* Plan summary — same shell as <Card variant="default" padding="lg">
               plus the shared category illustration band + accent, so buying a
               plan in the dashboard looks like the pricing page it came from.
               `Card` itself is untouched (it has no padding="none"). */}
-          <div className="group relative self-start overflow-hidden rounded-xl border border-[var(--border)] bg-white transition-all duration-300 hover:shadow-lg">
+          <div className="group relative min-w-0 self-start overflow-hidden rounded-xl border border-[var(--border)] bg-white transition-all duration-300 hover:shadow-lg">
             <span
               aria-hidden="true"
               className={`absolute inset-x-0 top-0 z-10 h-1 origin-left scale-x-0 transition-transform duration-300 group-hover:scale-x-100 ${planVisual.bar}`}
             />
             <PlanVisualBand category={plan.category} size="md" tier={planTier} />
-            <div className="px-8 pt-5 pb-8">
-              <h2 className="text-lg font-semibold text-[var(--text)]">{plan.name}</h2>
+            <div className="px-5 pt-5 pb-6 sm:px-8 sm:pb-8">
+              <h2 className="text-lg font-semibold break-words text-[var(--text)]">{plan.name}</h2>
               {plan.shortDescription && (
                 <p className="mt-1 text-sm text-[var(--text-muted)]">{plan.shortDescription}</p>
               )}
@@ -401,6 +396,7 @@ export default function CheckoutPage() {
           </div>
 
           <Card padding="lg" className="self-start">
+            <h2 className="mb-4 text-base font-semibold text-[var(--text)]">Order summary</h2>
             {/* Order-summary line items: the LABEL stays muted so it
                 reads as a column header, but the VALUE bumps to
                 `text-[var(--text)]` so the price the user is being
@@ -549,7 +545,7 @@ export default function CheckoutPage() {
             </Button>
 
             {error && (
-              <p className="mt-3 text-sm text-[var(--error)]" role="alert">
+              <p className="text-error mt-3 text-sm" role="alert">
                 {error}
               </p>
             )}

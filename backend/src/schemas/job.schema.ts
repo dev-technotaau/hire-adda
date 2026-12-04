@@ -21,6 +21,7 @@ import {
   ScreeningQuestionType,
 } from '@prisma/client';
 import { CURRENCY_CODES } from '../constants';
+import { jobBenefitItemsSchema } from './benefits.schema';
 
 // --- Reusable sub-schemas ---
 
@@ -59,6 +60,23 @@ const screeningAnswerSchema = z.object({
   questionId: z.string().uuid(),
   answer: z.string().min(1),
 });
+
+// --- The job fields and offer of 28 Nov 2026 (docs/benefits-and-job-fields/PLAN.md) ---
+
+const jobFields = {
+  // Another name for the role, beside the title ("Backend Developer" for
+  // "Senior Software Engineer - Payments"): the facts block, and the match
+  // engine (D9)
+  role: z.string().trim().max(100, 'The role can be at most 100 characters').optional(),
+  // Plain text: the top of the description, the page's meta description and
+  // share text (D8)
+  summary: z.string().trim().max(600, 'The job summary can be at most 600 characters').optional(),
+  // Rich text (JOB_RICH_TEXT)
+  keyTechnicalSkills: z.string().optional(),
+  preferredSkillsText: z.string().optional(),
+  // What this job offers (benefits.schema.ts); jobPerks follows it
+  benefitItems: jobBenefitItemsSchema.optional(),
+};
 
 // --- Shared enterprise fields ---
 
@@ -235,6 +253,9 @@ export const createJobSchema = z.object({
       // "Call HR / WhatsApp HR" switch — see recruiter-contact.service.
       allowDirectHrContact: z.boolean().optional(),
 
+      // Role, summary, the two skills texts and what the job offers
+      ...jobFields,
+
       // Enterprise features
       ...enterpriseFields,
     })
@@ -353,6 +374,9 @@ export const updateJobSchema = z.object({
       contactPersonDesignation: z.string().max(200).optional(),
       // "Call HR / WhatsApp HR" switch — see recruiter-contact.service.
       allowDirectHrContact: z.boolean().optional(),
+
+      // Role, summary, the two skills texts and what the job offers
+      ...jobFields,
 
       // Enterprise features
       ...enterpriseFields,

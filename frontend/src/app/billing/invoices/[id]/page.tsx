@@ -14,6 +14,7 @@ import {
   ReceiptText,
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import PageHeader from '@/components/layout/PageHeader';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Spinner from '@/components/ui/Spinner';
@@ -27,7 +28,7 @@ import { useListHref } from '@/hooks/use-url-state';
 import { useBillingAccess } from '@/hooks/use-billing-access';
 import { formatPaise } from '@/types/billing';
 import { gstStateName } from '@/constants/gst-states';
-import type { Invoice, InvoiceStatus } from '@/types/invoice';
+import { INVOICE_STATUS_LABELS, type Invoice, type InvoiceStatus } from '@/types/invoice';
 
 const STATUS_TONE: Record<InvoiceStatus, string> = {
   DRAFT: 'bg-[var(--bg-secondary)] text-[var(--text-muted)]',
@@ -96,7 +97,8 @@ export default function InvoiceDetailPage() {
   if (!invoice) {
     return (
       <DashboardLayout>
-        <div className="mx-auto max-w-2xl px-4 py-12">
+        <div className="space-y-6">
+          <PageHeader title="Invoice" />
           <Card padding="lg">
             <p className="text-[var(--text-muted)]">{error ?? 'Invoice not found.'}</p>
             <Link href={invoicesHref} className="text-primary mt-4 inline-flex items-center gap-2">
@@ -114,80 +116,73 @@ export default function InvoiceDetailPage() {
 
   return (
     <DashboardLayout>
-      <div className="mx-auto max-w-4xl px-4 py-10">
-        <Link
-          href={invoicesHref}
-          className="text-primary mb-6 inline-flex items-center gap-2 text-sm"
-        >
-          <ArrowLeft className="h-4 w-4" /> All invoices
-        </Link>
+      <div className="space-y-6">
+        <PageHeader
+          back={{ href: '/billing/invoices', label: 'All invoices' }}
+          title={invoice.invoiceNumber}
+          badge={
+            <span
+              className={`inline-flex rounded-full px-3 py-1 text-xs font-semibold ${STATUS_TONE[invoice.status]}`}
+            >
+              {INVOICE_STATUS_LABELS[invoice.status]}
+            </span>
+          }
+          description={`${isCreditNote ? 'Credit note' : 'Tax invoice'} · issued ${
+            invoice.issuedAt ? new Date(invoice.issuedAt).toLocaleString('en-IN') : '—'
+          }`}
+        />
 
-        <div className="grid grid-cols-1 gap-6 md:grid-cols-[1fr_320px]">
-          <Card padding="lg">
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <p className="text-xs tracking-wide text-[var(--text-muted)] uppercase">
-                  {isCreditNote ? 'Credit Note' : 'Tax Invoice'}
-                </p>
-                <h1 className="mt-1 text-2xl font-bold text-[var(--text)]">
-                  {invoice.invoiceNumber}
-                </h1>
-                <p className="text-sm text-[var(--text-muted)]">
-                  Issued{' '}
-                  {invoice.issuedAt ? new Date(invoice.issuedAt).toLocaleString('en-IN') : '—'}
-                </p>
-              </div>
-              <span
-                className={`inline-flex rounded-full px-3 py-1 text-xs font-semibold ${STATUS_TONE[invoice.status]}`}
-              >
-                {invoice.status.toLowerCase()}
-              </span>
-            </div>
-
+        <div className="grid grid-cols-1 items-start gap-6 md:grid-cols-[minmax(0,1fr)_300px] xl:grid-cols-[minmax(0,1fr)_340px]">
+          <Card padding="lg" className="min-w-0">
             {/* How it relates to other invoices (23 Nov 2026) */}
             {gst?.creditsInvoice && (
-              <p className="mt-4 text-sm text-[var(--text-secondary)]">
+              <p className="mt-4 text-sm text-[var(--text-secondary)] first:mt-0">
                 Credits invoice <InvoiceLink invoice={gst.creditsInvoice} />.
               </p>
             )}
             {gst?.replacedBy && (
-              <div className="mt-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+              <div className="mt-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 first:mt-0">
                 Re-issued with your GSTIN as <InvoiceLink invoice={gst.replacedBy} />. A credit note
                 cancels this one: use the new invoice for your input tax credit.
               </div>
             )}
             {gst?.replaces && (
-              <p className="mt-4 text-sm text-[var(--text-secondary)]">
+              <p className="mt-4 text-sm text-[var(--text-secondary)] first:mt-0">
                 Replaces invoice <InvoiceLink invoice={gst.replaces} />, re-issued with your GSTIN.
               </p>
             )}
 
-            <h2 className="mt-6 text-base font-semibold text-[var(--text)]">Seller</h2>
-            <div className="mt-2 space-y-1 text-sm">
-              <p className="font-medium text-[var(--text)]">{invoice.sellerLegalName}</p>
-              <p className="text-[var(--text-muted)]">GSTIN: {invoice.sellerGstin}</p>
-              <p className="text-[var(--text-muted)]">State code: {invoice.sellerStateCode}</p>
-            </div>
-
-            {(invoice.buyerLegalName || invoice.buyerGstin) && (
-              <>
-                <h2 className="mt-6 text-base font-semibold text-[var(--text)]">Buyer</h2>
-                <div className="mt-2 space-y-1 text-sm">
-                  {invoice.buyerLegalName && (
-                    <p className="font-medium text-[var(--text)]">{invoice.buyerLegalName}</p>
-                  )}
-                  {invoice.buyerGstin && (
-                    <p className="text-[var(--text-muted)]">GSTIN: {invoice.buyerGstin}</p>
-                  )}
-                  <p className="text-[var(--text-muted)]">
-                    Place of supply:{' '}
-                    {placeOfSupply
-                      ? `${placeOfSupply} (${invoice.placeOfSupply})`
-                      : invoice.placeOfSupply}
-                  </p>
+            {/* Seller and buyer side by side once there's room */}
+            <div className="mt-6 grid grid-cols-1 gap-6 first:mt-0 sm:grid-cols-2">
+              <div className="min-w-0">
+                <h2 className="text-base font-semibold text-[var(--text)]">Seller</h2>
+                <div className="mt-2 space-y-1 text-sm break-words">
+                  <p className="font-medium text-[var(--text)]">{invoice.sellerLegalName}</p>
+                  <p className="text-[var(--text-muted)]">GSTIN: {invoice.sellerGstin}</p>
+                  <p className="text-[var(--text-muted)]">State code: {invoice.sellerStateCode}</p>
                 </div>
-              </>
-            )}
+              </div>
+
+              {(invoice.buyerLegalName || invoice.buyerGstin) && (
+                <div className="min-w-0">
+                  <h2 className="text-base font-semibold text-[var(--text)]">Buyer</h2>
+                  <div className="mt-2 space-y-1 text-sm break-words">
+                    {invoice.buyerLegalName && (
+                      <p className="font-medium text-[var(--text)]">{invoice.buyerLegalName}</p>
+                    )}
+                    {invoice.buyerGstin && (
+                      <p className="text-[var(--text-muted)]">GSTIN: {invoice.buyerGstin}</p>
+                    )}
+                    <p className="text-[var(--text-muted)]">
+                      Place of supply:{' '}
+                      {placeOfSupply
+                        ? `${placeOfSupply} (${invoice.placeOfSupply})`
+                        : invoice.placeOfSupply}
+                    </p>
+                  </div>
+                </div>
+              )}
+            </div>
 
             <h2 className="mt-6 text-base font-semibold text-[var(--text)]">Line items</h2>
             <div className="overflow-x-auto">
@@ -528,7 +523,7 @@ function GstRequestModal({
           rows={2}
         />
         {error && (
-          <p className="text-sm text-[var(--error)]" role="alert">
+          <p className="text-error text-sm" role="alert">
             {error}
           </p>
         )}

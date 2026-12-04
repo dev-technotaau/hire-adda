@@ -121,7 +121,7 @@ export default function MessageActionsMenu({
                 setOpen(false);
                 onDelete();
               }}
-              className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-[var(--error)] hover:bg-[var(--bg-secondary)]"
+              className="text-error flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs hover:bg-[var(--bg-secondary)]"
             >
               <Trash2 className="h-3.5 w-3.5" /> Delete for me
             </button>

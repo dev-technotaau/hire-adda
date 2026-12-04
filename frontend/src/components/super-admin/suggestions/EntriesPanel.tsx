@@ -709,7 +709,7 @@ export default function EntriesPanel({ mode, lists, livePeople, onChanged }: Ent
               </tr>
             ) : isError ? (
               <tr>
-                <td colSpan={colSpan} className="px-4 py-10 text-center text-[var(--error)]">
+                <td colSpan={colSpan} className="text-error px-4 py-10 text-center">
                   The entries couldn’t be loaded. Refresh the page to try again.
                 </td>
               </tr>

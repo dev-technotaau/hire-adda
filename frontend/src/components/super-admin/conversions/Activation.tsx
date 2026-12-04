@@ -59,7 +59,7 @@ export default function Activation({ data }: { data: ActivationReport }) {
                           />
                         </div>
                         {lost > 0 && (
-                          <p className="mt-1 inline-flex items-center gap-1 text-xs text-[var(--error)]">
+                          <p className="text-error mt-1 inline-flex items-center gap-1 text-xs">
                             <TrendingDown className="h-3 w-3" aria-hidden="true" />
                             {fmtNum(lost)} stopped before this
                           </p>

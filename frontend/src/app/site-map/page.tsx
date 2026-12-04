@@ -24,6 +24,7 @@ import {
   LogIn,
   Mail,
   Map,
+  Megaphone,
   Newspaper,
   Radio,
   Rss,
@@ -39,6 +40,8 @@ import {
 } from 'lucide-react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { COMMUNITY_FEEDS } from '@/lib/community/feed-files';
+import { communityOn } from '@/lib/community/switch';
 import { fetchLandingFeed, landingLabel, type JobLanding } from '@/lib/job-landings';
 
 export const metadata: Metadata = buildMetadata({
@@ -542,6 +545,11 @@ const SECTIONS: Section[] = [
         href: '/security',
         description: 'How we protect you, and how to report a vulnerability',
       },
+      {
+        label: 'Community Guidelines',
+        href: '/community-guidelines',
+        description: 'Spotting fake jobs, reporting, removing your details, and review rules',
+      },
     ],
   },
   {
@@ -736,12 +744,42 @@ const BADGE_STYLES: Record<NonNullable<LinkItem['badge']>, { label: string; clas
   },
 };
 
-function totalLinkCount(): number {
-  return SECTIONS.reduce((n, s) => n + s.links.length, 0);
-}
+/** The community feed's section, only while it's on (docs/community-feed/PLAN.md D17) */
+const COMMUNITY_SECTION: Section = {
+  icon: Megaphone,
+  title: 'Community Feed',
+  accent: 'text-primary bg-primary-light',
+  description:
+    'Hiring requirements, walk-ins and hiring news shared by the Hire Adda team. Nobody needs an account.',
+  links: [
+    {
+      label: 'Community Feed',
+      href: '/community',
+      description: 'The newest posts, with search and filters',
+    },
+    {
+      label: 'Community Post',
+      href: '/community/sales-executive-in-noida-a1b2c3d4',
+      description: 'Pattern: /community/{headline}-{id} — one post, with its details and contact',
+      badge: 'pattern',
+    },
+    ...Object.values(COMMUNITY_FEEDS).map(({ path, name }) => ({
+      label: `Community Feed (${name})`,
+      href: path,
+      description: `The newest community posts, as ${name}`,
+      badge: 'raw' as const,
+    })),
+  ],
+};
+
+/** After the jobs */
+const SECTIONS_WITH_COMMUNITY = SECTIONS.flatMap((section) =>
+  section.title === 'Browse Jobs' ? [section, COMMUNITY_SECTION] : [section],
+);
 
 export default async function SitemapPage() {
-  const totalLinks = totalLinkCount();
+  const sections = (await communityOn()) ? SECTIONS_WITH_COMMUNITY : SECTIONS;
+  const totalLinks = sections.reduce((n, s) => n + s.links.length, 0);
   // The biggest job search pages of each kind (lib/job-landings.ts), so the
   // hub reaches every sort from the site; each page then links to its
   // neighbours, and the XML sitemap lists them all.
@@ -778,7 +816,7 @@ export default async function SitemapPage() {
     { name: 'Home', url: '/' },
     { name: 'Site Map', url: '/site-map' },
   ]);
-  const allLinkItems = SECTIONS.flatMap((s) =>
+  const allLinkItems = sections.flatMap((s) =>
     s.links
       .filter((l) => l.badge !== 'pattern' && l.badge !== 'private')
       .map((l) => ({ name: l.label, url: l.href, description: l.description })),
@@ -824,7 +862,7 @@ export default async function SitemapPage() {
               className="mx-auto mt-6 max-w-2xl text-lg text-[var(--text-secondary)] sm:text-xl"
             >
               Every page on Hire Adda, organised in one place. {totalLinks} destinations across{' '}
-              {SECTIONS.length} categories — public pages, role-specific dashboards, feeds, AI
+              {sections.length} categories — public pages, role-specific dashboards, feeds, AI
               policy files, well-known endpoints, and crawler resources.
             </p>
             <p className="mt-4 text-sm text-[var(--text-muted)]">
@@ -843,7 +881,7 @@ export default async function SitemapPage() {
         {/* grid-cols-1, not the implicit column: that one grows to the
             longest unbroken URL pattern in a card and widened a 280px page */}
         <div className="grid grid-cols-1 gap-8 md:grid-cols-2 lg:gap-10">
-          {SECTIONS.map((section) => {
+          {sections.map((section) => {
             const Icon = section.icon;
             return (
               <div

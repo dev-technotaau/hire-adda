@@ -32,6 +32,7 @@ import {
 import EngineTab from '@/components/super-admin/search-insights/Engine';
 import RelevanceTab from '@/components/super-admin/search-insights/Relevance';
 import PatternsTab from '@/components/super-admin/search-insights/Patterns';
+import PlacesTab from '@/components/super-admin/search-insights/Places';
 import { PERM } from '@/constants/permissions';
 import { useUrlParam } from '@/hooks/use-url-state';
 import { searchInsightsService } from '@/services/search-insights.service';
@@ -44,6 +45,7 @@ const TABS = [
   { key: 'problems', label: 'Where search fails' },
   { key: 'opened', label: 'Opened results' },
   { key: 'relevance', label: 'Relevance feedback' },
+  { key: 'places', label: 'Places' },
   { key: 'engine', label: 'Search engine' },
 ] as const;
 type TabKey = (typeof TABS)[number]['key'];
@@ -86,7 +88,7 @@ function Loading() {
 
 function Failed() {
   return (
-    <div className="rounded-xl border border-[var(--border)] bg-white p-6 text-sm text-[var(--error)]">
+    <div className="text-error rounded-xl border border-[var(--border)] bg-white p-6 text-sm">
       The insights couldn’t be loaded. Refresh the page to try again.
     </div>
   );
@@ -154,6 +156,15 @@ export default function SearchInsightsPage() {
     placeholderData: keepPreviousData,
     staleTime: 60_000,
     enabled: tab === 'relevance',
+  });
+
+  // How well the place search reads places (3 Dec 2026)
+  const places = useQuery({
+    queryKey: ['search-insights', 'places', query],
+    queryFn: () => searchInsightsService.places(query),
+    placeholderData: keepPreviousData,
+    staleTime: 60_000,
+    enabled: tab === 'places',
   });
 
   const engine = useQuery({
@@ -249,6 +260,15 @@ export default function SearchInsightsPage() {
             <Failed />
           ) : (
             <RelevanceTab data={relevance.data} surface={surface} />
+          ))}
+
+        {tab === 'places' &&
+          (places.isLoading ? (
+            <Loading />
+          ) : places.isError || !places.data ? (
+            <Failed />
+          ) : (
+            <PlacesTab data={places.data} />
           ))}
 
         {tab === 'engine' &&

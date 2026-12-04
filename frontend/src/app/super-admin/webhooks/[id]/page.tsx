@@ -81,7 +81,7 @@ export default function SuperAdminWebhookPage() {
         {endpoint.isLoading ? (
           <p className="text-sm text-[var(--text-muted)]">Loading…</p>
         ) : !e ? (
-          <p className="text-sm text-[var(--error)]">This webhook couldn’t be loaded.</p>
+          <p className="text-error text-sm">This webhook couldn’t be loaded.</p>
         ) : (
           <>
             <div className="flex flex-wrap items-start justify-between gap-4">

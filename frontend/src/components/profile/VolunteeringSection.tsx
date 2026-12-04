@@ -74,7 +74,7 @@ export default function VolunteeringSection({ form, updateField }: ProfileSectio
                   <Tooltip content="Remove this volunteer experience">
                     <button
                       onClick={() => removeVolunteer(i)}
-                      className="cursor-pointer text-[var(--error)] hover:text-[var(--error-dark)]"
+                      className="text-error cursor-pointer hover:text-[var(--error-dark)]"
                     >
                       <Trash2 className="h-4 w-4" />
                     </button>
@@ -174,7 +174,7 @@ export default function VolunteeringSection({ form, updateField }: ProfileSectio
                   <Tooltip content="Remove this reference">
                     <button
                       onClick={() => removeReference(i)}
-                      className="cursor-pointer text-[var(--error)] hover:text-[var(--error-dark)]"
+                      className="text-error cursor-pointer hover:text-[var(--error-dark)]"
                     >
                       <Trash2 className="h-4 w-4" />
                     </button>

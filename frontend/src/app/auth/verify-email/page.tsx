@@ -1,12 +1,13 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { Mail, CheckCircle, AlertTriangle, RefreshCw } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import AuthLayout from '@/components/layout/AuthLayout';
 import Button from '@/components/ui/Button';
+import Input from '@/components/ui/Input';
 import OtpInput from '@/components/auth/OtpInput';
 import { showToast } from '@/components/ui/Toast';
 import { authService } from '@/services/auth.service';
@@ -15,6 +16,7 @@ import { ROUTES } from '@/constants/routes';
 import { useOtpConfig } from '@/hooks/use-otp-config';
 import { useHandedOffEmail } from '@/lib/auth-email-handoff';
 import { errorCodeOf, formFailed, formSucceeded } from '@/lib/analytics/funnel';
+import { emailSchema } from '@/utils/validation';
 import type { ApiError } from '@/types/api';
 import { PRIVATE } from '@/lib/analytics/privacy';
 
@@ -25,38 +27,61 @@ export default function VerifyEmailPage() {
   const searchParams = useSearchParams();
   const otpConfig = useOtpConfig();
   const token = searchParams.get('token');
+  // The email's button says whose code it carries: a code alone doesn't
+  const account = searchParams.get('account');
   // From older links' ?email=, else what the sign-in form handed over
   const handedOff = useHandedOffEmail();
-  const email = searchParams.get('email') || handedOff;
+  const knownEmail = searchParams.get('email') || handedOff;
+  // Asked for when nothing else says which email it is
+  const [typedEmail, setTypedEmail] = useState('');
+  const email = knownEmail || typedEmail.trim();
+  const emailReady = emailSchema.safeParse(email).success;
 
   const [status, setStatus] = useState<Status>('pending');
-  const [otp, setOtp] = useState('');
+  // A link without the account (from before it was added) still fills its code in
+  const [otp, setOtp] = useState(() => (token && !account && /^\d+$/.test(token) ? token : ''));
   const [errorMessage, setErrorMessage] = useState('');
   const [resendTimer, setResendTimer] = useState(0);
   const [isResending, setIsResending] = useState(false);
+  // A code works once, and it's sent as its last digit is typed: never again
+  // by a click on the button at the same moment
+  const sending = useRef(false);
 
-  // Auto-verify if token in URL (e.g. from email link)
-  const verifyWithToken = useCallback(async (verifyToken: string) => {
-    setStatus('verifying');
-    try {
-      await authService.verifyEmail({ token: verifyToken });
-      setStatus('success');
-      // The API records the confirmation itself (email_verified)
-      formSucceeded('verify_email', { via: 'link' });
-      showToast.success('Email verified successfully!');
-    } catch (err) {
-      const error = err as ApiError;
-      formFailed('verify_email', errorCodeOf(err), { via: 'link' });
-      setStatus('error');
-      setErrorMessage(error.message || 'Verification failed. The code may have expired.');
-    }
-  }, []);
+  const verify = useCallback(
+    async (code: string, whose: { email: string } | { account: string }, via: 'link' | 'code') => {
+      if (sending.current) return;
+      sending.current = true;
+      setStatus('verifying');
+      try {
+        await authService.verifyEmail({ token: code, ...whose });
+        setStatus('success');
+        // The API records the confirmation itself (email_verified)
+        formSucceeded('verify_email', { via });
+        showToast.success('Email verified successfully!');
+      } catch (err) {
+        const error = err as ApiError;
+        sending.current = false;
+        formFailed('verify_email', errorCodeOf(err), { via });
+        setStatus('error');
+        setErrorMessage(error.message || 'Verification failed. The code may have expired.');
+      }
+    },
+    [],
+  );
 
+  // Opened from the email: confirmed straight away, once, when it's clear
+  // whose code it is. Otherwise the code is filled in and the email asked for
+  const opened = useRef(false);
   useEffect(() => {
-    if (token) {
-      verifyWithToken(token);
+    if (!token || opened.current) return;
+    if (account) {
+      opened.current = true;
+      queueMicrotask(() => void verify(token, { account }, 'link'));
+    } else if (knownEmail) {
+      opened.current = true;
+      queueMicrotask(() => void verify(token, { email: knownEmail }, 'link'));
     }
-  }, [token, verifyWithToken]);
+  }, [token, account, knownEmail, verify]);
 
   // Resend countdown
   useEffect(() => {
@@ -67,25 +92,25 @@ export default function VerifyEmailPage() {
     return () => clearInterval(interval);
   }, [resendTimer]);
 
-  const handleOtpSubmit = async () => {
-    if (otp.length !== otpConfig.LENGTH) return;
-    setStatus('verifying');
-    try {
-      await authService.verifyEmail({ token: otp });
-      setStatus('success');
-      formSucceeded('verify_email', { via: 'code' });
-      showToast.success('Email verified successfully!');
-    } catch (err) {
-      const error = err as ApiError;
-      formFailed('verify_email', errorCodeOf(err), { via: 'code' });
-      setStatus('error');
-      setErrorMessage(error.message || 'Invalid or expired verification code.');
-    }
+  // Whose code is being typed: the email on this page, else the link's account
+  const whose = emailReady ? { email } : account ? { account } : null;
+
+  // The code box passes the code: this render's state lacks its last digit
+  const handleOtpSubmit = (typed?: string) => {
+    const code = typed ?? otp;
+    if (code.length !== otpConfig.LENGTH || !whose) return;
+    void verify(code, whose, 'code');
+  };
+
+  const handleTryAgain = () => {
+    setOtp('');
+    setErrorMessage('');
+    setStatus('pending');
   };
 
   const handleResend = async () => {
-    if (!email) {
-      showToast.error('Email address is required to resend the code.');
+    if (!emailReady) {
+      showToast.error('Enter your email address to get a new code.');
       return;
     }
     setIsResending(true);
@@ -158,10 +183,12 @@ export default function VerifyEmailPage() {
                 </div>
                 <h1 className="text-2xl font-bold text-[var(--text)]">Verify Your Email</h1>
                 <p className="mt-2 text-sm text-[var(--text-muted)]">
-                  Enter the 6-digit code we sent to your email.
-                  {email && (
+                  {knownEmail || account
+                    ? 'Enter the 6-digit code we sent to your email.'
+                    : 'Enter your email address and the 6-digit code we sent to it.'}
+                  {knownEmail && (
                     <span className="mt-1 block font-medium text-[var(--text)]" {...PRIVATE}>
-                      {email}
+                      {knownEmail}
                     </span>
                   )}
                 </p>
@@ -175,18 +202,33 @@ export default function VerifyEmailPage() {
                 }}
                 className="mt-6 space-y-6"
               >
+                {!knownEmail && (
+                  <Input
+                    label="Email Address"
+                    type="email"
+                    autoComplete="email"
+                    placeholder="The email you signed up with"
+                    leftIcon={<Mail className="h-4 w-4" />}
+                    value={typedEmail}
+                    onChange={(e) => setTypedEmail(e.target.value)}
+                    // The link says whose code it is; the email is for a new code
+                    required={!account}
+                    autoFocus={!account}
+                  />
+                )}
+
                 <OtpInput
                   value={otp}
                   onChange={setOtp}
                   onComplete={handleOtpSubmit}
                   length={otpConfig.LENGTH}
-                  autoFocus
+                  autoFocus={Boolean(knownEmail || account)}
                 />
 
                 <Button
                   type="submit"
                   fullWidth
-                  disabled={otp.length !== otpConfig.LENGTH}
+                  disabled={otp.length !== otpConfig.LENGTH || !whose}
                   tooltip="Verify your email address"
                 >
                   Verify Email
@@ -202,7 +244,7 @@ export default function VerifyEmailPage() {
                         <button
                           type="button"
                           onClick={handleResend}
-                          disabled={isResending || !email}
+                          disabled={isResending || !emailReady}
                           className="text-primary font-medium hover:underline disabled:opacity-50"
                         >
                           {isResending ? 'Sending...' : 'Resend Code'}
@@ -271,9 +313,17 @@ export default function VerifyEmailPage() {
                 <h2 className="text-xl font-bold text-[var(--text)]">Verification Failed</h2>
                 <p className="mt-2 text-sm text-[var(--text-secondary)]">{errorMessage}</p>
                 <div className="mt-6 space-y-3">
-                  {email && (
+                  <Button
+                    fullWidth
+                    onClick={handleTryAgain}
+                    tooltip="Go back and enter the code again"
+                  >
+                    Enter the Code Again
+                  </Button>
+                  {emailReady && (
                     <Button
                       fullWidth
+                      variant="outline"
                       onClick={handleResend}
                       isLoading={isResending}
                       tooltip="Resend verification code to your email"

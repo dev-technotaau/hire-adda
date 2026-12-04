@@ -485,7 +485,7 @@ export default function AdminAnalyticsPage() {
           label: 'Candidates',
           value: stats.totalCandidates,
           icon: Users,
-          color: 'text-[var(--info)] bg-[var(--info-light)]',
+          color: 'text-info bg-[var(--info-light)]',
           sparkData: dailyActiveUsers.map((d) => ({ v: d.candidates })),
           sparkColor: '#3B82F6',
         },
@@ -493,7 +493,7 @@ export default function AdminAnalyticsPage() {
           label: 'Employers',
           value: stats.totalEmployers,
           icon: Briefcase,
-          color: 'text-[var(--warning)] bg-[var(--warning-light)]',
+          color: 'text-warning bg-[var(--warning-light)]',
           sparkData: dailyActiveUsers.map((d) => ({ v: d.employers })),
           sparkColor: '#F59E0B',
         },
@@ -501,7 +501,7 @@ export default function AdminAnalyticsPage() {
           label: 'Active Jobs',
           value: stats.activeJobs,
           icon: Briefcase,
-          color: 'text-[var(--success)] bg-[var(--success-light)]',
+          color: 'text-success bg-[var(--success-light)]',
         },
         {
           label: 'Total Applications',
@@ -522,19 +522,19 @@ export default function AdminAnalyticsPage() {
           label: 'New This Month',
           value: stats.newUsersThisMonth,
           icon: TrendingUp,
-          color: 'text-[var(--success)] bg-[var(--success-light)]',
+          color: 'text-success bg-[var(--success-light)]',
         },
         {
           label: 'Active This Week',
           value: stats.activeThisWeek ?? 0,
           icon: Activity,
-          color: 'text-[var(--info)] bg-[var(--info-light)]',
+          color: 'text-info bg-[var(--info-light)]',
         },
         {
           label: 'Pending Verifications',
           value: stats.pendingVerifications,
           icon: ShieldCheck,
-          color: 'text-[var(--warning)] bg-[var(--warning-light)]',
+          color: 'text-warning bg-[var(--warning-light)]',
         },
         {
           label: 'Apps/Job Ratio',
@@ -568,7 +568,7 @@ export default function AdminAnalyticsPage() {
           {sum.toLocaleString()}
           {deltas && rows.length === analytics.length && (
             <span
-              className={`ml-2 inline-flex items-center gap-0.5 text-[10px] font-medium ${deltas[key] >= 0 ? 'text-[var(--success)]' : 'text-[var(--error)]'}`}
+              className={`ml-2 inline-flex items-center gap-0.5 text-[10px] font-medium ${deltas[key] >= 0 ? 'text-success' : 'text-error'}`}
             >
               {deltas[key] >= 0 ? (
                 <ArrowUpRight className="h-3 w-3" />
@@ -814,7 +814,7 @@ export default function AdminAnalyticsPage() {
                           </p>
                           {card.delta !== undefined && card.delta !== null && (
                             <span
-                              className={`flex items-center text-xs font-medium ${card.delta >= 0 ? 'text-[var(--success)]' : 'text-[var(--error)]'}`}
+                              className={`flex items-center text-xs font-medium ${card.delta >= 0 ? 'text-success' : 'text-error'}`}
                             >
                               {card.delta >= 0 ? (
                                 <ArrowUpRight className="h-3 w-3" />
@@ -847,7 +847,7 @@ export default function AdminAnalyticsPage() {
               <Card
                 header={
                   <div className="flex items-center gap-2">
-                    <Zap className="h-5 w-5 text-[var(--success)]" />
+                    <Zap className="text-success h-5 w-5" />
                     <h2 className="text-lg font-semibold text-[var(--text)]">Real-Time Counters</h2>
                     <span className="relative ml-2 flex h-2 w-2">
                       <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[var(--success)] opacity-75" />
@@ -865,7 +865,7 @@ export default function AdminAnalyticsPage() {
                       key: 'activeUsers',
                       label: 'Active (last 15 min)',
                       icon: Activity,
-                      color: 'text-[var(--success)]',
+                      color: 'text-success',
                       highlight: true,
                     },
                     {
@@ -878,13 +878,13 @@ export default function AdminAnalyticsPage() {
                       key: 'jobsPostedToday',
                       label: 'Jobs Posted Today',
                       icon: Briefcase,
-                      color: 'text-[var(--warning)]',
+                      color: 'text-warning',
                     },
                     {
                       key: 'applicationsToday',
                       label: 'Applications Today',
                       icon: FileText,
-                      color: 'text-[var(--info)]',
+                      color: 'text-info',
                     },
                   ].map(({ key, label, icon: Icon, color, highlight }) => (
                     <div
@@ -940,7 +940,7 @@ export default function AdminAnalyticsPage() {
                 <Card
                   header={
                     <div className="flex items-center gap-2">
-                      <BarChart3 className="h-5 w-5 text-[var(--success)]" />
+                      <BarChart3 className="text-success h-5 w-5" />
                       <h2 className="text-lg font-semibold text-[var(--text)]">
                         Activity Breakdown
                       </h2>
@@ -974,7 +974,7 @@ export default function AdminAnalyticsPage() {
               <Card
                 header={
                   <div className="flex items-center gap-2">
-                    <Target className="h-5 w-5 text-[var(--info)]" />
+                    <Target className="text-info h-5 w-5" />
                     <h2 className="text-lg font-semibold text-[var(--text)]">
                       Application Status Distribution
                     </h2>
@@ -1043,7 +1043,7 @@ export default function AdminAnalyticsPage() {
                   <Card
                     header={
                       <div className="flex items-center gap-2">
-                        <MapPin className="h-5 w-5 text-[var(--success)]" />
+                        <MapPin className="text-success h-5 w-5" />
                         <h2 className="text-lg font-semibold text-[var(--text)]">
                           Top Candidate Locations
                         </h2>
@@ -1118,12 +1118,12 @@ export default function AdminAnalyticsPage() {
               <Card
                 header={
                   <div className="flex items-center gap-2">
-                    <ShieldCheck className="h-5 w-5 text-[var(--warning)]" />
+                    <ShieldCheck className="text-warning h-5 w-5" />
                     <h2 className="text-lg font-semibold text-[var(--text)]">
                       Verification Pipeline
                     </h2>
                     {(stats.pendingVerifications ?? 0) > 0 && (
-                      <span className="ml-2 flex items-center gap-1 text-xs text-[var(--warning)]">
+                      <span className="text-warning ml-2 flex items-center gap-1 text-xs">
                         <AlertTriangle className="h-3.5 w-3.5" />
                         {stats.pendingVerifications} pending
                       </span>
@@ -1225,7 +1225,7 @@ export default function AdminAnalyticsPage() {
                       {
                         label: 'Employers',
                         value: dailyActiveUsers[dailyActiveUsers.length - 1]?.employers ?? 0,
-                        color: 'text-[var(--success)]',
+                        color: 'text-success',
                       },
                     ].map((item) => (
                       <div
@@ -1268,8 +1268,8 @@ export default function AdminAnalyticsPage() {
                     icon: TrendingUp,
                     color:
                       growthVelocity.wowGrowth >= 0
-                        ? 'text-[var(--success)] bg-[var(--success-light)]'
-                        : 'text-[var(--error)] bg-[var(--error-light)]',
+                        ? 'text-success bg-[var(--success-light)]'
+                        : 'text-error bg-[var(--error-light)]',
                   },
                   {
                     label: 'User Engagement',
@@ -1282,14 +1282,14 @@ export default function AdminAnalyticsPage() {
                     label: 'Active Jobs Rate',
                     value: `${growthVelocity.jobFillRate}%`,
                     icon: Briefcase,
-                    color: 'text-[var(--info)] bg-[var(--info-light)]',
+                    color: 'text-info bg-[var(--info-light)]',
                     bar: growthVelocity.jobFillRate,
                   },
                   {
                     label: 'Apps Per Active Job',
                     value: growthVelocity.appsPerJob.toString(),
                     icon: Target,
-                    color: 'text-[var(--warning)] bg-[var(--warning-light)]',
+                    color: 'text-warning bg-[var(--warning-light)]',
                   },
                   {
                     label: 'Avg DAU (7d)',
@@ -1425,19 +1425,19 @@ export default function AdminAnalyticsPage() {
                   label: 'Applications This Week',
                   value: stats?.applicationsThisWeek ?? 0,
                   icon: TrendingUp,
-                  color: 'text-[var(--success)] bg-[var(--success-light)]',
+                  color: 'text-success bg-[var(--success-light)]',
                 },
                 {
                   label: 'Apps/Job Ratio',
                   value: stats?.applicationConversionRate ?? 0,
                   icon: Zap,
-                  color: 'text-[var(--warning)] bg-[var(--warning-light)]',
+                  color: 'text-warning bg-[var(--warning-light)]',
                 },
                 {
                   label: 'Expired Jobs',
                   value: stats?.expiredJobs ?? 0,
                   icon: Clock,
-                  color: 'text-[var(--error)] bg-[var(--error-light)]',
+                  color: 'text-error bg-[var(--error-light)]',
                 },
               ].map((kpi) => (
                 <Card key={kpi.label} padding="sm">
@@ -1515,7 +1515,7 @@ export default function AdminAnalyticsPage() {
             {bottleneck && (
               <Card padding="sm">
                 <div className="flex items-center gap-3 rounded-lg border border-[var(--warning)]/30 bg-[var(--warning-light)] p-4">
-                  <AlertTriangle className="h-6 w-6 shrink-0 text-[var(--warning)]" />
+                  <AlertTriangle className="text-warning h-6 w-6 shrink-0" />
                   <div className="flex-1">
                     <p className="text-sm font-semibold text-[var(--text)]">
                       Pipeline Bottleneck Detected
@@ -1711,7 +1711,7 @@ export default function AdminAnalyticsPage() {
               <Card
                 header={
                   <div className="flex items-center gap-2">
-                    <FileText className="h-5 w-5 text-[var(--info)]" />
+                    <FileText className="text-info h-5 w-5" />
                     <h2 className="text-lg font-semibold text-[var(--text)]">
                       Application Funnel (Chart)
                     </h2>
@@ -1769,7 +1769,7 @@ export default function AdminAnalyticsPage() {
               <Card
                 header={
                   <div className="flex items-center gap-2">
-                    <Briefcase className="h-5 w-5 text-[var(--success)]" />
+                    <Briefcase className="text-success h-5 w-5" />
                     <h2 className="text-lg font-semibold text-[var(--text)]">Job Posting Trends</h2>
                   </div>
                 }
@@ -1798,7 +1798,7 @@ export default function AdminAnalyticsPage() {
             <Card
               header={
                 <div className="flex items-center gap-2">
-                  <DollarSign className="h-5 w-5 text-[var(--warning)]" />
+                  <DollarSign className="text-warning h-5 w-5" />
                   <h2 className="text-lg font-semibold text-[var(--text)]">Salary Trends</h2>
                 </div>
               }

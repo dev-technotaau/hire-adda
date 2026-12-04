@@ -3,8 +3,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { ArrowLeft } from 'lucide-react';
+import { Tag } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import PageHeader from '@/components/layout/PageHeader';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Spinner from '@/components/ui/Spinner';
@@ -146,25 +147,25 @@ export default function EditPlanPage() {
 
   return (
     <DashboardLayout requiredRole={ROLE} requiredPermission="billing.plans.edit">
-      <div className="mx-auto max-w-3xl px-6 py-8">
+      <div className="space-y-6">
         <BillingNav active="plans" />
         <LockBanner lock={lock} entityLabel="plan" />
         {/* One focus handler claims the exclusive edit hold for the whole
             form — cheaper and less error-prone than threading claimEdit()
             through every field's onChange. */}
-        <div onFocusCapture={() => claimEdit()}>
-          <Link
-            href={listHref}
-            className="text-primary mt-6 inline-flex items-center gap-2 text-sm"
-          >
-            <ArrowLeft className="h-4 w-4" /> Back to plans
-          </Link>
-
-          <h1 className="mt-4 mb-1 text-3xl font-bold text-[var(--text)]">{plan.name}</h1>
-          <p className="mb-6 text-sm text-[var(--text-muted)]">
-            {plan.code} · {plan.category.replace(/_/g, ' ').toLowerCase()} · current price{' '}
-            {formatPaise(plan.basePricePaise, plan.currency)}
-          </p>
+        <div className="space-y-6" onFocusCapture={() => claimEdit()}>
+          <PageHeader
+            variant="admin"
+            icon={Tag}
+            back={{ href: '/super-admin/billing/plans', label: 'Back to plans' }}
+            title={plan.name}
+            description={
+              <>
+                {plan.code} · {plan.category.replace(/_/g, ' ').toLowerCase()} · current price{' '}
+                {formatPaise(plan.basePricePaise, plan.currency)}
+              </>
+            }
+          />
 
           <Card padding="lg">
             <h2 className="mb-3 text-lg font-semibold text-[var(--text)]">Edit attributes</h2>
@@ -280,7 +281,7 @@ export default function EditPlanPage() {
               </div>
             )}
             {error && (
-              <p className="mt-3 text-sm text-[var(--error)]" role="alert">
+              <p className="text-error mt-3 text-sm" role="alert">
                 {error}
               </p>
             )}

@@ -131,6 +131,7 @@
     "swagger-ui-express": "^5.0.1",
     "tldts": "^7.4.19",
     "twilio": "^5.12.1",
+    "unpdf": "1.9.1",
     "uuid": "^14.0.0",
     "web-push": "^3.6.7",
     "winston": "^3.19.0",

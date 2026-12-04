@@ -283,3 +283,66 @@ describe('the contact paywall on applications (22 Nov 2026)', () => {
     expect(getContactVisibilitySet).not.toHaveBeenCalled();
   });
 });
+
+describe('what an employer never gets of an applicant (28 Nov 2026)', () => {
+  const full = {
+    userId: 'u1',
+    headline: 'Analyst',
+    phone: 'phone-u1',
+    passportNumber: 'P123',
+    passportExpiryDate: '2030-01-01',
+    addressLine1: '1 Main St',
+    pincode: '411001',
+    latitude: 18.5,
+    longitude: 73.8,
+    blockedCompanies: ['Acme'],
+    parsedResumeData: { raw: true },
+    dob: '1995-01-01',
+    maritalStatus: 'SINGLE',
+    category: 'GENERAL',
+    preferredBenefits: ['maternity_leave', 'fertility_support'],
+    experience: [{ company: 'X', annualCtc: 900000 }],
+    additionalResumes: [{ name: 'cv.pdf', url: 'https://r2.example/cv.pdf' }],
+    references: [{ name: 'R', email: 'r@example.com', phone: '9' }],
+    user: { id: 'u1', firstName: 'A', email: 'u1@example.com' },
+  };
+
+  it('holds back the private fields, unlocked or not, and keeps the rest', async () => {
+    for (const visible of [new Set(['u1']), new Set<string>()]) {
+      getContactVisibilitySet.mockResolvedValueOnce({ all: false, visible });
+      const [app] = await withApplicantContactPaywall('employer', [
+        { id: 'a1', candidate: { ...full } },
+      ]);
+      expect(app.candidate).toMatchObject({
+        headline: 'Analyst',
+        passportNumber: null,
+        passportExpiryDate: null,
+        addressLine1: null,
+        pincode: null,
+        latitude: null,
+        longitude: null,
+        blockedCompanies: [],
+        parsedResumeData: null,
+        dob: null,
+        maritalStatus: null,
+        category: null,
+        preferredBenefits: [],
+        experience: [{ company: 'X' }],
+        additionalResumes: [{ name: 'cv.pdf' }],
+      });
+    }
+  });
+
+  it("locks a referee's contact with the candidate's own", async () => {
+    getContactVisibilitySet.mockResolvedValueOnce({ all: false, visible: new Set() });
+    const [locked] = await withApplicantContactPaywall('employer', [
+      { id: 'a1', candidate: { ...full } },
+    ]);
+    expect(locked.candidate.references).toEqual([{ name: 'R' }]);
+    getContactVisibilitySet.mockResolvedValueOnce({ all: false, visible: new Set(['u1']) });
+    const [open] = await withApplicantContactPaywall('employer', [
+      { id: 'a1', candidate: { ...full } },
+    ]);
+    expect(open.candidate.references).toEqual(full.references);
+  });
+});

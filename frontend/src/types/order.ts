@@ -14,6 +14,21 @@ export type OrderStatus =
   | 'DISPUTED'
   | 'FRAUD_FLAGGED';
 
+/** What a buyer reads for each status: the order list's pills and its filter */
+export const ORDER_STATUS_LABELS: Record<OrderStatus, string> = {
+  CREATED: 'Awaiting payment',
+  ATTEMPTED: 'Payment in progress',
+  PAID: 'Paid',
+  FAILED: 'Failed',
+  CANCELLED: 'Cancelled',
+  EXPIRED: 'Expired',
+  REFUND_PENDING: 'Refund pending',
+  REFUNDED: 'Refunded',
+  PARTIALLY_REFUNDED: 'Partially refunded',
+  DISPUTED: 'Disputed',
+  FRAUD_FLAGGED: 'Flagged for review',
+};
+
 export type TaxRegion = 'IN_INTRA_STATE' | 'IN_INTER_STATE' | 'INTERNATIONAL' | 'EXEMPT';
 
 export type PaymentMethod =

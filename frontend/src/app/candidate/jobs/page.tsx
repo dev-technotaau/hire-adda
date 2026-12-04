@@ -39,7 +39,10 @@ import {
 } from '@/components/job-search/ListingInterstitials';
 import KeywordSyntaxHelp from '@/components/job-search/KeywordSyntaxHelp';
 import { useActionTrigger } from '@/hooks/use-action-trigger';
-import AutoSuggest from '@/components/ui/AutoSuggest';
+import PlacePicker from '@/components/search/PlacePicker';
+import PlaceSearchSummary from '@/components/search/PlaceSearchSummary';
+import { placeFacetBucket, placeFacetSection } from '@/components/search/PlaceFacetField';
+import { placeEntriesOf, placesText } from '@/lib/places';
 // AdvancedFilters is the heavy filter UI (~600 LoC + multiple chip-input
 // + autocomplete dependencies). Dynamic-imported per Phase 18 of the
 // master plan to slice the initial bundle on /candidate/jobs. The named
@@ -79,9 +82,9 @@ import {
   useApplyJob,
   useAppliedJobIds,
 } from '@/hooks/use-jobs';
-import { useSuggestLocations, useDidYouMean } from '@/hooks/use-search';
+import { useDidYouMean } from '@/hooks/use-search';
 import { analytics } from '@/lib/analytics/track';
-import { useSuggest, useStaticSuggestions } from '@/hooks/use-suggestions';
+import { useStaticSuggestions } from '@/hooks/use-suggestions';
 import {
   useFieldHistory,
   useAddToFieldHistory,
@@ -134,6 +137,8 @@ import type { JobSearchFilters, Job } from '@/types/job';
 import type { ApiError } from '@/types/api';
 import type { AutocompleteResult } from '@/types/search';
 import type { SearchFacets } from '@/types/search';
+import { usePreferredBenefits } from '@/components/benefits/use-preferred-benefits';
+import { JOB_FILTER_BENEFIT_OPTIONS } from '@/lib/benefits-catalog';
 
 /* ─────────────────────── constants ─────────────────────── */
 
@@ -203,6 +208,8 @@ const NOTICE_PERIOD_OPTIONS: Record<string, string> = {
 function buildFilterSections(
   facets: SearchFacets,
   industries: IndustryOption[] | undefined,
+  /** The candidate marked benefits of their own (D12): "My benefits" is offered */
+  myBenefits = false,
 ): FilterSection[] {
   return [
     {
@@ -295,6 +302,30 @@ function buildFilterSections(
       collapsible: true,
       defaultOpen: true,
     },
+    // What jobs offer (28 Nov 2026, D6): any of the picks, the job's own or
+    // its company's; "My benefits" applies the candidate's own list (D12)
+    ...(myBenefits
+      ? [
+          {
+            key: 'benefitsMine',
+            label: 'My benefits',
+            type: 'select' as const,
+            options: { '': 'All jobs', true: 'Offer any of my benefits' },
+            collapsible: true,
+            defaultOpen: true,
+          },
+        ]
+      : []),
+    {
+      key: 'benefits',
+      label: 'Benefits',
+      type: 'multiselect' as const,
+      options: JOB_FILTER_BENEFIT_OPTIONS,
+      facets: facets.benefitKeys,
+      anyOfOnly: true,
+      collapsible: true,
+      defaultOpen: false,
+    },
     // Salary range buckets from ES (clickable) — falls back to manual range input
     ...(facets.salaryRange?.length
       ? [
@@ -358,20 +389,24 @@ function buildFilterSections(
       collapsible: true,
       defaultOpen: false,
     },
-    // Top Locations (dynamic from ES facets)
-    ...(facets.topLocations?.length
-      ? [
-          {
-            key: 'locationFacet',
-            label: 'Location',
-            type: 'radio' as const,
-            options: facetToOptions(facets.topLocations),
-            facets: facets.topLocations,
-            collapsible: true,
-            defaultOpen: false,
-          },
-        ]
-      : []),
+    // Location: the cities jobs are in, one per city whatever its spellings
+    // (backend services/places), else the addresses as written
+    // (states opening to their cities: components/search/PlaceFacetField)
+    ...(facets.topPlaces?.length
+      ? [placeFacetSection('locationFacet', 'Location', facets.topPlaceStates, facets.topPlaces)]
+      : facets.topLocations?.length
+        ? [
+            {
+              key: 'locationFacet',
+              label: 'Location',
+              type: 'radio' as const,
+              options: facetToOptions(facets.topLocations),
+              facets: facets.topLocations,
+              collapsible: true,
+              defaultOpen: false,
+            },
+          ]
+        : []),
     {
       key: 'educationRequired',
       label: 'Education',
@@ -544,6 +579,19 @@ const FLAT_FILTER_SECTIONS: FilterSection[] = [
     options: { true: 'Easy apply on Hire Adda' },
   },
   {
+    key: 'benefitsMine',
+    label: 'My benefits',
+    type: 'select',
+    options: { true: 'Offer any of my benefits' },
+  },
+  {
+    key: 'benefits',
+    label: 'Benefits',
+    type: 'multiselect',
+    options: JOB_FILTER_BENEFIT_OPTIONS,
+    anyOfOnly: true,
+  },
+  {
     key: 'isPwdFriendly',
     label: 'PwD Friendly',
     type: 'select',
@@ -582,6 +630,10 @@ const FLAT_FILTER_SECTIONS: FilterSection[] = [
 const FILTER_URL_KEYS = [
   'keyword',
   'location',
+  // The location box's picked places, aligned with `location` (lib/places.ts)
+  'place',
+  // A city's or state's search with the India-wide jobs too (the chip)
+  'panIndia',
   'type',
   'workMode',
   'experience',
@@ -598,6 +650,9 @@ const FILTER_URL_KEYS = [
   'isFeatured',
   'isWalkIn',
   'easyApply',
+  // What jobs offer (28 Nov 2026)
+  'benefits',
+  'benefitsMine',
   // Career-stage lists (STAGE-FEATURES.md, 27 Nov 2026)
   'fresherFriendly',
   'atMyLevel',
@@ -680,7 +735,6 @@ export default function JobSearchPage() {
   const [keyword, setKeyword] = useState(
     searchParams.get('keyword') || searchParams.get('q') || '',
   );
-  const [locationQuery, setLocationQuery] = useState(filters.location || '');
   const [showSidebar, setShowSidebar] = useState(false);
   const [savedJobIds, setSavedJobIds] = useState<Set<string>>(new Set());
   const [showSaveSearch, setShowSaveSearch] = useState(false);
@@ -723,14 +777,6 @@ export default function JobSearchPage() {
     staleTime: 60_000,
   });
   const { data: didYouMeanData } = useDidYouMean(keyword, 'jobs');
-  const { data: locationSuggestions, isLoading: isLoadingLocations } =
-    useSuggestLocations(locationQuery);
-  const { suggestions: esLocationSuggestions, isLoading: isLoadingEsLocations } = useSuggest({
-    category: 'location',
-    query: locationQuery,
-    limit: 10,
-    minChars: 2,
-  });
 
   const jobs: Job[] = data?.data?.items || [];
   const pagination = data?.data;
@@ -861,9 +907,12 @@ export default function JobSearchPage() {
     () => companyFilterSection(filters.employer, employerCompany, rememberEmployer),
     [filters.employer, employerCompany, rememberEmployer],
   );
+  // The benefits that matter to them (D12): "My benefits" in the sidebar
+  const preferredBenefits = usePreferredBenefits();
+  const hasMyBenefits = preferredBenefits.length > 0;
   const filterSections = useMemo(
-    () => [companySection, ...buildFilterSections(facets, industries)],
-    [companySection, facets, industries],
+    () => [companySection, ...buildFilterSections(facets, industries, hasMyBenefits)],
+    [companySection, facets, industries, hasMyBenefits],
   );
   const flatFilterSections = useMemo(
     () => [companySection, ...withOptions(FLAT_FILTER_SECTIONS, 'industry', industries)],
@@ -917,6 +966,8 @@ export default function JobSearchPage() {
       functionalArea: filters.functionalArea,
       industry: filters.industry,
       easyApply: filters.easyApply,
+      benefits: filters.benefits,
+      benefitsMine: filters.benefitsMine,
       fresherFriendly: filters.fresherFriendly,
       atMyLevel: filters.atMyLevel,
       returners: filters.returners,
@@ -933,34 +984,14 @@ export default function JobSearchPage() {
       salaryMax: filters.salaryMax,
       salaryBucket,
       experienceBucket,
-      locationFacet: filters.location,
+      // A place facet's pick is its id; the addresses' facet, the text
+      locationFacet:
+        filters.place && !filters.place.includes('|')
+          ? filters.place
+          : filters.location?.split('|').join(' · '),
       employer: filters.employer,
     };
   }, [filters]);
-
-  const locationOptions = useMemo(
-    () =>
-      (locationSuggestions?.data?.suggestions ?? []).map((s) => ({
-        label: s.text,
-        value: s.text,
-        count: s.count,
-      })),
-    [locationSuggestions],
-  );
-
-  const locationAdditionalSections = useMemo(
-    () =>
-      locationQuery.length >= 2
-        ? [
-            {
-              label: 'Suggestions',
-              options: esLocationSuggestions.map((s) => ({ label: s, value: s })),
-              isLoading: isLoadingEsLocations,
-            },
-          ]
-        : [],
-    [locationQuery, esLocationSuggestions, isLoadingEsLocations],
-  );
 
   // ── Focus sections: Recent Locations + Popular Locations ──
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
@@ -1038,7 +1069,14 @@ export default function JobSearchPage() {
   const handleKeywordPlace = useCallback(
     (place: string) => {
       setKeyword('');
-      setFilters((prev) => ({ ...prev, keyword: undefined, location: place, page: '1' }));
+      setFilters((prev) => ({
+        ...prev,
+        keyword: undefined,
+        location: place,
+        place: undefined,
+        panIndia: undefined,
+        page: '1',
+      }));
       addLocationHistory.mutate(place);
     },
     [addLocationHistory],
@@ -1077,6 +1115,8 @@ export default function JobSearchPage() {
         const next: JobSearchFilters = { ...prev, keyword: search.q, page: '1' };
         if (search.location) {
           next.location = search.location;
+          delete next.place;
+          delete next.panIndia;
           delete next.latitude;
           delete next.longitude;
           delete next.radiusKm;
@@ -1090,13 +1130,21 @@ export default function JobSearchPage() {
     [addLocationHistory],
   );
 
+  // The location box (backend services/places): its entries and the picked
+  // ones' place ids. A place is where to search instead of "near me"; a new
+  // place search starts without the pan-India jobs
   const handleLocationChange = useCallback(
-    (value: string | string[]) => {
-      const loc = typeof value === 'string' ? value : value[0] || '';
+    (picked: { location?: string; place?: string }) => {
+      const before = new Set(placeEntriesOf(filters.location, filters.place).map((e) => e.label));
       setFilters((prev) => {
-        const next = { ...prev, location: loc || undefined, page: '1' };
-        // A place typed or picked is where to search instead of "near me"
-        if (loc) {
+        const next: JobSearchFilters = {
+          ...prev,
+          location: picked.location || undefined,
+          place: picked.place || undefined,
+          panIndia: undefined,
+          page: '1',
+        };
+        if (picked.location) {
           delete next.latitude;
           delete next.longitude;
           delete next.radiusKm;
@@ -1104,10 +1152,36 @@ export default function JobSearchPage() {
         }
         return next;
       });
-      if (loc) addLocationHistory.mutate(loc);
+      for (const entry of placeEntriesOf(picked.location, picked.place)) {
+        if (!before.has(entry.label)) addLocationHistory.mutate(entry.label);
+      }
     },
-    [addLocationHistory],
+    [filters.location, filters.place, addLocationHistory],
   );
+
+  // "Hybrid" in the location box: the hybrid work mode, beside any other picked
+  const handleHybrid = useCallback(() => {
+    setFilters((prev) => {
+      const modes = (prev.workMode ?? '').split(',').filter(Boolean);
+      return modes.includes('HYBRID')
+        ? prev
+        : { ...prev, workMode: [...modes, 'HYBRID'].join(','), page: '1' };
+    });
+  }, []);
+
+  // The results' place chips: the India-wide jobs too, or a wider or narrower place instead
+  const handlePanIndia = useCallback((include: boolean) => {
+    setFilters((prev) => ({ ...prev, panIndia: include ? 'true' : undefined, page: '1' }));
+  }, []);
+  const handlePlaceChip = useCallback((chosen: { id: string; label: string }) => {
+    setFilters((prev) => ({
+      ...prev,
+      location: chosen.label,
+      place: chosen.id,
+      panIndia: undefined,
+      page: '1',
+    }));
+  }, []);
 
   // "Near me": jobs within the radius of the person's point (rounded to about
   // 1 km), by distance alone. The place it's in is the radius control's label
@@ -1123,9 +1197,10 @@ export default function JobSearchPage() {
         page: '1',
       };
       delete next.location;
+      delete next.place;
+      delete next.panIndia;
       return next;
     });
-    setLocationQuery('');
   }, []);
 
   // The map's "Search this area": the same, around the map's centre, named so
@@ -1143,9 +1218,10 @@ export default function JobSearchPage() {
         page: '1',
       };
       delete next.location;
+      delete next.place;
+      delete next.panIndia;
       return next;
     });
-    setLocationQuery('');
   }, []);
 
   const handleRadiusChange = useCallback((radiusKm: string) => {
@@ -1203,40 +1279,50 @@ export default function JobSearchPage() {
     }));
   }, []);
 
-  const handleFilterChange = useCallback((key: string, value: string | undefined) => {
-    // Virtual key: salary bucket → translate to salaryMin/salaryMax
-    if (key === 'salaryBucket') {
-      const bucket = value ? SALARY_BUCKET_MAP[value] : undefined;
-      setFilters((prev) => ({
-        ...prev,
-        salaryMin: bucket?.min,
-        salaryMax: bucket?.max,
-        page: '1',
-      }));
-      return;
-    }
-    // Virtual key: experience bucket → translate to experience range param
-    if (key === 'experienceBucket') {
-      const bucket = value ? EXPERIENCE_BUCKET_MAP[value] : undefined;
-      setFilters((prev) => ({
-        ...prev,
-        experience: bucket
-          ? bucket.max
-            ? `${bucket.min}-${bucket.max}`
-            : `${bucket.min}+`
-          : undefined,
-        page: '1',
-      }));
-      return;
-    }
-    // Virtual key: location facet → set the location filter
-    if (key === 'locationFacet') {
-      setFilters((prev) => ({ ...prev, location: value, page: '1' }));
-      if (value) setLocationQuery(value);
-      return;
-    }
-    setFilters((prev) => ({ ...prev, [key]: value, page: '1' }));
-  }, []);
+  const handleFilterChange = useCallback(
+    (key: string, value: string | undefined) => {
+      // Virtual key: salary bucket → translate to salaryMin/salaryMax
+      if (key === 'salaryBucket') {
+        const bucket = value ? SALARY_BUCKET_MAP[value] : undefined;
+        setFilters((prev) => ({
+          ...prev,
+          salaryMin: bucket?.min,
+          salaryMax: bucket?.max,
+          page: '1',
+        }));
+        return;
+      }
+      // Virtual key: experience bucket → translate to experience range param
+      if (key === 'experienceBucket') {
+        const bucket = value ? EXPERIENCE_BUCKET_MAP[value] : undefined;
+        setFilters((prev) => ({
+          ...prev,
+          experience: bucket
+            ? bucket.max
+              ? `${bucket.min}-${bucket.max}`
+              : `${bucket.min}+`
+            : undefined,
+          page: '1',
+        }));
+        return;
+      }
+      // Virtual key: location facet → the location filter (a place facet's
+      // pick is a place id, shown by its label)
+      if (key === 'locationFacet') {
+        const placeBucket = placeFacetBucket(value, facets.topPlaceStates, facets.topPlaces);
+        setFilters((prev) => ({
+          ...prev,
+          location: placeBucket ? ((placeBucket as { label?: string }).label ?? value) : value,
+          place: placeBucket ? value : undefined,
+          panIndia: undefined,
+          page: '1',
+        }));
+        return;
+      }
+      setFilters((prev) => ({ ...prev, [key]: value, page: '1' }));
+    },
+    [facets.topPlaces, facets.topPlaceStates],
+  );
 
   const handlePageChange = (page: number) => {
     setFilters((prev) => ({ ...prev, page: String(page) }));
@@ -1338,7 +1424,6 @@ export default function JobSearchPage() {
       sortBy: 'relevance',
     });
     setKeyword('');
-    setLocationQuery('');
     setPostedDays('');
   };
 
@@ -1352,9 +1437,10 @@ export default function JobSearchPage() {
     const to = Math.min(page * limit, total);
     let text = `Showing ${from.toLocaleString()}-${to.toLocaleString()} of ${total.toLocaleString()} jobs`;
     if (keyword) text += ` for "${keyword}"`;
-    if (filters.location) text += ` in ${filters.location}`;
+    // The places as words, never the "|" of the address (lib/places)
+    if (filters.location) text += ` in ${placesText(filters.location, filters.place)}`;
     return text;
-  }, [pagination, isLoading, keyword, filters.location]);
+  }, [pagination, isLoading, keyword, filters.location, filters.place]);
 
   return (
     <DashboardLayout requiredRole={['CANDIDATE']}>
@@ -1423,19 +1509,14 @@ export default function JobSearchPage() {
               className="w-full shrink-0 sm:w-40"
             />
             <div className="flex-1 sm:max-w-xs">
-              <AutoSuggest
-                placeholder={hasPoint ? nearText(nearPlace) : 'City or remote'}
-                value={filters.location || ''}
+              <PlacePicker
+                scope="jobs"
+                placeholder={hasPoint ? nearText(nearPlace) : 'City, state, pincode or remote'}
+                location={filters.location}
+                place={filters.place}
                 onChange={handleLocationChange}
-                suggestions={locationOptions}
-                serverMatched
-                isLoading={isLoadingLocations}
-                onInputChange={setLocationQuery}
-                allowCreate
-                createLabel={(q) => `Search in "${q}"`}
-                minChars={2}
+                onHybrid={handleHybrid}
                 inputSize="lg"
-                additionalSections={locationAdditionalSections}
                 focusSections={locationFocusSections}
               />
             </div>
@@ -1469,6 +1550,16 @@ export default function JobSearchPage() {
             query={filters.keyword ?? keyword}
             onSearch={handleKeywordSearch}
             noun="jobs"
+            className="mt-3"
+          />
+          {/* Where was searched, and the pan-India, wider and narrower place chips */}
+          <PlaceSearchSummary
+            summary={data?.data?.places}
+            total={data?.data?.total}
+            noun="jobs"
+            onPanIndia={handlePanIndia}
+            onWiden={handlePlaceChip}
+            onNarrow={handlePlaceChip}
             className="mt-3"
           />
           <RelatedSearches

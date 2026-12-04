@@ -106,7 +106,8 @@ export default function AttachmentPicker({
                 <button
                   type="button"
                   onClick={() => remove(a.key)}
-                  className="shrink-0 rounded p-0.5 text-[var(--text-muted)] hover:bg-black/10 hover:text-[var(--text)]"
+                  aria-label={`Remove ${a.filename}`}
+                  className="tap-area shrink-0 rounded p-0.5 text-[var(--text-muted)] hover:bg-black/10 hover:text-[var(--text)]"
                 >
                   <X className="h-3 w-3" />
                 </button>

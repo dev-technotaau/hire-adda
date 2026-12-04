@@ -4,7 +4,6 @@ import { useEffect, useState, useCallback } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import {
-  ArrowLeft,
   Banknote,
   CreditCard,
   CheckCircle2,
@@ -15,8 +14,10 @@ import {
   ShieldAlert,
   ExternalLink,
   Copy,
+  ShoppingCart,
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import PageHeader from '@/components/layout/PageHeader';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Spinner from '@/components/ui/Spinner';
@@ -187,7 +188,7 @@ export default function SuperAdminOrderDetailPage() {
         requiredRole={['ADMIN', 'SUPER_ADMIN']}
         requiredPermission="billing.orders.view"
       >
-        <div className="mx-auto max-w-5xl space-y-4 px-4 py-8">
+        <div className="space-y-6">
           <BillingNav active="orders" />
           <Card padding="lg">
             <p className="text-sm text-red-600">{error ?? 'Order not found.'}</p>
@@ -215,48 +216,47 @@ export default function SuperAdminOrderDetailPage() {
       requiredRole={['ADMIN', 'SUPER_ADMIN']}
       requiredPermission="billing.orders.view"
     >
-      <div className="mx-auto max-w-6xl space-y-6 px-4 py-8 sm:px-6">
+      <div className="space-y-6">
         <BillingNav active="orders" />
 
-        <Link
-          href={listHref}
-          className="inline-flex items-center gap-1.5 text-sm text-[var(--text-secondary)] hover:text-[var(--text)]"
-        >
-          <ArrowLeft size={14} /> All orders
-        </Link>
-
-        <header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-          <div className="min-w-0">
-            <div className="flex items-center gap-3">
-              <h1 className="truncate text-2xl font-bold text-[var(--text)] sm:text-3xl">
-                Order {order.receiptNumber ?? order.id.slice(-8)}
-              </h1>
+        <PageHeader
+          variant="admin"
+          icon={ShoppingCart}
+          back={{ href: '/super-admin/billing/orders', label: 'All orders' }}
+          title={<>Order {order.receiptNumber ?? order.id.slice(-8)}</>}
+          badge={
+            <>
               <StatusBadge status={order.status} pretty />
-            </div>
-            <p className="mt-1 text-sm text-[var(--text-secondary)]">
+            </>
+          }
+          description={
+            <>
               Created {new Date(order.createdAt).toLocaleString('en-IN')}
               {order.paidAt ? ` · Paid ${new Date(order.paidAt).toLocaleString('en-IN')}` : ''}
-            </p>
-          </div>
-
-          <div className="flex flex-wrap gap-2">
-            {canMarkPaid ? (
-              <Button variant="primary" onClick={() => setDialog('mark-paid')}>
-                <CheckCircle2 size={14} /> Mark Paid (manual)
-              </Button>
-            ) : null}
-            {canCancel ? (
-              <Button variant="destructive" onClick={() => setDialog('force-cancel')}>
-                <XCircle size={14} /> Force Cancel
-              </Button>
-            ) : null}
-            {order.user?.id ? (
-              <Link href={`/super-admin/billing/users/${order.user.id}`}>
-                <Button variant="outline">View user</Button>
-              </Link>
-            ) : null}
-          </div>
-        </header>
+            </>
+          }
+          actions={
+            <>
+              <div className="flex flex-wrap gap-2">
+                {canMarkPaid ? (
+                  <Button variant="primary" onClick={() => setDialog('mark-paid')}>
+                    <CheckCircle2 size={14} /> Mark Paid (manual)
+                  </Button>
+                ) : null}
+                {canCancel ? (
+                  <Button variant="destructive" onClick={() => setDialog('force-cancel')}>
+                    <XCircle size={14} /> Force Cancel
+                  </Button>
+                ) : null}
+                {order.user?.id ? (
+                  <Link href={`/super-admin/billing/users/${order.user.id}`}>
+                    <Button variant="outline">View user</Button>
+                  </Link>
+                ) : null}
+              </div>
+            </>
+          }
+        />
 
         {actionMsg ? (
           <div className="flex items-center gap-2 rounded-lg border-l-4 border-blue-500 bg-blue-50 p-3 text-sm text-blue-900 dark:bg-blue-900/20 dark:text-blue-200">

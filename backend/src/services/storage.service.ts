@@ -82,6 +82,12 @@ export const uploadFileToR2 = async (
   });
 };
 
+/** How a stored file is served: kept in caches for how long, and shown or downloaded. */
+export interface ServedAs {
+  cacheControl?: string;
+  contentDisposition?: string;
+}
+
 /**
  * Low-level R2 put WITHOUT the inbound security scan — for trusted,
  * server-generated/archival content (e.g. mirroring WhatsApp inbound media for
@@ -91,12 +97,20 @@ export const uploadFileToR2 = async (
 export const putBufferToR2 = async (
   buffer: Buffer,
   key: string,
-  mimetype: string
+  mimetype: string,
+  served: ServedAs = {}
 ): Promise<{ key: string; url: string }> => {
   if (!r2Client) throw new Error('R2 storage is not configured');
   const upload = new Upload({
     client: r2Client,
-    params: { Bucket: R2_BUCKET_NAME, Key: key, Body: buffer, ContentType: mimetype },
+    params: {
+      Bucket: R2_BUCKET_NAME,
+      Key: key,
+      Body: buffer,
+      ContentType: mimetype,
+      ...(served.cacheControl ? { CacheControl: served.cacheControl } : {}),
+      ...(served.contentDisposition ? { ContentDisposition: served.contentDisposition } : {}),
+    },
   });
   await upload.done();
   return { key, url: getFileUrl(key) };
@@ -333,9 +347,14 @@ export const readR2ObjectAsBlob = async (key: string, type?: string): Promise<Bl
 
 /**
  * Copy an object to a new key inside the bucket: R2 moves the bytes, this
- * process never holds them. The copy keeps the source's content type.
+ * process never holds them. The copy keeps the source's content type and
+ * headers, unless `served` says how it's served instead (30 Nov 2026).
  */
-export const copyR2Object = async (sourceKey: string, destinationKey: string): Promise<void> => {
+export const copyR2Object = async (
+  sourceKey: string,
+  destinationKey: string,
+  served?: ServedAs & { contentType: string }
+): Promise<void> => {
   if (!r2Client) throw new Error('R2 storage is not configured');
   try {
     await r2Client.send(
@@ -344,6 +363,14 @@ export const copyR2Object = async (sourceKey: string, destinationKey: string): P
         Key: destinationKey,
         // "bucket/key", URL-encoded as S3 specifies ('/' kept)
         CopySource: encodeURI(`${R2_BUCKET_NAME}/${sourceKey}`),
+        ...(served
+          ? {
+              MetadataDirective: 'REPLACE' as const,
+              ContentType: served.contentType,
+              CacheControl: served.cacheControl,
+              ContentDisposition: served.contentDisposition,
+            }
+          : {}),
       })
     );
   } catch (error) {

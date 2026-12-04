@@ -75,7 +75,7 @@ export default function CampaignTemplatesSection() {
                 type="button"
                 onClick={() => delMut.mutate(t.id)}
                 aria-label="Delete template"
-                className="rounded-md p-1.5 text-[var(--text-muted)] hover:text-[var(--error)]"
+                className="hover:text-error rounded-md p-1.5 text-[var(--text-muted)]"
               >
                 <Trash2 className="h-4 w-4" />
               </button>

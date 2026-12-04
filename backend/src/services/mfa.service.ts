@@ -2,15 +2,17 @@ import speakeasy from 'speakeasy';
 import QRCode from 'qrcode';
 import prisma from '../config/prisma';
 import redis from '../config/redis';
-import { env, getOtpLength, getOtpExpiryMinutes } from '../config/env';
-import {
-  generateBackupCodes,
-  hashToken,
-  compareTokens,
-  generateSecureToken,
-  generateOtp,
-} from '../utils/crypto';
+import { env, getOtpExpiryMinutes } from '../config/env';
+import { generateBackupCodes, hashToken, generateSecureToken } from '../utils/crypto';
 import { encryptField, decryptField } from '../utils/encryption';
+import {
+  backupCodeMatches,
+  checkCode,
+  issueCode,
+  sealBackupCode,
+  sealedBackupCodes,
+  type CodeResult,
+} from '../utils/one-time-code';
 import { AuditService } from './audit.service';
 import { AppError } from '../middleware/error';
 import logger from '../config/logger';
@@ -201,13 +203,12 @@ export const enableMfa = async (
 
   // Generate backup codes
   const backupCodes = generateBackupCodes(10);
-  const hashedCodes = backupCodes.map((code) => hashToken(code));
 
   await prisma.user.update({
     where: { id: userId },
     data: {
       mfaEnabled: true,
-      mfaBackupCodes: hashedCodes,
+      mfaBackupCodes: backupCodes.map(sealBackupCode),
     },
   });
   await redis.del(pendingSetupKey(userId)).catch(() => {});
@@ -402,8 +403,29 @@ export const disableMfa = async (
 };
 
 /**
+ * Encrypt any backup codes still kept as a plain hash (from before 30 Nov
+ * 2026), at a sign-in. Only while they're as they were read, so a code used at
+ * the same moment stays used. Best effort: the codes work either way.
+ */
+async function sealOldBackupCodes(userId: string, stored: string[]): Promise<void> {
+  const sealed = sealedBackupCodes(stored);
+  if (sealed.every((value, i) => value === stored[i])) return;
+  await prisma.user
+    .updateMany({
+      where: { id: userId, mfaBackupCodes: { equals: stored } },
+      data: { mfaBackupCodes: sealed },
+    })
+    .catch((err: unknown) =>
+      logger.warn('Backup codes from before 30 Nov 2026 were not encrypted', {
+        userId,
+        err: err instanceof Error ? err.message : err,
+      })
+    );
+}
+
+/**
  * Verify a TOTP token or backup code for a user.
- * Uses timing-safe comparison for backup codes.
+ * Uses timing-safe comparison for backup codes (utils/one-time-code).
  */
 export const verifyMfaToken = async (userId: string, token: string): Promise<boolean> => {
   const user = await prisma.user.findUnique({
@@ -427,41 +449,40 @@ export const verifyMfaToken = async (userId: string, token: string): Promise<boo
   });
 
   if (isValid) {
+    await sealOldBackupCodes(userId, user.mfaBackupCodes);
     return true;
   }
 
   // Try backup codes if TOTP fails (timing-safe comparison)
-  const normalizedInput = token.replace(/-/g, '').toUpperCase();
-  const backupCodeIndex = user.mfaBackupCodes.findIndex((stored) => {
-    try {
-      return compareTokens(normalizedInput, stored);
-    } catch {
-      return false;
-    }
-  });
+  const backupCodeIndex = user.mfaBackupCodes.findIndex((stored) =>
+    backupCodeMatches(token, stored)
+  );
 
   if (backupCodeIndex !== -1) {
-    // Remove used backup code
+    // Take the used code out, only while the list is as it was read: the same
+    // code sent twice at once signs in once
     const updatedCodes = [...user.mfaBackupCodes];
     updatedCodes.splice(backupCodeIndex, 1);
 
-    await prisma.user.update({
-      where: { id: userId },
-      data: { mfaBackupCodes: updatedCodes },
+    const taken = await prisma.user.updateMany({
+      where: { id: userId, mfaBackupCodes: { equals: user.mfaBackupCodes } },
+      data: { mfaBackupCodes: sealedBackupCodes(updatedCodes) },
     });
 
-    logger.info(`Backup code used for user ${userId}`);
+    if (taken.count === 1) {
+      logger.info(`Backup code used for user ${userId}`);
 
-    // Audit
-    AuditService.log({
-      action: 'MFA_BACKUP_CODE_USED',
-      entity: 'User',
-      entityId: userId,
-      performedBy: userId,
-      details: { remainingCodes: updatedCodes.length },
-    }).catch(() => {});
+      // Audit
+      AuditService.log({
+        action: 'MFA_BACKUP_CODE_USED',
+        entity: 'User',
+        entityId: userId,
+        performedBy: userId,
+        details: { remainingCodes: updatedCodes.length },
+      }).catch(() => {});
 
-    return true;
+      return true;
+    }
   }
 
   // Audit failed verification
@@ -527,11 +548,10 @@ export const regenerateBackupCodes = async (
 
   // Generate new backup codes
   const backupCodes = generateBackupCodes(10);
-  const hashedCodes = backupCodes.map((code) => hashToken(code));
 
   await prisma.user.update({
     where: { id: userId },
-    data: { mfaBackupCodes: hashedCodes },
+    data: { mfaBackupCodes: backupCodes.map(sealBackupCode) },
   });
 
   logger.info(`Backup codes regenerated for user ${userId}`);
@@ -715,21 +735,21 @@ export const requestMfaRecovery = async (email: string): Promise<void> => {
     }
   }
 
-  const otp = generateOtp(getOtpLength());
-  const hashedOtp = hashToken(otp);
-  const expiresAt = new Date(Date.now() + getOtpExpiryMinutes() * 60 * 1000);
+  const { code: otp, hash } = await issueCode('mfa-recovery', user.id);
+  const minutes = getOtpExpiryMinutes();
+  const expiresAt = new Date(Date.now() + minutes * 60 * 1000);
 
   await prisma.user.update({
     where: { id: user.id },
     data: {
-      mfaRecoveryToken: hashedOtp,
+      mfaRecoveryToken: hash,
       mfaRecoveryExpires: expiresAt,
     },
   });
 
   // Send recovery email
   try {
-    const emailContent = mfaRecoveryOtpTemplate(otp);
+    const emailContent = mfaRecoveryOtpTemplate(otp, minutes);
     await emailQueue.add('send-email', {
       to: user.email,
       subject: emailContent.subject,
@@ -794,42 +814,41 @@ export const verifyMfaRecovery = async (
   sessionId: string;
 }> => {
   const normalizedEmail = email.toLowerCase();
-  const hashedOtp = hashToken(otp);
 
-  const user = await prisma.user.findFirst({
-    where: {
-      email: normalizedEmail,
-      mfaRecoveryToken: hashedOtp,
-      mfaRecoveryExpires: { gt: new Date() },
-    },
-  });
+  const user = await prisma.user.findUnique({ where: { email: normalizedEmail } });
+  const result: CodeResult = user
+    ? await checkCode({
+        purpose: 'mfa-recovery',
+        subject: user.id,
+        code: otp,
+        stored: user.mfaRecoveryToken,
+        expiresAt: user.mfaRecoveryExpires,
+      })
+    : 'wrong';
 
-  // Admin MFA is managed by Super Admin only — no self-service recovery
-  if (user?.role === 'ADMIN') {
-    throw new AppError(
-      'Admin MFA recovery is not available. Contact a Super Admin.',
-      403,
-      'ADMIN_MFA_MANAGED'
-    );
-  }
-
-  if (!user) {
+  if (!user || result !== 'ok') {
     // Increment login attempts on the user (if found by email) to prevent brute-force
-    const target = await prisma.user.findUnique({
-      where: { email: normalizedEmail },
-      select: { id: true, loginAttempts: true },
-    });
-    if (target) {
-      const newAttempts = target.loginAttempts + 1;
+    if (user) {
+      const newAttempts = user.loginAttempts + 1;
       const lockData: Record<string, unknown> = { loginAttempts: newAttempts };
       if (newAttempts >= parseInt(env.MAX_LOGIN_ATTEMPTS, 10)) {
         lockData.lockUntil = new Date(
           Date.now() + parseInt(env.ACCOUNT_LOCK_DURATION_MINUTES, 10) * 60 * 1000
         );
       }
-      await prisma.user.update({ where: { id: target.id }, data: lockData });
+      await prisma.user.update({ where: { id: user.id }, data: lockData });
     }
     throw new AppError('Invalid or expired recovery code', 401, 'INVALID_RECOVERY_CODE');
+  }
+
+  // Admin MFA is managed by Super Admin only — no self-service recovery. After
+  // the code, so a wrong one doesn't say whose email belongs to an admin
+  if (user.role === 'ADMIN') {
+    throw new AppError(
+      'Admin MFA recovery is not available. Contact a Super Admin.',
+      403,
+      'ADMIN_MFA_MANAGED'
+    );
   }
 
   // Transaction: disable MFA + clear recovery token + reset security fields

@@ -8,6 +8,9 @@ import { PERM } from '@/constants/permissions';
 import { xjService } from '@/services/super-admin-external-jobs.service';
 import type { DescriptionReading, ReadingField, RecordDetail } from '@/types/external-jobs';
 import { KV, Kpi, Section, XJ, fmtDate, fmtDateTime, fmtNum, fmtPct, useAct, useCan } from './ui';
+import { benefitName, cleanBenefitItems } from '@/lib/benefits-catalog';
+import { JOB_TYPE_LABELS } from '@/constants/enums';
+import type { JobType } from '@/types/job';
 
 /**
  * What a job's description says about who may apply
@@ -61,6 +64,13 @@ const ROWS: Array<{ field: ReadingField; label: string }> = [
   { field: 'notice', label: 'Notice periods' },
   { field: 'walkIn', label: 'Walk-in drive' },
   { field: 'pay', label: 'Pay (a year)' },
+  // Labelled lines and the benefits part (rules 2, 28 Nov 2026)
+  { field: 'role', label: 'Role' },
+  { field: 'industry', label: 'Industry type' },
+  { field: 'department', label: 'Department' },
+  { field: 'roleCategory', label: 'Role category' },
+  { field: 'employmentType', label: 'Employment type' },
+  { field: 'benefits', label: 'What it offers' },
 ];
 
 export function DescriptionReadingSection({ d }: { d: RecordDetail }) {
@@ -87,6 +97,17 @@ export function DescriptionReadingSection({ d }: { d: RecordDetail }) {
         )
       : '—',
     pay: payText(job?.descriptionPayMin, job?.descriptionPayMax),
+    role: job?.role || '—',
+    industry: job?.industry || '—',
+    department: job?.department || '—',
+    roleCategory: job?.roleCategory || '—',
+    employmentType:
+      job?.type && job.jobTypeKnown !== false
+        ? (JOB_TYPE_LABELS[job.type as JobType] ?? job.type)
+        : '—',
+    benefits: job?.benefitItems?.length
+      ? cleanBenefitItems(job.benefitItems).map(benefitName).join(', ')
+      : '—',
   };
   const readNow: Record<ReadingField, string> = reading
     ? {
@@ -96,8 +117,32 @@ export function DescriptionReadingSection({ d }: { d: RecordDetail }) {
         notice: labelled(reading.notice, NOTICE_PERIOD_PREFERENCE_LABELS),
         walkIn: walkInText(reading.walkIn),
         pay: payText(reading.pay?.min, reading.pay?.max),
+        role: reading.labelled?.role || '—',
+        industry: reading.labelled?.industry || '—',
+        department: reading.labelled?.department || '—',
+        roleCategory: reading.labelled?.roleCategory || '—',
+        employmentType: reading.labelled?.employmentType
+          ? (JOB_TYPE_LABELS[reading.labelled.employmentType as JobType] ??
+            reading.labelled.employmentType)
+          : '—',
+        benefits: reading.benefits?.length
+          ? reading.benefits.map((key) => benefitName({ key })).join(', ')
+          : '—',
       }
-    : { degrees: '—', branches: '—', batches: '—', notice: '—', walkIn: '—', pay: '—' };
+    : {
+        degrees: '—',
+        branches: '—',
+        batches: '—',
+        notice: '—',
+        walkIn: '—',
+        pay: '—',
+        role: '—',
+        industry: '—',
+        department: '—',
+        roleCategory: '—',
+        employmentType: '—',
+        benefits: '—',
+      };
 
   return (
     <Section

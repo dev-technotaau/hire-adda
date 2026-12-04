@@ -216,7 +216,7 @@ function TemplateAnalyticsModal({
                 {rejectionHelp(rejectionReason) ?? rejectionReason}
               </p>
               {rejectionHelp(rejectionReason) && (
-                <p className="mt-1 font-mono text-[10px] text-red-500">{rejectionReason}</p>
+                <p className="text-error mt-1 font-mono text-[10px]">{rejectionReason}</p>
               )}
               <a
                 href={TEMPLATE_POLICY_URL}
@@ -370,7 +370,7 @@ function TemplateDetailDrawer({
                 {rejectionHelp(detail.rejectionReason) ?? detail.rejectionReason}
               </p>
               {rejectionHelp(detail.rejectionReason) && (
-                <p className="mt-1 font-mono text-[10px] text-red-500">{detail.rejectionReason}</p>
+                <p className="text-error mt-1 font-mono text-[10px]">{detail.rejectionReason}</p>
               )}
             </div>
           </div>

@@ -605,7 +605,7 @@ export function ActiveFilterTags({
                   onChange(tag.key, undefined);
                 }
               }}
-              className="hover:bg-primary/10 ml-0.5 rounded-full p-0.5 transition-colors"
+              className="tap-area hover:bg-primary/10 ml-0.5 rounded-full p-0.5 transition-colors"
               aria-label={`Remove ${tag.label} filter`}
             >
               <X className="h-3 w-3" />

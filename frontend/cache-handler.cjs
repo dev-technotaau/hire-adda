@@ -15,8 +15,8 @@
  * Redis instead, shared by every pod, with the version each tag had when the
  * data was read. The backend bumps a tag's version whenever its data changes
  * (a job or company through the live search sync, reviews through their
- * aggregate refresh, plans and curated listings on every edit: within
- * seconds), so an entry whose tag moved is a miss and the render reads the
+ * aggregate refresh, plans, curated listings and community posts on every
+ * edit: within seconds), so an entry whose tag moved is a miss and the render reads the
  * backend again: one signal clears both caches. Between changes `revalidate` applies
  * as before (served stale while Next.js refreshes it), and an entry outlives
  * it by a day, so while the backend is down the last good copy is served.
@@ -43,7 +43,8 @@ const gzip = promisify(zlib.gzip);
 const gunzip = promisify(zlib.gunzip);
 
 /** The backend's versioned tags (backend/src/services/cache-tags.ts) */
-const SHARED_TAG = /^(?:(?:company-slug|job-slug|job):.+|plans|curated|search:employers)$/;
+const SHARED_TAG =
+  /^(?:(?:company-slug|job-slug|job|community-post):.+|plans|curated|search:employers|community|community-settings)$/;
 /** Where the backend keeps a tag's version, and for how long after a bump */
 const TAG_PREFIX = 'cache:tag:';
 const TAG_TTL_SECONDS = 24 * 60 * 60;

@@ -2,7 +2,7 @@
  * Post-login redirects (lib/safe-redirect.ts): only a page on this site, so
  * `?redirect=` can't bounce a freshly signed-in user to another site.
  */
-import { safeRedirectPath } from '../safe-redirect';
+import { safeRedirectPath, withRedirect } from '../safe-redirect';
 
 describe('safeRedirectPath', () => {
   it.each([
@@ -29,5 +29,17 @@ describe('safeRedirectPath', () => {
     undefined,
   ])('refuses %p', (raw) => {
     expect(safeRedirectPath(raw)).toBeNull();
+  });
+});
+
+describe('withRedirect', () => {
+  it('adds the page to open afterwards', () => {
+    expect(withRedirect('/auth/login/candidate', '/candidate/settings?tab=privacy')).toBe(
+      '/auth/login/candidate?redirect=%2Fcandidate%2Fsettings%3Ftab%3Dprivacy',
+    );
+  });
+
+  it.each(['https://evil.example', '//evil.example', '', null])('leaves out %p', (page) => {
+    expect(withRedirect('/auth/register/employer', page)).toBe('/auth/register/employer');
   });
 });

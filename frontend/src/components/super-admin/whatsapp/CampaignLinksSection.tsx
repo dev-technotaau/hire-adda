@@ -341,7 +341,7 @@ export default function CampaignLinksSection({ campaignId }: CampaignLinksSectio
                       </span>
                     </Tooltip>
                     {l.ctr != null && (
-                      <span className="font-semibold text-emerald-600">{l.ctr}%</span>
+                      <span className="font-semibold text-emerald-700">{l.ctr}%</span>
                     )}
                   </div>
                   {canEdit && (

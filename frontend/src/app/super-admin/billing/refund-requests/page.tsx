@@ -12,16 +12,20 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { AlertTriangle, CheckCircle2, Clock, ExternalLink, XCircle } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Clock, ExternalLink, XCircle, Undo2 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import PageHeader from '@/components/layout/PageHeader';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Badge from '@/components/ui/Badge';
 import Spinner from '@/components/ui/Spinner';
 import Select from '@/components/ui/Select';
 import Textarea from '@/components/ui/Textarea';
-import Pagination from '@/components/ui/Pagination';
 import BillingNav from '@/components/super-admin/billing/BillingNav';
+import AdminFilterBar from '@/components/super-admin/billing/AdminFilterBar';
+import EmptyState from '@/components/super-admin/billing/EmptyState';
+import MetricCard from '@/components/super-admin/billing/MetricCard';
+import Pagination from '@/components/super-admin/billing/Pagination';
 import { useUrlNumber, useUrlPageSize, useUrlParam } from '@/hooks/use-url-state';
 import Can from '@/components/common/Can';
 import { showToast } from '@/components/ui/Toast';
@@ -139,36 +143,48 @@ export default function SuperAdminRefundRequests() {
   );
   const [page, setPage] = useUrlNumber('page', 1);
   const [limit, setLimit] = useUrlPageSize('size', 25);
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const [openId, setOpenId] = useState<string | null>(null);
   const [draft, setDraft] = useState<ReviewDraft>(EMPTY_DRAFT);
   const [submitting, setSubmitting] = useState<'APPROVE' | 'REJECT' | null>(null);
 
-  async function load() {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await superAdminBillingService.listRefundRequests({
+  // Bumped after a review or a retry, so the queue loads again
+  const [reload, setReload] = useState(0);
+  // Loading until the queue for THIS filter and page arrives; the last one
+  // stays on screen meanwhile
+  const request = JSON.stringify([status, page, limit, reload]);
+  const [loaded, setLoaded] = useState<string | null>(null);
+  const loading = loaded !== request;
+
+  useEffect(() => {
+    let active = true;
+    superAdminBillingService
+      .listRefundRequests({
         status: status || undefined,
         page,
         limit,
+      })
+      .then((res) => {
+        if (!active) return;
+        setItems(res.items);
+        setTotal(res.total ?? 0);
+        setPendingCount(res.pendingCount ?? 0);
+        setError(null);
+      })
+      .catch((err) => {
+        if (active) setError((err as Error).message ?? 'Failed to load refund requests');
+      })
+      .finally(() => {
+        if (active) setLoaded(request);
       });
-      setItems(res.items);
-      setTotal(res.total ?? 0);
-      setPendingCount(res.pendingCount ?? 0);
-    } catch (err) {
-      setError((err as Error).message ?? 'Failed to load refund requests');
-    } finally {
-      setLoading(false);
-    }
-  }
+    return () => {
+      active = false;
+    };
+  }, [request, status, page, limit]);
 
-  useEffect(() => {
-    void load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [status, page, limit]);
+  const requested = items.reduce((sum, r) => sum + r.amountPaise, 0);
+  const outsideWindow = items.filter((r) => r.status === 'PENDING' && !r.withinWindow).length;
 
   function openReview(row: AdminRefundRequestRow) {
     setOpenId(row.id);
@@ -204,7 +220,7 @@ export default function SuperAdminRefundRequests() {
       );
       setOpenId(null);
       setDraft(EMPTY_DRAFT);
-      await load();
+      setReload((n) => n + 1);
     } catch (err) {
       showToast.error((err as unknown as ApiError)?.message ?? 'Review failed');
     } finally {
@@ -214,68 +230,111 @@ export default function SuperAdminRefundRequests() {
 
   return (
     <DashboardLayout requiredRole={ROLE} requiredPermission="billing.refunds.view">
-      <div className="mx-auto max-w-7xl px-6 py-8">
+      <div className="space-y-6">
         <BillingNav active="refund-requests" />
 
-        <div className="mt-6 mb-4 flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <h1 className="text-3xl font-bold text-[var(--text)]">Refund requests</h1>
-            <p className="mt-1 text-sm text-[var(--text-muted)]">
+        <PageHeader
+          variant="admin"
+          icon={Undo2}
+          title="Refund requests"
+          description={
+            <>
               Customer-raised requests awaiting a decision. Approving initiates the Razorpay refund;
               nothing moves until you do.
-            </p>
-          </div>
-          <div className="flex flex-wrap items-end gap-3">
-            {pendingCount > 0 && (
+            </>
+          }
+          badge={
+            pendingCount > 0 ? (
               <Badge variant="warning">
                 {pendingCount} pending {pendingCount === 1 ? 'request' : 'requests'}
               </Badge>
-            )}
-            <div className="w-52">
-              <label className="text-xs text-[var(--text-muted)]">Status</label>
-              <Select
-                value={status}
-                onChange={(val) => {
-                  setStatus((val ?? '') as RefundRequestStatus | '');
-                  setPage(1);
-                }}
-                options={STATUS_OPTIONS}
-                placeholder="All statuses"
-                className="mt-1 w-full"
-              />
-            </div>
-            <Link href="/super-admin/billing/refunds">
-              <Button variant="outline" size="sm">
-                Processed refunds
-              </Button>
-            </Link>
-          </div>
+            ) : undefined
+          }
+          actions={
+            <>
+              <Link href="/super-admin/billing/refunds">
+                <Button variant="outline" size="sm">
+                  Processed refunds
+                </Button>
+              </Link>
+            </>
+          }
+        />
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <MetricCard
+            label="Pending review"
+            value={pendingCount}
+            subtitle="The whole queue, whatever the filter"
+            intent={pendingCount > 0 ? 'warning' : 'default'}
+          />
+          <MetricCard
+            label="Requests"
+            value={total.toLocaleString('en-IN')}
+            subtitle={
+              status
+                ? (STATUS_OPTIONS.find((o) => o.value === status)?.label ?? 'Matching the filter')
+                : 'All statuses'
+            }
+          />
+          <MetricCard
+            label="Asked for (this page)"
+            value={formatPaise(requested)}
+            subtitle="What these customers want back"
+          />
+          <MetricCard
+            label="Outside the window (this page)"
+            value={outsideWindow}
+            subtitle="Pending, and approving needs the override"
+            intent={outsideWindow > 0 ? 'negative' : 'default'}
+          />
         </div>
 
-        {loading && (
+        <Card padding="md">
+          <AdminFilterBar
+            filters={[
+              {
+                key: 'status',
+                label: 'Status',
+                value: status,
+                options: [{ value: '', label: 'All statuses' }, ...STATUS_OPTIONS],
+                onChange: (v) => {
+                  setStatus(v as RefundRequestStatus | '');
+                  setPage(1);
+                },
+              },
+            ]}
+          />
+        </Card>
+
+        {loading && (loaded === null || error) && (
           <Card padding="lg" className="flex items-center justify-center">
             <Spinner />
           </Card>
         )}
         {error && !loading && (
           <Card padding="lg">
-            <p className="text-sm text-[var(--error)]">{error}</p>
-            <Button variant="outline" className="mt-3" onClick={() => void load()}>
+            <p className="text-error text-sm" role="alert">
+              {error}
+            </p>
+            <Button variant="outline" className="mt-3" onClick={() => setReload((n) => n + 1)}>
               Retry
             </Button>
           </Card>
         )}
 
-        {!loading && !error && (
-          <>
+        {loaded !== null && !error && (
+          <div className={loading ? 'opacity-60 transition-opacity' : undefined}>
             {items.length === 0 ? (
-              <Card padding="lg" className="text-center">
-                <CheckCircle2 className="mx-auto h-9 w-9 text-[var(--text-muted)]" />
-                <p className="mt-3 text-sm text-[var(--text-muted)]">
-                  {status === 'PENDING'
-                    ? 'No requests waiting on review.'
-                    : 'No refund requests match this filter.'}
-                </p>
+              <Card padding="sm">
+                <EmptyState
+                  icon={CheckCircle2}
+                  title={
+                    status === 'PENDING'
+                      ? 'No requests waiting on review.'
+                      : 'No refund requests match this filter.'
+                  }
+                />
               </Card>
             ) : (
               <div className="space-y-3">
@@ -481,19 +540,21 @@ export default function SuperAdminRefundRequests() {
               </div>
             )}
 
-            <Pagination
-              currentPage={page}
-              totalPages={Math.max(1, Math.ceil(total / limit))}
-              onPageChange={setPage}
-              totalItems={total}
-              pageSize={limit}
-              onPageSizeChange={(s) => {
-                setLimit(s);
-                setPage(1);
-              }}
-              className="mt-4"
-            />
-          </>
+            {total > 0 && (
+              <div className="mt-4">
+                <Pagination
+                  page={page}
+                  pageSize={limit}
+                  onPageSizeChange={(size) => {
+                    setLimit(size);
+                    setPage(1);
+                  }}
+                  total={total}
+                  onChange={(next) => setPage(next)}
+                />
+              </div>
+            )}
+          </div>
         )}
       </div>
     </DashboardLayout>

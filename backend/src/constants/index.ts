@@ -196,6 +196,8 @@ export const ELASTIC_INDICES = {
   CANDIDATES: 'candidates',
   EMPLOYERS: 'employers',
   SUGGESTIONS: 'suggestions',
+  // The place search's places, as the location boxes suggest them (services/places)
+  PLACES: 'places',
 } as const;
 
 export const SUGGESTION_CATEGORIES = {

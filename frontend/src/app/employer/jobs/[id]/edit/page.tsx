@@ -84,11 +84,20 @@ import {
   toLocalDateTime,
   withoutDays,
   type ExperienceRange,
+  JOB_SUMMARY_MAX,
 } from '@/lib/job-form';
 import { formatDate } from '@/lib/utils';
 import type { UpdateJobRequest, UpdateJobPayload, ScreeningQuestionInput } from '@/types/job';
 import { DraftJobCoach } from '@/components/matching/employer/JobCoachCard';
 import { coachFieldsFromForm } from '@/lib/job-coach-fields';
+import BenefitPicker from '@/components/benefits/BenefitPicker';
+import {
+  alsoAtCompany,
+  companyBenefitItems,
+  jobOwnBenefitItems,
+  jobShowsCompanyBenefits,
+  type BenefitItem,
+} from '@/lib/benefits-catalog';
 
 function toSelectOptions(labels: Record<string, string>): SelectOption[] {
   return Object.entries(labels).map(([value, label]) => ({ value, label }));
@@ -133,6 +142,9 @@ export default function EditJobPage() {
     queryFn: () => employerService.getCompany(),
   });
   const isConsultancy = companyData?.data?.hiringType === 'CONSULTANCY';
+  // The company's own benefits: marked on the job's picker, and shown on the
+  // job (never on a confidential job or one for a client)
+  const companyOffer = companyData?.data ? companyBenefitItems(companyData.data) : [];
 
   const { data: jobData, isLoading } = useQuery({
     queryKey: QUERY_KEYS.JOBS.DETAIL(id),
@@ -230,6 +242,14 @@ export default function EditJobPage() {
     if (job && !initialized) {
       setForm({
         title: job.title || '',
+        clientCompanyName: job.clientCompanyName || '',
+        // The job fields of 28 Nov 2026 (docs/benefits-and-job-fields)
+        role: job.role || '',
+        summary: job.summary || '',
+        keyTechnicalSkills: job.keyTechnicalSkills || '',
+        preferredSkillsText: job.preferredSkillsText || '',
+        // What it offers: its list, else its old perks and the two tick boxes
+        benefitItems: jobOwnBenefitItems(job),
         description: job.description || '',
         keyResponsibilities: job.keyResponsibilities || '',
         requirements: job.requirements || '',
@@ -333,6 +353,15 @@ export default function EditJobPage() {
 
   // A cleared dropdown keeps '' here; buildJobPayload sends it as null, which
   // clears the saved value (sending undefined left the old value in place).
+  // What this job offers: the list, and the two switches search reads kept in step
+  const setOffer = (items: BenefitItem[]) =>
+    setForm((prev) => ({
+      ...prev,
+      benefitItems: items,
+      accommodationProvided: items.some((i) => i.key === 'accommodation'),
+      relocationAssistance: items.some((i) => i.key === 'relocation_assistance'),
+    }));
+
   const handleChange = (field: keyof UpdateJobRequest, value: unknown) => {
     setForm((prev) => ({ ...prev, [field]: value }));
   };
@@ -579,6 +608,16 @@ export default function EditJobPage() {
               onChange={(val) => handleChange('title', val)}
               placeholder="e.g. Senior Software Engineer"
             />
+            {/* The role in plain words (28 Nov 2026): the facts block, and matching
+                reads it as another name for the title */}
+            <ServerSuggestionInput
+              category="job_title"
+              label="Role"
+              value={form.role || ''}
+              onChange={(val) => handleChange('role', val)}
+              placeholder="e.g. Back End Developer"
+              helperText="Optional: the role as people search for it, if the title says more"
+            />
             {isConsultancy && (
               <Input
                 label="Client Company"
@@ -769,6 +808,16 @@ export default function EditJobPage() {
         <Card>
           <h2 className="mb-4 text-base font-semibold text-[var(--text)]">Description & Details</h2>
           <div className="space-y-4">
+            <Textarea
+              label="Job Summary"
+              rows={3}
+              value={form.summary || ''}
+              onChange={(e) => handleChange('summary', e.target.value)}
+              placeholder="Two or three lines on the role: what it is, who it's for, why it matters"
+              maxLength={JOB_SUMMARY_MAX}
+              showCount
+              helperText="Optional. Shown first on the job page, and in search results and shared links"
+            />
             <RichTextEditor
               label="Description"
               required
@@ -783,16 +832,22 @@ export default function EditJobPage() {
               placeholder="List the key responsibilities for this role..."
             />
             <RichTextEditor
+              label="Key Technical Skills"
+              value={form.keyTechnicalSkills || ''}
+              onChange={(v) => handleChange('keyTechnicalSkills', v)}
+              placeholder="The technical skills the role needs, and how they're used..."
+            />
+            <RichTextEditor
+              label="Preferred Skills (in words)"
+              value={form.preferredSkillsText || ''}
+              onChange={(v) => handleChange('preferredSkillsText', v)}
+              placeholder="Skills that would be a plus, in a few words or a list..."
+            />
+            <RichTextEditor
               label="Requirements"
               value={form.requirements || ''}
               onChange={(v) => handleChange('requirements', v)}
               placeholder="List the qualifications and requirements..."
-            />
-            <RichTextEditor
-              label="Benefits"
-              value={form.benefits || ''}
-              onChange={(v) => handleChange('benefits', v)}
-              placeholder="List the benefits and perks..."
             />
             <Textarea
               label="Interview Process"
@@ -858,11 +913,6 @@ export default function EditJobPage() {
             </div>
             <div className="grid gap-4 sm:grid-cols-2">
               <Switch
-                label="Relocation assistance offered"
-                checked={form.relocationAssistance || false}
-                onChange={() => handleChange('relocationAssistance', !form.relocationAssistance)}
-              />
-              <Switch
                 label="Travel required"
                 checked={form.travelRequired || false}
                 onChange={() => handleChange('travelRequired', !form.travelRequired)}
@@ -875,11 +925,6 @@ export default function EditJobPage() {
               maxExtra={maxExtraLocations}
               onUpgrade={() => upgrade.open({ feature: 'feature.job_locations' })}
               placeholder="e.g. Pune, India"
-            />
-            <Switch
-              label="Accommodation provided"
-              checked={form.accommodationProvided || false}
-              onChange={() => handleChange('accommodationProvided', !form.accommodationProvided)}
             />
             <Switch
               label="Walk-in interview"
@@ -1092,7 +1137,7 @@ export default function EditJobPage() {
             />
 
             <ServerAutoSuggest
-              label="Nice-to-Have Skills"
+              label="Preferred Skills"
               placeholder="e.g. GraphQL, Docker"
               contextual={hints.niceToHaveSkills}
               contextualLabel={hints.skillsLabel}
@@ -1161,15 +1206,37 @@ export default function EditJobPage() {
               )}
             </div>
 
-            <ServerAutoSuggest
-              label="Job Perks"
-              placeholder="e.g. Free meals, Gym membership"
-              multiple
-              allowCreate
-              value={form.jobPerks || []}
-              onChange={(v) => handleChange('jobPerks', v as string[])}
-              category="benefit"
-            />
+            {/* What this job offers (28 Nov 2026): the catalogue's items, the
+                company's own marked, the two old tick boxes among them */}
+            <div className="space-y-3 border-t border-[var(--border)] pt-4">
+              <div>
+                <h3 className="text-sm font-semibold text-[var(--text)]">What this job offers</h3>
+                <p className="mt-1 text-xs text-[var(--text-muted)]">
+                  Add what is special to this role: a night-shift allowance, accommodation at the
+                  site, a joining bonus. Work from home and hybrid are the job&apos;s Work Mode.
+                </p>
+              </div>
+              <BenefitPicker
+                forJob
+                value={form.benefitItems ?? []}
+                onChange={setOffer}
+                inherited={alsoAtCompany(form, [], companyOffer)}
+                inheritedLabel="From your company profile"
+              />
+              {companyOffer.length > 0 && !jobShowsCompanyBenefits(form) && (
+                <p className="text-xs text-[var(--text-muted)]">
+                  {form.isConfidential
+                    ? 'The company’s benefits don’t show on a confidential job: they would name the company.'
+                    : 'The company’s benefits don’t show on a job for a client: they are the agency’s, not the client’s.'}
+                </p>
+              )}
+              <RichTextEditor
+                label="Anything else about benefits"
+                value={form.benefits || ''}
+                onChange={(v) => handleChange('benefits', v)}
+                placeholder="What a list can't say: how the bonus works, when the cover starts..."
+              />
+            </div>
 
             <div className="grid gap-4 sm:grid-cols-2">
               <Select

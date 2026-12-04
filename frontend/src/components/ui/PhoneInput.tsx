@@ -13,6 +13,7 @@ import {
 } from 'react';
 import { ChevronDown, Search } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { useFieldId } from '@/hooks/use-field-id';
 import { COUNTRY_CODES, type CountryCode } from '@/constants/country-codes';
 import { usePopoverPlacement } from '@/hooks/use-popover-placement';
 
@@ -154,7 +155,7 @@ const PhoneInput = forwardRef<HTMLInputElement, PhoneInputProps>(
     },
     ref,
   ) => {
-    const inputId = id || label?.toLowerCase().replace(/\s+/g, '-');
+    const { fieldId: inputId, fieldName } = useFieldId(id, label);
     const detectedCode = value ? detectCode(value) : null;
     // Track the user's manual selection by ISO (unique per country),
     // NOT by dial code — multiple countries share a code (US/CA on
@@ -422,6 +423,7 @@ const PhoneInput = forwardRef<HTMLInputElement, PhoneInputProps>(
           <input
             ref={setRefs}
             id={inputId}
+            data-field={fieldName}
             type="tel"
             value={localValue}
             onChange={handleChange}

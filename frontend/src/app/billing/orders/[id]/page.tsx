@@ -5,6 +5,7 @@ import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { ArrowLeft, Receipt, CheckCircle2, AlertCircle, Clock } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import PageHeader from '@/components/layout/PageHeader';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Spinner from '@/components/ui/Spinner';
@@ -135,7 +136,8 @@ export default function OrderDetailPage() {
   if (!order) {
     return (
       <DashboardLayout>
-        <div className="mx-auto max-w-2xl px-4 py-12">
+        <div className="space-y-6">
+          <PageHeader title="Order" />
           <Card padding="lg">
             <p className="text-[var(--text-muted)]">{error ?? 'Order not found.'}</p>
             <Link href={ordersHref} className="text-primary mt-4 inline-flex items-center gap-2">
@@ -157,13 +159,13 @@ export default function OrderDetailPage() {
 
   return (
     <DashboardLayout>
-      <div className="mx-auto max-w-4xl px-4 py-10">
-        <Link
-          href={ordersHref}
-          className="text-primary mb-6 inline-flex items-center gap-2 text-sm"
-        >
-          <ArrowLeft className="h-4 w-4" /> Back to orders
-        </Link>
+      <div className="space-y-6">
+        <PageHeader
+          back={{ href: '/billing/orders', label: 'Back to orders' }}
+          title={order.receiptNumber}
+          badge={<StatusBadge label={tone.label} tone={tone.tone} />}
+          description={`Order receipt · placed ${new Date(order.createdAt).toLocaleString('en-IN')}`}
+        />
 
         {fromCheckout && order.status === 'PAID' && (
           <Card padding="lg" className="border-green-300 bg-green-50">
@@ -200,24 +202,10 @@ export default function OrderDetailPage() {
           </>
         )}
 
-        <div className="mt-6 grid grid-cols-1 gap-6 md:grid-cols-[1fr_320px]">
-          <Card padding="lg">
-            <div className="flex items-start justify-between">
-              <div>
-                <p className="text-xs tracking-wide text-[var(--text-muted)] uppercase">
-                  Order receipt
-                </p>
-                <h1 className="mt-1 text-2xl font-bold text-[var(--text)]">
-                  {order.receiptNumber}
-                </h1>
-                <p className="mt-1 text-sm text-[var(--text-muted)]">
-                  Placed {new Date(order.createdAt).toLocaleString('en-IN')}
-                </p>
-              </div>
-              <StatusBadge label={tone.label} tone={tone.tone} />
-            </div>
-
-            <div className="mt-6 space-y-2 text-sm">
+        <div className="grid grid-cols-1 items-start gap-6 md:grid-cols-[minmax(0,1fr)_300px] xl:grid-cols-[minmax(0,1fr)_340px]">
+          <Card padding="lg" className="min-w-0">
+            <h2 className="text-base font-semibold text-[var(--text)]">Order details</h2>
+            <div className="mt-3 space-y-2 text-sm">
               <Row k="Plan" v={order.plan?.name ?? 'Plan'} />
               <Row k="Plan code" v={order.plan?.code ?? '—'} />
               {(order.quantity ?? 1) > 1 && <Row k="Quantity" v={`× ${order.quantity}`} />}
@@ -256,9 +244,9 @@ export default function OrderDetailPage() {
                   {order.payments.map((p) => (
                     <li
                       key={p.id}
-                      className="flex items-center justify-between rounded-lg border border-[var(--border)] p-3"
+                      className="flex items-center justify-between gap-3 rounded-lg border border-[var(--border)] p-3"
                     >
-                      <div>
+                      <div className="min-w-0">
                         <p className="font-medium text-[var(--text)]">
                           {p.method.toLowerCase()} ·{' '}
                           {p.cardLast4
@@ -269,11 +257,11 @@ export default function OrderDetailPage() {
                                 ? p.bank
                                 : (p.wallet ?? 'payment')}
                         </p>
-                        <p className="text-xs text-[var(--text-muted)]">
+                        <p className="text-xs break-all text-[var(--text-muted)]">
                           {p.razorpayPaymentId} · {new Date(p.createdAt).toLocaleString('en-IN')}
                         </p>
                       </div>
-                      <span className="font-semibold text-[var(--text)]">
+                      <span className="shrink-0 font-semibold text-[var(--text)]">
                         {formatPaise(p.amountPaise, p.currency)}
                       </span>
                     </li>
@@ -395,7 +383,7 @@ export default function OrderDetailPage() {
             </div>
 
             {error && (
-              <p className="mt-3 text-sm text-[var(--error)]" role="alert">
+              <p className="text-error mt-3 text-sm" role="alert">
                 {error}
               </p>
             )}
@@ -433,8 +421,8 @@ export default function OrderDetailPage() {
 function Row({ k, v }: { k: string; v: string }) {
   return (
     <div className="flex justify-between gap-4">
-      <span className="text-[var(--text-muted)]">{k}</span>
-      <span className="text-right font-medium text-[var(--text)]">{v}</span>
+      <span className="shrink-0 text-[var(--text-muted)]">{k}</span>
+      <span className="min-w-0 text-right font-medium break-words text-[var(--text)]">{v}</span>
     </div>
   );
 }

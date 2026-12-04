@@ -82,7 +82,14 @@ export type LoginInput = z.infer<typeof loginSchema>['body'];
 // ===============================
 export const verifyEmailSchema = z.object({
   body: z.object({
-    token: z.string().min(1, 'Verification token is required'),
+    /** The code */
+    token: z.string().trim().min(1, 'Verification token is required').max(128),
+    /**
+     * Whose code it is (one of these): their email, or the account, which the
+     * email's button carries. The service asks for it when both are missing.
+     */
+    email: z.string().trim().email('Invalid email address').optional(),
+    account: z.string().uuid('This link is not valid').optional(),
   }),
 });
 
@@ -111,8 +118,12 @@ export type ForgotPasswordInput = z.infer<typeof forgotPasswordSchema>['body'];
 export const resetPasswordSchema = z.object({
   body: z
     .object({
-      token: z.string().min(1, 'Reset token or OTP is required'),
+      /** A link's token, or the code */
+      token: z.string().trim().min(1, 'Reset token or OTP is required').max(128),
       otp: z.string().length(6, 'OTP must be 6 digits').optional(),
+      /** Whose code it is (one of these). A link's token needs neither */
+      email: z.string().trim().email('Invalid email address').optional(),
+      mobileNumber: e164PhoneOptional,
       password: z
         .string()
         .min(8, 'Password must be at least 8 characters')
@@ -317,11 +328,22 @@ export type ConfirmChangeEmailInput = z.infer<typeof confirmChangeEmailSchema>['
 // ===============================
 // Change Mobile (2-step: initiate → confirm)
 // ===============================
+/** The new number, and proof it's the owner (services/reauth.service.ts) */
 export const initiateChangeMobileSchema = z.object({
-  body: z.object({
-    newMobileNumber: e164Phone,
-    password: z.string().min(1, 'Password is required'),
-  }),
+  body: z
+    .object({
+      newMobileNumber: e164Phone,
+      password: z.string().min(1).max(256).optional(),
+      mfaCode: z.string().trim().min(6).max(12).optional(),
+      emailCode: z
+        .string()
+        .trim()
+        .regex(/^\d{4,8}$/)
+        .optional(),
+    })
+    .refine((body) => !!(body.password || body.mfaCode || body.emailCode), {
+      message: 'Enter your password or a verification code.',
+    }),
 });
 
 export type InitiateChangeMobileInput = z.infer<typeof initiateChangeMobileSchema>['body'];

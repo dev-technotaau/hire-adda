@@ -18,7 +18,7 @@ const privacyJsonLd = graph(
     name: 'Privacy Policy',
     description:
       'How Hire Adda collects, uses, stores, and protects personal information, and your rights as a data subject.',
-    dateModified: '2026-11-13',
+    dateModified: '2026-12-01',
     speakableCssSelectors: ['h1'],
   }),
   breadcrumbSchema([
@@ -54,6 +54,11 @@ const sections = [
       'Hire Adda uses cookies and similar tracking technologies to enhance your browsing experience, analyze platform usage, and deliver personalized content. Essential cookies are required for the platform to function properly, including session management, authentication, and security features. Analytics cookies help us understand how users interact with our platform, which pages are most popular, and where users encounter issues. Preference cookies remember your settings and choices, such as language preference and notification settings. Analytics and marketing cookies are used only if you allow them in our cookie banner, and not choosing counts as declining; you can change your choice at any time from Manage Cookies at the bottom of every page, or through your browser settings. We also count visits without cookies and without identifying you. Our Cookie Policy describes each kind of cookie, the services we use and how we count visits without cookies. Please note that disabling certain cookies may affect the functionality of our platform.',
   },
   {
+    title: 'Community Feed',
+    content:
+      'Our Community Feed is a public page where our team shares hiring requirements and other posts. You can use it without an account, and nothing you do there is saved against an account, even if you are signed in. Posts can include the name and contact details of a recruiter or employer. Before publishing contact details, our team confirms that the person has made them public or has agreed to us showing them. If your details are in a post, you can ask us to remove them by choosing "Ask to remove my details" in the menu on the post. When you react to a post, vote in a poll or report a post, we save what you chose with two codes: a scrambled version of a random code from your browser, which is different for every post, and a code made from your internet address, which changes every month. We use them to count each choice once and to prevent misuse. We do not save your internet address itself with them, and we delete the codes made from it after 90 days. We also count how often each post is viewed, shared and used to contact a recruiter, without recording who did so. If you report a post, we keep what you tell us. If you give us your email address, we use it only to deal with your report, and delete it 180 days after the report has been handled. When we remove details from a post, we may keep a scrambled version of a phone number or email address, with a short hint, only to stop it from being posted again. When our team prepares several posts at once, we do not keep the files they use, and we clear what was read from them after 30 days.',
+  },
+  {
     title: 'Your Rights',
     content:
       'You have the right to access, update, or delete your personal information at any time through your account settings. You may request a copy of all personal data we hold about you by contacting our support team. You have the right to withdraw consent for data processing where consent is the legal basis for processing. You may object to the processing of your personal information for direct marketing purposes. You have the right to data portability, allowing you to receive your data in a structured, commonly used format. If you are located in the European Economic Area, you have additional rights under the GDPR, including the right to lodge a complaint with a supervisory authority. Indian residents have rights under the Digital Personal Data Protection Act, 2023, which we fully comply with.',
@@ -61,7 +66,7 @@ const sections = [
   {
     title: 'Data Retention',
     content:
-      'We retain your personal information for as long as your account is active or as needed to provide you with our services. If you request account deletion, we will delete or anonymize your personal data within 30 days, except where we are required to retain certain information for legal, regulatory, or legitimate business purposes. Job application records are retained for up to 2 years after the associated job posting is closed, unless you request earlier deletion. Anonymized and aggregated data that cannot be used to identify you may be retained indefinitely for analytics and research purposes. We periodically review our data retention practices to ensure we are not holding data longer than necessary.',
+      'We retain your personal information for as long as your account is active or as needed to provide you with our services. If you request account deletion, we will delete or anonymize your personal data within 30 days, except where we are required to retain certain information for legal, regulatory, or legitimate business purposes. Job application records are retained for up to 2 years after the associated job posting is closed, unless you request earlier deletion. Anonymized and aggregated data that cannot be used to identify you may be retained indefinitely for analytics and research purposes. The Community Feed section above says how long we keep the information it uses. We periodically review our data retention practices to ensure we are not holding data longer than necessary.',
   },
   {
     title: "Children's Privacy",
@@ -76,7 +81,7 @@ const sections = [
   {
     title: 'Contact Us',
     content:
-      'If you have questions, concerns, or requests regarding this Privacy Policy or our data practices, please contact our Data Protection Officer at privacy@hireadda.in. You can also reach us by mail at Opportunity Makers Group, Tricity Plaza, Peer Muchalla, Chandigarh, India 160104. For general support inquiries, contact support@hireadda.in or call our toll-free number at +91 1762469136. We aim to respond to all privacy-related inquiries within 7 business days.',
+      'If you have questions, concerns, or requests regarding this Privacy Policy or our data practices, please contact our Data Protection Officer at privacy@hireadda.in. You can also reach us by mail at Opportunity Makers Group, 16 FF, Blue Ridge-2, Peer Muchalla, Chandigarh, Punjab 140603. For general support inquiries, contact support@hireadda.in or call our toll-free number at +91 1762469136. We aim to respond to all privacy-related inquiries within 7 business days.',
   },
 ];
 
@@ -93,8 +98,8 @@ export default function PrivacyPage() {
             </h1>
             <p className="mt-4 text-[var(--text-secondary)]">
               Last updated:{' '}
-              <time dateTime="2026-11-13" className="font-medium">
-                November 2026
+              <time dateTime="2026-12-01" className="font-medium">
+                December 2026
               </time>
             </p>
             <p className="mt-2 text-sm text-[var(--text-muted)]">
@@ -132,9 +137,9 @@ export default function PrivacyPage() {
 
             <div className="mt-10 border-t border-[var(--border)] pt-6">
               <p className="text-sm text-[var(--text-muted)]">
-                This Privacy Policy is effective as of November 12, 2026. Opportunity Makers Group
-                is a sole proprietorship registered under the laws of India with its registered
-                office in Chandigarh.
+                This Privacy Policy is effective as of December 1, 2026. Opportunity Makers Group is
+                a sole proprietorship registered under the laws of India with its registered office
+                in Chandigarh.
               </p>
             </div>
           </div>

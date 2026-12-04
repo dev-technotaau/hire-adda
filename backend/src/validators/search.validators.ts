@@ -10,6 +10,18 @@ export const suggestQuery = z.object({
   limit: z.coerce.number().int().min(1).max(50).optional(),
 });
 
+/** The place search's suggestions (services/places): what's typed, and what the box searches */
+export const placeSuggestQuery = z.object({
+  q: z.string().min(1).max(100),
+  scope: z.enum(['jobs', 'candidates', 'companies', 'any']).optional(),
+  limit: z.coerce.number().int().min(1).max(20).optional(),
+});
+
+/** Picked places' ids ("|"-separated), for their names on a box opened from a link */
+export const placeLabelsQuery = z.object({
+  ids: z.string().min(1).max(1000),
+});
+
 export const didYouMeanQuery = z.object({
   q: z.string().min(1).max(200),
 });

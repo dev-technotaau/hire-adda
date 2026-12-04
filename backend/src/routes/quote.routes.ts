@@ -16,6 +16,7 @@ import {
   assistedHiringRequirementsSchema,
   offerRolesSchema,
 } from '../services/assisted-hiring-roles';
+import { rupeeBudgetSchema } from '../schemas/assisted-hiring.schema';
 
 /** Who is asking: the same on both quote forms */
 const contactSchema = z.object({
@@ -42,7 +43,9 @@ const submitSchema = contactSchema.extend({
  * roles (title, vacancies, level, CTC band, where, how, experience, skills,
  * a note) and the hiring timeline (assisted-hiring-roles.ts)
  */
-const assistedHiringSubmitSchema = contactSchema.extend(assistedHiringRequirementsSchema.shape);
+const assistedHiringSubmitSchema = contactSchema
+  .extend(assistedHiringRequirementsSchema.shape)
+  .extend({ budgetRange: rupeeBudgetSchema });
 
 /** An offer's roles in a query string (the offer modal's feature preview), as JSON */
 const rolesQuery = z
@@ -150,6 +153,9 @@ userRouter.post(
   audit('SUBMIT_ASSISTED_HIRING_QUOTE', 'QuoteRequest'),
   QuoteController.submitAssistedHiringQuote
 );
+// How many candidates a role usually gets (30 Nov 2026): what that form shows
+// as its level and vacancies are chosen. Public as the form, numbers only
+userRouter.get('/assisted-hiring/candidates', QuoteController.assistedHiringProfileRule);
 userRouter.use(protect);
 // The company's billing for a team member (billing.view to read, billing.manage to change)
 userRouter.use(billingAccount());

@@ -1032,6 +1032,11 @@ const SYSTEM_ROLES: SystemRoleSpec[] = [
       'external_jobs.analytics.view',
       'external_jobs.settings.view',
       'resume_insights.view',
+      // The community feed (30 Nov 2026). Reporters' emails need `resolve`.
+      'community.posts.view',
+      'community.reports.view',
+      'community.insights.view',
+      'community.settings.view',
     ],
   },
   {
@@ -1217,6 +1222,28 @@ const SYSTEM_ROLES: SystemRoleSpec[] = [
       'assisted_hiring.notes',
       'resume_insights.view',
       'resume_insights.export',
+    ],
+  },
+  {
+    // 30 Nov 2026 (docs/community-feed/PLAN.md D16)
+    name: 'Community Manager',
+    slug: 'community-manager',
+    description:
+      'Runs the public community feed: writes, schedules, publishes, edits and deletes posts, posts in bulk, manages saved publishers, handles reports and requests to remove details, and reads its insights and settings. Changing its settings, such as switching the page on or off, stays a separate grant, and only super admins can override the checks on posts that ask for money or ID.',
+    color: 'blue',
+    keys: [
+      'community.posts.view',
+      'community.posts.create',
+      'community.posts.edit',
+      'community.posts.publish',
+      'community.posts.delete',
+      'community.posts.export',
+      'community.bulk',
+      'community.publishers.manage',
+      'community.reports.view',
+      'community.reports.resolve',
+      'community.insights.view',
+      'community.settings.view',
     ],
   },
 ];

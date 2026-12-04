@@ -670,10 +670,7 @@ function MessageUnsupported({ message, outbound }: { message: WaMessage; outboun
   return (
     <div className="flex items-start gap-2">
       <MessageSquareWarning
-        className={cn(
-          'mt-0.5 h-4 w-4 shrink-0',
-          outbound ? 'text-white/80' : 'text-[var(--warning)]',
-        )}
+        className={cn('mt-0.5 h-4 w-4 shrink-0', outbound ? 'text-white/80' : 'text-warning')}
         aria-hidden="true"
       />
       <div className="min-w-0">
@@ -920,7 +917,7 @@ function MessageBubble({
                   <p
                     className={cn(
                       'mb-1 flex items-center gap-1 text-[11px] font-medium',
-                      outbound ? 'text-white/85' : 'text-[var(--error)]',
+                      outbound ? 'text-white/85' : 'text-error',
                     )}
                   >
                     <Trash2 className="h-3 w-3" aria-hidden="true" />
@@ -1016,12 +1013,7 @@ function MessageBubble({
               </div>
               {showEdits && <MessageEditHistory message={message} outbound={outbound} />}
               {message.errorTitle && (
-                <p
-                  className={cn(
-                    'mt-1 text-[11px]',
-                    outbound ? 'text-red-100' : 'text-[var(--error)]',
-                  )}
-                >
+                <p className={cn('mt-1 text-[11px]', outbound ? 'text-red-100' : 'text-error')}>
                   {message.errorTitle}
                   {/* Meta's specific reason, under the generic headline. The
                       headline alone is identical on every instance of a code, so
@@ -1175,7 +1167,7 @@ function MessageBubble({
               type="button"
               onClick={() => onRetry?.(message.text as string)}
               disabled={retrying}
-              className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-[var(--error)] hover:underline disabled:opacity-60"
+              className="text-error mt-1 inline-flex items-center gap-1 text-[11px] font-medium hover:underline disabled:opacity-60"
             >
               {retrying ? (
                 <Loader2 className="h-3 w-3 animate-spin" />
@@ -1477,7 +1469,7 @@ function ConversationRow({
             )}
             {conv.contact.isBlocked && (
               <Ban
-                className="h-3.5 w-3.5 shrink-0 text-[var(--error)]"
+                className="text-error h-3.5 w-3.5 shrink-0"
                 aria-label="Blocked contact"
                 role="img"
               />
@@ -1555,7 +1547,7 @@ function ConversationRow({
           </Tooltip>
           {conv.unreadCount > 0 && (
             <span
-              className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-emerald-600 px-1.5 text-[10px] font-bold text-white"
+              className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-emerald-700 px-1.5 text-[10px] font-bold text-white"
               aria-label={`${conv.unreadCount} unread`}
             >
               {conv.unreadCount}
@@ -4005,7 +3997,7 @@ export default function SuperAdminWhatsappInboxPage() {
             )}
             {convQuery.isError && (
               <div className="p-4 text-center">
-                <p className="text-sm text-[var(--error)]">Could not load conversations.</p>
+                <p className="text-error text-sm">Could not load conversations.</p>
                 <button
                   type="button"
                   onClick={() => convQuery.refetch()}
@@ -4814,10 +4806,8 @@ export default function SuperAdminWhatsappInboxPage() {
                   )}
                   {msgQuery.isError && (
                     <div className="flex flex-col items-center gap-2 py-6 text-center">
-                      <AlertCircle className="h-6 w-6 text-[var(--error)]" />
-                      <p className="text-sm text-[var(--error)]">
-                        Couldn’t load this conversation.
-                      </p>
+                      <AlertCircle className="text-error h-6 w-6" />
+                      <p className="text-error text-sm">Couldn’t load this conversation.</p>
                       <button
                         type="button"
                         onClick={() => msgQuery.refetch()}
@@ -5392,7 +5382,7 @@ export default function SuperAdminWhatsappInboxPage() {
                         <button
                           type="button"
                           onClick={() => setCompose({ mode: 'reply', conversationId: selected.id })}
-                          className="rounded-md bg-emerald-600 px-2.5 py-1 font-medium text-white hover:bg-emerald-700"
+                          className="rounded-md bg-emerald-700 px-2.5 py-1 font-medium text-white hover:bg-emerald-800"
                         >
                           Send template
                         </button>

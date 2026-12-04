@@ -51,6 +51,7 @@ import {
 import { JOB_MATCH_SELECT, jobFeaturesFromRow, type JobMatchRow } from '../matching/features';
 import { scoreMatch } from '../matching/score';
 import { DISMISS_REASONS, contextReason, type DismissReason } from '../matching/signals';
+import { benefitKeysFromQuery } from '../services/job-benefit-filter';
 
 const POSTED_WITHIN = new Set([1, 3, 7, 14, 30]);
 const SORTS = new Set(['match', 'newest', 'salary']);
@@ -664,6 +665,8 @@ export const searchCompaniesForYou = async (
       category: text(q.category),
       isVerified: q.isVerified === 'true',
       hasOpenJobs: q.hasOpenJobs === 'true',
+      // Benefits (28 Nov 2026, D6): companies offering any of these
+      benefits: benefitKeysFromQuery(q.benefits, { forJobs: false }),
       // The companies page: nothing found is retried, and the answer says so
       correct: true,
       authenticated: true,

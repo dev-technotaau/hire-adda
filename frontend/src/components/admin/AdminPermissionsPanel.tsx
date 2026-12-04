@@ -259,7 +259,7 @@ export default function AdminPermissionsPanel({
             <Button
               size="sm"
               variant="ghost"
-              className="text-[var(--error)]"
+              className="text-error"
               leftIcon={<ShieldOff className="h-3.5 w-3.5" />}
               onClick={() => setShowRevokeAll(true)}
             >

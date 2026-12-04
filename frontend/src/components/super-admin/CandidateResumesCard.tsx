@@ -99,7 +99,7 @@ export default function CandidateResumesCard({ userId }: { userId: string }) {
           <Loader2 className="h-4 w-4 animate-spin" /> Loading resumes…
         </div>
       ) : isError || !data ? (
-        <p className="text-sm text-[var(--error)]">The resumes couldn’t be loaded.</p>
+        <p className="text-error text-sm">The resumes couldn’t be loaded.</p>
       ) : (
         <div className="space-y-4">
           {data.files.length === 0 ? (

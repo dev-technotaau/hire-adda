@@ -8,7 +8,6 @@ import logger from '../config/logger';
 import {
   env,
   getOtpExpiryMinutes,
-  getOtpLength,
   getOtpMaxResendAttempts,
   getOtpResendCooldown,
 } from '../config/env';
@@ -16,10 +15,13 @@ import { uploadImage, uploadOptions, deleteImage, extractPublicId } from '../con
 import { revokeAllUserTokens } from './token.service';
 import { sessionService } from './session.service';
 import { checkPasswordBreach, validatePasswordStrength } from '../utils/breach-detection';
-import { hashToken, generateOtp, generateSecureToken } from '../utils/crypto';
+import { hashToken, generateSecureToken } from '../utils/crypto';
+import { issueCode, requireCode, subjectOf } from '../utils/one-time-code';
+import { recentResends } from '../utils/otp-rate-limit';
 import { emailQueue } from '../jobs/email.queue';
 import {
   verifyEmail as verifyEmailTemplate,
+  changeEmailOtp as changeEmailOtpTemplate,
   passwordResetOtp as passwordResetOtpTemplate,
   passwordReset as passwordResetLinkTemplate,
 } from '../templates/email/auth';
@@ -66,9 +68,8 @@ class SuperAdminService {
 
     const hashedPassword = await bcrypt.hash(data.password, SALT_ROUNDS);
 
-    // Generate 6-digit OTP for email verification
-    const verificationOtp = generateOtp(6);
-    const hashedOtp = hashToken(verificationOtp);
+    // A code for this email address
+    const verification = await issueCode('verify-email', data.email);
     const verificationExpires = new Date(Date.now() + 10 * 60 * 1000); // 10 minutes
 
     const admin = await prisma.user.create({
@@ -80,7 +81,7 @@ class SuperAdminService {
         mobileNumber: data.mobileNumber ?? null,
         role: Role.ADMIN,
         isEmailVerified: false,
-        emailVerificationToken: hashedOtp,
+        emailVerificationToken: verification.hash,
         emailVerificationExpires: verificationExpires,
       },
       select: {
@@ -95,7 +96,7 @@ class SuperAdminService {
 
     // Send verification email with OTP
     try {
-      const emailContent = verifyEmailTemplate(verificationOtp);
+      const emailContent = verifyEmailTemplate(verification.code, admin.id);
       await emailQueue.add('send-email', {
         to: data.email,
         subject: emailContent.subject,
@@ -300,9 +301,8 @@ class SuperAdminService {
 
     const hashedPassword = await bcrypt.hash(data.password, SALT_ROUNDS);
 
-    // Generate 6-digit OTP for email verification
-    const verificationOtp = generateOtp(6);
-    const hashedOtp = hashToken(verificationOtp);
+    // A code for this email address
+    const verification = await issueCode('verify-email', data.email);
     const verificationExpires = new Date(Date.now() + 10 * 60 * 1000); // 10 minutes
 
     const user = await prisma.user.create({
@@ -314,7 +314,7 @@ class SuperAdminService {
         mobileNumber: data.mobileNumber ?? null,
         role: data.role,
         isEmailVerified: false,
-        emailVerificationToken: hashedOtp,
+        emailVerificationToken: verification.hash,
         emailVerificationExpires: verificationExpires,
       },
       select: {
@@ -329,7 +329,7 @@ class SuperAdminService {
 
     // Send verification email with OTP
     try {
-      const emailContent = verifyEmailTemplate(verificationOtp);
+      const emailContent = verifyEmailTemplate(verification.code, user.id);
       await emailQueue.add('send-email', {
         to: data.email,
         subject: emailContent.subject,
@@ -572,17 +572,19 @@ class SuperAdminService {
       throw new AppError('Cannot reset another super admin password', 403);
     }
 
-    const otp = generateOtp(6);
-    const hashedOtp = hashToken(otp);
-    const expires = new Date(Date.now() + 10 * 60 * 1000); // 10 minutes
+    // Kept in the email code's column, but it's its own purpose: it can't
+    // confirm an email, so it can't sign anyone in
+    const { code: otp, hash } = await issueCode('staff-reset-password', userId);
+    const minutes = 10;
+    const expires = new Date(Date.now() + minutes * 60 * 1000);
 
     await prisma.user.update({
       where: { id: userId },
-      data: { emailVerificationToken: hashedOtp, emailVerificationExpires: expires },
+      data: { emailVerificationToken: hash, emailVerificationExpires: expires },
     });
 
     try {
-      const emailContent = passwordResetOtpTemplate(otp);
+      const emailContent = passwordResetOtpTemplate(otp, minutes);
       await emailQueue.add('send-email', {
         to: user.email,
         subject: emailContent.subject,
@@ -609,20 +611,20 @@ class SuperAdminService {
       throw new AppError('Cannot change another super admin password', 403);
     }
 
-    // Verify OTP
+    // First, so a password that won't do doesn't use up one of the code's tries
+    const strengthCheck = validatePasswordStrength(newPassword);
+    if (!strengthCheck.isValid) throw new AppError(strengthCheck.errors.join('. '), 400);
+
     if (!user.emailVerificationToken || !user.emailVerificationExpires) {
       throw new AppError('No verification code found. Please request a new one.', 400);
     }
-    if (user.emailVerificationExpires < new Date()) {
-      throw new AppError('Verification code has expired. Please request a new one.', 400);
-    }
-    const hashedOtp = hashToken(otp);
-    if (hashedOtp !== user.emailVerificationToken) {
-      throw new AppError('Invalid verification code', 400);
-    }
-
-    const strengthCheck = validatePasswordStrength(newPassword);
-    if (!strengthCheck.isValid) throw new AppError(strengthCheck.errors.join('. '), 400);
+    await requireCode({
+      purpose: 'staff-reset-password',
+      subject: userId,
+      code: otp,
+      stored: user.emailVerificationToken,
+      expiresAt: user.emailVerificationExpires,
+    });
 
     const hashedPassword = await bcrypt.hash(newPassword, SALT_ROUNDS);
     await prisma.user.update({
@@ -854,7 +856,7 @@ class SuperAdminService {
   private enforceResendLimits(lastSentAt: Date | null, resendCount: number): void {
     const cooldown = getOtpResendCooldown();
     const maxAttempts = getOtpMaxResendAttempts();
-    if (resendCount >= maxAttempts) {
+    if (recentResends(lastSentAt, resendCount) >= maxAttempts) {
       throw new AppError(
         'Maximum resend attempts reached. Please try again later.',
         429,
@@ -911,14 +913,16 @@ class SuperAdminService {
     const existing = await prisma.user.findUnique({ where: { email: newEmail } });
     if (existing) throw new AppError('Email already in use', 400);
 
-    const otp = generateOtp(getOtpLength());
-    const hashedOtp = hashToken(otp);
+    // A code for this account and this new address. To the NEW address, the
+    // code alone: until 30 Nov 2026 the email's button signed whoever opened it
+    // in as this admin, even at a mistyped address
+    const { code, hash } = await issueCode('change-email', subjectOf(targetUserId, newEmail));
 
     await prisma.user.update({
       where: { id: targetUserId },
       data: {
         pendingEmail: newEmail,
-        emailVerificationToken: hashedOtp,
+        emailVerificationToken: hash,
         emailVerificationExpires: new Date(Date.now() + getOtpExpiryMinutes() * 60 * 1000),
         emailOtpResendCount: 0,
         emailOtpLastSentAt: new Date(),
@@ -926,7 +930,7 @@ class SuperAdminService {
     });
 
     try {
-      const emailContent = verifyEmailTemplate(otp);
+      const emailContent = changeEmailOtpTemplate(code);
       await emailQueue.add('send-email', {
         to: newEmail,
         subject: emailContent.subject,
@@ -956,13 +960,13 @@ class SuperAdminService {
     const user = await this.verifyTargetIsAdmin(targetUserId);
     if (!user.pendingEmail) throw new AppError('No pending email change', 400);
 
-    const hashedOtp = hashToken(otp);
-    if (user.emailVerificationToken !== hashedOtp) {
-      throw new AppError('Invalid verification code', 400);
-    }
-    if (!user.emailVerificationExpires || user.emailVerificationExpires < new Date()) {
-      throw new AppError('Verification code has expired', 400);
-    }
+    await requireCode({
+      purpose: 'change-email',
+      subject: subjectOf(targetUserId, user.pendingEmail),
+      code: otp,
+      stored: user.emailVerificationToken,
+      expiresAt: user.emailVerificationExpires,
+    });
 
     const oldEmail = user.email;
 
@@ -1027,21 +1031,23 @@ class SuperAdminService {
 
     this.enforceResendLimits(user.emailOtpLastSentAt, user.emailOtpResendCount);
 
-    const otp = generateOtp(getOtpLength());
-    const hashedOtp = hashToken(otp);
+    const { code, hash } = await issueCode(
+      'change-email',
+      subjectOf(targetUserId, user.pendingEmail)
+    );
 
     await prisma.user.update({
       where: { id: targetUserId },
       data: {
-        emailVerificationToken: hashedOtp,
+        emailVerificationToken: hash,
         emailVerificationExpires: new Date(Date.now() + getOtpExpiryMinutes() * 60 * 1000),
-        emailOtpResendCount: user.emailOtpResendCount + 1,
+        emailOtpResendCount: recentResends(user.emailOtpLastSentAt, user.emailOtpResendCount) + 1,
         emailOtpLastSentAt: new Date(),
       },
     });
 
     try {
-      const emailContent = verifyEmailTemplate(otp);
+      const emailContent = changeEmailOtpTemplate(code);
       await emailQueue.add('send-email', {
         to: user.pendingEmail,
         subject: emailContent.subject,
@@ -1081,14 +1087,17 @@ class SuperAdminService {
     });
     if (existing) throw new AppError('Mobile number already in use', 409);
 
-    const otp = generateOtp(getOtpLength());
-    const hashedOtp = hashToken(otp);
+    // A code for this account and this new number
+    const { code: otp, hash } = await issueCode(
+      'change-mobile',
+      subjectOf(targetUserId, data.mobileNumber)
+    );
 
     await prisma.user.update({
       where: { id: targetUserId },
       data: {
         pendingMobileNumber: data.mobileNumber,
-        mobileVerificationToken: hashedOtp,
+        mobileVerificationToken: hash,
         mobileVerificationExpires: new Date(Date.now() + getOtpExpiryMinutes() * 60 * 1000),
         mobileOtpResendCount: 0,
         mobileOtpLastSentAt: new Date(),
@@ -1127,13 +1136,13 @@ class SuperAdminService {
     const user = await this.verifyTargetIsAdmin(targetUserId);
     if (!user.pendingMobileNumber) throw new AppError('No pending mobile number change', 400);
 
-    const hashedOtp = hashToken(otp);
-    if (user.mobileVerificationToken !== hashedOtp) {
-      throw new AppError('Invalid verification code', 400);
-    }
-    if (!user.mobileVerificationExpires || user.mobileVerificationExpires < new Date()) {
-      throw new AppError('Verification code has expired', 400);
-    }
+    await requireCode({
+      purpose: 'change-mobile',
+      subject: subjectOf(targetUserId, user.pendingMobileNumber),
+      code: otp,
+      stored: user.mobileVerificationToken,
+      expiresAt: user.mobileVerificationExpires,
+    });
 
     const hasSeparateWhatsapp = !!user.whatsappNumber;
 
@@ -1188,15 +1197,18 @@ class SuperAdminService {
 
     this.enforceResendLimits(user.mobileOtpLastSentAt, user.mobileOtpResendCount);
 
-    const otp = generateOtp(getOtpLength());
-    const hashedOtp = hashToken(otp);
+    const { code: otp, hash } = await issueCode(
+      'change-mobile',
+      subjectOf(targetUserId, user.pendingMobileNumber)
+    );
 
     await prisma.user.update({
       where: { id: targetUserId },
       data: {
-        mobileVerificationToken: hashedOtp,
+        mobileVerificationToken: hash,
         mobileVerificationExpires: new Date(Date.now() + getOtpExpiryMinutes() * 60 * 1000),
-        mobileOtpResendCount: user.mobileOtpResendCount + 1,
+        mobileOtpResendCount:
+          recentResends(user.mobileOtpLastSentAt, user.mobileOtpResendCount) + 1,
         mobileOtpLastSentAt: new Date(),
       },
     });
@@ -1297,8 +1309,10 @@ class SuperAdminService {
 
     this.enforceResendLimits(user.whatsappOtpLastSentAt, user.whatsappOtpResendCount);
 
-    const otp = generateOtp(getOtpLength());
-    const hashedOtp = hashToken(otp);
+    const { code: otp, hash } = await issueCode(
+      'verify-whatsapp',
+      subjectOf(targetUserId, targetNumber)
+    );
     const expiryMinutes = getOtpExpiryMinutes();
 
     await redis.set(
@@ -1311,9 +1325,10 @@ class SuperAdminService {
     await prisma.user.update({
       where: { id: targetUserId },
       data: {
-        whatsappVerificationToken: hashedOtp,
+        whatsappVerificationToken: hash,
         whatsappVerificationExpires: new Date(Date.now() + expiryMinutes * 60 * 1000),
-        whatsappOtpResendCount: user.whatsappOtpResendCount + 1,
+        whatsappOtpResendCount:
+          recentResends(user.whatsappOtpLastSentAt, user.whatsappOtpResendCount) + 1,
         whatsappOtpLastSentAt: new Date(),
       },
     });
@@ -1372,8 +1387,10 @@ class SuperAdminService {
       }
     }
 
-    const otp = generateOtp(getOtpLength());
-    const hashedOtp = hashToken(otp);
+    const { code: otp, hash } = await issueCode(
+      'verify-whatsapp',
+      subjectOf(targetUserId, targetNumber)
+    );
     const expiryMinutes = getOtpExpiryMinutes();
 
     await redis.set(
@@ -1386,9 +1403,10 @@ class SuperAdminService {
     await prisma.user.update({
       where: { id: targetUserId },
       data: {
-        whatsappVerificationToken: hashedOtp,
+        whatsappVerificationToken: hash,
         whatsappVerificationExpires: new Date(Date.now() + expiryMinutes * 60 * 1000),
-        whatsappOtpResendCount: user.whatsappOtpResendCount + 1,
+        whatsappOtpResendCount:
+          recentResends(user.whatsappOtpLastSentAt, user.whatsappOtpResendCount) + 1,
         whatsappOtpLastSentAt: new Date(),
       },
     });
@@ -1428,22 +1446,23 @@ class SuperAdminService {
   async confirmAdminWhatsappOtp(targetUserId: string, otp: string, superAdminId: string) {
     const user = await this.verifyTargetIsAdmin(targetUserId);
 
-    const hashedOtp = hashToken(otp);
-    if (user.whatsappVerificationToken !== hashedOtp) {
-      throw new AppError('Invalid or expired OTP', 400);
-    }
-    if (!user.whatsappVerificationExpires || user.whatsappVerificationExpires < new Date()) {
-      throw new AppError('Verification code has expired', 400);
-    }
-
+    // The number the code went to (kept as it was sent). Without it, nothing
+    // says which number the code proves, so it proves none
     const pendingKey = `whatsapp:pending:${targetUserId}`;
     const pendingData = await redis.get(pendingKey);
-    let whatsappNumber: string | null = null;
-    if (pendingData) {
-      const parsed = JSON.parse(pendingData) as { number: string | null; targetNumber: string };
-      whatsappNumber = parsed.number ?? (user.mobileNumber ? null : parsed.targetNumber);
-      await redis.del(pendingKey);
+    if (!pendingData) {
+      throw new AppError('This code has expired. Send a new one.', 400, 'CODE_EXPIRED');
     }
+    const pending = JSON.parse(pendingData) as { number: string | null; targetNumber: string };
+    await requireCode({
+      purpose: 'verify-whatsapp',
+      subject: subjectOf(targetUserId, pending.targetNumber),
+      code: otp,
+      stored: user.whatsappVerificationToken,
+      expiresAt: user.whatsappVerificationExpires,
+    });
+    const whatsappNumber = pending.number ?? (user.mobileNumber ? null : pending.targetNumber);
+    await redis.del(pendingKey);
 
     await prisma.user.update({
       where: { id: targetUserId },
@@ -1515,13 +1534,14 @@ class SuperAdminService {
     const expiryMinutes = getOtpExpiryMinutes();
     await redis.set(`admin:pw:pending:${targetUserId}`, hashedPassword, 'EX', expiryMinutes * 60);
 
-    const otp = generateOtp(getOtpLength());
-    const hashedOtp = hashToken(otp);
+    // Kept in the email code's column, but it's its own purpose: it can't
+    // confirm an email, so it can't sign anyone in as this admin
+    const { code: otp, hash } = await issueCode('admin-password', targetUserId);
 
     await prisma.user.update({
       where: { id: targetUserId },
       data: {
-        emailVerificationToken: hashedOtp,
+        emailVerificationToken: hash,
         emailVerificationExpires: new Date(Date.now() + expiryMinutes * 60 * 1000),
         emailOtpResendCount: 0,
         emailOtpLastSentAt: new Date(),
@@ -1529,7 +1549,7 @@ class SuperAdminService {
     });
 
     try {
-      const emailContent = passwordResetOtpTemplate(otp);
+      const emailContent = passwordResetOtpTemplate(otp, expiryMinutes);
       await emailQueue.add('send-email', {
         to: user.email,
         subject: emailContent.subject,
@@ -1560,13 +1580,13 @@ class SuperAdminService {
     if (!user.emailVerificationToken || !user.emailVerificationExpires) {
       throw new AppError('No verification code found. Please request a new one.', 400);
     }
-    if (user.emailVerificationExpires < new Date()) {
-      throw new AppError('Verification code has expired. Please request a new one.', 400);
-    }
-    const hashedOtp = hashToken(otp);
-    if (hashedOtp !== user.emailVerificationToken) {
-      throw new AppError('Invalid verification code', 400);
-    }
+    await requireCode({
+      purpose: 'admin-password',
+      subject: targetUserId,
+      code: otp,
+      stored: user.emailVerificationToken,
+      expiresAt: user.emailVerificationExpires,
+    });
 
     // Retrieve pending password from Redis
     const pendingKey = `admin:pw:pending:${targetUserId}`;
@@ -1615,21 +1635,23 @@ class SuperAdminService {
 
     this.enforceResendLimits(user.emailOtpLastSentAt, user.emailOtpResendCount);
 
-    const otp = generateOtp(getOtpLength());
-    const hashedOtp = hashToken(otp);
+    const { code: otp, hash } = await issueCode('admin-password', targetUserId);
+    const expiryMinutes = getOtpExpiryMinutes();
+    // The new password lasts as long as the new code
+    await redis.expire(pendingKey, expiryMinutes * 60);
 
     await prisma.user.update({
       where: { id: targetUserId },
       data: {
-        emailVerificationToken: hashedOtp,
-        emailVerificationExpires: new Date(Date.now() + getOtpExpiryMinutes() * 60 * 1000),
-        emailOtpResendCount: user.emailOtpResendCount + 1,
+        emailVerificationToken: hash,
+        emailVerificationExpires: new Date(Date.now() + expiryMinutes * 60 * 1000),
+        emailOtpResendCount: recentResends(user.emailOtpLastSentAt, user.emailOtpResendCount) + 1,
         emailOtpLastSentAt: new Date(),
       },
     });
 
     try {
-      const emailContent = passwordResetOtpTemplate(otp);
+      const emailContent = passwordResetOtpTemplate(otp, expiryMinutes);
       await emailQueue.add('send-email', {
         to: user.email,
         subject: emailContent.subject,

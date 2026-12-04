@@ -2,9 +2,9 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
-import Link from 'next/link';
-import { ArrowLeft, Save } from 'lucide-react';
+import { Save, TicketPercent } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import PageHeader from '@/components/layout/PageHeader';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Select from '@/components/ui/Select';
@@ -196,7 +196,7 @@ export default function EditCouponPage() {
         requiredRole={['ADMIN', 'SUPER_ADMIN']}
         requiredPermission="billing.coupons.edit"
       >
-        <div className="mx-auto max-w-5xl space-y-4 px-4 py-8">
+        <div className="space-y-6">
           <Card padding="lg">
             <p className="text-sm text-red-600">Coupon not found.</p>
           </Card>
@@ -210,13 +210,13 @@ export default function EditCouponPage() {
       requiredRole={['ADMIN', 'SUPER_ADMIN']}
       requiredPermission="billing.coupons.edit"
     >
-      <div className="mx-auto max-w-3xl space-y-6 px-4 py-8 sm:px-6">
+      <div className="space-y-6">
         <BillingNav active="coupons" />
         <LockBanner lock={lock} entityLabel="coupon" />
         {/* One focus handler claims the exclusive edit hold for the whole
             form — cheaper and less error-prone than threading claimEdit()
             through every field's onChange. */}
-        <div onFocusCapture={() => claimEdit()}>
+        <div className="space-y-6" onFocusCapture={() => claimEdit()}>
           {staleConflict && (
             <StaleWriteNotice
               entityLabel="coupon"
@@ -225,21 +225,21 @@ export default function EditCouponPage() {
             />
           )}
 
-          <Link
-            href={`/super-admin/billing/coupons/${id}`}
-            className="inline-flex items-center gap-1.5 text-sm text-[var(--text-secondary)] hover:text-[var(--text)]"
-          >
-            <ArrowLeft size={14} /> Coupon detail
-          </Link>
-
-          <header>
-            <h1 className="text-2xl font-bold text-[var(--text)] sm:text-3xl">
-              Edit <code className="font-mono">{coupon.code}</code>
-            </h1>
-            <p className="mt-1 text-sm text-[var(--text-secondary)]">
-              Code, type, and creator are immutable. Edit values, status, dates, and rules below.
-            </p>
-          </header>
+          <PageHeader
+            variant="admin"
+            icon={TicketPercent}
+            back={{ href: `/super-admin/billing/coupons/${id}`, label: 'Coupon detail' }}
+            title={
+              <>
+                Edit <code className="font-mono">{coupon.code}</code>
+              </>
+            }
+            description={
+              <>
+                Code, type, and creator are immutable. Edit values, status, dates, and rules below.
+              </>
+            }
+          />
 
           <Card padding="lg">
             <div className="space-y-5">

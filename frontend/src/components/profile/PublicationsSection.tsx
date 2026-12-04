@@ -76,7 +76,7 @@ export default function PublicationsSection({ form, updateField }: ProfileSectio
                   <Tooltip content="Remove this publication">
                     <button
                       onClick={() => removePublication(i)}
-                      className="cursor-pointer text-[var(--error)] hover:text-[var(--error-dark)]"
+                      className="text-error cursor-pointer hover:text-[var(--error-dark)]"
                     >
                       <Trash2 className="h-4 w-4" />
                     </button>
@@ -152,7 +152,7 @@ export default function PublicationsSection({ form, updateField }: ProfileSectio
                   <Tooltip content="Remove this patent">
                     <button
                       onClick={() => removePatent(i)}
-                      className="cursor-pointer text-[var(--error)] hover:text-[var(--error-dark)]"
+                      className="text-error cursor-pointer hover:text-[var(--error-dark)]"
                     >
                       <Trash2 className="h-4 w-4" />
                     </button>

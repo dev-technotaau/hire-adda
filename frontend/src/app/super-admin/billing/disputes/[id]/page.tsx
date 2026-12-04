@@ -3,8 +3,9 @@
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
-import { ArrowLeft, ShieldAlert, Calendar, AlertTriangle } from 'lucide-react';
+import { Calendar, AlertTriangle, Gavel } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import PageHeader from '@/components/layout/PageHeader';
 import Card from '@/components/ui/Card';
 import Spinner from '@/components/ui/Spinner';
 import BillingNav from '@/components/super-admin/billing/BillingNav';
@@ -85,7 +86,7 @@ export default function SuperAdminDisputeDetailPage() {
         requiredRole={['ADMIN', 'SUPER_ADMIN']}
         requiredPermission="billing.disputes.view"
       >
-        <div className="mx-auto max-w-5xl space-y-4 px-4 py-8">
+        <div className="space-y-6">
           <BillingNav active="disputes" />
           <Card padding="lg">
             <p className="text-sm text-red-600">{error ?? 'Dispute not found.'}</p>
@@ -111,33 +112,28 @@ export default function SuperAdminDisputeDetailPage() {
       requiredRole={['ADMIN', 'SUPER_ADMIN']}
       requiredPermission="billing.disputes.view"
     >
-      <div className="mx-auto max-w-5xl space-y-6 px-4 py-8 sm:px-6">
+      <div className="space-y-6">
         <BillingNav active="disputes" />
 
-        <Link
-          href={listHref}
-          className="inline-flex items-center gap-1.5 text-sm text-[var(--text-secondary)] hover:text-[var(--text)]"
-        >
-          <ArrowLeft size={14} /> All disputes
-        </Link>
-
-        <header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-          <div>
-            <div className="flex items-center gap-3">
-              <h1 className="text-2xl font-bold text-[var(--text)] sm:text-3xl">
-                <ShieldAlert className="mr-2 inline" size={24} />
-                Dispute {data.razorpayDisputeId.slice(-12)}
-              </h1>
+        <PageHeader
+          variant="admin"
+          icon={Gavel}
+          back={{ href: '/super-admin/billing/disputes', label: 'All disputes' }}
+          title={<>Dispute {data.razorpayDisputeId.slice(-12)}</>}
+          badge={
+            <>
               <StatusBadge status={data.status} pretty />
-            </div>
-            <p className="mt-1 text-sm text-[var(--text-secondary)]">
+            </>
+          }
+          description={
+            <>
               Opened {new Date(data.createdAt).toLocaleString('en-IN')}
               {data.dueByAt
                 ? ` · Respond by ${new Date(data.dueByAt).toLocaleDateString('en-IN', { dateStyle: 'long' })}`
                 : ''}
-            </p>
-          </div>
-        </header>
+            </>
+          }
+        />
 
         {dueDays !== null && dueDays >= 0 && data.status === 'OPEN' ? (
           <div

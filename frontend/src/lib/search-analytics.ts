@@ -136,6 +136,8 @@ const NOT_A_FILTER = new Set([
   'q',
   'keyword',
   'location',
+  // The picked places' ids: the place is reported as `location`'s entries
+  'place',
   'page',
   'limit',
   'cursor',

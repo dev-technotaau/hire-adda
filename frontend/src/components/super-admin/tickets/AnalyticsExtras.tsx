@@ -211,7 +211,7 @@ export default function AnalyticsExtras({
                   cellClassName: (c) =>
                     cn(
                       'py-2 text-right font-medium',
-                      (c.rate ?? 0) < 60 ? 'text-[var(--error)]' : 'text-[var(--text)]',
+                      (c.rate ?? 0) < 60 ? 'text-error' : 'text-[var(--text)]',
                     ),
                   cell: (c) => pct(c.rate),
                 },
@@ -310,10 +310,10 @@ export default function AnalyticsExtras({
                 f.satisfaction === 'SATISFIED' ? Smile : f.satisfaction === 'NEUTRAL' ? Meh : Frown;
               const tone =
                 f.satisfaction === 'SATISFIED'
-                  ? 'text-[var(--success)]'
+                  ? 'text-success'
                   : f.satisfaction === 'NEUTRAL'
-                    ? 'text-[var(--warning)]'
-                    : 'text-[var(--error)]';
+                    ? 'text-warning'
+                    : 'text-error';
               return (
                 <li key={f.id} className="flex items-start gap-3 py-3">
                   <Icon

@@ -14,7 +14,7 @@ export default function MaskedAadhaarNote({ className }: { className?: string })
         className,
       )}
     >
-      <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-[var(--info)]" />
+      <ShieldAlert className="text-info mt-0.5 h-4 w-4 shrink-0" />
       <div className="min-w-0">
         <p className="font-medium text-[var(--text)]">{MASKED_AADHAAR_GUIDANCE.title}</p>
         <p className="mt-0.5">{MASKED_AADHAAR_GUIDANCE.body}</p>

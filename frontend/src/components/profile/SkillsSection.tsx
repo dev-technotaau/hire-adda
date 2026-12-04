@@ -191,7 +191,7 @@ export default function SkillsSection({ form, updateField }: ProfileSectionProps
                 <Tooltip content="Remove this skill">
                   <button
                     onClick={() => removeSkillWithProficiency(i)}
-                    className={`cursor-pointer text-[var(--error)] hover:text-[var(--error-dark)] ${i === 0 ? 'mt-6' : ''}`}
+                    className={`text-error cursor-pointer hover:text-[var(--error-dark)] ${i === 0 ? 'mt-6' : ''}`}
                   >
                     <Trash2 className="h-4 w-4" />
                   </button>
@@ -268,7 +268,7 @@ export default function SkillsSection({ form, updateField }: ProfileSectionProps
                 <Tooltip content="Remove this IT skill">
                   <button
                     onClick={() => removeITSkill(i)}
-                    className={`cursor-pointer text-[var(--error)] hover:text-[var(--error-dark)] ${i === 0 ? 'mt-6' : ''}`}
+                    className={`text-error cursor-pointer hover:text-[var(--error-dark)] ${i === 0 ? 'mt-6' : ''}`}
                   >
                     <Trash2 className="h-4 w-4" />
                   </button>

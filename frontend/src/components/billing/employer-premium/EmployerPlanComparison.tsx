@@ -108,7 +108,7 @@ function ComparisonTable({ table, withCta }: { table: PlanComparisonTable; withC
         ))}
       </div>
 
-      <div className="mt-8 hidden overflow-x-auto rounded-2xl border border-[var(--border)] shadow-sm sm:block">
+      <div className="relative mt-8 hidden overflow-x-auto rounded-2xl border border-[var(--border)] shadow-sm sm:block">
         <table className="w-full min-w-[520px] table-fixed border-collapse text-left">
           <caption className="sr-only">{table.title}</caption>
           <colgroup>

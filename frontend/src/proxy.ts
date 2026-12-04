@@ -228,7 +228,8 @@ function nextWithCsp(framable = false): NextResponse {
     // Notification sounds (e.g. the WhatsApp inbox inbound beep) are short
     // base64 `data:` audio URIs; without an explicit media-src they fall back to
     // default-src 'self' and get blocked. blob: covers any object-URL media.
-    "media-src 'self' data: blob:",
+    // The storage address: videos and audio in community posts (30 Nov 2026).
+    "media-src 'self' data: blob: https://assets.hireadda.in",
     [
       `connect-src 'self' ${apiUrl} ${wsUrl}`,
       // Direct-to-storage WhatsApp attachment uploads (signed PUT), when set
@@ -348,6 +349,9 @@ const publicPaths = [
   '/security',
   // Legal & Docs: every policy and docs page in one place
   '/legal',
+  // The community feed, with no sign-in (posts' own pages are public like any other)
+  '/community',
+  '/community-guidelines',
   // Enterprise "Contact Sales" page — sits under /billing/* but is
   // intentionally guest-accessible (B2B lead capture). The page itself
   // renders DashboardLayout for logged-in users and PublicLayout for

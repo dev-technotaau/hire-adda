@@ -249,7 +249,7 @@ export default function UnlockContactButton({
       </Button>
       <p className="mt-1.5 text-center text-xs text-[var(--text-muted)]">{cost}</p>
       {error && (
-        <p className="mt-2 text-xs text-[var(--error)]" role="alert">
+        <p className="text-error mt-2 text-xs" role="alert">
           {error}
         </p>
       )}

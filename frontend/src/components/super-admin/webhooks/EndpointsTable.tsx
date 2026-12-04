@@ -152,7 +152,7 @@ export default function EndpointsTable() {
       cell: (r) =>
         r.failureCount > 0 ? (
           <Tooltip content={r.lastError ?? ''} inline>
-            <span className="text-[var(--error)]">{r.failureCount}</span>
+            <span className="text-error">{r.failureCount}</span>
           </Tooltip>
         ) : (
           '0'
@@ -165,11 +165,9 @@ export default function EndpointsTable() {
         `${r.last24h.succeeded} delivered, ${r.last24h.failed} failed, ${r.last24h.waiting} waiting`,
       cell: (r) => (
         <span className="text-xs whitespace-nowrap">
-          <span className="text-[var(--success)]">{r.last24h.succeeded} ok</span>
+          <span className="text-success">{r.last24h.succeeded} ok</span>
           {' · '}
-          <span className={r.last24h.failed ? 'text-[var(--error)]' : ''}>
-            {r.last24h.failed} failed
-          </span>
+          <span className={r.last24h.failed ? 'text-error' : ''}>{r.last24h.failed} failed</span>
           {r.last24h.waiting > 0 && ` · ${r.last24h.waiting} waiting`}
         </span>
       ),
@@ -239,7 +237,7 @@ export default function EndpointsTable() {
                   void enable(r);
                 }}
               >
-                <Power className="h-4 w-4 text-[var(--success)]" />
+                <Power className="text-success h-4 w-4" />
               </Button>
             ) : (
               <Button
@@ -251,7 +249,7 @@ export default function EndpointsTable() {
                   setDisabling(r);
                 }}
               >
-                <PowerOff className="h-4 w-4 text-[var(--error)]" />
+                <PowerOff className="text-error h-4 w-4" />
               </Button>
             ))}
         </span>
@@ -325,7 +323,7 @@ export default function EndpointsTable() {
             </tr>
           ) : query.isError ? (
             <tr>
-              <td colSpan={colSpan} className="px-4 py-10 text-center text-[var(--error)]">
+              <td colSpan={colSpan} className="text-error px-4 py-10 text-center">
                 The webhook URLs couldn’t be loaded.
               </td>
             </tr>

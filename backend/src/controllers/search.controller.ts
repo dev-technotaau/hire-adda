@@ -2,6 +2,7 @@ import type { Request, Response, NextFunction } from 'express';
 import { searchService } from '../services/search.service';
 import { AppError } from '../middleware/error';
 import { ELASTIC_INDICES } from '../constants';
+import { placeLabels as labelsOfPlaces } from '../services/places/resolve';
 
 /**
  * Whether the caller may have suggestions made from candidates' profiles:
@@ -179,6 +180,60 @@ export const suggestLocations = async (
     const results = await searchService.suggestLocations(q, limit);
 
     res.status(200).json({ status: 'success', data: { suggestions: results } });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * The place search's suggestions (services/places): states, districts,
+ * cities, neighbourhoods, regions, India, Remote, pincodes and areas
+ * matching what's typed, each with what it holds in the search the box is
+ * for. Candidates are counted for employers and staff only.
+ * GET /api/v1/search/suggest/places?q=maha&scope=jobs&limit=10
+ */
+export const suggestPlaces = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const q = String(req.query.q ?? '');
+    const asked = String(req.query.scope ?? 'jobs');
+    const scope =
+      asked === 'candidates'
+        ? seesCandidates(req)
+          ? 'candidates'
+          : 'any'
+        : asked === 'companies' || asked === 'any'
+          ? asked
+          : 'jobs';
+    const limit = Number(req.query.limit) || 10;
+    const suggestions = await searchService.suggestPlaces(q, {
+      scope: scope as 'jobs' | 'candidates' | 'companies' | 'any',
+      limit,
+    });
+    res.status(200).json({ status: 'success', data: { suggestions } });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Picked places' names, for a location box opened from a link that names them by id
+ * GET /api/v1/search/places?ids=in.maharashtra|in.maharashtra.pune
+ */
+export const placeLabels = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const ids = String(req.query.ids ?? '')
+      .split('|')
+      .map((id) => id.trim())
+      .filter(Boolean);
+    res.status(200).json({ status: 'success', data: { places: labelsOfPlaces(ids) } });
   } catch (error) {
     next(error);
   }

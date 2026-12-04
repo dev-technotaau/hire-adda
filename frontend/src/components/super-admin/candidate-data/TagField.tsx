@@ -73,7 +73,7 @@ export default function TagField({
             <button
               type="button"
               onClick={() => onChange(value.filter((x) => x !== v))}
-              className="rounded text-[var(--text-muted)] hover:text-[var(--text)]"
+              className="tap-area rounded text-[var(--text-muted)] hover:text-[var(--text)]"
               aria-label={`Remove ${v}`}
             >
               <X className="h-3 w-3" />

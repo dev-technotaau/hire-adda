@@ -23,7 +23,7 @@ export default function UnmatchedSearchesCard() {
       header={
         <InsightHeader
           icon={SearchX}
-          iconClassName="text-[var(--error)]"
+          iconClassName="text-error"
           title="Searches That Found Nothing"
           aside={`Last ${data?.days ?? 7} days`}
         />

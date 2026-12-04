@@ -19,8 +19,9 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, ArrowRight, Coins, Receipt, ShoppingBag } from 'lucide-react';
+import { ArrowRight, Coins, Receipt, ShoppingBag } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import BackLink from '@/components/layout/BackLink';
 import { useBillingAccess } from '@/hooks/use-billing-access';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
@@ -107,7 +108,7 @@ export default function PlanCategoryPage() {
   if (!category) {
     return (
       <DashboardLayout>
-        <div className="mx-auto max-w-3xl px-4 py-10">
+        <div className="space-y-6">
           <Card padding="lg" className="text-center">
             <h1 className="text-lg font-semibold text-[var(--text)]">Unknown plan category</h1>
             <p className="mt-1 text-sm text-[var(--text-muted)]">
@@ -135,9 +136,9 @@ export default function PlanCategoryPage() {
   if (isError) {
     return (
       <DashboardLayout>
-        <div className="mx-auto max-w-3xl px-4 py-10">
+        <div className="space-y-6">
           <Card padding="lg">
-            <p className="text-[var(--error)]">
+            <p className="text-error">
               {(error as Error)?.message ?? 'Failed to load your plans.'}
             </p>
             <Button variant="outline" className="mt-3" onClick={() => void refetch()}>
@@ -179,13 +180,8 @@ export default function PlanCategoryPage() {
     <DashboardLayout>
       {/* Conversion tracking: the checkout funnel's first step */}
       <FunnelStepMarker funnel="checkout" step="plans" index={0} />
-      <div className="mx-auto max-w-5xl space-y-6 px-4 py-10">
-        <Link
-          href={ROUTES.BILLING.MY_PLANS}
-          className="text-primary inline-flex items-center gap-2 text-sm"
-        >
-          <ArrowLeft className="h-4 w-4" /> Back to my plans
-        </Link>
+      <div className="space-y-6">
+        <BackLink href={ROUTES.BILLING.MY_PLANS} label="Back to my plans" />
 
         <PlanBreadcrumb
           trail={[
@@ -204,7 +200,7 @@ export default function PlanCategoryPage() {
               className={`absolute inset-x-0 top-0 h-1 ${anyActive ? 'bg-primary' : theme.bar}`}
             />
           </div>
-          <div className="space-y-5 p-6">
+          <div className="space-y-5 p-5 sm:p-6">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <p className="text-xs font-semibold tracking-wider text-[var(--text-muted)] uppercase">
@@ -359,7 +355,7 @@ export default function PlanCategoryPage() {
             <h2 className="text-lg font-semibold text-[var(--text)]">
               Also in {categoryLabel(category)}
             </h2>
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
               {otherPlans.map((plan) => (
                 <Panel key={plan.code} className="flex flex-col justify-between gap-3 p-5">
                   <div>

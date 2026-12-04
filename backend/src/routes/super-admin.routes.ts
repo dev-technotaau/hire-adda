@@ -321,7 +321,8 @@ router.get(
   profileEditorController.getCandidateProfile
 );
 // The anonymous profile, set by staff for a candidate (STAGE-FEATURES §9.2):
-// the plan isn't needed; staff always see everything either way
+// the plan isn't needed, but it's never turned on for a fresher (EP4). Staff
+// always see everything either way
 router.get(
   '/users/:id/candidate-anonymous',
   requirePermission('users.candidates.profile.edit'),

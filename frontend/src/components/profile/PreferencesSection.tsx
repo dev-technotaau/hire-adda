@@ -20,6 +20,7 @@ import { VISA_STATUS_OPTIONS } from '@/constants/suggestions';
 import { visaStatusOptionsFor, workPermitSuggestionsFor } from '@/constants/profile-suggestions';
 import type { ProfileSectionProps } from './types';
 import type { UpdateCandidateRequest } from '@/types/candidate';
+import PreferredBenefitsPicker from '@/components/benefits/PreferredBenefitsPicker';
 
 function toSelectOptions(labels: Record<string, string>): SelectOption[] {
   return Object.entries(labels).map(([value, label]) => ({ value, label }));
@@ -225,6 +226,21 @@ export default function PreferencesSection({
             />
             <span className="text-sm text-[var(--text)]">Willing to Relocate</span>
           </label>
+
+          {/* The benefits that matter to them (28 Nov 2026, D12) */}
+          <div className="border-t border-[var(--border)] pt-4">
+            <h3 className="text-sm font-semibold text-[var(--text)]">
+              Benefits that matter to you
+            </h3>
+            <p className="mt-1 mb-3 text-xs text-[var(--text-muted)]">
+              Pick up to 10. Jobs that offer them say so (“3 of your benefits”), and the job search
+              can show only those.
+            </p>
+            <PreferredBenefitsPicker
+              value={form.preferredBenefits || []}
+              onChange={(keys) => updateField('preferredBenefits', keys)}
+            />
+          </div>
         </div>
       </Card>
 

@@ -22,6 +22,8 @@ export type NeedsAttentionKey =
   | 'assistedHiring'
   | 'reviews'
   | 'reviewReports'
+  | 'communityReports'
+  | 'communitySchedule'
   | 'disputes'
   | 'fraudFlags'
   | 'failedWebhooks';
@@ -96,6 +98,22 @@ export const NEEDS_ATTENTION_QUEUES: Array<{
     label: 'Reported reviews',
     permission: 'reviews.reports.view',
     count: () => prisma.companyReviewReport.count({ where: { resolved: false } }),
+  },
+  {
+    key: 'communityReports',
+    // Some ask for a number or email to be taken down
+    label: 'Community post reports',
+    permission: 'community.reports.view',
+    count: () => prisma.communityReport.count({ where: { status: 'OPEN' } }),
+  },
+  {
+    key: 'communitySchedule',
+    label: 'Community posts that didn’t go out',
+    permission: 'community.posts.view',
+    count: () =>
+      prisma.communityPost.count({
+        where: { status: 'SCHEDULED', scheduleProblem: { not: null } },
+      }),
   },
   {
     key: 'disputes',

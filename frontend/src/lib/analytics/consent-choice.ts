@@ -14,6 +14,9 @@ export const CONSENT_COOKIE = 'ha_cookie_consent';
  * to the policy (a new analytics or advertising service, new sharing):
  * anyone who allowed something under an older one is asked again, and until
  * they answer nothing optional loads. A refusal stands, whatever changed.
+ *
+ * A change that adds nothing optional moves only the page's date: on 1 Dec
+ * 2026 it added what the Community Feed needs to work.
  */
 export const CONSENT_VERSION = '2026-11-13';
 

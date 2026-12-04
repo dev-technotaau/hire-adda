@@ -363,9 +363,7 @@ export default function GstRecheckPanel() {
           {isLoading ? (
             <Skeleton variant="rect" height={120} />
           ) : isError ? (
-            <p className="text-sm text-[var(--error)]">
-              The re-check list couldn&apos;t be loaded.
-            </p>
+            <p className="text-error text-sm">The re-check list couldn&apos;t be loaded.</p>
           ) : items.length === 0 ? (
             <p className="text-sm text-[var(--text-muted)]">
               Nothing to look at: every verified company&apos;s GSTIN was checked recently.

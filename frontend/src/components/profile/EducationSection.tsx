@@ -134,7 +134,7 @@ export default function EducationSection({ form, updateField }: ProfileSectionPr
                 <Tooltip content="Remove this education entry">
                   <button
                     onClick={() => removeEducation(i)}
-                    className="cursor-pointer text-[var(--error)] hover:text-[var(--error-dark)]"
+                    className="text-error cursor-pointer hover:text-[var(--error-dark)]"
                   >
                     <Trash2 className="h-4 w-4" />
                   </button>

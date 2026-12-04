@@ -68,7 +68,7 @@ export default function SidebarSignupCard({
         <ul className="mt-4 space-y-2">
           {copy.perks.map((perk) => (
             <li key={perk} className="flex items-center gap-2 text-sm text-[var(--text-secondary)]">
-              <CheckCircle2 className="h-4 w-4 shrink-0 text-[var(--success)]" aria-hidden="true" />
+              <CheckCircle2 className="text-success h-4 w-4 shrink-0" aria-hidden="true" />
               {perk}
             </li>
           ))}

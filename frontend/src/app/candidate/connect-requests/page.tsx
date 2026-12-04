@@ -7,6 +7,9 @@
  * profile and contact details (the company spends its usual CV unlock);
  * declining keeps them anonymous to it, and the company can't ask again for
  * 30 days (backend anonymous-profile.service.ts).
+ *
+ * For experienced candidates: a fresher isn't led here, and sees why if they
+ * open it (30 Nov 2026). Anyone with requests always sees them.
  */
 
 import { useState } from 'react';
@@ -191,19 +194,64 @@ function RequestRow({ request }: { request: CandidateConnectRequest }) {
   );
 }
 
+/** Opened by someone it isn't for (the menus don't lead them here): why. */
+function NotForYou({ experienced }: { experienced: boolean }) {
+  return (
+    <Card>
+      {experienced ? (
+        <EmptyState
+          icon={EyeOff}
+          title="The anonymous profile isn’t available right now"
+          description="You have no requests to connect."
+        />
+      ) : (
+        <EmptyState
+          icon={EyeOff}
+          title="This is for experienced candidates"
+          description="The anonymous profile helps people who’ve worked before look for a new job quietly. If that’s you, update your career stage in your profile."
+          action={
+            <Link href={`${ROUTES.CANDIDATE.PROFILE}?focus=career-stage`}>
+              <Button size="sm" variant="outline">
+                Update your career stage
+              </Button>
+            </Link>
+          }
+        />
+      )}
+    </Card>
+  );
+}
+
 export default function ConnectRequestsPage() {
-  const { data, isLoading } = useQuery({
+  const { data, isLoading: requestsLoading } = useQuery({
     queryKey: QUERY_KEYS.CANDIDATES.CONNECT_REQUESTS,
     queryFn: () => candidateService.getConnectRequests(),
   });
-  const { data: anonymous } = useQuery({
+  const { data: anonymous, isLoading: anonymousLoading } = useQuery({
     queryKey: QUERY_KEYS.CANDIDATES.ANONYMOUS,
     queryFn: () => candidateService.getAnonymous(),
     staleTime: 60_000,
   });
+  // Both, so a fresher never sees the page's own empty state first
+  const isLoading = requestsLoading || anonymousLoading;
   const requests = data ?? [];
   const pending = requests.filter((r) => r.status === 'PENDING');
   const answered = requests.filter((r) => r.status !== 'PENDING');
+
+  // Not theirs to use (a fresher, or the site has it off), and no requests to
+  // answer or look back on
+  if (anonymous && !anonymous.showRequests && requests.length === 0) {
+    return (
+      <DashboardLayout requiredRole={['CANDIDATE']}>
+        <div className="space-y-6">
+          <h1 className="flex items-center gap-2 text-2xl font-bold text-[var(--text)]">
+            <Handshake className="text-primary h-6 w-6" aria-hidden="true" /> Requests to connect
+          </h1>
+          <NotForYou experienced={anonymous.experienced} />
+        </div>
+      </DashboardLayout>
+    );
+  }
 
   return (
     <DashboardLayout requiredRole={['CANDIDATE']}>
@@ -233,11 +281,14 @@ export default function ConnectRequestsPage() {
                   <span>Your anonymous profile is off: employers see your name and profile.</span>
                 )}
               </p>
-              <Link href={`${ROUTES.CANDIDATE.SETTINGS}?tab=privacy`}>
-                <Button size="sm" variant="outline">
-                  {anonymous.on ? 'Anonymous profile settings' : 'Turn it on'}
-                </Button>
-              </Link>
+              {/* Only when Settings has their switch (a fresher's doesn't, unless it's on) */}
+              {anonymous.showSwitch && (
+                <Link href={`${ROUTES.CANDIDATE.SETTINGS}?tab=privacy`}>
+                  <Button size="sm" variant="outline">
+                    {anonymous.on ? 'Anonymous profile settings' : 'Turn it on'}
+                  </Button>
+                </Link>
+              )}
             </div>
           </Card>
         )}

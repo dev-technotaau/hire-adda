@@ -68,7 +68,7 @@ const MAX_DEPARTMENT = 120;
 // ── Words ──────────────────────────────────────────────────────────────
 
 /** Words a role ends with, or is ("Personal Banker", "Team Member", "DBA"). */
-const ROLE_WORDS = new Set(
+export const ROLE_WORDS: ReadonlySet<string> = new Set(
   (
     'manager managers officer executive executives engineer engineers developer developers banker ' +
     'analyst associate specialist consultant lead leader head director president vp avp svp evp ' +

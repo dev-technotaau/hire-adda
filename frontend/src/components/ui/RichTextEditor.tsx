@@ -1,13 +1,8 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
+import dynamic from 'next/dynamic';
 import { useEditor, EditorContent, type Editor } from '@tiptap/react';
-import StarterKit from '@tiptap/starter-kit';
-import Link from '@tiptap/extension-link';
-import Placeholder from '@tiptap/extension-placeholder';
-import TextAlign from '@tiptap/extension-text-align';
-import { TextStyle, Color } from '@tiptap/extension-text-style';
-import Highlight from '@tiptap/extension-highlight';
 import { promptDialog } from '@/components/ui/dialog-service';
 import {
   Bold,
@@ -32,24 +27,27 @@ import {
   Undo,
   Redo,
   RemoveFormatting,
+  Smile,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { isRichTextEmpty } from '@/lib/rich-text';
-import { cleanPastedHtml, normalisePageHeadings, plainTextListsHtml } from '@/lib/rich-text-paste';
+import { HEADING_LEVELS, richTextExtensions, type RichTextKind } from '@/lib/rich-text-extensions';
+import {
+  chatTextHtml,
+  cleanPastedHtml,
+  normalisePageHeadings,
+  plainTextListsHtml,
+} from '@/lib/rich-text-paste';
+import type { PostPanel } from './RichTextPostTools';
 import Tooltip from './Tooltip';
 
-/**
- * What the text becomes: `page` (the site: job descriptions, help desk
- * replies), whose sanitiser keeps headings 2–4 (backend utils/rich-text), or
- * `email`, which keeps every level.
- */
-export type RichTextKind = 'page' | 'email';
+// Only for posts, and only once opened: it brings the whole emoji list
+const PostToolStrip = dynamic(() => import('./RichTextPostTools').then((m) => m.PostToolStrip), {
+  ssr: false,
+});
 
-/** The heading levels each kind keeps; the toolbar offers the first three */
-const HEADING_LEVELS: Record<RichTextKind, Array<1 | 2 | 3 | 4 | 5 | 6>> = {
-  page: [2, 3, 4],
-  email: [1, 2, 3, 4, 5, 6],
-};
+export type { RichTextKind };
+
 const HEADING_ICONS = { 1: Heading1, 2: Heading2, 3: Heading3, 4: Heading4 } as const;
 /** Page fields' headings by what they are; an email's by level */
 const PAGE_HEADING_TITLES: Record<number, string> = {
@@ -57,11 +55,15 @@ const PAGE_HEADING_TITLES: Record<number, string> = {
   3: 'Subheading',
   4: 'Small heading',
 };
+const headingTitle = (kind: RichTextKind, level: number): string => {
+  if (kind === 'post') return level === 3 ? 'Heading' : 'Subheading';
+  return kind === 'page' ? PAGE_HEADING_TITLES[level] : `Heading ${level}`;
+};
 
 interface RichTextEditorProps {
   value: string;
   onChange: (html: string) => void;
-  /** Default `page`. Email editors pass `email`. */
+  /** Default `page`. Email editors pass `email`, community posts `post`. */
   kind?: RichTextKind;
   label?: string;
   placeholder?: string;
@@ -105,6 +107,9 @@ function ToolbarButton({
         type="button"
         onClick={onClick}
         disabled={disabled}
+        // Its tooltip only describes it, so it needs a name of its own
+        aria-label={title}
+        aria-pressed={active}
         className={cn(
           'rounded p-1.5 transition-colors',
           active
@@ -121,7 +126,18 @@ function ToolbarButton({
 
 const Divider = () => <div className="mx-1 h-5 w-px bg-[var(--border)]" />;
 
-function Toolbar({ editor, kind }: { editor: Editor; kind: RichTextKind }) {
+function Toolbar({
+  editor,
+  kind,
+  panel,
+  onPanel,
+}: {
+  editor: Editor;
+  kind: RichTextKind;
+  /** A post's colours, highlights or emoji, when one is open */
+  panel: PostPanel | null;
+  onPanel: (panel: PostPanel | null) => void;
+}) {
   const headingLevels = HEADING_LEVELS[kind].slice(0, 3) as Array<1 | 2 | 3 | 4>;
   const setLink = async () => {
     const previousUrl = editor.getAttributes('link').href as string | undefined;
@@ -173,26 +189,54 @@ function Toolbar({ editor, kind }: { editor: Editor; kind: RichTextKind }) {
         <Strikethrough className={iconSize} />
       </ToolbarButton>
 
-      {/* Text color + highlight */}
-      <Tooltip content="Text color">
-        <label className="relative flex cursor-pointer items-center rounded p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text)]">
-          <Baseline className={iconSize} style={{ color: currentColor }} />
-          <input
-            type="color"
-            value={/^#[0-9a-fA-F]{6}$/.test(currentColor) ? currentColor : '#111827'}
-            onChange={(e) => editor.chain().focus().setColor(e.target.value).run()}
-            className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-            aria-label="Text color"
-          />
-        </label>
-      </Tooltip>
-      <ToolbarButton
-        onClick={() => editor.chain().focus().toggleHighlight().run()}
-        active={editor.isActive('highlight')}
-        title="Highlight"
-      >
-        <Highlighter className={iconSize} />
-      </ToolbarButton>
+      {/* Text color + highlight. A post's come from the feed's own colours. */}
+      {kind === 'post' ? (
+        <>
+          <ToolbarButton
+            onClick={() => onPanel(panel === 'colour' ? null : 'colour')}
+            active={panel === 'colour'}
+            title="Text colour"
+          >
+            <Baseline className={iconSize} style={{ color: currentColor }} />
+          </ToolbarButton>
+          <ToolbarButton
+            onClick={() => onPanel(panel === 'highlight' ? null : 'highlight')}
+            active={panel === 'highlight' || editor.isActive('highlight')}
+            title="Highlight"
+          >
+            <Highlighter className={iconSize} />
+          </ToolbarButton>
+          <ToolbarButton
+            onClick={() => onPanel(panel === 'emoji' ? null : 'emoji')}
+            active={panel === 'emoji'}
+            title="Emoji"
+          >
+            <Smile className={iconSize} />
+          </ToolbarButton>
+        </>
+      ) : (
+        <>
+          <Tooltip content="Text color">
+            <label className="relative flex cursor-pointer items-center rounded p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text)]">
+              <Baseline className={iconSize} style={{ color: currentColor }} />
+              <input
+                type="color"
+                value={/^#[0-9a-fA-F]{6}$/.test(currentColor) ? currentColor : '#111827'}
+                onChange={(e) => editor.chain().focus().setColor(e.target.value).run()}
+                className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                aria-label="Text color"
+              />
+            </label>
+          </Tooltip>
+          <ToolbarButton
+            onClick={() => editor.chain().focus().toggleHighlight().run()}
+            active={editor.isActive('highlight')}
+            title="Highlight"
+          >
+            <Highlighter className={iconSize} />
+          </ToolbarButton>
+        </>
+      )}
 
       <Divider />
 
@@ -204,7 +248,7 @@ function Toolbar({ editor, kind }: { editor: Editor; kind: RichTextKind }) {
             key={level}
             onClick={() => editor.chain().focus().toggleHeading({ level }).run()}
             active={editor.isActive('heading', { level })}
-            title={kind === 'page' ? PAGE_HEADING_TITLES[level] : `Heading ${level}`}
+            title={headingTitle(kind, level)}
           >
             <Icon className={iconSize} />
           </ToolbarButton>
@@ -321,6 +365,7 @@ export default function RichTextEditor({
   onEditorReady,
   contentClassName,
 }: RichTextEditorProps) {
+  const [panel, setPanel] = useState<PostPanel | null>(null);
   // A page's headings at the levels it keeps, so loading never turns one into text
   const shown = (html: string) => (kind === 'page' ? normalisePageHeadings(html) : html);
   const editor = useEditor({
@@ -329,29 +374,24 @@ export default function RichTextEditor({
     // later `disabled` flip needs `setEditable` (below). Passing it here as
     // well means an editor that mounts already-disabled starts correct.
     editable: !disabled,
-    extensions: [
-      // StarterKit already bundles bold/italic/underline/strike/heading/lists/
-      // blockquote/horizontalRule + undo/redo. Disable its link so the custom
-      // Link config below (no open-on-click) is the single link extension.
-      StarterKit.configure({ link: false, heading: { levels: HEADING_LEVELS[kind] } }),
-      Link.configure({ openOnClick: false, HTMLAttributes: { class: 'text-primary underline' } }),
-      Placeholder.configure({ placeholder: placeholder || 'Start writing...' }),
-      TextAlign.configure({ types: ['heading', 'paragraph'] }),
-      TextStyle,
-      Color,
-      Highlight.configure({ multicolor: true }),
-    ],
+    extensions: richTextExtensions(kind, placeholder),
     content: shown(value),
     editorProps: {
       // What a paste brings in: no other source's colours, Word's text
       // bullets as lists, headings at this kind's levels (lib/rich-text-paste)
-      transformPastedHTML: (html) => cleanPastedHtml(html, { pageHeadings: kind === 'page' }),
-      // A list pasted as plain text (WhatsApp, Notepad) becomes a list
+      transformPastedHTML: (html) =>
+        cleanPastedHtml(html, {
+          pageHeadings: kind === 'page',
+          ...(kind === 'post' ? { postHeadings: true } : {}),
+        }),
+      // A list pasted as plain text (WhatsApp, Notepad) becomes a list. In a
+      // post, WhatsApp's *bold*, _italic_ and ~strikethrough~ do as well.
       handlePaste: (view, event) => {
         const data = event.clipboardData;
         if (!data || data.getData('text/html')) return false;
         if (view.state.selection.$from.parent.type.spec.code) return false;
-        const html = plainTextListsHtml(data.getData('text/plain'));
+        const text = data.getData('text/plain');
+        const html = kind === 'post' ? chatTextHtml(text) : plainTextListsHtml(text);
         return html ? view.pasteHTML(html, event) : false;
       },
     },
@@ -413,7 +453,12 @@ export default function RichTextEditor({
           disabled && 'cursor-not-allowed bg-[var(--bg-secondary)] opacity-60',
         )}
       >
-        {editor && !disabled && <Toolbar editor={editor} kind={kind} />}
+        {editor && !disabled && (
+          <Toolbar editor={editor} kind={kind} panel={panel} onPanel={setPanel} />
+        )}
+        {editor && !disabled && kind === 'post' && panel && (
+          <PostToolStrip editor={editor} panel={panel} />
+        )}
         <EditorContent
           editor={editor}
           className={cn(

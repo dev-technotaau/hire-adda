@@ -8,9 +8,12 @@
     "node_modules",
     "dist",
     "test",
+    "**/__tests__/**",
+    "**/__mocks__/**",
     "**/*.test.ts",
     "**/*.spec.ts",
     "jest.config.js",
+    "jest.environment.js",
     "jest.e2e.config.js"
   ]
 }

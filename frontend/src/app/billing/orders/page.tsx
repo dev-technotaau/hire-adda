@@ -4,15 +4,23 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Receipt, ChevronRight, FileText } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import PageHeader from '@/components/layout/PageHeader';
+import BillingListSkeleton from '@/components/billing/BillingListSkeleton';
 import Card from '@/components/ui/Card';
-import Spinner from '@/components/ui/Spinner';
 import Button from '@/components/ui/Button';
+import EmptyState from '@/components/ui/EmptyState';
+import Select from '@/components/ui/Select';
 import Pagination from '@/components/ui/Pagination';
 import { orderService } from '@/services/order.service';
-import { useUrlNumber, useUrlPageSize } from '@/hooks/use-url-state';
+import { useUrlNumber, useUrlPageSize, useUrlParam } from '@/hooks/use-url-state';
 import { usePricingHref } from '@/lib/pricing-href';
 import { formatPaise } from '@/types/billing';
-import type { OrderListItem, OrdersListResponse, OrderStatus } from '@/types/order';
+import {
+  ORDER_STATUS_LABELS,
+  type OrderListItem,
+  type OrdersListResponse,
+  type OrderStatus,
+} from '@/types/order';
 
 const STATUS_PILL: Record<OrderStatus, string> = {
   CREATED: 'bg-[var(--bg-secondary)] text-[var(--text-muted)]',
@@ -28,82 +36,144 @@ const STATUS_PILL: Record<OrderStatus, string> = {
   FRAUD_FLAGGED: 'bg-red-100 text-red-900',
 };
 
+type StatusFilter = 'ALL' | OrderStatus;
+const STATUS_FILTERS = ['ALL', ...(Object.keys(ORDER_STATUS_LABELS) as OrderStatus[])] as const;
+const STATUS_OPTIONS = STATUS_FILTERS.map((value) => ({
+  value,
+  label: value === 'ALL' ? 'All statuses' : ORDER_STATUS_LABELS[value],
+}));
+
 export default function OrderHistoryPage() {
   const [orders, setOrders] = useState<OrdersListResponse | null>(null);
-  const [loading, setLoading] = useState(true);
   const pricingHref = usePricingHref();
   const [error, setError] = useState<string | null>(null);
-  // The page lives in the address (?page=, ?size=), so coming back keeps it
+  // The page, its size and the status filter live in the address
+  // (?page=, ?size=, ?status=), so coming back keeps them
   const [page, setPage] = useUrlNumber('page', 1);
   const [limit, setLimit] = useUrlPageSize('size', 20);
+  const [status, setStatus] = useUrlParam<StatusFilter>('status', 'ALL', STATUS_FILTERS);
+  // Loading until the list for THIS page and filter arrives; the last list
+  // stays on screen, dimmed, meanwhile
+  const request = `${page}:${limit}:${status}`;
+  const [loaded, setLoaded] = useState<string | null>(null);
+  const loading = loaded !== request;
 
   useEffect(() => {
     let active = true;
     orderService
-      .list({ page, limit })
+      .list({ page, limit, ...(status !== 'ALL' && { status }) })
       .then((res) => {
-        if (active) setOrders(res);
+        if (!active) return;
+        setOrders(res);
+        setError(null);
       })
       .catch((err) => {
         if (active) setError(err?.message ?? 'Failed to load orders');
       })
       .finally(() => {
-        if (active) setLoading(false);
+        if (active) setLoaded(request);
       });
     return () => {
       active = false;
     };
-  }, [page, limit]);
+  }, [request, page, limit, status]);
+
+  const count = orders?.items.length ?? 0;
+  const filtered = status !== 'ALL';
 
   return (
     <DashboardLayout>
-      <div className="mx-auto max-w-5xl px-4 py-10">
-        <div className="mb-8 flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
-          <div>
-            <h1 className="text-3xl font-bold text-[var(--text)]">Order history</h1>
-            <p className="text-sm text-[var(--text-muted)]">
-              Every plan purchase, with payment status and invoices.
-            </p>
-          </div>
-          <Link href={pricingHref}>
-            <Button variant="outline">Browse plans</Button>
-          </Link>
-        </div>
+      <div className="space-y-6">
+        <PageHeader
+          title="Order history"
+          description="Every plan purchase, with payment status and invoices."
+          actions={
+            <>
+              <Link href="/billing/invoices">
+                <Button variant="ghost">Invoices</Button>
+              </Link>
+              <Link href={pricingHref}>
+                <Button variant="outline">Browse plans</Button>
+              </Link>
+            </>
+          }
+        />
 
-        {loading && (
-          <Card padding="lg" className="flex items-center justify-center">
-            <Spinner />
-          </Card>
+        {/* The filter stays on screen while a filtered list is empty, so it can be cleared */}
+        {(count > 0 || filtered) && (
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+            <p className="text-sm text-[var(--text-muted)]" aria-live="polite">
+              {loading
+                ? 'Loading orders…'
+                : `${orders?.total ?? 0} ${(orders?.total ?? 0) === 1 ? 'order' : 'orders'}${
+                    filtered ? ` · ${ORDER_STATUS_LABELS[status as OrderStatus].toLowerCase()}` : ''
+                  }`}
+            </p>
+            <div className="w-full sm:w-60">
+              <Select
+                label="Status"
+                size="sm"
+                options={STATUS_OPTIONS}
+                value={status}
+                clearable={false}
+                onChange={(value) => {
+                  setStatus(value as StatusFilter);
+                  setPage(1);
+                }}
+              />
+            </div>
+          </div>
         )}
+
+        {loading && !orders && <BillingListSkeleton />}
 
         {error && (
           <Card padding="lg">
-            <p className="text-sm text-[var(--error)]">{error}</p>
+            <p className="text-error text-sm" role="alert">
+              {error}
+            </p>
           </Card>
         )}
 
-        {!loading && !error && (orders?.items.length ?? 0) === 0 && (
-          <Card padding="lg" className="text-center">
-            <Receipt className="text-primary mx-auto h-10 w-10" />
-            <h2 className="mt-3 text-lg font-semibold text-[var(--text)]">No orders yet</h2>
-            <p className="mt-1 text-sm text-[var(--text-muted)]">Pick a plan to get started.</p>
-            <Link href={pricingHref} className="mt-4 inline-block">
-              <Button variant="primary">View plans</Button>
-            </Link>
+        {!loading && !error && count === 0 && (
+          <Card padding="sm">
+            {filtered ? (
+              <EmptyState
+                icon={Receipt}
+                title={`No ${ORDER_STATUS_LABELS[status as OrderStatus].toLowerCase()} orders`}
+                description="Try another status, or show every order."
+                action={
+                  <Button variant="outline" onClick={() => setStatus('ALL')}>
+                    Show all orders
+                  </Button>
+                }
+              />
+            ) : (
+              <EmptyState
+                icon={Receipt}
+                title="No orders yet"
+                description="Pick a plan to get started."
+                action={
+                  <Link href={pricingHref}>
+                    <Button variant="primary">View plans</Button>
+                  </Link>
+                }
+              />
+            )}
           </Card>
         )}
 
-        {!loading && !error && (orders?.items.length ?? 0) > 0 && (
-          <div className="space-y-3">
-            {orders!.items.map((order) => (
+        {!error && orders && count > 0 && (
+          <div className={loading ? 'space-y-3 opacity-60 transition-opacity' : 'space-y-3'}>
+            {orders.items.map((order) => (
               <OrderRow key={order.id} order={order} />
             ))}
 
             <Pagination
               currentPage={page}
-              totalPages={orders!.totalPages}
+              totalPages={orders.totalPages}
               onPageChange={setPage}
-              totalItems={orders!.total}
+              totalItems={orders.total}
               pageSize={limit}
               onPageSizeChange={(s) => {
                 setLimit(s);
@@ -128,28 +198,31 @@ function OrderRow({ order }: { order: OrderListItem }) {
   return (
     <Link href={`/billing/orders/${order.id}`} className="block">
       <Card padding="md" className="hover:border-[var(--border-hover)]">
-        <div className="flex items-start justify-between gap-4">
+        {/* On a phone the amount and status drop under the plan's name */}
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
           <div className="flex min-w-0 items-start gap-3">
             <div className="bg-primary/10 text-primary flex h-10 w-10 flex-none items-center justify-center rounded-lg">
               <FileText className="h-5 w-5" />
             </div>
             <div className="min-w-0">
               <p className="truncate font-semibold text-[var(--text)]">{planName}</p>
-              <p className="text-xs text-[var(--text-muted)]">
+              <p className="text-xs break-words text-[var(--text-muted)]">
                 {order.receiptNumber} · {created}
               </p>
             </div>
           </div>
-          <div className="flex flex-none items-center gap-3">
-            <span className="text-right text-sm font-semibold text-[var(--text)]">
+          <div className="flex items-center justify-between gap-3 pl-13 sm:flex-none sm:justify-end sm:pl-0">
+            <span className="text-sm font-semibold text-[var(--text)] sm:text-right">
               {formatPaise(order.totalPaise, order.currency)}
             </span>
-            <span
-              className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${STATUS_PILL[order.status]}`}
-            >
-              {order.status.replace(/_/g, ' ').toLowerCase()}
+            <span className="flex items-center gap-3">
+              <span
+                className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap ${STATUS_PILL[order.status]}`}
+              >
+                {ORDER_STATUS_LABELS[order.status]}
+              </span>
+              <ChevronRight className="h-4 w-4 text-[var(--text-muted)]" aria-hidden="true" />
             </span>
-            <ChevronRight className="h-4 w-4 text-[var(--text-muted)]" />
           </div>
         </div>
       </Card>

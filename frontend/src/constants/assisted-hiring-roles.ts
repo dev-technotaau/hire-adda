@@ -5,8 +5,12 @@
  * share, as the API defines them (backend services/assisted-hiring-roles.ts):
  * levels, CTC bands (lakh a year, each suggesting a level), work modes,
  * employment types and hiring timelines, and the candidates an offer
- * suggests for a role (3 per vacancy, at least 5, at most 60 by default; the
- * figures are Assisted Hiring settings).
+ * suggests for a role, by its level and vacancies (the figures are Assisted
+ * Hiring settings, read from the API).
+ *
+ * A level and a band also check each other (30 Nov 2026): the band suggests
+ * the level until someone chooses one, and a pair that rarely goes together
+ * is worth a second look, though never refused.
  */
 
 export type AssistedHiringLevel = 'ENTRY' | 'MID' | 'SENIOR' | 'EXECUTIVE' | 'SPECIALIZED';
@@ -30,21 +34,33 @@ export const LEVEL_HINT: Record<AssistedHiringLevel, string> = {
   SPECIALIZED: 'A niche skill, at any salary',
 };
 
+/** A role of each level, in a sentence */
+export const LEVEL_PHRASE: Record<AssistedHiringLevel, string> = {
+  ENTRY: 'an entry-level role',
+  MID: 'a mid-level role',
+  SENIOR: 'a senior role',
+  EXECUTIVE: 'an executive role',
+  SPECIALIZED: 'a specialized role',
+};
+
 export type CtcBandKey = '0-3' | '3-5' | '5-10' | '10-15' | '15-30' | '30-50' | '50-70' | '70+';
 
 export const CTC_BANDS: Array<{
   key: CtcBandKey;
   label: string;
+  /** Its ends, in lakh a year (null: no upper end) */
+  min: number;
+  max: number | null;
   level: AssistedHiringLevel;
 }> = [
-  { key: '0-3', label: 'Up to ₹3 lakh', level: 'ENTRY' },
-  { key: '3-5', label: '₹3–5 lakh', level: 'ENTRY' },
-  { key: '5-10', label: '₹5–10 lakh', level: 'MID' },
-  { key: '10-15', label: '₹10–15 lakh', level: 'MID' },
-  { key: '15-30', label: '₹15–30 lakh', level: 'SENIOR' },
-  { key: '30-50', label: '₹30–50 lakh', level: 'EXECUTIVE' },
-  { key: '50-70', label: '₹50–70 lakh', level: 'EXECUTIVE' },
-  { key: '70+', label: '₹70 lakh and above', level: 'EXECUTIVE' },
+  { key: '0-3', label: 'Up to ₹3 lakh', min: 0, max: 3, level: 'ENTRY' },
+  { key: '3-5', label: '₹3–5 lakh', min: 3, max: 5, level: 'ENTRY' },
+  { key: '5-10', label: '₹5–10 lakh', min: 5, max: 10, level: 'MID' },
+  { key: '10-15', label: '₹10–15 lakh', min: 10, max: 15, level: 'MID' },
+  { key: '15-30', label: '₹15–30 lakh', min: 15, max: 30, level: 'SENIOR' },
+  { key: '30-50', label: '₹30–50 lakh', min: 30, max: 50, level: 'EXECUTIVE' },
+  { key: '50-70', label: '₹50–70 lakh', min: 50, max: 70, level: 'EXECUTIVE' },
+  { key: '70+', label: '₹70 lakh and above', min: 70, max: null, level: 'EXECUTIVE' },
 ];
 
 export const ctcBandLabel = (key: string | null | undefined): string | null =>
@@ -53,6 +69,77 @@ export const ctcBandLabel = (key: string | null | undefined): string | null =>
 /** The level a CTC band suggests */
 export const levelForBand = (key: string | null | undefined): AssistedHiringLevel | null =>
   CTC_BANDS.find((b) => b.key === key)?.level ?? null;
+
+/** A level or band as a form holds it: '' or nothing until one is chosen */
+type MaybeLevel = AssistedHiringLevel | '' | null | undefined;
+type MaybeBand = CtcBandKey | '' | null | undefined;
+
+/**
+ * A role read back (from a quote or a request) whose level someone chose:
+ * it isn't just the one its band suggests. A new role starts as not chosen.
+ */
+export const levelWasChosen = (level: MaybeLevel, ctcBand: MaybeBand): boolean =>
+  Boolean(level) && level !== levelForBand(ctcBand);
+
+/**
+ * The level once a band is picked, on the quote form and the team's forms
+ * alike: the band's own, unless someone chose a level. Clearing the band
+ * leaves the level as it is.
+ */
+export const levelAfterBand = <L extends MaybeLevel>(
+  level: L,
+  chosen: boolean,
+  ctcBand: MaybeBand,
+): L | AssistedHiringLevel => (chosen && level ? level : (levelForBand(ctcBand) ?? level));
+
+/** How high each level is (Specialized has no place: a niche skill is paid at any salary) */
+const LEVEL_STEP: Partial<Record<AssistedHiringLevel, number>> = {
+  ENTRY: 0,
+  MID: 1,
+  SENIOR: 2,
+  EXECUTIVE: 3,
+};
+
+/**
+ * A level and a band that rarely go together: the level the band suggests is
+ * two or more steps from it. Gives back that suggestion, or null when they
+ * fit, one is missing or the role is Specialized. So: Entry from ₹15 lakh,
+ * Mid from ₹30 lakh, Senior up to ₹5 lakh and Executive below ₹15 lakh.
+ *
+ * Only ever "please check", never a refusal: the same pay can be a fresher's
+ * in one company and a senior's in another.
+ */
+export function levelMismatch(level: MaybeLevel, ctcBand: MaybeBand): AssistedHiringLevel | null {
+  const suggested = levelForBand(ctcBand);
+  if (!level || !suggested) return null;
+  const chosenStep = LEVEL_STEP[level];
+  const suggestedStep = LEVEL_STEP[suggested];
+  if (chosenStep === undefined || suggestedStep === undefined) return null;
+  return Math.abs(chosenStep - suggestedStep) >= 2 ? suggested : null;
+}
+
+/** A band as a brief's salary range, in lakh a year ("Up to ₹3 lakh" has no lower end) */
+export function bandSalary(ctcBand: MaybeBand): { ctcMin: number | null; ctcMax: number | null } {
+  const band = CTC_BANDS.find((b) => b.key === ctcBand);
+  return { ctcMin: band?.min || null, ctcMax: band?.max ?? null };
+}
+
+/**
+ * A brief's salary goes outside the band the role was sold on: a note as it
+ * is written, and a flag for the team. A role without a band has nothing to
+ * compare.
+ */
+export function salaryOutsideBand(role: {
+  ctcBand: MaybeBand;
+  ctcMin: number | null;
+  ctcMax: number | null;
+}): boolean {
+  const band = CTC_BANDS.find((b) => b.key === role.ctcBand);
+  if (!band) return false;
+  return [role.ctcMin, role.ctcMax].some(
+    (n) => n !== null && (n < band.min || (band.max !== null && n > band.max)),
+  );
+}
 
 export type WorkMode = 'ONSITE' | 'HYBRID' | 'REMOTE';
 export const WORK_MODES: WorkMode[] = ['ONSITE', 'HYBRID', 'REMOTE'];
@@ -140,13 +227,66 @@ export const MAX_VACANCIES = 500;
 /** Most candidates staff may promise for one role (whatever the settings say) */
 export const MAX_COMMITTED_PROFILES = 200;
 
-/** The candidates an offer suggests for a role (the settings' rule) */
-export function suggestedProfiles(
-  vacancies: number,
-  rule: { perVacancy: number; min: number; max: number } = { perVacancy: 3, min: 5, max: 60 },
-): number {
-  const v = Math.max(1, Math.floor(Number.isFinite(vacancies) ? vacancies : 1));
-  return Math.min(rule.max, Math.max(rule.min, rule.perVacancy * v));
+/**
+ * How many candidates a role gets (Settings → Assisted Hiring → Candidates
+ * per role): so many a vacancy and at least so many, by its level (30 Nov
+ * 2026: one pair for every level before).
+ */
+export interface ProfileRule {
+  /** Left out by an API from before levels counted */
+  byLevel?: Record<AssistedHiringLevel, { perVacancy: number; min: number }>;
+  /** A role with no level, nor a band that suggests one */
+  perVacancy: number;
+  min: number;
+  /** Any role */
+  max: number;
+}
+
+/**
+ * The settings as they start, for the team's forms until the API's arrive.
+ * Employers are only ever shown the API's.
+ */
+export const DEFAULT_PROFILE_RULE: Required<ProfileRule> = {
+  byLevel: {
+    ENTRY: { perVacancy: 3, min: 5 },
+    MID: { perVacancy: 3, min: 5 },
+    SENIOR: { perVacancy: 2, min: 3 },
+    EXECUTIVE: { perVacancy: 2, min: 3 },
+    SPECIALIZED: { perVacancy: 2, min: 3 },
+  },
+  perVacancy: 3,
+  min: 5,
+  max: 60,
+};
+
+interface RoleSize {
+  vacancies: number;
+  level?: MaybeLevel;
+  ctcBand?: MaybeBand;
+}
+
+/** The level a role's candidates go by (its own, else its band's), and that level's figures */
+export function ruleForRole(role: Omit<RoleSize, 'vacancies'>, rule: ProfileRule) {
+  const level = role.level || levelForBand(role.ctcBand);
+  const own = level ? rule.byLevel?.[level] : undefined;
+  return {
+    level: own ? level : null,
+    perVacancy: own?.perVacancy ?? rule.perVacancy,
+    min: own?.min ?? rule.min,
+  };
+}
+
+/** The candidates an offer suggests for a role (backend suggestedProfiles) */
+export function suggestedProfiles(role: RoleSize, rule: ProfileRule): number {
+  const { perVacancy, min } = ruleForRole(role, rule);
+  const v = Math.max(1, Math.floor(Number.isFinite(role.vacancies) ? role.vacancies : 1));
+  return Math.min(rule.max, Math.max(min, perVacancy * v));
+}
+
+/** "2 per vacancy, at least 3 for a senior role": where a suggestion comes from */
+export function ruleText(role: Omit<RoleSize, 'vacancies'>, rule: ProfileRule): string {
+  const { level, perVacancy, min } = ruleForRole(role, rule);
+  return `${perVacancy} per vacancy, at least ${min}${level ? ` for ${LEVEL_PHRASE[level]}` : ''}`;
 }
 
 /** The title of a role nobody has named yet (the backend's PLACEHOLDER_ROLE) */
@@ -221,4 +361,9 @@ export interface OfferRole {
   level?: AssistedHiringLevel | null;
   ctcBand?: CtcBandKey | null;
   profilesCommitted: number;
+  /**
+   * Staff only (30 Nov 2026): the quote's role its brief starts from, by its
+   * place on the quote; null: a blank brief
+   */
+  quoteRole?: number | null;
 }

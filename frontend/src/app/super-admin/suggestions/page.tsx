@@ -144,7 +144,7 @@ export default function SuggestionListsPage() {
         ) : overview.data ? (
           <OverviewCards data={overview.data} onReview={() => setTab('review')} />
         ) : (
-          <div className="rounded-xl border border-[var(--border)] bg-white p-6 text-sm text-[var(--error)]">
+          <div className="text-error rounded-xl border border-[var(--border)] bg-white p-6 text-sm">
             The lists couldn’t be loaded. Refresh the page to try again.
           </div>
         )}

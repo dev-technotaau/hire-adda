@@ -38,7 +38,7 @@ export default function ReportCompanyButton({
         onClick={() => setOpen(true)}
         className={
           className ??
-          'inline-flex items-center gap-1.5 text-sm text-[var(--text-muted)] hover:text-[var(--error)]'
+          'hover:text-error inline-flex items-center gap-1.5 text-sm text-[var(--text-muted)]'
         }
       >
         <Flag className="h-4 w-4" /> Report this company

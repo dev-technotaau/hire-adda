@@ -186,6 +186,8 @@ router.post(
     body: z.object({
       jobId: z.string().uuid().optional(),
       title: z.string().max(200),
+      // The job's Role (28 Nov 2026, D9): another name for it, read as the title
+      role: text(100),
       roleCategory: text(200),
       department: text(200),
       skillsRequired: texts(100, 50),

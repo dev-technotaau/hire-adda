@@ -1,0 +1,221 @@
+'use client';
+
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import dynamic from 'next/dynamic';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { useMotionOk } from '@/hooks/use-motion-ok';
+import { IMAGE_SIZES, itemName, sliderRatio } from '@/lib/community/media';
+import type { PostMedia } from '@/lib/community/types';
+import { cn } from '@/lib/utils';
+import MediaItem from './MediaItem';
+
+// Only needed once someone opens a photo
+const MediaViewer = dynamic(() => import('./MediaViewer'), { ssr: false });
+
+/**
+ * A post's photos, GIFs and videos (docs/community-feed/PLAN.md 5.5): one on
+ * its own, or several in a slider that can be swiped or moved with the
+ * arrows, dots or keyboard. Each is shown whole in a box whose space is kept
+ * from the start.
+ */
+export default function MediaSlider({
+  media,
+  sizes = IMAGE_SIZES.full,
+  eager = false,
+  label = 'Photos and videos',
+  rounded = false,
+}: {
+  media: PostMedia[];
+  sizes?: string;
+  /** Load the first one straight away: it's at the top of the page */
+  eager?: boolean;
+  label?: string;
+  rounded?: boolean;
+}) {
+  const track = useRef<HTMLDivElement>(null);
+  const [index, setIndex] = useState(0);
+  const [viewing, setViewing] = useState<number | null>(null);
+  const motionOk = useMotionOk();
+  const count = media.length;
+  const several = count > 1;
+  // Posts can be edited while a page is open
+  const current = Math.min(index, Math.max(0, count - 1));
+
+  const goTo = useCallback(
+    (to: number, smooth = true) => {
+      const el = track.current;
+      if (!el) return;
+      const next = Math.max(0, Math.min(count - 1, to));
+      el.scrollTo({
+        left: next * el.clientWidth,
+        behavior: smooth && motionOk ? 'smooth' : 'auto',
+      });
+      setIndex(next);
+    },
+    [count, motionOk],
+  );
+
+  // Turning the phone changes the width: stay on the same one
+  useEffect(() => {
+    const el = track.current;
+    if (!el || !several) return;
+    const observer = new ResizeObserver(() => {
+      el.scrollTo({ left: current * el.clientWidth, behavior: 'auto' });
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [several, current]);
+
+  const frame = useRef(0);
+  const onScroll = () => {
+    cancelAnimationFrame(frame.current);
+    frame.current = requestAnimationFrame(() => {
+      const el = track.current;
+      if (el && el.clientWidth > 0) setIndex(Math.round(el.scrollLeft / el.clientWidth));
+    });
+  };
+  useEffect(() => () => cancelAnimationFrame(frame.current), []);
+
+  const onKeyDown = (e: KeyboardEvent) => {
+    // A video's own controls use these keys
+    if ((e.target as HTMLElement).tagName === 'VIDEO') return;
+    const to = {
+      ArrowLeft: current - 1,
+      ArrowRight: current + 1,
+      Home: 0,
+      End: count - 1,
+    }[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    goTo(to);
+  };
+
+  if (count === 0) return null;
+
+  const arrow =
+    'absolute top-1/2 z-10 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/60 text-white transition-opacity hover:bg-black/80 disabled:pointer-events-none disabled:opacity-0 sm:pointer-fine:h-9 sm:pointer-fine:w-9';
+
+  return (
+    <div
+      role={several ? 'group' : undefined}
+      aria-roledescription={several ? 'carousel' : undefined}
+      aria-label={several ? label : undefined}
+      onKeyDown={several ? onKeyDown : undefined}
+    >
+      <div
+        className={cn('relative w-full overflow-hidden bg-slate-900', rounded && 'rounded-xl')}
+        style={{ aspectRatio: sliderRatio(media), maxHeight: 'min(80dvh, 42rem)' }}
+      >
+        <div
+          ref={track}
+          onScroll={several ? onScroll : undefined}
+          className={cn(
+            'flex h-full w-full',
+            several
+              ? 'snap-x snap-mandatory overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden'
+              : 'overflow-hidden',
+          )}
+        >
+          {media.map((item, i) => (
+            <div
+              key={item.id}
+              className="h-full w-full shrink-0 snap-center snap-always"
+              role={several ? 'group' : undefined}
+              aria-roledescription={several ? 'slide' : undefined}
+              aria-label={several ? itemName(item, i, count) : undefined}
+              // Off-screen ones are out of the way of the keyboard and screen readers
+              inert={several && i !== current}
+            >
+              <MediaItem
+                media={item}
+                index={i}
+                count={count}
+                sizes={sizes}
+                eager={eager && i === 0}
+                active={i === current && viewing === null}
+                onOpen={item.kind === 'VIDEO' ? undefined : () => setViewing(i)}
+              />
+            </div>
+          ))}
+        </div>
+
+        {several && (
+          <>
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute top-2 right-2 z-10 rounded-full bg-black/70 px-2 py-0.5 text-xs font-semibold text-white tabular-nums"
+            >
+              {current + 1}/{count}
+            </span>
+            <button
+              type="button"
+              onClick={() => goTo(current - 1)}
+              disabled={current === 0}
+              aria-label="Previous"
+              className={cn(arrow, 'left-2')}
+            >
+              <ChevronLeft className="h-5 w-5" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={() => goTo(current + 1)}
+              disabled={current === count - 1}
+              aria-label="Next"
+              className={cn(arrow, 'right-2')}
+            >
+              <ChevronRight className="h-5 w-5" aria-hidden="true" />
+            </button>
+          </>
+        )}
+      </div>
+
+      {media[current]?.caption && (
+        <p
+          dir="auto"
+          className="px-4 pt-2 text-sm [overflow-wrap:anywhere] text-[var(--text-secondary)] @[40rem]:px-5"
+        >
+          {media[current].caption}
+        </p>
+      )}
+
+      {several && (
+        <div className="flex flex-wrap justify-center px-4 pt-1">
+          {media.map((item, i) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => goTo(i)}
+              aria-label={`Show ${itemName(item, i, count)}`}
+              aria-current={i === current}
+              className="flex h-8 w-6 items-center justify-center"
+            >
+              <span
+                className={cn(
+                  'h-2 rounded-full transition-all motion-reduce:transition-none',
+                  i === current ? 'bg-primary w-4' : 'w-2 bg-slate-400',
+                )}
+              />
+            </button>
+          ))}
+        </div>
+      )}
+      {several && (
+        <p className="sr-only" aria-live="polite">
+          {media[current] ? itemName(media[current], current, count) : ''}
+        </p>
+      )}
+
+      {viewing !== null && (
+        <MediaViewer
+          media={media}
+          start={viewing}
+          onClose={(last) => {
+            setViewing(null);
+            // Closing it leaves the slider where the viewer was
+            goTo(last, false);
+          }}
+        />
+      )}
+    </div>
+  );
+}

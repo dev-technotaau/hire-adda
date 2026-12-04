@@ -31,6 +31,16 @@ describe('classifyPath', () => {
     });
     expect(classifyPath('/auth/register').pageType).toBe('auth_register');
     expect(classifyPath('/auth/login').pageType).toBe('auth_login');
+    expect(classifyPath('/community?type=REQUIREMENT')).toEqual({
+      route: '/community',
+      pageType: 'community',
+    });
+    // Every post is the same kind of page
+    expect(classifyPath('/community/hiring-telecallers-in-delhi-k3x9p2ab')).toEqual({
+      route: '/community/[post]',
+      pageType: 'community_post',
+    });
+    expect(classifyPath('/community-guidelines').pageType).toBe('legal');
   });
 
   it('knows every key page the entry points report counts', () => {

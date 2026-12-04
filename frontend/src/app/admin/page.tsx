@@ -63,22 +63,22 @@ const PIPELINE_NAMES: Record<string, string> = {
 };
 
 function getEventColor(eventType: string): string {
-  if (eventType.includes('JOB')) return 'bg-[var(--warning-light)] text-[var(--warning)]';
-  if (eventType.includes('APPLICATION')) return 'bg-[var(--info-light)] text-[var(--info)]';
+  if (eventType.includes('JOB')) return 'bg-[var(--warning-light)] text-warning';
+  if (eventType.includes('APPLICATION')) return 'bg-[var(--info-light)] text-info';
   if (eventType.includes('USER')) return 'bg-primary-light text-primary';
-  if (eventType.includes('PROFILE')) return 'bg-[var(--success-light)] text-[var(--success)]';
+  if (eventType.includes('PROFILE')) return 'bg-[var(--success-light)] text-success';
   return 'bg-[var(--bg-secondary)] text-[var(--text-muted)]';
 }
 
 function getStatusColor(status: string): string {
   const m: Record<string, string> = {
-    PENDING: 'bg-[var(--warning-light)] text-[var(--warning)]',
-    REVIEWING: 'bg-[var(--info-light)] text-[var(--info)]',
+    PENDING: 'bg-[var(--warning-light)] text-warning',
+    REVIEWING: 'bg-[var(--info-light)] text-info',
     SHORTLISTED: 'bg-purple-100 text-purple-700',
     INTERVIEW: 'bg-cyan-100 text-cyan-700',
-    OFFERED: 'bg-[var(--success-light)] text-[var(--success)]',
+    OFFERED: 'bg-[var(--success-light)] text-success',
     HIRED: 'bg-emerald-100 text-emerald-700',
-    REJECTED: 'bg-[var(--error-light)] text-[var(--error)]',
+    REJECTED: 'bg-[var(--error-light)] text-error',
     WITHDRAWN: 'bg-gray-100 text-gray-600',
   };
   return m[status] || 'bg-[var(--bg-secondary)] text-[var(--text-muted)]';
@@ -281,7 +281,7 @@ export default function AdminDashboard() {
       label: 'Active Employer Jobs',
       value: stats?.activeJobs ?? 0,
       icon: Briefcase,
-      color: 'text-[var(--success)] bg-[var(--success-light)]',
+      color: 'text-success bg-[var(--success-light)]',
       sparkData: appStats?.dailyTrend?.map((d) => ({ v: d.count })),
       sparkColor: '#10B981',
       hint: stats?.externalActiveJobs
@@ -311,7 +311,7 @@ export default function AdminDashboard() {
       label: 'New This Week',
       value: stats?.newUsersThisWeek ?? 0,
       icon: TrendingUp,
-      color: 'text-[var(--success)] bg-[var(--success-light)]',
+      color: 'text-success bg-[var(--success-light)]',
       sparkData: stats?.registrationTrends?.slice(-7).map((d) => ({ v: d.count })),
       sparkColor: '#10B981',
     },
@@ -327,7 +327,7 @@ export default function AdminDashboard() {
       label: 'Pending Verifications',
       value: stats?.pendingVerifications ?? 0,
       icon: ShieldCheck,
-      color: 'text-[var(--error)] bg-[var(--error-light)]',
+      color: 'text-error bg-[var(--error-light)]',
     },
     {
       label: 'Apps/Job Ratio',
@@ -353,21 +353,21 @@ export default function AdminDashboard() {
       value: stats?.expiredJobs ?? 0,
       icon: Clock,
       desc: 'Jobs past their deadline',
-      color: 'text-[var(--warning)]',
+      color: 'text-warning',
     },
     {
       label: 'New Jobs This Week',
       value: stats?.newJobsThisWeek ?? 0,
       icon: Briefcase,
       desc: 'Jobs posted in last 7 days',
-      color: 'text-[var(--success)]',
+      color: 'text-success',
     },
     {
       label: 'Verifications Approved',
       value: stats?.verificationsApproved ?? 0,
       icon: ShieldCheck,
       desc: 'Total approved verifications',
-      color: 'text-[var(--info)]',
+      color: 'text-info',
     },
   ];
 
@@ -405,7 +405,7 @@ export default function AdminDashboard() {
       description: 'Platform analytics and insights',
       icon: BarChart3,
       href: ROUTES.ADMIN.ANALYTICS,
-      color: 'text-[var(--success)] bg-[var(--success-light)]',
+      color: 'text-success bg-[var(--success-light)]',
       permission: PERM.ANALYTICS_OVERVIEW,
     },
     {
@@ -421,7 +421,7 @@ export default function AdminDashboard() {
       description: 'Review identity & business verifications',
       icon: ShieldCheck,
       href: ROUTES.ADMIN.VERIFICATIONS,
-      color: 'text-[var(--error)] bg-[var(--error-light)]',
+      color: 'text-error bg-[var(--error-light)]',
       permission: PERM.VERIFICATIONS_CANDIDATE_VIEW,
     },
     {
@@ -453,7 +453,7 @@ export default function AdminDashboard() {
       description: 'Preview and test email templates',
       icon: Mail,
       href: '/admin/email-templates',
-      color: 'text-[var(--success)] bg-[var(--success-light)]',
+      color: 'text-success bg-[var(--success-light)]',
       permission: PERM.PLATFORM_EMAIL_TEMPLATES_VIEW,
     },
     {
@@ -515,7 +515,7 @@ export default function AdminDashboard() {
               <Tooltip content="View and review pending verifications">
                 <Link
                   href={ROUTES.ADMIN.VERIFICATIONS}
-                  className="flex cursor-pointer items-center gap-1.5 rounded-lg bg-[var(--warning-light)] px-3 py-1.5 text-sm font-medium text-[var(--warning)] transition-colors hover:bg-[var(--warning)]/20"
+                  className="text-warning flex cursor-pointer items-center gap-1.5 rounded-lg bg-[var(--warning-light)] px-3 py-1.5 text-sm font-medium transition-colors hover:bg-[var(--warning)]/20"
                 >
                   <AlertTriangle className="h-4 w-4" />
                   {stats!.pendingVerifications} pending verification
@@ -544,7 +544,7 @@ export default function AdminDashboard() {
                     </p>
                     {'delta' in card && card.delta !== null && card.delta !== undefined && (
                       <span
-                        className={`flex items-center text-xs font-medium ${card.delta >= 0 ? 'text-[var(--success)]' : 'text-[var(--error)]'}`}
+                        className={`flex items-center text-xs font-medium ${card.delta >= 0 ? 'text-success' : 'text-error'}`}
                       >
                         {card.delta >= 0 ? (
                           <ArrowUpRight className="h-3 w-3" />
@@ -608,7 +608,7 @@ export default function AdminDashboard() {
         {bottleneck && (
           <Card padding="sm">
             <div className="flex items-center gap-3 rounded-lg border border-[var(--warning)]/30 bg-[var(--warning-light)] p-4">
-              <AlertTriangle className="h-6 w-6 shrink-0 text-[var(--warning)]" />
+              <AlertTriangle className="text-warning h-6 w-6 shrink-0" />
               <div className="flex-1">
                 <p className="text-sm font-semibold text-[var(--text)]">
                   Pipeline Bottleneck Detected
@@ -638,9 +638,9 @@ export default function AdminDashboard() {
                       {growthVelocity.wowGrowth}%
                     </p>
                     {growthVelocity.wowGrowth >= 0 ? (
-                      <ArrowUpRight className="h-4 w-4 text-[var(--success)]" />
+                      <ArrowUpRight className="text-success h-4 w-4" />
                     ) : (
-                      <ArrowDownRight className="h-4 w-4 text-[var(--error)]" />
+                      <ArrowDownRight className="text-error h-4 w-4" />
                     )}
                   </div>
                   <p className="text-xs text-[var(--text-muted)]">Week-over-Week Growth</p>
@@ -650,7 +650,7 @@ export default function AdminDashboard() {
             <Card padding="sm">
               <div className="flex items-center gap-3">
                 <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--success-light)]">
-                  <Activity className="h-5 w-5 text-[var(--success)]" />
+                  <Activity className="text-success h-5 w-5" />
                 </div>
                 <div>
                   <p className="text-xl font-bold text-[var(--text)]">
@@ -669,7 +669,7 @@ export default function AdminDashboard() {
             <Card padding="sm">
               <div className="flex items-center gap-3">
                 <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--info-light)]">
-                  <Briefcase className="h-5 w-5 text-[var(--info)]" />
+                  <Briefcase className="text-info h-5 w-5" />
                 </div>
                 <div>
                   <p className="text-xl font-bold text-[var(--text)]">
@@ -728,7 +728,7 @@ export default function AdminDashboard() {
           <Card
             header={
               <div className="flex items-center gap-2">
-                <Radio className="h-5 w-5 text-[var(--success)]" />
+                <Radio className="text-success h-5 w-5" />
                 <h2 className="text-lg font-semibold text-[var(--text)]">Live Counters</h2>
                 <span className="relative ml-2 flex h-2 w-2">
                   <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[var(--success)] opacity-75" />
@@ -1028,7 +1028,7 @@ export default function AdminDashboard() {
                   {activity?.jobs?.map((j) => (
                     <div key={`j-${j.id}`} className="flex items-center gap-3">
                       <div className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--warning-light)]">
-                        <Briefcase className="h-4 w-4 text-[var(--warning)]" />
+                        <Briefcase className="text-warning h-4 w-4" />
                       </div>
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-sm font-medium text-[var(--text)]">{j.title}</p>
@@ -1044,7 +1044,7 @@ export default function AdminDashboard() {
                   {activity?.applications?.map((a) => (
                     <div key={`a-${a.id}`} className="flex items-center gap-3">
                       <div className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--info-light)]">
-                        <FileText className="h-4 w-4 text-[var(--info)]" />
+                        <FileText className="text-info h-4 w-4" />
                       </div>
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-sm font-medium text-[var(--text)]">

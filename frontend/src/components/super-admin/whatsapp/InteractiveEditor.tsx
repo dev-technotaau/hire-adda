@@ -395,7 +395,7 @@ export function UploadedFile({
         type="button"
         onClick={onRemove}
         aria-label={`Remove ${label}`}
-        className="rounded p-1 text-[var(--text-muted)] hover:bg-[var(--bg-secondary)] hover:text-[var(--error)]"
+        className="hover:text-error rounded p-1 text-[var(--text-muted)] hover:bg-[var(--bg-secondary)]"
       >
         <X className="h-3.5 w-3.5" />
       </button>
@@ -709,7 +709,7 @@ export default function InteractiveEditor({
                     type="button"
                     onClick={() => set({ cards: d.cards.filter((_, j) => j !== i) })}
                     aria-label={`Remove card ${i + 1}`}
-                    className="text-[var(--text-muted)] hover:text-[var(--error)]"
+                    className="hover:text-error text-[var(--text-muted)]"
                   >
                     <Trash2 className="h-4 w-4" />
                   </button>
@@ -880,7 +880,7 @@ export default function InteractiveEditor({
                   type="button"
                   onClick={() => set({ productIds: d.productIds.filter((_, j) => j !== i) })}
                   aria-label={`Remove product ${i + 1}`}
-                  className="text-[var(--text-muted)] hover:text-[var(--error)]"
+                  className="hover:text-error text-[var(--text-muted)]"
                 >
                   <Trash2 className="h-4 w-4" />
                 </button>
@@ -997,7 +997,7 @@ export default function InteractiveEditor({
                   type="button"
                   onClick={() => set({ buttons: d.buttons.filter((_, j) => j !== i) })}
                   aria-label={`Remove button ${i + 1}`}
-                  className="text-[var(--text-muted)] hover:text-[var(--error)]"
+                  className="hover:text-error text-[var(--text-muted)]"
                 >
                   <Trash2 className="h-4 w-4" />
                 </button>
@@ -1050,7 +1050,7 @@ export default function InteractiveEditor({
                     type="button"
                     onClick={() => set({ sections: d.sections.filter((_, j) => j !== si) })}
                     aria-label={`Remove section ${si + 1}`}
-                    className="text-[var(--text-muted)] hover:text-[var(--error)]"
+                    className="hover:text-error text-[var(--text-muted)]"
                   >
                     <Trash2 className="h-4 w-4" />
                   </button>
@@ -1114,7 +1114,7 @@ export default function InteractiveEditor({
                         });
                       }}
                       aria-label={`Remove item ${i + 1}`}
-                      className="text-[var(--text-muted)] hover:text-[var(--error)]"
+                      className="hover:text-error text-[var(--text-muted)]"
                     >
                       <Trash2 className="h-4 w-4" />
                     </button>

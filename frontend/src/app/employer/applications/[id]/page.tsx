@@ -329,7 +329,7 @@ export default function EmployerApplicationDetailPage() {
                 {isTerminal ? (
                   <div className="flex items-center gap-3 rounded-lg bg-[var(--bg-secondary)] p-4">
                     {app.status === 'REJECTED' ? (
-                      <XCircle className="h-5 w-5 text-[var(--error)]" />
+                      <XCircle className="text-error h-5 w-5" />
                     ) : (
                       <AlertCircle className="h-5 w-5 text-[var(--text-muted)]" />
                     )}

@@ -85,9 +85,9 @@ export function slaInfo(t: SupportTicket, now = Date.now()): SlaInfo {
 }
 
 export const SLA_TONE_CLASS: Record<SlaTone, string> = {
-  ok: 'text-[var(--success)] bg-[var(--success-light)]',
-  soon: 'text-[var(--warning)] bg-[var(--warning-light)]',
-  late: 'text-[var(--error)] bg-[var(--error-light)]',
+  ok: 'text-success bg-[var(--success-light)]',
+  soon: 'text-warning bg-[var(--warning-light)]',
+  late: 'text-error bg-[var(--error-light)]',
   met: 'text-[var(--text-muted)] bg-[var(--bg-secondary)]',
   none: 'text-[var(--text-muted)] bg-[var(--bg-secondary)]',
 };

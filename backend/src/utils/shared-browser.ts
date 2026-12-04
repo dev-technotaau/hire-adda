@@ -4,8 +4,9 @@
  *
  * Every PDF and picture the server draws runs in a tab of one shared
  * Chromium: resume PDFs (resume-generator.service) and Premium pictures
- * (resume-raster), invoices (invoice-pdf), and Word resumes shown or
- * watermarked as PDFs (resume-watermark.service). One browser rather than
+ * (resume-raster), invoices (invoice-pdf), Word resumes shown or watermarked
+ * as PDFs (resume-watermark.service), and community posts' share pictures
+ * (community/share-images). One browser rather than
  * one per job: a launch costs about a second of CPU and its own memory.
  *
  * It is watched, because a long-lived Chromium is the one part of the server

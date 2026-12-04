@@ -1,5 +1,6 @@
 import type { CompanyProfile, FundingStage, UpdateCompanyRequest } from '@/types/employer';
 import { formatCompactCurrency } from '@/lib/currency';
+import { companyBenefitItems } from '@/lib/benefits-catalog';
 import {
   gstinEmbedsPan,
   isValidCin,
@@ -65,6 +66,9 @@ export function companyProfileToForm(company: CompanyProfile): UpdateCompanyRequ
     benefits: company.benefits || [],
     structuredPerks:
       (company.structuredPerks as Array<{ category: string; perks: string[] }>) || [],
+    // What the company offers (28 Nov 2026): its list, else what it typed
+    // before the catalogue (chips, perks by category), folded in by spelling
+    benefitItems: companyBenefitItems(company),
     // Backend stores as Array<{ title, description }> — convert to Record for UI
     workplacePolicies: Array.isArray(company.workplacePolicies)
       ? Object.fromEntries(

@@ -253,6 +253,15 @@ const STATIC_ENTRIES: SitemapEntry[] = [
     priority: 0.7,
   },
 
+  // How to spot a fake job, report a post, get details removed, and the
+  // rules for reviews (the community feed itself: communityEntries below)
+  {
+    path: '/community-guidelines',
+    source: 'src/app/community-guidelines/page.tsx',
+    changeFrequency: 'monthly',
+    priority: 0.4,
+  },
+
   // Legal & Docs: the hub that lists every policy and docs page below
   {
     path: '/legal',
@@ -340,6 +349,7 @@ const STATIC_ENTRIES: SitemapEntry[] = [
  *   8       = vendors (per-vendor public profile pages)
  *   9       = help-articles (per-article URLs under /help/{slug})
  *   10      = news-articles (Google News sitemap candidate)
+ *   11      = community posts search engines may list, while there are any
  *   1000+n, 2000+n, 3000+n = jobs, companies, combinations in 16 files
  *   1100+n, 2100+n, 3100+n = the same in 256 files
  *
@@ -356,6 +366,7 @@ const STATIC_ENTRIES: SitemapEntry[] = [
  */
 import {
   COMBINATION_KINDS,
+  COMMUNITY_FILE_ID,
   CURATED_FILE_ID,
   HELP_FILE_ID,
   NEWS_ARTICLES_FILE_ID,
@@ -368,6 +379,7 @@ import {
   getServableIds,
   type SplitFile,
 } from '@/lib/sitemap-shards';
+import { COMMUNITY_SETTINGS_TAG, COMMUNITY_TAG } from '@/lib/cache-tags';
 import { displayName, parseJobSearchSlug, presetFromSlug } from '@/lib/job-slug-resolver';
 import { landingWorthIndexing } from '@/lib/landing-index';
 import { nameToAddress } from '@/lib/company-landing-names';
@@ -1121,8 +1133,38 @@ async function planEntries(): Promise<SitemapEntry[]> {
   }));
 }
 
+/**
+ * The community feed, only while it's on (docs/community-feed/PLAN.md D17).
+ * An API from before it was built answers 404: it's off. If the API can't be
+ * read, the file keeps its last good copy (SitemapFeedError).
+ */
+async function communityEntries(): Promise<SitemapEntry[]> {
+  const apiBase =
+    process.env.BACKEND_INTERNAL_URL ||
+    process.env.NEXT_PUBLIC_API_URL ||
+    'http://localhost:5000/api/v1';
+  const settings = await readFeed<{ data?: { on?: boolean } }>(
+    `${apiBase}/public/community/settings`,
+    {
+      headers: serverRenderHeaders(),
+      next: { revalidate: 600, tags: [COMMUNITY_SETTINGS_TAG] },
+    },
+    { missingOk: true },
+  );
+  if (settings?.data?.on !== true) return [];
+  return [
+    {
+      path: '/community',
+      source: 'src/app/community/page.tsx',
+      changeFrequency: 'hourly',
+      priority: 0.8,
+    },
+  ];
+}
+
 async function staticShardEntries(): Promise<MetadataRoute.Sitemap> {
-  return [...STATIC_ENTRIES, ...(await planEntries())].map((entry) => ({
+  const [plans, community] = await Promise.all([planEntries(), communityEntries()]);
+  return [...STATIC_ENTRIES, ...community, ...plans].map((entry) => ({
     url: `${BASE_URL}${entry.path}`,
     lastModified: entry.lastModified ?? getPageLastModified(entry.source),
     changeFrequency: entry.changeFrequency,
@@ -1218,8 +1260,56 @@ export default async function sitemap({ id }: { id: number }): Promise<MetadataR
     return items.map(toEntry);
   }
 
+  // The community feed's posts, with their photos.
+  if (resolvedId === COMMUNITY_FILE_ID) {
+    const items = await fetchCommunityItems();
+    return items.map(toEntry);
+  }
+
   // Unknown shard id — return empty so the sitemap remains valid.
   return [];
+}
+
+/**
+ * The community posts search engines may list (docs/community-feed/PLAN.md
+ * D8, 9), a page at a time after the last page's cursor. The file is only
+ * listed and served while there are some (lib/sitemap-shards.ts). If the last
+ * one has just closed, it keeps its last good copy rather than coming out
+ * empty, and a moment later it isn't served any more.
+ */
+async function fetchCommunityItems(): Promise<ShardItem[]> {
+  const apiBase =
+    process.env.BACKEND_INTERNAL_URL ||
+    process.env.NEXT_PUBLIC_API_URL ||
+    'http://localhost:5000/api/v1';
+  interface Page {
+    items: Array<{ slug: string; updatedAt: string | null; images: string[] }>;
+    cursor: string | null;
+  }
+  const items: ShardItem[] = [];
+  let after: string | null = null;
+  do {
+    const query: string = after ? `?after=${encodeURIComponent(after)}` : '';
+    const body: { data?: Page } | null = await readFeed<{ data?: Page }>(
+      `${apiBase}/public/sitemap/community${query}`,
+      {
+        headers: serverRenderHeaders(),
+        next: { revalidate: 600, tags: [COMMUNITY_TAG, COMMUNITY_SETTINGS_TAG] },
+      },
+    );
+    for (const { slug, updatedAt, images } of body?.data?.items ?? []) {
+      items.push({
+        url: `${BASE_URL}/community/${encodeURIComponent(slug)}`,
+        lastModified: updatedAt ? new Date(updatedAt) : undefined,
+        changeFrequency: 'daily',
+        priority: 0.6,
+        images,
+      });
+    }
+    after = body?.data?.cursor ?? null;
+  } while (after && items.length < SITEMAP_MAX_URLS);
+  if (items.length === 0) throw new SitemapFeedError('there are no community posts to list');
+  return items;
 }
 
 /**

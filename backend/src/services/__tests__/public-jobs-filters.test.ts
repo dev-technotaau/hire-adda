@@ -1,11 +1,13 @@
 const searchJobs = jest.fn();
 const getBySlug = jest.fn();
 const jobPlacesIndexed = jest.fn();
+const placeIdsIndexed = jest.fn();
 
 jest.mock('../search.service', () => ({
   searchService: {
     searchJobs: (...args: unknown[]) => searchJobs(...args),
     jobPlacesIndexed: (...args: unknown[]) => jobPlacesIndexed(...args),
+    placeIdsIndexed: (...args: unknown[]) => placeIdsIndexed(...args),
   },
 }));
 jest.mock('../curated.service', () => ({
@@ -58,6 +60,9 @@ beforeEach(() => {
   // The index files no places yet: a city matches its name in the location text.
   jobPlacesIndexed.mockReset();
   jobPlacesIndexed.mockResolvedValue(false);
+  // …nor the place search's ids (services/places): typed places match as before
+  placeIdsIndexed.mockReset();
+  placeIdsIndexed.mockResolvedValue(false);
 });
 
 describe('the /jobs sidebar filters', () => {
@@ -153,30 +158,52 @@ describe('experience in years', () => {
   });
 });
 
+/** The place search's filter (services/places) a search sends: any of `should` or `legacy` */
+const placesOf = (filters: Record<string, unknown>) =>
+  filters.places as {
+    should: unknown[];
+    legacy: Array<Record<string, unknown>>;
+    and: unknown[];
+  };
+
 describe('places', () => {
+  // Each typed entry keeps the match it always had (public-jobs locationFilters),
+  // now beside the place search's (filters.places.legacy)
   it('makes a region its cities', async () => {
     const { filters } = await planOf({ location: 'Delhi NCR' });
     expect(filters.location).toBeUndefined();
-    expect(filters.cities).toContain('Gurugram');
+    expect(placesOf(filters).legacy[0]?.cities).toContain('Gurugram');
   });
 
   it('finds a city by its old name and its current one', async () => {
     const { filters } = await planOf({ location: 'Bangalore' });
-    expect(filters.cities).toBe('Bengaluru,Bangalore');
+    expect(placesOf(filters).legacy).toEqual([{ cities: 'Bengaluru,Bangalore' }]);
   });
 
   it('leaves a place from the suggestions as written', async () => {
     const { filters } = await planOf({ location: 'Noida, Uttar Pradesh' });
-    expect(filters.location).toBe('Noida, Uttar Pradesh');
+    expect(placesOf(filters).legacy).toEqual([{ location: 'Noida, Uttar Pradesh' }]);
   });
 
   it('reads a district and a state by the places in them, whatever the index files', async () => {
-    expect((await planOf({ location: 'Pune District' })).filters).toMatchObject({
-      placeDistrict: 'Pune, Maharashtra',
-    });
-    expect((await planOf({ location: 'Maharashtra' })).filters).toMatchObject({
-      placeState: 'Maharashtra',
-    });
+    expect(placesOf((await planOf({ location: 'Pune District' })).filters).legacy).toEqual([
+      { placeDistrict: 'Pune, Maharashtra' },
+    ]);
+    expect(placesOf((await planOf({ location: 'Maharashtra' })).filters).legacy).toEqual([
+      { placeState: 'Maharashtra' },
+    ]);
+  });
+
+  it('keeps the old words match beside the old multi-city filter', async () => {
+    const { filters } = await planOf({ location: 'Pune', cities: 'Mumbai' });
+    expect(filters.location).toBe('Pune');
+    expect(filters.places).toBeUndefined();
+  });
+
+  it('searches a picked place by its name until the index has place ids', async () => {
+    const { filters } = await planOf({ location: 'Maharashtra', place: 'in.maharashtra' });
+    expect(placesOf(filters).should).toEqual([]);
+    expect(placesOf(filters).legacy).toEqual([{ placeState: 'Maharashtra' }]);
   });
 
   describe('once the index files places', () => {
@@ -184,14 +211,14 @@ describe('places', () => {
 
     it('finds a city by the place the job names, under its current name', async () => {
       const { filters } = await planOf({ location: 'Bangalore' });
-      expect(filters).toMatchObject({ placeCity: 'Bengaluru' });
+      expect(placesOf(filters).legacy).toEqual([{ placeCity: 'Bengaluru' }]);
       expect(filters.cities).toBeUndefined();
       expect(filters.location).toBeUndefined();
     });
 
     it('makes a region its cities, and the region itself', async () => {
       const { filters } = await planOf({ location: 'Delhi NCR' });
-      expect(filters.placeCityAny).toEqual(
+      expect(placesOf(filters).legacy[0]?.placeCityAny).toEqual(
         expect.arrayContaining(['Delhi', 'Gurugram', 'Noida', 'Delhi NCR'])
       );
       expect(filters.cities).toBeUndefined();
@@ -199,7 +226,68 @@ describe('places', () => {
 
     it('still leaves a place from the suggestions as written', async () => {
       const { filters } = await planOf({ location: 'Noida, Uttar Pradesh' });
-      expect(filters.location).toBe('Noida, Uttar Pradesh');
+      expect(placesOf(filters).legacy).toEqual([{ location: 'Noida, Uttar Pradesh' }]);
+    });
+  });
+
+  describe('once the index files place ids (3 Dec 2026)', () => {
+    beforeEach(() => {
+      jobPlacesIndexed.mockResolvedValue(true);
+      placeIdsIndexed.mockResolvedValue(true);
+    });
+
+    it('finds every job in India for "India" and "Pan India", as well as the words', async () => {
+      for (const location of ['India', 'Pan India']) {
+        const places = placesOf((await planOf({ location })).filters);
+        expect(places.should).toEqual([{ term: { placeIds: 'in' } }]);
+        expect(places.legacy).toEqual([{ location }]);
+      }
+    });
+
+    it('finds every town of a state, district or region by its id', async () => {
+      expect(placesOf((await planOf({ location: 'Maharashtra' })).filters).should).toEqual([
+        { term: { placeIds: 'in.maharashtra' } },
+      ]);
+      expect(placesOf((await planOf({ location: 'Raigad' })).filters).should).toEqual([
+        { term: { placeIds: 'in.maharashtra.raigad-district' } },
+      ]);
+      expect(placesOf((await planOf({ location: 'NCR' })).filters).should).toEqual([
+        { term: { placeIds: 'in.region.delhi-ncr' } },
+      ]);
+    });
+
+    it('takes several places, picked and typed, as any of them', async () => {
+      const places = placesOf(
+        (await planOf({ location: 'Pune, Maharashtra|Remote', place: 'in.maharashtra.pune|' }))
+          .filters
+      );
+      expect(places.should).toEqual([
+        { term: { placeIds: 'in.maharashtra.pune' } },
+        expect.objectContaining({ bool: expect.any(Object) }),
+      ]);
+      // Only the typed entry also matches as words
+      expect(places.legacy).toEqual([{ location: 'Remote' }]);
+    });
+
+    it('corrects a misspelt place on the search page only', async () => {
+      expect(
+        placesOf((await planOf({ location: 'maharastra', correct: true })).filters).should
+      ).toEqual([{ term: { placeIds: 'in.maharashtra' } }]);
+      expect(placesOf((await planOf({ location: 'maharastra' })).filters).should).toEqual([]);
+    });
+
+    it('adds the India-wide jobs when asked (the pan-India chip)', async () => {
+      const places = placesOf((await planOf({ location: 'Pune', panIndia: true })).filters);
+      expect(places.should).toContainEqual({
+        bool: { filter: [{ term: { placeIds: 'in' } }, { term: { placeScope: 'country' } }] },
+      });
+    });
+
+    it('turns "Hybrid" into the hybrid work mode', async () => {
+      const places = placesOf((await planOf({ location: 'Hybrid' })).filters);
+      expect(places.and).toEqual([{ term: { workMode: 'HYBRID' } }]);
+      expect(places.should).toEqual([]);
+      expect(places.legacy).toEqual([]);
     });
   });
 });

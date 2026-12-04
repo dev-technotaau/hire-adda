@@ -72,6 +72,10 @@ import {
 import type { JobSearchCompanyRef } from '@/services/public-jobs.service';
 import MatchBadge from '@/components/matching/MatchBadge';
 import type { MatchSummary } from '@/types/match';
+import BenefitChips from '@/components/benefits/BenefitChips';
+import { usePreferredBenefits } from '@/components/benefits/use-preferred-benefits';
+import { jobCardBenefitItems, type BenefitItem } from '@/lib/benefits-catalog';
+import { useAuth } from '@/hooks/use-auth';
 
 /**
  * The public JobCard accepts a relaxed Job shape — server-side
@@ -82,6 +86,15 @@ export interface PublicJobCardData {
   slug?: string | null;
   title: string;
   description?: string;
+  /** Plain text, at most 600 characters (28 Nov 2026): the card's snippet when there's one */
+  summary?: string | null;
+  /** What it offers (lib/benefits-catalog.ts): the search's keys, or the job's own list */
+  benefitKeys?: string[];
+  benefitItems?: BenefitItem[] | null;
+  jobPerks?: string[];
+  accommodationProvided?: boolean | null;
+  relocationAssistance?: boolean | null;
+  companyBenefitItems?: BenefitItem[];
   location: string;
   additionalLocations?: string[];
   experienceMin: number;
@@ -204,6 +217,10 @@ export default function PublicJobCard({
   // live auth state. Means callers can keep passing `isGuest` for
   // legacy/test reasons but server components don't have to.
   const guest = isGuest ?? !isAuthenticated;
+  // Up to 3 of what it offers (D5), a signed-in candidate's own first (D12)
+  const { user } = useAuth();
+  const preferredBenefits = usePreferredBenefits(!guest && user?.role === 'CANDIDATE');
+  const offerItems = jobCardBenefitItems(job);
 
   const showLPA = (job.currency || 'INR').toUpperCase() === 'INR' && job.salaryType === 'ANNUAL';
   const external = isExternalJob(job);
@@ -289,13 +306,13 @@ export default function PublicJobCard({
                 </Link>
               </Tooltip>
               {isNew && (
-                <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold whitespace-nowrap text-emerald-600">
+                <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold whitespace-nowrap text-emerald-700">
                   <Zap className="h-2.5 w-2.5" />
                   New
                 </span>
               )}
               {isHot && (
-                <span className="bg-secondary-50 text-secondary inline-flex shrink-0 items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[10px] font-semibold whitespace-nowrap">
+                <span className="bg-secondary-50 text-secondary-dark inline-flex shrink-0 items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[10px] font-semibold whitespace-nowrap">
                   <Flame className="h-2.5 w-2.5" />
                   Hot
                 </span>
@@ -421,9 +438,9 @@ export default function PublicJobCard({
                     className={cn(
                       'flex items-center gap-1',
                       distanceKm < 10
-                        ? 'text-emerald-600'
+                        ? 'text-emerald-700'
                         : distanceKm < 30
-                          ? 'text-amber-600'
+                          ? 'text-amber-700'
                           : '',
                     )}
                   >
@@ -446,9 +463,9 @@ export default function PublicJobCard({
                 <MarkedText parts={passage} />
               </p>
             ) : (
-              job.description && (
+              (job.summary?.trim() || job.description) && (
                 <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-[var(--text-muted)]">
-                  {truncate(htmlToText(job.description), 200)}
+                  {truncate(job.summary?.trim() || htmlToText(job.description ?? ''), 200)}
                 </p>
               )
             )}
@@ -511,6 +528,14 @@ export default function PublicJobCard({
                 {shownSkills.length > 6 && <Tag label={`+${shownSkills.length - 6}`} size="sm" />}
               </div>
             )}
+
+            {/* What it offers: up to 3 (D5), the candidate's own first (D12) */}
+            <BenefitChips
+              items={offerItems}
+              max={3}
+              preferred={preferredBenefits}
+              className="mt-2"
+            />
           </div>
         </div>
 
@@ -530,7 +555,7 @@ export default function PublicJobCard({
               </span>
             )}
             {job.salaryNegotiable && (
-              <span className="block text-[10px] text-[var(--success)]">Negotiable</span>
+              <span className="text-success block text-[10px]">Negotiable</span>
             )}
           </div>
 

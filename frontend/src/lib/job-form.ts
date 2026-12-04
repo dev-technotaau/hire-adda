@@ -28,6 +28,10 @@ import type {
   UpdateJobRequest,
 } from '@/types/job';
 import type { EntitlementSnapshot } from '@/types/entitlement';
+import { benefitName, cleanBenefitItems } from '@/lib/benefits-catalog';
+
+/** The job summary's most characters (D8): it doubles as the meta description */
+export const JOB_SUMMARY_MAX = 600;
 
 /** The post wizard's input steps, so a problem can open the step that shows it. */
 export type JobFormSection = 'basics' | 'description' | 'compensation' | 'skills' | 'screening';
@@ -74,6 +78,7 @@ const DATE_FIELDS = [
 const SECTION_FIELDS: Record<JobFormSection, readonly string[]> = {
   basics: [
     'title',
+    'role',
     'clientCompanyName',
     'type',
     'experienceLevel',
@@ -87,7 +92,7 @@ const SECTION_FIELDS: Record<JobFormSection, readonly string[]> = {
     'ugRequired',
     'pgRequired',
   ],
-  description: ['description'],
+  description: ['summary', 'description', 'keyTechnicalSkills', 'preferredSkillsText'],
   compensation: [
     'salaryMin',
     'salaryMax',
@@ -103,7 +108,13 @@ const SECTION_FIELDS: Record<JobFormSection, readonly string[]> = {
     'contactPhone',
     'contactPersonDesignation',
   ],
-  skills: ['skillsRequired', 'languagesRequired', 'urgencyLevel', 'applicationDeadline'],
+  skills: [
+    'skillsRequired',
+    'languagesRequired',
+    'urgencyLevel',
+    'applicationDeadline',
+    'benefitItems',
+  ],
   screening: [
     'ageMin',
     'ageMax',
@@ -169,6 +180,7 @@ export function findJobFormProblem(
           return 'Number of openings is required';
         return (
           checkLengths([
+            ['Role', form.role, 100],
             ['Client company', form.clientCompanyName, 200],
             ['Reference code', form.referenceCode, 50],
           ]) ??
@@ -188,7 +200,12 @@ export function findJobFormProblem(
       () =>
         form.description !== undefined && plainText(form.description).length < 10
           ? 'Job description must be at least 10 characters'
-          : null,
+          : (form.summary ?? '').trim().length > JOB_SUMMARY_MAX
+            ? {
+                message: `The job summary can be at most ${JOB_SUMMARY_MAX} characters`,
+                field: 'summary',
+              }
+            : null,
     ],
     [
       'compensation',
@@ -394,6 +411,18 @@ export function buildJobPayload(
     if ((form[key] as string | undefined) === '') payload[key] = undefined;
   }
   if (form.title !== undefined) payload.title = form.title.trim();
+  if (form.role !== undefined) payload.role = form.role.trim();
+  if (form.summary !== undefined) payload.summary = form.summary.trim();
+  // What the job offers (28 Nov 2026): the list as it's stored, and the two
+  // switches search reads and the perks' names kept in step with it (the
+  // API does the same: services/job-benefits.ts)
+  if (form.benefitItems !== undefined) {
+    const items = cleanBenefitItems(form.benefitItems, { forJob: true });
+    payload.benefitItems = items;
+    payload.jobPerks = items.map(benefitName);
+    payload.accommodationProvided = items.some((i) => i.key === 'accommodation');
+    payload.relocationAssistance = items.some((i) => i.key === 'relocation_assistance');
+  }
   if (form.contactEmail !== undefined) payload.contactEmail = form.contactEmail.trim();
   // The work mode decides "remote" (the job search's Remote filter), and a
   // walk-in application shows the walk-in details

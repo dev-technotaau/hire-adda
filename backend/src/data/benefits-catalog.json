@@ -1,0 +1,1297 @@
+{
+  "version": 1,
+  "groups": [
+    { "key": "health", "label": "Health & insurance" },
+    { "key": "care", "label": "Care & family" },
+    { "key": "time_off", "label": "Time off" },
+    { "key": "pay", "label": "Pay & bonus" },
+    { "key": "savings", "label": "Savings, stock & retirement" },
+    { "key": "loans", "label": "Loans & money help" },
+    { "key": "allowances", "label": "Allowances & reimbursements" },
+    { "key": "work_style", "label": "Work style" },
+    { "key": "learning", "label": "Learning & growth" },
+    { "key": "food", "label": "Food" },
+    { "key": "amenities", "label": "Office amenities" },
+    { "key": "facilities", "label": "Transport & facilities" },
+    { "key": "stay", "label": "Stay & relocation" },
+    { "key": "legal", "label": "Statutory & legal" },
+    { "key": "culture", "label": "Culture & inclusion" }
+  ],
+  "items": [
+    {
+      "key": "health_insurance",
+      "group": "health",
+      "label": "Health insurance",
+      "aliases": [
+        "medical insurance",
+        "mediclaim",
+        "group health insurance",
+        "group medical insurance",
+        "health cover",
+        "medical cover",
+        "medical benefits",
+        "health benefits"
+      ]
+    },
+    {
+      "key": "family_health_insurance",
+      "group": "health",
+      "label": "Family health insurance",
+      "aliases": [
+        "dependent health insurance",
+        "family medical insurance",
+        "family floater",
+        "health insurance for family",
+        "medical insurance for family"
+      ]
+    },
+    {
+      "key": "parents_health_cover",
+      "group": "health",
+      "label": "Parents' health cover",
+      "aliases": [
+        "parents health insurance",
+        "parental health insurance",
+        "parents medical insurance",
+        "parents cover"
+      ]
+    },
+    {
+      "key": "term_life_insurance",
+      "group": "health",
+      "label": "Term life insurance",
+      "aliases": [
+        "life insurance",
+        "term insurance",
+        "group term life insurance",
+        "group term insurance",
+        "gtli"
+      ]
+    },
+    {
+      "key": "accident_cover",
+      "group": "health",
+      "label": "Personal accident cover",
+      "aliases": [
+        "personal accident insurance",
+        "accident insurance",
+        "group personal accident",
+        "gpa insurance"
+      ]
+    },
+    {
+      "key": "critical_illness_cover",
+      "group": "health",
+      "label": "Critical illness cover",
+      "aliases": ["critical illness insurance"]
+    },
+    {
+      "key": "opd_cover",
+      "group": "health",
+      "label": "OPD and medicines cover",
+      "aliases": [
+        "opd cover",
+        "opd benefits",
+        "outpatient cover",
+        "medicine reimbursement",
+        "medical reimbursement"
+      ]
+    },
+    {
+      "key": "dental_vision",
+      "group": "health",
+      "label": "Dental and vision cover",
+      "aliases": ["dental coverage", "vision coverage", "dental insurance", "eye care cover"]
+    },
+    {
+      "key": "health_checkup",
+      "group": "health",
+      "label": "Annual health check-up",
+      "aliases": [
+        "free health checkups",
+        "health checkup",
+        "health check-up",
+        "health check up",
+        "medical checkup",
+        "annual health check"
+      ]
+    },
+    {
+      "key": "onsite_doctor",
+      "group": "health",
+      "label": "On-site doctor",
+      "aliases": ["on-site doctor", "onsite doctor", "doctor on site", "in-house doctor"]
+    },
+    {
+      "key": "vaccination_drives",
+      "group": "health",
+      "label": "Vaccination drives",
+      "aliases": ["vaccination camp", "free vaccination", "flu shots"]
+    },
+    {
+      "key": "mental_health_support",
+      "group": "health",
+      "label": "Mental health support and counselling",
+      "aliases": [
+        "mental health support",
+        "employee assistance program (eap)",
+        "employee assistance program",
+        "employee assistance programme",
+        "eap",
+        "counselling",
+        "counseling"
+      ]
+    },
+    {
+      "key": "gym_allowance",
+      "group": "health",
+      "label": "Gym or fitness allowance",
+      "aliases": ["gym membership", "gym allowance", "fitness allowance", "fitness reimbursement"]
+    },
+    {
+      "key": "wellness_programmes",
+      "group": "health",
+      "label": "Wellness programmes",
+      "aliases": [
+        "wellness programs",
+        "wellness program",
+        "wellness programme",
+        "yoga sessions",
+        "wellness activities"
+      ]
+    },
+
+    {
+      "key": "maternity_leave",
+      "group": "care",
+      "label": "Maternity leave beyond the law",
+      "aliases": ["maternity leave", "maternity benefits", "extended maternity leave"]
+    },
+    {
+      "key": "paternity_leave",
+      "group": "care",
+      "label": "Paternity leave",
+      "aliases": ["paternity leave", "paternity benefits"]
+    },
+    {
+      "key": "adoption_leave",
+      "group": "care",
+      "label": "Adoption leave",
+      "aliases": ["adoption leave"]
+    },
+    {
+      "key": "creche",
+      "group": "care",
+      "label": "Crèche or daycare",
+      "aliases": ["creche/daycare", "creche", "crèche", "daycare", "day care", "creche facility"]
+    },
+    {
+      "key": "childcare_support",
+      "group": "care",
+      "label": "Childcare support",
+      "aliases": ["childcare assistance", "childcare allowance", "child care support"]
+    },
+    {
+      "key": "elder_care_support",
+      "group": "care",
+      "label": "Elder care support",
+      "aliases": ["elder care", "elderly care support"]
+    },
+    {
+      "key": "fertility_support",
+      "group": "care",
+      "label": "Fertility and family planning support",
+      "aliases": [
+        "fertility benefits",
+        "fertility support",
+        "ivf support",
+        "family planning support"
+      ]
+    },
+    {
+      "key": "family_days",
+      "group": "care",
+      "label": "Family days and events",
+      "aliases": ["family day events", "family day", "family events"]
+    },
+
+    {
+      "key": "paid_leave",
+      "group": "time_off",
+      "label": "Paid leave",
+      "aliases": [
+        "paid vacation",
+        "earned leave",
+        "privilege leave",
+        "paid time off",
+        "paid leaves",
+        "pto",
+        "annual leave",
+        "vacation"
+      ]
+    },
+    {
+      "key": "sick_leave",
+      "group": "time_off",
+      "label": "Sick leave",
+      "aliases": ["sick leaves", "medical leave"]
+    },
+    {
+      "key": "casual_leave",
+      "group": "time_off",
+      "label": "Casual leave",
+      "aliases": ["casual leaves"]
+    },
+    {
+      "key": "period_leave",
+      "group": "time_off",
+      "label": "Period leave",
+      "aliases": ["menstrual leave"]
+    },
+    {
+      "key": "mental_health_days",
+      "group": "time_off",
+      "label": "Mental health days",
+      "aliases": ["mental health day", "wellbeing days"]
+    },
+    {
+      "key": "bereavement_leave",
+      "group": "time_off",
+      "label": "Bereavement leave",
+      "aliases": ["bereavement leaves"]
+    },
+    {
+      "key": "marriage_leave",
+      "group": "time_off",
+      "label": "Marriage leave",
+      "aliases": ["wedding leave"]
+    },
+    {
+      "key": "birthday_leave",
+      "group": "time_off",
+      "label": "Birthday leave",
+      "aliases": ["birthday off", "day off on your birthday"]
+    },
+    {
+      "key": "sabbatical",
+      "group": "time_off",
+      "label": "Sabbatical",
+      "aliases": ["sabbatical leave"]
+    },
+    {
+      "key": "comp_off",
+      "group": "time_off",
+      "label": "Comp-off for extra days",
+      "aliases": ["comp-off", "comp off", "compensatory off", "compensatory leave"]
+    },
+    {
+      "key": "floating_holidays",
+      "group": "time_off",
+      "label": "Floating holidays",
+      "aliases": ["floating holiday", "optional holidays"]
+    },
+    {
+      "key": "unlimited_leave",
+      "group": "time_off",
+      "label": "Unlimited leave",
+      "aliases": ["unlimited pto", "unlimited paid time off", "unlimited leaves"]
+    },
+    {
+      "key": "volunteering_leave",
+      "group": "time_off",
+      "label": "Volunteering leave",
+      "aliases": ["volunteer leave", "volunteering day"]
+    },
+    {
+      "key": "study_leave",
+      "group": "time_off",
+      "label": "Study and exam leave",
+      "aliases": ["study leave", "exam leave"]
+    },
+
+    {
+      "key": "performance_bonus",
+      "group": "pay",
+      "label": "Performance bonus",
+      "aliases": [
+        "performance bonus",
+        "quarterly bonus",
+        "performance linked bonus",
+        "performance incentive"
+      ]
+    },
+    {
+      "key": "annual_bonus",
+      "group": "pay",
+      "label": "Annual bonus",
+      "aliases": ["yearly bonus", "annual bonus", "diwali bonus", "festival bonus"]
+    },
+    {
+      "key": "joining_bonus",
+      "group": "pay",
+      "label": "Joining bonus",
+      "aliases": ["signing bonus", "sign-on bonus", "joining bonus"]
+    },
+    {
+      "key": "retention_bonus",
+      "group": "pay",
+      "label": "Retention bonus",
+      "aliases": ["retention bonus", "loyalty bonus"]
+    },
+    {
+      "key": "referral_bonus",
+      "group": "pay",
+      "label": "Referral bonus",
+      "aliases": ["employee referral bonus", "referral bonus", "referral reward"]
+    },
+    {
+      "key": "incentives",
+      "group": "pay",
+      "label": "Incentives and commission",
+      "aliases": [
+        "commission",
+        "variable pay",
+        "incentives",
+        "sales incentives",
+        "attractive incentives",
+        "monthly incentives"
+      ]
+    },
+    {
+      "key": "overtime_pay",
+      "group": "pay",
+      "label": "Overtime pay",
+      "aliases": ["overtime", "ot pay", "overtime allowance"]
+    },
+    {
+      "key": "annual_increment",
+      "group": "pay",
+      "label": "Annual increment",
+      "aliases": ["yearly increment", "annual appraisal", "salary hike every year"]
+    },
+    {
+      "key": "spot_awards",
+      "group": "pay",
+      "label": "Spot awards",
+      "aliases": ["spot award", "instant awards"]
+    },
+    {
+      "key": "profit_sharing",
+      "group": "pay",
+      "label": "Profit sharing",
+      "aliases": ["profit share"]
+    },
+    {
+      "key": "night_shift_allowance",
+      "group": "pay",
+      "label": "Night-shift allowance",
+      "aliases": ["night shift allowance", "shift allowance", "night allowance"]
+    },
+
+    {
+      "key": "esops",
+      "group": "savings",
+      "label": "Stock options (ESOPs)",
+      "aliases": [
+        "stock options (esops)",
+        "stock options",
+        "esop",
+        "esops",
+        "employee stock options"
+      ]
+    },
+    {
+      "key": "rsus",
+      "group": "savings",
+      "label": "RSUs",
+      "aliases": ["rsu (restricted stock units)", "restricted stock units", "rsu"]
+    },
+    {
+      "key": "nps",
+      "group": "savings",
+      "label": "NPS contribution",
+      "aliases": ["nps contribution", "national pension system", "nps"]
+    },
+    {
+      "key": "vpf",
+      "group": "savings",
+      "label": "Voluntary PF",
+      "aliases": ["vpf (voluntary provident fund)", "voluntary provident fund", "vpf"]
+    },
+    {
+      "key": "pension",
+      "group": "savings",
+      "label": "Pension or superannuation",
+      "aliases": ["pension plan", "superannuation", "pension"]
+    },
+    {
+      "key": "retirement_planning",
+      "group": "savings",
+      "label": "Retirement planning help",
+      "aliases": ["retirement planning assistance", "retirement planning"]
+    },
+
+    {
+      "key": "salary_advance",
+      "group": "loans",
+      "label": "Salary advance",
+      "aliases": ["advance salary", "salary advances"]
+    },
+    {
+      "key": "emergency_loan",
+      "group": "loans",
+      "label": "Emergency loan",
+      "aliases": ["emergency loans", "emergency loan assistance"]
+    },
+    {
+      "key": "housing_loan_help",
+      "group": "loans",
+      "label": "Housing loan help",
+      "aliases": ["housing loan assistance", "home loan assistance", "housing loan"]
+    },
+    {
+      "key": "vehicle_loan_help",
+      "group": "loans",
+      "label": "Vehicle loan help",
+      "aliases": ["vehicle loan", "car loan assistance", "two wheeler loan"]
+    },
+    {
+      "key": "tax_planning_help",
+      "group": "loans",
+      "label": "Tax and financial planning help",
+      "aliases": ["tax planning", "financial planning", "financial wellness"]
+    },
+
+    {
+      "key": "travel_allowance",
+      "group": "allowances",
+      "label": "Travel or fuel allowance",
+      "aliases": [
+        "transport allowance",
+        "conveyance allowance",
+        "conveyance",
+        "fuel allowance",
+        "petrol allowance",
+        "travel allowance"
+      ]
+    },
+    {
+      "key": "mobile_bill",
+      "group": "allowances",
+      "label": "Mobile bill",
+      "aliases": [
+        "mobile reimbursement",
+        "phone allowance",
+        "mobile allowance",
+        "phone bill reimbursement"
+      ]
+    },
+    {
+      "key": "internet_allowance",
+      "group": "allowances",
+      "label": "Internet allowance",
+      "aliases": ["internet reimbursement", "broadband allowance", "wifi allowance"]
+    },
+    {
+      "key": "meal_allowance",
+      "group": "allowances",
+      "label": "Meal allowance or food coupons",
+      "aliases": ["meal allowance", "food coupons", "meal vouchers", "sodexo", "food allowance"]
+    },
+    {
+      "key": "lta",
+      "group": "allowances",
+      "label": "Leave travel allowance (LTA)",
+      "aliases": ["leave travel allowance", "lta"]
+    },
+    {
+      "key": "home_office_allowance",
+      "group": "allowances",
+      "label": "Home-office setup allowance",
+      "aliases": [
+        "home office setup allowance",
+        "home office allowance",
+        "wfh allowance",
+        "work from home allowance"
+      ]
+    },
+    {
+      "key": "education_reimbursement",
+      "group": "allowances",
+      "label": "Education reimbursement",
+      "aliases": ["education reimbursement", "tuition reimbursement", "education allowance"]
+    },
+    {
+      "key": "uniform_provided",
+      "group": "allowances",
+      "label": "Uniform provided",
+      "aliases": ["uniform", "free uniform", "uniform allowance"]
+    },
+
+    {
+      "key": "wfh_days",
+      "group": "work_style",
+      "label": "Work from home days",
+      "aliases": ["work from home", "wfh", "work from home option"]
+    },
+    {
+      "key": "hybrid_work",
+      "group": "work_style",
+      "label": "Hybrid work",
+      "aliases": ["hybrid", "hybrid working", "hybrid model"]
+    },
+    {
+      "key": "flexible_hours",
+      "group": "work_style",
+      "label": "Flexible hours",
+      "aliases": [
+        "flexible timings",
+        "flexi hours",
+        "flexible working hours",
+        "flexible timing",
+        "flexi timings"
+      ]
+    },
+    {
+      "key": "five_day_week",
+      "group": "work_style",
+      "label": "5-day week",
+      "aliases": [
+        "5-day work week",
+        "5 days working",
+        "five days working",
+        "5 day week",
+        "5 days a week",
+        "monday to friday"
+      ]
+    },
+    {
+      "key": "four_day_week",
+      "group": "work_style",
+      "label": "4-day week",
+      "aliases": ["4-day work week", "compressed work week", "4 days working", "four day week"]
+    },
+    {
+      "key": "core_hours",
+      "group": "work_style",
+      "label": "Core hours only",
+      "aliases": ["core hours only", "core hours"]
+    },
+    {
+      "key": "no_meeting_days",
+      "group": "work_style",
+      "label": "No-meeting days",
+      "aliases": ["no meeting days", "meeting-free days"]
+    },
+    {
+      "key": "workation",
+      "group": "work_style",
+      "label": "Workation",
+      "aliases": ["workation policy", "work from anywhere weeks"]
+    },
+    {
+      "key": "work_from_anywhere",
+      "group": "work_style",
+      "label": "Work from anywhere",
+      "aliases": ["remote work", "flexible location", "fully remote", "work from anywhere"]
+    },
+
+    {
+      "key": "training_budget",
+      "group": "learning",
+      "label": "Training budget",
+      "aliases": ["training budget", "learning budget", "training and development", "l&d budget"]
+    },
+    {
+      "key": "certification_reimbursement",
+      "group": "learning",
+      "label": "Certification reimbursement",
+      "aliases": [
+        "certification reimbursement",
+        "certification support",
+        "sponsored certifications"
+      ]
+    },
+    {
+      "key": "online_courses",
+      "group": "learning",
+      "label": "Online course subscriptions",
+      "aliases": [
+        "online course subscriptions",
+        "udemy",
+        "coursera",
+        "linkedin learning",
+        "online learning"
+      ]
+    },
+    {
+      "key": "conferences",
+      "group": "learning",
+      "label": "Conferences and events",
+      "aliases": ["conference attendance", "speaker sponsorship", "conferences"]
+    },
+    {
+      "key": "mentorship",
+      "group": "learning",
+      "label": "Mentorship",
+      "aliases": ["mentorship program", "mentorship programme", "mentoring"]
+    },
+    {
+      "key": "leadership_programme",
+      "group": "learning",
+      "label": "Leadership programme",
+      "aliases": [
+        "leadership development program",
+        "leadership development programme",
+        "leadership training"
+      ]
+    },
+    {
+      "key": "internal_moves",
+      "group": "learning",
+      "label": "Internal job moves",
+      "aliases": ["internal mobility program", "internal mobility", "internal job postings"]
+    },
+    {
+      "key": "learning_days",
+      "group": "learning",
+      "label": "Learning days",
+      "aliases": ["learning day", "learning hours"]
+    },
+    {
+      "key": "book_allowance",
+      "group": "learning",
+      "label": "Book allowance",
+      "aliases": ["book reimbursement", "books allowance"]
+    },
+    {
+      "key": "higher_studies_support",
+      "group": "learning",
+      "label": "Higher studies support",
+      "aliases": ["higher education support", "mba sponsorship", "sponsored higher studies"]
+    },
+    {
+      "key": "hackathons",
+      "group": "learning",
+      "label": "Hackathons and innovation time",
+      "aliases": ["hackathon participation", "innovation time", "hackathons"]
+    },
+
+    {
+      "key": "free_meals",
+      "group": "food",
+      "label": "Free meals",
+      "aliases": [
+        "free food",
+        "meals provided",
+        "food provided",
+        "lunch provided",
+        "free lunch",
+        "free meals"
+      ]
+    },
+    {
+      "key": "subsidised_canteen",
+      "group": "food",
+      "label": "Subsidised canteen",
+      "aliases": [
+        "cafeteria",
+        "canteen",
+        "subsidized canteen",
+        "subsidised food",
+        "subsidized food"
+      ]
+    },
+    {
+      "key": "snacks_beverages",
+      "group": "food",
+      "label": "Snacks and beverages",
+      "aliases": ["snacks & beverages", "snacks", "free snacks"]
+    },
+    {
+      "key": "tea_coffee_pantry",
+      "group": "food",
+      "label": "Tea and coffee pantry",
+      "aliases": ["barista", "pantry", "tea and coffee", "tea/coffee"]
+    },
+
+    {
+      "key": "recreation_room",
+      "group": "amenities",
+      "label": "Recreation room",
+      "aliases": ["game room", "games room", "recreation area", "indoor games"]
+    },
+    {
+      "key": "rest_room",
+      "group": "amenities",
+      "label": "Rest or nap room",
+      "aliases": ["nap room", "nap pods", "sleeping pods", "rest area"]
+    },
+    {
+      "key": "office_gym",
+      "group": "amenities",
+      "label": "Gym at the office",
+      "aliases": ["in-house gym", "office gym", "on-site gym"]
+    },
+    {
+      "key": "library",
+      "group": "amenities",
+      "label": "Library",
+      "aliases": ["library access", "office library"]
+    },
+    { "key": "music_room", "group": "amenities", "label": "Music room", "aliases": ["music room"] },
+    {
+      "key": "prayer_room",
+      "group": "amenities",
+      "label": "Prayer room",
+      "aliases": ["prayer room", "meditation room"]
+    },
+    {
+      "key": "laundry",
+      "group": "amenities",
+      "label": "Laundry",
+      "aliases": ["laundry service", "laundry facility"]
+    },
+    {
+      "key": "showers",
+      "group": "amenities",
+      "label": "Showers",
+      "aliases": ["shower facility", "showers"]
+    },
+    {
+      "key": "pet_friendly_office",
+      "group": "amenities",
+      "label": "Pet-friendly office",
+      "aliases": ["pet-friendly office", "pet friendly office", "pets allowed"]
+    },
+    {
+      "key": "lactation_room",
+      "group": "amenities",
+      "label": "Lactation room",
+      "aliases": ["nursing room", "mothers room", "lactation room"]
+    },
+    {
+      "key": "air_conditioned_office",
+      "group": "amenities",
+      "label": "Air-conditioned office",
+      "aliases": ["air conditioned office", "ac office", "air-conditioned workplace"]
+    },
+    {
+      "key": "ergonomic_furniture",
+      "group": "amenities",
+      "label": "Ergonomic furniture",
+      "aliases": ["ergonomic furniture", "standing desk", "ergonomic chairs"]
+    },
+    {
+      "key": "laptop_provided",
+      "group": "amenities",
+      "label": "Laptop provided",
+      "aliases": ["laptop", "company laptop", "laptop provided"]
+    },
+    {
+      "key": "second_monitor",
+      "group": "amenities",
+      "label": "Second monitor",
+      "aliases": ["dual monitor setup", "dual monitors", "extra monitor"]
+    },
+
+    {
+      "key": "cab_pickup_drop",
+      "group": "facilities",
+      "label": "Cab pick-up and drop",
+      "aliases": [
+        "cab facility",
+        "cab",
+        "pick up and drop",
+        "pick-up and drop",
+        "pickup and drop",
+        "transport facility",
+        "cab service",
+        "two way cab"
+      ]
+    },
+    {
+      "key": "shuttle_service",
+      "group": "facilities",
+      "label": "Shuttle or bus service",
+      "aliases": ["shuttle service", "bus facility", "company bus", "shuttle"]
+    },
+    {
+      "key": "safe_night_drop_women",
+      "group": "facilities",
+      "label": "Safe night drop for women",
+      "aliases": [
+        "night drop for women",
+        "cab drop for women",
+        "safe transport for women",
+        "night cab for women"
+      ]
+    },
+    {
+      "key": "parking",
+      "group": "facilities",
+      "label": "Parking",
+      "aliases": ["free parking", "parking facility", "car parking", "two wheeler parking"]
+    },
+    {
+      "key": "ev_charging",
+      "group": "facilities",
+      "label": "EV charging",
+      "aliases": ["ev charging station", "electric vehicle charging"]
+    },
+    {
+      "key": "power_backup",
+      "group": "facilities",
+      "label": "Power backup",
+      "aliases": ["power back up", "generator backup", "24x7 power backup"]
+    },
+    {
+      "key": "accessible_office",
+      "group": "facilities",
+      "label": "Accessible office: ramps, lifts",
+      "aliases": ["wheelchair accessible", "accessible office", "ramps and lifts"]
+    },
+    {
+      "key": "medical_room",
+      "group": "facilities",
+      "label": "Medical room and first aid",
+      "aliases": ["first aid", "medical room", "sick room"]
+    },
+    {
+      "key": "near_metro",
+      "group": "facilities",
+      "label": "Near a metro station",
+      "aliases": ["near metro", "metro connectivity", "walking distance from metro"]
+    },
+
+    {
+      "key": "accommodation",
+      "group": "stay",
+      "label": "Accommodation provided",
+      "aliases": [
+        "accommodation",
+        "free accommodation",
+        "stay provided",
+        "accommodation provided",
+        "housing provided",
+        "company accommodation",
+        "staff quarters"
+      ]
+    },
+    {
+      "key": "hostel_pg",
+      "group": "stay",
+      "label": "Shared hostel or PG",
+      "aliases": ["hostel facility", "paying guest accommodation", "shared accommodation", "hostel"]
+    },
+    {
+      "key": "relocation_assistance",
+      "group": "stay",
+      "label": "Relocation assistance",
+      "aliases": [
+        "relocation allowance",
+        "relocation assistance",
+        "relocation support",
+        "relocation benefits",
+        "relocation"
+      ]
+    },
+    {
+      "key": "joining_travel",
+      "group": "stay",
+      "label": "Joining travel paid",
+      "aliases": ["joining travel", "travel for joining", "joining travel reimbursed"]
+    },
+    {
+      "key": "spouse_move_help",
+      "group": "stay",
+      "label": "Help for a spouse's move",
+      "aliases": ["spouse relocation assistance", "spouse relocation support"]
+    },
+
+    {
+      "key": "pf",
+      "group": "legal",
+      "label": "Provident Fund (PF)",
+      "aliases": ["provident fund", "pf", "epf", "employee provident fund", "pf benefit"]
+    },
+    {
+      "key": "esi",
+      "group": "legal",
+      "label": "ESI",
+      "aliases": ["esi", "esic", "employees state insurance", "employees' state insurance"]
+    },
+    { "key": "gratuity", "group": "legal", "label": "Gratuity", "aliases": ["gratuity"] },
+    {
+      "key": "statutory_bonus",
+      "group": "legal",
+      "label": "Statutory bonus",
+      "aliases": ["statutory bonus", "bonus as per act"]
+    },
+    {
+      "key": "appointment_letter",
+      "group": "legal",
+      "label": "Appointment letter and written contract",
+      "aliases": ["appointment letter", "offer letter", "written contract", "employment contract"]
+    },
+    {
+      "key": "salary_slips",
+      "group": "legal",
+      "label": "Monthly salary slips",
+      "aliases": ["salary slip", "salary slips", "payslip", "payslips", "pay slip"]
+    },
+    {
+      "key": "salary_on_time",
+      "group": "legal",
+      "label": "Salary paid on a fixed date",
+      "aliases": ["salary on time", "timely salary", "salary credited on time", "on-time salary"]
+    },
+    {
+      "key": "posh_compliant",
+      "group": "legal",
+      "label": "POSH-compliant workplace with an Internal Committee",
+      "aliases": ["posh", "posh compliant", "internal committee", "anti-harassment policy"]
+    },
+    {
+      "key": "grievance_redressal",
+      "group": "legal",
+      "label": "Grievance redressal",
+      "aliases": ["grievance redressal", "grievance cell", "grievance mechanism"]
+    },
+    {
+      "key": "legal_help",
+      "group": "legal",
+      "label": "Legal help for employees",
+      "aliases": ["legal assistance", "legal aid", "legal support"]
+    },
+    {
+      "key": "employee_compensation_insurance",
+      "group": "legal",
+      "label": "Employee's compensation insurance for accidents at work",
+      "aliases": [
+        "workmen compensation",
+        "workmen's compensation",
+        "employee compensation insurance",
+        "employees compensation"
+      ]
+    },
+    {
+      "key": "lawful_hours_leave",
+      "group": "legal",
+      "label": "Working hours and leave as the law requires",
+      "aliases": ["labour law compliant", "labor law compliant", "as per labour laws"]
+    },
+
+    {
+      "key": "team_outings",
+      "group": "culture",
+      "label": "Team outings and offsites",
+      "aliases": ["team outings", "team outing", "offsites", "team lunches", "team parties"]
+    },
+    {
+      "key": "festival_celebrations",
+      "group": "culture",
+      "label": "Festival celebrations",
+      "aliases": ["festival celebrations", "celebrations", "fun fridays"]
+    },
+    {
+      "key": "annual_awards",
+      "group": "culture",
+      "label": "Annual awards",
+      "aliases": [
+        "annual awards",
+        "long service awards",
+        "rewards and recognition",
+        "awards and recognition"
+      ]
+    },
+    {
+      "key": "clubs_sports",
+      "group": "culture",
+      "label": "Clubs and sports",
+      "aliases": ["sports club", "sports activities", "employee clubs", "cricket team"]
+    },
+    {
+      "key": "volunteering_csr",
+      "group": "culture",
+      "label": "Volunteering and CSR days",
+      "aliases": ["csr activities", "volunteering", "csr days"]
+    },
+    {
+      "key": "diversity_programmes",
+      "group": "culture",
+      "label": "Diversity and inclusion programmes",
+      "aliases": [
+        "diversity programs",
+        "diversity and inclusion",
+        "d&i programs",
+        "inclusion programmes"
+      ]
+    },
+    {
+      "key": "women_friendly",
+      "group": "culture",
+      "label": "Women-friendly workplace",
+      "aliases": ["women friendly", "women-friendly workplace", "women friendly workplace"]
+    },
+    {
+      "key": "assistive_tools",
+      "group": "culture",
+      "label": "Accessible workplace and assistive tools",
+      "aliases": ["assistive technology", "pwd friendly", "disability friendly"]
+    },
+    {
+      "key": "lgbtq_inclusive",
+      "group": "culture",
+      "label": "LGBTQ+ inclusive policies",
+      "aliases": ["lgbtq+ inclusive", "lgbtq inclusive", "lgbtq friendly", "pride network"]
+    },
+    {
+      "key": "returnship",
+      "group": "culture",
+      "label": "Returnship for people back after a break",
+      "aliases": [
+        "returnship",
+        "returnship program",
+        "career break program",
+        "second career program"
+      ]
+    },
+    {
+      "key": "veteran_friendly",
+      "group": "culture",
+      "label": "Veteran-friendly hiring",
+      "aliases": ["veteran friendly", "ex-servicemen", "ex servicemen welcome"]
+    }
+  ],
+  "priority": [
+    "health_insurance",
+    "pf",
+    "esi",
+    "cab_pickup_drop",
+    "free_meals",
+    "accommodation",
+    "joining_bonus",
+    "performance_bonus",
+    "five_day_week",
+    "flexible_hours",
+    "family_health_insurance",
+    "term_life_insurance",
+    "gratuity",
+    "paid_leave",
+    "incentives",
+    "night_shift_allowance",
+    "safe_night_drop_women",
+    "relocation_assistance",
+    "training_budget",
+    "creche",
+    "esops",
+    "annual_bonus",
+    "travel_allowance",
+    "laptop_provided"
+  ],
+  "jobFilter": [
+    "health_insurance",
+    "pf",
+    "esi",
+    "cab_pickup_drop",
+    "free_meals",
+    "accommodation",
+    "joining_bonus",
+    "performance_bonus",
+    "incentives",
+    "five_day_week",
+    "flexible_hours",
+    "relocation_assistance",
+    "safe_night_drop_women",
+    "night_shift_allowance",
+    "creche",
+    "training_budget"
+  ],
+  "jobExcluded": ["wfh_days", "hybrid_work", "work_from_anywhere"],
+  "customOnly": [
+    { "label": "No Notice Period", "group": "work_style" },
+    { "label": "Health Savings Account", "group": "health" },
+    { "label": "Chronic Disease Management", "group": "health" },
+    { "label": "Async-First Culture", "group": "work_style" },
+    { "label": "Patent Bonus", "group": "pay" },
+    { "label": "Technical Talk Stipend", "group": "learning" },
+    { "label": "Adoption Assistance", "group": "care" },
+    { "label": "Car Lease Program", "group": "loans" },
+    { "label": "Co-working Space Allowance", "group": "allowances" },
+    { "label": "Family Event Leave", "group": "time_off" }
+  ],
+  "groupHints": {
+    "health": [
+      "health",
+      "medical",
+      "mediclaim",
+      "insurance",
+      "doctor",
+      "dental",
+      "vision",
+      "wellness",
+      "fitness",
+      "hospital",
+      "medicine",
+      "medicines",
+      "therapy",
+      "yoga"
+    ],
+    "care": [
+      "maternity",
+      "paternity",
+      "child",
+      "children",
+      "childcare",
+      "creche",
+      "daycare",
+      "parent",
+      "parents",
+      "parental",
+      "elder",
+      "adoption",
+      "fertility",
+      "baby"
+    ],
+    "time_off": ["leave", "leaves", "holiday", "holidays", "vacation", "sabbatical", "pto"],
+    "pay": [
+      "bonus",
+      "incentive",
+      "incentives",
+      "commission",
+      "salary",
+      "increment",
+      "overtime",
+      "award",
+      "awards",
+      "hike",
+      "financial",
+      "finance",
+      "finances",
+      "money"
+    ],
+    "savings": [
+      "stock",
+      "stocks",
+      "esop",
+      "esops",
+      "rsu",
+      "rsus",
+      "pension",
+      "retirement",
+      "nps",
+      "superannuation",
+      "shares"
+    ],
+    "loans": ["loan", "loans", "advance", "lease", "emi"],
+    "allowances": [
+      "allowance",
+      "allowances",
+      "reimbursement",
+      "reimbursements",
+      "reimbursed",
+      "coupons",
+      "voucher",
+      "vouchers",
+      "stipend"
+    ],
+    "work_style": [
+      "remote",
+      "hybrid",
+      "wfh",
+      "flexible",
+      "flexi",
+      "timings",
+      "hours",
+      "async",
+      "week",
+      "balance"
+    ],
+    "learning": [
+      "training",
+      "learning",
+      "course",
+      "courses",
+      "certification",
+      "certifications",
+      "mentorship",
+      "mentoring",
+      "conference",
+      "conferences",
+      "education",
+      "upskilling",
+      "books"
+    ],
+    "food": [
+      "food",
+      "meal",
+      "meals",
+      "lunch",
+      "dinner",
+      "breakfast",
+      "snacks",
+      "canteen",
+      "cafeteria",
+      "coffee",
+      "tea",
+      "pantry"
+    ],
+    "amenities": [
+      "gym",
+      "room",
+      "lounge",
+      "laptop",
+      "monitor",
+      "desk",
+      "furniture",
+      "office",
+      "amenities"
+    ],
+    "facilities": [
+      "cab",
+      "bus",
+      "shuttle",
+      "transport",
+      "parking",
+      "metro",
+      "charging",
+      "backup",
+      "facility",
+      "facilities"
+    ],
+    "stay": ["accommodation", "housing", "hostel", "relocation", "stay", "rent"],
+    "legal": [
+      "pf",
+      "esi",
+      "gratuity",
+      "posh",
+      "grievance",
+      "legal",
+      "compliance",
+      "contract",
+      "statutory"
+    ],
+    "culture": [
+      "team",
+      "outing",
+      "outings",
+      "party",
+      "parties",
+      "celebration",
+      "celebrations",
+      "festival",
+      "sports",
+      "club",
+      "clubs",
+      "csr",
+      "volunteering",
+      "diversity",
+      "inclusion",
+      "women",
+      "lgbtq",
+      "culture"
+    ]
+  },
+  "fallbackGroup": "culture"
+}

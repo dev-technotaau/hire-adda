@@ -97,8 +97,7 @@ export const updateCandidateProfile = async (req: Request, res: Response, next: 
     const contact = await hasPermission(req, 'users.candidates.profile.contact');
     const input = contact ? req.body : withoutKeys(req.body, CANDIDATE_CONTACT_FIELDS);
     await candidateService.updateProfile(userId, input);
-    // Read back through getProfile: updateProfile's own result carries the
-    // whole User row (password hash, secrets), which staff must never get
+    // Read back, with the score the save refreshed
     const profile = await candidateService.getProfile(userId);
     res.status(200).json({
       status: 'success',

@@ -1,7 +1,12 @@
 import Link from 'next/link';
 import { Check, Crown, Minus } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { CANDIDATE_PREMIUM_CODE, PREMIUM_COMPARISON, type ComparisonRow } from './catalog';
+import {
+  CANDIDATE_PREMIUM_CODE,
+  PREMIUM_COMPARISON,
+  PREMIUM_COMPARISON_ID,
+  type ComparisonRow,
+} from './catalog';
 
 /**
  * Free beside Candidate Premium (20 Nov 2026): every candidate feature, what
@@ -39,7 +44,7 @@ function Cell({ value, premium }: { value: ComparisonRow['free']; premium?: bool
 }
 
 export default function PremiumComparison({
-  id = 'premium-compare',
+  id = PREMIUM_COMPARISON_ID,
   className,
   withCta = true,
 }: {

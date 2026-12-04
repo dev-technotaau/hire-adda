@@ -4,6 +4,7 @@
  * GET /admin/jobs/review-queue.
  */
 import type { ApplyMethod, JobReviewDecision, JobType, SalaryType, WorkMode } from './job';
+import type { BenefitItem } from '@/lib/benefits-catalog';
 
 export interface JobReviewQueueItem {
   reviewId: string;
@@ -40,6 +41,11 @@ export interface JobReviewQueueItem {
     skillsRequired: string[];
     /** The description as plain text, cut short */
     descriptionPreview: string;
+    /** The job fields and offer of 28 Nov 2026 (docs/benefits-and-job-fields) */
+    role?: string | null;
+    summary?: string | null;
+    /** Its own list (an older job's perks and switches folded in) */
+    benefitItems?: BenefitItem[];
     applyMethod: ApplyMethod;
     externalApplyUrl: string | null;
     isConfidential: boolean;

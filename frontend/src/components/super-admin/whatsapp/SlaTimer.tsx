@@ -56,7 +56,7 @@ export default function SlaTimer({ conv, long = false }: { conv: WaConversation;
     if (conv.slaWarnedAt) {
       return (
         <Tooltip content="Reply due soon" inline className="shrink-0">
-          <span className="font-medium text-amber-600">Due soon</span>
+          <span className="font-medium text-amber-700">Due soon</span>
         </Tooltip>
       );
     }

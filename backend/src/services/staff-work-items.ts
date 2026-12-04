@@ -65,6 +65,10 @@ const KINDS = [
   'job-review',
   // A past invoice to re-issue with the customer's GSTIN (gst-invoice.service.ts)
   'gst-invoice-request',
+  // The community feed: a visitor's report, and a scheduled post that failed
+  // or was missed, keyed by the post (src/community, 30 Nov 2026)
+  'community-report',
+  'community-schedule',
 ] as const;
 
 export type WorkKind = (typeof KINDS)[number];
@@ -403,6 +407,34 @@ const JUDGES: Record<WorkKind, Judge> = {
     },
     (r) => r.resolvedById
   ),
+  'community-report': closedUnless(
+    (ids) =>
+      prisma.communityReport.findMany({
+        where: { id: { in: ids } },
+        select: { id: true, status: true, handledById: true },
+      }),
+    ['OPEN'],
+    { RESOLVED: 'Resolved', DISMISSED: 'Dismissed' },
+    (r) => r.handledById
+  ),
+  // Settled once it's published, given a new time, taken off the schedule or deleted
+  'community-schedule': (notices) =>
+    byItem(
+      notices,
+      (ids) =>
+        prisma.communityPost.findMany({
+          where: { id: { in: ids } },
+          select: { id: true, status: true, scheduleProblem: true, updatedById: true },
+        }),
+      (_n, p) => {
+        if (p.status === 'SCHEDULED') {
+          return p.scheduleProblem ? null : { outcome: 'Given a new time', byId: p.updatedById };
+        }
+        return p.status === 'PUBLISHED'
+          ? { outcome: 'Published' }
+          : { outcome: 'Taken off the schedule', byId: p.updatedById };
+      }
+    ),
   // A refund Razorpay couldn't complete: settled once another refund on the
   // same payment is under way or done, or the order ended up fully refunded
   'failed-refund': async (notices) => {

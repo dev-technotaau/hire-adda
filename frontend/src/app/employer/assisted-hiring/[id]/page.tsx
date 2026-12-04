@@ -1373,15 +1373,17 @@ function MoreModal({
       {role && req.roles.length === 1 && (
         <p className="mt-2 text-xs text-[var(--text-muted)]">For {role.title || 'the role'}.</p>
       )}
-      <Textarea
-        className="mt-3"
-        label="What should be different? (optional)"
-        rows={4}
-        maxLength={1000}
-        value={note}
-        onChange={(e) => setNote(e.target.value)}
-        placeholder="e.g. More hands-on backend experience; Pune or remote; notice under 30 days"
-      />
+      {/* The space above goes outside the field: a Textarea's className is its box's */}
+      <div className="mt-3">
+        <Textarea
+          label="What should be different? (optional)"
+          rows={4}
+          maxLength={1000}
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+          placeholder="e.g. More hands-on backend experience; Pune or remote; notice under 30 days"
+        />
+      </div>
     </Modal>
   );
 }
@@ -1437,14 +1439,15 @@ function CloseModal({
           <StarRating value={rating} onChange={setRating} />
         </div>
       </div>
-      <Textarea
-        className="mt-3"
-        label="Anything to tell us? (optional)"
-        rows={3}
-        maxLength={2000}
-        value={feedback}
-        onChange={(e) => setFeedback(e.target.value)}
-      />
+      <div className="mt-3">
+        <Textarea
+          label="Anything to tell us? (optional)"
+          rows={3}
+          maxLength={2000}
+          value={feedback}
+          onChange={(e) => setFeedback(e.target.value)}
+        />
+      </div>
     </Modal>
   );
 }
@@ -1494,14 +1497,15 @@ function RateModal({
       <div className="mt-3">
         <StarRating value={rating} onChange={setRating} />
       </div>
-      <Textarea
-        className="mt-3"
-        label="What went well, and what could be better? (optional)"
-        rows={3}
-        maxLength={2000}
-        value={feedback}
-        onChange={(e) => setFeedback(e.target.value)}
-      />
+      <div className="mt-3">
+        <Textarea
+          label="What went well, and what could be better? (optional)"
+          rows={3}
+          maxLength={2000}
+          value={feedback}
+          onChange={(e) => setFeedback(e.target.value)}
+        />
+      </div>
     </Modal>
   );
 }

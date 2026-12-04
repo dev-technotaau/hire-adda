@@ -12,7 +12,7 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
-import { useForm, Controller } from 'react-hook-form';
+import { useForm, useWatch, Controller } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { AnimatePresence, motion } from 'framer-motion';
@@ -373,7 +373,6 @@ function ClaimWizard({ context }: { context: ClaimContext }) {
   const {
     register,
     control,
-    watch,
     trigger,
     setError,
     getValues,
@@ -412,8 +411,10 @@ function ClaimWizard({ context }: { context: ClaimContext }) {
     },
   });
 
-  const hasGst = watch('hasGst');
-  const relationship = watch('relationship') as ClaimRelationship | '';
+  // Subscriptions, never `watch()` while drawing: React Compiler may keep a
+  // `watch()` result from the first draw (3 Dec 2026)
+  const [hasGst, relationshipValue] = useWatch({ control, name: ['hasGst', 'relationship'] });
+  const relationship = relationshipValue as ClaimRelationship | '';
   const limits = context.limits;
 
   const required: Record<DocKey, boolean> = {
@@ -635,7 +636,7 @@ function ClaimWizard({ context }: { context: ClaimContext }) {
                     className={cn(
                       'flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold',
                       state === 'current' && 'bg-primary text-white',
-                      state === 'done' && 'bg-success text-white',
+                      state === 'done' && 'bg-success-dark text-white',
                       state === 'todo' && 'bg-[var(--bg-tertiary)] text-[var(--text-muted)]',
                     )}
                   >
@@ -1180,7 +1181,7 @@ function DocumentPicker({
       <p className="text-sm font-medium text-[var(--text)]">
         {label}{' '}
         {required ? (
-          <span className="text-[var(--error)]">*</span>
+          <span className="text-error">*</span>
         ) : (
           <span className="text-xs font-normal text-[var(--text-muted)]">(optional)</span>
         )}

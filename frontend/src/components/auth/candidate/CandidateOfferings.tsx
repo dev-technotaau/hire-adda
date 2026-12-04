@@ -32,7 +32,7 @@ const CATEGORIES: OfferingCardData[] = [
       'Match Coach on every job',
       'Instant alerts for strong matches',
       'Fresher and career-move toolkits for your stage',
-      'Stage alerts, pay insights and an anonymous profile',
+      'Stage alerts, pay insights, and an anonymous profile for experienced candidates',
       'Top visibility, verified badge & profile boost',
       'Recruiter contact & Call / WhatsApp HR',
     ],

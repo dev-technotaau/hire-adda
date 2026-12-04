@@ -65,7 +65,7 @@ const termsSections = [
   {
     title: 'Contact Information',
     content:
-      'If you have questions or concerns about these Terms of Service, please contact us at legal@hireadda.in. For general inquiries, reach out to support@hireadda.in or call +91 1762469136. You may also write to us at Opportunity Makers Group, Tricity Plaza, Peer Muchalla, Chandigarh, India 160104. We aim to address all inquiries within 7 business days.',
+      'If you have questions or concerns about these Terms of Service, please contact us at legal@hireadda.in. For general inquiries, reach out to support@hireadda.in or call +91 1762469136. You may also write to us at Opportunity Makers Group, 16 FF, Blue Ridge-2, Peer Muchalla, Chandigarh, Punjab 140603. We aim to address all inquiries within 7 business days.',
   },
 ];
 
@@ -118,7 +118,7 @@ const privacySections = [
   {
     title: 'Contact Us',
     content:
-      'If you have questions, concerns, or requests regarding this Privacy Policy or our data practices, please contact our Data Protection Officer at privacy@hireadda.in. You can also reach us by mail at Opportunity Makers Group, Tricity Plaza, Peer Muchalla, Chandigarh, India 160104. For general support inquiries, contact support@hireadda.in or call our toll-free number at +91 1762469136. We aim to respond to all privacy-related inquiries within 7 business days.',
+      'If you have questions, concerns, or requests regarding this Privacy Policy or our data practices, please contact our Data Protection Officer at privacy@hireadda.in. You can also reach us by mail at Opportunity Makers Group, 16 FF, Blue Ridge-2, Peer Muchalla, Chandigarh, Punjab 140603. For general support inquiries, contact support@hireadda.in or call our toll-free number at +91 1762469136. We aim to respond to all privacy-related inquiries within 7 business days.',
   },
 ];
 

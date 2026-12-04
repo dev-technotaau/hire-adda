@@ -4,16 +4,24 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Receipt, ChevronRight, Download } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import PageHeader from '@/components/layout/PageHeader';
+import BillingListSkeleton from '@/components/billing/BillingListSkeleton';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
-import Spinner from '@/components/ui/Spinner';
+import EmptyState from '@/components/ui/EmptyState';
+import Select from '@/components/ui/Select';
 import Tooltip from '@/components/ui/Tooltip';
 import Pagination from '@/components/ui/Pagination';
 import { invoiceService } from '@/services/invoice.service';
-import { useUrlNumber, useUrlPageSize } from '@/hooks/use-url-state';
+import { useUrlNumber, useUrlPageSize, useUrlParam } from '@/hooks/use-url-state';
 import { usePricingHref } from '@/lib/pricing-href';
 import { formatPaise } from '@/types/billing';
-import type { Invoice, InvoicesListResponse, InvoiceStatus } from '@/types/invoice';
+import {
+  INVOICE_STATUS_LABELS,
+  type Invoice,
+  type InvoicesListResponse,
+  type InvoiceStatus,
+} from '@/types/invoice';
 
 const STATUS_TONE: Record<InvoiceStatus, string> = {
   DRAFT: 'bg-[var(--bg-secondary)] text-[var(--text-muted)]',
@@ -23,82 +31,140 @@ const STATUS_TONE: Record<InvoiceStatus, string> = {
   REFUNDED: 'bg-orange-100 text-orange-900',
 };
 
+type StatusFilter = 'ALL' | InvoiceStatus;
+const STATUS_FILTERS = ['ALL', ...(Object.keys(INVOICE_STATUS_LABELS) as InvoiceStatus[])] as const;
+const STATUS_OPTIONS = STATUS_FILTERS.map((value) => ({
+  value,
+  label: value === 'ALL' ? 'All statuses' : INVOICE_STATUS_LABELS[value],
+}));
+
 export default function InvoicesPage() {
   const [data, setData] = useState<InvoicesListResponse | null>(null);
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  // The page lives in the address (?page=, ?size=), so coming back keeps it
+  // The page, its size and the status filter live in the address
+  // (?page=, ?size=, ?status=), so coming back keeps them
   const [page, setPage] = useUrlNumber('page', 1);
   const [limit, setLimit] = useUrlPageSize('size', 20);
+  const [status, setStatus] = useUrlParam<StatusFilter>('status', 'ALL', STATUS_FILTERS);
   const pricingHref = usePricingHref();
+  // Loading until the list for THIS page and filter arrives; the last list
+  // stays on screen, dimmed, meanwhile
+  const request = `${page}:${limit}:${status}`;
+  const [loaded, setLoaded] = useState<string | null>(null);
+  const loading = loaded !== request;
 
   useEffect(() => {
     let active = true;
     invoiceService
-      .list({ page, limit })
+      .list({ page, limit, ...(status !== 'ALL' && { status }) })
       .then((res) => {
-        if (active) setData(res);
+        if (!active) return;
+        setData(res);
+        setError(null);
       })
       .catch((err) => {
         if (active) setError(err?.message ?? 'Failed to load invoices');
       })
       .finally(() => {
-        if (active) setLoading(false);
+        if (active) setLoaded(request);
       });
     return () => {
       active = false;
     };
-  }, [page, limit]);
+  }, [request, page, limit, status]);
+
+  const count = data?.items.length ?? 0;
+  const filtered = status !== 'ALL';
 
   return (
     <DashboardLayout>
-      <div className="mx-auto max-w-5xl px-4 py-10">
-        <div className="mb-8 flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
-          <div>
-            <h1 className="text-3xl font-bold text-[var(--text)]">Tax invoices</h1>
-            <p className="text-sm text-[var(--text-muted)]">
-              GST invoices for every paid plan. Download as PDF for your records.
-            </p>
-          </div>
-          <Link href="/billing/orders">
-            <Button variant="outline">View orders</Button>
-          </Link>
-        </div>
+      <div className="space-y-6">
+        <PageHeader
+          title="Tax invoices"
+          description="GST invoices for every paid plan. Download as PDF for your records."
+          actions={
+            <Link href="/billing/orders">
+              <Button variant="outline">View orders</Button>
+            </Link>
+          }
+        />
 
-        {loading && (
-          <Card padding="lg" className="flex items-center justify-center">
-            <Spinner />
-          </Card>
+        {/* The filter stays on screen while a filtered list is empty, so it can be cleared */}
+        {(count > 0 || filtered) && (
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+            <p className="text-sm text-[var(--text-muted)]" aria-live="polite">
+              {loading
+                ? 'Loading invoices…'
+                : `${data?.total ?? 0} ${(data?.total ?? 0) === 1 ? 'invoice' : 'invoices'}${
+                    filtered
+                      ? ` · ${INVOICE_STATUS_LABELS[status as InvoiceStatus].toLowerCase()}`
+                      : ''
+                  }`}
+            </p>
+            <div className="w-full sm:w-60">
+              <Select
+                label="Status"
+                size="sm"
+                options={STATUS_OPTIONS}
+                value={status}
+                clearable={false}
+                onChange={(value) => {
+                  setStatus(value as StatusFilter);
+                  setPage(1);
+                }}
+              />
+            </div>
+          </div>
         )}
+
+        {loading && !data && <BillingListSkeleton />}
+
         {error && (
           <Card padding="lg">
-            <p className="text-sm text-[var(--error)]">{error}</p>
-          </Card>
-        )}
-
-        {!loading && !error && (data?.items.length ?? 0) === 0 && (
-          <Card padding="lg" className="text-center">
-            <Receipt className="text-primary mx-auto h-10 w-10" />
-            <h2 className="mt-3 text-lg font-semibold text-[var(--text)]">No invoices yet</h2>
-            <p className="mt-1 text-sm text-[var(--text-muted)]">
-              Pay for a plan and your GST tax invoice will appear here automatically.
+            <p className="text-error text-sm" role="alert">
+              {error}
             </p>
-            <Link href={pricingHref} className="mt-4 inline-block">
-              <Button variant="primary">View plans</Button>
-            </Link>
           </Card>
         )}
 
-        {!loading && !error && (data?.items.length ?? 0) > 0 && (
-          <div className="space-y-3">
-            {data!.items.map((inv) => (
+        {!loading && !error && count === 0 && (
+          <Card padding="sm">
+            {filtered ? (
+              <EmptyState
+                icon={Receipt}
+                title={`No ${INVOICE_STATUS_LABELS[status as InvoiceStatus].toLowerCase()} invoices`}
+                description="Try another status, or show every invoice."
+                action={
+                  <Button variant="outline" onClick={() => setStatus('ALL')}>
+                    Show all invoices
+                  </Button>
+                }
+              />
+            ) : (
+              <EmptyState
+                icon={Receipt}
+                title="No invoices yet"
+                description="Pay for a plan and your GST tax invoice will appear here automatically."
+                action={
+                  <Link href={pricingHref}>
+                    <Button variant="primary">View plans</Button>
+                  </Link>
+                }
+              />
+            )}
+          </Card>
+        )}
+
+        {!error && data && count > 0 && (
+          <div className={loading ? 'space-y-3 opacity-60 transition-opacity' : 'space-y-3'}>
+            {data.items.map((inv) => (
               <InvoiceRow key={inv.id} invoice={inv} />
             ))}
             <Pagination
               currentPage={page}
-              totalPages={data!.totalPages}
+              totalPages={data.totalPages}
               onPageChange={setPage}
-              totalItems={data!.total}
+              totalItems={data.total}
               pageSize={limit}
               onPageSizeChange={(s) => {
                 setLimit(s);
@@ -123,7 +189,8 @@ function InvoiceRow({ invoice }: { invoice: Invoice }) {
     : '—';
   return (
     <Card padding="md" className="hover:border-[var(--border-hover)]">
-      <div className="flex items-start justify-between gap-4">
+      {/* On a phone the amount, status and buttons drop under the number */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
         <Link
           href={`/billing/invoices/${invoice.id}`}
           className="flex min-w-0 flex-1 items-start gap-3"
@@ -133,7 +200,7 @@ function InvoiceRow({ invoice }: { invoice: Invoice }) {
           </div>
           <div className="min-w-0">
             <p className="truncate font-semibold text-[var(--text)]">{invoice.invoiceNumber}</p>
-            <p className="text-xs text-[var(--text-muted)]">
+            <p className="text-xs break-words text-[var(--text-muted)]">
               {/* A refund's or a re-issue's credit note, and an invoice with
                   the buyer's GSTIN (23 Nov 2026) */}
               {invoice.type === 'CREDIT_NOTE' && 'Credit note · '}
@@ -144,33 +211,35 @@ function InvoiceRow({ invoice }: { invoice: Invoice }) {
             </p>
           </div>
         </Link>
-        <div className="flex flex-none items-center gap-3">
-          <span className="text-right text-sm font-semibold text-[var(--text)]">
+        <div className="flex items-center justify-between gap-3 pl-13 sm:flex-none sm:justify-end sm:pl-0">
+          <span className="text-sm font-semibold text-[var(--text)] sm:text-right">
             {formatPaise(invoice.totalPaise, invoice.currency)}
           </span>
-          <span
-            className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${STATUS_TONE[invoice.status]}`}
-          >
-            {invoice.status.toLowerCase()}
-          </span>
-          <Tooltip content="Download PDF">
-            <a
-              href={invoiceService.pdfUrl(invoice.id)}
-              target="_blank"
-              rel="noopener"
-              className="text-primary hover:text-primary-hover"
-              aria-label="Download PDF"
+          <span className="flex items-center gap-3">
+            <span
+              className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap ${STATUS_TONE[invoice.status]}`}
             >
-              <Download className="h-4 w-4" />
-            </a>
-          </Tooltip>
-          <Link
-            href={`/billing/invoices/${invoice.id}`}
-            className="text-[var(--text-muted)] hover:text-[var(--text)]"
-            aria-label="View invoice"
-          >
-            <ChevronRight className="h-4 w-4" />
-          </Link>
+              {INVOICE_STATUS_LABELS[invoice.status]}
+            </span>
+            <Tooltip content="Download PDF">
+              <a
+                href={invoiceService.pdfUrl(invoice.id)}
+                target="_blank"
+                rel="noopener"
+                className="text-primary hover:text-primary-hover tap-area"
+                aria-label="Download PDF"
+              >
+                <Download className="h-4 w-4" />
+              </a>
+            </Tooltip>
+            <Link
+              href={`/billing/invoices/${invoice.id}`}
+              className="tap-area text-[var(--text-muted)] hover:text-[var(--text)]"
+              aria-label="View invoice"
+            >
+              <ChevronRight className="h-4 w-4" />
+            </Link>
+          </span>
         </div>
       </div>
     </Card>

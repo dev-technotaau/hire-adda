@@ -181,6 +181,17 @@ export const getStageInsights = async (
   }
 };
 
+/** What their menus show besides the links everyone has (candidate-menu.service.ts). */
+export const getMenu = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    if (!req.user) throw new AppError('Not authorized', 401);
+    const { candidateMenu } = await import('../services/candidate-menu.service');
+    res.status(200).json({ status: 'success', data: await candidateMenu(req.user.id) });
+  } catch (error) {
+    next(error);
+  }
+};
+
 /** First-job interview prep (FP4): their family's and the HR round's questions, and an intro draft. */
 export const getInterviewPrep = async (
   req: Request,
@@ -562,11 +573,17 @@ export const searchCandidates = async (req: Request, res: Response, next: NextFu
               .map((s) => s.trim())
               .filter(Boolean)
           : undefined,
-      location: typeof q.location === 'string' ? q.location : undefined,
+      location: typeof q.location === 'string' ? q.location.slice(0, 1000) : undefined,
+      // The picked places' ids, aligned with location's entries (services/places)
+      place: typeof q.place === 'string' ? q.place.slice(0, 1000) : undefined,
+      panIndia: q.panIndia === 'true' ? true : undefined,
+      // Places to leave out, "|"-separated: a place's name holds commas
+      // ("Pune, Maharashtra"), so they never split one (services/places)
       excludeLocation:
         typeof q.excludeLocation === 'string'
           ? q.excludeLocation
-              .split(',')
+              .slice(0, 1000)
+              .split('|')
               .map((s) => s.trim())
               .filter(Boolean)
           : undefined,
@@ -697,7 +714,7 @@ export const searchCandidates = async (req: Request, res: Response, next: NextFu
         totalPages: pg.pages,
         hasMore: pg.page < pg.pages,
         // "Showing results for…": the words as corrected or loosened
-        ...(result.search ? { search: result.search } : {}),
+        ...('search' in result && result.search ? { search: result.search } : {}),
         // Found nothing: what the words find with none of the filters (search insights)
         ...('wordsAlone' in result && typeof result.wordsAlone === 'number'
           ? { wordsAlone: result.wordsAlone }

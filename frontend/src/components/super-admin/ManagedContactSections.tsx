@@ -324,7 +324,7 @@ export function ManagedMobileSection({ userId, user, invalidateUser }: ManagedCo
                   <Button
                     variant="outline"
                     size="sm"
-                    className="text-[var(--error)]"
+                    className="text-error"
                     onClick={() => setShowRemoveModal(true)}
                     tooltip="Remove mobile number"
                   >
@@ -367,7 +367,7 @@ export function ManagedMobileSection({ userId, user, invalidateUser }: ManagedCo
             )}
             {!user.whatsappNumber && user.isWhatsappVerified && user.mobileNumber && (
               <div className="flex items-start gap-2 rounded-lg bg-[var(--warning-light)] px-3 py-2">
-                <AlertCircle className="h-4 w-4 shrink-0 text-[var(--warning)]" />
+                <AlertCircle className="text-warning h-4 w-4 shrink-0" />
                 <p className="text-xs text-[var(--text-secondary)]">
                   Changing mobile will reset WhatsApp verification since no separate WhatsApp number
                   is set.
@@ -617,7 +617,7 @@ export function ManagedWhatsappSection({ userId, user, invalidateUser }: Managed
                     <Button
                       variant="outline"
                       size="sm"
-                      className="text-[var(--error)]"
+                      className="text-error"
                       onClick={() => setShowRemoveModal(true)}
                       tooltip="Remove WhatsApp number"
                     >

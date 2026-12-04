@@ -52,19 +52,31 @@ function periodOf(text: string | null | undefined): SalaryType | 'DAY' | 'WEEK' 
   return null;
 }
 
+/**
+ * An amount, with its unit when that's a whole word. The "M" in "12000
+ * Monthly" isn't a million, nor the one in "12000 min" (1 Dec 2026). Only
+ * "pm" and "pa" can come straight after it: "15kpm".
+ */
+const AMOUNT = String.raw`\d[\d,]*(?:\.\d+)?\s*(?:(?:k|thousands?|l|lacs?|lakhs?|lpa|crs?|crores?|m|mn|millions?)(?:(?![a-z])|(?=p\.?[ma]\b)))?`;
+const RANGE = new RegExp(
+  `(${AMOUNT})\\s*(?:-|–|—|to)\\s*(?:₹|rs\\.?|inr|\\$|usd|€|£)?\\s*(${AMOUNT})`,
+  'i'
+);
+const SINGLE = new RegExp(`(${AMOUNT})`, 'i');
+
 /** Read a number with an optional unit: "4", "4.5", "4,00,000", "15k", "1.2 cr", "7 lakh". */
 function readAmount(raw: string, unitHint: string): number | null {
   const m = raw.match(
-    /(\d[\d,]*(?:\.\d+)?)\s*(k|thousand|l|lac|lacs|lakh|lakhs|lpa|cr|crore|crores|m|mn|million)?\b/i
+    /(\d[\d,]*(?:\.\d+)?)\s*(k|thousands?|l|lac|lacs|lakh|lakhs|lpa|crs?|crore|crores|m|mn|millions?)?\b/i
   );
   if (!m) return null;
   const n = Number(m[1].replace(/,/g, ''));
   if (!Number.isFinite(n)) return null;
   const unit = (m[2] ?? unitHint).toLowerCase();
-  if (unit === 'k' || unit === 'thousand') return n * 1_000;
+  if (unit === 'k' || unit.startsWith('thousand')) return n * 1_000;
   if (['l', 'lac', 'lacs', 'lakh', 'lakhs', 'lpa'].includes(unit)) return n * 100_000;
-  if (['cr', 'crore', 'crores'].includes(unit)) return n * 10_000_000;
-  if (['m', 'mn', 'million'].includes(unit)) return n * 1_000_000;
+  if (['cr', 'crs', 'crore', 'crores'].includes(unit)) return n * 10_000_000;
+  if (['m', 'mn', 'million', 'millions'].includes(unit)) return n * 1_000_000;
   return n;
 }
 
@@ -88,18 +100,14 @@ export function parseSalaryText(text: string | null | undefined): SalaryResult {
   // A unit after the range applies to both ends: "4-7 LPA", "15-20k".
   const trailingUnit =
     t.match(/\d\s*(k|thousand|lakhs?|lacs?|lpa|cr(?:ores?)?|million|mn)\b/i)?.[1] ?? '';
-  const range = t.match(
-    /(\d[\d,]*(?:\.\d+)?\s*(?:k|thousand|l|lacs?|lakhs?|lpa|cr|crores?|m|mn|million)?)\s*(?:-|–|—|to)\s*(?:₹|rs\.?|inr|\$|usd|€|£)?\s*(\d[\d,]*(?:\.\d+)?\s*(?:k|thousand|l|lacs?|lakhs?|lpa|cr|crores?|m|mn|million)?)/i
-  );
+  const range = t.match(RANGE);
   let min: number | null = null;
   let max: number | null = null;
   if (range) {
     min = readAmount(range[1], trailingUnit);
     max = readAmount(range[2], trailingUnit);
   } else {
-    const single = t.match(
-      /(\d[\d,]*(?:\.\d+)?\s*(?:k|thousand|l|lacs?|lakhs?|lpa|cr|crores?|m|mn|million)?)/i
-    );
+    const single = t.match(SINGLE);
     const value = single ? readAmount(single[1], trailingUnit) : null;
     if (value === null) return { salary: null, flags: [] };
     if (/\b(up\s*to|upto|max(imum)?|not\s+more\s+than)\b/i.test(t)) max = value;

@@ -20,3 +20,9 @@ export function safeRedirectPath(raw: string | null | undefined): string | null 
     return null;
   }
 }
+
+/** A sign-in or sign-up page that then opens `page`, if that's a page on this site */
+export function withRedirect(signIn: string, page: string | null | undefined): string {
+  const path = safeRedirectPath(page);
+  return path ? `${signIn}?redirect=${encodeURIComponent(path)}` : signIn;
+}

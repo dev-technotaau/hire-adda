@@ -36,6 +36,7 @@ app.set('trust proxy', 'loopback, linklocal, uniquelocal');
 
 import { env } from './config/env';
 
+import { accountSecretsGuard } from './middleware/account-secrets';
 import { xssSanitize } from './middleware/xss-sanitize';
 import { enforceContentType } from './middleware/content-type';
 import { ddosProtection } from './middleware/ddos-protection';
@@ -52,6 +53,9 @@ import { auditStaffReads } from './audit/reads';
 app.use(httpMetrics());
 
 // Security middleware
+// The last check on every answer: no account's secrets. Before anything that
+// changes or caches answers, so it sees them as they're sent
+app.use(accountSecretsGuard());
 app.use(requestId()); // Add request ID for tracing
 // Who and where for every audit entry the request writes (audit/context.ts)
 app.use(auditContext());
@@ -696,6 +700,7 @@ import recommendationRoutes from './routes/recommendation.routes';
 import analyticsRoutes from './routes/analytics.routes';
 import contactRoutes from './routes/contact.routes';
 import publicRoutes from './routes/public.routes';
+import publicCommunityRoutes from './routes/public-community.routes';
 import ticketRoutes from './routes/ticket.routes';
 import hiringEnquiryRoutes from './routes/hiring-enquiry.routes';
 import planRoutes, { superAdminPlanRouter } from './routes/plan.routes';
@@ -715,6 +720,7 @@ import superAdminAssistedHiringRoutes from './routes/super-admin-assisted-hiring
 import superAdminCuratedRoutes from './routes/super-admin-curated.routes';
 import superAdminResumeWatermarkRoutes from './routes/super-admin-resume-watermark.routes';
 import superAdminCareerStageRoutes from './routes/super-admin-career-stage.routes';
+import superAdminCommunityRoutes from './routes/super-admin-community.routes';
 import superAdminCandidateDataRoutes from './routes/super-admin-candidate-data.routes';
 import superAdminResumeInsightsRoutes from './routes/super-admin-resume-insights.routes';
 import superAdminSearchInsightsRoutes from './routes/super-admin-search-insights.routes';
@@ -775,6 +781,8 @@ apiV1Router.use('/api-keys', apiKeyRoutes);
 apiV1Router.use('/recommendations', recommendationRoutes);
 apiV1Router.use('/analytics', analyticsRoutes);
 apiV1Router.use('/contact', contactRoutes);
+// Before the rest of /public, whose limit isn't for these (docs/community-feed/PLAN.md 7.7)
+apiV1Router.use('/public/community', publicCommunityRoutes);
 apiV1Router.use('/public', publicRoutes);
 apiV1Router.use('/tickets', ticketRoutes);
 apiV1Router.use('/hiring-enquiries', hiringEnquiryRoutes);
@@ -825,6 +833,8 @@ apiV1Router.use('/super-admin/curated-listings', superAdminCuratedRoutes);
 apiV1Router.use('/super-admin/resume-watermark', superAdminResumeWatermarkRoutes);
 // Career content and the career-stage features' settings (STAGE-FEATURES.md §9.2)
 apiV1Router.use('/super-admin/career-stage', superAdminCareerStageRoutes);
+// The community feed in the panel (docs/community-feed/PLAN.md)
+apiV1Router.use('/super-admin/community', superAdminCommunityRoutes);
 apiV1Router.use('/super-admin/candidate-data', superAdminCandidateDataRoutes);
 apiV1Router.use('/super-admin/resume-insights', superAdminResumeInsightsRoutes);
 apiV1Router.use('/super-admin/search-insights', superAdminSearchInsightsRoutes);

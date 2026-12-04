@@ -1,3 +1,5 @@
+import type { BenefitItem } from '@/lib/benefits-catalog';
+
 /**
  * Shapes of the External Jobs console API (`/super-admin/external-jobs/*`;
  * external-jobs-free-routes-scope.md §3.10), mirroring the backend services
@@ -246,6 +248,13 @@ export const EDITABLE_FIELDS = [
   'walkInEndDate',
   'walkInTime',
   'walkInVenue',
+  // The job fields and offer of 28 Nov 2026: a source sends none; Role and
+  // the offer are read from the description, all correctable by hand
+  'role',
+  'summary',
+  'keyTechnicalSkills',
+  'preferredSkillsText',
+  'benefitItems',
 ] as const;
 export type EditableField = (typeof EDITABLE_FIELDS)[number];
 
@@ -262,9 +271,29 @@ export interface ReadingColumns {
   walkInEndDate: string | null;
   walkInTime: string | null;
   walkInVenue: string | null;
+  // Labelled lines and the benefits part (rules 2, 28 Nov 2026)
+  role?: string | null;
+  industry?: string | null;
+  department?: string | null;
+  roleCategory?: string | null;
+  type?: string | null;
+  jobTypeKnown?: boolean;
+  benefitItems?: BenefitItem[] | null;
 }
 
-export type ReadingField = 'degrees' | 'branches' | 'batches' | 'notice' | 'walkIn' | 'pay';
+export type ReadingField =
+  | 'degrees'
+  | 'branches'
+  | 'batches'
+  | 'notice'
+  | 'walkIn'
+  | 'pay'
+  | 'role'
+  | 'industry'
+  | 'department'
+  | 'roleCategory'
+  | 'employmentType'
+  | 'benefits';
 
 /** What a record's description says now, with the words each value came from. */
 export interface DescriptionReading {
@@ -281,6 +310,16 @@ export interface DescriptionReading {
   } | null;
   /** Rupees a year */
   pay: { min: number | null; max: number | null } | null;
+  /** The labelled lines ("Role: …"); absent from rules 1 */
+  labelled?: {
+    role: string | null;
+    industry: string | null;
+    department: string | null;
+    roleCategory: string | null;
+    employmentType: string | null;
+  };
+  /** Benefits catalogue keys, from a benefits part only */
+  benefits?: string[];
   evidence: Array<{ field: ReadingField; text: string }>;
 }
 

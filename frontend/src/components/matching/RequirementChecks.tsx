@@ -15,7 +15,7 @@ import type { CheckGroup, CheckStatus, RequirementCheck } from '@/types/match';
 export const STATUS_LOOK: Record<CheckStatus, { icon: LucideIcon; tone: string; label: string }> = {
   met: { icon: Check, tone: 'text-[var(--success-dark)]', label: 'Met' },
   partly: { icon: CircleDashed, tone: 'text-[var(--warning-dark)]', label: 'Partly met' },
-  missing: { icon: X, tone: 'text-[var(--error)]', label: 'Missing' },
+  missing: { icon: X, tone: 'text-error', label: 'Missing' },
   unknown: { icon: HelpCircle, tone: 'text-[var(--text-muted)]', label: 'Unknown' },
 };
 

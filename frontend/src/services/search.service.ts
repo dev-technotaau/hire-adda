@@ -3,6 +3,9 @@ import { API } from '@/constants/api';
 import type { ApiResponse } from '@/types/api';
 import type {
   AutocompleteResult,
+  PlaceLabel,
+  PlaceScope,
+  PlaceSuggestion,
   SuggestionItem,
   SearchHistoryItem,
   PopularSearch,
@@ -57,6 +60,27 @@ export const searchService = {
     limit: number = 10,
   ): Promise<ApiResponse<{ suggestions: SuggestionItem[] }>> {
     const res = await api.get(API.SEARCH.SUGGEST_LOCATIONS, { params: { q, limit } });
+    return res.data;
+  },
+
+  /**
+   * The place search's suggestions (backend services/places): states,
+   * districts, cities, neighbourhoods, regions, India, Remote, pincodes and
+   * areas matching what's typed, with what each holds in the search the box
+   * is for (`scope`).
+   */
+  async suggestPlaces(
+    q: string,
+    scope: PlaceScope,
+    limit: number = 10,
+  ): Promise<ApiResponse<{ suggestions: PlaceSuggestion[] }>> {
+    const res = await api.get(API.SEARCH.SUGGEST_PLACES, { params: { q, scope, limit } });
+    return res.data;
+  },
+
+  /** Picked places' names, for a location box opened from a link that names them by id */
+  async placeLabels(ids: string[]): Promise<ApiResponse<{ places: PlaceLabel[] }>> {
+    const res = await api.get(API.SEARCH.PLACES, { params: { ids: ids.join('|') } });
     return res.data;
   },
 

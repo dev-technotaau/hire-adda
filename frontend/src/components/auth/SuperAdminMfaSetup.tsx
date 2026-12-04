@@ -222,7 +222,7 @@ export default function SuperAdminMfaSetup() {
             {step === 'backup-codes' && (
               <div className="space-y-4">
                 <div className="rounded-lg bg-[var(--success)]/10 px-4 py-2 text-center">
-                  <p className="text-sm font-medium text-[var(--success)]">
+                  <p className="text-success text-sm font-medium">
                     MFA has been enabled for your account
                   </p>
                 </div>

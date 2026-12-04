@@ -61,6 +61,14 @@ const POST_SELECT = {
   walkInEndDate: true,
   walkInTime: true,
   walkInVenue: true,
+  // Labelled lines and the benefits part (rules 2, 28 Nov 2026)
+  role: true,
+  industry: true,
+  department: true,
+  roleCategory: true,
+  type: true,
+  jobTypeKnown: true,
+  benefitItems: true,
 } satisfies Prisma.JobPostSelect;
 
 type WalkRow = Pick<

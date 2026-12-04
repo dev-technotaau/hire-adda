@@ -21,6 +21,7 @@ import { superAdminEmailService } from '@/services/super-admin-email.service';
 import {
   Activity,
   AlertCircle,
+  Archive,
   AtSign,
   BadgeCheck,
   BarChart3,
@@ -45,6 +46,7 @@ import {
   FileBarChart,
   FileText,
   FileUser,
+  Files,
   Filter,
   Fingerprint,
   Flag,
@@ -68,11 +70,13 @@ import {
   Mail,
   MailCheck,
   MailX,
+  Megaphone,
   MessageCircle,
   MessageSquare,
   MessageSquareReply,
   MonitorDot,
   Network,
+  Newspaper,
   PlugZap,
   PlusCircle,
   Radio,
@@ -88,6 +92,7 @@ import {
   Shield,
   ShieldCheck,
   SlidersHorizontal,
+  SquarePen,
   Stamp,
   GraduationCap,
   MessagesSquare,
@@ -95,6 +100,7 @@ import {
   Tag,
   Target,
   ToggleLeft,
+  Trash2,
   TrendingUp,
   User,
   UserCheck,
@@ -112,6 +118,7 @@ import { useUIStore } from '@/store/ui.store';
 import { ROUTES } from '@/constants/routes';
 import Tooltip from '@/components/ui/Tooltip';
 import BrandIcon from '@/components/common/BrandIcon';
+import { useCandidateMenu } from '@/hooks/use-candidate-menu';
 import { useNavEntitlements } from '@/hooks/use-assisted-hiring';
 import { usePermissions } from '@/hooks/use-permissions';
 import { useTeamContext } from '@/hooks/use-team-context';
@@ -122,6 +129,7 @@ import { PERM } from '@/constants/permissions';
 import { getRolePricingHref } from '@/lib/pricing-href';
 import type { LucideIcon } from 'lucide-react';
 import type { Role } from '@/types/auth';
+import type { CandidateMenu } from '@/types/candidate-menu';
 
 export interface NavItem {
   label: string;
@@ -184,6 +192,11 @@ export interface NavItem {
   requiresAnyTeamPermission?: TeamPermission[];
   /** Only for an employer who isn't in a company yet (no company, no seat). */
   onlyWithoutCompany?: boolean;
+  /**
+   * Only for some candidates, mostly by career stage: shown when their menu
+   * has it (useCandidateMenu; the server decides).
+   */
+  candidateMenu?: keyof CandidateMenu;
   /** Shows the count of requests to join waiting for an answer. */
   teamRequestsBadge?: boolean;
   /**
@@ -327,8 +340,14 @@ function candidateStructure(): NavStructure {
       { label: 'Dashboard', href: ROUTES.CANDIDATE.DASHBOARD, icon: LayoutDashboard },
       { label: 'Profile', href: ROUTES.CANDIDATE.PROFILE, icon: User },
       { label: 'Resume Builder', href: ROUTES.CANDIDATE.RESUME_BUILDER, icon: FileUser },
-      // First-job interview prep (STAGE-FEATURES FP4; the fresher toolkit)
-      { label: 'Interview Prep', href: ROUTES.CANDIDATE.INTERVIEW_PREP, icon: MessagesSquare },
+      // First-job interview prep (STAGE-FEATURES FP4; the fresher toolkit):
+      // for freshers, so an experienced candidate doesn't see it
+      {
+        label: 'Interview Prep',
+        href: ROUTES.CANDIDATE.INTERVIEW_PREP,
+        icon: MessagesSquare,
+        candidateMenu: 'interviewPrep',
+      },
     ],
     groups: [
       {
@@ -363,12 +382,14 @@ function candidateStructure(): NavStructure {
             icon: Heart,
             notificationCategory: 'followed_company_new_job',
           },
-          // Employers asking to connect with their anonymous profile (EP4)
+          // Employers asking to connect with their anonymous profile (EP4: for
+          // experienced candidates, so a fresher doesn't see it)
           {
             label: 'Requests to Connect',
             href: ROUTES.CANDIDATE.CONNECT_REQUESTS,
             icon: Handshake,
             counters: ['connectRequestsPending'],
+            candidateMenu: 'connectRequests',
           },
           { label: 'My Reviews', href: '/candidate/reviews', icon: Star },
           { label: 'Analytics', href: ROUTES.CANDIDATE.ANALYTICS, icon: BarChart3 },
@@ -859,6 +880,79 @@ function adminConsoleStructure(role: string | undefined): NavStructure {
         ],
       },
       {
+        // The public community feed (30 Nov 2026; docs/community-feed/PLAN.md
+        // 6.1). Super admins and permitted admins share these pages.
+        label: 'Community',
+        icon: Megaphone,
+        items: [
+          {
+            label: 'Create Post',
+            href: ROUTES.SUPER_ADMIN.COMMUNITY.NEW,
+            icon: SquarePen,
+            requiresPermission: PERM.COMMUNITY_POSTS_CREATE,
+          },
+          {
+            label: 'Bulk Post',
+            href: ROUTES.SUPER_ADMIN.COMMUNITY.BULK,
+            icon: Files,
+            requiresPermission: PERM.COMMUNITY_BULK,
+          },
+          {
+            label: 'Feed',
+            href: ROUTES.SUPER_ADMIN.COMMUNITY.FEED,
+            icon: Newspaper,
+            requiresPermission: PERM.COMMUNITY_POSTS_VIEW,
+          },
+          {
+            label: 'Scheduled',
+            href: ROUTES.SUPER_ADMIN.COMMUNITY.SCHEDULED,
+            icon: CalendarClock,
+            requiresPermission: PERM.COMMUNITY_POSTS_VIEW,
+            // Posts that failed or missed their time
+            counters: ['communityScheduleProblems'],
+          },
+          {
+            label: 'Drafts',
+            href: ROUTES.SUPER_ADMIN.COMMUNITY.DRAFTS,
+            icon: FileText,
+            // Someone who only writes posts sees just their own
+            requiresAnyPermission: [PERM.COMMUNITY_POSTS_VIEW, PERM.COMMUNITY_POSTS_CREATE],
+          },
+          {
+            label: 'Archive',
+            href: ROUTES.SUPER_ADMIN.COMMUNITY.ARCHIVE,
+            icon: Archive,
+            requiresPermission: PERM.COMMUNITY_POSTS_VIEW,
+          },
+          {
+            label: 'Trash',
+            href: ROUTES.SUPER_ADMIN.COMMUNITY.TRASH,
+            icon: Trash2,
+            requiresPermission: PERM.COMMUNITY_POSTS_VIEW,
+          },
+          {
+            label: 'Reports',
+            href: ROUTES.SUPER_ADMIN.COMMUNITY.REPORTS,
+            icon: Flag,
+            requiresPermission: PERM.COMMUNITY_REPORTS_VIEW,
+            counters: ['communityReports'],
+          },
+          {
+            label: 'Insights',
+            href: ROUTES.SUPER_ADMIN.COMMUNITY.INSIGHTS,
+            icon: BarChart3,
+            requiresPermission: PERM.COMMUNITY_INSIGHTS_VIEW,
+          },
+          {
+            label: 'Settings',
+            href: ROUTES.SUPER_ADMIN.COMMUNITY.SETTINGS,
+            icon: Settings,
+            // It has the saved publishers too
+            requiresAnyPermission: [PERM.COMMUNITY_SETTINGS_VIEW, PERM.COMMUNITY_PUBLISHERS],
+          },
+        ],
+      },
+      {
         label: 'Vendors & Hiring',
         icon: Handshake,
         items: [
@@ -1332,6 +1426,9 @@ export function getNavStructure(role: string | undefined): NavStructure {
  * wrong is briefly showing an admin the full super-admin console, which
  * reads as a security hole even though every click would 403. The sidebar
  * renders a skeleton for that fraction of a second instead.
+ *
+ * The links only SOME CANDIDATES have are dropped too until we know, so
+ * nobody sees one flash by that isn't for them.
  */
 export function buildNavFilter({
   hasFeature,
@@ -1342,6 +1439,7 @@ export function buildNavFilter({
   permissionsLoading,
   teamCan,
   inCompany,
+  candidateMenu,
 }: {
   hasFeature: (key: string) => boolean;
   entitlementsLoading: boolean;
@@ -1357,6 +1455,11 @@ export function buildNavFilter({
   teamCan?: (key: TeamPermission) => boolean;
   /** Whether the employer is in a company (null while loading) */
   inCompany?: boolean | null;
+  /**
+   * The links only some candidates have (useCandidateMenu; none while
+   * loading, nor for any other role). Required, so a menu can't forget it.
+   */
+  candidateMenu: CandidateMenu;
 }) {
   return (it: NavItem): boolean => {
     if (it.superAdminOnly && !isSuperAdmin) return false;
@@ -1368,6 +1471,7 @@ export function buildNavFilter({
       }
     }
     if (it.onlyWithoutCompany && inCompany !== false) return false;
+    if (it.candidateMenu && !candidateMenu[it.candidateMenu]) return false;
 
     if (it.requiresFeature && !entitlementsLoading && !hasFeature(it.requiresFeature)) {
       return false;
@@ -2077,6 +2181,8 @@ export default function Sidebar() {
   const { hasFeature, isLoading: entitlementsLoading } = useNavEntitlements();
   const { can, canAny, isSuperAdmin, isLoading: permissionsLoading } = usePermissions();
   const team = useTeamContext();
+  // The links only some candidates have, by career stage
+  const candidateMenu = useCandidateMenu();
   const navRef = useRef<HTMLElement>(null);
   // Smooth wheel scrolling, as on the rest of the site (hooks/use-box-smooth-scroll.ts)
   useBoxSmoothScroll(navRef);
@@ -2106,6 +2212,7 @@ export default function Sidebar() {
       permissionsLoading,
       teamCan: team.can,
       inCompany: team.isLoading ? null : team.inCompany,
+      candidateMenu,
     }),
   );
 

@@ -113,7 +113,10 @@ export async function matchEmployersForCandidate(userId: string): Promise<number
       origin: 'NATIVE',
       applications: { none: { candidateId: row.id } },
     },
-    select: { ...JOB_MATCH_SELECT, company: { select: { companyName: true, userId: true } } },
+    select: {
+      ...JOB_MATCH_SELECT,
+      company: { select: { ...JOB_MATCH_SELECT.company.select, userId: true } },
+    },
     orderBy: { createdAt: 'desc' },
     take: JOBS_SCORED,
   });

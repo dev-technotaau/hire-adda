@@ -2,20 +2,19 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { RefreshCw } from 'lucide-react';
+import { ExternalLink, RefreshCw, RotateCcw } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import PageHeader from '@/components/layout/PageHeader';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Spinner from '@/components/ui/Spinner';
 import Select from '@/components/ui/Select';
-import Pagination from '@/components/ui/Pagination';
 import BillingNav from '@/components/super-admin/billing/BillingNav';
-import {
-  DataTable,
-  TableSearch,
-  sortParams,
-  type DataTableColumn,
-} from '@/components/ui/data-table';
+import AdminFilterBar from '@/components/super-admin/billing/AdminFilterBar';
+import EmptyState from '@/components/super-admin/billing/EmptyState';
+import MetricCard from '@/components/super-admin/billing/MetricCard';
+import Pagination from '@/components/super-admin/billing/Pagination';
+import { DataTable, sortParams, type DataTableColumn } from '@/components/ui/data-table';
 import {
   useUrlNumber,
   useUrlPageSize,
@@ -58,7 +57,6 @@ export default function SuperAdminRefunds() {
   const [page, setPage] = useUrlNumber('page', 1);
   const [limit, setLimit] = useUrlPageSize('size', 100);
   const [total, setTotal] = useState(0);
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   // Status filter — the backend has always accepted `status`; the UI never
   // sent it, so PENDING refunds could not be isolated.
@@ -82,29 +80,48 @@ export default function SuperAdminRefunds() {
     bypassWindow: false,
   });
 
-  async function load() {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await superAdminBillingService.listRefundsAdmin({
+  // Bumped after a refund is initiated, so the list loads again
+  const [reload, setReload] = useState(0);
+  const q = debounced.trim();
+  // Loading until the list for THIS search, filter, sort and page arrives;
+  // the last list stays on screen meanwhile
+  const request = JSON.stringify([status, q, page, limit, sort, reload]);
+  const [loaded, setLoaded] = useState<string | null>(null);
+  const loading = loaded !== request;
+
+  useEffect(() => {
+    let active = true;
+    superAdminBillingService
+      .listRefundsAdmin({
         status: status || undefined,
-        search: debounced.trim() || undefined,
+        search: q || undefined,
         page,
         limit,
         ...sortParams(sort),
+      })
+      .then((res) => {
+        if (!active) return;
+        setItems(res.items);
+        setTotal(res.total ?? 0);
+        setError(null);
+      })
+      .catch((err) => {
+        if (active) setError((err as Error).message ?? 'Failed to load refunds');
+      })
+      .finally(() => {
+        if (active) setLoaded(request);
       });
-      setItems(res.items);
-      setTotal(res.total ?? 0);
-    } catch (err) {
-      setError((err as Error).message ?? 'Failed to load refunds');
-    } finally {
-      setLoading(false);
-    }
-  }
-  useEffect(() => {
-    void load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [status, page, limit, debounced, sort]);
+    return () => {
+      active = false;
+    };
+  }, [request, status, q, page, limit, sort]);
+
+  const filtered = Boolean(q || status);
+  const refunded = items
+    .filter((r) => r.status === 'PROCESSED')
+    .reduce((sum, r) => sum + r.amountPaise, 0);
+  const pending = items.filter((r) => r.status === 'PENDING').length;
+  const failed = items.filter((r) => r.status === 'FAILED').length;
 
   const columns: DataTableColumn<AdminRefundRow>[] = [
     {
@@ -132,7 +149,14 @@ export default function SuperAdminRefunds() {
       value: (r) => r.payment?.razorpayPaymentId ?? r.paymentId,
       headerClassName: 'py-2',
       cellClassName: 'py-2.5 font-mono text-xs',
-      cell: (r) => r.payment?.razorpayPaymentId ?? r.paymentId,
+      cell: (r) => (
+        <Link
+          href={`/super-admin/billing/transactions/${r.paymentId}`}
+          className="text-[var(--text-secondary)] hover:text-blue-600 hover:underline"
+        >
+          {r.payment?.razorpayPaymentId ?? r.paymentId}
+        </Link>
+      ),
     },
     {
       id: 'order',
@@ -141,7 +165,17 @@ export default function SuperAdminRefunds() {
       value: (r) => r.order?.receiptNumber,
       headerClassName: 'py-2',
       cellClassName: 'py-2.5 font-mono text-xs',
-      cell: (r) => r.order?.receiptNumber ?? '—',
+      cell: (r) =>
+        r.order?.receiptNumber ? (
+          <Link
+            href={`/super-admin/billing/orders/${r.orderId}`}
+            className="text-[var(--text-secondary)] hover:text-blue-600 hover:underline"
+          >
+            {r.order.receiptNumber}
+          </Link>
+        ) : (
+          '—'
+        ),
     },
     {
       id: 'reason',
@@ -198,6 +232,22 @@ export default function SuperAdminRefunds() {
       cellClassName: 'py-2.5 text-xs text-[var(--text-muted)]',
       cell: (r) => new Date(r.createdAt).toLocaleString('en-IN'),
     },
+    {
+      id: 'view',
+      header: '',
+      label: 'View',
+      pin: 'end',
+      headerClassName: 'py-2',
+      cellClassName: 'py-2.5',
+      cell: (r) => (
+        <Link
+          href={`/super-admin/billing/refunds/${r.id}`}
+          className="inline-flex items-center gap-1 text-xs text-blue-600 hover:underline"
+        >
+          View <ExternalLink size={12} aria-hidden="true" />
+        </Link>
+      ),
+    },
   ];
 
   async function initiate() {
@@ -220,7 +270,7 @@ export default function SuperAdminRefunds() {
         speed: 'normal',
         bypassWindow: false,
       });
-      await load();
+      setReload((n) => n + 1);
     } catch (err) {
       showToast.error((err as Error).message ?? 'Refund initiation failed');
     } finally {
@@ -230,46 +280,32 @@ export default function SuperAdminRefunds() {
 
   return (
     <DashboardLayout requiredRole={ROLE} requiredPermission="billing.refunds.view">
-      <div className="mx-auto max-w-7xl px-6 py-8">
+      <div className="space-y-6">
         <BillingNav active="refunds" />
-        <div className="mt-6 mb-4 flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <h1 className="text-3xl font-bold text-[var(--text)]">Refunds</h1>
-            <p className="mt-1 text-sm text-[var(--text-muted)]">
+        <PageHeader
+          variant="admin"
+          icon={RotateCcw}
+          title="Refunds"
+          description={
+            <>
               Money already sent back. Customer-raised requests awaiting a decision live in the
               refund request queue.
-            </p>
-          </div>
-          <div className="flex flex-wrap items-end gap-3">
-            <div className="w-48">
-              <label className="text-xs text-[var(--text-muted)]">Status</label>
-              <Select
-                value={status}
-                onChange={(val) => {
-                  setStatus((val ?? '') as AdminRefundRow['status'] | '');
-                  setPage(1);
-                }}
-                options={[
-                  { value: 'PENDING', label: 'pending' },
-                  { value: 'PROCESSED', label: 'processed' },
-                  { value: 'FAILED', label: 'failed' },
-                  { value: 'CANCELLED', label: 'cancelled' },
-                ]}
-                placeholder="All statuses"
-                className="mt-1 w-full"
-              />
-            </div>
-            <Link href="/super-admin/billing/refund-requests">
-              <Button variant="outline">Refund requests</Button>
-            </Link>
-            <Button variant="primary" onClick={() => setShowInitiate(true)}>
-              <RefreshCw className="mr-2 h-4 w-4" /> Initiate refund
-            </Button>
-          </div>
-        </div>
+            </>
+          }
+          actions={
+            <>
+              <Link href="/super-admin/billing/refund-requests">
+                <Button variant="outline">Refund requests</Button>
+              </Link>
+              <Button variant="primary" onClick={() => setShowInitiate(true)}>
+                <RefreshCw className="mr-2 h-4 w-4" /> Initiate refund
+              </Button>
+            </>
+          }
+        />
 
         {showInitiate && (
-          <Card padding="lg" className="mb-4">
+          <Card padding="lg">
             <h2 className="mb-4 text-lg font-semibold text-[var(--text)]">Initiate refund</h2>
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
               <div>
@@ -354,18 +390,62 @@ export default function SuperAdminRefunds() {
           </Card>
         )}
 
-        {loading && (
-          <Card padding="lg" className="flex items-center justify-center">
-            <Spinner />
-          </Card>
-        )}
-        {error && (
-          <Card padding="lg">
-            <p className="text-sm text-[var(--error)]">{error}</p>
-          </Card>
-        )}
-        {!loading && !error && (
-          <Card padding="md">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <MetricCard
+            label="Refunds"
+            value={total.toLocaleString('en-IN')}
+            subtitle={filtered ? 'Matching the filters' : 'All refunds'}
+          />
+          <MetricCard
+            label="Refunded (this page)"
+            value={formatPaise(refunded)}
+            subtitle="Processed, back with the customer"
+          />
+          <MetricCard
+            label="Pending (this page)"
+            value={pending}
+            subtitle="Sent to Razorpay, not processed yet"
+            intent={pending > 0 ? 'warning' : 'default'}
+          />
+          <MetricCard
+            label="Failed (this page)"
+            value={failed}
+            subtitle="Open one to retry or follow up"
+            intent={failed > 0 ? 'negative' : 'default'}
+          />
+        </div>
+
+        <Card padding="md">
+          <AdminFilterBar
+            search={{
+              value: search,
+              onChange: (v) => {
+                setSearch(v);
+                setPage(1);
+              },
+              placeholder: 'Search refund, payment or receipt',
+            }}
+            filters={[
+              {
+                key: 'status',
+                label: 'Status',
+                value: status,
+                options: [
+                  { value: '', label: 'All statuses' },
+                  { value: 'PENDING', label: 'Pending' },
+                  { value: 'PROCESSED', label: 'Processed' },
+                  { value: 'FAILED', label: 'Failed' },
+                  { value: 'CANCELLED', label: 'Cancelled' },
+                ],
+                onChange: (v) => {
+                  setStatus(v as AdminRefundRow['status'] | '');
+                  setPage(1);
+                },
+              },
+            ]}
+          />
+
+          <div className="mt-4">
             <DataTable
               id="sa-billing-refunds"
               mode="server"
@@ -379,35 +459,46 @@ export default function SuperAdminRefunds() {
                   setPage(1);
                 },
               }}
-              toolbarStart={
-                <TableSearch
-                  value={search}
-                  onChange={(v) => {
-                    setSearch(v);
-                    setPage(1);
-                  }}
-                  placeholder="Search refund, payment or receipt"
-                />
-              }
               exportCsv="refunds"
               headClassName="border-b border-[var(--border)] text-left text-xs text-[var(--text-muted)] uppercase"
-              rowClassName="border-b border-[var(--border)] last:border-0"
-              emptyText={debounced.trim() ? 'No refunds match the search.' : 'No refunds yet.'}
+              rowClassName="border-b border-[var(--border)] last:border-0 hover:bg-[var(--bg-secondary)]"
+              bodyState={
+                loading && loaded === null ? (
+                  <div className="py-12 text-center">
+                    <Spinner />
+                  </div>
+                ) : error ? (
+                  <div className="text-error py-8 text-center text-sm" role="alert">
+                    {error}
+                  </div>
+                ) : !loading && items.length === 0 ? (
+                  <div className="py-2">
+                    <EmptyState
+                      icon={RotateCcw}
+                      title={filtered ? 'No refunds match the search.' : 'No refunds yet.'}
+                      description={filtered ? 'Try clearing the search or the status.' : undefined}
+                    />
+                  </div>
+                ) : null
+              }
             />
-            <Pagination
-              currentPage={page}
-              totalPages={Math.ceil(total / limit)}
-              onPageChange={setPage}
-              totalItems={total}
-              pageSize={limit}
-              onPageSizeChange={(s) => {
-                setLimit(s);
-                setPage(1);
-              }}
-              className="mt-4"
-            />
-          </Card>
-        )}
+          </div>
+
+          {!error && total > 0 ? (
+            <div className={loading ? 'mt-4 opacity-60' : 'mt-4'}>
+              <Pagination
+                page={page}
+                pageSize={limit}
+                onPageSizeChange={(size) => {
+                  setLimit(size);
+                  setPage(1);
+                }}
+                total={total}
+                onChange={(next) => setPage(next)}
+              />
+            </div>
+          ) : null}
+        </Card>
       </div>
     </DashboardLayout>
   );

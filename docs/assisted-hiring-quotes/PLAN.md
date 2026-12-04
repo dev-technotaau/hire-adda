@@ -5,14 +5,15 @@ Started 27 Nov 2026. Assisted Hiring stops being one fixed ₹1,499 plan. An emp
 ## Decisions
 
 1. **One quote system, two kinds.** `QuoteRequest` and `CustomPlanOffer` (the CV Enterprise flow) gain a `kind` (`CV_ENTERPRISE`, `ASSISTED_HIRING`). Everything the CV Enterprise flow already does carries over unchanged: guest quotes, Turnstile, staff assignment, contacted and rejected, one live offer at a time (a new one replaces it), withdraw, accept, checkout of the hidden plan, paid detection and guest linking on sign-up. Only what is specific to Assisted Hiring is new: the roles on the form, the roles and profiles on the offer, and the plan the offer creates.
-2. **What a role is.** A title, vacancies, a level (Entry, Mid, Senior, Executive, Specialized) and a CTC band (up to 3, 3–5, 5–10, 10–15, 15–30, 30–50, 50–70, 70+ lakh a year). Choosing a band suggests a level, which the employer can change. The form also takes locations, work mode, employment type, experience range, key skills and a note per role.
-3. **Profiles per role.** The offer commits a number of profiles per role. The suggested number is 3 per vacancy, never fewer than 5 and never more than 60:
-   - 1 vacancy: 5 (today's 4–5)
-   - 2 vacancies: 6
-   - 5 vacancies: 15
-   - 10 vacancies: 30
+2. **What a role is.** A title, vacancies, a level (Entry, Mid, Senior, Executive, Specialized) and a CTC band (up to 3, 3–5, 5–10, 10–15, 15–30, 30–50, 50–70, 70+ lakh a year). Choosing a band suggests a level, which the employer can change. The form also takes locations, work mode, employment type, experience range, key skills and a note per role. (30 Nov 2026: an unusual pair asks for a second look; see "Third pass".)
+3. **Profiles per role.** The offer commits a number of profiles per role. Since 30 Nov 2026 the suggested number depends on the role's level as well as its vacancies (the owner's decision, with at least 3 for the second row):
 
-   Agencies usually put forward three to five screened candidates per opening. Three per vacancy keeps a sensible shortlist without promising unbounded work, and the minimum of five keeps a single opening at today's promise. Staff can change any role's number on the offer. The three figures are settings.
+   | Level                          | Rule                      | 1 vacancy | 2   | 5   | 10  |
+   | ------------------------------ | ------------------------- | --------- | --- | --- | --- |
+   | Entry, Mid                     | 3 per vacancy, at least 5 | 5         | 6   | 15  | 30  |
+   | Senior, Executive, Specialized | 2 per vacancy, at least 3 | 3         | 4   | 10  | 20  |
+
+   Never more than 60. A role without a level takes the one its band suggests, and one with neither takes 3 per vacancy, at least 5 (the rule for every level until 30 Nov 2026). Agencies usually put forward three to five screened candidates per opening, and executive search firms three to five finalists: a single opening stays in that range at every level, and three leaves a real choice if one drops out. Staff can change any role's number on the offer. Every figure is a setting (each level's two, the pair for no level, and the most).
 
 4. **More profiles.** Once a role's committed profiles are delivered, the employer may ask once for more on that role, within the validity, up to twice the committed number. The old rule was one ask per request, up to 10 profiles.
 5. **Validity.** The service runs 5 days (it was 7). The offer sets it, with 5 as the default; staff can still extend.
@@ -43,13 +44,13 @@ Started 27 Nov 2026. Assisted Hiring stops being one fixed ₹1,499 plan. An emp
 1. **Quote** (`/billing/quote/assisted-hiring`, public; guests and signed-in employers):
    - It takes company and contact details (pre-filled for a signed-in employer), the roles, the hiring timeline, an optional budget and notes, behind Turnstile and a limit of 6 an hour per IP or account (both quote forms).
    - The employer is told by email at the address on the form; when signed in, also in-app, push and WhatsApp (`quote_request_received`, only to their verified number: never one typed on a form, so there is no opt-in to ask).
-   - Super admins get the quote on every channel (Assisted Hiring: its own email and `assisted_hiring_quote_lead`).
+   - Super admins get the quote on every channel (Assisted Hiring: its own email and `assisted_hiring_quote_submitted`).
 2. **Review** (Super Admin → Billing → Quotes, filtered by kind): roles, vacancies, levels and bands; assign, contacted, reject, link account.
 3. **Offer:**
    - It sets the price (GST included or added), the service validity (5 days by default), when the offer itself expires, each role with its committed profiles (suggested by rule 3), and notes for the employer and for staff.
    - It creates a hidden plan in the Assisted Hiring category, with what it includes and `MATCHED_PROFILE_EMAIL` credits equal to the committed profiles.
    - The employer is told on every channel; a guest is emailed.
-4. **Accept and pay.** On the employer's quote page they accept and are sent to checkout. Payment opens the request, with its roles from the offer and each brief pre-filled from the quote.
+4. **Accept and pay.** On the employer's quote page they accept and are sent to checkout. Payment opens the request, with its roles from the offer and each brief pre-filled from the quote's role it came from (30 Nov 2026), its salary from the band.
 5. **Brief, per role.** The employer completes each role's brief: requirement, must-have and nice-to-have skills, education, experience, locations, work mode, employment type, notice, CTC range, join-by date and notes. Staff can edit the briefs, and add, edit or remove roles on manual requests.
 6. **Call and sourcing.** As today, with one call for the whole request. Each role has its own shortlist, filled from Hire Adda candidates (suggested from that role's skills and title), the CV library or by hand.
 7. **Delivery.**
@@ -100,7 +101,7 @@ Started 27 Nov 2026. Assisted Hiring stops being one fixed ₹1,499 plan. An emp
   - `components/assisted-hiring/EmployerRoles.tsx`.
   - `components/assisted-hiring/staff/RolesSection.tsx`.
   - `constants/assisted-hiring-roles.ts`.
-- **Needs the owner (WhatsApp Manager).** Templates #71 `quote_request_received`, #72 `assisted_hiring_quote_lead`, #73 `billing_offer_expiring` (root `WHATSAPP_TEMPLATES.md`).
+- **Done in WhatsApp Manager** (the owner confirmed it on 1 Dec 2026). Templates #71 `quote_request_received`, #72 `assisted_hiring_quote_submitted` and #73 `billing_quote_valid_until` (root `WHATSAPP_TEMPLATES.md`) are set up and approved.
 
 ## Second pass (27 Nov 2026): gaps found and closed
 
@@ -129,6 +130,43 @@ Review findings fixed:
 
 Left as designed: the staff alert for a new quote is a summary (the quote page has everything); limits stay in Settings.
 
+## Third pass (30 Nov 2026): level, salary and the brief
+
+The owner asked whether the candidates should depend on the level, whether CTC and level should be linked, and whether the brief fills in from the quote, for guests too.
+
+**Candidates by level** (decision 3 above).
+
+- `delivery.byLevel` in the settings: each level's "per vacancy" and "at least". `profilesPerVacancy` and `minProfilesPerRole` are now the pair for a role with neither a level nor a band. Settings saved before read as they were, with the new defaults for each level.
+- `suggestedProfiles(role, delivery)` takes the whole role, and `profileRule()` gives the pages the same rule.
+- The quote form reads that rule from `GET /billing/quotes/assisted-hiring/candidates` (public, numbers only). It had its own copy of the figures, so it never followed Settings. It shows no number until the rule arrives and a level is chosen.
+- The offer, "Open a request" and "Add a role" share `components/assisted-hiring/staff/role-terms.tsx`. The suggestion follows the level, band and vacancies until someone types a number, and one tap goes back to it. An existing role keeps the number it was sold with.
+- The plan card, the upgrade modal and the FAQs (6 languages) no longer quote numbers, which would go stale whenever Settings change: they say what the number depends on. Migration `20261130120000_assisted_hiring_candidates_by_level` changes the card's one line, only where it still has the old wording.
+- Offers already sent and requests already open keep their numbers.
+
+**Level and CTC.** A suggestion and a note, never a refusal: the same pay can be a fresher's at one company and a senior's at another.
+
+- `levelMismatch()` flags a level two or more steps from the one the band suggests: Entry from ₹15 lakh, Mid from ₹30 lakh, Senior up to ₹5 lakh and Executive below ₹15 lakh. Specialized never is. `LevelCheck` shows the note on the quote form, the quote staff read and the team's three forms, with one tap to the suggested level where it can be changed. The form still sends.
+- The band suggests the level the same way everywhere (`levelAfterBand`): until someone picks one, and clearing the band leaves the level. Before, the offer had no link at all, and the two other staff forms kept the first band's level when the band changed. A level read back counts as picked when it isn't the one its band suggests.
+- A brief's salary outside the role's band shows a note in the company's form, is flagged on the specialist's role card and in the team's form, and is added to the "Brief submitted" or "Brief updated" notice. It is saved either way.
+
+**The brief starts from the quote.** It's the same for a guest's quote, because the details come from the quote when its offer is paid, not from the account that paid.
+
+- Each of an offer's roles remembers the quote's role its brief starts from: `hiringRoles[].quoteRole`, its place on the quote (0 for the first), or null for a blank brief. Staff can change it on the offer ("Their brief starts from"), for example to a blank brief when they turn the role into a different job. It isn't sent to the customer.
+- Until now a role was matched by its place and its name together. Removing a role left the ones after it blank, renaming one lost its details, and with two roles of the same name, removing the first gave the second the first one's details.
+- An offer sent before this doesn't say, so its roles are matched by name, in order, and only while the offer has as many of that name as the quote. Otherwise the brief is blank: that's better than another role's details.
+- The salary starts from the band on the offer ("Up to ₹3 lakh" has no lower end, "₹70 lakh and above" no upper one). A role opened by hand starts from its band too. In the team's form the salary follows a new band while it is still the old band's, or is empty in a brief nobody has sent.
+- The form says what was filled in. The company still has to describe the role before it can send the brief.
+- When they need people isn't turned into a join-by date, which the company never chose. It shows beside that field and above the roles, with their note (for whoever on the team can open the quote: the owner and anyone with `billing.view`).
+- Specialists work the request without access to quotes, and the request's link to the quote was refused for them. The request now shows what the quote said besides the roles (when, who asked and how to reach them, the company's size, industry, city and website, and the note), and the link shows only to those who can open it. The service budget and the offer stay on the quote.
+- The phone for the call is the order's or the account's, else the quote's.
+
+**Found while testing: labels went to the first role's fields.** Our shared fields took their id from their label's words. On a page with several roles every "Level" had the same id, so clicking the second role's label opened the first role's list. The whole site had this problem, so it is fixed in the shared fields (`hooks/use-field-id.ts`): each field now has its own id, and these forms need nothing of their own.
+
+**Tests.**
+
+- Both copies of these rules pass the same cases: `assisted-hiring-roles.fixtures.json`, read by the backend's test and `frontend/src/constants/__tests__/assisted-hiring-roles.test.ts`.
+- `frontend/src/components/assisted-hiring/__tests__/role-forms.test.tsx` uses the real quote form, offer, team's role form, company's brief and settings page. It covers the numbers at each level, the note that never blocks, each brief starting from the right role, and every field having its own id. "Open a request" uses the same shared code but isn't opened there.
+
 ## Needs the owner
 
-- Three WhatsApp templates must be approved by Meta (WhatsApp Manager) before they send: #71 `quote_request_received` (the employer's confirmation), #72 `assisted_hiring_quote_lead` (the staff alert) and #73 `billing_offer_expiring` (an offer ending soon). The offer-ready message reuses the approved `billing_custom_quote_ready`.
+- Three WhatsApp templates needed Meta's approval (WhatsApp Manager) before they could be sent. They're set up and approved (the owner confirmed it on 1 Dec 2026): #71 `quote_request_received` (the employer's confirmation), #72 `assisted_hiring_quote_submitted` (the staff alert) and #73 `billing_quote_valid_until` (an offer ending soon). The offer-ready message reuses the approved `billing_custom_quote_ready`.

@@ -196,7 +196,7 @@ export default function WhatsappScheduledPage() {
 
           {!isLoading && isError && (
             <div className="p-8 text-center">
-              <p className="text-sm text-[var(--error)]">Could not load scheduled messages.</p>
+              <p className="text-error text-sm">Could not load scheduled messages.</p>
               <Button variant="outline" size="sm" className="mt-3" onClick={() => void refetch()}>
                 Retry
               </Button>
@@ -334,7 +334,7 @@ export default function WhatsappScheduledPage() {
                           onClick={() => void confirmCancel(row)}
                           disabled={cancelMut.isPending}
                           aria-label={`Cancel the message to ${recipient(row)}`}
-                          className="rounded-md p-2 text-[var(--text-muted)] hover:bg-[var(--bg)] hover:text-[var(--error)] disabled:opacity-40"
+                          className="hover:text-error rounded-md p-2 text-[var(--text-muted)] hover:bg-[var(--bg)] disabled:opacity-40"
                         >
                           <Trash2 className="h-4 w-4" />
                         </button>

@@ -108,7 +108,7 @@ export default function WallboardBoard() {
 
   if (isLoading) return <p className="text-sm text-[var(--text-muted)]">Loading the queue…</p>;
   if (isError || !w) {
-    return <p className="text-sm text-[var(--error)]">The queue could not be loaded.</p>;
+    return <p className="text-error text-sm">The queue could not be loaded.</p>;
   }
   const online = w.agents.filter((a) => a.status === 'ONLINE' && a.isActive).length;
 

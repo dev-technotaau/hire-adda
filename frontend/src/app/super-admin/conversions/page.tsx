@@ -171,7 +171,7 @@ function Loading() {
 
 function Failed() {
   return (
-    <div className="rounded-xl border border-[var(--border)] bg-white p-6 text-sm text-[var(--error)]">
+    <div className="text-error rounded-xl border border-[var(--border)] bg-white p-6 text-sm">
       The reports couldn’t be loaded. Refresh the page to try again.
     </div>
   );

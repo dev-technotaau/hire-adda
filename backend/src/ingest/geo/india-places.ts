@@ -23,6 +23,12 @@ export interface IndiaPlace {
   state: string | null;
   latitude: number | null;
   longitude: number | null;
+  /**
+   * A neighbourhood's city ("Andheri" → Mumbai, "Whitefield" → Bengaluru):
+   * the gazetteer files these under their city. `city` stays the
+   * neighbourhood's own name.
+   */
+  within?: string | null;
 }
 
 /** Hub display name → state and coordinates. */
@@ -224,19 +230,45 @@ function norm(text: string): string {
     .trim();
 }
 
-/** Gazetteer towns ("City, State") by normalised name; null when the name is in two states. */
+interface GazetteerTown {
+  city: string;
+  state: string;
+  /** A neighbourhood's city, for the gazetteer's "Andheri, Mumbai" entries */
+  within?: string;
+}
+
+/**
+ * Gazetteer towns ("City, State") by normalised name; null when the name is in
+ * two states. Neighbourhoods the gazetteer files under their city ("Andheri,
+ * Mumbai", "Whitefield, Bangalore") are in that city's state (until 3 Dec 2026
+ * the city's name was taken for the state, so a job at "Andheri" was in a
+ * state called "Mumbai" and in neither Mumbai's nor Maharashtra's results).
+ */
 const TOWNS = (() => {
-  const map = new Map<string, { city: string; state: string } | null>();
+  const map = new Map<string, GazetteerTown | null>();
+  const add = (town: GazetteerTown) => {
+    const key = norm(town.city);
+    const existing = map.get(key);
+    if (existing === undefined) map.set(key, town);
+    else if (existing && existing.state !== town.state) map.set(key, null);
+  };
+  const underCities: Array<[city: string, parent: string]> = [];
   for (const entry of [...INDIAN_CITIES, ...EXTRA_INDIA_TOWNS]) {
     const comma = entry.indexOf(',');
     if (comma < 0) continue;
     const city = entry.slice(0, comma).trim();
-    const stateRaw = entry.slice(comma + 1).trim();
-    const state = STATE_NAMES[norm(stateRaw)] ?? stateRaw;
-    const key = norm(city);
-    const existing = map.get(key);
-    if (existing === undefined) map.set(key, { city, state });
-    else if (existing && existing.state !== state) map.set(key, null);
+    const parent = entry.slice(comma + 1).trim();
+    const state = STATE_NAMES[norm(parent)];
+    if (state) add({ city, state });
+    else underCities.push([city, parent]);
+  }
+  for (const [city, parent] of underCities) {
+    const hub = indiaHubOf(parent);
+    const town = hub ? null : map.get(norm(parent));
+    const within = hub ?? town?.city;
+    const state = hub ? HUB_DATA[hub]?.[0] : town?.state;
+    if (within && state) add({ city, state, within });
+    else add({ city, state: parent });
   }
   return map;
 })();
@@ -263,6 +295,26 @@ export function stateNamed(text: string): string | null {
 
 /** Every state and territory, by its display name. */
 export const INDIA_STATES: readonly string[] = [...new Set(Object.values(STATE_NAMES))];
+
+/** Every spelling of a state or territory feeds use, with its display name ("orissa" → Odisha). */
+export function stateSpellings(): ReadonlyArray<[spelling: string, state: string]> {
+  return Object.entries(STATE_NAMES);
+}
+
+/** The state a two-letter code stands for ("MH" → Maharashtra), or null. */
+export function stateOfCode(code: string): string | null {
+  return STATE_CODES[code.trim().toUpperCase()] ?? null;
+}
+
+/** Every state's codes ("MH" → Maharashtra; Odisha is "OD" and "OR") */
+export function stateCodeEntries(): ReadonlyArray<[code: string, state: string]> {
+  return Object.entries(STATE_CODES);
+}
+
+/** Every gazetteer town as the resolver names it, with its state (and a neighbourhood's city). */
+export function gazetteerTowns(): ReadonlyArray<Readonly<GazetteerTown>> {
+  return [...TOWNS.values()].filter((t): t is GazetteerTown => Boolean(t));
+}
 
 /** The hub cities, with their states. */
 export function hubCities(): ReadonlyArray<[city: string, state: string]> {
@@ -317,11 +369,13 @@ export function resolveIndiaPlace(text: string | null | undefined): IndiaPlace |
     // Delhi's gazetteer entries are neighbourhoods: the city is Delhi.
     const city = resolvedState === 'Delhi' ? 'Delhi' : (town?.city ?? part);
     const coords = hubCoordinates(city);
+    const within = town?.within && town.state === resolvedState ? town.within : null;
     return {
       city,
       state: resolvedState,
       latitude: coords?.[0] ?? null,
       longitude: coords?.[1] ?? null,
+      ...(within ? { within } : {}),
     };
   }
   if (state) return { city: null, state, latitude: null, longitude: null };
@@ -404,15 +458,19 @@ const MAX_JOB_PLACES = 21;
 export function jobPlacesOf(
   location: string | null | undefined,
   others: readonly string[] = []
-): Array<{ city: string | null; state: string | null }> {
-  const cities = new Map<string, { city: string; state: string | null }>();
+): Array<{ city: string | null; state: string | null; within?: string | null }> {
+  const cities = new Map<string, { city: string; state: string | null; within?: string | null }>();
   let state: string | null = null;
   for (const text of [location ?? '', ...others]) {
     for (const part of text.split(/[/;|]/)) {
       const place = resolveIndiaPlace(part.trim());
       if (place?.city) {
         if (!cities.has(place.city)) {
-          cities.set(place.city, { city: place.city, state: place.state });
+          cities.set(place.city, {
+            city: place.city,
+            state: place.state,
+            ...(place.within ? { within: place.within } : {}),
+          });
         }
       } else if (place?.state) {
         state ??= place.state;
@@ -423,9 +481,12 @@ export function jobPlacesOf(
   return state ? [{ city: null, state }] : [];
 }
 
-/** "Bengaluru, Karnataka", "Karnataka", or null. */
+/** "Bengaluru, Karnataka", "Andheri, Mumbai", "Karnataka", or null. */
 export function placeLabel(place: IndiaPlace | null): string | null {
   if (!place) return null;
+  if (place.city && place.within && place.city !== place.within) {
+    return `${place.city}, ${place.within}`;
+  }
   if (place.city && place.state && place.city !== place.state) {
     return `${place.city}, ${place.state}`;
   }

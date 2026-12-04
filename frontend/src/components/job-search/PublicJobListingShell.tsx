@@ -8,9 +8,12 @@
  *   - keyword       → <SearchBar> (Elasticsearch autosuggest dropdown,
  *                     search history when signed in, trending searches,
  *                     keyboard navigation, debounced)
- *   - location      → <AutoSuggest> (useSuggestLocations) + Popular
+ *   - location      → <PlacePicker> (the place search: every kind of
+ *                     place, several at once, counted) + Popular
  *                     Locations focus section + Recent Locations
- *                     focus section (auth-gated)
+ *                     focus section (auth-gated); <PlaceSearchSummary>
+ *                     above the results (pan-India, wider and
+ *                     narrower places)
  *   - experience    → <ExperienceSelect> (bucket picker + custom range)
  *   - operator help → <KeywordSyntaxHelp> inline in keyword field
  *   - geo radius    → <RadiusSlider>
@@ -40,10 +43,11 @@ import Card from '@/components/ui/Card';
 import Skeleton from '@/components/ui/Skeleton';
 import EmptyState from '@/components/ui/EmptyState';
 import SearchBar from '@/components/ui/SearchBar';
-import AutoSuggest, {
-  type SuggestOption,
-  type AdditionalSuggestSection,
-} from '@/components/ui/AutoSuggest';
+import { type AdditionalSuggestSection } from '@/components/ui/AutoSuggest';
+import PlacePicker from '@/components/search/PlacePicker';
+import PlaceSearchSummary from '@/components/search/PlaceSearchSummary';
+import { placeEntriesOf } from '@/lib/places';
+import { queryToReplace } from '@/lib/query-sync';
 import ExperienceSelect, { type ExperienceValue } from '@/components/ui/ExperienceSelect';
 import AdvancedFilters, {
   ActiveFilterTags,
@@ -71,7 +75,7 @@ import { companyFilterSection, useEmployerChoice } from '@/components/jobs/Compa
 import { searchHistoryService } from '@/services/search-history.service';
 import { useAuthStore } from '@/store/auth.store';
 import { useJobMatches } from '@/hooks/use-recommendations';
-import { useDidYouMean, useSuggestLocations } from '@/hooks/use-search';
+import { useDidYouMean } from '@/hooks/use-search';
 import SearchCorrectionNotice from '@/components/ui/SearchCorrectionNotice';
 import CompanyNoJobsNotice from '@/components/job-search/CompanyNoJobsNotice';
 import RelatedSearches from '@/components/ui/RelatedSearches';
@@ -93,6 +97,7 @@ import {
 import { cn } from '@/lib/utils';
 import type { AutocompleteResult } from '@/types/search';
 import Tooltip from '@/components/ui/Tooltip';
+import { JOB_FILTER_BENEFIT_OPTIONS } from '@/lib/benefits-catalog';
 
 /**
  * A landing page's own filter that no control shows (its company, its role),
@@ -132,6 +137,10 @@ const FILTER_KEYS = [
   'role',
   'title',
   'location',
+  // The location box's picked places, aligned with `location` (lib/places.ts)
+  'place',
+  // A city's or state's search with the India-wide jobs too (the chip)
+  'panIndia',
   'cities',
   'skills',
   'designation',
@@ -154,11 +163,17 @@ const FILTER_KEYS = [
   'salaryBucket',
   'postedAfter',
   'easyApply',
+  // What jobs offer (28 Nov 2026)
+  'benefits',
   'latitude',
   'longitude',
   'radiusKm',
   'sortBy',
 ] as const;
+
+/** The address's parameters this shell owns: the filters and the page */
+const SHELL_PARAMS: ReadonlySet<string> = new Set<string>([...FILTER_KEYS, 'page']);
+const isShellParam = (key: string) => SHELL_PARAMS.has(key);
 
 /** The filters without "near me" (a place typed or picked instead, or Clear). */
 function withoutPoint(filters: Record<string, string>): Record<string, string> {
@@ -238,6 +253,14 @@ const FILTER_SECTIONS: FilterSection[] = [
     type: 'select',
     options: { '': 'Every job', true: 'Easy apply on Hire Adda' },
   },
+  // What jobs offer (28 Nov 2026, D6): any of these, the job's own or its company's
+  {
+    key: 'benefits',
+    label: 'Benefits',
+    type: 'multiselect',
+    options: JOB_FILTER_BENEFIT_OPTIONS,
+    anyOfOnly: true,
+  },
 ];
 
 function paramsToFilters(sp: URLSearchParams): Record<string, string> {
@@ -299,16 +322,17 @@ export default function PublicJobListingShell({
    * pre-highlight a chip; the filter itself still applies.
    */
   const [postedDays, setPostedDays] = useState('');
-  const [locationQuery, setLocationQuery] = useState<string>(filters.location ?? '');
 
-  // Sync filters → URL (replaceState — no history pollution).
+  // Sync filters → URL (replaceState — no history pollution). Not when the
+  // address has them already in another order, and what isn't the shell's
+  // (utm_*, gclid, fbclid) stays: a replace loads the page again (lib/query-sync.ts)
   useEffect(() => {
-    const sp = filtersToParams(filters, page, initialFilters);
-    const next = sp.toString();
-    const current = searchParams?.toString() ?? '';
-    if (next !== current) {
-      router.replace(next ? `?${next}` : '?', { scroll: false });
-    }
+    const query = queryToReplace(
+      filtersToParams(filters, page, initialFilters),
+      searchParams,
+      isShellParam,
+    );
+    if (query !== null) router.replace(query ? `?${query}` : '?', { scroll: false });
   }, [filters, page, router, searchParams, initialFilters]);
 
   // Server query — drives the results list.
@@ -351,9 +375,7 @@ export default function PublicJobListingShell({
   // (`/jobs/in/bangalore`, etc.) and any pill / dropdown toggle flooded
   // the carousel with chips the user never actually "searched for".
 
-  // ── Location autosuggest (mirrors candidate/jobs/page.tsx) ──
-  const { data: locationSuggestions, isLoading: isLoadingLocations } =
-    useSuggestLocations(locationQuery);
+  // ── The location box's recent and popular places (its suggestions are its own) ──
   const { suggestions: popularLocations, isLoading: isLoadingPopular } = useStaticSuggestions(
     'location',
     8,
@@ -361,16 +383,6 @@ export default function PublicJobListingShell({
   const { data: locationHistory } = useFieldHistory('location');
   const addLocationHistory = useAddToFieldHistory('location');
   const clearLocationHistory = useClearFieldHistory('location');
-
-  const locationOptions: SuggestOption[] = useMemo(
-    () =>
-      (locationSuggestions?.data?.suggestions ?? []).map((s) => ({
-        label: s.text,
-        value: s.text,
-        count: s.count,
-      })),
-    [locationSuggestions],
-  );
 
   const locationFocusSections = useMemo(() => {
     const sections: AdditionalSuggestSection[] = [];
@@ -455,13 +467,58 @@ export default function PublicJobListingShell({
     setPage(1);
   }
 
-  function handleLocationChange(v: string | string[]) {
-    const val = Array.isArray(v) ? (v[0] ?? '') : v;
-    setFilters((prev) =>
-      val ? withoutPoint({ ...prev, location: val }) : { ...prev, location: val },
-    );
+  // The location box (backend services/places): its entries and the picked
+  // ones' place ids. A place clears "near me"; a new place search starts
+  // without the pan-India jobs
+  function handleLocationChange(next: { location?: string; place?: string }) {
+    const before = new Set(placeEntriesOf(filters.location, filters.place).map((e) => e.label));
+    setFilters((prev) => {
+      const updated: Record<string, string> = next.location
+        ? withoutPoint({ ...prev })
+        : { ...prev };
+      delete updated.location;
+      delete updated.place;
+      delete updated.panIndia;
+      if (next.location) updated.location = next.location;
+      if (next.place) updated.place = next.place;
+      return updated;
+    });
     setPage(1);
-    if (val && isAuthenticated) addLocationHistory.mutate(val);
+    if (isAuthenticated) {
+      for (const entry of placeEntriesOf(next.location, next.place)) {
+        if (!before.has(entry.label)) addLocationHistory.mutate(entry.label);
+      }
+    }
+  }
+
+  // "Hybrid" in the location box: the hybrid work mode, beside any other picked
+  function handleHybrid() {
+    setFilters((prev) => {
+      const modes = (prev.workMode ?? '').split(',').filter(Boolean);
+      return modes.includes('HYBRID')
+        ? prev
+        : { ...prev, workMode: [...modes, 'HYBRID'].join(',') };
+    });
+    setPage(1);
+  }
+
+  // The results' place chips: the India-wide jobs too, or a wider or narrower place instead
+  function handlePanIndia(include: boolean) {
+    setFilters((prev) => {
+      const next = { ...prev };
+      if (include) next.panIndia = 'true';
+      else delete next.panIndia;
+      return next;
+    });
+    setPage(1);
+  }
+  function handlePlaceChip(chosen: { id: string; label: string }) {
+    setFilters((prev) => {
+      const next: Record<string, string> = { ...prev, location: chosen.label, place: chosen.id };
+      delete next.panIndia;
+      return next;
+    });
+    setPage(1);
   }
 
   // A place picked in the keyword box's suggestions ("pune"): where, not what
@@ -469,6 +526,8 @@ export default function PublicJobListingShell({
     setFilters((prev) => {
       const next: Record<string, string> = withoutPoint({ ...prev, location: place });
       delete next.q;
+      delete next.place;
+      delete next.panIndia;
       return next;
     });
     setPage(1);
@@ -586,6 +645,8 @@ export default function PublicJobListingShell({
         radiusKm: prev.radiusKm || '25',
       };
       delete next.location;
+      delete next.place;
+      delete next.panIndia;
       return next;
     });
     setPage(1);
@@ -750,17 +811,13 @@ export default function PublicJobListingShell({
                 className="w-full shrink-0 sm:w-40"
               />
               <div className="min-w-0 flex-1 sm:max-w-xs">
-                <AutoSuggest
-                  placeholder={hasPoint ? nearText(nearPlace) : 'City or remote'}
-                  value={filters.location ?? ''}
+                <PlacePicker
+                  scope="jobs"
+                  placeholder={hasPoint ? nearText(nearPlace) : 'City, state, pincode or remote'}
+                  location={filters.location}
+                  place={filters.place}
                   onChange={handleLocationChange}
-                  suggestions={locationOptions}
-                  serverMatched
-                  isLoading={isLoadingLocations}
-                  onInputChange={setLocationQuery}
-                  allowCreate
-                  createLabel={(q) => `Search in "${q}"`}
-                  minChars={2}
+                  onHybrid={handleHybrid}
                   inputSize="lg"
                   focusSections={locationFocusSections}
                 />
@@ -913,6 +970,16 @@ export default function PublicJobListingShell({
                   query={filters.q}
                   onSearch={handleKeywordSearch}
                   noun="jobs"
+                  className="mb-3"
+                />
+                {/* Where was searched, and the pan-India, wider and narrower place chips */}
+                <PlaceSearchSummary
+                  summary={data?.places}
+                  total={total}
+                  noun="jobs"
+                  onPanIndia={handlePanIndia}
+                  onWiden={handlePlaceChip}
+                  onNarrow={handlePlaceChip}
                   className="mb-3"
                 />
                 <RelatedSearches

@@ -184,7 +184,7 @@ function Section({
 function Bullets({
   items,
   icon: Icon = CheckCircle2,
-  tone = 'text-[var(--success)]',
+  tone = 'text-success',
 }: {
   items: string[];
   icon?: typeof CheckCircle2;
@@ -351,7 +351,7 @@ export default function SecurityPage() {
               <div className="rounded-xl border border-[var(--border)] bg-white p-5">
                 <h3 className="font-semibold text-[var(--text)]">Out of scope</h3>
                 <div className="mt-3 text-sm">
-                  <Bullets items={OUT_OF_SCOPE} icon={XCircle} tone="text-[var(--error)]" />
+                  <Bullets items={OUT_OF_SCOPE} icon={XCircle} tone="text-error" />
                 </div>
               </div>
             </div>

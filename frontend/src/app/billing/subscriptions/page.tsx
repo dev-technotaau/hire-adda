@@ -4,9 +4,11 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Repeat, ChevronRight, Calendar, AlertCircle } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import PageHeader from '@/components/layout/PageHeader';
+import BillingListSkeleton from '@/components/billing/BillingListSkeleton';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
-import Spinner from '@/components/ui/Spinner';
+import EmptyState from '@/components/ui/EmptyState';
 import { subscriptionService } from '@/services/subscription.service';
 import { usePricingHref } from '@/lib/pricing-href';
 import { formatPaise } from '@/types/billing';
@@ -55,47 +57,46 @@ export default function SubscriptionsPage() {
 
   return (
     <DashboardLayout>
-      <div className="mx-auto max-w-5xl px-4 py-10">
-        <div className="mb-8 flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
-          <div>
-            <h1 className="text-3xl font-bold text-[var(--text)]">Subscriptions</h1>
-            <p className="text-sm text-[var(--text-muted)]">
-              Manage auto-renewing plans, mandates and billing cycles.
-            </p>
-          </div>
-          <Link href={pricingHref}>
-            <Button variant="outline">Browse plans</Button>
-          </Link>
-        </div>
+      <div className="space-y-6">
+        <PageHeader
+          title="Subscriptions"
+          description="Manage auto-renewing plans, mandates and billing cycles."
+          actions={
+            <Link href={pricingHref}>
+              <Button variant="outline">Browse plans</Button>
+            </Link>
+          }
+        />
 
-        {loading && (
-          <Card padding="lg" className="flex items-center justify-center">
-            <Spinner />
-          </Card>
-        )}
+        {loading && <BillingListSkeleton rows={2} />}
         {error && (
           <Card padding="lg">
-            <p className="text-sm text-[var(--error)]">{error}</p>
+            <p className="text-error text-sm" role="alert">
+              {error}
+            </p>
           </Card>
         )}
 
         {!loading && !error && (items?.length ?? 0) === 0 && (
-          <Card padding="lg" className="text-center">
-            <Repeat className="text-primary mx-auto h-10 w-10" />
-            <h2 className="mt-3 text-lg font-semibold text-[var(--text)]">No subscriptions</h2>
-            <p className="mt-1 text-sm text-[var(--text-muted)]">
-              You don&apos;t have any active subscriptions. Vendor Connect (
-              {VENDOR_CONNECT_PRICE_LABEL}) is our auto-renewing plan for recruiting partners: every
-              employer on Hire Adda, with 30 employer connects each cycle.
-            </p>
-            <Link href="/pricing#vendor_connect" className="mt-4 inline-block">
-              <Button variant="primary">Subscribe to Vendor Connect</Button>
-            </Link>
+          <Card padding="sm">
+            <EmptyState
+              icon={Repeat}
+              title="No subscriptions"
+              description={`You don't have any active subscriptions. Vendor Connect (${VENDOR_CONNECT_PRICE_LABEL}) is our auto-renewing plan for recruiting partners: every employer on Hire Adda, with 30 employer connects each cycle.`}
+              action={
+                <Link href="/pricing#vendor_connect">
+                  <Button variant="primary">Subscribe to Vendor Connect</Button>
+                </Link>
+              }
+            />
           </Card>
         )}
 
         {!loading && !error && (items?.length ?? 0) > 0 && (
           <div className="space-y-3">
+            <p className="text-sm text-[var(--text-muted)]">
+              {items!.length} {items!.length === 1 ? 'subscription' : 'subscriptions'}
+            </p>
             {items!.map((sub) => (
               <SubscriptionRow key={sub.id} sub={sub} />
             ))}
@@ -122,36 +123,41 @@ function SubscriptionRow({ sub }: { sub: SubscriptionListItem }) {
   return (
     <Link href={`/billing/subscriptions/${sub.id}`} className="block">
       <Card padding="md" className="hover:border-[var(--border-hover)]">
-        <div className="flex items-start justify-between gap-4">
+        {/* On a phone the price and status drop under the plan's name */}
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
           <div className="flex min-w-0 items-start gap-3">
             <div className="bg-primary/10 text-primary flex h-10 w-10 flex-none items-center justify-center rounded-lg">
               <Repeat className="h-5 w-5" />
             </div>
             <div className="min-w-0">
               <p className="truncate font-semibold text-[var(--text)]">{planName}</p>
-              <p className="inline-flex items-center gap-1 text-xs text-[var(--text-muted)]">
+              <p className="inline-flex flex-wrap items-center gap-1 text-xs text-[var(--text-muted)]">
                 <Calendar className="h-3 w-3" />
                 Next charge: {next}
                 {sub.cancelAtCycleEnd && ' · cancels at cycle end'}
               </p>
             </div>
           </div>
-          <div className="flex flex-none items-center gap-3">
-            {sub.plan?.basePricePaise && (
-              <span className="text-right text-sm font-semibold text-[var(--text)]">
+          <div className="flex items-center justify-between gap-3 pl-13 sm:flex-none sm:justify-end sm:pl-0">
+            {sub.plan?.basePricePaise ? (
+              <span className="text-sm font-semibold text-[var(--text)] sm:text-right">
                 {formatPaise(sub.plan.basePricePaise, sub.plan.currency)}
                 <span className="block text-[10px] font-normal text-[var(--text-muted)]">
                   / cycle
                 </span>
               </span>
+            ) : (
+              <span aria-hidden="true" />
             )}
-            <span
-              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${TONE[sub.status]}`}
-            >
-              {showWarn && <AlertCircle className="h-3 w-3" />}
-              {subscriptionStatusLabel(sub.status)}
+            <span className="flex items-center gap-3">
+              <span
+                className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap ${TONE[sub.status]}`}
+              >
+                {showWarn && <AlertCircle className="h-3 w-3" />}
+                {subscriptionStatusLabel(sub.status)}
+              </span>
+              <ChevronRight className="h-4 w-4 text-[var(--text-muted)]" aria-hidden="true" />
             </span>
-            <ChevronRight className="h-4 w-4 text-[var(--text-muted)]" />
           </div>
         </div>
       </Card>

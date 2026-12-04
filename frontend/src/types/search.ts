@@ -29,6 +29,81 @@ export interface SuggestionItem {
   count: number;
 }
 
+/* ─── The place search (backend services/places, 3 Dec 2026) ─── */
+
+/** Which search a location box is for: its suggestions count records there */
+export type PlaceScope = 'jobs' | 'candidates' | 'companies' | 'any';
+
+export type PlaceLevel =
+  | 'country'
+  | 'state'
+  | 'region'
+  | 'district'
+  | 'city'
+  | 'locality'
+  | 'pincode'
+  | 'area'
+  | 'remote'
+  | 'abroad'
+  | 'hybrid';
+
+/** A place a location box suggests */
+export interface PlaceSuggestion {
+  /** Its place id ("in.maharashtra", "in.maharashtra.pune", "pin.411057", "remote") */
+  id: string;
+  /** "Pune", "Pune District", "Maharashtra" */
+  name: string;
+  /** "Pune, Maharashtra", "Pune District, Maharashtra" */
+  label: string;
+  /** What it is: "City in Pune District, Maharashtra", "State", "Anywhere in India" */
+  kind: string;
+  level: PlaceLevel;
+  /** Jobs, candidates or companies filed there (the box's scope), when counted */
+  count?: number;
+}
+
+/** A picked place's names, for a box opened from a link */
+export interface PlaceLabel {
+  id: string;
+  name: string;
+  label: string;
+  level: PlaceLevel;
+  kind: string;
+}
+
+/**
+ * What a search's location box was read as (the responses' `places`): each
+ * entry's place, entries searched as words, "Hybrid", and the chips' counts.
+ */
+export interface PlaceSearchSummary {
+  resolved: Array<{
+    id: string;
+    name: string;
+    label: string;
+    level: PlaceLevel;
+    kind: string;
+    /** What was typed or picked */
+    text: string;
+    picked: boolean;
+    /** A spelling mistake read as this place ("maharastra") */
+    corrected?: boolean;
+  }>;
+  unresolved: string[];
+  hybrid: boolean;
+  /**
+   * Jobs India-wide only (candidates open to anywhere in India) a city's or
+   * state's search leaves out, and whether they're in
+   */
+  panIndia?: { count: number; included: boolean };
+  /** The wider place, when this one has few results */
+  widen?: { id: string; name: string; label: string; level: PlaceLevel; count: number };
+  /**
+   * The places inside this one with the most results (a state's cities,
+   * India's states), each with what it holds: the "narrow" chips
+   */
+  narrow?: Array<{ id: string; name: string; label: string; level: PlaceLevel; count: number }>;
+}
+
 export interface SearchHistoryItem {
   query: string;
   type: 'job' | 'candidate';

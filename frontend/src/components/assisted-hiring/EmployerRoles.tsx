@@ -27,10 +27,12 @@ import {
 import {
   EMPLOYMENT_TYPES,
   EMPLOYMENT_TYPE_LABEL,
+  HIRING_TIMELINE_LABEL,
   MAX_ZIP_CVS,
   WORK_MODES,
   WORK_MODE_LABEL,
   plural,
+  salaryOutsideBand,
   type EmploymentType,
   type WorkMode,
 } from '@/constants/assisted-hiring-roles';
@@ -43,6 +45,12 @@ import { saveErrorMessage } from '@/lib/form-fields';
  * (vacancies, level, salary band, the candidates promised), how far it is,
  * and its brief, which the team fills in for each role until its candidates
  * are delivered. Asking for more and exporting are per role too.
+ *
+ * A brief starts with what the company gave on its quote, the same for one
+ * sent as a guest, and the salary from the band (30 Nov 2026). What else it
+ * said there, when it needs people and its note, shows above the roles. A
+ * salary outside the band can be sent: the form says so, and the specialist
+ * is told.
  */
 
 type Apply = (next: AssistedEmployerRequest) => void;
@@ -173,6 +181,7 @@ export function RolesCard({
           </p>
         </div>
       </div>
+      <FromQuote req={req} />
       <div className="mt-4 space-y-4">
         {req.roles.map((role) => (
           <RoleItem
@@ -186,6 +195,27 @@ export function RolesCard({
       </div>
       <ContactPhone req={req} onSaved={onSaved} />
     </Card>
+  );
+}
+
+/** What they said on the quote besides the roles: the specialist sees it too */
+function FromQuote({ req }: { req: AssistedEmployerRequest }) {
+  const said = req.fromQuote;
+  if (!said || (!said.hiringTimeline && !said.note)) return null;
+  return (
+    <div className="mt-4 rounded-lg bg-[var(--bg-secondary)] p-3 text-sm">
+      <p className="text-xs text-[var(--text-muted)]">
+        From your quote. Your specialist sees this too, so there&apos;s no need to write it again.
+      </p>
+      {said.hiringTimeline && (
+        <p className="mt-1 text-[var(--text)]">
+          When you need people: <strong>{HIRING_TIMELINE_LABEL[said.hiringTimeline]}</strong>
+        </p>
+      )}
+      {said.note && (
+        <p className="mt-1 break-words whitespace-pre-wrap text-[var(--text)]">{said.note}</p>
+      )}
+    </div>
   );
 }
 
@@ -408,6 +438,27 @@ function RoleBriefForm({
   const set = <K extends keyof typeof form>(k: K, v: (typeof form)[K]) =>
     setForm((f) => ({ ...f, [k]: v }));
 
+  // Filled in from their quote, and not sent yet (a blank brief has only the
+  // salary, from the band)
+  const prefilled =
+    Boolean(req.quoteRequestId) &&
+    !b.submittedAt &&
+    Boolean(
+      b.mustHaveSkills.length ||
+      b.locations.length ||
+      b.workMode ||
+      b.employmentType ||
+      b.experienceMin !== null ||
+      b.experienceMax !== null ||
+      b.notes,
+    );
+  const salaryOutside = salaryOutsideBand({
+    ctcBand: role.ctcBand,
+    ctcMin: num(form.ctcMin),
+    ctcMax: num(form.ctcMax),
+  });
+  const timeline = req.fromQuote?.hiringTimeline;
+
   const save = useMutation({
     mutationFn: () => {
       const input: RoleBriefInput = {
@@ -459,6 +510,12 @@ function RoleBriefForm({
 
   return (
     <div className="mt-4 grid gap-4">
+      {prefilled && (
+        <p className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-sm text-blue-900">
+          We filled in what you told us on your quote. Check it, change anything that&apos;s
+          different, and describe the role before you send it.
+        </p>
+      )}
       {canRename ? (
         <ServerSuggestionInput
           category="job_title"
@@ -573,6 +630,13 @@ function RoleBriefForm({
             value={form.ctcMax}
             onChange={(e) => set('ctcMax', e.target.value)}
           />
+          {salaryOutside && (
+            <p role="status" className="col-span-2 text-sm text-amber-700">
+              This is outside the range{' '}
+              {req.quoteRequestId ? 'your offer was priced on' : 'set for this role'} (
+              {role.ctcBandLabel} a year). You can still send it, and your specialist will be told.
+            </p>
+          )}
         </div>
         <Input
           label="Notice period"
@@ -587,6 +651,9 @@ function RoleBriefForm({
           value={form.joinBy}
           onChange={(v) => set('joinBy', v)}
           minDate={new Date()}
+          helperText={
+            timeline ? `On your quote you said: ${HIRING_TIMELINE_LABEL[timeline]}` : undefined
+          }
         />
       </div>
       <Textarea

@@ -17,6 +17,9 @@ import { ROUTES } from '@/constants/routes';
 import { isExternalJob, jobTypeKnown } from '@/lib/external-jobs';
 import ExternalApplyLink from '@/components/jobs/ExternalApplyLink';
 import type { Job } from '@/types/job';
+import BenefitChips from '@/components/benefits/BenefitChips';
+import { usePreferredBenefits } from '@/components/benefits/use-preferred-benefits';
+import { jobCardBenefitItems } from '@/lib/benefits-catalog';
 
 interface CompareModalProps {
   isOpen: boolean;
@@ -73,6 +76,8 @@ function SectionHeader({ title }: { title: string }) {
 }
 
 export default function CompareModal({ isOpen, onClose, jobs, onRemove }: CompareModalProps) {
+  // The benefits that matter to the candidate (D12): first in each job's row
+  const preferredBenefits = usePreferredBenefits();
   if (jobs.length === 0) return null;
 
   const salaryDisplay = (job: Job) => {
@@ -160,13 +165,27 @@ export default function CompareModal({ isOpen, onClose, jobs, onRemove }: Compar
             {/* ── Compensation ── */}
             <SectionHeader title="Compensation" />
             <CompareRow label="Salary" values={jobs.map(salaryDisplay)} />
+            {/* What each offers (28 Nov 2026): its own and its company's, the
+                candidate's own benefits first */}
             <CompareRow
               label="Benefits"
               values={jobs.map((j) => {
-                const perks: string[] = [];
-                if (j.isPwdFriendly) perks.push('PwD Friendly');
-                if (j.visaSponsorshipAvailable) perks.push('Visa Sponsorship');
-                return perks.length > 0 ? perks.join(', ') : '—';
+                const items = jobCardBenefitItems(j);
+                return items.length > 0 ? (
+                  <BenefitChips key={j.id} items={items} max={8} preferred={preferredBenefits} />
+                ) : (
+                  '—'
+                );
+              })}
+              highlight={false}
+            />
+            <CompareRow
+              label="Inclusion"
+              values={jobs.map((j) => {
+                const marks: string[] = [];
+                if (j.isPwdFriendly) marks.push('PwD Friendly');
+                if (j.visaSponsorshipAvailable) marks.push('Visa Sponsorship');
+                return marks.length > 0 ? marks.join(', ') : '—';
               })}
             />
 

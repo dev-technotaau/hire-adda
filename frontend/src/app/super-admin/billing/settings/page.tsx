@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { Settings, ShieldAlert, Save, Activity, Database } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import PageHeader from '@/components/layout/PageHeader';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Spinner from '@/components/ui/Spinner';
@@ -149,18 +150,20 @@ export default function SuperAdminBillingSettingsPage() {
       requiredRole={['ADMIN', 'SUPER_ADMIN']}
       requiredPermission="billing.settings.view"
     >
-      <div className="mx-auto max-w-6xl space-y-6 px-4 py-8 sm:px-6">
+      <div className="space-y-6">
         <BillingNav active="settings" />
 
-        <header>
-          <h1 className="text-2xl font-bold text-[var(--text)] sm:text-3xl">
-            <Settings className="mr-2 inline" size={24} /> Billing settings
-          </h1>
-          <p className="mt-1 text-sm text-[var(--text-secondary)]">
-            Tune fraud rules in-place. Other operational toggles are environment-controlled — review
-            the env list at the bottom and update via your deploy pipeline.
-          </p>
-        </header>
+        <PageHeader
+          variant="admin"
+          icon={Settings}
+          title="Billing settings"
+          description={
+            <>
+              Tune fraud rules in-place. Other operational toggles are environment-controlled —
+              review the env list at the bottom and update via your deploy pipeline.
+            </>
+          }
+        />
 
         {actionMsg ? (
           <div className="rounded-lg border-l-4 border-blue-500 bg-blue-50 p-3 text-sm text-blue-900 dark:bg-blue-900/20 dark:text-blue-200">

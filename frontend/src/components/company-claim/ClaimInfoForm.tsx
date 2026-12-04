@@ -205,7 +205,7 @@ function InfoForm({ token, request }: { token: string; request: ClaimInfoRequest
           ) : (
             <div key={item.id}>
               <p className="text-sm font-medium text-[var(--text)]">
-                {item.label} <span className="text-[var(--error)]">*</span>
+                {item.label} <span className="text-error">*</span>
               </p>
               {item.hint && <p className="mb-2 text-xs text-[var(--text-muted)]">{item.hint}</p>}
               <FileUpload

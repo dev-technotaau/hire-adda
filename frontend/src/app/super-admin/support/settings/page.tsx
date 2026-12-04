@@ -240,6 +240,7 @@ export default function HelpDeskSettingsPage() {
                 >
                   {h}
                   <button
+                    className="tap-area"
                     type="button"
                     aria-label={`Remove ${h}`}
                     onClick={() =>

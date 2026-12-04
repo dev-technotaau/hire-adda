@@ -184,29 +184,46 @@ export const verifyEmail = async (
   next: NextFunction
 ): Promise<void> => {
   try {
-    const { token } = req.body;
+    const { token, email, account } = req.body;
 
     if (!token) {
       throw new AppError('Verification token is required', 400);
     }
 
-    const result = await authService.verifyEmail(token, req.headers['user-agent'], req.ip);
-    // A new account's first device: remembered, not announced
-    runSignInChecks(result.user.id, req);
+    const { account: verified, session } = await authService.verifyEmail(
+      { token, email, account },
+      req.headers['user-agent'],
+      req.ip
+    );
     // Conversion: the sign-up's email confirmed, once (src/tracking)
     void trackServerEvent(
-      result.user.id,
+      verified.id,
       { name: 'email_verified' },
-      { role: result.user.role, dedupeKey: `email_verified:${result.user.id}` }
+      { role: verified.role, dedupeKey: `email_verified:${verified.id}` }
     );
 
+    // Confirmed, but not a new account: it signs in as usual
+    if (!session) {
+      // No account in the answer, so the audit entry is told which it was
+      res.locals.auditEntityId = verified.id;
+      res.status(200).json({
+        status: 'success',
+        message: 'Email verified. Please sign in.',
+        data: { signedIn: false },
+      });
+      return;
+    }
+
+    // A new account's first device: remembered, not announced
+    runSignInChecks(session.user.id, req);
+
     // Set httpOnly cookies (BFF will also handle this, but belt-and-suspenders)
-    setTokenCookies(res, result.accessToken, result.refreshToken, true, result.sessionId);
+    setTokenCookies(res, session.accessToken, session.refreshToken, true, session.sessionId);
 
     res.status(200).json({
       status: 'success',
       message: 'Email verified successfully',
-      data: result,
+      data: { ...session, signedIn: true },
     });
   } catch (error) {
     next(error);
@@ -321,6 +338,22 @@ export const getMe = async (req: Request, res: Response, next: NextFunction): Pr
 // ===============================
 // UI preferences (sidebar pins / section expansion / collapsed rail)
 // ===============================
+/** The dashboard banner's steps: a mobile number to add or verify, or WhatsApp to switch on. */
+export const getContactReminders = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    if (!req.user) throw new AppError('Not authorized', 401);
+    const { contactRemindersFor } = await import('../services/contact-reminders');
+    const data = await contactRemindersFor(req.user.id);
+    res.status(200).json({ status: 'success', data });
+  } catch (error) {
+    next(error);
+  }
+};
+
 export const getUiPreferences = async (
   req: Request,
   res: Response,
@@ -640,6 +673,25 @@ export const confirmChangeMobile = async (
       status: 'success',
       message: 'Mobile number changed successfully.',
     });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Email the code that confirms it's the owner before a mobile number is added
+ * or changed (an account with no password and no two-factor).
+ */
+export const sendChangeMobileReauthCode = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    if (!req.user) throw new AppError('Not authorized', 401);
+    const { sendReauthEmailCode } = await import('../services/reauth.service');
+    await sendReauthEmailCode(req.user.id, 'mobile-number');
+    res.status(200).json({ status: 'success', message: 'Code sent' });
   } catch (error) {
     next(error);
   }

@@ -46,7 +46,7 @@ export default function CompareBar({ candidates, onRemove, onClear, onCompare }:
                   <button
                     type="button"
                     onClick={() => onRemove(candidate.id)}
-                    className="cursor-pointer rounded-full p-0.5 transition-colors hover:bg-[var(--bg-tertiary)]"
+                    className="tap-area cursor-pointer rounded-full p-0.5 transition-colors hover:bg-[var(--bg-tertiary)]"
                     aria-label={`Remove ${name} from comparison`}
                   >
                     <X className="h-3 w-3" />

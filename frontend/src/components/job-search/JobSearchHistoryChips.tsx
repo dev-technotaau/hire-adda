@@ -32,6 +32,7 @@ import { useRouter } from 'next/navigation';
 import { Search, X, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useSearchHistory } from '@/hooks/use-search-history';
 import { useSidewaysWheel } from '@/hooks/use-sideways-scroll';
+import { placesText } from '@/lib/places';
 import type { SearchHistoryEntry, SearchHistoryType } from '@/services/search-history.service';
 
 interface Props {
@@ -58,7 +59,8 @@ const SCROLL_STEP_PX = 240;
 function chipLabel(entry: SearchHistoryEntry): string {
   const parts: string[] = [];
   if (entry.query) parts.push(entry.query);
-  if (entry.location) parts.push(entry.location);
+  // The places as words, never the "|" of the address (lib/places)
+  if (entry.location) parts.push(placesText(entry.location));
   const filters = entry.filters as Record<string, unknown>;
   if (filters.experienceMin != null && filters.experienceMin !== '') {
     parts.push(`${filters.experienceMin}+ yrs`);
@@ -311,7 +313,7 @@ export default function JobSearchHistoryChips({
                   e.stopPropagation();
                   remove(entry.id);
                 }}
-                className="rounded-full p-1 text-[var(--text-muted)] opacity-0 transition-opacity group-hover:opacity-100 hover:bg-[var(--bg-secondary)] hover:text-[var(--text)] focus:opacity-100 [@media(hover:none)]:opacity-100"
+                className="tap-area rounded-full p-1 text-[var(--text-muted)] opacity-0 transition-opacity group-hover:opacity-100 hover:bg-[var(--bg-secondary)] hover:text-[var(--text)] focus:opacity-100 [@media(hover:none)]:opacity-100"
               >
                 <X className="h-3 w-3" />
               </button>
@@ -420,7 +422,7 @@ function SearchHistoryOverflow({
                   type="button"
                   aria-label="Remove from history"
                   onClick={() => remove(entry.id)}
-                  className="rounded-full p-1 text-[var(--text-muted)] opacity-0 group-hover:opacity-100 hover:bg-[var(--bg)] hover:text-[var(--text)] [@media(hover:none)]:opacity-100"
+                  className="tap-area rounded-full p-1 text-[var(--text-muted)] opacity-0 group-hover:opacity-100 hover:bg-[var(--bg)] hover:text-[var(--text)] [@media(hover:none)]:opacity-100"
                 >
                   <X className="h-3 w-3" />
                 </button>

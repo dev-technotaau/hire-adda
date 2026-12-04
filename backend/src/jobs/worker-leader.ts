@@ -41,6 +41,7 @@ import { createBigQueryBillingWorker } from './bigquery-billing-sync.worker';
 import { createPaymentStatusPollWorker } from './payment-status-poll.worker';
 import { createFollowerNotifyWorker } from './follower-notify.worker';
 import { createReviewAggregateWorker } from './review-aggregate.worker';
+import { createCommunityWorker } from './community.worker';
 import { startKafkaConsumer, stopKafkaConsumer } from '../kafka/consumer';
 import { startDlqConsumer, stopDlqConsumer } from '../kafka/dlq-consumer';
 
@@ -70,6 +71,7 @@ import { fraudScanQueue } from './fraud-scan.queue';
 import { bigqueryBillingQueue } from './bigquery-billing-sync.queue';
 import { paymentStatusPollQueue } from './payment-status-poll.queue';
 import { reviewAggregateQueue } from './review-aggregate.queue';
+import { communityQueue } from './community.queue';
 import { ALL_INGEST_QUEUES } from '../ingest/queues';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -99,6 +101,7 @@ const ALL_QUEUES: Queue<any>[] = [
   bigqueryBillingQueue,
   paymentStatusPollQueue,
   reviewAggregateQueue,
+  communityQueue,
   // The external jobs engine's queues: the ingest worker runs them, the
   // leader reports their sizes.
   ...ALL_INGEST_QUEUES,
@@ -231,6 +234,8 @@ class WorkerLeaderManager {
       createPaymentStatusPollWorker(),
       createFollowerNotifyWorker(),
       createReviewAggregateWorker(),
+      // The community feed: upload checks, share pictures and Bulk Post
+      createCommunityWorker(),
     ];
     instrumentWorkers(this.workers);
     // Webhooks v2 reads its own queue: v1's held secrets in its jobs (once)

@@ -7,10 +7,12 @@
  * per role. This file holds what the quote, the offer, the request and both
  * sides' pages share:
  * - the levels, CTC bands, work modes, employment types and timelines;
- * - the profiles an offer suggests for a role (3 per vacancy, at least 5,
- *   at most 60: settings) and a role's cap (twice what it promised: the
- *   employer's one ask for more);
+ * - the profiles an offer suggests for a role, by its level and vacancies
+ *   (settings), and a role's cap (twice what it promised: the employer's
+ *   one ask for more);
  * - reading a quote's requirements and an offer's roles, which are JSON;
+ * - the brief a paid offer's role starts with: the details of the quote's
+ *   role it came from, and its band as the salary;
  * - the one role a request from before roles gets (`ensureRoles`), so every
  *   request reads the same way.
  */
@@ -70,6 +72,32 @@ export const ctcBandLabel = (key: string | null | undefined): string | null =>
 /** The level a CTC band suggests */
 export const levelForBand = (key: string | null | undefined): AssistedHiringLevel | null =>
   CTC_BANDS.find((b) => b.key === key)?.level ?? null;
+
+/** A CTC band as a brief's salary range, in lakh a year ("Up to ₹3 lakh" has no lower end) */
+export function bandSalary(key: string | null | undefined): {
+  ctcMin: number | null;
+  ctcMax: number | null;
+} {
+  const band = CTC_BANDS.find((b) => b.key === key);
+  return { ctcMin: band?.min || null, ctcMax: band?.max ?? null };
+}
+
+/**
+ * A brief's salary goes outside the band the role was sold on (30 Nov 2026):
+ * the company sees a note as it writes it, and the specialist is told. It is
+ * never refused; a role without a band has nothing to compare.
+ */
+export function salaryOutsideBand(role: {
+  ctcBand: string | null;
+  ctcMin: number | null;
+  ctcMax: number | null;
+}): boolean {
+  const band = CTC_BANDS.find((b) => b.key === role.ctcBand);
+  if (!band) return false;
+  return [role.ctcMin, role.ctcMax].some(
+    (n) => n !== null && (n < band.min || (band.max !== null && n > band.max))
+  );
+}
 
 export const WORK_MODES = ['ONSITE', 'HYBRID', 'REMOTE'] as const;
 export const WORK_MODE_LABEL: Record<(typeof WORK_MODES)[number], string> = {
@@ -153,25 +181,42 @@ export const MAX_COMMITTED_PROFILES = 200;
 // Profiles per role
 // =====================================================================
 
+/** The settings the suggested profiles come from (Settings → Candidates per role) */
+type CandidateSettings = Pick<
+  AssistedHiringSettings['delivery'],
+  'byLevel' | 'profilesPerVacancy' | 'minProfilesPerRole' | 'maxProfilesPerRole'
+>;
+
 /**
- * The profiles an offer suggests for a role: `profilesPerVacancy` for each
- * vacancy, never fewer than `minProfilesPerRole` nor more than
- * `maxProfilesPerRole` (3, 5 and 60 by default: one vacancy 5, two 6, five
- * 15, ten 30). Staff can set any number on the offer.
+ * The profiles an offer suggests for a role, by its level (its CTC band's
+ * when it has none): so many for each vacancy, never fewer than the level's
+ * least nor more than `maxProfilesPerRole`. By default (30 Nov 2026):
+ * - Entry and Mid: 3 a vacancy, at least 5 (one vacancy 5, two 6, five 15);
+ * - Senior, Executive and Specialized: 2 a vacancy, at least 3 (3, 4, 10);
+ * - a role with neither: the settings' own pair (3 and 5).
+ * At most 60. Staff can set any number on the offer.
  */
 export function suggestedProfiles(
-  vacancies: number,
-  delivery: Pick<
-    AssistedHiringSettings['delivery'],
-    'profilesPerVacancy' | 'minProfilesPerRole' | 'maxProfilesPerRole'
-  >
+  role: { vacancies: number; level?: AssistedHiringLevel | null; ctcBand?: string | null },
+  delivery: CandidateSettings
 ): number {
-  const v = Math.max(1, Math.floor(Number.isFinite(vacancies) ? vacancies : 1));
-  return Math.min(
-    delivery.maxProfilesPerRole,
-    Math.max(delivery.minProfilesPerRole, delivery.profilesPerVacancy * v)
-  );
+  const level = role.level ?? levelForBand(role.ctcBand);
+  const { perVacancy, min } = level
+    ? delivery.byLevel[level]
+    : { perVacancy: delivery.profilesPerVacancy, min: delivery.minProfilesPerRole };
+  const v = Math.max(1, Math.floor(Number.isFinite(role.vacancies) ? role.vacancies : 1));
+  return Math.min(delivery.maxProfilesPerRole, Math.max(min, perVacancy * v));
 }
+
+/** The same rule as the quote form and the team's forms read it */
+export const profileRule = (delivery: CandidateSettings) => ({
+  byLevel: delivery.byLevel,
+  /** A role with no level, nor a band that suggests one */
+  perVacancy: delivery.profilesPerVacancy,
+  min: delivery.minProfilesPerRole,
+  /** Any role */
+  max: delivery.maxProfilesPerRole,
+});
 
 /** The most profiles a role may hold, delivered or not: twice what it promised */
 export const roleCap = (profilesCommitted: number): number =>
@@ -285,6 +330,18 @@ export const offerRoleSchema = z.object({
   level: z.enum(LEVELS).nullable().optional(),
   ctcBand: z.enum(CTC_BAND_KEYS).nullable().optional(),
   profilesCommitted: z.number().int().min(1).max(MAX_COMMITTED_PROFILES),
+  /**
+   * The quote's role its brief starts from, by its place there (30 Nov 2026);
+   * null: a blank brief. Left out by an offer from before, whose roles are
+   * matched by name (`quoteRoleOf`)
+   */
+  quoteRole: z
+    .number()
+    .int()
+    .min(0)
+    .max(MAX_ROLES - 1)
+    .nullable()
+    .optional(),
 });
 
 export type OfferRole = z.infer<typeof offerRoleSchema>;
@@ -300,17 +357,25 @@ export function readOfferRoles(value: unknown): OfferRole[] {
   return parsed.success ? parsed.data : [];
 }
 
+/**
+ * An offer's roles as its customer gets them (the quote page, the offer's
+ * notification and its plan): not where staff start each brief from
+ */
+export const customerOfferRoles = (value: unknown): Array<Omit<OfferRole, 'quoteRole'>> =>
+  readOfferRoles(value).map(({ quoteRole: _from, ...role }) => role);
+
 /** The roles an offer starts from: the quote's, each with its suggested profiles */
 export function offerRolesFromQuote(
   requirements: AssistedHiringRequirements | null,
-  delivery: Parameters<typeof suggestedProfiles>[1]
+  delivery: CandidateSettings
 ): OfferRole[] {
-  return (requirements?.roles ?? []).map((r) => ({
+  return (requirements?.roles ?? []).map((r, i) => ({
     title: r.title,
     vacancies: r.vacancies,
     level: r.level,
     ctcBand: r.ctcBand,
-    profilesCommitted: suggestedProfiles(r.vacancies, delivery),
+    profilesCommitted: suggestedProfiles(r, delivery),
+    quoteRole: i,
   }));
 }
 
@@ -623,25 +688,56 @@ export async function ensureRoles(requestId: string): Promise<void> {
   });
 }
 
-/** Rows for a request's roles from an offer's roles, each brief started from the quote's role */
+/**
+ * The quote's role that an offer's role takes its brief from: the one staff
+ * left or chose on the offer, if any. Going by its place and name (until 30
+ * Nov 2026) lost the details once a role was renamed or an earlier one was
+ * removed, and gave a role the details of another with the same name.
+ *
+ * An offer from before doesn't say. Its roles are matched by name, in order,
+ * and only while the offer has as many of that name as the quote: a blank
+ * brief is better than another role's.
+ */
+function quoteRoleOf(
+  roles: OfferRole[],
+  i: number,
+  requirements: AssistedHiringRequirements | null
+): QuoteRole | null {
+  const asked = requirements?.roles ?? [];
+  const role = roles[i];
+  if (role.quoteRole !== undefined) {
+    return role.quoteRole === null ? null : (asked[role.quoteRole] ?? null);
+  }
+  const name = role.title.trim().toLowerCase();
+  const named = (r: { title: string }) => r.title.trim().toLowerCase() === name;
+  const theirs = asked.filter(named);
+  const ours = roles.filter(named);
+  return theirs.length === ours.length ? (theirs[ours.indexOf(role)] ?? null) : null;
+}
+
+/**
+ * Rows for a request's roles from an offer's roles. Each brief starts from
+ * the quote's role it came from, its salary from the band that was sold; the
+ * company adds the rest and sends it.
+ */
 export function roleRowsFromOffer(
   requestId: string,
   roles: OfferRole[],
   requirements: AssistedHiringRequirements | null
 ): Prisma.AssistedHiringRoleCreateManyInput[] {
   return roles.map((r, i) => {
-    // The quote's role this one came from: by its place, while the titles agree
-    const asked = requirements?.roles[i];
-    const same = asked && asked.title.trim().toLowerCase() === r.title.trim().toLowerCase();
+    const asked = quoteRoleOf(roles, i, requirements);
+    const ctcBand = r.ctcBand ?? asked?.ctcBand ?? null;
     return {
       requestId,
       position: i,
       title: r.title,
       vacancies: r.vacancies,
-      level: r.level ?? (same ? asked.level : null),
-      ctcBand: r.ctcBand ?? (same ? asked.ctcBand : null),
+      level: r.level ?? asked?.level ?? levelForBand(ctcBand),
+      ctcBand,
       profilesCommitted: r.profilesCommitted,
-      ...(same
+      ...bandSalary(ctcBand),
+      ...(asked
         ? {
             mustHaveSkills: asked.skills,
             locations: asked.locations,

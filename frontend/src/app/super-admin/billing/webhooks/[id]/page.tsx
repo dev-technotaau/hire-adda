@@ -3,8 +3,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
-import { ArrowLeft, RotateCw, Webhook, AlertTriangle, ShieldCheck } from 'lucide-react';
+import { RotateCw, Webhook, AlertTriangle, ShieldCheck } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import PageHeader from '@/components/layout/PageHeader';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Spinner from '@/components/ui/Spinner';
@@ -84,7 +85,7 @@ export default function SuperAdminWebhookDetailPage() {
         requiredRole={['ADMIN', 'SUPER_ADMIN']}
         requiredPermission="billing.webhooks.view"
       >
-        <div className="mx-auto max-w-5xl space-y-4 px-4 py-8">
+        <div className="space-y-6">
           <BillingNav active="webhooks" />
           <Card padding="lg">
             <p className="text-sm text-red-600">{error ?? 'Webhook event not found.'}</p>
@@ -105,23 +106,16 @@ export default function SuperAdminWebhookDetailPage() {
       requiredRole={['ADMIN', 'SUPER_ADMIN']}
       requiredPermission="billing.webhooks.view"
     >
-      <div className="mx-auto max-w-5xl space-y-6 px-4 py-8 sm:px-6">
+      <div className="space-y-6">
         <BillingNav active="webhooks" />
 
-        <Link
-          href={listHref}
-          className="inline-flex items-center gap-1.5 text-sm text-[var(--text-secondary)] hover:text-[var(--text)]"
-        >
-          <ArrowLeft size={14} /> All webhooks
-        </Link>
-
-        <header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-3">
-              <h1 className="text-2xl font-bold text-[var(--text)] sm:text-3xl">
-                <Webhook className="mr-2 inline" size={22} />
-                {data.event}
-              </h1>
+        <PageHeader
+          variant="admin"
+          icon={Webhook}
+          back={{ href: '/super-admin/billing/webhooks', label: 'All webhooks' }}
+          title={<>{data.event}</>}
+          badge={
+            <>
               <StatusBadge status={data.status} pretty />
               {data.signatureValid ? (
                 <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-800">
@@ -132,16 +126,21 @@ export default function SuperAdminWebhookDetailPage() {
                   <AlertTriangle size={12} /> Invalid signature
                 </span>
               )}
-            </div>
-            <p className="mt-1 font-mono text-xs text-[var(--text-secondary)]">
-              {data.razorpayEventId}
-            </p>
-          </div>
-
-          <Button variant="primary" onClick={() => setReplayOpen(true)}>
-            <RotateCw size={14} /> Replay
-          </Button>
-        </header>
+            </>
+          }
+          description={
+            <>
+              <span className="font-mono text-xs">{data.razorpayEventId}</span>
+            </>
+          }
+          actions={
+            <>
+              <Button variant="primary" onClick={() => setReplayOpen(true)}>
+                <RotateCw size={14} /> Replay
+              </Button>
+            </>
+          }
+        />
 
         {actionMsg ? (
           <div className="rounded-lg border-l-4 border-blue-500 bg-blue-50 p-3 text-sm text-blue-900 dark:bg-blue-900/20 dark:text-blue-200">

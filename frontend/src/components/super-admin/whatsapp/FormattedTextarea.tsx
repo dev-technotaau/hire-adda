@@ -2,6 +2,7 @@
 
 import { useRef } from 'react';
 import { cn } from '@/lib/utils';
+import { useFieldId } from '@/hooks/use-field-id';
 import { applyWaFormat, hasWaFormatting, waFormatForKey } from '@/lib/wa-format';
 import WaFormatToolbar from '@/components/super-admin/whatsapp/WaFormatToolbar';
 import MessageText from '@/components/super-admin/whatsapp/MessageText';
@@ -65,6 +66,8 @@ export default function FormattedTextarea({
   linkPicker = true,
   inChat = false,
 }: FormattedTextareaProps) {
+  // Nothing gives it an id, so its label went nowhere (30 Nov 2026)
+  const { fieldId } = useFieldId(id, label);
   const ref = useRef<HTMLTextAreaElement>(null);
 
   const applyFormat = (marker: string) => {
@@ -97,7 +100,7 @@ export default function FormattedTextarea({
   return (
     <div className={className}>
       {label && (
-        <label htmlFor={id} className="mb-1 block text-sm font-medium text-[var(--text)]">
+        <label htmlFor={fieldId} className="mb-1 block text-sm font-medium text-[var(--text)]">
           {label}
         </label>
       )}
@@ -113,7 +116,7 @@ export default function FormattedTextarea({
         </div>
         <textarea
           ref={ref}
-          id={id}
+          id={fieldId}
           value={value}
           onChange={(e) =>
             onChange(singleLine ? e.target.value.replace(/\r?\n/g, ' ') : e.target.value)

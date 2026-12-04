@@ -274,7 +274,7 @@ export default function InviteMembersModal({
               htmlFor="invite-emails"
               className="mb-1.5 block text-sm font-medium text-[var(--text)]"
             >
-              Email addresses <span className="text-[var(--error)]">*</span>
+              Email addresses <span className="text-error">*</span>
             </label>
             <div className="focus-within:border-primary focus-within:ring-primary/20 flex min-h-[44px] flex-wrap items-center gap-1.5 rounded-lg border border-[var(--border)] bg-white px-2 py-1.5 focus-within:ring-2">
               {emails.map((e) => (
@@ -292,7 +292,7 @@ export default function InviteMembersModal({
                     type="button"
                     onClick={() => setEmails((cur) => cur.filter((x) => x !== e))}
                     aria-label={`Remove ${e}`}
-                    className="rounded-full p-0.5 hover:bg-black/10"
+                    className="tap-area rounded-full p-0.5 hover:bg-black/10"
                   >
                     <X className="h-3 w-3" />
                   </button>
@@ -316,9 +316,7 @@ export default function InviteMembersModal({
               the access below unless you give someone a different role.
             </p>
             {invalid.length > 0 && (
-              <p className="mt-1 text-xs text-[var(--error)]">
-                Fix or remove: {invalid.join(', ')}
-              </p>
+              <p className="text-error mt-1 text-xs">Fix or remove: {invalid.join(', ')}</p>
             )}
             {overSeats && (
               <p className="mt-2 flex items-start gap-1.5 rounded-lg bg-amber-50 p-2 text-xs text-amber-900">

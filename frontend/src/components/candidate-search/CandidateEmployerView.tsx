@@ -485,7 +485,7 @@ export default function CandidateEmployerView({
               {profile.willingToRelocate && (
                 <div className="flex items-center justify-between gap-3 text-sm">
                   <span className="text-[var(--text-muted)]">Relocation</span>
-                  <span className="flex items-center gap-1 font-medium text-[var(--success)]">
+                  <span className="text-success flex items-center gap-1 font-medium">
                     <CheckCircle className="h-3.5 w-3.5" /> Open
                   </span>
                 </div>
@@ -516,7 +516,7 @@ export default function CandidateEmployerView({
           {activeTab === 'experience' && profile.experience && profile.experience.length > 0 && (
             <Card>
               <div className="mb-4 flex items-center gap-2">
-                <Briefcase className="h-5 w-5 text-[var(--info)]" />
+                <Briefcase className="text-info h-5 w-5" />
                 <h2 className="text-lg font-semibold text-[var(--text)]">Experience</h2>
               </div>
               <div className="space-y-6">
@@ -570,7 +570,7 @@ export default function CandidateEmployerView({
             profile.highestDegree ? (
               <Card>
                 <div className="mb-4 flex items-center gap-2">
-                  <GraduationCap className="h-5 w-5 text-[var(--warning)]" />
+                  <GraduationCap className="text-warning h-5 w-5" />
                   <h2 className="text-lg font-semibold text-[var(--text)]">Education</h2>
                 </div>
                 {(profile.highestEducationLevel || profile.highestDegree) && (
@@ -591,7 +591,7 @@ export default function CandidateEmployerView({
                   {(profile.education || []).map((edu, i) => (
                     <div key={i} className="flex gap-4">
                       <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[var(--warning-light)]">
-                        <GraduationCap className="h-5 w-5 text-[var(--warning)]" />
+                        <GraduationCap className="text-warning h-5 w-5" />
                       </div>
                       <div>
                         <h3 className="font-semibold text-[var(--text)]">{educationTitle(edu)}</h3>
@@ -687,7 +687,7 @@ export default function CandidateEmployerView({
             profile.certifications.length > 0 && (
               <Card>
                 <div className="mb-4 flex items-center gap-2">
-                  <Award className="h-5 w-5 text-[var(--success)]" />
+                  <Award className="text-success h-5 w-5" />
                   <h2 className="text-lg font-semibold text-[var(--text)]">Certifications</h2>
                 </div>
                 <div className="grid gap-3 sm:grid-cols-2">
@@ -816,7 +816,7 @@ export default function CandidateEmployerView({
           {activeTab === 'achievements' && profile.awards && profile.awards.length > 0 && (
             <Card>
               <div className="mb-4 flex items-center gap-2">
-                <Trophy className="h-5 w-5 text-[var(--warning)]" />
+                <Trophy className="text-warning h-5 w-5" />
                 <h2 className="text-lg font-semibold text-[var(--text)]">Awards</h2>
               </div>
               <div className="grid gap-3 sm:grid-cols-2">
@@ -927,7 +927,7 @@ export default function CandidateEmployerView({
             profile.volunteerExperience.length > 0 && (
               <Card>
                 <div className="mb-4 flex items-center gap-2">
-                  <Heart className="h-5 w-5 text-[var(--error)]" />
+                  <Heart className="text-error h-5 w-5" />
                   <h2 className="text-lg font-semibold text-[var(--text)]">Volunteering</h2>
                 </div>
                 <div className="space-y-3">
@@ -964,7 +964,7 @@ export default function CandidateEmployerView({
             profile.professionalMemberships.length > 0 && (
               <Card>
                 <div className="mb-4 flex items-center gap-2">
-                  <Users className="h-5 w-5 text-[var(--info)]" />
+                  <Users className="text-info h-5 w-5" />
                   <h2 className="text-lg font-semibold text-[var(--text)]">
                     Professional Memberships
                   </h2>
@@ -1309,7 +1309,7 @@ export default function CandidateEmployerView({
                 )}
                 <div className="space-y-1.5 text-sm">
                   {profile.willingToRelocate && (
-                    <p className="flex items-center gap-1 text-[var(--success)] lg:hidden">
+                    <p className="text-success flex items-center gap-1 lg:hidden">
                       <CheckCircle className="h-3.5 w-3.5" /> Willing to relocate
                     </p>
                   )}
@@ -1396,7 +1396,7 @@ export default function CandidateEmployerView({
                     </span>
                   </div>
                 ) : profile.hasDrivingLicense ? (
-                  <p className="flex items-center gap-1 text-[var(--success)]">
+                  <p className="text-success flex items-center gap-1">
                     <Car className="h-3.5 w-3.5" /> Has driving license
                   </p>
                 ) : null}
@@ -1493,7 +1493,7 @@ export default function CandidateEmployerView({
           {activeTab !== 'skills' && (languages.rows.length > 0 || languages.plain.length > 0) && (
             <Card>
               <div className="mb-3 flex items-center gap-2">
-                <Languages className="h-5 w-5 text-[var(--info)]" />
+                <Languages className="text-info h-5 w-5" />
                 <h2 className="text-base font-semibold text-[var(--text)]">Languages</h2>
               </div>
               {languages.rows.length > 0 && (
@@ -1567,7 +1567,7 @@ export default function CandidateEmployerView({
           {activeTab !== 'more' && (profile.interests.length > 0 || profile.hobbies.length > 0) && (
             <Card>
               <div className="mb-3 flex items-center gap-2">
-                <Palette className="h-5 w-5 text-[var(--warning)]" />
+                <Palette className="text-warning h-5 w-5" />
                 <h2 className="text-base font-semibold text-[var(--text)]">Interests & Hobbies</h2>
               </div>
               <div className="flex flex-wrap gap-1.5">
@@ -1611,7 +1611,7 @@ export default function CandidateEmployerView({
                     rel="noopener noreferrer"
                     className="flex items-center gap-2 rounded-lg border border-[var(--border)] p-3 text-sm text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)]"
                   >
-                    <Video className="h-4 w-4 text-[var(--error)]" />
+                    <Video className="text-error h-4 w-4" />
                     <span className="flex-1">Video Resume</span>
                     <ExternalLink className="h-4 w-4" />
                   </a>

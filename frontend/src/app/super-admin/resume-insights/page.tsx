@@ -197,7 +197,7 @@ export default function ResumeInsightsPage() {
               <Loader2 className="h-5 w-5 animate-spin" /> Counting…
             </div>
           ) : summary.isError || !summary.data ? (
-            <div className="rounded-xl border border-[var(--border)] bg-white p-6 text-sm text-[var(--error)]">
+            <div className="text-error rounded-xl border border-[var(--border)] bg-white p-6 text-sm">
               The insights couldn’t be loaded. Refresh the page to try again.
             </div>
           ) : (

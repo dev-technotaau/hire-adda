@@ -3,6 +3,15 @@ import type { TaxRegion } from './order';
 export type InvoiceStatus = 'DRAFT' | 'ISSUED' | 'PAID' | 'VOIDED' | 'REFUNDED';
 export type InvoiceType = 'PROFORMA' | 'TAX_INVOICE' | 'CREDIT_NOTE' | 'RECEIPT';
 
+/** What a buyer reads for each status: the invoice list's pills and its filter */
+export const INVOICE_STATUS_LABELS: Record<InvoiceStatus, string> = {
+  PAID: 'Paid',
+  ISSUED: 'Issued',
+  REFUNDED: 'Refunded',
+  VOIDED: 'Voided',
+  DRAFT: 'Draft',
+};
+
 export interface InvoiceLine {
   id: string;
   description: string;

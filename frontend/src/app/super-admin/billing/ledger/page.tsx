@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { Banknote, Download, Plus, Minus } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import PageHeader from '@/components/layout/PageHeader';
 import Card from '@/components/ui/Card';
 import Spinner from '@/components/ui/Spinner';
 import BillingNav from '@/components/super-admin/billing/BillingNav';
@@ -235,28 +236,30 @@ export default function SuperAdminLedgerPage() {
       requiredRole={['ADMIN', 'SUPER_ADMIN']}
       requiredPermission="billing.ledger.view"
     >
-      <div className="mx-auto max-w-7xl space-y-6 px-4 py-8 sm:px-6">
+      <div className="space-y-6">
         <BillingNav active="ledger" />
 
-        <header className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
-          <div>
-            <h1 className="text-2xl font-bold text-[var(--text)] sm:text-3xl">
-              <Banknote className="mr-2 inline" size={24} /> Money ledger
-            </h1>
-            <p className="mt-1 text-sm text-[var(--text-secondary)]">
+        <PageHeader
+          variant="admin"
+          icon={Banknote}
+          title="Money ledger"
+          description={
+            <>
               Every credit/debit at user-grain — orders, refunds, coupon discounts, manual
               adjustments, tax. Source-of-truth for finance reporting.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={downloadCsv}
-            disabled={items.length === 0}
-            className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-sm font-medium hover:bg-[var(--bg-secondary)] disabled:opacity-40"
-          >
-            <Download size={14} /> Export page
-          </button>
-        </header>
+            </>
+          }
+          actions={
+            <button
+              type="button"
+              onClick={downloadCsv}
+              disabled={items.length === 0}
+              className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-sm font-medium hover:bg-[var(--bg-secondary)] disabled:opacity-40"
+            >
+              <Download size={14} /> Export page
+            </button>
+          }
+        />
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <MetricCard

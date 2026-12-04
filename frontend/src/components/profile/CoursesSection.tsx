@@ -66,7 +66,7 @@ export default function CoursesSection({ form, updateField }: ProfileSectionProp
                   <Tooltip content="Remove this course">
                     <button
                       onClick={() => removeCourse(i)}
-                      className="cursor-pointer text-[var(--error)] hover:text-[var(--error-dark)]"
+                      className="text-error cursor-pointer hover:text-[var(--error-dark)]"
                     >
                       <Trash2 className="h-4 w-4" />
                     </button>
@@ -140,7 +140,7 @@ export default function CoursesSection({ form, updateField }: ProfileSectionProp
                   <Tooltip content="Remove this test score">
                     <button
                       onClick={() => removeTestScore(i)}
-                      className="cursor-pointer text-[var(--error)] hover:text-[var(--error-dark)]"
+                      className="text-error cursor-pointer hover:text-[var(--error-dark)]"
                     >
                       <Trash2 className="h-4 w-4" />
                     </button>

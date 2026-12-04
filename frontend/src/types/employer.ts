@@ -1,3 +1,4 @@
+import type { BenefitItem } from '@/lib/benefits-catalog';
 import type { CompanyType } from './job';
 import type { ImageVariants } from './admin';
 
@@ -156,6 +157,12 @@ export interface CompanyProfile {
   benefits: string[];
   structuredPerks: Array<{ category: string; perks: string[] }> | null;
   /**
+   * What the company offers, from the catalogue (28 Nov 2026,
+   * lib/benefits-catalog.ts); null until the picker saves one: the old chips
+   * and perks by category are read until then (companyBenefitItems)
+   */
+  benefitItems?: BenefitItem[] | null;
+  /**
    * Saved as a list of { title, description }; rows from before that may be
    * a { title: text } object. Read it through lib/company-profile's
    * workplacePolicyList, which handles both.
@@ -279,6 +286,7 @@ export interface UpdateCompanyRequest {
   csrInitiatives?: string;
   benefits?: string[];
   structuredPerks?: Array<{ category: string; perks: string[] }>;
+  benefitItems?: BenefitItem[];
   workplacePolicies?: Record<string, string>;
   interviewProcess?: string;
   awardsRecognitions?: Array<{ title: string; year?: number; issuer?: string }>;

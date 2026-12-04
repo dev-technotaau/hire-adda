@@ -1,4 +1,5 @@
 import api from '@/lib/api';
+import type { PlaceSearchSummary } from '@/types/search';
 
 export type VendorLeadStatus = 'PENDING' | 'RESPONDED' | 'ACCEPTED' | 'DECLINED' | 'EXPIRED';
 
@@ -414,11 +415,14 @@ export const vendorService = {
   async listJobBoard(args: VendorJobBoardFilters = {}): Promise<{
     items: VendorBoardJob[];
     pagination: { total: number; page: number; limit: number; pages: number };
+    /** What the location box was read as (with a location) */
+    places?: PlaceSearchSummary;
   }> {
     const { data } = await api.get<
       BackendEnvelope<{
         items: VendorBoardJob[];
         pagination: { total: number; page: number; limit: number; pages: number };
+        places?: PlaceSearchSummary;
       }>
     >('/vendor/jobs', { params: args });
     return data.data;
@@ -436,6 +440,8 @@ export const vendorService = {
   async listEmployers(filters: EmployerMarketplaceFilters = {}): Promise<{
     items: MarketplaceEmployer[];
     pagination: { total: number; page: number; limit: number; pages: number };
+    /** What the location box was read as (with a location) */
+    places?: PlaceSearchSummary;
   }> {
     const params: Record<string, string | number | boolean> = {};
     for (const [key, value] of Object.entries(filters)) {
@@ -445,6 +451,7 @@ export const vendorService = {
       BackendEnvelope<{
         items: MarketplaceEmployer[];
         pagination: { total: number; page: number; limit: number; pages: number };
+        places?: PlaceSearchSummary;
       }>
     >('/vendor/employers', { params });
     return data.data;
@@ -486,11 +493,14 @@ export const vendorService = {
   ): Promise<{
     items: VendorPublicCard[];
     pagination: { total: number; page: number; limit: number; pages: number };
+    /** What the location box was read as (with a location) */
+    places?: PlaceSearchSummary;
   }> {
     const { data } = await api.get<
       BackendEnvelope<{
         items: VendorPublicCard[];
         pagination: { total: number; page: number; limit: number; pages: number };
+        places?: PlaceSearchSummary;
       }>
     >('/vendors', { params: args });
     return data.data;

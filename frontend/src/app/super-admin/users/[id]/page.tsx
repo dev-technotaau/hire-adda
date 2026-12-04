@@ -121,6 +121,8 @@ import CompanyDetailsCard from '@/components/super-admin/details/CompanyDetailsC
 import EmployerTypeTags from '@/components/employer/EmployerTypeTags';
 import ApplicationResumeButtons from '@/components/super-admin/ApplicationResumeButtons';
 import EmployerVendorActivity from '@/components/super-admin/vendor-activity/EmployerVendorActivity';
+import BenefitSections from '@/components/benefits/BenefitSections';
+import { companyBenefitItems } from '@/lib/benefits-catalog';
 
 type BadgeVariant = 'success' | 'warning' | 'error' | 'info' | 'neutral';
 
@@ -964,10 +966,10 @@ export default function SuperAdminUserDetailPage() {
                 <span
                   className={`text-xs ${
                     completeness < 50
-                      ? 'text-[var(--error)]'
+                      ? 'text-error'
                       : completeness < 80
-                        ? 'text-[var(--warning)]'
-                        : 'text-[var(--success)]'
+                        ? 'text-warning'
+                        : 'text-success'
                   }`}
                 >
                   {completeness < 50 ? 'Low' : completeness < 80 ? 'Good' : 'Excellent'}
@@ -2009,20 +2011,14 @@ export default function SuperAdminUserDetailPage() {
           </Card>
         )}
 
-        {/* Benefits & Perks */}
-        {profile.benefits?.length > 0 && (
+        {/* Benefits & Perks: by group with their icons (28 Nov 2026) */}
+        {companyBenefitItems(profile).length > 0 && (
           <Card>
             <h3 className="mb-4 flex items-center gap-2 text-lg font-semibold text-[var(--text)]">
               <Star className="h-5 w-5" />
               Benefits & Perks
             </h3>
-            <div className="flex flex-wrap gap-2">
-              {profile.benefits.map((benefit: string, i: number) => (
-                <Badge key={i} variant="info" size="sm">
-                  {benefit}
-                </Badge>
-              ))}
-            </div>
+            <BenefitSections items={companyBenefitItems(profile)} />
           </Card>
         )}
 
@@ -3127,7 +3123,7 @@ export default function SuperAdminUserDetailPage() {
                                   size="sm"
                                   isLoading={revokingSessionId === session.id}
                                   onClick={() => handleRevokeSession(session.id)}
-                                  className="text-[var(--error)] hover:bg-[var(--error-light)] hover:text-[var(--error)]"
+                                  className="text-error hover:text-error hover:bg-[var(--error-light)]"
                                   tooltip="Revoke this session"
                                 >
                                   Revoke
@@ -3652,7 +3648,7 @@ export default function SuperAdminUserDetailPage() {
                           <ShieldCheck
                             className={`mt-0.5 h-5 w-5 ${
                               user.companyProfile.isVerified
-                                ? 'text-[var(--success)]'
+                                ? 'text-success'
                                 : 'text-[var(--text-muted)]'
                             }`}
                           />
@@ -3714,7 +3710,7 @@ export default function SuperAdminUserDetailPage() {
                         <ShieldCheck
                           className={`mt-0.5 h-5 w-5 ${
                             verificationsData.data.candidate.idVerified
-                              ? 'text-[var(--success)]'
+                              ? 'text-success'
                               : 'text-[var(--text-muted)]'
                           }`}
                         />
@@ -3835,7 +3831,7 @@ export default function SuperAdminUserDetailPage() {
                                     </p>
                                   )}
                                   {verification.revocationReason && (
-                                    <p className="mt-2 text-sm text-[var(--error)]">
+                                    <p className="text-error mt-2 text-sm">
                                       Revoked: {verification.revocationReason}
                                     </p>
                                   )}
@@ -4032,7 +4028,7 @@ export default function SuperAdminUserDetailPage() {
         >
           <div className="space-y-4">
             <div className="flex items-start gap-3">
-              <AlertCircle className="h-5 w-5 shrink-0 text-[var(--warning)]" />
+              <AlertCircle className="text-warning h-5 w-5 shrink-0" />
               <p className="text-sm text-[var(--text-secondary)]">
                 This will prevent the user from accessing the platform.
               </p>
@@ -4183,7 +4179,7 @@ export default function SuperAdminUserDetailPage() {
             isAdminPasswordFlow ? (
               <div className="space-y-4">
                 <div className="flex items-start gap-2 rounded-lg bg-[var(--bg-secondary)] px-3 py-2">
-                  <AlertCircle className="h-4 w-4 shrink-0 text-[var(--warning)]" />
+                  <AlertCircle className="text-warning h-4 w-4 shrink-0" />
                   <p className="text-xs text-[var(--text-secondary)]">
                     A verification code will be sent to the admin&apos;s email. All their active
                     sessions will be revoked.
@@ -4220,7 +4216,7 @@ export default function SuperAdminUserDetailPage() {
             ) : (
               <div className="space-y-4">
                 <div className="flex items-start gap-3">
-                  <AlertCircle className="h-5 w-5 shrink-0 text-[var(--warning)]" />
+                  <AlertCircle className="text-warning h-5 w-5 shrink-0" />
                   <p className="text-sm text-[var(--text-secondary)]">
                     A 6-digit verification code will be sent to this user&apos;s email to confirm
                     the password reset. This will revoke all their active sessions.

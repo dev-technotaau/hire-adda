@@ -25,6 +25,7 @@ import {
   BookOpen,
   Search,
   Headphones,
+  Megaphone,
   Scale,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -38,6 +39,7 @@ import AvatarWithVerified from '@/components/common/AvatarWithVerified';
 import Tooltip from '@/components/ui/Tooltip';
 import Logo from '@/components/common/Logo';
 import BillingAlertBadge from '@/components/billing/BillingAlertBadge';
+import { useCommunityOn } from '@/components/community/CommunitySwitch';
 import NavMegaMenu, { MobileNavMegaMenu } from '@/components/layout/NavMegaMenu';
 import type { Role } from '@/types/auth';
 import { PRIVATE } from '@/lib/analytics/privacy';
@@ -156,15 +158,34 @@ const serviceMenuGroups: ServiceMenuGroup[] = [
   },
 ];
 
-// Desktop mega panel lays the groups into two balanced columns: employer
-// services on the left; vendor + candidate stacked on the right.
-const serviceMenuColumns: ServiceMenuGroup[][] = [
-  [serviceMenuGroups[0]],
-  [serviceMenuGroups[1], serviceMenuGroups[2]],
-];
+// The same menu while the community feed is on, with its own item for
+// candidates (docs/community-feed/PLAN.md 5.1, D17).
+const serviceMenuWithCommunity: ServiceMenuGroup[] = serviceMenuGroups.map((group) =>
+  group.heading === 'Candidate Services'
+    ? {
+        ...group,
+        items: [
+          ...group.items,
+          {
+            label: 'Community Feed',
+            sublabel: 'New jobs and walk-ins, with contact details',
+            href: ROUTES.PUBLIC.COMMUNITY,
+            icon: Megaphone,
+            badge: 'New',
+          },
+        ],
+      }
+    : group,
+);
+
+/** On this page, or one below it. Links to part of a page never match. */
+const isAt = (pathname: string, href: string) =>
+  pathname === href || pathname.startsWith(`${href}/`);
 
 export default function Header() {
   const pathname = usePathname();
+  const serviceMenu = useCommunityOn() ? serviceMenuWithCommunity : serviceMenuGroups;
+  const onCommunity = isAt(pathname, ROUTES.PUBLIC.COMMUNITY);
   const { user, isAuthenticated, logout } = useAuth();
   const { data: unreadData } = useUnreadCount();
   const { mobileMenuOpen, setMobileMenuOpen } = useUIStore();
@@ -272,6 +293,15 @@ export default function Header() {
       setMobileServicesOpen(false);
     });
   }, [pathname, setMobileMenuOpen]);
+
+  // Every link in the mobile menu closes it on tap, as the desktop dropdowns'
+  // links do. The effect above only runs when the page changes, so a link to
+  // the page you're on left the menu open over it: a Services link scrolled
+  // to its plans behind the menu (30 Nov 2026).
+  const closeMobileMenu = () => {
+    setMobileMenuOpen(false);
+    setMobileServicesOpen(false);
+  };
 
   // Close menus on Escape key
   const handleEscapeKey = useCallback(
@@ -410,8 +440,9 @@ export default function Header() {
               className={cn(
                 'flex items-center gap-1 rounded-lg px-2 py-2.5 text-sm font-medium transition-colors xl:px-3',
                 // Highlight when the dropdown is open OR when we're on a
-                // pricing page — matches Jobs/Companies NavTrigger behavior.
-                pricingMenuOpen || pathname.startsWith('/pricing')
+                // pricing or community page — matches Jobs/Companies
+                // NavTrigger behavior.
+                pricingMenuOpen || pathname.startsWith('/pricing') || onCommunity
                   ? 'bg-primary-light text-primary'
                   : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text)]',
               )}
@@ -431,7 +462,9 @@ export default function Header() {
                 className="animate-scale-in absolute left-0 z-50 mt-2 w-[min(96vw,640px)] overflow-hidden rounded-2xl border border-[var(--border)] bg-white shadow-xl max-xl:left-1/2 max-xl:-translate-x-1/2"
               >
                 <div className="grid gap-x-8 gap-y-6 p-6 sm:grid-cols-2">
-                  {serviceMenuColumns.map((column) => (
+                  {/* Two balanced columns: employer services on the left;
+                      vendor + candidate stacked on the right. */}
+                  {[[serviceMenu[0]], [serviceMenu[1], serviceMenu[2]]].map((column) => (
                     <div key={column[0].heading} className="space-y-6">
                       {column.map((group) => (
                         <div key={group.heading}>
@@ -581,7 +614,7 @@ export default function Header() {
                 >
                   <Bell className="h-5 w-5" />
                   {unreadCount > 0 && (
-                    <span className="bg-error absolute -top-0.5 -right-0.5 flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-xs font-medium text-white">
+                    <span className="bg-error-dark absolute -top-0.5 -right-0.5 flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-xs font-medium text-white">
                       {unreadCount > 99 ? '99+' : unreadCount}
                     </span>
                   )}
@@ -731,6 +764,7 @@ export default function Header() {
                 <Link
                   key={item.href}
                   href={item.href}
+                  onClick={closeMobileMenu}
                   className={cn(
                     'flex items-center gap-2 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors',
                     pathname === item.href
@@ -745,7 +779,7 @@ export default function Header() {
             })}
 
             {/* Mobile Jobs + Companies accordion (Phase 10). */}
-            <MobileNavMegaMenu onNavigate={() => setMobileMenuOpen(false)} />
+            <MobileNavMegaMenu onNavigate={closeMobileMenu} />
 
             {/* Services — a collapsed accordion, matching Jobs and Companies
                 above. It used to render fully expanded, which pushed
@@ -756,7 +790,12 @@ export default function Header() {
               type="button"
               onClick={() => setMobileServicesOpen((v) => !v)}
               aria-expanded={mobileServicesOpen}
-              className="flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-left text-sm font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)]"
+              className={cn(
+                'flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-left text-sm font-medium',
+                onCommunity
+                  ? 'bg-primary-light text-primary'
+                  : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)]',
+              )}
             >
               <span className="inline-flex items-center gap-2">
                 <Tag className="h-4 w-4" />
@@ -768,7 +807,7 @@ export default function Header() {
             </button>
             {mobileServicesOpen && (
               <div className="pb-2 pl-6">
-                {serviceMenuGroups.map((group) => (
+                {serviceMenu.map((group) => (
                   <div key={group.heading}>
                     <p className="mt-1.5 mb-0.5 px-3 text-[10px] font-semibold tracking-wider text-[var(--text-muted)] uppercase">
                       {group.heading}
@@ -779,9 +818,10 @@ export default function Header() {
                         <Link
                           key={item.href}
                           href={item.href}
+                          onClick={closeMobileMenu}
                           className={cn(
                             'flex items-center gap-2 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors',
-                            pathname === item.href
+                            isAt(pathname, item.href)
                               ? 'bg-primary-light text-primary'
                               : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)]',
                           )}
@@ -800,6 +840,7 @@ export default function Header() {
                 ))}
                 <Link
                   href={ROUTES.BILLING.PRICING}
+                  onClick={closeMobileMenu}
                   className={cn(
                     'mt-1 block rounded-lg px-3 py-2 text-xs font-medium transition-colors',
                     pathname === ROUTES.BILLING.PRICING
@@ -827,6 +868,7 @@ export default function Header() {
                 <Link
                   key={child.href}
                   href={child.href}
+                  onClick={closeMobileMenu}
                   className={cn(
                     'flex items-center gap-2 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors',
                     pathname === child.href
@@ -842,15 +884,15 @@ export default function Header() {
 
             {!isAuthenticated && (
               <div className="mt-3 flex flex-col gap-2 border-t border-[var(--border)] pt-3">
-                <Link href={ROUTES.AUTH.LOGIN_CANDIDATE}>
+                <Link href={ROUTES.AUTH.LOGIN_CANDIDATE} onClick={closeMobileMenu}>
                   <Button variant="outline" fullWidth>
                     Login
                   </Button>
                 </Link>
-                <Link href={ROUTES.AUTH.REGISTER_CANDIDATE}>
+                <Link href={ROUTES.AUTH.REGISTER_CANDIDATE} onClick={closeMobileMenu}>
                   <Button fullWidth>Register</Button>
                 </Link>
-                <Link href={ROUTES.AUTH.LOGIN_EMPLOYER}>
+                <Link href={ROUTES.AUTH.LOGIN_EMPLOYER} onClick={closeMobileMenu}>
                   <Button variant="ghost" fullWidth>
                     <Briefcase className="mr-1.5 h-4 w-4" />
                     For Employers

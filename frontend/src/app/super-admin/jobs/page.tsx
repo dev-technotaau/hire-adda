@@ -549,7 +549,7 @@ export default function SuperAdminJobsPage() {
                 <Card>
                   <div className="flex items-center gap-3">
                     <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-[var(--warning-light)]">
-                      <Star className="h-5 w-5 text-[var(--warning-dark)]" />
+                      <Star className="h-5 w-5 text-yellow-600" />
                     </div>
                     <div>
                       <p className="text-2xl font-bold text-[var(--text)]">
@@ -796,7 +796,7 @@ export default function SuperAdminJobsPage() {
                             {job.company?.isVerified ? (
                               <Tooltip content="GST Verified" inline>
                                 <span className="ml-1 inline-block">
-                                  <CheckCircle className="h-3.5 w-3.5 text-[var(--success)]" />
+                                  <CheckCircle className="text-success h-3.5 w-3.5" />
                                 </span>
                               </Tooltip>
                             ) : (
@@ -902,7 +902,7 @@ export default function SuperAdminJobsPage() {
                             size="sm"
                             leftIcon={<Flag className="h-3.5 w-3.5" />}
                             onClick={() => setFlagTarget(job)}
-                            className="text-[var(--warning)]"
+                            className="text-warning"
                             tooltip="Flag this job for review"
                           >
                             Flag
@@ -982,7 +982,7 @@ export default function SuperAdminJobsPage() {
         >
           <div className="space-y-4">
             <div className="flex items-start gap-3">
-              <Flag className="h-5 w-5 shrink-0 text-[var(--warning)]" />
+              <Flag className="text-warning h-5 w-5 shrink-0" />
               <p className="text-sm text-[var(--text-secondary)]">
                 Flag <span className="font-medium text-[var(--text)]">{flagTarget?.title}</span> for
                 review. Provide a reason below.
@@ -1061,7 +1061,7 @@ export default function SuperAdminJobsPage() {
           }
         >
           <div className="flex items-start gap-3">
-            <CheckCircle className="h-5 w-5 shrink-0 text-[var(--success)]" />
+            <CheckCircle className="text-success h-5 w-5 shrink-0" />
             <p className="text-sm text-[var(--text-secondary)]">
               Approve {selectedInReview.length} selected job
               {selectedInReview.length !== 1 ? 's' : ''} waiting for review? They go live and their
@@ -1123,9 +1123,9 @@ export default function SuperAdminJobsPage() {
           <div className="space-y-4">
             <div className="flex items-start gap-3">
               {bulkJobAction === 'reopen' ? (
-                <RotateCcw className="h-5 w-5 shrink-0 text-[var(--success)]" />
+                <RotateCcw className="text-success h-5 w-5 shrink-0" />
               ) : bulkJobAction === 'flag' ? (
-                <Flag className="h-5 w-5 shrink-0 text-[var(--warning)]" />
+                <Flag className="text-warning h-5 w-5 shrink-0" />
               ) : (
                 <AlertCircle className="text-error h-5 w-5 shrink-0" />
               )}

@@ -285,7 +285,7 @@ function CompanyStatusCard({
     return (
       <Card>
         <div className="flex items-start gap-3">
-          <Building2 className="mt-0.5 h-6 w-6 shrink-0 text-[var(--warning)]" />
+          <Building2 className="text-warning mt-0.5 h-6 w-6 shrink-0" />
           <div className="flex-1">
             <p className="font-semibold text-[var(--text)]">Complete your company profile first</p>
             <p className="mt-1 text-sm text-[var(--text-muted)]">
@@ -331,7 +331,7 @@ function CompanyStatusCard({
     return (
       <Card>
         <div className="flex items-start gap-3">
-          <BadgeCheck className="mt-0.5 h-7 w-7 shrink-0 text-[var(--success)]" />
+          <BadgeCheck className="text-success mt-0.5 h-7 w-7 shrink-0" />
           <div className="min-w-0 flex-1">
             <p className="font-semibold text-[var(--text)]">
               {company.companyName || 'Your company'} is verified
@@ -379,7 +379,7 @@ function CompanyStatusCard({
     return (
       <Card>
         <div className="flex items-start gap-3">
-          <AlertCircle className="mt-0.5 h-6 w-6 shrink-0 text-[var(--info)]" />
+          <AlertCircle className="text-info mt-0.5 h-6 w-6 shrink-0" />
           <div className="flex-1">
             <p className="font-semibold text-[var(--text)]">Our team asked for a few changes</p>
             {openRequest.adminComments && (
@@ -409,7 +409,7 @@ function CompanyStatusCard({
     return (
       <Card>
         <div className="flex items-start gap-3">
-          <Clock className="mt-0.5 h-6 w-6 shrink-0 text-[var(--warning)]" />
+          <Clock className="text-warning mt-0.5 h-6 w-6 shrink-0" />
           <div>
             <p className="font-semibold text-[var(--text)]">Your verification is under review</p>
             <p className="mt-1 text-sm text-[var(--text-muted)]">
@@ -478,7 +478,7 @@ function RenewalState({
   if (openRequest?.status === 'PENDING') {
     return (
       <div className="mt-3 flex items-start gap-2 rounded-md border border-[var(--border)] bg-[var(--bg-secondary)] p-3 text-sm text-[var(--text-secondary)]">
-        <Clock className="mt-0.5 h-4 w-4 shrink-0 text-[var(--warning)]" />
+        <Clock className="text-warning mt-0.5 h-4 w-4 shrink-0" />
         <p>
           Your renewal is with our team
           {openRequest.slaDeadline
@@ -945,7 +945,7 @@ function VerificationForm({
           </span>
         </p>
         {fieldErrors.documents && (
-          <p className="text-xs text-[var(--error)]" role="alert">
+          <p className="text-error text-xs" role="alert">
             {fieldErrors.documents}
           </p>
         )}

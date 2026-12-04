@@ -330,7 +330,7 @@ function ActiveSessionsSection() {
                         {session.deviceInfo || 'Unknown Device'}
                       </p>
                       {session.isCurrent && (
-                        <span className="rounded-full bg-[var(--success)]/10 px-2 py-0.5 text-xs font-medium text-[var(--success)]">
+                        <span className="text-success rounded-full bg-[var(--success)]/10 px-2 py-0.5 text-xs font-medium">
                           Current
                         </span>
                       )}
@@ -348,7 +348,7 @@ function ActiveSessionsSection() {
                     tooltip="Revoke this session"
                     isLoading={revokingId === session.id}
                     onClick={() => setConfirmRevokeId(session.id)}
-                    className="text-[var(--error)] hover:bg-[var(--error-light)] hover:text-[var(--error)]"
+                    className="text-error hover:text-error hover:bg-[var(--error-light)]"
                   >
                     Revoke
                   </Button>

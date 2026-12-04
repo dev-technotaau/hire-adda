@@ -18,6 +18,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { ArrowRight, Coins, Layers, ShoppingBag } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import PageHeader from '@/components/layout/PageHeader';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Spinner from '@/components/ui/Spinner';
@@ -82,9 +83,10 @@ export default function MyPlansPage() {
   if (isError) {
     return (
       <DashboardLayout>
-        <div className="mx-auto max-w-3xl px-4 py-10">
+        <div className="space-y-6">
+          <PageHeader title="My plans" icon={Layers} />
           <Card padding="lg">
-            <p className="text-[var(--error)]">
+            <p className="text-error">
               {(error as Error)?.message ?? 'Failed to load your plans.'}
             </p>
             <Button variant="outline" className="mt-3" onClick={() => void refetch()}>
@@ -100,30 +102,26 @@ export default function MyPlansPage() {
     <DashboardLayout>
       {/* Conversion tracking: the checkout funnel's first step */}
       <FunnelStepMarker funnel="checkout" step="plans" index={0} />
-      <div className="mx-auto max-w-5xl space-y-6 px-4 py-10">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-          <div>
-            <h1 className="flex items-center gap-2 text-3xl font-bold text-[var(--text)]">
-              <Layers className="text-primary h-7 w-7" aria-hidden="true" /> My plans
-            </h1>
-            <p className="mt-1 text-sm text-[var(--text-muted)]">
-              Everything you currently hold, grouped by category. Open a category for quotas,
-              validity, payments and plan actions.
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <Link href={ROUTES.BILLING.CREDITS}>
-              <Button variant="outline" size="sm" leftIcon={<Coins className="h-4 w-4" />}>
-                Credits &amp; quotas
-              </Button>
-            </Link>
-            <Link href={pricingHref}>
-              <Button size="sm" leftIcon={<ShoppingBag className="h-4 w-4" />}>
-                Browse plans
-              </Button>
-            </Link>
-          </div>
-        </div>
+      <div className="space-y-6">
+        <PageHeader
+          title="My plans"
+          icon={Layers}
+          description="Everything you currently hold, grouped by category. Open a category for quotas, validity, payments and plan actions."
+          actions={
+            <>
+              <Link href={ROUTES.BILLING.CREDITS}>
+                <Button variant="outline" size="sm" leftIcon={<Coins className="h-4 w-4" />}>
+                  Credits &amp; quotas
+                </Button>
+              </Link>
+              <Link href={pricingHref}>
+                <Button size="sm" leftIcon={<ShoppingBag className="h-4 w-4" />}>
+                  Browse plans
+                </Button>
+              </Link>
+            </>
+          }
+        />
 
         {/* Candidate Premium's Verified badge, when it waits on the ID check
             (hides itself for everyone else) */}
@@ -142,7 +140,7 @@ export default function MyPlansPage() {
             </Link>
           </Card>
         ) : (
-          <div className="grid gap-5 lg:grid-cols-2">
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-2 2xl:grid-cols-3">
             {categories.map((category) => {
               const held = groups[category];
               // Newest first, so the headline plan is the most recent purchase.

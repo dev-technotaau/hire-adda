@@ -18,7 +18,7 @@ const buttonVariants = cva(
           'border border-[var(--border)] bg-transparent text-[var(--text)] hover:bg-[var(--bg-secondary)] active:bg-[var(--bg-tertiary)]',
         ghost:
           'bg-transparent text-[var(--text)] hover:bg-[var(--bg-secondary)] active:bg-[var(--bg-tertiary)]',
-        destructive: 'bg-error text-white hover:bg-error-dark active:bg-[#B91C1C] shadow-sm',
+        destructive: 'bg-error-dark text-white hover:bg-[#a81a1a] active:bg-[#8c1616] shadow-sm',
         link: 'bg-transparent text-primary hover:text-primary-hover underline-offset-4 hover:underline p-0 h-auto',
         highlight:
           'bg-secondary text-white hover:bg-secondary-hover active:bg-secondary-dark shadow-sm',

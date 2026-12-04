@@ -3,17 +3,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
-import {
-  ArrowLeft,
-  Repeat,
-  Pause,
-  Play,
-  XCircle,
-  Calendar,
-  Activity,
-  ExternalLink,
-} from 'lucide-react';
+import { Repeat, Pause, Play, XCircle, Calendar, Activity } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import PageHeader from '@/components/layout/PageHeader';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Spinner from '@/components/ui/Spinner';
@@ -151,7 +143,7 @@ export default function SuperAdminSubscriptionDetailPage() {
         requiredRole={['ADMIN', 'SUPER_ADMIN']}
         requiredPermission="billing.subscriptions.view"
       >
-        <div className="mx-auto max-w-5xl space-y-4 px-4 py-8">
+        <div className="space-y-6">
           <BillingNav active="subscriptions" />
           <Card padding="lg">
             <p className="text-sm text-red-600">{error ?? 'Subscription not found.'}</p>
@@ -190,60 +182,59 @@ export default function SuperAdminSubscriptionDetailPage() {
       requiredRole={['ADMIN', 'SUPER_ADMIN']}
       requiredPermission="billing.subscriptions.view"
     >
-      <div className="mx-auto max-w-6xl space-y-6 px-4 py-8 sm:px-6">
+      <div className="space-y-6">
         <BillingNav active="subscriptions" />
 
-        <Link
-          href={listHref}
-          className="inline-flex items-center gap-1.5 text-sm text-[var(--text-secondary)] hover:text-[var(--text)]"
-        >
-          <ArrowLeft size={14} /> All subscriptions
-        </Link>
-
-        <header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-          <div className="min-w-0">
-            <div className="flex items-center gap-3">
-              <h1 className="truncate text-2xl font-bold text-[var(--text)] sm:text-3xl">
-                {sub.plan?.name ?? planSnap.name ?? 'Subscription'}
-              </h1>
+        <PageHeader
+          variant="admin"
+          icon={Repeat}
+          back={{ href: '/super-admin/billing/subscriptions', label: 'All subscriptions' }}
+          title={<>{sub.plan?.name ?? planSnap.name ?? 'Subscription'}</>}
+          badge={
+            <>
               <StatusBadge status={sub.status} label={subscriptionStatusLabel(sub.status)} />
-            </div>
-            <p className="mt-1 text-sm text-[var(--text-secondary)]">
+            </>
+          }
+          description={
+            <>
               Razorpay {sub.razorpaySubscriptionId ?? '—'} ·{' '}
               {neverStarted
                 ? `Checkout started ${new Date(sub.createdAt).toLocaleDateString('en-IN')}`
                 : `Started ${sub.currentStart ? new Date(sub.currentStart).toLocaleDateString('en-IN') : '—'}`}
-            </p>
-          </div>
-
-          <div className="flex flex-wrap gap-2">
-            {isActive && mayPause ? (
-              <Button variant="outline" onClick={() => setDialog('pause')}>
-                <Pause size={14} /> Pause
-              </Button>
-            ) : null}
-            {/* Halted subscriptions recover when the customer's next payment
-                succeeds; Razorpay can only resume a paused one. */}
-            {isPaused && mayPause ? (
-              <Button variant="primary" onClick={() => setDialog('resume')}>
-                <Play size={14} /> Resume
-              </Button>
-            ) : null}
-            {canCancel && mayCancel ? (
-              <>
-                {/* Only a running cycle can be left to run out. */}
-                {isActive ? (
-                  <Button variant="outline" onClick={() => setDialog('cancel-soft')}>
-                    Cancel at cycle end
+            </>
+          }
+          actions={
+            <>
+              <div className="flex flex-wrap gap-2">
+                {isActive && mayPause ? (
+                  <Button variant="outline" onClick={() => setDialog('pause')}>
+                    <Pause size={14} /> Pause
                   </Button>
                 ) : null}
-                <Button variant="destructive" onClick={() => setDialog('cancel-hard')}>
-                  <XCircle size={14} /> {isCheckout ? 'Cancel checkout' : 'Cancel now'}
-                </Button>
-              </>
-            ) : null}
-          </div>
-        </header>
+                {/* Halted subscriptions recover when the customer's next payment
+                succeeds; Razorpay can only resume a paused one. */}
+                {isPaused && mayPause ? (
+                  <Button variant="primary" onClick={() => setDialog('resume')}>
+                    <Play size={14} /> Resume
+                  </Button>
+                ) : null}
+                {canCancel && mayCancel ? (
+                  <>
+                    {/* Only a running cycle can be left to run out. */}
+                    {isActive ? (
+                      <Button variant="outline" onClick={() => setDialog('cancel-soft')}>
+                        Cancel at cycle end
+                      </Button>
+                    ) : null}
+                    <Button variant="destructive" onClick={() => setDialog('cancel-hard')}>
+                      <XCircle size={14} /> {isCheckout ? 'Cancel checkout' : 'Cancel now'}
+                    </Button>
+                  </>
+                ) : null}
+              </div>
+            </>
+          }
+        />
 
         {actionMsg ? (
           <div className="rounded-lg border-l-4 border-blue-500 bg-blue-50 p-3 text-sm text-blue-900 dark:bg-blue-900/20 dark:text-blue-200">

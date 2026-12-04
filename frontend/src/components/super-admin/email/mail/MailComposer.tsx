@@ -421,7 +421,7 @@ export default function MailComposer({
                     type="button"
                     aria-label={`Remove ${att.filename}`}
                     onClick={() => removeAttachment(att.key)}
-                    className="rounded p-0.5 text-[var(--text-tertiary)] transition-colors hover:bg-[var(--bg-tertiary)] hover:text-[var(--text)]"
+                    className="tap-area rounded p-0.5 text-[var(--text-tertiary)] transition-colors hover:bg-[var(--bg-tertiary)] hover:text-[var(--text)]"
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>
