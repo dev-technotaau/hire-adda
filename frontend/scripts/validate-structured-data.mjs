@@ -56,7 +56,7 @@ const PAGES_TO_VALIDATE = [
   '/security',
   '/legal',
   '/community-guidelines',
-  // While it's off, only the site's own data is on it
+  // While it's off, only the site's own data is on it. Needs the API (NEEDS_API)
   '/community',
   // The quote forms (ContactPage + BreadcrumbList)
   '/billing/quote',
@@ -65,6 +65,34 @@ const PAGES_TO_VALIDATE = [
   '/auth/register',
   '/auth/forgot-password',
 ];
+
+/**
+ * Pages that can only be drawn with the API running (4 Dec 2026). The
+ * community feed is an error page (HTTP 500) when it can't reach the API, by
+ * design: never an empty feed (docs/community-feed/PLAN.md 7.5). CI starts
+ * the website alone, so there such a page is skipped with a warning. Wherever
+ * the API answers, or on a site that isn't on this machine, it's checked as
+ * usual.
+ */
+const NEEDS_API = new Set(['/community']);
+/** The API the website asks, found the way it finds it (lib/community/server.ts) */
+const API_URL =
+  process.env.BACKEND_INTERNAL_URL ||
+  process.env.NEXT_PUBLIC_API_URL ||
+  'http://localhost:5000/api/v1';
+const LOCAL_SITE = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?\/?$/i.test(BASE_URL);
+
+let apiAnswers;
+/** Whether anything answers at the API's address: any HTTP status counts */
+function apiIsUp() {
+  apiAnswers ??= fetch(`${API_URL}/public/community/settings`, {
+    signal: AbortSignal.timeout(5_000),
+  }).then(
+    () => true,
+    () => false,
+  );
+  return apiAnswers;
+}
 
 const RECOGNISED_TYPES = new Set([
   'Organization',
@@ -199,6 +227,10 @@ async function validatePage(path) {
       },
     });
     if (!res.ok) {
+      if (res.status >= 500 && NEEDS_API.has(path) && LOCAL_SITE && !(await apiIsUp())) {
+        logWarn(path, `skipped: it needs the API, and nothing answers at ${API_URL}`);
+        return;
+      }
       logError(path, `HTTP ${res.status} fetching page`);
       return;
     }

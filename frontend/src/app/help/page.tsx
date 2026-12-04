@@ -255,7 +255,7 @@ export default function HelpPage() {
             heading, byline and search bar stay perfectly legible. The
             centered content position is intentionally unchanged. */}
         <Image
-          src="/images/help-hero.jpg"
+          src="/images/help-hero-v2.jpg"
           alt=""
           aria-hidden="true"
           fill

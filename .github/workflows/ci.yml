@@ -190,6 +190,9 @@ jobs:
         env:
           NEXT_PUBLIC_APP_URL: http://localhost:3000
           NEXT_PUBLIC_API_URL: http://localhost:5000/api/v1
+          # No API runs here, so pages that need one fail (validate-structured-data.mjs
+          # skips them): keep their errors out of the live Sentry project
+          SENTRY_DISABLED: '1'
 
   # ─── Security Audit ────────────────────────────────────
   security:

@@ -25,6 +25,12 @@ const openTelemetrySpanProcessors =
 Sentry.init({
   dsn: "https://ddac50f607355da437c26072b71f9ab1@o4510877481304064.ingest.us.sentry.io/4510877498277888",
 
+  // Off where the built site runs only to be checked: CI's structured-data
+  // step sets SENTRY_DISABLED=1, as its pages there have no API to reach and
+  // their errors went to the live project (HIRE-ADDA-WEB-14, 4 Dec 2026).
+  // Nothing in production sets it.
+  enabled: process.env.SENTRY_DISABLED !== '1',
+
   // Export the sampled spans over OTLP too (see above)
   openTelemetrySpanProcessors,
 
